@@ -8,7 +8,8 @@ granted effect: the base item (id, BaseItemTypes row, name, HASH32), the gem's c
 attribute requirement percents, the SkillGems and GemEffects rows (what the gem window may send), the GemEffects tags, the granted effect (GrantedEffects row and Id, its ActiveSkills Id
 and name, the effect HASH32) and, per gem level, the GrantedEffectsPerLevel row and the GrantedEffectStatSetsPerLevel
 rows the Actor's skill record refers to (the effect's StatSet first, then its AdditionalStatSets). Only the first of a
-gem's GemEffects is taken (the regular gem; the others are variants).
+gem's GemEffects is taken (the regular gem; the others are variants). "effect" has
+"minion": the effect has a MinionType (the server must know it to write its skill).
 "uncut": the uncut gems (UncutGems tiers and the other Metadata/Items/Gems/*Uncut* bases): id, row, name, HASH32, tier
 (the gem level the cut gem gets) and kind.
 "starting": each Characters row's StartSkillGem (the gem a new character of that class starts with: Rolling Slam for
@@ -95,7 +96,9 @@ def main():
                        "strength": g["StrengthRequirementPercent"], "dexterity": g["DexterityRequirementPercent"],
                        "intelligence": g["IntelligenceRequirementPercent"], "tags": fx["GemTags"] or [],
                        "effect": {"row": e["_row"], "id": e["Id"], "hash": e["HASH32"],
-                                  "activeSkill": skill and skill["Id"], "skillName": skill and skill["DisplayedName"]},
+                                  "activeSkill": skill and skill["Id"], "skillName": skill and skill["DisplayedName"],
+                                  # The Actor's skill record of such an effect has a minion list.
+                                  "minion": e["MinionType"] is not None},
                        "levels": levels})
     tiers = {r["BaseItemType"]: r["Tier"] for r in dat.table("UncutGems")}
     uncut = []

@@ -11,7 +11,8 @@ namespace GameServer.Core.World;
 /// </summary>
 public sealed class Poe2Gems
 {
-    public sealed record Effect(int Row, string Id, uint Hash, string? ActiveSkill, string? SkillName);
+    /// <param name="Minion">The effect has a MinionType: its Actor skill record has a minion list.</param>
+    public sealed record Effect(int Row, string Id, uint Hash, string? ActiveSkill, string? SkillName, bool Minion = false);
 
     /// <summary>One gem level: the GEPL row and the GESSPL rows (the effect's StatSet first, then its AdditionalStatSets),
     /// and its <see cref="Combat"/> values when gems.json has them.</summary>
@@ -98,7 +99,8 @@ public sealed class Poe2Gems
             gems.Add(new Gem(Str(e, "id"), e.GetProperty("row").GetInt32(), Str(e, "name"), e.GetProperty("hash").GetUInt32(),
                 Int(e, "skillGemsRow"), Int(e, "gemEffectsRow"), (byte)Int(e, "colour"), Str(e, "kind"), Int(e, "minLevel"),
                 Int(e, "strength"), Int(e, "dexterity"), Int(e, "intelligence"),
-                new Effect(Int(fx, "row"), Str(fx, "id"), fx.GetProperty("hash").GetUInt32(), NullableStr(fx, "activeSkill"), NullableStr(fx, "skillName")),
+                new Effect(Int(fx, "row"), Str(fx, "id"), fx.GetProperty("hash").GetUInt32(), NullableStr(fx, "activeSkill"), NullableStr(fx, "skillName"),
+                    fx.TryGetProperty("minion", out var minion) && minion.ValueKind == JsonValueKind.True),
                 levels));
         }
         var uncut = doc.RootElement.GetProperty("uncut").EnumerateArray()

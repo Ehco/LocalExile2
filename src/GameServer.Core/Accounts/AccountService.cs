@@ -250,6 +250,19 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
+    /// <summary>Replaces a PoE2 character's saved skill bar (slot &lt;&lt; 24 | skill id), found by name.</summary>
+    public Result<Character> SetSkillSlots(string characterName, IReadOnlyList<int> slots)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { SkillSlots = [.. slots.Distinct().Order()] };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
     /// <summary>Replaces a PoE2 character's saved inventory, found by name (wave 31).</summary>
     public Result<Character> SetItems(string characterName, IReadOnlyList<SavedItem> items)
     {
