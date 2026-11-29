@@ -144,6 +144,9 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      - Pass it as keygen's 3rd argument, patch's 4th and the harness's 1st.
    - `patch` changes 636 bytes, all in the server static public and the DSA `y`.
    - On this machine both files already exist (copied from the session scratch folders on 2026-11-04).
+   - Optional, Steam build 26744644: for smooth movement (no pull-backs at walls or turns), also run
+     `python scripts/re/poe2/patch_position.py data/poe2/PathOfExileSteam.patched.exe` (PORTING-POE2.md, "A later
+     client").
 4. **Instance key secret.** `data/instance-secret.bin` is shared by the Gateway and the harness. The Gateway
    creates it on first start if it is missing. It already exists here.
 5. **Redirect the login server.**
@@ -202,6 +205,7 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
     python scripts/re/poe2/gems.py
     python scripts/re/poe2/item_types.py
     ```
+    - A `gems.json` older than 2026-11-29 lacks `effect.minion`: rerun `gems.py`, or a minion gem crashes the client.
     - Both exist here (1188 gems, 47 uncut, 12 starting; 3612 item types with the flasks and the equipment, waves 32–33).
 
 ## Running a live test
