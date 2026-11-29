@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -40,6 +41,9 @@ partial class Program
         Console.WriteLine($"[gateway] PoE2 client: listening on {bind}:{port}");
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        // Windows timers tick every 15.6 ms unless a process asks for finer: the 33 ms frames then came 31 or 46 ms
+        // apart, and the lockstep client, which moves a frame at a time, hitched (measured 2026-11-29).
+        bool fineTimer = OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
         try
         {
             while (!cts.IsCancellationRequested)
@@ -56,10 +60,20 @@ partial class Program
                 _ = HandlePoe2Async(client, keyring, cts.Token);
             }
         }
-        finally { listener.Stop(); }
+        finally
+        {
+            listener.Stop();
+            if (fineTimer) _ = timeEndPeriod(1);
+        }
         Console.WriteLine("[gateway] stopped");
         return 0;
     }
+
+    [DllImport("winmm.dll")]
+    static extern uint timeBeginPeriod(uint milliseconds);
+
+    [DllImport("winmm.dll")]
+    static extern uint timeEndPeriod(uint milliseconds);
 
     // A client that has not sent its opening by then is dropped; unread client bytes above the cap close the connection.
     static readonly TimeSpan Poe2OpeningTimeout = TimeSpan.FromSeconds(10);
