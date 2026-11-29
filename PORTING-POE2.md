@@ -2584,6 +2584,38 @@ wave 36); the wire-id shifts for the 2026-11-13 client are **not** derived —
 `Game_POE2_ID_SHIFTS` overrides the table when they are. The data generators
 have not been rerun on its bundles, and the patched exe has not been started.
 
+## A later client — Steam build 26744644 (2026-11-29)
+
+Steam build 26744644, 78,442,840 bytes, sha256 `dfc10ef7…`. Its key order
+is **0.5.5e's** again (the only layout that fits): the login connect function `0x1420f68b0` references SPKI+0,
+SPKI−0x180 and SPKI+0x350. `keygen` and `patch` work (638 bytes changed, verified).
+
+Seen live with the default wire ids (`Poe2WireIds.Client055f`): Steam login, character list, Play, the camp, menus
+loading, and WASD walking (18 `0x63`, 18 `0x64`).
+
+**Movement mode.** The client must be set to WASD (config `[UI] use_wasd_to_move`). In click-to-move mode, which
+was on here, a ground click is `0x1a5` with skill `0x20002909` (Move) and the release is `0x1ad` (8 bytes: u8 route,
+u32 skill id, u8); the server answers neither, so the player does not move.
+
+**Data on this build.** The table generators run unchanged (`experience_levels`, `passives`, `quests`, `gems`,
+`item_types`, `server_objects`). `poe2-walkmap.js` has this build's four sites and provider vtable, and captured
+the camp (759 × 690, 81 objects). Seen live: walls, the camp's NPCs and dialogue, quest flags saved, the starting
+weapon equipped. Walking through the camp gate to Clearfell works (`0x2f1`, `0x29`); its capture gave 1656 × 1656,
+19 objects, and the generators give 2 monster varieties and 21 server object types from both areas. In Clearfell the
+monsters chase (gliding, no walk animation), hit and kill the player; once an attack is bound on the skill bar a
+kill works and gives experience. A Witch's wand has no basic attack here (no `WeaponTypes` row), so the bar offers
+Punch. Drops land, and a gold pile and a scroll were picked up into the inventory.
+
+`networking_type=predictive` in the config does not change the walk: all 152 `0x63` of that run still had x, y = 0, 0,
+so the client stayed in lockstep and the server's estimate still places the player.
+
+**Open on this build:**
+- A saved skill gem crashes the client on entering ("Buffer Underflow"). The entry that crashed had the gem's
+  skill in the player object and no gem item; without `data/poe2/gems.json` the same character enters.
+  `Game_POE2_GEMS=0` is not enough: it leaves out the gem items, but the skills of the saved gems still go out.
+- Against walls the player is pulled back a short way: the server's walk estimate and the client disagree.
+- Flasks are not tried (`Game_POE2_FLASKS=0` here).
+
 ## Wave 38 — items can no longer be destroyed by a bad move, and one bad message no longer ends the session (2026-11-13)
 
 Audit of the item and message paths (three analysts over wave 36's code) turned up two ways a player
