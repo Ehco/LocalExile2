@@ -248,6 +248,8 @@ From the repo root, in separate terminals or background jobs. Logs go to `logs/`
    - To get back to the character screen, use "Exit to Log In Screen": the client logs in again by itself.
      "Exit to Character Selection" waits for a Gateway answer that is not mapped (C→S `0x173`).
    - Create → league → class → name creates the character, plays its intro, then enters the game with it.
+   - Set the movement option to **WASD** (in Options). Click-to-move is not served: the player stays put
+     (PORTING-POE2.md, "A later client").
    - Walk with WASD (W sometimes sent nothing during testing) or by holding the mouse on the ground.
 5. **Optional, check the walk estimate.** Start the tracker before step 4.
    - `--follow` makes it wait for the client process.
