@@ -2609,11 +2609,42 @@ Punch. Drops land, and a gold pile and a scroll were picked up into the inventor
 `networking_type=predictive` in the config does not change the walk: all 152 `0x63` of that run still had x, y = 0, 0,
 so the client stayed in lockstep and the server's estimate still places the player.
 
+**Smooth movement (pull-backs and hitching), confirmed live.** Three causes.
+
+*Pull-back at walls and objects, fixed by an optional client patch.* In lockstep the echo `0x64` puts the client on
+the server's cell, and the server only estimated it: the client steers round obstacles, the estimate did not (7 to
+13 % of held walks ended 5 or more cells apart, at worst 32). A steering rule fitted to one recording did not help on
+the next, so it is not in the code. Instead `scripts/re/poe2/patch_position.py` removes the sender's lockstep test
+(the network mode is at `+0x669` on this build; `0x142122ff7`, `74 1e` → `90 90`), so `0x63` carries the client's
+cell, which the Gateway already takes. Live: 38 of 38 moves carried a cell and were echoed unchanged, no jump of 3 or
+more cells, and walls just stop the player. `scripts/re/poe2/track_player.py` records the client's cell without its
+addresses (it finds the player in memory by the spawn cell, from outside the process); it loses the player at a change
+of area.
+
+*Uneven frames, fixed in the Gateway.* With Windows' 15.6 ms timer the 33 ms frames came 31 or 46 ms apart (13 % about
+46). The Gateway now asks for 1 ms (`timeBeginPeriod`), and they come 32 to 34 ms apart.
+
+*Small pull back at turns, fixed by the same patch script.* The world handler's `0x64` case puts a lockstep client on
+the echoed cell whenever it differs (8 backward steps of 0.7 to 1.4 cells in 37 s of walking). Its test for mode 1
+(`0x142159271`, `0f 85 …` → NOPs) is removed, so under 46 cells (`0x844` squared) the client keeps its place and only
+bends its direction: no backward step in 36 s. The recorder sees whole cells, so on a diagonal about every seventh
+frame shows no change: those 63 to 73 ms gaps are not pauses.
+
+**Skill gem crash, fixed (live).** The Actor skill record of an effect with a GrantedEffects MinionType (Unearth, the
+Witch's starting gem; 51 skill gems) carries the minion list, and the client stopped on "Buffer Underflow" without it.
+`gems.py` now writes `effect.minion` into `gems.json` (rerun it) and the record sends an empty list. With that, the
+saved gem entered and Unearth played and used mana.
+
+**The camp's gates.** Its three gates to Clearfell are all real openings of the walk map, but none is drawn, so the
+north and south ones looked like walking through a wall. Only the east one is an exit (`Poe2Areas.MainExit`); seen live.
+
+**Skill bar.** Saved on the character (`set_skill_slots`) and restored on entering, as each change of area is a new
+session.
+
 **Open on this build:**
-- A saved skill gem crashes the client on entering ("Buffer Underflow"). The entry that crashed had the gem's
-  skill in the player object and no gem item; without `data/poe2/gems.json` the same character enters.
-  `Game_POE2_GEMS=0` is not enough: it leaves out the gem items, but the skills of the saved gems still go out.
-- Against walls the player is pulled back a short way: the server's walk estimate and the client disagree.
+- Wands have no basic attack, and Unearth plays and spends mana but summons nothing (no minions).
+- Monsters glide without a walk animation.
+- The arrival by a gate is a step or two from it, so a held movement key takes it straight back.
 - Flasks are not tried (`Game_POE2_FLASKS=0` here).
 
 ## Wave 38 — items can no longer be destroyed by a bad move, and one bad message no longer ends the session (2026-11-13)
