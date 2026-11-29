@@ -49,6 +49,14 @@ public static class Poe2Areas
         ["G1_2"] = [("lumbermill_exterior", "G1_town"), ("mud_entrance", "G1_3"), ("exit_woods", "G1_4")],
     };
 
+    /// <summary>Where only one of several ways to an area is taken: the cell of the one to keep. The camp has three gates to
+    /// Clearfell, but the server draws none, and walking into the north or south one looks like walking through a wall
+    /// (live 2026-11-29); the east one (seed 1) is kept. The capture's gate nearest the cell is taken.</summary>
+    static readonly Dictionary<(string Area, string Destination), (int X, int Y)> MainExit = new()
+    {
+        [("G1_town", "G1_2")] = (453, 284),
+    };
+
     static readonly HashSet<string> ExitTypes =
         ["Metadata/MiscellaneousObjects/AreaTransition", "Metadata/MiscellaneousObjects/AreaTransition_Animate"];
     const string ArrivalType = "Metadata/MiscellaneousObjects/AreaTransition_Auto";
@@ -82,6 +90,19 @@ public static class Poe2Areas
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.
             exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? exits.Count : null, Rotation: o.Rotation,
                 Model: o.Model));
+        }
+        // The client's exit index stays the one it had among all the ways out, the unused ones included.
+        foreach (var ((areaId, destination), (x, y)) in MainExit)
+        {
+            if (areaId != area.Id || ById(destination) is not { } to) continue;
+            var ways = exits.Where(e => e.DestinationHash16 == to.Hash).ToList();
+            if (ways.Count < 2) continue;
+            var kept = ways.MinBy(e => Math.Max(Math.Abs(e.GridX - x), Math.Abs(e.GridY - y)))!;
+            foreach (var unused in ways.Where(e => e != kept))
+            {
+                exits.Remove(unused);
+                notes.Add($"exit to {destination} at ({unused.GridX}, {unused.GridY}): not the gate kept, not created");
+            }
         }
         return exits;
     }
