@@ -56,6 +56,29 @@ public class Poe2AreasTests
     }
 
     [Fact]
+    public void Of_the_camps_three_gates_to_Clearfell_only_the_east_one_is_an_exit()
+    {
+        // The camp's exits as captured (seed 1): the lumbermill's and the north, east and south gates.
+        Placed[] town =
+        [
+            new(Animate, "Metadata/Terrain/Woods/Lumbermill/lumbermill_transition.ao", "town_1.arm", 115, 376, 4.61f),
+            new(Animate, Cylinder, "town_1.arm", 324, 189, MathF.PI),
+            new(Animate, Cylinder, "town_1.arm", 453, 284, 4.71f),
+            new(Animate, Cylinder, "town_1.arm", 383, 398, 0),
+        ];
+        var notes = new List<string>();
+
+        var exits = Poe2Areas.Exits(Area("G1_town"), town, notes);
+
+        Assert.Equal([(115, 376), (453, 284)], exits.Select(e => (e.GridX, e.GridY)));
+        Assert.Equal([0, 2], exits.Select(e => e.Index));
+        Assert.Equal(2, notes.Count);
+        // Coming back from Clearfell the player appears by that gate.
+        var (x, y) = Poe2Areas.Arrival(Area("G1_2").Hash, exits, town, null)!.Value;
+        Assert.Equal((461, 284), (x, y));
+    }
+
+    [Fact]
     public void An_exit_without_a_known_destination_is_left_out_with_a_note()
     {
         var notes = new List<string>();
