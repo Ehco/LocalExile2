@@ -20,7 +20,8 @@ partial class Program
     // flags (QuestFlags Ids) and activated waypoints (WorldAreas Ids).
     sealed record Poe2Ticket(ushort Area, uint Seed, ulong Instance, string Character, CharacterClass Class, int Level,
         IReadOnlyList<string> QuestFlags, IReadOnlyList<string> Waypoints, IReadOnlyList<int> Passives, uint Experience = 0, uint Gold = 0,
-        IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null);
+        IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null,
+        IReadOnlyList<int>? SkillSlots = null);
 
     // Game_POE2_TRACE=1 logs every decrypted client chunk (its first 48 bytes), to map new C→S messages.
     static readonly bool Poe2Trace = Environment.GetEnvironmentVariable("Game_POE2_TRACE") == "1";
@@ -176,7 +177,8 @@ partial class Program
                     onProgress: (experience, gold) => _ = SavePoe2Progress(remote, opening.Ticket, experience, gold),
                     gems: Poe2GemsOn ? ticket.Gems : null, onGems: gems => _ = SavePoe2Gems(remote, opening.Ticket, gems), gemTable: Poe2GemTable.Value,
                     startingGem: Poe2GemsOn, startingUncutGem: Poe2UncutGem, items: ticket.Items, onItems: items => _ = SavePoe2Items(remote, opening.Ticket, items),
-                    startingFlasks: Poe2FlasksOn);
+                    startingFlasks: Poe2FlasksOn,
+                    skillSlots: ticket.SkillSlots, onSkillSlots: slots => _ = SavePoe2SkillSlots(remote, opening.Ticket, slots));
                 if (Poe2GemTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2Gems.DefaultPath}: no gem skills, no uncut gems (scripts/re/poe2/gems.py)");
                 var clock = Stopwatch.StartNew();
@@ -255,7 +257,7 @@ partial class Program
                 string.IsNullOrEmpty(resolved.Character) ? "Exile" : resolved.Character,
                 Enum.IsDefined((CharacterClass)resolved.Class) ? (CharacterClass)resolved.Class : CharacterClass.Witch,
                 Math.Clamp(resolved.Level, 1, 100), resolved.QuestFlags ?? [], resolved.Waypoints ?? [], resolved.Passives ?? [],
-                resolved.Experience, resolved.Gold, resolved.Gems ?? [], resolved.Items ?? []);
+                resolved.Experience, resolved.Gold, resolved.Gems ?? [], resolved.Items ?? [], resolved.SkillSlots ?? []);
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}); " +
                           "Clearfell Encampment, seed 1, instance 1");
         return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, [], [], []);
@@ -285,6 +287,13 @@ partial class Program
     // bisect a client crash on an item's data (waves 30 and 32 are not verified live).
     static readonly bool Poe2GemsOn = Environment.GetEnvironmentVariable("Game_POE2_GEMS") != "0";
     static readonly bool Poe2FlasksOn = Environment.GetEnvironmentVariable("Game_POE2_FLASKS") != "0";
+
+    // The whole skill bar goes to Auth ("set_skill_slots") after each change: the next area's session starts from it.
+    static async Task SavePoe2SkillSlots(string remote, uint ticket, IReadOnlyList<int> slots)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_skill_slots", Ticket = ticket, Values = [.. slots] });
+        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} skill bar not saved: {saved.Error ?? "no answer"}");
+    }
 
     // The whole inventory goes to Auth ("set_items") after each change (wave 31).
     static async Task SavePoe2Items(string remote, uint ticket, IReadOnlyList<SavedItem> items)

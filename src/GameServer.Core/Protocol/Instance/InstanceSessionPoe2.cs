@@ -80,6 +80,8 @@ public sealed partial class InstanceSessionPoe2
     /// <param name="items">The character's saved inventory (<see cref="SavedItem"/>); <paramref name="onItems"/> gets the
     /// whole inventory to save after each change (a pickup, a move, a gem cut). <paramref name="startingFlasks"/> gives a
     /// character without flasks the two a new PoE2 character has.</param>
+    /// <param name="skillSlots">The character's saved skill bar (slot &lt;&lt; 24 | skill id), sent with the skill list on
+    /// entering; <paramref name="onSkillSlots"/> gets the whole new bar after each change.</param>
     public InstanceSessionPoe2(PlayerObjectPoe2 player, string objectType = DefaultObjectType, uint playerId = DefaultPlayerId,
         double walkSpeed = DirectionWalk.DefaultSpeed, Func<int, int, bool>? walkable = null,
         IReadOnlyList<AreaTransitionObjectPoe2>? exits = null, IReadOnlyList<Poe2Monster>? monsters = null,
@@ -92,8 +94,11 @@ public sealed partial class InstanceSessionPoe2
         Poe2Passives? passiveNodes = null, uint gold = 0, Action<uint, uint>? onProgress = null,
         IEnumerable<int>? gems = null, Action<IReadOnlyCollection<int>>? onGems = null, Poe2Gems? gemTable = null, bool startingGem = false,
         bool startingUncutGem = false, IEnumerable<SavedItem>? items = null, Action<IReadOnlyList<SavedItem>>? onItems = null,
-        bool startingFlasks = false)
+        bool startingFlasks = false, IEnumerable<int>? skillSlots = null, Action<IReadOnlyList<int>>? onSkillSlots = null)
     {
+        _onSkillSlots = onSkillSlots;
+        foreach (int saved in skillSlots ?? [])
+            if ((uint)saved >> 24 < InstanceProtocolPoe2.SkillBarSlots) _slots[(byte)((uint)saved >> 24)] = (uint)saved & 0xffffff;
         _onProgress = onProgress;
         (_player, _objectType, PlayerId, _exits, _monsters) = (player, objectType, playerId, exits ?? [], monsters ?? []);
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
@@ -282,8 +287,10 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(FlaskChargesOnKill())) yield return m;
     }
 
-    // Skill bar: slot → skill id, as the client set it (C→S 0x5c).
+    // Skill bar: slot → skill id, as the client set it (C→S 0x5c), saved with the character: each change of area is a
+    // new session.
     private readonly Dictionary<byte, uint> _slots = [];
+    private readonly Action<IReadOnlyList<int>>? _onSkillSlots;
 
     /// <summary>The slots holding each skill, as the skill list's mask.</summary>
     private ulong SlotMask(uint skillId) =>
@@ -295,6 +302,7 @@ public sealed partial class InstanceSessionPoe2
         var changed = new List<uint>();
         if (_slots.TryGetValue(slot, out uint old)) { _slots.Remove(slot); changed.Add(old); }
         if (skillId != 0 && SkillIds.Contains(skillId)) { _slots[slot] = skillId; changed.Add(skillId); }
+        if (changed.Count > 0) _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | s.Value)).Order()]);
         return changed.Count == 0 ? [] :
             [InstanceProtocolPoe2.SkillList([.. changed.Distinct().Select(id => (id, SlotMask(id)))], merge: true)];
     }

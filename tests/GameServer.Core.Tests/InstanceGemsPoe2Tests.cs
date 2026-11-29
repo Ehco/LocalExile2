@@ -67,6 +67,45 @@ public class InstanceGemsPoe2Tests
         Assert.Equal([InstanceGemsPoe2.FirstGemSkillId + 1], InstanceGemsPoe2.Skills(Table, [Poe2Gems.Encode(589, 1, 1), Poe2Gems.Encode(1, 1, 0)]).Select(s => s.Id));
     }
 
+    // Unearth (the Witch's starting gem) has a MinionType: without its (empty) minion list the client stopped on
+    // "Buffer Underflow" on entering (live 2026-11-29).
+    [Fact]
+    public void A_minion_gem_skill_carries_an_empty_minion_list()
+    {
+        var unearth = RollingSlam with
+        {
+            Effect = new Poe2Gems.Effect(332, "UnearthPlayer", 928848927, "unearth", "Unearth", Minion: true),
+            Levels = [new Poe2Gems.Level(1, 10993, [13759])],
+        };
+        var skill = InstanceGemsPoe2.Skill(unearth, 1, 0)!;
+
+        var w = new BlobWriter();
+        ActorSkillsPoe2.WriteRecord(w, skill);
+
+        var expected = new BlobWriter().U32(skill.Id).U8(0).U8(0).U32(10993).U8(0).U32(13759)
+            .U8(0).U8(0).U32(0).U32(0).U32(0).U8(0).Stats(null).U8(0).U8(0);
+        Assert.Equal(expected.ToArray(), w.ToArray());
+    }
+
+    // Each change of area is a new session: the bar is saved at each change and comes back on entering.
+    [Fact]
+    public void The_skill_bar_is_saved_and_restored()
+    {
+        IReadOnlyList<int> saved = [];
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: WarriorSkills);
+        var first = new InstanceSessionPoe2(player, onSkillSlots: slots => saved = slots);
+        first.Handle(AreaGenerated, 0);
+        uint skill = WarriorSkills[0].Id;
+
+        var echo = first.Handle(Convert.FromHexString("005C0002" + skill.ToString("X8")), 1);
+
+        Assert.Equal([2 << 24 | (int)skill], saved);
+        var second = new InstanceSessionPoe2(player, skillSlots: saved);
+        Assert.Contains(second.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(
+            InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL << 2 : 0UL))])));
+        Assert.Single(echo);
+    }
+
     [Fact]
     public void The_actor_update_adds_and_removes_skills()
     {

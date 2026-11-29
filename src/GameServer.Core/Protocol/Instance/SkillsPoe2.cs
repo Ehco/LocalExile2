@@ -6,8 +6,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// GrantedEffectStatSetsPerLevel (0xb9-byte rows) indices.</summary>
 /// <param name="AdditionalStatSetRows">The GESSPL rows of the effect's AdditionalStatSets at the gem level (a slam's
 /// first and second slam, wave 30): one more stat-set reference and one more (empty) stats list each.</param>
+/// <param name="Minion">The granted effect has a MinionType (Unearth): its record carries a list of minion entries, which
+/// the client reads even when it is empty (without it: "Buffer Underflow").</param>
 public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint StatSetsPerLevelRow,
-    IReadOnlyList<(uint Key, int Value)>? Stats = null, byte Source = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null);
+    IReadOnlyList<(uint Key, int Value)>? Stats = null, byte Source = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null,
+    bool Minion = false);
 
 /// <summary>
 /// The Actor's skill list (PORTING-POE2.md wave 21). The Actor body (0x142147300) reads it on create through
@@ -42,7 +45,7 @@ public static class ActorSkillsPoe2
     /// u32, u32, u32, u8                                  (PoE1: +0xc0, +0xc4, cooldown ms, +0xcc)
     /// compact stats list (count × (compact key, compact value)): the skill's own stats
     /// one stats list per additional stat set
-    /// only when GrantedEffects MinionType (GE +0x10d) is set: u8 count × minion entries (not written)
+    /// only when GrantedEffects MinionType (GE +0x10d) is set: u8 count × minion entries (sent empty)
     /// u8 x, then a stats list when x ≠ 0
     /// </code></summary>
     public static void WriteRecord(BlobWriter w, GrantedSkillPoe2 s)
@@ -56,6 +59,7 @@ public static class ActorSkillsPoe2
          .U32(0).U32(0).U32(0).U8(0)
          .Stats(s.Stats);
         foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
+        if (s.Minion) w.U8(0);   // no minion entries: the server summons none
         w.U8(0);
     }
 }

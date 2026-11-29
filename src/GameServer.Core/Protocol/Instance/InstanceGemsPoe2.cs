@@ -84,7 +84,7 @@ public static class InstanceGemsPoe2
     {
         if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], hand?.Stats, hand?.Source ?? 0,
-            AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null);
+            AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion);
     }
 
     /// <summary>The Actor skills of a character's saved gems (<see cref="Poe2Gems.Encode"/>), for its player object.</summary>
