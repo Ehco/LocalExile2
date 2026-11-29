@@ -165,6 +165,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Passives = [.. character?.Passives ?? []],
                     Experience = character?.Experience ?? 0, Gold = character?.Gold ?? 0,
                     Gems = [.. character?.Gems ?? []], Items = [.. character?.Items ?? []],
+                    SkillSlots = [.. character?.SkillSlots ?? []],
                 };
             }
             case "list":
@@ -234,6 +235,13 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 var r = accounts.SetGems(info.Character, req.Values ?? []);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 Console.WriteLine($"[auth] {info.Character}: gems {(req.Values ?? []).Count}");
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_skill_slots":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetSkillSlots(info.Character, req.Values ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }
             case "set_progress":
