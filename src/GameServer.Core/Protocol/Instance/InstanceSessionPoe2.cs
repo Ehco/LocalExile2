@@ -198,7 +198,6 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
-            if (AbsoluteAimAsRelative(message, now) is { } relative) message = relative;   // wave 87: 0x1a9 as its 0x1a8
             var sprint = SprintInput(message, now);
             var answers = HandleLocked(message, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
@@ -226,8 +225,6 @@ public sealed partial class InstanceSessionPoe2
             PauseMonsters(pause, now);
             return [InstanceProtocolPoe2.PauseState(pause)];
         }
-        // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): re-aims at objects, error reports, exit.
-        if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && _playerLife <= 0 && InstanceCombatPoe2.IsResurrect(message)) return Resurrect(now);
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
@@ -236,6 +233,9 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null) return [];
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
+        // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
+        // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
+        if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
             // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos Bolt is
