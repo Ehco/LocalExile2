@@ -234,10 +234,10 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on) |
 | `0x1a6` | `0x1a6` | UseSkillAt | u8 route, 3 × u32 | `0x140184cc0` (+1) |  | Not handled (not seen live) |
 | `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use) |
-| `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (wave 87: as the relative 0x1a8) |
-| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (wave 87: the hold goes on at the monster) |
+| `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
+| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster) |
 | `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
-| `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43) |
+| `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
 | `0x1b4` | `0x1b4` | - | writer: `2 1` | `0x1406363f0` |  | Not handled (catalogued, not seen live) |
 | `0x1bb` | `0x1bb` | - | writer: `2 1 4 4` | `0x140251bf0` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x1bc` | `0x1bc` | - | writer: `2 1 1 4 c141d08330 4 1 1` | `0x140c8eb00` |  | Not handled (catalogued, not seen live) |

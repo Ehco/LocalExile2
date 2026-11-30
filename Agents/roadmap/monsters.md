@@ -33,15 +33,21 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Known:** PoE2 monsters spawn, chase, attack, hit and die; magic, rare and unique rarity follow WorldAreas
   (PORTING-POE2.md waves 23, 45, 49, 66).
-  Emerge monsters (e.g. `HuhuGrubLarvaeEmerge.ot`, a Transitionable with `basic_action = "Emerge"`) are created
-  unrendered and only appear on `on_start_Emerge`, which the server never sends, so larvae pop in when they attack.
-  The server tracks stun and heavy stun (wave 63), but the client's stun bar messages are not mapped.
-- **Start:** how a basic action (not a skill) is encoded in the monster's action start (`0x1c8`) and the Emerge
-  action's id; the same path gives burrowing (the Devourer), spawn-in and death animations.
-  Then the stun bar / heavy stun messages, and strongboxes with their monster waves (wave 68 leaves them out).
-  The boss framework (bosses' health bar, arena lock, phases) is in progress as its own work.
-- **Done when:** larvae rise from the ground near the player, bosses burrow and emerge, the stun bar fills, and
-  strongboxes spawn their waves as in the official game.
+  A basic action is `0x1c8` with skill id `HASH16 & 0x3fff` (statically; waves 80, 89): emerge monsters rise and
+  bosses play their stances behind `Game_POE2_BOSS_BASIC_ACTIONS=1`, none seen live.
+  Stun follows the game data and the actor animation `0x1fc` is decoded (wave 82, behind `Game_POE2_STUN=1`).
+  The stun bar's fill is the Actor's poise state (`+0x4e8`), read only in the creation blob: no update message for it
+  was found.
+- **Start:** the live checks of waves 80, 82 and 89 (does the client accept the basic action ids?).
+  The stun bar's value message (Frida on `0x142156c70` against a real stun); freeze and electrocute bars.
+  The action end S→C `0x1ca` (its layout), so an emerge or stance ends cleanly.
+  Bosses burrowing and emerging through the framework (the Devourer's Emerge3 / Submerge).
+  Boss hits on the player with their damage type and ailments (wave 89 records them in the audit's `--json`), and the
+  ground damage over time of the vomit and breath moves; the six `UNSURE` moves of `boss_skill_audit.py`; PoB floors
+  the monster damage table before the multiplier, we do not.
+  Strongboxes with their monster waves (wave 68 leaves them out).
+- **Done when:** bosses burrow and emerge, the stun bar fills, boss hits carry their ailments, and strongboxes spawn
+  their waves as in the official game.
 
 ## 4. Server design
 
@@ -52,3 +58,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The estimate walks at the client's rolled speed (the status's monster walk speed entry).
   Still missing are the client's monster controller (its own re-paths, frozen far monsters) and the 5–50 ms until the
   client applies an order ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
+- **PoE2 monster position sync** (PORTING-POE2.md wave 85): bodies, routing round them, a drift bound, a resync and
+  body-edge reach are written and off by default.
+  Measure them live (`track_monsters.py` with `Game_POE2_MONSTER_CROWD=1`, then body reach and resync), then turn on
+  what helps.
+  Map the client's PoE2 body test (PoE1's `0x141e61540` equivalent) to replace the circle radii, and check whether the
+  PoE2 Move action uses the 100-expansion pathfinder; knockback is not sent yet.

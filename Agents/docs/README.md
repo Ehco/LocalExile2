@@ -37,6 +37,13 @@ Protocol reference and reverse-engineering notes for the Path of Exile 3.29.3b c
 | [protocol/06-debugging-log.md](protocol/06-debugging-log.md) | every live run, crash and fix, and lessons |
 | [protocol/address-index.md](protocol/address-index.md) | all client addresses by subsystem |
 
+## PoE2 (Steam build 26744644)
+| Doc | Content |
+|---|---|
+| [../../HANDOFF-POE2.md](../../HANDOFF-POE2.md) | the PoE2 port's handoff: where it stands, setting up, live tests, switches, next steps, the wave index |
+| [../../PORTING-POE2.md](../../PORTING-POE2.md) | the wave-by-wave findings: addresses, message layouts, live results |
+| [poe2-client-messages.md](poe2-client-messages.md) | every C→S message of the PoE2 client: code and wire ids, layout, builder, live counts, how the Gateway handles it |
+
 ## Generated references
 | Doc | Content |
 |---|---|

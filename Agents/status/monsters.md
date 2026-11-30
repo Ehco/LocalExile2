@@ -119,7 +119,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   each area's own numbers, and a data-driven boss framework with scripts for the Act 1 bosses and later ones (behind
   `Game_POE2_BOSSES=1`); decoded statically and unit-tested, not seen live.
   Phase thresholds come from guides (the AI files are server-side).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78.
+  Boss moves are audited against the game data (Act 2/3 attack multipliers fixed), their stance and emerge basic
+  actions are sent as `0x1c8` behind `Game_POE2_BOSS_BASIC_ACTIONS=1`, and one scale sets boss damage
+  (`Game_POE2_BOSS_DAMAGE_SCALE`, default 0.5; Path of Building PoE2 confirms base damage ignores the attack time).
+  Emerge monsters (the Mud Burrow's larvae) wait hidden or in their burrows and rise when the player comes within 24
+  cells: the Emerge basic action (`0x1c8`, skill `0x0101`) and the Transitionable step (`0x2f9`); monsters whose
+  Transitionable carries their aggro sound step it on aggro.
+  Monsters are light- and heavy-stunned by the game data's rules; the `0x1fc` animation and player stun are behind
+  `Game_POE2_STUN=1`.
+  Monster bodies, routing round them, a drift bound, a resync and body-edge melee reach are written and off by default
+  (`Game_POE2_MONSTER_CROWD=1`, `Game_POE2_MONSTER_BODY_REACH=1`, `Game_POE2_MONSTER_RESYNC`).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78, 80, 82, 85, 89.
 
 ## Not working yet
 
