@@ -102,6 +102,18 @@ features.
   whole-unique native acquisition/tooltip behavior, nonpositive-duration policy, official fractional rounding and
   queued native timer/predictor presentation remain open. See protocol 13 §8 and the items status.
 
+### PoE2: runes, soul cores, omens and the other crafting items (Steam build 26744644)
+
+- **Known:** every PoE2 crafting currency has a server rule (PORTING-POE2.md waves 69–72); runes, soul cores and
+  idols socket by rule, and omens toggle by rule, in tests only.
+  Their items cannot exist yet: the SoulCore and Toggleable components' data are not decoded, so they are not in
+  `item-types.json`.
+  Catalysts (magic-properties bit 9) and Jeweller's Orbs on socketed gems (they live in the skill slots, which
+  `0x8f` cannot reach) are not done; whether a chest's opening animation plays is not seen live.
+- **Start:** the SoulCore and Toggleable component readers; the use-on-gem path for the skill slots; bit 9.
+- **Done when:** runes and soul cores drop, socket and show their stats, omens and catalysts work, and Jeweller's
+  Orbs change a socketed gem's sockets.
+
 ## 4. Server design
 
 - **Editable game data and limits:** the SQLite overlay, snapshot/reload foundation, mod roll ranges and item limits are

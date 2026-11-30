@@ -46,7 +46,7 @@ public class ServerObjectPoe2Tests
     public void Types_with_a_component_the_server_cannot_write_are_not_serialized()
     {
         Assert.True(ServerObjectPoe2.CanSerialize(NpcComponents));
-        Assert.False(ServerObjectPoe2.CanSerialize([.. NpcComponents, "ControlZone"]));   // RenlyIntro
+        Assert.False(ServerObjectPoe2.CanSerialize([.. NpcComponents, "ControlZone"]));   // an NPC with a zone (RenlyIntro is let through by its path)
         Assert.False(ServerObjectPoe2.CanSerialize(["Animated", "Positioned"]));          // Positioned comes first
         Assert.False(ServerObjectPoe2.CanSerialize([]));
         Assert.Throws<ArgumentException>(() => new ServerObjectPoe2("x", 0, 0, ["Positioned", "ControlZone"]).Blob());
@@ -106,7 +106,7 @@ public class ServerObjectPoe2Tests
               "talk":[{"index":0,"category":"Gossip","requires":[],"excludes":[],"start":["UnaIntroduced"],"finish":"UnaIntroduced","script":""},
                       {"index":21,"category":"BuyItems","requires":[],"excludes":[],"start":[],"finish":null,"script":""},
                       {"index":2,"category":"Gossip","requires":["Met-Renly"],"excludes":["IronCountKilled"],"start":[],"finish":"UnaRenlyGossipSeen","script":"triggerer.FinishNPCChat();"}]},
-             {"id":"Metadata/NPC/Four_Act1/RenlyIntro","components":["Positioned","Animated","NPC","StateMachine","ControlZone"],"model":null,"sharedStates":[],"questFlagStates":[],"talk":[]}
+             {"id":"Metadata/NPC/Four_Act1/OtherZoneNpc","components":["Positioned","Animated","NPC","StateMachine","ControlZone"],"model":null,"sharedStates":[],"questFlagStates":[],"talk":[]}
             ]
             """);
         try
@@ -129,7 +129,7 @@ public class ServerObjectPoe2Tests
             var notes = new List<string>();
             var placed = Poe2ServerObjects.InArea(
                 [new("Metadata/NPC/Four_Act1/Una", "Metadata/NPC/Una.ao", "room", 282, 252, 1.5f),
-                 new("Metadata/NPC/Four_Act1/RenlyIntro", null, "room", 300, 250, 0),
+                 new("Metadata/NPC/Four_Act1/OtherZoneNpc", null, "room", 300, 250, 0),
                  new("Metadata/Monsters/Zombie", null, "room", 1, 1, 0)], types, notes);
 
             var o = Assert.Single(placed);
@@ -137,7 +137,7 @@ public class ServerObjectPoe2Tests
             Assert.Equal([1], o.SharedStates);
             Assert.Equal(una.Talks.Keys.Order(), o.Talks.Keys.Order());
             Assert.Equal([0], o.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased" }).SharedStates);
-            Assert.Contains(notes, n => n.Contains("RenlyIntro") && n.Contains("ControlZone"));
+            Assert.Contains(notes, n => n.Contains("OtherZoneNpc") && n.Contains("ControlZone"));
         }
         finally { File.Delete(path); }
     }
@@ -147,4 +147,23 @@ public class ServerObjectPoe2Tests
     {
         Assert.Empty(Poe2ServerObjects.Load(Path.Combine(Path.GetTempPath(), $"none-{Guid.NewGuid():N}.json")));
     }
+
+    // A variant with no options of its own offers the base NPC's (RenlyIntro offered Renly's quest and reward, live).
+    [Fact]
+    public void An_npc_variant_without_options_takes_the_base_npcs()
+    {
+        var talk = new NpcTalk[] { new(16, "Quests", [], [], ["MudBurrowerQuestReceived"], "MudBurrowerQuestReceived", "") };
+        var rows = new Poe2ServerObjects.ObjectType[]
+        {
+            new("Metadata/NPC/Four_Act1/Renly", ["Positioned", "NPC"], Talk: talk),
+            new("Metadata/NPC/Four_Act1/RenlyIntro", ["Positioned", "NPC"]),
+            new("Metadata/NPC/Four_Act1/Finn", ["Positioned", "NPC"]),
+        };
+
+        var types = Poe2ServerObjects.WithBaseTalks(rows).ToDictionary(t => t.Id);
+
+        Assert.Equal(["MudBurrowerQuestReceived"], types["Metadata/NPC/Four_Act1/RenlyIntro"].Talks[16].Start!);
+        Assert.Empty(types["Metadata/NPC/Four_Act1/Finn"].Talks);
+    }
 }
+

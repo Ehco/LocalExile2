@@ -1,0 +1,809 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// The Act 1 bosses on the boss framework (PORTING-POE2.md, wave 76): the thirteen WorldAreas G1_* bosses and the
+/// King in the Mists, with their phase forms and adds. The moves name each variety's own GrantedEffects (build
+/// 26744644); cooldowns are the effects' GrantedEffectsPerLevel ones, damage the level's BaseMultiplier (the
+/// framework's default) unless a move says otherwise. The phase thresholds, radii and telegraph times are not in the
+/// client (the .ais files are not in the bundles): they come from the public guides (maxroll's Act 1 boss guide,
+/// poe2wiki, poe2db) and are marked "ours" where no source gives a number.
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    static partial void RegisterAct1Bosses(BossRegistryPoe2 registry)
+    {
+        foreach (var (keys, script) in Act1BossScripts.All) registry.Add(keys, script);
+    }
+}
+
+/// <summary>The Act 1 boss scripts, by MonsterVarieties Id (the campaign row and its CampaignSTANDALONE copy).</summary>
+public static class Act1BossScripts
+{
+    // ---- The Bloated Miller (G1_1, level 1): melee combos, the saw slam's line, three charges, Drowned risen. ----
+    public const string Miller = "Metadata/Monsters/SwollenMiller/SwollenMillerBoss";
+    /// <summary>The Drowned the Miller raises (SSMMillerZombieHoardSpawn's alternate_minion 1046, a register of these).</summary>
+    public const string MillerDrowned = "Metadata/Monsters/Zombies/Lumberjack/LumberingDrownedUnarmedHighAggroRangeMiller";
+
+    public static BossScriptPoe2 MillerScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5 },
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        Adds = [(MillerDrowned, 6)],
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("SwollenMillerMeleeCombo2", weight: 4),
+                    BossMovePoe2.Melee("SwollenMillerMeleeSlap", weight: 2),
+                    BossMovePoe2.Melee("SwollenMillerMeleeBackhand", weight: 2),
+                    BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 0.9, weight: 2, cooldown: 6, at: BossAim.Self),
+                    // The saw slam: a long straight shockwave (melee_range_+ 45).
+                    BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 45, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 9),
+                    BossMovePoe2.Line("SwollenMillerChargeNear", lengthCells: 30, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8).Tune(min: 12),
+                    BossMovePoe2.Line("SwollenMillerChargeFar", lengthCells: 55, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8).Tune(min: 25),
+                    BossMovePoe2.Summon("GTSwollenMillerZombieSummon", MillerDrowned, count: 3, cooldown: 12),
+                ],
+            },
+            // The Enraged table charge (TCSwollenMillerChargeEnraged, cd 8 against 10): no source gives the threshold; ours 50 %.
+            new BossPhasePoe2("enraged", EnterBelow: 0.5)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("SwollenMillerMeleeCombo2", weight: 4),
+                    BossMovePoe2.Melee("SwollenMillerMeleeSlap", weight: 2),
+                    BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 0.9, weight: 2, cooldown: 6, at: BossAim.Self),
+                    BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 45, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 9),
+                    BossMovePoe2.Line("TCSwollenMillerChargeEnraged", lengthCells: 50, widthCells: 7, delaySeconds: 1.0, weight: 2, cooldown: 8).Tune(min: 15),
+                    BossMovePoe2.Summon("GTSwollenMillerZombieSummon", MillerDrowned, count: 3, cooldown: 12),
+                ],
+            },
+        ],
+        KillFlags = ["MillerDefeated"],
+    };
+
+    // ---- Beira of the Rotten Pack (G1_2, level 2): frost shards, spike fields; phase 2 at 80 % (maxroll). ----
+    public const string Beira = "Metadata/Monsters/Hags/UrchinHagBoss";
+    public const string BeiraWolf = "Metadata/Monsters/Wolves/RottenWolfHagSummonedDead";
+
+    public static BossScriptPoe2 BeiraScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1 },
+        Arena = new BossArenaPoe2 { RadiusCells = 70, ResetAfterSeconds = 8 },
+        Adds = [(BeiraWolf, 6)],
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("MeleeAtAnimationSpeedUnique", weight: 2),
+                    BossMovePoe2.Projectile("HagBossIceSpear", weight: 4).Spell(4.25),
+                    BossMovePoe2.Cone("HagBossIceShard", rangeCells: 40, halfAngle: 90, delaySeconds: 0.8, weight: 2, cooldown: 6.5).Spell(2.5),
+                    // "Rotten!": runes scattered round the player, spikes impale them; stand where they are fewest.
+                    BeiraRunes("GTCarrionCroneIceSpikeFieldEnemyTargeted", around: BossAim.Target, count: 9, spreadCells: 16, cooldown: 10, weight: 2),
+                ],
+            },
+            new BossPhasePoe2("two", EnterBelow: 0.8)
+            {
+                States = [("raising_wolves", 1)],
+                Moves =
+                [
+                    BossMovePoe2.Melee("MeleeAtAnimationSpeedUnique", weight: 2),
+                    BossMovePoe2.Projectile("HagBossIceSpear", weight: 3).Spell(4.25),
+                    BossMovePoe2.Cone("HagBossIceShard", rangeCells: 40, halfAngle: 90, delaySeconds: 0.8, weight: 2, cooldown: 6.5).Spell(2.5),
+                    BeiraRunes("GTCarrionCroneIceSpikeFieldEnemyTargeted", around: BossAim.Target, count: 9, spreadCells: 16, cooldown: 10, weight: 2),
+                    // "Rotten!" over the whole arena (Rotting Chill): many small runes round her, with gaps.
+                    BeiraRunes("GTCarrionCroneIceSpikeField", around: BossAim.Self, count: 18, spreadCells: 32, cooldown: 15, weight: 1),
+                    // "Swell!" (Creeping Frost Nova): about 1 s of charge, then a ring crawling outward, several cold hits.
+                    BossMovePoe2.Custom("GTCarrionCroneFrostWaves", (b, cast) => CreepingNova(b, cast, chargeSeconds: 1.0, fromCells: 3,
+                        toCells: 30, cellsPerSecond: 9, bandCells: 3, everySeconds: 0.35, damage: SpellDamage(b, 1.0)), weight: 1, cooldown: 11, maxCells: 30),
+                    BossMovePoe2.Cone("HagExpandingConeTest", rangeCells: 35, halfAngle: 30, delaySeconds: 1.2, weight: 1, cooldown: 8).Spell(2.5),
+                    // "Feed!" (My Pets Hunger): the burst that raises the undead wolves deals no damage (a summon move).
+                    BossMovePoe2.Summon("GTCarrionCroneWolfSummon", BeiraWolf, count: 4, cooldown: 25),
+                    // "Be still!" (the .ot plays it on EGCarrionCroneCorpseDetonate: HagBossDetonateDead, 2 s fuse): large
+                    // circles that explode after the delay, dodged side to side.
+                    BossMovePoe2.Custom("EGCarrionCroneCorpseDetonate", (b, cast) => ScatterCircles(b, cast, b.PlayerCell(cast.Start), count: 3,
+                        spreadCells: 14, radiusCells: 9, delaySeconds: 2.0, onTarget: true, damage: SpellDamage(b, 12.5)), weight: 1, cooldown: 10, maxCells: 40),
+                ],
+            },
+        ],
+    };
+
+    /// <summary>Beira's "Rotten!" ice spikes: <paramref name="count"/> small runes (4 cells) scattered within
+    /// <paramref name="spreadCells"/> of the player or of her, impaling 2.7 s after the action (the .ot's line delay, the
+    /// runes' time on the ground).</summary>
+    static BossMovePoe2 BeiraRunes(string effect, BossAim around, int count, double spreadCells, double cooldown, int weight) =>
+        BossMovePoe2.Custom(effect, (b, cast) => ScatterCircles(b, cast, around == BossAim.Self ? cast.From : b.PlayerCell(cast.Start),
+            count, spreadCells, radiusCells: 4, delaySeconds: 2.7, onTarget: around == BossAim.Target, damage: SpellDamage(b, 4.5)), weight: weight, cooldown: cooldown, maxCells: 45);
+
+    /// <summary>
+    /// Circles scattered round <paramref name="centre"/> (uniform over the disc, the session's random), each hitting after
+    /// <paramref name="delaySeconds"/> a player inside it; the first on the centre when <paramref name="onTarget"/>. Ours: the
+    /// client draws the runes from the skill itself, and whether it places them where the server's are (a seed in the
+    /// action?) is to see live; the gaps are what the guides describe.
+    /// </summary>
+    public static IEnumerable<byte[]> ScatterCircles(BossContextPoe2 b, BossMoveCastPoe2 cast, (int X, int Y) centre, int count,
+        double spreadCells, double radiusCells, double delaySeconds, bool onTarget, (int Min, int Max)? damage = null)
+    {
+        double at = cast.Start + delaySeconds;
+        for (int k = 0; k < count; k++)
+        {
+            var c = centre;
+            if (k > 0 || !onTarget)
+            {
+                double r = spreadCells * Math.Sqrt(b.Random.NextDouble()), angle = b.Random.NextDouble() * 2 * Math.PI;
+                c = ((int)Math.Round(centre.X + Math.Cos(angle) * r), (int)Math.Round(centre.Y + Math.Sin(angle) * r));
+            }
+            var circle = c;
+            b.Schedule(at, t => b.HitCircle(circle, radiusCells, damage ?? cast.Damage, t));
+        }
+        return [];
+    }
+
+    /// <summary>
+    /// A nova crawling outward from the boss's cell: after <paramref name="chargeSeconds"/> its front leaves
+    /// <paramref name="fromCells"/> at <paramref name="cellsPerSecond"/> up to <paramref name="toCells"/>; every
+    /// <paramref name="everySeconds"/> a player within <paramref name="bandCells"/> of the front takes a hit (several
+    /// instances for one who stays in it, none for one inside or outside the ring).
+    /// </summary>
+    public static IEnumerable<byte[]> CreepingNova(BossContextPoe2 b, BossMoveCastPoe2 cast, double chargeSeconds, double fromCells,
+        double toCells, double cellsPerSecond, double bandCells, double everySeconds, (int Min, int Max)? damage = null)
+    {
+        var centre = cast.From;
+        double start = cast.Start + chargeSeconds, end = start + (toCells - fromCells) / cellsPerSecond;
+        for (double at = start; at <= end + 1e-9; at += everySeconds)
+        {
+            double front = fromCells + (at - start) * cellsPerSecond;
+            b.Schedule(at, t =>
+            {
+                var p = b.PlayerCell(t);
+                double d = Math.Sqrt((double)(p.X - centre.X) * (p.X - centre.X) + (double)(p.Y - centre.Y) * (p.Y - centre.Y));
+                return Math.Abs(d - front) <= bandCells ? b.HitCircle(centre, front + bandCells, damage ?? cast.Damage, t) : [];
+            });
+        }
+        return [];
+    }
+
+    // ---- The Devourer (G1_3 Mud Burrow, level 3): head; the tail joins at 75 % (maxroll). ----
+    public const string Devourer = "Metadata/Monsters/MudBurrower/MudBurrowerHeadBoss";
+    public const string DevourerTail = "Metadata/Monsters/MudBurrower/MudBurrowerTailBoss_";
+    public const string DevourerGrub = "Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeEmergeSummoned1_";
+
+    public static BossScriptPoe2 DevourerScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 40, Seconds = 1 },
+        Arena = new BossArenaPoe2 { RadiusCells = 70, ResetAfterSeconds = 8 },
+        Adds = [(DevourerTail, 1), (DevourerGrub, 8)],
+        Phases =
+        [
+            new BossPhasePoe2("head", EnterBelow: 1.0)
+            {
+                Moves = DevourerHeadMoves,
+            },
+            new BossPhasePoe2("tail", EnterBelow: 0.75)
+            {
+                UntargetableSeconds = 2,
+                OnEnter = (b, now) => b.Summon(DevourerTail, 1, b.Cell(now), 25, now),
+                Moves = DevourerHeadMoves,
+            },
+        ],
+        KillFlags = ["MudBurrowerQuestDefeatedMudBurrower"],
+    };
+
+    static BossMovePoe2[] DevourerHeadMoves =>
+    [
+        BossMovePoe2.Melee("MeleeMudBurrowerBite", weight: 3),
+        BossMovePoe2.Melee("MeleeMudBurrowerLeftCleave", weight: 2),
+        BossMovePoe2.Melee("MeleeMudBurrowerRightCleave", weight: 2),
+        BossMovePoe2.Projectile("MPAMudBurrowerBloodProj", weight: 3),
+        // Submerge: dives and resurfaces (a ring on emerge, −50 %).
+        BossMovePoe2.Circle("MudBurrowerBurrowSpam", radiusCells: 10, delaySeconds: 1.4, weight: 1, cooldown: 3, at: BossAim.Target),
+        // Eruption: under the player, a big emerge slam (×3), insects.
+        BossMovePoe2.Circle("MudBurrowerEpicBurrowNoRetarget", radiusCells: 16, delaySeconds: 2.2, weight: 1, cooldown: 14, at: BossAim.Target),
+        // Toxic slam: the head turns green, then slams in front (×4, poison).
+        BossMovePoe2.Cone("GAMudBurrowerHeadSlam", rangeCells: 25, halfAngle: 35, delaySeconds: 1.6, weight: 1, cooldown: 12).Tune(max: 30),
+        // Poison barrage: sprays side to side.
+        BossMovePoe2.Cone("MudBurrowerGoopGT", rangeCells: 45, halfAngle: 60, delaySeconds: 1.2, weight: 1, cooldown: 16),
+    ];
+
+    public static BossScriptPoe2 DevourerTailScript => new()
+    {
+        ShowBar = false,
+        Adds = [(DevourerGrub, 4)],
+        Phases =
+        [
+            new BossPhasePoe2("tail", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Circle("MudBurrowerTailSweepGA", radiusCells: 18, delaySeconds: 0.9, weight: 3, at: BossAim.Self, maxCells: 20),
+                    BossMovePoe2.Circle("MudBurrowerTailSlamGA", radiusCells: 12, delaySeconds: 1.2, weight: 2, cooldown: 12, at: BossAim.Target),
+                    BossMovePoe2.Circle("MudBurrowerTailSlamFarGA", radiusCells: 12, delaySeconds: 1.4, weight: 1, cooldown: 12, at: BossAim.Target).Tune(min: 20),
+                    BossMovePoe2.Summon("SSMMudBurrowerGrubs", DevourerGrub, count: 4, cooldown: 12),
+                ],
+            },
+        ],
+    };
+
+    // ---- The Brambleghast (G1_4 Grelwood, level 4). ----
+    public const string Brambleghast = "Metadata/Monsters/CarnivorousPlantEater/OldForest/CarnivorousPlantEaterOldForest_";
+    public const string ViciousVine = "Metadata/Monsters/CarnivorousPlantEater/OldForest/CarnivorousPlantEaterVineOldForest";
+    public const string VolatileOrchard = "Metadata/Monsters/CarnivorousPlantEater/OldForest/CarnivorousPlantEaterTreeVolatile__";
+
+    public static BossScriptPoe2 BrambleghastScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1, StartStates = [("faded", 1)] },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Adds = [(ViciousVine, 6), (VolatileOrchard, 4)],
+        OnAggro = (b, now) => b.SetState("faded", 0),
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("MeleeAtAnimationSpeedBoss", weight: 4),
+                    // Vine Sunder: the ground ruptures in a line of vines.
+                    BossMovePoe2.Line("GTAzmeriCarnivorousPlantVineCascade", lengthCells: 40, widthCells: 6, delaySeconds: 1.3, weight: 2, cooldown: 16.5),
+                    BossMovePoe2.Projectile("CarnivorousPlantOrbProjectile", weight: 1, cooldown: 26.5).Spell(3.2),
+                    BossMovePoe2.Summon("EASAzmeriCarnivorousPlantScreechVines", ViciousVine, count: 4, cooldown: 30),
+                    // Volatile Slam: purple growths slam the ground (HammerVine ×4.2) — very high damage.
+                    BossMovePoe2.Circle("EASCarnivorousPlantBossHammerSlam", radiusCells: 14, delaySeconds: 2.0, weight: 1, cooldown: 30, at: BossAim.Target, damageMore: 4.2),
+                    BossMovePoe2.Summon("GTCarnivorousPlantBossVolatileTrees", VolatileOrchard, count: 3, cooldown: 32.5),
+                ],
+            },
+        ],
+    };
+
+    // ---- The Rust King (G1_5 Red Vale, level 5): emerges after the obelisks. ----
+    public const string RustKing = "Metadata/Monsters/RustKing/TheRustKingBoss";
+    public const string RustKingSoldier = "Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierOneHandSwordBoss";
+    public const string RustKingShield = "Metadata/Monsters/SkeletonSoldier/Rusted/RustedSoldierOneHandSwordShieldBoss_";
+
+    public static BossScriptPoe2 RustKingScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 2, StartStates = [("pre_emerge_hidden", 1)] },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Adds = [(RustKingSoldier, 6), (RustKingShield, 4)],
+        OnAggro = (b, now) => b.SetState("pre_emerge_hidden", 0),
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("RustKingMeleeClawSwipe", weight: 3),
+                    BossMovePoe2.Melee("RustKingMeleeWeaponSlash", weight: 3),
+                    // Shard whip: the combo reaching 20 cells.
+                    BossMovePoe2.Line("RustKingMeleeCombo", lengthCells: 22, widthCells: 5, delaySeconds: 0.9, weight: 1, cooldown: 20).Tune(hits: 3, every: 0.5),
+                    // Claw cascade: shards impale the ground in a line.
+                    BossMovePoe2.Line("RustKingClawCascadeEAA", lengthCells: 40, widthCells: 5, delaySeconds: 1.1, weight: 2, cooldown: 10, damageMore: 1.4),
+                    // Sword scatter / rain: swords around, then down.
+                    BossMovePoe2.Circle("RustKingSwordRainEAA", radiusCells: 7, delaySeconds: 1.5, weight: 2, cooldown: 7, at: BossAim.Target, damageMore: 0.35).Tune(hits: 3, every: 0.4),
+                    // Rust volley: a fan of piercing projectiles across the ground.
+                    BossMovePoe2.Cone("RustKingHurricaneProjectile", rangeCells: 60, halfAngle: 25, delaySeconds: 1.2, weight: 1, cooldown: 15),
+                    BossMovePoe2.Summon("RustKingBossSummonSkeletonsGT", RustKingSoldier, count: 3, cooldown: 20),
+                ],
+            },
+        ],
+        KillFlags = ["TreeOfSoulsRedValeBossSlain"],
+    };
+
+    // ---- The Rotten Druid (G1_6 Grim Tangle level 6; G1_10 Root Hollow level 15). ----
+    public const string RottenDruid = "Metadata/Monsters/BeehiveBehemoth/FungusBehemoth";
+    public const string RottenVine = "Metadata/Monsters/BeehiveBehemoth/FungusBehemothVine";
+
+    public static BossScriptPoe2 RottenDruidScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1 },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Adds = [(RottenVine, 6)],
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("MeleeAtAnimationSpeedUnique", weight: 3),
+                    // Three mortars at the player's feet.
+                    BossMovePoe2.Circle("MMSFungusBehemothProjectile", radiusCells: 6, delaySeconds: 1.3, weight: 3, at: BossAim.Target).Tune(min: 12, hits: 3, every: 0.2).Spell(4.75),
+                    BossMovePoe2.Circle("EASFungusBehemothBarrage", radiusCells: 6, delaySeconds: 1.0, weight: 1, cooldown: 12, at: BossAim.Target).Tune(hits: 5, every: 0.3).Spell(4.75),
+                    // Rock Smash: the boulder thrown (×3.5, unavoidable by dodge roll per the data, a dodge cue in game).
+                    BossMovePoe2.Circle("GPSFungusBehemothTreeTrunk", radiusCells: 10, delaySeconds: 2.0, weight: 1, cooldown: 25, at: BossAim.Target, damageMore: 3.5),
+                    // Fungal slam around himself.
+                    BossMovePoe2.Circle("FungusBehemothWarpEnemiesToSwamp", radiusCells: 26, delaySeconds: 1.8, weight: 1, cooldown: 20, at: BossAim.Self),
+                    BossMovePoe2.Summon("SSMFungusBehemothVine", RottenVine, count: 3, cooldown: 16),
+                ],
+            },
+        ],
+    };
+
+    // ---- Lachlann of Endless Lament (G1_7 Cemetery, level 7). ----
+    public const string Lachlann = "Metadata/Monsters/BitterGuy/BitterGuyBoss";
+    public const string LachlannWife = "Metadata/Monsters/BitterGuy/BitterGuyWifeChasingDaemon";
+    public const string LachlannSurge = "Metadata/Monsters/BitterGuy/BitterGuyWifeSurge";
+
+    public static BossScriptPoe2 LachlannScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1.5 },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Adds = [(LachlannWife, 2), (LachlannSurge, 3)],
+        OnAggro = (b, now) => b.SetState("fight", 1),
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("BitterGuyMelee", weight: 4),
+                    BossMovePoe2.Melee("BitterGuySweepMelee", weight: 2),
+                    // Sword slam in front, then behind.
+                    BossMovePoe2.Circle("BitterGuySlam", radiusCells: 12, delaySeconds: 1.0, weight: 2, cooldown: 7, at: BossAim.Ahead),
+                    // Earthquake: the 60° cone of upturned earth, 3–5 waves.
+                    BossMovePoe2.Cone("BitterGuyBrutusSlam", rangeCells: 50, halfAngle: 30, delaySeconds: 1.6, weight: 1, cooldown: 20),
+                    // Spirit burrow: the ghost that chases the player.
+                    BossMovePoe2.Summon("BitterGuySummonWife", LachlannWife, count: 1, cooldown: 30),
+                    // Barrage / eruption: three spirits.
+                    BossMovePoe2.Summon("BitterGuySummonSwarm", LachlannSurge, count: 1, cooldown: 20),
+                ],
+            },
+        ],
+        KillFlags = ["BitterGuyDestroyed"],
+    };
+
+    // ---- Draven, the Eternal Praetor (G1_8, level 8); spirits at 75 %. ----
+    public const string Draven = "Metadata/Monsters/HusbandMonster/HusbandMonster";
+    public const string DravenApparition = "Metadata/Monsters/HusbandMonster/HusbandMonsterApparition";
+    public const string AsiniaApparition = "Metadata/Monsters/WifeMonster/WifeMonsterApparition_";
+
+    public static BossScriptPoe2 DravenScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1.5 },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Adds = [(AsiniaApparition, 1)],
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = DravenMoves(false) },
+            new BossPhasePoe2("spirits", EnterBelow: 0.75)
+            {
+                States = [("spirits", 1)],
+                Moves = DravenMoves(true),
+            },
+        ],
+        KillFlags = ["BitterGuyHusbandDefeated"],
+    };
+
+    static BossMovePoe2[] DravenMoves(bool spirits) =>
+    [
+        BossMovePoe2.Melee("MeleeAtAnimationSpeedBoss", weight: 4),
+        BossMovePoe2.Melee("HusbandMonsterComboAttack", weight: 1, cooldown: 9),
+        // Soul-rending slash: the sweep firing projectiles.
+        BossMovePoe2.Cone("HusbandMonsterCleave", rangeCells: 35, halfAngle: 45, delaySeconds: 0.9, weight: 2, cooldown: 7),
+        // Perishing sunder: a line widening to the sides (the fire wake).
+        BossMovePoe2.Line("HusbandMonsterBlazingLance", lengthCells: 50, widthCells: 8, delaySeconds: 1.4, weight: 1, cooldown: 13.5),
+        BossMovePoe2.Line("DTTHusbandDash", lengthCells: 46, widthCells: 5, delaySeconds: 0.6, weight: 1, cooldown: 6).Tune(min: 20),
+        .. spirits ? (BossMovePoe2[])[
+            BossMovePoe2.Cone("HusbandMonsterCleaveEmpowered", rangeCells: 40, halfAngle: 55, delaySeconds: 1.0, weight: 2, cooldown: 9),
+            BossMovePoe2.Summon("EASHusbandCallSpirits", AsiniaApparition, count: 1, cooldown: 25),
+        ] : [],
+    ];
+
+    // ---- Asinia, the Praetor's Consort (G1_9, level 8); spirits at 75 %. ----
+    public const string Asinia = "Metadata/Monsters/WifeMonster/WifeMonster";
+    public const string BoneWall = "Metadata/Monsters/WifeMonster/WifeMonsterBoneWall";
+
+    public static BossScriptPoe2 AsiniaScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1.5 },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Adds = [(DravenApparition, 1), (BoneWall, 8)],
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = AsiniaMoves(false) },
+            new BossPhasePoe2("spirits", EnterBelow: 0.75)
+            {
+                States = [("spirits", 1)],
+                Moves = AsiniaMoves(true),
+            },
+        ],
+        KillFlags = ["BitterGuyWifeDefeated"],
+    };
+
+    static BossMovePoe2[] AsiniaMoves(bool spirits) =>
+    [
+        BossMovePoe2.Melee("MeleeAtAnimationSpeedUnique", weight: 4),
+        BossMovePoe2.Melee("WifeMonsterComboAttack", weight: 1, cooldown: 5),
+        // At range: the cone of ground upheaval.
+        BossMovePoe2.Cone("GSWifeMonsterBoneCone", rangeCells: 30, halfAngle: 22.5, delaySeconds: 1.0, weight: 2, cooldown: 10).Tune(min: 12).Spell(7.0),
+        // Death runes: three quick circles under the player, the fourth later and larger.
+        BossMovePoe2.Circle("EASWifeMonsterDelayedBlast", radiusCells: 8, delaySeconds: 1.2, weight: 1, cooldown: 16, at: BossAim.Target).Tune(hits: 3, every: 0.5).Spell(8.0),
+        // Flicker strike: behind the player, slows 30 % for 5 s, slashes.
+        BossMovePoe2.Melee("EASWifeMonsterBodySwap", weight: 1, cooldown: 8.5),
+        BossMovePoe2.Circle("GTWifeMonsterUnstableProj", radiusCells: 6, delaySeconds: 1.4, weight: 1, cooldown: 13, at: BossAim.Target).Tune(hits: 3, every: 0.3),
+        .. spirits ? (BossMovePoe2[])[
+            // Bone storm: a wall round the player, then spears.
+            BossMovePoe2.Circle("GTWifeMonsterBoneWall", radiusCells: 9, delaySeconds: 2.5, weight: 1, cooldown: 20, at: BossAim.Target).Spell(8.0),
+            BossMovePoe2.Summon("EASWifeSummon90", DravenApparition, count: 1, cooldown: 25),
+        ] : [],
+    ];
+
+    // ---- The Crowbell (G1_11 Hunting Grounds, level 10); enrage ours at 50 %. ----
+    public const string Crowbell = "Metadata/Monsters/CrowBell/CrowBellBoss_";
+
+    public static BossScriptPoe2 CrowbellScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5, StartStates = [("hiddenz", 1)] },
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        OnAggro = (b, now) => b.SetState("hiddenz", 0),
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("CrowbellMeleeSwipe", weight: 3),
+                    BossMovePoe2.Melee("CrowbellMeleeSlash", weight: 2),
+                    BossMovePoe2.Melee("CrowbellMeleeCombo", weight: 1),
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAA", radiusCells: 12, delaySeconds: 1.0, weight: 2, cooldown: 7.5, at: BossAim.Ahead).Tune(hits: 2, every: 0.6),
+                    BossMovePoe2.Circle("DTTCrowbellLeapSlam", radiusCells: 12, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 3.0).Tune(min: 15),
+                    BossMovePoe2.Line("CrowbellSlamWaveEAA", lengthCells: 35, widthCells: 5, delaySeconds: 1.0, weight: 1, cooldown: 7.5),
+                ],
+            },
+            new BossPhasePoe2("bell", EnterBelow: 0.5)
+            {
+                States = [("with_bell", 1), ("enrage", 1)],
+                UntargetableSeconds = 2,
+                Moves =
+                [
+                    BossMovePoe2.Melee("CrowbellMeleeSwipeEnraged", weight: 3),
+                    BossMovePoe2.Melee("CrowbellMeleeBellSwipe", weight: 2),
+                    BossMovePoe2.Melee("CrowbellMeleeBellCombo", weight: 1),
+                    // Overhead sunder with the bell, in a line.
+                    BossMovePoe2.Line("CrowbellBellSlamEAA", lengthCells: 30, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 6).Tune(hits: 2, every: 0.5),
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAAEnraged", radiusCells: 18, delaySeconds: 1.0, weight: 1, cooldown: 15, at: BossAim.Ahead).Tune(hits: 4, every: 0.5),
+                    BossMovePoe2.Circle("DTTCrowbellLeapSlamEnraged", radiusCells: 18, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target).Tune(min: 15),
+                    BossMovePoe2.Line("CrowbellBellCharge", lengthCells: 45, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8).Tune(min: 15),
+                    // Bell swing: twice around him.
+                    BossMovePoe2.Circle("CrowbellBellWhirlEAA", radiusCells: 16, delaySeconds: 1.2, weight: 1, cooldown: 14, at: BossAim.Self).Tune(hits: 2, every: 0.8),
+                ],
+            },
+        ],
+        KillFlags = ["EinharCrowbellSlain"],
+    };
+
+    // ---- The King in the Mists (G1_12 Freythorn, level 11): phase 2 at 25 % (maxroll) as the treant. ----
+    public const string KingInTheMists = "Metadata/Monsters/VoodooKing/VoodooKingBoss2";
+    public const string KingInTheMistsTreant = "Metadata/Monsters/VoodooKing/VoodooKingBoss3";
+    public const string AfflictionTotem = "Metadata/Monsters/Totems/DarkEffigyTotemKingInTheMists";
+
+    public static BossScriptPoe2 KingInTheMistsScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 2, StartStates = [("emerge", 1)] },
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        Adds = [(AfflictionTotem, 3)],
+        NextVariety = KingInTheMistsTreant,
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Projectile("MPSVoodooKing2SpellProjectile", weight: 4).Spell(4.5),
+                    // Thorngrip: the purple vine cone.
+                    BossMovePoe2.Cone("GTVoodooKingVineCascade", rangeCells: 35, halfAngle: 25, delaySeconds: 1.2, weight: 2, cooldown: 10),
+                    BossMovePoe2.Circle("GAVoodooKingVineSlam", radiusCells: 14, delaySeconds: 1.3, weight: 1, cooldown: 15, at: BossAim.Self, maxCells: 20),
+                    BossMovePoe2.Summon("EASVoodooKingSummonEffigy", AfflictionTotem, count: 1, cooldown: 25),
+                ],
+            },
+            // At 25 % he becomes immune and turns into the treant (a full bar of its own): the hand-over.
+            new BossPhasePoe2("transform", EnterBelow: 0.25)
+            {
+                UntargetableSeconds = 3,
+                OnEnter = (b, now) => Transform(b, now, KingInTheMistsTreant, ("bb_visible", 0), ("bb_collidable", 0)),
+                Moves = [],
+            },
+        ],
+    };
+
+    public static BossScriptPoe2 KingInTheMistsTreantScript => new()
+    {
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        Adds = [(AfflictionTotem, 3)],
+        Phases =
+        [
+            new BossPhasePoe2("treant", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Projectile("MPSVoodooKing3SpellProjectile", weight: 4).Spell(3.05),
+                    BossMovePoe2.Circle("GAVoodooKingVineSlam", radiusCells: 14, delaySeconds: 1.3, weight: 2, cooldown: 15, at: BossAim.Self, maxCells: 20),
+                    // Explosive spore: a fast orb exploding after a delay.
+                    BossMovePoe2.Circle("GPSVoodooKingBugBomb", radiusCells: 12, delaySeconds: 2.0, weight: 1, cooldown: 20, at: BossAim.Target).Spell(18.75),
+                    BossMovePoe2.Summon("EASVoodooKingSummonDeathAuraEffigy", AfflictionTotem, count: 1, cooldown: 15),
+                ],
+            },
+        ],
+        KillFlags = ["CanopyQuestBossDefeated"],
+    };
+
+    /// <summary>A transformation into the fight's next variety while this one is alive (Count Geonor at 33 %, the King
+    /// in the Mists at 25 %): its bar goes, the states its .ot hides it with are set (Geonor's <c>removed</c>, which
+    /// removes his collision and rendering; BossBase's <c>bb_visible</c> / <c>bb_collidable</c>), it takes no damage and
+    /// decides nothing from then on, and the next variety (pre-placed dormant from <see cref="BossScriptPoe2.NextVariety"/>)
+    /// wakes at its cell with a full bar of its own. The kill flag is the next variety's (G1_15BaronBossKilled is the
+    /// Putrid Wolf's MonsterVarieties Questflag).</summary>
+    public static IEnumerable<byte[]> Transform(BossContextPoe2 b, double now, string next, params (string State, int Value)[] states)
+    {
+        var sent = new List<byte[]>(b.SetState("boss_life_bar", 0));
+        foreach (var (state, value) in states) sent.AddRange(b.SetState(state, value));
+        b.Untargetable(TransformedSeconds, now);
+        b.Busy(now + TransformedSeconds);
+        sent.AddRange(b.HandOver(now, next));
+        return sent;
+    }
+
+    /// <summary>How long a transformed form stays out of the fight: for good.</summary>
+    public const double TransformedSeconds = 1e9;
+
+    // ---- The Executioner (G1_13_2 Ogham Village, level 13). ----
+    public const string Executioner = "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner";
+    public const string ExecutionerMinionAxe = "Metadata/Monsters/Mercenary/Infected/InfectedMercenaryAxeShieldExecutionerMinion";
+    public const string ExecutionerMinionCrossbow = "Metadata/Monsters/Mercenary/Infected/InfectedMercenaryCrossbowExecutionerMinion";
+
+    public static BossScriptPoe2 ExecutionerScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 2 },
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        Adds = [(ExecutionerMinionAxe, 6), (ExecutionerMinionCrossbow, 4)],
+        OnAggro = (b, now) => b.SetState("awakened", 1),
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = ExecutionerMoves(false) },
+            // "I grow impatient!": no source gives the number; ours 50 %.
+            new BossPhasePoe2("impatient", EnterBelow: 0.5) { Moves = ExecutionerMoves(true) },
+        ],
+        KillFlags = ["ExecutionerSlain"],
+    };
+
+    static BossMovePoe2[] ExecutionerMoves(bool impatient) =>
+    [
+        BossMovePoe2.Melee("MAASExecutionerBoss", weight: 4),
+        BossMovePoe2.Melee("MAASExecutionerBossShortRange", weight: 2),
+        // Sunder: a line of ground in front.
+        BossMovePoe2.Line("MAASExecutionerBossTriggerSlam", lengthCells: 60, widthCells: 6, delaySeconds: 1.2, weight: 2, cooldown: 8, damageMore: 3.3),
+        // Execution sentence: the axe glows red, then a large explosion.
+        BossMovePoe2.Circle("GAExecutionerMegaSlam", radiusCells: 18, delaySeconds: 1.8, weight: 1, cooldown: 12, at: BossAim.Ahead),
+        // Guillotine: from the sky on the player.
+        BossMovePoe2.Circle("EASExecutionerGuillotineDrop", radiusCells: 10, delaySeconds: 2.2, weight: 1, cooldown: 20, at: BossAim.Target, damageMore: 4.5),
+        BossMovePoe2.Circle("EAAExecutionerLeapSlam", radiusCells: 12, delaySeconds: 1.2, weight: 1, cooldown: 8, at: BossAim.Target, damageMore: 3.0).Tune(min: 15, hits: 2, every: 0.9),
+        BossMovePoe2.Summon("EAAExecutionerSummonTaunt", ExecutionerMinionAxe, count: impatient ? 3 : 2, cooldown: 9),
+        .. impatient ? (BossMovePoe2[])[
+            BossMovePoe2.Circle("ExecutionerChannelledSlam", radiusCells: 16, delaySeconds: 3.0, weight: 1, cooldown: 15, at: BossAim.Ahead),
+        ] : [],
+    ];
+
+    // ---- Candlemass, the Living Rite (G1_15 Ogham Manor, level 15). ----
+    public const string Candlemass = "Metadata/Monsters/Gargoyle/GargoyleBoss/ManorGargoyleBoss";
+
+    public static BossScriptPoe2 CandlemassScript => new()
+    {
+        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5 },
+        Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
+        Phases =
+        [
+            new BossPhasePoe2("one", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("MeleeAtAnimationSpeedFire", weight: 4),
+                    BossMovePoe2.Cone("MAASManorGargoyleSweep", rangeCells: 25, halfAngle: 70, delaySeconds: 0.9, weight: 1, cooldown: 10),
+                    // Flame slash: a fake-out, then the slash's fireball.
+                    BossMovePoe2.Line("MAASManorGargoyleCleave", lengthCells: 35, widthCells: 6, delaySeconds: 1.4, weight: 1, cooldown: 10),
+                    BossMovePoe2.Circle("DTTManorGargoyleLeapSlam", radiusCells: 14, delaySeconds: 1.2, weight: 1, cooldown: 13, at: BossAim.Target, damageMore: 2.5).Tune(min: 15),
+                    // Flame breath tracking the player.
+                    BossMovePoe2.Cone("EASManorGargoyleFlameBreath", rangeCells: 30, halfAngle: 20, delaySeconds: 0.8, weight: 1, cooldown: 16).Tune(hits: 6, every: 0.33).Spell(1.2),
+                    // Candle mortar: volleys of fireballs from his back.
+                    BossMovePoe2.Circle("GTManorGargoyleProjectileBarrage", radiusCells: 7, delaySeconds: 1.6, weight: 1, cooldown: 22.5, at: BossAim.Target).Tune(hits: 5, every: 0.5).Spell(5.0),
+                ],
+            },
+        ],
+    };
+
+    // ---- Count Geonor (G1_15 Ogham Manor, level 15) → Geonor, the Putrid Wolf at 33 % (poe2wiki; maxroll 25 %). ----
+    public const string Geonor = "Metadata/Monsters/Baron/BaronBossHumanForm";
+    public const string PutridWolf = "Metadata/Monsters/Baron/BaronBossCorruptedWolfForm";
+    public const string CourtWerewolf = "Metadata/Monsters/Baron/BaronWerewolfSummon";
+    public const string TendrilProwler = "Metadata/Monsters/Baron/BaronWerewolfProwlerSummon";
+
+    public static BossScriptPoe2 GeonorScript => new()
+    {
+        // His .ot plays "No noose this time..." on CTS1BossFightStart, which is not among his MonsterVarieties effects (B0:
+        // whether the Actor list needs it is unknown), so the intro action is left out until that is seen live.
+        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 3, StartStates = [("sitting", 1)] },
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        Adds = [(CourtWerewolf, 6), (TendrilProwler, 2)],
+        NextVariety = PutridWolf,
+        OnAggro = (b, now) => [.. b.SetState("sitting", 0), .. b.SetState("seen_intro", 1)],
+        Phases =
+        [
+            new BossPhasePoe2("count", EnterBelow: 1.0)
+            {
+                Moves =
+                [
+                    BossMovePoe2.Melee("MeleeAtAnimationSpeedBoss", weight: 4),
+                    // Impale: sword-first charge; a miss ends with the frost arc behind.
+                    BossMovePoe2.Line("TCBaronBossHumanImpale", lengthCells: 55, widthCells: 6, delaySeconds: 1.0, weight: 1, cooldown: 19).Tune(min: 15),
+                    // Frost strike: the stab and its ice projectiles.
+                    BossMovePoe2.Line("GABaronHumanEpicThrust", lengthCells: 70, widthCells: 6, delaySeconds: 1.3, weight: 1, cooldown: 14),
+                    // Avalanche: two frost walls in a cone, then the overhead slam.
+                    BossMovePoe2.Cone("EAABaronHumanLacerateSlam", rangeCells: 45, halfAngle: 20, delaySeconds: 1.8, weight: 1, cooldown: 20, damageMore: 4.0),
+                    // Wolf form: leaps and the blood teleport slam.
+                    BossMovePoe2.Circle("EAABaronWolfBloodTeleSlam", radiusCells: 14, delaySeconds: 1.8, weight: 1, cooldown: 17.5, at: BossAim.Target, damageMore: 2.6),
+                    BossMovePoe2.Circle("EASBaronWolfLeapMid", radiusCells: 10, delaySeconds: 1.0, weight: 1, cooldown: 6, at: BossAim.Target).Tune(min: 12),
+                    // Blood burst: three spheres, a large square in front.
+                    BossMovePoe2.Line("EAABaronWolfBloodBallDash", lengthCells: 40, widthCells: 16, delaySeconds: 1.8, weight: 1, cooldown: 20, damageMore: 2.6),
+                    BossMovePoe2.Summon("EASBaronWolfWerewolfSummon", CourtWerewolf, count: 3, cooldown: 23.5),
+                ],
+            },
+            new BossPhasePoe2("transform", EnterBelow: 0.33)
+            {
+                UntargetableSeconds = 4,
+                OnEnter = (b, now) => Transform(b, now, PutridWolf, ("big_wolf_time", 2), ("seen_phase_change", 1), ("removed", 1)),
+                Moves = [],
+            },
+        ],
+    };
+
+    public static BossScriptPoe2 PutridWolfScript => new()
+    {
+        Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
+        Adds = [(CourtWerewolf, 6)],
+        Phases =
+        [
+            new BossPhasePoe2("wolf", EnterBelow: 1.0) { Moves = PutridWolfMoves(false) },
+            // Blood Moon Requiem below 50 %: the red moonbeams join (maxroll).
+            new BossPhasePoe2("blood moon", EnterBelow: 0.5) { States = [("moonlight", 1)], Moves = PutridWolfMoves(true) },
+        ],
+        KillFlags = ["IronCountKilled"],
+    };
+
+    static BossMovePoe2[] PutridWolfMoves(bool bloodMoon) =>
+    [
+        BossMovePoe2.Melee("MAASBaronBossSword", weight: 3),
+        BossMovePoe2.Melee("MAASBaronBossMouth", weight: 2),
+        BossMovePoe2.Melee("MAASBaronBossHand", weight: 2),
+        // Counter attack: the 180° slash at a player behind him.
+        BossMovePoe2.Cone("MAASBaronBoss180Slash", rangeCells: 25, halfAngle: 90, delaySeconds: 0.9, weight: 1),
+        BossMovePoe2.Circle("DTTBaronBossCorruptWolfJump", radiusCells: 10, delaySeconds: 1.0, weight: 1, cooldown: 9, at: BossAim.Target).Tune(min: 25),
+        BossMovePoe2.Cone("GSBaronBossColdBreathChannel", rangeCells: 35, halfAngle: 22.5, delaySeconds: 0.9, weight: 1, cooldown: 13).Tune(hits: 5, every: 0.4).Spell(3.75),
+        // Frozen upheaval: ice patches erupting round the planted sword.
+        BossMovePoe2.Circle("GTBaronBossIcicles", radiusCells: 22, delaySeconds: 1.8, weight: 1, cooldown: 18, at: BossAim.Self, damageMore: 4.0),
+        // Pale Moon Requiem: pillars of light on the player.
+        BossMovePoe2.Circle("EASBaronCorruptWolfMoonbeams", radiusCells: 6, delaySeconds: 1.5, weight: 1, cooldown: 25, at: BossAim.Target).Tune(hits: 5, every: 0.6).Spell(16, more: 0.8),
+        BossMovePoe2.Circle("EAABaronCorruptWolfBloodTeleSlam", radiusCells: 14, delaySeconds: 1.8, weight: 1, cooldown: 22, at: BossAim.Target, damageMore: 3.0),
+        .. bloodMoon ? (BossMovePoe2[])[
+            BossMovePoe2.Circle("EASBaronCorruptWolfMoonbeamsRed", radiusCells: 6, delaySeconds: 1.5, weight: 1, cooldown: 25, at: BossAim.Target).Tune(hits: 5, every: 0.6).Spell(16, more: 0.8),
+        ] : [],
+    ];
+
+    // ---- Monster spell damage (B3's formula, bosses/B3-late.md) -------------------------------------------------------
+
+    /// <summary>The level base of a monster spell per point of its float stats: (3.885209 + 0.3885 (L − 1)) × 1.0175^(L − 1),
+    /// for the skills whose DamageIncrementalEffectiveness is 0.0175 (every Act 1 boss spell here). B3 matched poe2db
+    /// within 0.6 % (Yama L47, the Arbiter of Ash L68 / L74). No DamageMultiplier.</summary>
+    public static double SpellBase(int level) => (3.885209 + 0.3885 * (level - 1)) * Math.Pow(1.0175, level - 1);
+
+    /// <summary>A spell's hit at the boss's level: the float stats (0.8 / 1.2 of the summed types for all of these) ×
+    /// BaseEffectiveness × <see cref="SpellBase"/> × <paramref name="more"/> (an active_skill_damage_+%_final), then the
+    /// unique rarity's −35 % (MonsterUnique, wave 66) and the playability scale every monster hit takes
+    /// (<see cref="Poe2Monsters.DamageScalePercent"/>).</summary>
+    public static (int Min, int Max) SpellDamage(int level, double baseEffectiveness, double more = 1, double minFloat = 0.8, double maxFloat = 1.2)
+    {
+        double hit = baseEffectiveness * SpellBase(level) * more * UniqueDamage * Poe2Monsters.DamageScalePercent / 100.0;
+        int min = Math.Max(1, (int)Math.Round(hit * minFloat));
+        return (min, Math.Max(min, (int)Math.Round(hit * maxFloat)));
+    }
+
+    static (int Min, int Max) SpellDamage(BossContextPoe2 b, double baseEffectiveness, double more = 1) => SpellDamage(b.Level, baseEffectiveness, more);
+
+    /// <summary>MonsterUnique's monster_rarity_damage_+%_final −35.</summary>
+    public const double UniqueDamage = 0.65;
+
+    /// <summary>
+    /// A move whose hit is a spell's: the framework's shape is kept (circle, cone, line, shot, barrage) but resolved here
+    /// with <see cref="SpellDamage(int, double, double, double, double)"/> instead of the boss's attack hit.
+    /// </summary>
+    static BossMovePoe2 Spell(this BossMovePoe2 m, double baseEffectiveness, double more = 1) => m with
+    {
+        Shape = BossShape.Nothing,
+        Use = (b, cast) => SpellHits(b, cast, m, SpellDamage(b, baseEffectiveness, more)),
+    };
+
+    static IEnumerable<byte[]> SpellHits(BossContextPoe2 b, BossMoveCastPoe2 cast, BossMovePoe2 shape, (int Min, int Max) damage)
+    {
+        for (int h = 0; h < Math.Max(1, shape.Hits); h++)
+        {
+            double at = cast.HitAt + h * shape.RepeatSeconds;
+            switch (shape.Shape)
+            {
+                case BossShape.Circle:
+                    b.Schedule(at, t => b.HitCircle(cast.At, shape.RadiusCells, damage, t));
+                    break;
+                case BossShape.Cone:
+                    b.Schedule(at, t => b.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), shape.RadiusCells, shape.AngleDegrees, damage, t));
+                    break;
+                case BossShape.Line:
+                    b.Schedule(at, t => b.HitLine(cast.From, Toward(cast.From, cast.At, shape.RadiusCells), shape.WidthCells, damage, t));
+                    break;
+                case BossShape.Projectile:
+                    b.Schedule(at, t => { b.Shoot(shape.Effect ?? shape.Name, cast.At, shape.SpeedCells, shape.WidthCells, shape.RadiusCells, damage, t); return []; });
+                    break;
+            }
+        }
+        return [];
+    }
+
+    static (int X, int Y) Toward((int X, int Y) from, (int X, int Y) to, double cells)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        return length == 0 ? from : ((int)Math.Round(from.X + dx / length * cells), (int)Math.Round(from.Y + dy / length * cells));
+    }
+
+    /// <summary>A move with a minimum or maximum range to its target (cells) or repeated hits (a barrage <paramref
+    /// name="every"/> seconds apart), the fields the factories leave at their defaults.</summary>
+    static BossMovePoe2 Tune(this BossMovePoe2 m, double? min = null, double? max = null, int? hits = null, double? every = null) => m with
+    {
+        MinCells = min ?? m.MinCells,
+        MaxCells = max ?? m.MaxCells,
+        Hits = hits ?? m.Hits,
+        RepeatSeconds = every ?? m.RepeatSeconds,
+    };
+
+    /// <summary>
+    /// The basic actions the bosses' .ot files declare (<c>basic_action = "…"</c>): stance changes and emerges the client
+    /// plays as actions of their own, not GrantedEffects. Beira's phase 2 most likely plays ChangeToStance2 (stance 1 at the
+    /// start or a reset), the Miller's enrage the same, the Executioner's 2h switch a stance, the Devourer and the Putrid
+    /// Wolf their Emerge. Wave 75's framework sends GrantedEffects actions only (a phase's <c>EnterEffect</c>), so these
+    /// are listed for when it can send a basic action; nothing uses them yet.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string[]> BasicActions = new Dictionary<string, string[]>
+    {
+        [Miller] = ["ChangeToStance1", "ChangeToStance2"],
+        [Beira] = ["ChangeToStance1", "ChangeToStance2"],
+        [Devourer] = ["Emerge3"],
+        [DevourerTail] = ["Emerge", "Emerge2", "Emerge3"],
+        [Crowbell] = ["ChangeToStance1", "ChangeToStance1Immediate", "ChangeToStance2", "ChangeToStance2Immediate", "ChangeToStance3",
+            "ChangeToStance3Immediate", "ChangeToStance4", "ChangeToStance4Immediate", "FollowPath", "Emerge", "Emerge2"],
+        [KingInTheMistsTreant] = ["Emerge"],
+        [Executioner] = ["ChangeToStance1", "ChangeToStance2", "ChangeToStance3"],
+        [Candlemass] = ["ChangeToStance3"],
+        [PutridWolf] = ["Emerge"],
+    };
+
+    /// <summary>Every Act 1 script with the varieties it is registered under (the campaign row and its
+    /// CampaignSTANDALONE copy, which share the effects).</summary>
+    public static IEnumerable<(string[] Keys, BossScriptPoe2 Script)> All =>
+    [
+        ([Miller], MillerScript),
+        ([Beira, "Metadata/Monsters/Hags/UrchinHagBossCampaignSTANDALONE"], BeiraScript),
+        ([Devourer, "Metadata/Monsters/MudBurrower/MudBurrowerHeadBossCampaignSTANDALONE_"], DevourerScript),
+        ([DevourerTail], DevourerTailScript),
+        ([Brambleghast, "Metadata/Monsters/CarnivorousPlantEater/OldForest/CarnivorousPlantEaterOldForestCampaignSTANDALONE"], BrambleghastScript),
+        ([RustKing, "Metadata/Monsters/RustKing/TheRustKingBossCampaignSTANDALONE"], RustKingScript),
+        ([RottenDruid, "Metadata/Monsters/BeehiveBehemoth/FungusBehemothCampaignSTANDALONE"], RottenDruidScript),
+        ([Lachlann, "Metadata/Monsters/BitterGuy/BitterGuyBossCampaignSTANDALONE"], LachlannScript),
+        ([Draven, "Metadata/Monsters/HusbandMonster/HusbandMonsterCampaignSTANDALONE"], DravenScript),
+        ([Asinia, "Metadata/Monsters/WifeMonster/WifeMonsterCampaignSTANDALONE"], AsiniaScript),
+        ([Crowbell], CrowbellScript),
+        ([KingInTheMists], KingInTheMistsScript),
+        ([KingInTheMistsTreant], KingInTheMistsTreantScript),
+        ([Executioner, "Metadata/Monsters/GuillotineExecutioner/GuillotineExecutionerCampaignSTANDALONE"], ExecutionerScript),
+        ([Candlemass], CandlemassScript),
+        ([Geonor], GeonorScript),
+        ([PutridWolf], PutridWolfScript),
+    ];
+}

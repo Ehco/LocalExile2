@@ -90,6 +90,36 @@ public class Poe2AreasTests
     }
 
     [Fact]
+    public void Without_a_rule_an_exit_leads_to_the_connection_its_room_is_the_entrance_to()
+    {
+        // The Red Vale (no rules): its generated level names entrance_redvale.arm's node entrance1, the way to the Grelwood.
+        const string room = "Metadata/Terrain/Gallows/Act1/1_5/Rooms/entrance_redvale.arm";
+        Placed[] redVale = [new(Animate, Cylinder, room, 1270, 929, 0), new(Animate, Cylinder, "boss.arm", 100, 100, 0)];
+        var notes = new List<string>();
+
+        var exits = Poe2Areas.Exits(Area("G1_5"), redVale, notes, new Dictionary<string, int> { [room] = 1 });
+
+        Assert.Equal(("G1_4", 1270, 929), exits.Select(e => (Poe2Areas.ByHash(e.DestinationHash16)!.Id, e.GridX, e.GridY)).Single());
+        Assert.Contains("no destination known", Assert.Single(notes));
+        Assert.False(Poe2Areas.ExitsRuled(Area("G1_5"), redVale));
+    }
+
+    [Fact]
+    public void A_rule_wins_over_the_rooms_entrance_and_an_entrance_past_the_connections_is_left_out()
+    {
+        var notes = new List<string>();
+        var entrances = new Dictionary<string, int> { [Rooms + "exit_woods.arm"] = 1, [Rooms + "mud_entrance_woods_2.arm"] = 2 };
+
+        var clearfell = Poe2Areas.Exits(Area("G1_2"), Clearfell, notes, entrances);
+        var mud = Poe2Areas.Exits(Area("G1_3"), [Clearfell[5]], notes, entrances);
+
+        Assert.Equal(["G1_town", "G1_4", "G1_3"], clearfell.Select(e => Poe2Areas.ByHash(e.DestinationHash16)!.Id));
+        Assert.True(Poe2Areas.ExitsRuled(Area("G1_2"), Clearfell));
+        Assert.Empty(mud);
+        Assert.Contains("entrance2, but the area has 1 connections", Assert.Single(notes));
+    }
+
+    [Fact]
     public void Arriving_from_an_area_is_at_the_marker_by_the_exit_back()
     {
         var exits = Poe2Areas.Exits(Area("G1_2"), Clearfell, []);

@@ -22,4 +22,9 @@
     <ProjectReference Include="..\..\src\GameServer.Data\GameServer.Data.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The levelgen tool's PoE2 trace parser and draw diff (lg.ps1 poe2 diff), tested on made-up traces. -->
+    <Compile Include="..\..\scripts\re\levelgen\Poe2Trace.cs" Link="Levelgen\Poe2Trace.cs" />
+  </ItemGroup>
+
 </Project>

@@ -33,5 +33,44 @@ public static class InstanceItemsPoe2
         m.Length == PlaceLength && m[0] == 0 && m[1] == PlaceId
             ? new(U32(m[3..]), U32(m[7..]), U32(m[11..]), m[15] != 0) : null;
 
+    /// <summary>The grid's own moves on build 26744644 (static, 2026-11-29; 0x39 / 0x38 above are the socket panel's:
+    /// 0x14047e8c0 plays Socket/Remove_Item.ogg). A left click on an item sends 0x2a (0x140476080 → 0x14211e9d0), on a
+    /// stackable item 0x99 (0x142122030, with the count), and a click with an item held 0x2c (0x14211eac0): PoE1's 0x28 /
+    /// 0x2a with the route byte, as 0x39 / 0x38 were taken to be.</summary>
+    public const ushort GridPickUpId = 0x2a, GridStackPickUpId = 0x99, GridPlaceId = 0x2c;
+    public const int GridPickUpLength = 14, GridStackPickUpLength = 18, GridPlaceLength = 18;
+
+    /// <summary>C→S 0x2a: u8 route, u32 BE inventory id, u32 BE item id, u8, u16. The writer 0x141f57ee0 packs other bits
+    /// into the inventory's bits 21–29 (live: 0x27800001 for the main inventory), hence the mask.</summary>
+    public static PickUp? ReadGridPickUp(ReadOnlySpan<byte> m)
+    {
+        if (m.Length == GridPickUpLength && m[0] == 0 && m[1] == GridPickUpId)
+            return new(U32(m[3..]) & 0x1FFFFF, U32(m[7..]), 0, 0xff, 0);
+        // C→S 0x99: u8 route, u32 BE inventory id, u32 BE item id, u32 BE count, u8, u16: the whole stack is taken.
+        if (m.Length == GridStackPickUpLength && m[0] == 0 && m[1] == GridStackPickUpId)
+            return new(U32(m[3..]), U32(m[7..]), 0, 0xff, 0);
+        return null;
+    }
+
+    /// <summary>C→S 0x2c: u8 route, u32 BE inventory id, u32 BE x, u32 BE y, u8 flags (which bit is Shift is not known
+    /// yet: one of the stack is not offered), u16.</summary>
+    public static Place? ReadGridPlace(ReadOnlySpan<byte> m) =>
+        m.Length == GridPlaceLength && m[0] == 0 && m[1] == GridPlaceId
+            ? new(U32(m[3..]) & 0x1FFFFF, U32(m[7..]), U32(m[11..]), false) : null;
+
+    public const ushort UseOnId = 0x8f;
+    public const int UseOnLength = 19;
+
+    /// <summary>C→S 0x8f (19 bytes; live 2026-11-29 on build 26744644): an item used on another one, PoE1's 0x71 with the
+    /// route byte. Right-click an Orb of Transmutation in the main inventory, then left-click the equipped wand, sent
+    /// <c>008F 00 00000001 00000003 00000003 00000001</c>: u8 route, u32 BE the used item's inventory id (1 the main
+    /// inventory) and item id (3), u32 BE the target's inventory id (3 Weapon1) and item id (1). The client keeps the orb
+    /// until the server's inventory changes say otherwise.</summary>
+    public sealed record UseOn(uint InventoryId, uint ItemId, uint TargetInventoryId, uint TargetId);
+
+    public static UseOn? ReadUseOn(ReadOnlySpan<byte> m) =>
+        m.Length == UseOnLength && m[0] == 0 && m[1] == UseOnId
+            ? new(U32(m[3..]), U32(m[7..]), U32(m[11..]), U32(m[15..])) : null;
+
     static uint U32(ReadOnlySpan<byte> m) => BinaryPrimitives.ReadUInt32BigEndian(m);
 }

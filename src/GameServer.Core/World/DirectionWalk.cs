@@ -16,7 +16,7 @@ public sealed class DirectionWalk
     // The longest step checked against the walkability, in cells: short enough not to cross a one-cell wall corner.
     private const double MaxStep = 0.25;
 
-    private readonly double _speed;
+    private double _speed;
     private readonly Func<int, int, bool>? _walkable;
     private double _x, _y, _since, _dx, _dy;
 
@@ -29,6 +29,18 @@ public sealed class DirectionWalk
     }
 
     public bool Walking => _dx != 0 || _dy != 0;
+
+    /// <summary>The walking speed in grid cells per second.</summary>
+    public double Speed => _speed;
+
+    /// <summary>Walks on at another speed from <paramref name="now"/> (a sprint starting or ending): the way so far is
+    /// taken at the old speed.</summary>
+    public void SetSpeed(double speed, double now)
+    {
+        if (!(speed > 0) || double.IsInfinity(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
+        Advance(now);
+        _speed = speed;
+    }
 
     /// <summary>The cell reached at <paramref name="now"/> (seconds, any monotonic clock).</summary>
     public (int X, int Y) Cell(double now)

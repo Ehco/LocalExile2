@@ -38,6 +38,7 @@ public class ExperiencePoe2Tests
         var session = InWorld(0, progress: progress);
 
         session.Handle(PunchZombie, 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         session.Tick(1);
 
         Assert.Equal([(27u, 12u)], progress);
@@ -56,6 +57,7 @@ public class ExperiencePoe2Tests
         var session = InWorld(0);
 
         session.Handle(PunchZombie, 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         var kill = session.Tick(1);
 
         Assert.Equal(InstanceProgressionPoe2.PlayerExperience(Player, 27), kill[^1]);
@@ -70,13 +72,14 @@ public class ExperiencePoe2Tests
         var session = InWorld(10, levels);
 
         session.Handle(PunchZombie, 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         var kill = session.Tick(1);
 
         // Level 2 Warrior: 16 + 12 × 2 + 2 × 15 strength life, 30 + 4 × 2 + 2 × 7 intelligence mana.
         Assert.Equal([InstanceProgressionPoe2.PlayerExperience(Player, 37),
-            InstanceCombatPoe2.StatsUpdate(Player, Poe2CharacterStats.For(Poe2Classes.Of(CharacterClass.Warrior), 2).Stats),
+            .. InstanceCombatPoe2.PlayerStatsUpdate(Player, Poe2CharacterStats.For(Poe2Classes.Of(CharacterClass.Warrior), 2).Stats),
             InstanceCombatPoe2.LifeUpdate(Player, 70), InstanceCombatPoe2.LifeUpdate(Player, 52, InstanceCombatPoe2.ManaPool)],
-            kill.TakeLast(5).Take(4));
+            kill.TakeLast(7).Take(6));
         Assert.Equal("003A", Convert.ToHexString(kill[^1], 0, 2));   // the passive tree with the new level (wave 28)
         Assert.Equal(2, session.Level);
         Assert.Equal(70, session.PlayerLife);
@@ -89,6 +92,7 @@ public class ExperiencePoe2Tests
         var session = InWorld(95);
 
         session.Handle(PunchZombie, 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         var kill = session.Tick(1);
 
         Assert.Equal(100u, session.Experience);

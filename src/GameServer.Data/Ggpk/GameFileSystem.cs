@@ -6,13 +6,15 @@ namespace GameServer.Data.Ggpk;
 /// <summary>
 /// Read-only view over a standalone <c>Content.ggpk</c>: resolves files through
 /// the bundle index and decompresses bundle chunks with managed Oodle (OozSharp).
-/// No native Oodle library is required.
+/// No native Oodle library is required. <see cref="OpenBundles"/> reads a Steam install's loose
+/// <c>Bundles2</c> folder instead (PoE2: no Content.ggpk; its index needs the Node ooz decoder).
 /// </summary>
 public sealed class GameFileSystem : IDisposable
 {
     private const long BundleCacheBudgetBytes = 1L << 30; // 1 GiB
 
-    private readonly GGPK _ggpk;
+    private readonly GGPK? _ggpk;
+    private readonly string? _installRoot;
     private readonly IOodleDecoder _oodle;
     private readonly Dictionary<int, byte[]> _bundleCache = new();
     private readonly LinkedList<int> _lru = new();
@@ -21,11 +23,23 @@ public sealed class GameFileSystem : IDisposable
 
     public GameIndex Index { get; }
 
-    private GameFileSystem(GGPK ggpk, GameIndex index, IOodleDecoder oodle)
+    private GameFileSystem(GGPK? ggpk, string? installRoot, GameIndex index, IOodleDecoder oodle)
     {
         _ggpk = ggpk;
+        _installRoot = installRoot;
         Index = index;
         _oodle = oodle;
+    }
+
+    /// <summary>Opens a loose <c>Bundles2</c> folder (a Steam install): the index is <c>Bundles2/_.index.bin</c> and
+    /// the bundle names it lists are relative to the install root, the folder's parent.</summary>
+    public static GameFileSystem OpenBundles(string bundlesDir, IOodleDecoder oodle)
+    {
+        byte[] indexRaw = File.ReadAllBytes(Path.Combine(bundlesDir, "_.index.bin"));
+        var index = GameIndex.Parse(BundleFile.DecompressWhole(indexRaw, oodle));
+        string root = Path.GetDirectoryName(Path.GetFullPath(bundlesDir).TrimEnd(Path.DirectorySeparatorChar, '/'))
+            ?? throw new ArgumentException($"no parent folder: {bundlesDir}", nameof(bundlesDir));
+        return new GameFileSystem(null, root, index, oodle);
     }
 
     public static GameFileSystem Open(string ggpkPath, IOodleDecoder? oodle = null)
@@ -37,7 +51,7 @@ public sealed class GameFileSystem : IDisposable
         {
             byte[] indexRaw = ReadGgpkFile(ggpk, "Bundles2/_.index.bin");
             byte[] indexContent = BundleFile.DecompressWhole(indexRaw, oodle);
-            return new GameFileSystem(ggpk, GameIndex.Parse(indexContent), oodle);
+            return new GameFileSystem(ggpk, null, GameIndex.Parse(indexContent), oodle);
         }
         catch
         {
@@ -85,7 +99,8 @@ public sealed class GameFileSystem : IDisposable
             return cached;
         }
 
-        byte[] raw = ReadGgpkFile(_ggpk, Index.BundleFiles[index]);
+        byte[] raw = _ggpk is not null ? ReadGgpkFile(_ggpk, Index.BundleFiles[index])
+            : File.ReadAllBytes(Path.Combine(_installRoot!, Index.BundleFiles[index]));
         _bundleCache[index] = raw;
         _lruNodes[index] = _lru.AddFirst(index);
         _cacheBytes += raw.Length;
@@ -127,6 +142,7 @@ public sealed class GameFileSystem : IDisposable
 
     public void Dispose()
     {
+        if (_ggpk is null) return;
         var stream = _ggpk.UnsafeGetStream();
         try { _ggpk.Dispose(); }
         finally { stream.Dispose(); }

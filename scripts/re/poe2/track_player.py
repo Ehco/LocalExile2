@@ -2,12 +2,13 @@
 0.5.5e's): finds the player's Positioned component in the client's memory by its cell, from outside the process (Windows
 ReadProcessMemory: nothing is injected, hooked or written).
 
-    python scripts/re/poe2/track_player.py <log> [--spawn 296,262] [--process PathOfExileSteam_le2.exe]
+    python scripts/re/poe2/track_player.py <log> [--spawn 296,262 [--spawn x,y ...]] [--process PathOfExileSteam_le2.exe]
 
 Run it while the player stands, unmoved, on the cell the Gateway spawned it on (G1_town's is 296, 262). Every object
 holding that cell at +0x444/+0x448 behind a vtable of the client is a candidate; all are polled every 10 ms and each
-change is written to <log> as {"id": candidate, "now": wall-clock ms, "cell": "x,y"}. The candidate that follows the
-walk is the player's. Ctrl-C, or the client closing, ends it.
+change is written to <log> as {"id": candidate, "spawn": "x,y", "now": wall-clock ms, "cell": "x,y"}. The candidate
+that follows the walk is the player's. Several --spawn cells track several objects at once (the player and monsters
+standing on their placed cells). Ctrl-C, or the client closing, ends it.
 """
 import argparse
 import ctypes
@@ -115,20 +116,26 @@ def search(process, module, spawn):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("log")
-    ap.add_argument("--spawn", default="296,262")
+    ap.add_argument("--spawn", action="append", help="x,y (repeatable); default 296,262")
     ap.add_argument("--process", default="PathOfExileSteam_le2.exe")
     args = ap.parse_args()
-    spawn = tuple(int(v) for v in args.spawn.split(","))
+    spawns = [tuple(int(v) for v in s.split(",")) for s in (args.spawn or ["296,262"])]
 
     pid = find_process(args.process)
     process = k32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
     if not process:
         raise SystemExit("cannot open the client (run at the same privilege level as the client)")
     started = time.time()
-    candidates = search(process, main_module(pid), spawn)
-    print(f"ready: {len(candidates)} candidates at {spawn}, searched in {time.time() - started:.1f} s", flush=True)
+    module = main_module(pid)
+    candidates, origin = [], []
+    for spawn in spawns:
+        found = search(process, module, spawn)
+        print(f"{len(found)} candidates at {spawn}", flush=True)
+        candidates += found
+        origin += ["%d,%d" % spawn] * len(found)
+    print(f"ready: {len(candidates)} candidates, searched in {time.time() - started:.1f} s", flush=True)
     if not candidates:
-        raise SystemExit("none found: was the player still on the spawn cell?")
+        raise SystemExit("none found: were the objects still on their cells?")
 
     last = [None] * len(candidates)
     with open(args.log, "w", encoding="utf-8") as log:
@@ -142,7 +149,7 @@ def main():
                 cell = "%d,%d" % struct.unpack("<ii", data)
                 if cell != last[i]:
                     last[i] = cell
-                    log.write(json.dumps({"id": i, "now": now, "cell": cell}) + "\n")
+                    log.write(json.dumps({"id": i, "spawn": origin[i], "now": now, "cell": cell}) + "\n")
                     log.flush()
             if not alive:
                 print("the client is gone", flush=True)

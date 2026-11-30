@@ -2,9 +2,10 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// One PoE2 grid inventory as the server keeps it (PORTING-POE2.md, wave 25): its items by cell, the revision the client
-/// expects next and the item ids. Changes go out as S→C 0xde (<see cref="InstanceInventoriesPoe2.InventoryChange"/>).
+/// expects next and the item ids. Changes go out as S→C 0xde (<see cref="InstanceInventoriesPoe2.InventoryChange"/>), in
+/// <paramref name="manager"/>'s inventories (1 for an NPC's, as the sell window's offers, wave 44).
 /// </summary>
-public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
+public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byte manager = 0)
 {
     /// <summary>An item at a cell, with its grid size and stack size.</summary>
     public sealed record Entry(uint Id, byte X, byte Y, byte Width, byte Height, int MaxStack, Item Item);
@@ -17,6 +18,12 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
     public byte Width => width;
     public byte Height => height;
     public IReadOnlyList<Entry> Items => _items;
+
+    /// <summary>The revision of the last change sent (0 before any).</summary>
+    public uint Revision => _revision;
+
+    private byte[] Change(IReadOnlyList<uint> removed, IReadOnlyList<InventoryItem> added) =>
+        InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, removed, added, manager);
 
     /// <summary>
     /// Puts an item in: onto stacks of its type first (each grown stack is removed and added again with a new id, as
@@ -53,7 +60,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
             _items.Add(entry);
             added.Add(entry);
         }
-        return InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, removed,
+        return Change(removed,
             [.. added.Select(e => new InventoryItem(e.Id, e.X, e.Y, e.Item))]);
     }
 
@@ -65,7 +72,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
     {
         if (_items.FirstOrDefault(e => e.Id == itemId) is not { } entry) return null;
         _items.Remove(entry);
-        return InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [entry.Id], []);
+        return Change([entry.Id], []);
     }
 
     /// <summary>Replaces an item in its cell (a stack or charges that changed): the old id leaves, the new item comes
@@ -76,7 +83,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
         int at = _items.IndexOf(entry);
         var renewed = entry with { Id = _nextId++, Item = item };
         _items[at] = renewed;   // the order stays: the flask bar's slots are read by position
-        return InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [entry.Id], [new InventoryItem(renewed.Id, renewed.X, renewed.Y, item)]);
+        return Change([entry.Id], [new InventoryItem(renewed.Id, renewed.X, renewed.Y, item)]);
     }
 
     /// <summary>Puts a saved item back at its cell when the cell is free; null when it is not (nothing changes).</summary>
@@ -85,7 +92,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
         if (x + itemWidth > width || y + itemHeight > height || Overlapping(x, y, itemWidth, itemHeight).Any()) return null;
         var entry = new Entry(_nextId++, x, y, itemWidth, itemHeight, 1, item);
         _items.Add(entry);
-        return InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [], [new InventoryItem(entry.Id, x, y, item)]);
+        return Change([], [new InventoryItem(entry.Id, x, y, item)]);
     }
 
     /// <summary>What a placement did: the change to send for this inventory, the item it pushed out (a swap), and what
@@ -106,7 +113,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
         {
             var entry = new Entry(_nextId++, x, y, itemWidth, itemHeight, maxStack, item);
             _items.Add(entry);
-            return new(InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [], [new InventoryItem(entry.Id, x, y, item)]));
+            return new(Change([], [new InventoryItem(entry.Id, x, y, item)]));
         }
         var other = over[0];
         if (other.Item.TypeHash == item.TypeHash && maxStack > 1 && other.Item.StackSize < maxStack)
@@ -116,12 +123,12 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
             var grown = other with { Id = _nextId++, Item = other.Item with { StackSize = (ushort)(other.Item.StackSize + put) } };
             _items.Add(grown);
             var rest = item.StackSize > put ? item with { StackSize = (ushort)(item.StackSize - put) } : null;
-            return new(InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [other.Id], [new InventoryItem(grown.Id, grown.X, grown.Y, grown.Item)]), null, rest);
+            return new(Change([other.Id], [new InventoryItem(grown.Id, grown.X, grown.Y, grown.Item)]), null, rest);
         }
         _items.Remove(other);
         var placed = new Entry(_nextId++, x, y, itemWidth, itemHeight, maxStack, item);
         _items.Add(placed);
-        return new(InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [other.Id], [new InventoryItem(placed.Id, x, y, item)]), other);
+        return new(Change([other.Id], [new InventoryItem(placed.Id, x, y, item)]), other);
     }
 
     /// <summary>The entries a placement at this cell would land on (empty, one for a merge or a swap, or more when
@@ -168,7 +175,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height)
             _items.Add(smaller);
             added.Add(new InventoryItem(smaller.Id, smaller.X, smaller.Y, smaller.Item));
         }
-        return InstanceInventoriesPoe2.InventoryChange(inventoryId, ++_revision, [entry.Id], added);
+        return Change([entry.Id], added);
     }
 
     /// <summary>The first cell, row by row, where an item of this size fits, or null.</summary>

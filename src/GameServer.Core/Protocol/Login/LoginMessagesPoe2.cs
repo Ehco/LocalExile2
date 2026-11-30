@@ -228,6 +228,36 @@ public sealed record CreateCharacterResultPoe2(ushort Result, bool Tracking, uin
     internal static CreateCharacterResultPoe2 Read(ushort id, ref LoginReader r) => new(r.U16(), r.Bool(), r.U32());
 }
 
+/// <summary>
+/// C→S 0x3d on PoE2 (vtable 0x14351c9c0, write 0x1420f4a30, read 0x1420f4b40; build 26744644): rename a character.
+/// PoE1's two wide strings and bool (<see cref="TwoWStringsBool"/>) became two UTF-8 strings, the bool and the login
+/// record id. The sender 0x1420f9b00 is called by the character screen's RenameCharacterWindow (its OK, through
+/// 0x140f23d80) with the window's old name (+0x400) and new name (+0x420); Play says the window was opened by Play
+/// (0x140f11b40's third argument), so the client enters the game with the character once renamed.
+/// </summary>
+public sealed record RenameCharacterPoe2(string OldName, string NewName, bool Play, uint RecordId) : ILoginMessage
+{
+    public const ushort Id = 0x3d;
+    public ushort MessageId => Id;
+    public void WriteFields(LoginWriter w) => w.Str(OldName).Str(NewName).Bool(Play).U32(RecordId);
+    internal static RenameCharacterPoe2 Read(ushort id, ref LoginReader r) => new(r.Str(), r.Str(), r.Bool(), r.U32());
+}
+
+/// <summary>
+/// S→C 0x3e on PoE2 (vtable 0x143520700, read 0x14215efc0; build 26744644): the rename's result, u16 result, u8 Play,
+/// u32 RecordId. Dispatch case 0x3e (0x1420f8b8a) hands (record, result, play) to the listeners at login+0xc88, among
+/// them SelectCharacterState::RenameCharacterResult (0x140f13710): on 0 it renames the entry in its copy of that
+/// record's list (old name → new name, as the window kept them) and, with Play, sends Play for it; any other code is a
+/// BackendErrors row + 1 shown to the player.
+/// </summary>
+public sealed record RenameCharacterResultPoe2(ushort Result, bool Play, uint RecordId) : ILoginMessage
+{
+    public const ushort Id = 0x3e;
+    public ushort MessageId => Id;
+    public void WriteFields(LoginWriter w) => w.U16(Result).Bool(Play).U32(RecordId);
+    internal static RenameCharacterResultPoe2 Read(ushort id, ref LoginReader r) => new(r.U16(), r.Bool(), r.U32());
+}
+
 /// <summary>A PoE2 league (0xe8 bytes, read by 0x142716e10): PoE1's <see cref="LeagueEntry"/> without RawC4, with one
 /// more byte, C2 (+0xc2).</summary>
 public sealed record LeagueEntryPoe2(string Name, string Description, string SsfParent, string HardcoreParent,

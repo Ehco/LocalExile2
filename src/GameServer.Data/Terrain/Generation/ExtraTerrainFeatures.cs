@@ -15,6 +15,7 @@ public static class ExtraTerrainFeatures
 
     public static List<Feature> Roll(AreaInfo area, LevelRandom rng)
     {
+        if (area.Poe2) return RollPoe2(area);
         var features = new List<Feature>();
         if (area.IsTown || area.RandomnessDisabled || area.AreaType == 0x13 || area.Hash16 == 0x8f53) return features;
         int Chance(int at) => area.LeagueChance?.Invoke(at) ?? 0;
@@ -53,6 +54,23 @@ public static class ExtraTerrainFeatures
         // Every area: the fishing mission, one in 100 000, when the league chances list one (+0x88..+0x94).
         if (Chance(0x88) + Chance(0x8c) + Chance(0x90) + Chance(0x94) > 0 && rng.Next(100000u) == 0) features.Add(new("MissionFish", 1));
         return features;
+    }
+
+    /// <summary>The PoE2 client's <c>0x14200b950</c> (Steam build 26744644) rolls four league mechanics, not PoE1's list:
+    /// shrines (league row 0, WorldAreaLeagueChances +0x24, its second chance +0x28), BrequelExpandingEncounter (row 2,
+    /// +0x40), StoneCircle (row 9, +0x64) and IncursionEncounter (row 0xb, +0x68); no Vaal side area, labyrinth trial,
+    /// hideout or fishing roll. Each count is <c>0x141e311a0</c> over the chances of <c>0x141e30a10</c> (percent rolls of
+    /// <c>Next(100)</c>). Nothing rolls for towns, hideouts (+0x12a), area types 0xf, 0x13, 0x20, 0x21, 0x23, 0x27, or
+    /// an area with the tag of hash 0x939d55cf (not read here). The rolls themselves are not ported: an area with any of
+    /// the four chances above 0 throws. Every Act 1 area has 0 (rows G1_1 … G1_4), so it draws nothing.</summary>
+    static List<Feature> RollPoe2(AreaInfo area)
+    {
+        if (area.IsTown || area.RandomnessDisabled || area.AreaType is 0xf or 0x13 or 0x20 or 0x21 or 0x23 or 0x27) return [];
+        int Chance(int at) => area.LeagueChance?.Invoke(at) ?? 0;
+        foreach (int at in (int[])[0x24, 0x28, 0x40, 0x64, 0x68])
+            if (Chance(at) != 0)
+                throw new NotSupportedException($"PoE2 extra terrain features: {area.Id} has league chance +0x{at:x} = {Chance(at)} (0x141e30a10 not ported)");
+        return [];
     }
 
     // 0x141ea1f50: per CoreLeagues row, the WorldAreaLeagueChances offsets of its chance and its repeat chance (0 = none).

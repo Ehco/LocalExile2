@@ -4,7 +4,9 @@ using System.Runtime.InteropServices;
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>The "Tile hash" the client logs after generating an area and sends in C→S 0x7d (<c>0x141d8a460</c>,
-/// Agents/docs/re/011-level-generation.md §6). Equal hashes mean the same tiles in the same places.</summary>
+/// Agents/docs/re/011-level-generation.md §6). Equal hashes mean the same tiles in the same places. The PoE2 client
+/// (Steam build 26744644) hashes the same way (<c>0x141d21350</c>, the path hash <c>0x14041bf90</c>), stores a hash of 0
+/// as 1 (world +0x11c) and sends it in C→S 0x9a (<c>InstanceProtocolPoe2.ReadAreaGenerated</c>).</summary>
 public static class TileHash
 {
     const uint M = 0x5bd1e995, Seed = 0xf36b12;

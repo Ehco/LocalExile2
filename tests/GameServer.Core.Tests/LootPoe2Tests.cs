@@ -32,12 +32,18 @@ public class LootPoe2Tests
     public void A_gold_pile_is_a_stack_of_coins_by_the_monsters_level()
     {
         var types = new Dictionary<string, Poe2Items.ItemType> { [GoldCoin.Id] = GoldCoin };
-        var sizes = Enumerable.Range(0, 200).Select(seed => Poe2Items.RollGold(types, 2, new Random(seed))).Where(g => g is not null)
-            .Select(g => (int)g!.StackSize).ToList();
+        var tables = new Poe2DropTables(types);
+        var sizes = Enumerable.Range(0, 400).SelectMany(seed => Poe2Drops.Roll(tables, new Poe2DropContext(2), new Random(seed)))
+            .Select(g => (int)g.StackSize).ToList();
 
-        Assert.InRange(sizes.Count, 60, 140);
-        Assert.All(sizes, s => Assert.InRange(s, 7, 16));
-        Assert.Null(Poe2Items.RollGold(new Dictionary<string, Poe2Items.ItemType>(), 2, new Random(1)));
+        Assert.InRange(sizes.Count, 70, 130);                    // 25 % of the kills
+        Assert.All(sizes, s => Assert.InRange(s, 2, 21));        // 3.25 × 0.75–1.25, × 5 as rare gold
+        Assert.True(sizes.Count(s => s <= 4) > sizes.Count * 9 / 10);
+        // A level 40 pile is bigger, and item rarity makes it bigger again.
+        double Mean(int level, int rarity) => Enumerable.Range(0, 400).Average(seed => (int)Poe2Drops.RollGold(types, level, rarity, new Random(seed))!.StackSize);
+        Assert.InRange(Mean(40, 0), 40, 65);
+        Assert.InRange(Mean(40, 100) / Mean(40, 0), 1.9, 2.6);
+        Assert.Null(Poe2Drops.RollGold(new Dictionary<string, Poe2Items.ItemType>(), 2, 0, new Random(1)));
     }
 
     [Fact]
@@ -49,6 +55,7 @@ public class LootPoe2Tests
         {
             session = InWorldWithGold(seed, progress);
             session.Handle(PunchZombie, 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
             session.Tick(1);
             foreach (var (i, g) in session.GroundItems)
                 if (g.Item.TypeHash == GoldCoin.Hash) (id, pile) = (i, g);
@@ -80,15 +87,17 @@ public class LootPoe2Tests
     [Fact]
     public void A_piece_of_equipment_is_a_poe2_base_the_monsters_level_reaches()
     {
-        var drops = Enumerable.Range(0, 300).Select(seed => Poe2Items.RollGear(Gear, 2, new Random(seed))).Where(d => d is not null).ToList();
+        var drops = Enumerable.Range(0, 300).Select(seed => Poe2Drops.RollGear(Gear, 2, 0, new Random(seed))).ToList();
 
-        Assert.InRange(drops.Count, 15, 60);
         Assert.All(drops, d => Assert.Contains(d!.TypeHash, new[] { Club.Hash, Cuirass.Hash }));   // not the level 4 hammer, not the dev blade
         Assert.All(drops, d => Assert.Equal(2, d!.ItemLevel));
-        Assert.Contains(drops, d => d!.TypeHash == Cuirass.Hash);
-        Assert.Contains(Enumerable.Range(0, 300).Select(seed => Poe2Items.RollGear(Gear, 5, new Random(seed))), d => d?.TypeHash == Hammer.Hash);
+        Assert.InRange(drops.Count(d => d!.TypeHash == Cuirass.Hash), 110, 190);                   // each base as likely
+        Assert.Contains(Enumerable.Range(0, 300).Select(seed => Poe2Drops.RollGear(Gear, 5, 0, new Random(seed))), d => d?.TypeHash == Hammer.Hash);
         Assert.False(Poe2Items.IsGearBase(Keyblade));
         Assert.False(Poe2Items.IsGearBase(Wisdom));
+        // PoE2's unreleased weapon classes (no unique of them in UniqueStashTypes) and the unsellable bases do not drop.
+        Assert.False(Poe2Items.IsGearBase(Club with { Id = Club.Id + "Sword", ClassName = "One Hand Sword" }));
+        Assert.False(Poe2Items.IsGearBase(Club with { Unsellable = true }));
     }
 
     [Fact]
@@ -103,6 +112,7 @@ public class LootPoe2Tests
                 monsters: [zombie], random: new Random(seed), itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Cuirass.Id] = Cuirass });
             session.Handle(AreaGenerated, 0);
             session.Handle(PunchZombie, 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
             session.Tick(1);
             foreach (var (i, g) in session.GroundItems)
                 if (g.Item.TypeHash == Cuirass.Hash) (id, ground) = (i, g);
@@ -150,10 +160,11 @@ public class LootPoe2Tests
     {
         // The punch's damage roll comes first; the drop roll follows it on the same generator.
         int dropped = 0;
-        for (int seed = 0; seed < 40; seed++)
+        for (int seed = 0; seed < 200; seed++)
         {
             var session = InWorld(seed);
             session.Handle(PunchZombie, 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
             var kill = session.Tick(1);
             if (session.GroundItems.Count == 0) continue;
             dropped++;
@@ -163,7 +174,7 @@ public class LootPoe2Tests
             Assert.Equal(InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath),
                 ground.Blob()), kill[^1]);
         }
-        Assert.InRange(dropped, 5, 25);     // 35 % of 40
+        Assert.InRange(dropped, 8, 35);     // 10 % of 200
     }
 
     // A session whose kill dropped the scroll: the first seed that drops.
@@ -173,6 +184,7 @@ public class LootPoe2Tests
         {
             var session = InWorld(seed);
             session.Handle(PunchZombie, 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
             session.Tick(1);
             if (session.GroundItems.Count == 1) { var (id, ground) = session.GroundItems.Single(); return (session, id, ground); }
         }
@@ -187,12 +199,13 @@ public class LootPoe2Tests
         var start = session.Walk.Cell(2);
 
         var echo = session.Handle(Pick(id), 2);
-        var early = session.Tick(2.1);
-        var taken = session.Tick(3);
+        session.Handle(InstanceCombatPoe2Tests.Release, 2);   // the client lets go at once
+        // 3 cells from the item (the punch brought the player there): in reach with the slack for the server's estimate,
+        // so taken at once (live 2026-11-29 a first click beside an item took nothing).
+        var taken = session.Tick(2.01);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, start.X, start.Y, 210, 200, 0x2000C266, 0x0400, id),
             echo.Single());
-        Assert.Empty(early);
         var entry = session.MainInventory.Single();
         Assert.Equal((0, 0), (entry.X, entry.Y));
         Assert.Equal([InstanceProtocolPoe2.RemoveObject(id),
@@ -223,5 +236,37 @@ public class LootPoe2Tests
             [new InventoryItem(2, 0, 0, Poe2Items.Create(Wisdom, 40)), new InventoryItem(3, 1, 0, Poe2Items.Create(Wisdom, 2))]), change);
         Assert.Null(inventory.Add(Poe2Items.Create(Wisdom, 39), 1, 1, 40));    // full: nothing changes
         Assert.Equal(2, inventory.Items.Count);
+    }
+    // Wave 71: an Act 1 boss (here Beira's variety on a life-1 monster) drops its quest item; picking it up sets the held
+    // flag (QuestItems' TriggeredQuestFlag), and a second kill with the item carried drops no second one.
+    [Fact]
+    public void A_boss_drops_its_quest_item_and_the_pickup_sets_its_held_flag()
+    {
+        const string headId = "Metadata/Items/QuestItems/Gallows/Act1/CroneDrop";
+        var head = new Poe2Items.ItemType(headId, 3650, "Head of the Winter Wolf", 0x7a7a7a7a, 1, 1, 1, 44600, ["Base", "Quest"]);
+        var quests = new Poe2Quests(["CroneDropHeld", "CroneDropUsed"], [], new Dictionary<string, string[]>(),
+            questItems: new Dictionary<string, Poe2Quests.QuestItem> { [headId] = new("CroneDropHeld", "CroneDropUsed", "") });
+        InstanceSessionPoe2 Fight(params string[] flags)
+        {
+            var beira = new Poe2Monster("Metadata/Monsters/Hags/UrchinHagBoss", 237, 3, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents));
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
+                monsters: [beira], random: new Random(1), itemTypes: new Dictionary<string, Poe2Items.ItemType> { [headId] = head },
+                quests: quests, questFlags: flags);
+            session.Handle(AreaGenerated, 0);
+            session.Handle(PunchZombie, 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);
+            session.Tick(1);
+            return session;
+        }
+
+        var session = Fight();
+        var (id, ground) = Assert.Single(session.GroundItems);
+        Assert.Equal(head.Hash, ground.Item.TypeHash);
+        session.Handle(Pick(id), 2);
+        session.Tick(3);
+        Assert.Equal(head.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Contains("CroneDropHeld", session.QuestFlags);
+
+        Assert.Empty(Fight("CroneDropUsed").GroundItems);   // used already: not again
     }
 }

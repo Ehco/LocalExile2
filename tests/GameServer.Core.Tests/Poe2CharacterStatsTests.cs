@@ -48,6 +48,32 @@ public class Poe2CharacterStatsTests
     {
         var sheet = new Poe2CharacterStats.Sheet(MaximumLife: 42, MaximumMana: 64, Strength: 7, Dexterity: 8, Intelligence: 15);
 
-        Assert.Equal(new (uint, int)[] { (0xef, 42), (0xf0, 64), (0x233, 7), (0x239, 8), (0x236, 15) }, sheet.Stats);
+        // Then the attributes again as the client's requirement stats (it checks gems and items against those, 0x141e0b1f0).
+        Assert.Equal(new (uint, int)[] { (0xef, 42), (0xf0, 64), (0x233, 7), (0x239, 8), (0x236, 15),
+            (0x3876, 7), (0x3877, 8), (0x3878, 15), (0x4d41, 7), (0x4d42, 8), (0x4d43, 15) }, sheet.Stats);
+    }
+
+    // The client shows the maximum energy shield sent; the passive's base stat alone left it at 0/0 (live 2026-11-29).
+    [Fact]
+    public void Energy_shield_passives_give_the_maximum_energy_shield()
+    {
+        var sheet = Poe2CharacterStats.For(Poe2Classes.Of(CharacterClass.Witch), 1,
+            [("base_maximum_energy_shield", 0x81, 10), ("base_maximum_energy_shield", 0x81, 10), ("maximum_energy_shield_+%", 0x82, 50)]);
+
+        Assert.Equal(30, sheet.MaximumEnergyShield);
+        Assert.Contains((Poe2CharacterStats.MaximumEnergyShield, 30), sheet.Stats);
+        Assert.DoesNotContain(sheet.Stats, s => s.Key == 0x81);
+    }
+
+    // The client walks at the final movement_velocity_+permyriad; the base stat alone changed nothing (live 2026-11-29).
+    [Fact]
+    public void A_movement_speed_increase_goes_out_as_the_final_permyriad()
+    {
+        var sheet = Poe2CharacterStats.For(Poe2Classes.Of(CharacterClass.Witch), 1, [("base_movement_velocity_+%", 0xad, 30), ("base_movement_velocity_+%", 0xad, 20)]);
+
+        Assert.Equal(50, sheet.MovementPercent);
+        Assert.Contains((Poe2CharacterStats.MovementVelocityPermyriad, 5000), sheet.Stats);
+        Assert.DoesNotContain(Poe2CharacterStats.For(Poe2Classes.Of(CharacterClass.Witch), 1).Stats,
+            s => s.Key == Poe2CharacterStats.MovementVelocityPermyriad);
     }
 }

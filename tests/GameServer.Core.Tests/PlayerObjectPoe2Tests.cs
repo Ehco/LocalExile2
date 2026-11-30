@@ -13,7 +13,7 @@ public class PlayerObjectPoe2Tests
         byte[] blob = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100).Blob();
 
         Assert.Equal(PlayerObjectPoe2.BlobLength, blob.Length);
-        Assert.Equal(242, blob.Length);
+        Assert.Equal(246, blob.Length);   // 242, then 4 for the two weapon-set stat lists (wave 48 follow-up)
     }
 
     [Fact]
@@ -23,9 +23,10 @@ public class PlayerObjectPoe2Tests
 
         Assert.Equal(200, BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(2)));
         Assert.Equal(-3, BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(6)));
-        Assert.Equal(100u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(34)));
-        Assert.Equal(50u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(66)));
-        Assert.Equal(30u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(98)));
+        // Build 26744644's Life reader (0x141d99920): life (18 bytes), mana (14), energy shield (18), rage, ward, divinity.
+        Assert.Equal(100u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(38)));
+        Assert.Equal(30u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(56)));
+        Assert.Equal(50u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(70)));
         Assert.Equal(PlayerObjectPoe2.BlobLength, blob.Length);
     }
 
@@ -36,7 +37,10 @@ public class PlayerObjectPoe2Tests
 
         Assert.Equal(0x02, blob[0]);                    // in the wake zone, or not drawn nor updated outside towns
         blob[0] = 0;
-        blob[34] = 0;
+        // The Stats tail's two empty weapon-set stat lists: count 2, (0x40, 0), (0x41, 0).
+        Assert.Equal(new byte[] { 2, 0x40, 0, 0x41, 0 }, blob[25..30]);
+        blob[25] = blob[26] = blob[28] = 0;
+        blob[38] = 0;
         blob[PlayerObjectPoe2.PlayerOffset + 4] = 0;   // the Witch's row, 1
         Assert.All(blob, b => Assert.Equal(0, b));
     }
@@ -62,16 +66,21 @@ public class PlayerObjectPoe2Tests
 
         byte[] blob = new PlayerObjectPoe2(GridX: 0, GridY: 0, Life: 42, Stats: stats).Blob();
 
-        // Object flags, base data count and Positioned's 17 bytes come first; the empty list was the one count byte.
+        // Object flags, base data count and Positioned's 17 bytes come first; the empty list was the one count byte. The
+        // two weapon-set lists in the Stats tail (0x40, 0x41) carry the same list, so it is there three times.
         Assert.Equal(expected, blob[19..(19 + expected.Length)]);
-        Assert.Equal(PlayerObjectPoe2.BlobLength + expected.Length - 1, blob.Length);
-        Assert.Equal(42u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(34 + expected.Length - 1)));
+        int tail = 19 + expected.Length + 5;   // active set, four u8, then the list count
+        Assert.Equal(2, blob[tail]);
+        Assert.Equal([0x40, .. expected, 0x41, .. expected], blob[(tail + 1)..(tail + 3 + 2 * expected.Length)]);
+        Assert.Equal(PlayerObjectPoe2.BlobLength + 3 * (expected.Length - 1), blob.Length);
+        Assert.Equal(42u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(38 + 3 * (expected.Length - 1))));
     }
 
     [Fact]
     public void The_player_component_follows_animated()
     {
-        // Positioned 17, Stats 13, Buffs 2, Life 125 and Animated 1 after the object flags and base data count.
-        Assert.Equal(2 + 17 + 13 + 2 + 125 + 1, PlayerObjectPoe2.PlayerOffset);
+        // Positioned 17, Stats 17 (13, then the two weapon-set lists), Buffs 2, Life 125 and Animated 1 after the object
+        // flags and base data count.
+        Assert.Equal(2 + 17 + 17 + 2 + 125 + 1, PlayerObjectPoe2.PlayerOffset);
     }
 }

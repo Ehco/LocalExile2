@@ -42,11 +42,17 @@ public static class Poe2Areas
     /// <summary>Where each exit leads. A level's graph (.tgr) labels the node of each exit room "entranceK", the area's
     /// K-th connection (Clearfell's felling_*.tgr: town_N entrance1, mud_entrance entrance2, exit_woods entrance3; the
     /// town's entrance1 by the lumbermill, entrance2–4 by its three gates). The capture names the exit's room (.arm) and
-    /// model, not the node, so a fragment of either picks the destination; the first that matches wins.</summary>
+    /// model, not the node, so a fragment of either picks the destination; the first that matches wins. Without a rule,
+    /// the server's own generation of the level names each exit room's node (<see cref="Exits"/>' entrances): every
+    /// other Act 1 area goes by that. The camp keeps its rules: its one room holds all five entrances.</summary>
     static readonly Dictionary<string, (string Fragment, string Destination)[]> ExitRules = new()
     {
         ["G1_town"] = [("lumbermill_transition", "G1_1"), ("generic_cylinder", "G1_2")],
         ["G1_2"] = [("lumbermill_exterior", "G1_town"), ("mud_entrance", "G1_3"), ("exit_woods", "G1_4")],
+        // The Grelwood (capture of 2026-11-29): its exit rooms are named after where they lead; without them the server
+        // knew no exit and placed an arriving player off the walkable ground (live 2026-11-29). The boss room's two
+        // transitions (bossman_01.arm) are left out.
+        ["G1_4"] = [("1_4/Rooms/clearfell", "G1_2"), ("1_4/Rooms/redvale", "G1_5"), ("1_4/Rooms/grimtangle", "G1_6")],
     };
 
     /// <summary>Where only one of several ways to an area is taken: the cell of the one to keep. The camp has three gates to
@@ -76,17 +82,39 @@ public static class Poe2Areas
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    /// <summary>The area's exits among its objects, each with its destination; one note per exit left out.</summary>
-    public static IReadOnlyList<AreaTransitionObjectPoe2> Exits(Area area, IReadOnlyList<PlacedObject> objects, List<string> notes)
+    /// <summary>Whether an area has hand-written exit rules (<see cref="ExitRules"/>).</summary>
+    public static bool HasExitRules(string id) => ExitRules.ContainsKey(id);
+
+    /// <summary>Whether every exit among the objects has a hand-written rule (the room indexes are then not needed).</summary>
+    public static bool ExitsRuled(Area area, IReadOnlyList<PlacedObject> objects)
+    {
+        var rules = ExitRules.GetValueOrDefault(area.Id) ?? [];
+        return objects.Where(o => ExitTypes.Contains(o.Type)).All(o => Rule(rules, o) is not null);
+    }
+
+    static string? Rule((string Fragment, string Destination)[] rules, PlacedObject o) =>
+        rules.FirstOrDefault(r => (o.Room?.Contains(r.Fragment) ?? false) || (o.Model?.Contains(r.Fragment) ?? false)).Destination;
+
+    /// <summary>The area's exits among its objects, each with its destination; one note per exit left out. A
+    /// hand-written rule (<see cref="ExitRules"/>) wins; else <paramref name="entrances"/> (room path → K, the level
+    /// graph's "entranceK" of the exit's room, from the server's own generation of the level) gives the area's K-th
+    /// connection.</summary>
+    public static IReadOnlyList<AreaTransitionObjectPoe2> Exits(Area area, IReadOnlyList<PlacedObject> objects, List<string> notes,
+        IReadOnlyDictionary<string, int>? entrances = null)
     {
         var rules = ExitRules.GetValueOrDefault(area.Id) ?? [];
         var exits = new List<AreaTransitionObjectPoe2>();
         foreach (var o in objects.Where(o => ExitTypes.Contains(o.Type)))
         {
             string where = $"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y}) in {o.Room?.Split('/')[^1]}";
-            var rule = rules.FirstOrDefault(r => (o.Room?.Contains(r.Fragment) ?? false) || (o.Model?.Contains(r.Fragment) ?? false));
-            if (rule.Destination is null) { notes.Add($"{where}: no destination known, not created"); continue; }
-            if (ById(rule.Destination) is not { } to) { notes.Add($"{where}: {rule.Destination} is not served, not created"); continue; }
+            string? destination = Rule(rules, o);
+            if (destination is null && o.Room is not null && entrances is not null && entrances.TryGetValue(o.Room, out int k))
+            {
+                if (k < 1 || k > area.Connections.Length) { notes.Add($"{where}: entrance{k}, but the area has {area.Connections.Length} connections; not created"); continue; }
+                destination = area.Connections[k - 1];
+            }
+            if (destination is null) { notes.Add($"{where}: no destination known, not created"); continue; }
+            if (ById(destination) is not { } to) { notes.Add($"{where}: {destination} is not served, not created"); continue; }
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.
             exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? exits.Count : null, Rotation: o.Rotation,
                 Model: o.Model));

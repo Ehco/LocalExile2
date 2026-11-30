@@ -111,6 +111,10 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
     /// <summary>The room's doodads and objects (room data +0x70, 0x58 bytes each), in file order.</summary>
     public IReadOnlyList<RoomDoodad> Doodads { get; init; } = [];
 
+    /// <summary>The room's named points (room cells): "mapboss", "checkpoint2", "ritual_boss_spawn_override" ...
+    /// (PoE2 boss rooms, PORTING-POE2.md wave 75).</summary>
+    public IReadOnlyList<NamedPoint> Points { get; init; } = [];
+
     public int Width => Key.Width;
     public int Height => Key.Height;
 }
@@ -250,7 +254,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     {
         if (_objectFiles.TryGetValue(path, out var known)) return known;
         var data = read(path);
-        return _objectFiles[path] = data is null ? null : TileObjectFile.Parse(data);
+        try { return _objectFiles[path] = data is null ? null : TileObjectFile.Parse(data); }
+        catch (InvalidDataException e) { throw new InvalidDataException($"{path}: {e.Message}", e); }
     }
 
     /// <summary><c>0x141d7fcb0</c>: the .tmd of mesh <paramref name="index"/> (<c>0x141d7f990</c>: the index-th part of the
@@ -621,7 +626,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         string?[] vertexGrounds = [];
         if (inner > 0 && last is not null && last.Count == inner && last.All(t => t.IsNumber && !t.Text.Contains('.')))
             vertexGrounds = [.. last.Select(t => Path(file, t.Int))];
-        return new RoomDef(path, file.Tag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(text), Doodads = file.Doodads };
+        return new RoomDef(path, file.Tag, roomKey, grid) { PointCount = file.Points.Count(p => p.Section == 0), VertexGrounds = vertexGrounds, Overlap = HeaderOverlap(text), Doodads = file.Doodads, Points = file.Points };
     }
 
     /// <summary><c>0x141d808c0</c>, as <c>0x141ff3210</c> turns a room slot into its key: per side, no edge puts both

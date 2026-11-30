@@ -22,6 +22,14 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
   also needs. The divination and gem tabs show items (18 §7).
 - **Done when:** tab settings are kept and every special tab takes its items as the real one does.
 
+### PoE2: special stash tabs (Steam build 26744644)
+
+- **Known:** PoE2 normal, premium, currency and quad tabs can be bought, renamed and recoloured (PORTING-POE2.md
+  wave 57); stash folders work (wave 53).
+- **Start:** the page layouts of the map, fragment, essence, gem, flask, unique, relic and league tabs; which tab
+  an "Upgrade to Premium" purchase targets; the tab order message C→S `0xec` and the flag message `0xef`.
+- **Done when:** every PoE2 tab type can be bought and used, and tabs can be reordered.
+
 ### Special-tab crafting follow-up
 
 Lifeforce limits and Delve equipment cells are implemented ([18](../docs/protocol/18-stash.md)).

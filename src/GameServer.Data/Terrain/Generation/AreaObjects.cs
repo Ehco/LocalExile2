@@ -10,6 +10,10 @@ public sealed record PlacedTileObject(string Type, string Model, int X, int Y, f
 /// cells, and its orientation code.</summary>
 public sealed record PlacedArmRoom(string Path, int X, int Y, int Width, int Height, int Code);
 
+/// <summary>A named point of a placed .arm room in area cells (<see cref="AreaObjects.RoomPoints"/>): its name, cell,
+/// angle and room.</summary>
+public sealed record Poe2RoomPoint(string Name, int X, int Y, float Angle, string Room);
+
 /// <summary>The area transitions and waypoints of a generated grid, placed as <see cref="DoodadStage"/>'s tile lines
 /// place tile objects (<c>0x142041200</c>): row by row, every tile origin's objects (the record master's Reskin copy
 /// when there is one; per sub-tile for a tile made of them), then the .tmd the .tdt names (+0x180), turned by the
@@ -77,6 +81,30 @@ public static class AreaObjects
     }
 
     const string WaypointType = "Metadata/MiscellaneousObjects/Waypoint";
+
+    /// <summary>The named points of the placed .arm rooms ("mapboss", "checkpoint2", "ritual_boss_spawn_override" ...: the
+    /// room's point lists, <see cref="NamedPoint"/>), in area cells, turned as the room lines are (<see cref="RoomWaypoints"/>).
+    /// The PoE2 boss framework places an area's boss at its "mapboss" point (PORTING-POE2.md, wave 75), as PoE1's
+    /// Gateway does (Agents/docs/protocol/12-quests.md §6).</summary>
+    public static List<Poe2RoomPoint> RoomPoints(GenerationResult result)
+    {
+        var placed = new List<Poe2RoomPoint>();
+        foreach (var record in result.Records)
+            foreach (var room in record.Rooms)
+            {
+                int code = room.Orientation;
+                if (code is < 0 or > 7) continue;
+                foreach (var p in room.Room.Points)
+                {
+                    var (cx, cy) = Orientation.Map(code, (int)p.X, (int)p.Y, room.Room.Width * 23, room.Room.Height * 23);
+                    float angle = code >= 4 ? MathF.PI * 2 - p.Angle : p.Angle;
+                    angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
+                    var point = new Poe2RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy, angle, room.Room.Path);
+                    if (!placed.Contains(point)) placed.Add(point);
+                }
+            }
+        return placed;
+    }
 
     /// <summary>The <see cref="QuestTypes"/> objects of a generated grid, placed as <see cref="Transitions"/>.</summary>
     public static List<PlacedTileObject> QuestObjects(TerrainCache files, GenerationResult result) =>

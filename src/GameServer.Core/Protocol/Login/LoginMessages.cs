@@ -435,12 +435,12 @@ public static class LoginCodec
     {
         [0x04] = LoginResultPoe2.Read, [0x11] = CharacterDetailPoe2.Read, [0x13] = CreateCharacterResultPoe2.Read,
         [0x14] = InstanceInfoPoe2.Read, [0x15] = CharacterListPoe2.Read, [0x16] = U32U16U16.Read,
-        [0x1b] = LeagueListPoe2.Read,
+        [0x1b] = LeagueListPoe2.Read, [0x3e] = RenameCharacterResultPoe2.Read,
     };
     private static readonly Dictionary<ushort, Reader> Poe2ClientToServer = new(ClientToServer)
     {
         [0x05] = TokenLoginPoe2.Read, [0x0e] = PlayPoe2.Read, [0x10] = CharacterDetailRequestPoe2.Read,
-        [0x12] = CreateCharacterPoe2.Read, [0x18] = U32Message.Read,
+        [0x12] = CreateCharacterPoe2.Read, [0x18] = U32Message.Read, [0x3d] = RenameCharacterPoe2.Read,
     };
 
     public static bool IsKnown(LoginDirection dir, ushort id, LoginDialect dialect = LoginDialect.Poe1) =>

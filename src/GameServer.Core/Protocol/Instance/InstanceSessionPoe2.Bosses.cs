@@ -1,0 +1,589 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// The boss framework (PORTING-POE2.md, wave 75; <c>bosses/B0-framework.md</c>): every monster of the area that is a boss of
+/// <see cref="BossTable"/> (data/poe2/bosses.json) fights by its <see cref="BossScriptPoe2"/> (the registry's, else
+/// <see cref="BossScriptPoe2.FromData"/>) instead of the generic swing: the start (its trigger, intro action and the big
+/// life bar, BossBase.ot's <c>boss_life_bar</c> shared state), its phases by life, a weighted pick of its moves with
+/// cooldowns and ranges, the moves' hits after their telegraph time, its adds (pre-placed dormant monsters woken), the
+/// arena's reset, and its death (the kill quest flags, <c>dead</c>, the boss drop). The Gateway gives a session the table
+/// only with <c>Game_POE2_BOSSES=1</c>.
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    // ---- The registry ------------------------------------------------------------------------------------------------
+
+    /// <summary>The boss scripts, built once from each agent's partial method (B1 Act 1, B2 Acts 2â€“3, B3 Act 4,
+    /// the interludes, the trials and the endgame).</summary>
+    public static BossRegistryPoe2 BossScripts { get; } = BuildBossScripts();
+
+    static BossRegistryPoe2 BuildBossScripts()
+    {
+        var registry = new BossRegistryPoe2();
+        RegisterAct1Bosses(registry);
+        RegisterAct2And3Bosses(registry);
+        RegisterLateBosses(registry);
+        return registry;
+    }
+
+    static partial void RegisterAct1Bosses(BossRegistryPoe2 registry);       // B1
+    static partial void RegisterAct2And3Bosses(BossRegistryPoe2 registry);   // B2
+    static partial void RegisterLateBosses(BossRegistryPoe2 registry);       // B3
+
+    // Per-session scripts that win over the registry's (tests, live experiments).
+    private readonly Dictionary<string, BossScriptPoe2> _bossOverrides = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Gives this session a script for a variety, in place of the registry's (tests, live experiments). Set
+    /// before the player enters the world.</summary>
+    public void OverrideBoss(string varietyId, BossScriptPoe2 script) { lock (_lock) _bossOverrides[varietyId] = script; }
+
+    /// <summary>The bosses the session knows (data/poe2/bosses.json); <see cref="Poe2Bosses.Empty"/>: no boss framework,
+    /// every monster fights generically.</summary>
+    public Poe2Bosses BossTable { get; init; } = Poe2Bosses.Empty;
+
+    /// <summary>Called (under the session's lock) with a boss's variety Id when it dies (the Gateway remembers the kill for
+    /// the instance).</summary>
+    public Action<string>? OnBossKilled { get; init; }
+
+    /// <summary>The script a variety fights with: the session's override, the registry's, else its data's; null when it
+    /// is no boss of <see cref="BossTable"/>.</summary>
+    public BossScriptPoe2? ScriptFor(string varietyId) =>
+        _bossOverrides.TryGetValue(varietyId, out var own) ? own
+        : BossScripts.Find(varietyId) ?? (BossTable.Find(varietyId) is { } b ? BossScriptPoe2.FromData(b) : null);
+
+    // ---- State -------------------------------------------------------------------------------------------------------
+
+    private sealed class BossState
+    {
+        public required BossScriptPoe2 Script;
+        public required Poe2Bosses.Boss? Data;
+        public required (int X, int Y) Spawn;
+        public MonsterObjectPoe2 Object = null!;
+        public bool Fighting, Dead;
+        public int Phase;
+        public int? PendingPhase;
+        public double UntargetableUntil = double.NegativeInfinity, OutSince = double.NaN;
+        public readonly Dictionary<BossMovePoe2, double> Ready = [];
+        public BossMoveCastPoe2? Current;
+    }
+
+    private readonly Dictionary<int, BossState> _bosses = [];
+    private bool[] _dormant = [];
+
+    /// <summary>Whether the i-th monster is a boss the framework runs.</summary>
+    public bool IsBoss(int i) { lock (_lock) return _bosses.ContainsKey(i); }
+
+    /// <summary>The i-th boss's phase (0-based), or -1.</summary>
+    public int BossPhase(int i) { lock (_lock) return _bosses.TryGetValue(i, out var b) ? b.Phase : -1; }
+
+    /// <summary>Whether the i-th boss's fight has started.</summary>
+    public bool BossFighting(int i) { lock (_lock) return _bosses.TryGetValue(i, out var b) && b.Fighting; }
+
+    /// <summary>A shared state of the i-th boss as the server has it, or null.</summary>
+    public int? BossStateValue(int i, string state) { lock (_lock) return _bosses.TryGetValue(i, out var b) ? b.Object.State(state) : null; }
+
+    /// <summary>Whether the i-th monster is kept back (a boss's add or second stage not woken yet).</summary>
+    public bool IsDormant(int i) { lock (_lock) return _dormant[i]; }
+
+    // The dormant monsters count as dead everywhere (no target, no AI) and as used corpses (nothing raises them), and
+    // the bosses get their state; from the constructor, after InitMonsters.
+    private void InitBosses()
+    {
+        _dormant = [.. _monsters.Select(m => m.Dormant)];
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (_dormant[i]) { _monsterLife[i] = 0; _usedCorpses.Add(i); }
+        }
+    }
+
+    // On entering the world (BossTable and the overrides are set by then): each boss's state, its start states.
+    private void ArriveBosses()
+    {
+        _bosses.Clear();
+        if (BossTable.Count == 0 && _bossOverrides.Count == 0) return;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (ScriptFor(_monsters[i].VarietyId) is not { } script) continue;
+            var o = _monsters[i].Object;
+            foreach (var (state, value) in script.Intro?.StartStates ?? []) o = o.WithState(state, value);
+            _bosses[i] = new BossState { Script = script, Data = BossTable.Find(_monsters[i].VarietyId), Spawn = (o.GridX, o.GridY), Object = o };
+        }
+    }
+
+    // The creation blob of the i-th monster: a boss's with its current states.
+    private MonsterObjectPoe2 CurrentObject(int i) => _bosses.TryGetValue(i, out var b) ? b.Object : _monsters[i].Object;
+
+    // ---- The fight ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The cells round a boss within which the player starts its fight when the script says none (and the
+    /// variety has no MaxAgroRange).</summary>
+    public const double BossTriggerCells = 50;
+
+    // A boss's decision (from MonsterTick, at its decision time, when not frozen or dead): start the fight, reset it, or
+    // pick a move; else chase.
+    private IEnumerable<byte[]> BossDecide(int i, BossState b, Poe2Monsters.Variety variety, (int X, int Y) player, double now)
+    {
+        var s = _monsterStates[i];
+        var at = MonsterCell(i, now);
+        double d = Distance(at, player);
+        if (!b.Fighting)
+        {
+            double trigger = b.Script.Intro?.TriggerCells is > 0 and var t ? t : variety.MaxAgroRange > 0 ? variety.MaxAgroRange : BossTriggerCells;
+            if (!s.Aggro && d > trigger) yield break;
+            foreach (var m in StartFight(i, b, at, player, now)) yield return m;
+            yield break;
+        }
+        // The arena: a player out of it for long resets the fight.
+        if (b.Script.Arena is { } arena)
+        {
+            if (Distance(b.Spawn, player) > arena.RadiusCells)
+            {
+                if (double.IsNaN(b.OutSince)) b.OutSince = now;
+                else if (now - b.OutSince >= arena.ResetAfterSeconds) { foreach (var m in ResetBoss(i, b, now)) yield return m; yield break; }
+            }
+            else b.OutSince = double.NaN;
+        }
+        if (now < s.FreeAt) yield break;
+        if (b.PendingPhase is int next)
+        {
+            foreach (var m in EnterPhase(i, b, next, at, player, now)) yield return m;
+            yield break;
+        }
+        var move = PickMove(i, b, d, now);
+        if (move is not null)
+        {
+            foreach (var m in StartMove(i, b, move, at, player, now)) yield return m;
+            yield break;
+        }
+        // No move fits: on towards the player (round the walls with the walk map).
+        double stopAt = Math.Max(1, MonsterReach(i) - 1);
+        (int X, int Y) target;
+        if (_walkable is { } walkable) target = GridPath.Next(walkable, at, player, stopAt, body: BodyRadius(variety));
+        else
+        {
+            double share = d <= 0 ? 0 : Math.Max(0, (d - stopAt) / d);
+            target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
+        }
+        s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
+        if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
+    }
+
+    private BossContextPoe2 Context(int i) => new(this, i);
+
+    private IEnumerable<byte[]> StartFight(int i, BossState b, (int X, int Y) at, (int X, int Y) player, double now)
+    {
+        var s = _monsterStates[i];
+        b.Fighting = true;
+        s.Aggro = true;
+        var ctx = Context(i);
+        if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+        if (b.Script.Intro is { Effect: { } intro } start)
+        {
+            foreach (var m in ctx.Action(intro, player, now, start.Seconds)) yield return m;
+            foreach (var (state, _) in start.StartStates) foreach (var m in ctx.SetState(state, 0)) yield return m;
+        }
+        if (b.Script.ShowBar) foreach (var m in ctx.SetState("boss_life_bar", 1)) yield return m;
+        foreach (var m in ctx.SetState("first_aggro", 1)) yield return m;
+        if (b.Script.Arena is { DoorType: > 0 } arena) foreach (var m in ctx.SetState("door_type", arena.DoorType)) yield return m;
+        if (b.Script.OnAggro is { } onAggro) foreach (var m in onAggro(ctx, now)) yield return m;
+        if (b.Phase == 0 && b.Script.Phases.Count > 0)
+            foreach (var (state, value) in b.Script.Phases[0].States) foreach (var m in ctx.SetState(state, value)) yield return m;
+        foreach (var m in AlertMinions(i, now)) yield return m;
+    }
+
+    private BossMovePoe2? PickMove(int i, BossState b, double distance, double now)
+    {
+        if (b.Phase >= b.Script.Phases.Count) return null;
+        var choices = new List<BossMovePoe2>();
+        foreach (var move in b.Script.Phases[b.Phase].Moves)
+        {
+            if (move.Weight <= 0 || (b.Ready.TryGetValue(move, out double ready) && now < ready)) continue;
+            double max = move.Shape == BossShape.Melee && double.IsPositiveInfinity(move.MaxCells) ? MonsterReach(i) : move.MaxCells;
+            if (distance < move.MinCells || distance > max) continue;
+            if (move.Shape == BossShape.Summon && DormantOf(move.Variety).Count == 0) continue;
+            choices.Add(move);
+        }
+        if (choices.Count == 0) return null;
+        int roll = _random.Next(choices.Sum(m => m.Weight));
+        foreach (var m in choices)
+        {
+            if (roll < m.Weight) return m;
+            roll -= m.Weight;
+        }
+        return choices[^1];
+    }
+
+    // The damage range of one of the boss's hits: its melee's (level Damage Ã— DamageMultiplier Ã— the rarity, wave 23 / 66)
+    // times the move's multiplier (by default 1 + the skill's BaseMultiplier / 10000).
+    private (int Min, int Max) BossDamage(int i, BossState b, BossMovePoe2 move)
+    {
+        var attack = _monsters[i].Attack ?? _monsters[i].Ranged;
+        if (attack is null) return (1, 1);
+        double more = move.DamageMore ?? 1 + (SkillOf(b, move)?.Multiplier ?? 0) / 10_000.0;
+        int min = Math.Max(1, (int)Math.Round(attack.MinimumDamage * more));
+        return (min, Math.Max(min, (int)Math.Round(attack.MaximumDamage * more)));
+    }
+
+    private static Poe2Bosses.Skill? SkillOf(BossState b, BossMovePoe2 move) =>
+        move.Effect is { } e ? b.Data?.Skills.FirstOrDefault(s => s.Id == e) : null;
+
+    // The Actor skill id a move's action names: the effect's place among the boss's skills, else the first skill.
+    private static uint SkillIdOf(BossState b, string? effect) =>
+        effect is not null && b.Data?.SkillId(effect) is uint id ? id : ActorSkillsPoe2.FirstSkillId;
+
+    private IEnumerable<byte[]> StartMove(int i, BossState b, BossMovePoe2 move, (int X, int Y) at, (int X, int Y) player, double now)
+    {
+        var s = _monsterStates[i];
+        if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+        double slow = MonsterActionSpeed(i, now);
+        var attack = _monsters[i].Attack ?? _monsters[i].Ranged;
+        var skill = SkillOf(b, move);
+        double seconds = (move.ActionSeconds ?? (skill is { CastMs: > 0 } k ? k.CastMs / 1000.0 : (attack?.AttackMs ?? Poe2Monsters.DefaultAttackMs) / 1000.0)) / slow;
+        double delay = (move.DelaySeconds is double given && given > 0 ? given
+            : move.Shape == BossShape.Melee && attack is { ContactMs: > 0 } a ? a.ContactMs / 1000.0
+            : seconds * slow * 0.6) / slow;
+        var aim = move.Aim switch
+        {
+            BossAim.Self => at,
+            BossAim.Ahead => BossToward(at, player, move.RadiusCells),
+            _ => player,
+        };
+        uint skillId = SkillIdOf(b, move.Effect);
+        var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move));
+        b.Current = cast;
+        b.Ready[move] = now + move.CooldownSeconds;
+        s.FreeAt = s.NextDecision = now + seconds;
+        (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
+        yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
+            move.Aim == BossAim.Target ? PlayerId : null);
+        var ctx = Context(i);
+        for (int h = 0; h < Math.Max(1, move.Hits); h++)
+            ScheduleBossHit(i, b, cast, cast.HitAt + h * move.RepeatSeconds);
+        if (move.Shape == BossShape.Summon && move.Variety is { } variety)
+            foreach (var m in ctx.Summon(variety, move.Count, aim, 8, now)) yield return m;
+        if (move.Use is { } use) foreach (var m in use(ctx, cast)) yield return m;
+    }
+
+    private static (int X, int Y) BossToward((int X, int Y) from, (int X, int Y) to, double cells)
+    {
+        double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length == 0) return from;
+        return ((int)Math.Round(from.X + dx / length * cells), (int)Math.Round(from.Y + dy / length * cells));
+    }
+
+    // A move's hit at its time, by its shape; dropped when the boss died, was reset or (for a melee) was stunned off it.
+    private void ScheduleBossHit(int i, BossState b, BossMoveCastPoe2 cast, double at)
+    {
+        var ctx = Context(i);
+        var move = cast.Move;
+        switch (move.Shape)
+        {
+            case BossShape.Melee:
+                Schedule(at, t => b.Current == cast && MonsterAlive(i) && !IsMonsterFrozen(i, t)
+                    ? BossHitPlayer(i, p => Distance(cast.From, p) <= MonsterReach(i) + DodgeSlack, cast.Damage, t)
+                    : []);
+                break;
+            case BossShape.Circle:
+                Schedule(at, t => MonsterAlive(i) && b.Fighting ? ctx.HitCircle(cast.At, move.RadiusCells, cast.Damage, t) : []);
+                break;
+            case BossShape.Cone:
+                Schedule(at, t => MonsterAlive(i) && b.Fighting
+                    ? ctx.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), move.RadiusCells, move.AngleDegrees, cast.Damage, t) : []);
+                break;
+            case BossShape.Line:
+                Schedule(at, t => MonsterAlive(i) && b.Fighting
+                    ? ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t) : []);
+                break;
+            case BossShape.Projectile:
+                Schedule(at, t =>
+                {
+                    if (MonsterAlive(i) && b.Fighting) ctx.Shoot(move.Effect ?? move.Name, cast.At, move.SpeedCells, move.WidthCells, move.RadiusCells, cast.Damage, t);
+                    return [];
+                });
+                break;
+        }
+    }
+
+    // Damage on a boss before it lands (from DamageMonster): none while it is untargetable or dormant, and not past the
+    // next phase's threshold before that phase is entered.
+    private int BossAdjustDamage(int i, int damage, double now)
+    {
+        if (!_bosses.TryGetValue(i, out var b) || b.Dead) return damage;
+        if (now < b.UntargetableUntil) return 0;
+        int max = (int)Math.Max(1, b.Object.Life);
+        int next = b.PendingPhase ?? b.Phase + 1;
+        if (next < b.Script.Phases.Count)
+        {
+            var phase = b.Script.Phases[next];
+            int floor = (int)Math.Ceiling(phase.EnterBelow * max);
+            if (_monsterLife[i] - damage <= floor)
+            {
+                b.PendingPhase = next;
+                if (phase.HoldAtThreshold) damage = Math.Max(0, _monsterLife[i] - Math.Max(1, floor));
+            }
+        }
+        return damage;
+    }
+
+    private IEnumerable<byte[]> EnterPhase(int i, BossState b, int next, (int X, int Y) at, (int X, int Y) player, double now)
+    {
+        b.Phase = next;
+        b.PendingPhase = null;
+        var phase = b.Script.Phases[next];
+        var ctx = Context(i);
+        if (phase.UntargetableSeconds > 0) b.UntargetableUntil = now + phase.UntargetableSeconds;
+        foreach (var (state, value) in phase.States) foreach (var m in ctx.SetState(state, value)) yield return m;
+        if (phase.EnterEffect is { } effect) foreach (var m in ctx.Action(effect, player, now, phase.EnterSeconds)) yield return m;
+        if (phase.OnEnter is { } onEnter) foreach (var m in onEnter(ctx, now)) yield return m;
+    }
+
+    // After a hit on a monster (from DamageMonster): a boss's death.
+    private IEnumerable<byte[]> BossAfterDamage(int i, double now)
+    {
+        if (!_bosses.TryGetValue(i, out var b) || b.Dead || _monsterLife[i] > 0) yield break;
+        b.Dead = true;
+        b.Current = null;
+        var ctx = Context(i);
+        foreach (var m in ctx.SetState("dead", 1)) yield return m;
+        var flags = new List<string>(b.Script.KillFlags);
+        if (b.Data?.KillFlag is { } kill) flags.Insert(0, kill);
+        if (flags.Count > 0) foreach (var m in SetQuestFlags(flags)) yield return m;
+        OnBossKilled?.Invoke(_monsters[i].VarietyId);
+        if (b.Script.OnDeath is { } onDeath) foreach (var m in onDeath(ctx, now)) yield return m;
+        if (b.Script.NextVariety is { } nextVariety) foreach (var m in ctx.HandOver(now, nextVariety)) yield return m;
+    }
+
+    // The fight starts again: back to the spawn, full life, phase 1, the bar and the start states as at the creation.
+    private IEnumerable<byte[]> ResetBoss(int i, BossState b, double now)
+    {
+        var s = _monsterStates[i];
+        var ctx = Context(i);
+        (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current) = (false, 0, null, double.NaN, null);
+        b.Ready.Clear();
+        (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge) = (false, null, now, null, null, null);
+        if (_monsterLife[i] > 0)
+        {
+            s.Walk.Place(b.Spawn, now);
+            yield return InstanceMovementPoe2.Teleport(MonsterId(i), b.Spawn.X, b.Spawn.Y);
+            int full = (int)b.Object.Life;
+            if (_monsterLife[i] != full) { _monsterLife[i] = full; yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), full); }
+        }
+        foreach (var m in ctx.SetState("boss_life_bar", 0)) yield return m;
+        foreach (var (state, value) in b.Script.Intro?.StartStates ?? []) foreach (var m in ctx.SetState(state, value)) yield return m;
+    }
+
+    // Resurrect at Checkpoint resets every live boss's fight.
+    private IEnumerable<byte[]> ResetBosses(double now)
+    {
+        foreach (var (i, b) in _bosses.ToList())
+            if (!b.Dead && b.Fighting) foreach (var m in ResetBoss(i, b, now)) yield return m;
+    }
+
+    // ---- What the context does -----------------------------------------------------------------------------------------
+
+    internal List<int> DormantOf(string? variety) =>
+        variety is null ? [] : [.. Enumerable.Range(0, _monsters.Count).Where(k => _dormant[k] && string.Equals(_monsters[k].VarietyId, variety, StringComparison.OrdinalIgnoreCase))];
+
+    // Wakes the k-th dormant monster at a cell: alive at full life, created (0x2f7, its hands), aggro; its own boss state
+    // when it is a boss.
+    internal IEnumerable<byte[]> WakeDormant(int k, (int X, int Y) cell, double now)
+    {
+        if (k < 0 || k >= _monsters.Count || !_dormant[k]) yield break;
+        _dormant[k] = false;
+        _usedCorpses.Remove(k);
+        var o = CurrentObject(k) with { GridX = cell.X, GridY = cell.Y };
+        if (_bosses.TryGetValue(k, out var own)) { own.Object = o; own.Spawn = cell; }
+        else if (ScriptFor(_monsters[k].VarietyId) is { } script)
+            _bosses[k] = new BossState { Script = script, Data = BossTable.Find(_monsters[k].VarietyId), Spawn = cell, Object = o };
+        _monsterLife[k] = (int)o.Life;
+        var s = _monsterStates[k];
+        s.Walk.Place(cell, now);
+        (s.Aggro, s.NextDecision, s.FreeAt) = (true, now + DecisionSeconds, now);
+        yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
+        if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), InstanceSkillsPoe2.UnarmedType);
+    }
+
+    internal IEnumerable<byte[]> SetBossState(int i, string state, int value)
+    {
+        if (!_bosses.TryGetValue(i, out var b) || b.Object.State(state) is not int old || old == value && b.Object.StateValues is not null) yield break;
+        b.Object = b.Object.WithState(state, value);
+        int component = b.Object.ComponentIndex("StateMachine");
+        if (component < 0 || _dormant[i]) yield break;
+        yield return InstanceProgressionPoe2.ComponentUpdate(MonsterId(i), (byte)component, b.Object.StateMachineData());
+    }
+
+    internal void MakeUntargetable(int i, double seconds, double now)
+    {
+        if (_bosses.TryGetValue(i, out var b)) b.UntargetableUntil = Math.Max(b.UntargetableUntil, now + seconds);
+    }
+
+    internal IEnumerable<byte[]> BossQuestFlags(IEnumerable<string> flags) => SetQuestFlags(flags);
+
+    // A boss hit on the player when it stands in the area at time t: the action hit (0x1cd from the boss) and the damage
+    // (energy shield, life, the death screen).
+    internal IEnumerable<byte[]> BossHitPlayer(int i, Func<(int X, int Y), bool> inside, (int Min, int Max) damage, double now)
+    {
+        if (_playerLife <= 0 || !MonsterAlive(i)) yield break;
+        var player = Walk.Cell(now);
+        if (!inside(player)) yield break;
+        var from = MonsterCell(i, now);
+        yield return InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags,
+            InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: null);
+        var attack = (_monsters[i].Attack ?? _monsters[i].Ranged ?? new Poe2Monsters.Attack(1, 1, 1000, 1, 0, 0)) with
+        {
+            MinimumDamage = damage.Min, MaximumDamage = Math.Max(damage.Min, damage.Max),
+        };
+        foreach (var m in DamagePlayer(Weakened(i, attack, now), now)) yield return m;
+    }
+
+    internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
+        (int Min, int Max) damage, double now)
+    {
+        var from = MonsterCell(i, now);
+        double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length == 0) (dx, dy, length) = (0, 1, 1);
+        var attack = new Poe2Monsters.Attack(damage.Min, Math.Max(damage.Min, damage.Max), 1000, (int)rangeCells, 0, 0,
+            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells)));
+        _monsterShots.Add(new MonsterShot
+        {
+            Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = rangeCells, Release = now,
+        });
+    }
+
+    internal double BossLifeOf(int i) => _monsterLife[i];
+    internal double BossMaxLifeOf(int i) => _bosses.TryGetValue(i, out var b) ? b.Object.Life : _monsters[i].Object.Life;
+    internal int BossPhaseOf(int i) => _bosses.TryGetValue(i, out var b) ? b.Phase : -1;
+    internal Random BossRandom => _random;
+    internal (int X, int Y) PlayerCellAt(double now) => Walk.Cell(now);
+    internal Poe2Monster MonsterAt(int i) => _monsters[i];
+    internal (int X, int Y) BossSpawnOf(int i) => _bosses.TryGetValue(i, out var b) ? b.Spawn : MonsterCell(i, 0);
+    internal uint BossSkillId(int i, string? effect) => _bosses.TryGetValue(i, out var b) ? SkillIdOf(b, effect) : ActorSkillsPoe2.FirstSkillId;
+    internal bool WalkableCell(int x, int y) => _walkable?.Invoke(x, y) ?? true;
+    internal void BossBusy(int i, double until)
+    {
+        var s = _monsterStates[i];
+        s.FreeAt = Math.Max(s.FreeAt, until);
+        s.NextDecision = Math.Max(s.NextDecision, until);
+    }
+}
+
+/// <summary>
+/// What a boss script works with (<c>bosses/B0-framework.md</c>): the boss (index <see cref="Index"/>, object
+/// <see cref="Id"/>), its place, life and phase, and the actions, hits, summons and states the framework sends. Hit
+/// helpers schedule the hit and return nothing; the others return the messages to send now.
+/// </summary>
+public sealed class BossContextPoe2
+{
+    readonly InstanceSessionPoe2 _session;
+
+    internal BossContextPoe2(InstanceSessionPoe2 session, int index) => (_session, Index) = (session, index);
+
+    /// <summary>The boss's index among the area's monsters.</summary>
+    public int Index { get; }
+    public uint Id => _session.MonsterId(Index);
+    public (int X, int Y) Cell(double now) => _session.MonsterCell(Index, now);
+    public (int X, int Y) PlayerCell(double now) => _session.PlayerCellAt(now);
+    public (int X, int Y) Spawn => _session.BossSpawnOf(Index);
+    public double Life => _session.BossLifeOf(Index);
+    public double MaxLife => _session.BossMaxLifeOf(Index);
+    public double LifeFraction => MaxLife <= 0 ? 0 : Life / MaxLife;
+    public int Phase => _session.BossPhaseOf(Index);
+    public Random Random => _session.BossRandom;
+    public Poe2Monster Monster => _session.MonsterAt(Index);
+    public int Level => Monster.Level;
+    /// <summary>One plain hit of the boss (its melee's damage range).</summary>
+    public (int Min, int Max) Hit => Monster.Attack is { } a ? (a.MinimumDamage, a.MaximumDamage) : (1, 1);
+    public bool Walkable(int x, int y) => _session.WalkableCell(x, y);
+
+    /// <summary>The boss's action (0x1c8) with one of its skills (GrantedEffects Id) at a cell; it is busy for
+    /// <paramref name="seconds"/>.</summary>
+    public IEnumerable<byte[]> Action(string effect, (int X, int Y) at, double now, double seconds)
+    {
+        var from = Cell(now);
+        _session.BossBusy(Index, now + seconds);
+        yield return InstanceSkillsPoe2.ActionStarted(Id, from.X, from.Y, at.X, at.Y, _session.BossSkillId(Index, effect),
+            InstanceSessionPoe2.MonsterActionFlags);
+    }
+
+    /// <summary>At <paramref name="at"/>: the player takes a roll of <paramref name="damage"/> when within
+    /// <paramref name="radiusCells"/> of <paramref name="centre"/>.</summary>
+    public IEnumerable<byte[]> HitCircle((int X, int Y) centre, double radiusCells, (int Min, int Max) damage, double at) =>
+        _session.BossHitPlayer(Index, p => Dist(p, centre) <= radiusCells + InstanceSessionPoe2.AreaSlack, damage, at);
+
+    /// <summary>The same in a cone from <paramref name="from"/> along <paramref name="direction"/>.</summary>
+    public IEnumerable<byte[]> HitCone((int X, int Y) from, (double X, double Y) direction, double rangeCells, double halfAngle,
+        (int Min, int Max) damage, double at)
+    {
+        double cos = Math.Cos(halfAngle * Math.PI / 180), length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+        return _session.BossHitPlayer(Index, p =>
+        {
+            double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy);
+            if (d > rangeCells + InstanceSessionPoe2.AreaSlack) return false;
+            return d <= InstanceSessionPoe2.AreaSlack || length == 0 || (dx * direction.X + dy * direction.Y) / (d * length) >= cos;
+        }, damage, at);
+    }
+
+    /// <summary>The same on the segment <paramref name="from"/> â†’ <paramref name="to"/>, <paramref name="widthCells"/> either side.</summary>
+    public IEnumerable<byte[]> HitLine((int X, int Y) from, (int X, int Y) to, double widthCells, (int Min, int Max) damage, double at) =>
+        _session.BossHitPlayer(Index, p =>
+        {
+            double sx = to.X - from.X, sy = to.Y - from.Y, l2 = sx * sx + sy * sy;
+            double t = l2 == 0 ? 0 : Math.Clamp(((p.X - from.X) * sx + (p.Y - from.Y) * sy) / l2, 0, 1);
+            double cx = from.X + sx * t - p.X, cy = from.Y + sy * t - p.Y;
+            return cx * cx + cy * cy <= widthCells * widthCells;
+        }, damage, at);
+
+    /// <summary>A straight shot from the boss towards <paramref name="to"/>, as a monster's (wave 45): it strikes the
+    /// player within its width, stops at a wall.</summary>
+    public void Shoot(string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
+        (int Min, int Max) damage, double now) =>
+        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now);
+
+    /// <summary>Wakes up to <paramref name="count"/> dormant monsters of <paramref name="variety"/> (pre-placed by the
+    /// Gateway from <see cref="BossScriptPoe2.Adds"/>) on walkable cells round <paramref name="around"/>.</summary>
+    public IEnumerable<byte[]> Summon(string variety, int count, (int X, int Y) around, double radiusCells, double now)
+    {
+        var pool = _session.DormantOf(variety);
+        var sent = new List<byte[]>();
+        for (int n = 0; n < Math.Min(count, pool.Count); n++)
+        {
+            double angle = (n + Random.NextDouble() * 0.5) * 2 * Math.PI / Math.Max(1, count);
+            var cell = around;
+            for (double r = radiusCells; r >= 0; r -= 2)
+            {
+                var c = ((int)Math.Round(around.X + Math.Cos(angle) * r), (int)Math.Round(around.Y + Math.Sin(angle) * r));
+                if (Walkable(c.Item1, c.Item2)) { cell = c; break; }
+            }
+            sent.AddRange(_session.WakeDormant(pool[n], cell, now));
+        }
+        return sent;
+    }
+
+    /// <summary>Wakes the variety the fight continues with (<see cref="BossScriptPoe2.NextVariety"/>, or
+    /// <paramref name="variety"/>) at the boss's cell.</summary>
+    public IEnumerable<byte[]> HandOver(double now, string? variety = null)
+    {
+        var pool = _session.DormantOf(variety ?? Monster.VarietyId);
+        return pool.Count == 0 ? [] : _session.WakeDormant(pool[0], Cell(now), now);
+    }
+
+    /// <summary>A StateMachine shared state of the boss (0x2f9 component update); nothing when its type lacks the state
+    /// or the value is unchanged.</summary>
+    public IEnumerable<byte[]> SetState(string state, int value) => _session.SetBossState(Index, state, value);
+
+    /// <summary>Sets quest flags (saved, sent; the server objects they move are created again).</summary>
+    public IEnumerable<byte[]> SetQuestFlags(params string[] flags) => _session.BossQuestFlags(flags);
+
+    /// <summary>Runs <paramref name="run"/> at time <paramref name="at"/> (the session's scheduler).</summary>
+    public void Schedule(double at, Func<double, IEnumerable<byte[]>> run) => _session.Schedule(at, run);
+
+    /// <summary>No damage taken for <paramref name="seconds"/>.</summary>
+    public void Untargetable(double seconds, double now) => _session.MakeUntargetable(Index, seconds, now);
+
+    /// <summary>Keeps the boss from deciding until <paramref name="until"/>.</summary>
+    public void Busy(double until) => _session.BossBusy(Index, until);
+
+    static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
+}

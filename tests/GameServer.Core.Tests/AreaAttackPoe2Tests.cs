@@ -16,7 +16,9 @@ public class AreaAttackPoe2Tests
     // second at 150 % (radius 18).
     static readonly Poe2Gems.Gem RollingSlam = new("Metadata/Items/Gems/SkillGemRollingSlam", 589, "Rolling Slam", 984173153, 440, 204, 1,
         Poe2Gems.SkillKind, 1, 100, 0, 0, new Poe2Gems.Effect(175, "RollingSlamPlayer", 840600159, "rolling_slam", "Rolling Slam"),
-        [new Poe2Gems.Level(1, 6113, [7797, 7837, 7877], new Poe2Gems.Combat(1000, 20, [new(-2500, 14), new(5000, 18)]))]);
+        // Radii of 2 units (1.84 cells, InstanceSessionPoe2.AreaCells) keep the geometry below; the real gem's 14 / 18 are
+        // about 13 / 17 cells since the radius units were settled (skills merge).
+        [new Poe2Gems.Level(1, 6113, [7797, 7837, 7877], new Poe2Gems.Combat(1000, 20, [new(-2500, 2), new(5000, 2)]))]);
     static readonly Poe2Gems Table = new([RollingSlam], []);
 
     // The Warrior, unarmed (2–8 damage, 606 ms, reach 8), at (200, 200) with Rolling Slam in slot 0, and zombies of 100

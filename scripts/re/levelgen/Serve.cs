@@ -35,7 +35,9 @@ static class Serve
         try { pipe = NewPipe(); }
         catch (IOException) { Console.Error.WriteLine("levelgen serve: a server is already running"); return 1; }
         // Warm up: the game files and the cache everything shares.
-        Shared.Files();
+        // (A checkout without Client/Content.ggpk, a PoE2-only machine or a git worktree, serves the poe2 commands.)
+        try { Shared.Files(); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { Console.Error.WriteLine($"levelgen serve: no PoE1 game files ({e.Message})"); }
         Console.Error.WriteLine($"{DateTime.Now:s} levelgen serve: ready ({Build}) on {PipeName}");
         var stdout = Console.Out;
         var stderr = Console.Error;
@@ -82,7 +84,8 @@ static class Serve
     /// this build to use (the caller then runs the command itself).</summary>
     public static int? Forward(string[] args)
     {
-        if (args.Length == 0 || Environment.GetEnvironmentVariable("LEVELGEN_LOCAL") is { Length: > 0 }) return null;
+        // A PoE2 run (LEVELGEN_POE2) stays local: the server holds PoE1's files.
+        if (args.Length == 0 || Environment.GetEnvironmentVariable("LEVELGEN_LOCAL") is { Length: > 0 } || Shared.Poe2) return null;
         for (int attempt = 0; attempt < 2; attempt++)
         {
             var pipe = Connect(TimeSpan.FromMilliseconds(300));

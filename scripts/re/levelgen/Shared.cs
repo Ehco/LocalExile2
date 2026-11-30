@@ -12,24 +12,41 @@ static class Shared
     static GameFileSystem? _fs;
     static TerrainCache? _files;
 
-    /// <summary>The game files (Client/Content.ggpk), opened on first use and kept open: callers do not dispose it.</summary>
+    /// <summary>LEVELGEN_POE2=1: the PoE2 Steam install's Bundles2 (POE2_BUNDLES, default the Steam library's) instead of
+    /// Client/Content.ggpk, its tables under Data/Balance (<see cref="Poe2Data.Path"/>). PoE1 is the default.</summary>
+    public static readonly bool Poe2 = Environment.GetEnvironmentVariable("LEVELGEN_POE2") is "1" or "true";
+
+    public const string DefaultPoe2Bundles = @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
+
+    /// <summary>The game files (Client/Content.ggpk, or PoE2's Bundles2 with <see cref="Poe2"/>), opened on first use and
+    /// kept open: callers do not dispose it.</summary>
     public static GameFileSystem OpenGame()
     {
         if (_fs is not null) return _fs;
         string root = Root();
         var oodle = new NodeOodleDecoder("node", Path.Combine(root, @"Tools\ooz\ooz_worker.mjs"));
+        if (Poe2)
+            return _fs = GameFileSystem.OpenBundles(Environment.GetEnvironmentVariable("POE2_BUNDLES") is { Length: > 0 } b ? b : DefaultPoe2Bundles, oodle);
         return _fs = GameFileSystem.Open(Path.Combine(root, "Client", "Content.ggpk"), oodle);
     }
 
     /// <summary>The terrain cache over <see cref="OpenGame"/>, shared by every command of the process.</summary>
-    public static TerrainCache Files()
+    public static TerrainCache Files() => _files ??= new TerrainCache(Read);
+
+    /// <summary>Reads a game file, null when it is not there. With <see cref="Poe2"/>, a "Data/X.datc64" path reads
+    /// PoE2's Data/Balance/X.datc64.</summary>
+    public static byte[]? Read(string path)
     {
-        var fs = OpenGame();
-        return _files ??= new TerrainCache(p => fs.TryReadFile(p, out var d) ? d : null);
+        var data = OpenGame().TryReadFile(Poe2 ? Poe2Data.Path(path) : path, out var d) ? d : null;
+        // LEVELGEN_READS=<file>: every path read (the terrain cache reads each file once), "-" for a missing one.
+        if (ReadsLog is { } log) lock (log) File.AppendAllText(log, (data is null ? "- " : "  ") + path + Environment.NewLine);
+        return data;
     }
 
-    /// <summary>Reads a game file, null when it is not there.</summary>
-    public static byte[]? Read(string path) => OpenGame().TryReadFile(path, out var d) ? d : null;
+    static readonly string? ReadsLog = Environment.GetEnvironmentVariable("LEVELGEN_READS") is { Length: > 0 } r ? r : null;
+
+    /// <summary>The area's generator inputs from its WorldAreas row: PoE1's offsets, or PoE2's with <see cref="Poe2"/>.</summary>
+    public static AreaInfo Area(string areaId, int level) => Poe2 ? Poe2Data.LoadArea(Read, areaId, level) : AreaInfo.Load(Read, areaId, level);
 
     /// <summary>The generator's static hooks back to none (a long-lived process must not keep a command's).</summary>
     public static void ResetHooks()

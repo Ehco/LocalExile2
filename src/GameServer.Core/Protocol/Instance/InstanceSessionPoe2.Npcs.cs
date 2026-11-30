@@ -19,6 +19,10 @@ public sealed partial class InstanceSessionPoe2
     private bool _inNpcTalk;
     private string? _finishFlag;
 
+    // A quest option's start flags, set only when its talk is accepted (0xa4 at the talk's end): set at the choice, the
+    // quest was received at once and the client skipped its accept prompt (live 2026-11-29, Renly's Devourer quest).
+    private IReadOnlyList<string> _acceptFlags = [];
+
     /// <summary>The NPC whose dialogue window is open (its entity id), 0 for none.</summary>
     public uint TalkingTo { get { lock (_lock) return _talkingTo; } }
 
@@ -30,8 +34,10 @@ public sealed partial class InstanceSessionPoe2
 
     private bool IsNpc(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].IsNpc;
 
-    // The objects a click walks to and uses: NPCs and the waypoint.
-    private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i && (_objects[i].IsNpc || _objects[i].IsWaypoint);
+    // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints and the stash (wave 47).
+    private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i &&
+        (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash
+            || _objects[i].IsGuildStash && GuildStashUsable);
 
     private IReadOnlyList<byte[]> BeginTalk(uint id, UseSkillPoe2 use, double now)
     {
@@ -68,14 +74,35 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceWaypointsPoe2.OpenUi(InstanceWaypointsPoe2.WorldPanelUi, t.Npc);
             yield break;
         }
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].IsCheckpoint)
+        {
+            // A click walks up and activates it (travel from a lit one is not known yet).
+            int k = Array.IndexOf(_checkpoints, ServerObjectIndex(t.Npc)!.Value);
+            if (k >= 0) foreach (var m in ActivateCheckpoint(k)) yield return m;
+            yield break;
+        }
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].IsStash)
+        {
+            yield return OpenStash(t.Npc);
+            yield break;
+        }
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].IsGuildStash)
+        {
+            foreach (var m in OpenGuildStash(t.Npc)) yield return m;   // wave 60
+            yield break;
+        }
         (_talkingTo, _inNpcTalk, _finishFlag) = (t.Npc, false, null);
         yield return InstanceNpcsPoe2.Talk(t.Npc);
     }
 
     // C→S 0xa1: an option of the open dialogue, an NPCTalk row the client offered for the player's flags. As PoE1's
     // server answers 0x82: the option's start flags are set (0x2f9; the NPCs whose states they change are created again),
-    // then BuyItems opens the buy window (0xaf, no stock yet), a FinishNPCChat script ends the dialogue (0xa3, object 0)
+    // then BuyItems opens the buy window on the NPC's stock (0xdf, 0xde, 0xaf; InstanceSessionPoe2.Shops.cs), SellItems the
+    // sell window (0xdf, 0xd9; InstanceSessionPoe2.Sale.cs), a FinishNPCChat script ends the dialogue (0xa3, object 0)
     // with the finish flag set too, and any other option plays its talk in the window (0xa3 with the index).
+    /// <summary>Whether "Buy or Sell items" also opens the NPC sale (0xd9); off: it brought up the Disenchant panel.</summary>
+    public bool SaleWithShop { get; set; }
+
     private IReadOnlyList<byte[]> ChooseTalk(byte option)
     {
         if (_talkingTo == 0 || ServerObjectIndex(_talkingTo) is not int i) return [];
@@ -88,11 +115,26 @@ public sealed partial class InstanceSessionPoe2
             return sent;
         }
         if (!talk.Available(_questFlags)) return [];
-        sent.AddRange(SetQuestFlags(talk.StartFlags));
+        // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
+        if (talk.Category == "QuestReward") sent.AddRange(GiveQuestReward(talk));
+        bool quest = talk.Category == "Quests" && !talk.FinishesChat;
+        _acceptFlags = quest ? [.. talk.StartFlags] : [];
+        if (!quest) sent.AddRange(SetQuestFlags(talk.StartFlags));
         if (talk.Category == "BuyItems")
         {
+            // "Buy or Sell items": PoE2's one vendor window. The NPC sale (0xd9) with it showed the Disenchant panel over
+            // it (live 2026-11-29, with and without the NPC's NPCs row), so it is left out unless SaleWithShop; how the
+            // vendor window's own sell side is answered is still to capture.
             (_inNpcTalk, _finishFlag) = (false, null);
-            sent.Add(InstanceNpcsPoe2.ShopWindow(_talkingTo));
+            sent.AddRange(OpenShop(i));
+            if (SaleWithShop) sent.AddRange(OpenSale(i));
+        }
+        else if (talk.Category == "SellItems")
+        {
+            // "Disenchant Items" (NPCTalk's text for PoE2's SellItems; the client shows its Disenchant panel on 0xd9): the
+            // sale paid in shards (ItemDisenchantValues, wave 71).
+            (_inNpcTalk, _finishFlag) = (false, null);
+            sent.AddRange(OpenSale(i, disenchant: true));
         }
         else if (talk.FinishesChat)
         {
@@ -114,16 +156,21 @@ public sealed partial class InstanceSessionPoe2
         if (_talkingTo == 0 || !_inNpcTalk) return [.. EndDialogue()];
         var sent = new List<byte[]>();
         _inNpcTalk = false;
+        if (_acceptFlags.Count > 0) sent.AddRange(SetQuestFlags(_acceptFlags));
+        _acceptFlags = [];
         if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags([finish]));
         _finishFlag = null;
         sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
         return sent;
     }
 
-    // Ends the dialogue (0xa3 with object id 0); the NPC talked to is then created again if its states changed meanwhile.
+    // Ends the dialogue (0xa3 with object id 0), with the buy window and an open sell window (its offer back in the
+    // inventory, 0xda); the NPC talked to is then created again if its states changed meanwhile.
     private IEnumerable<byte[]> EndDialogue()
     {
-        (_talkingTo, _inNpcTalk, _finishFlag) = (0, false, null);
+        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags) = (0, false, null, []);
+        CloseShop();
+        foreach (var m in CloseSale()) yield return m;
         yield return InstanceNpcsPoe2.Talk(0);
         foreach (var m in RefreshStaleObjects()) yield return m;
     }
