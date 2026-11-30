@@ -100,6 +100,7 @@ partial class Program
     {
         string remote = "?";
         string reason = "closed by the client";
+        Action? leaveInstance = null;   // wave 107
         using var closed = CancellationTokenSource.CreateLinkedTokenSource(stop);
         try
         {
@@ -175,9 +176,11 @@ partial class Program
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits);   // wave 90
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable);
                 // The tour only waits for the client's capture: no monsters on the way.
-                var monsters = tour is null
-                    ? Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance))
-                    : [];
+                // Wave 107: with Game_POE2_PROGRESSION_RULES=1 the instance keeps its monsters (the killed ones stay dead).
+                var (monsters, monsterVisit) = tour is null
+                    ? Poe2InstanceMonstersFor(remote, Poe2ChestKey(area, instance), () =>
+                        Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance)))
+                    : ([], null);
                 var serverObjects = Poe2AreaServerObjects(remote, area, objects);
                 // Chests and breakables (wave 68), only with Game_POE2_CHESTS=1: the level's (a capture's or a generated
                 // level's placed objects) and the area's pool scattered.
@@ -259,6 +262,7 @@ partial class Program
                     // Wave 97: the Hooded One's "Travel East" (AreaTransitionTo G2_1) sends the player to Act 2.
                     QuestTravel = Environment.GetEnvironmentVariable("Game_POE2_QUEST_TRAVEL") == "1",
                 };
+                leaveInstance = () => Poe2LeaveInstance(monsterVisit, session);   // wave 107
                 // The monsters' estimate for scripts/re/poe2/track_monsters.py: the spawns, then each move sent, with the
                 // wall clock (Unix ms) to line them up with the client's positions; Game_POE2_MONSTER_SPEED (percent)
                 // scales the estimate's speed, Game_POE2_MONSTER_CORRECT (seconds, 0 = only on turns) sets how often a
@@ -390,6 +394,7 @@ partial class Program
         finally
         {
             closed.Cancel();
+            leaveInstance?.Invoke();
             Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
         }
     }
