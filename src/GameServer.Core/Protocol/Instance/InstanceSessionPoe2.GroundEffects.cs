@@ -27,8 +27,9 @@ public sealed record GroundSpecPoe2(string Type, int Variation, (double X, doubl
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Whether grounds are made at all (env <c>Game_POE2_GROUND_EFFECTS=0</c> turns them off).</summary>
-    public static bool GroundEffectsOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_GROUND_EFFECTS") != "0";
+    /// <summary>Whether grounds are made at all: off by default until the client object is seen live (a ground the
+    /// client cannot draw would hurt from nothing); env <c>Game_POE2_GROUND_EFFECTS=1</c> turns them on.</summary>
+    public static bool GroundEffectsOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_GROUND_EFFECTS") == "1";
 
     /// <summary>Whether the ground effect objects are sent to the client (env <c>Game_POE2_GROUND_OBJECTS=1</c>; off by
     /// default: the object's blob is decoded statically and not yet seen live).</summary>
