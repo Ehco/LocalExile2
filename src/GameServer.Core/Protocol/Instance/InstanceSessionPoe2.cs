@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
         [InstanceItemsPoe2.GridPickUpId] = InstanceItemsPoe2.GridPickUpLength,
         [InstanceItemsPoe2.GridStackPickUpId] = InstanceItemsPoe2.GridStackPickUpLength,
         [InstanceItemsPoe2.GridPlaceId] = InstanceItemsPoe2.GridPlaceLength, [InstanceSkillsPoe2.AimId] = InstanceSkillsPoe2.AimLength,
-        [0x173] = 3, [0x17a] = 3, [0x1ac] = 3,
+        [0x173] = 3, [0x17a] = 3, [0x1ac] = 3, [Poe2Travel.CaravanStopId] = Poe2Travel.CaravanStopLength,
         [InstanceHeldPoe2.AimAbsoluteId] = InstanceHeldPoe2.AimAbsoluteLength, [InstanceHeldPoe2.AimObjectId] = InstanceHeldPoe2.AimObjectLength,
         [InstanceHeldPoe2.HeldAimId] = InstanceHeldPoe2.HeldAimLength, [InstanceHeldPoe2.HeldTargetId] = InstanceHeldPoe2.HeldTargetLength,
         [InstanceMysteryBoxesPoe2.OpenId] = InstanceMysteryBoxesPoe2.OpenLength,
@@ -236,6 +236,7 @@ public sealed partial class InstanceSessionPoe2
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
+        if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
             // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos Bolt is

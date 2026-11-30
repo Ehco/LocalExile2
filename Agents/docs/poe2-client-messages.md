@@ -82,7 +82,7 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x55` | `0x55` | - | writer: `2 1 2 1 1 1` | `0x14211ec70` |  | Not handled (catalogued, not seen live) |
 | `0x58` | `0x58` | - | writer: `2 1 2` | `0x140332320` |  | Not handled (catalogued, not seen live) |
 | `0x59` | `0x59` | - | writer: `2 1 4 4` | `0x14026c870` |  | Not handled (catalogued, not seen live) |
-| `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x140420716` (+6) | 2 | Handled (wave 27) |
+| `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x140420716` (+6), `0x140bb5a0f` | 2 | Handled (wave 27; from a town, any of its connections with Game_POE2_LATER_ACTS=1, wave 90) |
 | `0x5c` | `0x5c` | SetSkillSlot | u8 route, u8 slot, u32 skill | `0x1421223d4` | 13 | Handled (wave 21) |
 | `0x5d` | `0x5d` | - | writer: `2 1 1` | `0x1402e1be0` |  | Not handled (catalogued, not seen live) |
 | `0x5e` | `0x5e` | - | writer: `2 1 2` | `0x142122b80` |  | Not handled (catalogued, not seen live) |
@@ -198,7 +198,7 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x137` | `0x137` | ChallengesPanel | u8 route, u8 | `0x1404b47b0` (+1) | 4 | Ignored ("challenges_panel") |
 | `0x13d` | `0x13d` | ChatReady | u8 route | `0x141016430` | 78 | Ignored (chat setup 0x141016430, on entering) |
 | `0x140` | `0x140` | ShopPurchase | u8 route, wstr, wstr, u32, u8 | `0x1406bd290` | 3 | Handled (wave 56) |
-| `0x143` | `0x143` | - | writer: `2 1 1` | `0x1415ed500` |  | Not handled (catalogued, not seen live) |
+| `0x143` | `0x143` | CaravanStop | u8 route, u8 CaravanStops row (StopCaravanTown, from the World panel in the Act 2 caravan) | `0x1415ed500` |  | Handled when Game_POE2_LATER_ACTS=1 (wave 90; not seen live) |
 | `0x144` | `0x144` | ShopBalanceRequest | u8 route | `0x1405a57a0` (+3) | 7 | Handled (wave 56) |
 | `0x145` | `0x145` | ShopPackagePrices | u8 route, wstr, wstr | `0x140763e60` |  | Not handled (Steam checkout) |
 | `0x148` | `0x148` | - | writer: `2 1` | `0x1408441c0` |  | Not handled (catalogued, not seen live) |

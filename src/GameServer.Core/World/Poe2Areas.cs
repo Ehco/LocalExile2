@@ -13,7 +13,8 @@ public static class Poe2Areas
 {
     /// <param name="Level">The area level: its monsters' level (the client logs "Generating level N area").</param>
     /// <param name="Town">A town's logins start in its middle, not by its first exit.</param>
-    public sealed record Area(string Id, ushort Hash, byte Level, string[] Connections, bool Town = false);
+    /// <param name="Act">WorldAreas +0x10 (the interludes are 6); Act 1's table leaves it 1.</param>
+    public sealed record Area(string Id, ushort Hash, byte Level, string[] Connections, bool Town = false, int Act = 1);
 
     public static readonly Area[] Act1 =
     [
@@ -36,8 +37,29 @@ public static class Poe2Areas
         new("G1_15", 0xc351, 15, ["G1_14"]),
     ];
 
-    public static Area? ByHash(ushort hash) => Act1.FirstOrDefault(a => a.Hash == hash);
-    public static Area? ById(string id) => Act1.FirstOrDefault(a => a.Id == id);
+    public static Area? ByHash(ushort hash) => Act1.FirstOrDefault(a => a.Hash == hash) ?? Later.GetValueOrDefault(hash);
+    public static Area? ById(string id) => Act1.FirstOrDefault(a => a.Id == id) ?? LaterById.GetValueOrDefault(id);
+
+    // The areas past Act 1 (wave 90, Game_POE2_LATER_ACTS=1): built from the game's WorldAreas by the Gateway
+    // (Poe2Campaign.LaterActs) and served beside Act 1's table, which wins for its own ids.
+    static Dictionary<ushort, Area> Later = [];
+    static Dictionary<string, Area> LaterById = [];
+
+    /// <summary>The areas served past Act 1 (empty unless <see cref="ServeLaterActs"/> was called).</summary>
+    public static IReadOnlyCollection<Area> LaterActs => LaterById.Values;
+
+    /// <summary>Serves <paramref name="areas"/> too (wave 90): <see cref="ByHash"/> and <see cref="ById"/> find them after
+    /// Act 1's. Replaces any earlier set; an empty set serves Act 1 alone again.</summary>
+    public static void ServeLaterActs(IEnumerable<Area> areas)
+    {
+        var list = areas.Where(a => Act1.All(b => b.Id != a.Id && b.Hash != a.Hash)).ToList();
+        // One area per hash and id, the first of each kept (a hash collision would send an exit to the wrong area).
+        var byHash = new Dictionary<ushort, Area>();
+        var byId = new Dictionary<string, Area>(StringComparer.Ordinal);
+        foreach (var a in list)
+            if (!byHash.ContainsKey(a.Hash) && !byId.ContainsKey(a.Id)) (byHash[a.Hash], byId[a.Id]) = (a, a);
+        (Later, LaterById) = (byHash, byId);
+    }
 
     /// <summary>Where each exit leads. A level's graph (.tgr) labels the node of each exit room "entranceK", the area's
     /// K-th connection (Clearfell's felling_*.tgr: town_N entrance1, mud_entrance entrance2, exit_woods entrance3; the
@@ -62,6 +84,9 @@ public static class Poe2Areas
     {
         [("G1_town", "G1_2")] = (453, 284),
     };
+
+    /// <summary>How far an exit's "entranceK" point can be (<see cref="Exits"/>): 14–32 cells in the camps of Acts 1 and 3.</summary>
+    public const int EntrancePointReach = 40;
 
     static readonly HashSet<string> ExitTypes =
         ["Metadata/MiscellaneousObjects/AreaTransition", "Metadata/MiscellaneousObjects/AreaTransition_Animate"];
@@ -100,8 +125,17 @@ public static class Poe2Areas
     /// graph's "entranceK" of the exit's room, from the server's own generation of the level) gives the area's K-th
     /// connection. With <paramref name="roomTags"/> (room path → the graph's "uniqueXN" tag, wave 86), the transitions
     /// of rooms tagged with a letter pair up as in-area ways (<see cref="Poe2InAreaExits"/>), after the other exits.</summary>
+    /// <param name="roomDestinations">Room path → the one area its "entranceK" descriptions agree on (wave 88's entrance
+    /// sets, Poe2Exits.Destination; wave 90): from Act 2 on an exit room names several entrances. Used after the rules and
+    /// the single entrance index.</param>
+    /// <param name="entrancePoints">The rooms' "entranceK" named points (room path, K, cell; wave 90): an exit still
+    /// without a destination leads to the K of the nearest such point of its room within <see cref="EntrancePointReach"/>
+    /// cells. A town room that holds several ways out names one point by each (Clearfell Encampment's town_1.arm:
+    /// entrance1 14 cells from the lumbermill exit, entrance2–4 by the three gates, as the hand-written rules have them;
+    /// the Act 3 camp's two exits by entrance1 and entrance2).</param>
     public static IReadOnlyList<AreaTransitionObjectPoe2> Exits(Area area, IReadOnlyList<PlacedObject> objects, List<string> notes,
-        IReadOnlyDictionary<string, int>? entrances = null, IReadOnlyDictionary<string, string>? roomTags = null)
+        IReadOnlyDictionary<string, int>? entrances = null, IReadOnlyDictionary<string, string>? roomTags = null,
+        IReadOnlyDictionary<string, string>? roomDestinations = null, IReadOnlyList<(string Room, int Index, int X, int Y)>? entrancePoints = null)
     {
         var rules = ExitRules.GetValueOrDefault(area.Id) ?? [];
         var exits = new List<AreaTransitionObjectPoe2>();
@@ -116,6 +150,13 @@ public static class Poe2Areas
                 if (k < 1 || k > area.Connections.Length) { notes.Add($"{where}: entrance{k}, but the area has {area.Connections.Length} connections; not created"); continue; }
                 destination = area.Connections[k - 1];
             }
+            if (destination is null && o.Room is not null && roomDestinations is not null && roomDestinations.TryGetValue(o.Room, out var agreed))
+                destination = agreed;
+            if (destination is null && o.Room is not null && entrancePoints is not null
+                && entrancePoints.Where(p => p.Room == o.Room && Math.Max(Math.Abs(p.X - o.X), Math.Abs(p.Y - o.Y)) <= EntrancePointReach)
+                    .OrderBy(p => Math.Max(Math.Abs(p.X - o.X), Math.Abs(p.Y - o.Y))).FirstOrDefault() is { Room: not null } point
+                && point.Index >= 1 && point.Index <= area.Connections.Length)
+                destination = area.Connections[point.Index - 1];
             if (destination is null) { notes.Add($"{where}: no destination known, not created"); continue; }
             if (ById(destination) is not { } to) { notes.Add($"{where}: {destination} is not served, not created"); continue; }
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.

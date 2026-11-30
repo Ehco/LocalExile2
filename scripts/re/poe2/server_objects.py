@@ -49,6 +49,12 @@ def main():
     placed = sorted({o["type"] for f in glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
                      for o in json.load(open(f, encoding="utf-8"))
                      if o["type"].startswith(PREFIXES) and not o["type"].startswith(SKIP)})
+    # POE2_EXTRA_OBJECTS=<file> (wave 90, opt-in: the default output is unchanged): more types, one "Metadata/…" token per
+    # line, as `lg.ps1 poe2 objects <area>` prints them for the generated areas past Act 1 (their NPCs and waypoints).
+    if os.environ.get("POE2_EXTRA_OBJECTS"):
+        extra = {w for line in open(os.environ["POE2_EXTRA_OBJECTS"], encoding="utf-8") for w in line.split()
+                 if w.startswith(PREFIXES) and not w.startswith(SKIP)}
+        placed = sorted(set(placed) | extra)
     files = monster_varieties.load(placed)
     npc_rows = {r["Id"]: i for i, r in enumerate(dat.table("NPCs"))}
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]

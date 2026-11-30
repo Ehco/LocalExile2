@@ -143,7 +143,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (LeavingTo is not null) return [];
         if (_quests.WaypointOf(travel.AreaHash16) is not { } destination || !_waypoints.Contains(destination.Id)
-            || destination.Hash == _area?.Hash) return [];
+            || destination.Hash == _area?.Hash) return TownTravel(travel) ?? [];   // wave 90, Game_POE2_LATER_ACTS
         (LeavingTo, LeavingAtWaypoint) = (destination.Hash, true);
         return [InstanceProtocolPoe2.ChangeArea(destination.Hash)];
     }
