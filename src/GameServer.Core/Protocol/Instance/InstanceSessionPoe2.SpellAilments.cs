@@ -42,7 +42,7 @@ public sealed partial class InstanceSessionPoe2
     public bool IsMonsterFrozen(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.FrozenUntil;
 
     /// <summary>How much the i-th monster's chill slows it at <paramref name="now"/> (0 to <see cref="ChillMaxSlow"/>).</summary>
-    public double MonsterChillSlow(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.ChillUntil ? a.Slow : 0;
+    public double MonsterChillSlow(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.ChillUntil ? a.Slow * MonsterSlowShare(i) : 0;
 
     /// <summary>The factor on the damage the i-th monster takes at <paramref name="now"/> (its shock).</summary>
     public double MonsterShockFactor(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.ShockUntil ? 1 + a.Shock : 1;
