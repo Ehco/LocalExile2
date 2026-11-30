@@ -37,16 +37,10 @@ public sealed partial class InstanceSessionPoe2
     /// The client applies them to its own records before sending, so nothing is answered.</summary>
     public IReadOnlyDictionary<ushort, ushort> StashTabPositions { get { lock (_lock) return new Dictionary<ushort, ushort>(_stashTabPositions); } }
 
-    // A 0x1a9 (a held action re-aimed at a world cell) becomes the 0x1a8 it stands for: the same cell relative to the
-    // player, which the re-aim code takes. Null for any other message.
-    private byte[]? AbsoluteAimAsRelative(ReadOnlySpan<byte> message, double now) =>
-        InWorld && Poe2ClientMessages.ReadAimAbsolute(message) is { } aim ? Poe2ClientMessages.RelativeAim(aim, Walk.Cell(now)) : null;
-
     // The wave 87 messages: the answer (often none), or null for a message that is not one of them.
     private IReadOnlyList<byte[]>? HandleClientMessage(ReadOnlySpan<byte> message, double now)
     {
         if (message.Length < 2) return null;
-        if (Poe2ClientMessages.ReadAimAtObject(message) is { } atObject) return AimAtObject(atObject.ObjectId, atObject.SkillId);
         if (Poe2ClientMessages.ReadClientError(message) is { } error)
         {
             _clientErrors.Add(error);
@@ -71,15 +65,6 @@ public sealed partial class InstanceSessionPoe2
         // The others this wave frames (chat channel joins, the input mode, target lock, the tutorial panel, settings, the
         // shop's packages, friend answers) need nothing from a single-player server.
         return Poe2ClientMessages.CanFrame((ushort)(message[0] << 8 | message[1])) ? [] : null;
-    }
-
-    // C→S 0x1aa: the cursor of a held action went onto an object. Onto a live monster the hold goes on at it (the next
-    // swing or cast starts on it); onto anything else it changes nothing.
-    private IReadOnlyList<byte[]> AimAtObject(uint objectId, uint skillId)
-    {
-        if (_held is { } held && held.SkillId == skillId && MonsterIndex(objectId) is not null)
-            _held = held with { Target = objectId };
-        return [];
     }
 
     // The dodge roll's key let go while sprinting: with the option on and the player walking, the sprint goes on.
