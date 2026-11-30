@@ -9,8 +9,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>0x1a5 use (0x14211ef20, <see cref="InstanceSkillsPoe2.ReadUseSkill"/>). A press carries flags 0x0400
 /// (<see cref="PressFlag"/>); while the button stays held the client sends the use again, with flags 0 and options bit 4
 /// (<see cref="ContinuationOption"/>), whenever what is under the cursor changes: a monster hovered (options 0x1B, with
-/// its id), the cursor off it or its target dead (0x13 or 0x10, at the ground). Live logs 2026-11-29: 375 such uses, no
-/// press without 0x0400, no 0x0400 with bit 4. In lockstep it then waits for the server's 0x1c8 as for a press.</item>
+/// its id), the cursor off it or its target dead (0x13 or 0x10, at the ground). Live logs 2026-11-29: ~415 uses without
+/// 0x0400, all with bit 4; none with 0x0400 has it. In lockstep it then waits for the server's 0x1c8 as for a press.</item>
 /// <item>Re-aims of the action in progress (0x14211f1b0, every ~70 ms while the cursor moves, also after the button is let
 /// go while the action still plays): 0x1aa onto an object (u8 route, u32 object id, u32 skill id; vtable 0x1434fb8a0)
 /// when the cursor is on one, else 0x1a8 (u8 route, i32 x, i32 y relative to the player, u32 skill id; vtable
