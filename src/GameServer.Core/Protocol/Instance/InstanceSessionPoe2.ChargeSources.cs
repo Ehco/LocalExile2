@@ -206,8 +206,10 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_playerLife <= 0)
         {
-            if (!_playerDeathSeen) OnPlayerDeath();
+            bool first = !_playerDeathSeen;
+            if (first) OnPlayerDeath();
             _playerDeathSeen = true;
+            if (first) foreach (var m in DeathExperiencePenalty()) yield return m;   // wave 107
             yield break;
         }
         _playerDeathSeen = false;
