@@ -30,8 +30,10 @@ public static class Poe2Travel
     public static int? ReadCaravanStop(ReadOnlySpan<byte> m) =>
         m.Length == CaravanStopLength && m[0] == CaravanStopId >> 8 && m[1] == (CaravanStopId & 0xff) ? m[3] : null;
 
-    /// <summary>One CaravanStops row: the area the caravan stops by (+0), the quest flag that must be set to stop there
-    /// (+0x28, null for none) and the other areas reached from that stop (+0x68).</summary>
+    /// <summary>One CaravanStops row: the area the caravan stops by (+0), the quest flag of the stop (+0x28, null for
+    /// none) and the other areas reached from that stop (+0x68). Wave 103: the flag is the caravan standing there
+    /// (InSandstormTown, InQuarry; QuestStates "You have returned to the Sandstorm"), set when it travels there, not a
+    /// condition: nothing in the game data sets either flag otherwise, so as a condition the stops were never reached.</summary>
     public sealed record Stop(int Index, string Area, string? QuestFlag = null, IReadOnlyList<string>? Also = null);
 
     /// <summary>The caravan of a town: its stops in row order.</summary>
@@ -57,13 +59,13 @@ public static class Poe2Travel
     public static readonly ConcurrentDictionary<string, int> Parked = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The area a 0x143 in <paramref name="here"/> travels to: the stop's area, when <paramref name="here"/> is the
-    /// caravan's town, the row exists, its area is served and its quest flag (if any) is set; else null with the reason.</summary>
+    /// caravan's town, the row exists and its area is served; else null with the reason. The stop's quest flag is set by
+    /// the travel (wave 103), not required.</summary>
     public static (Poe2Areas.Area? To, string Why) CaravanDestination(Poe2Areas.Area? here, int stop, IReadOnlySet<string> flags)
     {
         if (Current is not { } caravan) return (null, "no caravan (Game_POE2_LATER_ACTS)");
         if (here is null || here.Id != caravan.Town) return (null, $"not in {caravan.Town}");
         if (caravan.At(stop) is not { } s) return (null, $"no caravan stop {stop}");
-        if (s.QuestFlag is { } flag && !flags.Contains(flag)) return (null, $"stop {stop} ({s.Area}) needs quest flag {flag}");
         if (Poe2Areas.ById(s.Area) is not { } to) return (null, $"stop {stop}: {s.Area} is not served");
         return (to, $"caravan stop {stop}");
     }

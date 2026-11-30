@@ -29,7 +29,7 @@ public sealed partial class InstanceSessionPoe2
             return [];
         }
         (LeavingTo, LeavingAtWaypoint, CaravanStopTaken, TravelRefused) = (to.Hash, false, stop, null);
-        return [InstanceProtocolPoe2.ChangeArea(to.Hash)];
+        return [.. CaravanStopFlags(stop), InstanceProtocolPoe2.ChangeArea(to.Hash)];   // wave 103: InSandstormTown ...
     }
 
     // A World panel pin without the destination's waypoint: one of the town's own connections (Poe2Travel.TownConnection).

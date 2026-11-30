@@ -30,6 +30,12 @@ public static class Poe2QuestTriggers
         ["Metadata/NPC/Four_Act1/Una"] = "UnaLuteQuestDeliveredLute",
         ["Metadata/NPC/Four_Act1/UnaAfterHealHoodedMentor"] = "UnaLuteQuestDeliveredLute",
         ["Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree"] = "TreeOfSoulsMentorReleased",
+        // Wave 103 (Act 2/3 types, served only with Game_POE2_LATER_ACTS=1). OswaldZigguratEncampment.ot hides him
+        // untransitioned (as Renly) and its "Introduction" option (OswaldG3IntroSeen) runs DirtyTransition(); the
+        // caravan's MarakethMatriarchWalk.ot hides her transitioned (she walks to the council) after "Earning Passage
+        // Reward" (MatriarchGatesRewardTaken, DirtyTransition()).
+        ["Metadata/NPC/Four_Act3/OswaldZigguratEncampment"] = "OswaldG3IntroSeen",
+        ["Metadata/NPC/Four_Act2/MarakethMatriarchWalk"] = "MatriarchGatesRewardTaken",
     };
 
     /// <summary>The "seen" flag of an Act 1 boss, by its kill flag: set when the fight starts (QuestStates: "Kill the
@@ -63,8 +69,11 @@ public static class Poe2QuestTriggers
     /// <summary>The NPC type name the script's <c>ForceInteractWithNPC( globals.una_injured )</c> names (the client's
     /// globals: una_injured → UnaHoodedOneInjured, hooded_one_injured → HoodedMentorInjured), or null.</summary>
     public static string? ForcedNpc(string? script) =>
-        Regex.Match(script ?? "", @"ForceInteractWithNPC\(\s*globals\.(\w+)\s*\)") is { Success: true } m
-            ? ForcedNpcTypes.GetValueOrDefault(m.Groups[1].Value) : null;
+        ForcedGlobal(script) is { } global ? ForcedNpcTypes.GetValueOrDefault(global) : null;
+
+    /// <summary>The client global the script's <c>ForceInteractWithNPC( globals.una_injured )</c> names, or null.</summary>
+    public static string? ForcedGlobal(string? script) =>
+        Regex.Match(script ?? "", @"ForceInteractWithNPC\(\s*globals\.(\w+)\s*\)") is { Success: true } m ? m.Groups[1].Value : null;
 
     /// <summary>The client's NPC globals the Act 1 scripts force a dialogue with, by the type name that sets them.</summary>
     public static readonly IReadOnlyDictionary<string, string> ForcedNpcTypes = new Dictionary<string, string>(StringComparer.Ordinal)

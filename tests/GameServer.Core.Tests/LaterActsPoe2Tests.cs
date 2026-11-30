@@ -119,15 +119,13 @@ public class LaterActsPoe2Tests : IDisposable
     }
 
     [Fact]
-    public void A_stop_needs_its_quest_flag_the_caravan_town_and_the_switch()
+    public void A_stop_sets_its_quest_flag_and_needs_the_caravan_town_and_the_switch()
     {
+        // Wave 103: the stop's flag (InSandstormTown) is where the caravan stands, set by the travel, not a condition.
         var noFlag = Session(G2Town);
-        Assert.Empty(noFlag.Handle(CaravanStop(1), 1));
-        Assert.Contains("CaravanToTraitorsPassage", noFlag.TravelRefused);
-        Assert.Null(noFlag.LeavingTo);
-
-        var flagged = Session(G2Town, flags: ["CaravanToTraitorsPassage"]);
-        Assert.Equal([InstanceProtocolPoe2.ChangeArea(G2_2.Hash)], flagged.Handle(CaravanStop(1), 1));
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(G2_2.Hash), noFlag.Handle(CaravanStop(1), 1)[^1]);
+        Assert.Contains("CaravanToTraitorsPassage", noFlag.QuestFlags);
+        Assert.Null(noFlag.TravelRefused);
 
         Assert.Empty(Session(G2Town).Handle(CaravanStop(7), 1));          // no such stop
         Assert.Empty(Session(G2_2).Handle(CaravanStop(0), 1));            // not in the caravan
