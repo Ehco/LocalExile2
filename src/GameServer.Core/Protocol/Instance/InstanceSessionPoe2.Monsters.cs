@@ -160,8 +160,10 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (_monsterLife[i] <= 0 || WaitingToEmerge(i) || _monsters[i] is not { Variety: { } variety } monster) continue;
-            var (attack, ranged) = (monster.Attack, monster.Ranged);
-            if (attack is null && ranged is null) continue;
+            // A monster with a kit throws its projectiles through it (InstanceSessionPoe2.MonsterSkills.cs, wave 96).
+            var kit = KitOf(i);
+            var (attack, ranged) = (monster.Attack, kit is null ? monster.Ranged : null);
+            if (attack is null && ranged is null && kit is null) continue;
             var s = _monsterStates[i];
             // Frozen (InstanceSessionPoe2.SpellAilments.cs): it stands until it thaws.
             if (IsMonsterFrozen(i, now))
@@ -199,6 +201,12 @@ public sealed partial class InstanceSessionPoe2
             if (!s.Aggro) foreach (var m in AlertMinions(i, now)) yield return m;
             s.Aggro = true;
             if (now < s.FreeAt) continue;                       // mid-swing
+            if (kit is not null)
+            {
+                var (acted, kitSent) = KitDecide(i, kit, at, foe, player, crowd, now);
+                foreach (var m in kitSent) yield return m;
+                if (acted) continue;
+            }
             if (attack is not null && DistanceFrom(i, foe, now) <= MonsterReach(i, s.Target))
             {
                 if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
