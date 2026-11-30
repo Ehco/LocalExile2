@@ -102,6 +102,10 @@ public sealed record BossPhasePoe2(string Name, double EnterBelow = 1.0)
     /// boss busy.</summary>
     public string? EnterEffect { get; init; }
     public double EnterSeconds { get; init; } = 1;
+    /// <summary>A basic action played on entering (wave 89: an ActionTypes Id the variety's .ot declares, e.g.
+    /// <c>ChangeToStance2</c>); null: ChangeToStance(n + 1) for the n-th phase when the variety declares it
+    /// (<see cref="BossBasicActionsPoe2.ForPhase"/>). Sent only with Game_POE2_BOSS_BASIC_ACTIONS=1.</summary>
+    public string? EnterBasicAction { get; init; }
 }
 
 /// <summary>How a fight starts: the player within <see cref="TriggerCells"/> (0: the variety's MaxAgroRange), an intro

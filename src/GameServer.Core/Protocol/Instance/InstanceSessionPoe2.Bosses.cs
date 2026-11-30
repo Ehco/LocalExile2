@@ -221,7 +221,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var attack = _monsters[i].Attack ?? _monsters[i].Ranged;
         if (attack is null) return (1, 1);
-        double more = move.DamageMore ?? 1 + (SkillOf(b, move)?.Multiplier ?? 0) / 10_000.0;
+        double more = (move.DamageMore ?? 1 + (SkillOf(b, move)?.Multiplier ?? 0) / 10_000.0) * Poe2Bosses.HitRescale;
         int min = Math.Max(1, (int)Math.Round(attack.MinimumDamage * more));
         return (min, Math.Max(min, (int)Math.Round(attack.MaximumDamage * more)));
     }
@@ -335,6 +335,7 @@ public sealed partial class InstanceSessionPoe2
         var ctx = Context(i);
         if (phase.UntargetableSeconds > 0) b.UntargetableUntil = now + phase.UntargetableSeconds;
         foreach (var (state, value) in phase.States) foreach (var m in ctx.SetState(state, value)) yield return m;
+        foreach (var m in BossPhaseBasicAction(i, phase, next, now)) yield return m;
         if (phase.EnterEffect is { } effect) foreach (var m in ctx.Action(effect, player, now, phase.EnterSeconds)) yield return m;
         if (phase.OnEnter is { } onEnter) foreach (var m in onEnter(ctx, now)) yield return m;
     }
@@ -360,6 +361,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var s = _monsterStates[i];
         var ctx = Context(i);
+        int phaseBefore = b.Phase;
         (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current) = (false, 0, null, double.NaN, null);
         b.Ready.Clear();
         (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge) = (false, null, now, null, null, null);
@@ -369,6 +371,7 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceMovementPoe2.Teleport(MonsterId(i), b.Spawn.X, b.Spawn.Y);
             int full = (int)b.Object.Life;
             if (_monsterLife[i] != full) { _monsterLife[i] = full; yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), full); }
+            foreach (var m in BossResetBasicAction(i, phaseBefore, now)) yield return m;
         }
         foreach (var m in ctx.SetState("boss_life_bar", 0)) yield return m;
         foreach (var (state, value) in b.Script.Intro?.StartStates ?? []) foreach (var m in ctx.SetState(state, value)) yield return m;
@@ -403,6 +406,7 @@ public sealed partial class InstanceSessionPoe2
         (s.Aggro, s.NextDecision, s.FreeAt) = (true, now + DecisionSeconds, now);
         yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
         if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), InstanceSkillsPoe2.UnarmedType);
+        foreach (var m in WakeBasicAction(k, now)) yield return m;
     }
 
     internal IEnumerable<byte[]> SetBossState(int i, string state, int value)
@@ -493,8 +497,11 @@ public sealed class BossContextPoe2
     public Random Random => _session.BossRandom;
     public Poe2Monster Monster => _session.MonsterAt(Index);
     public int Level => Monster.Level;
-    /// <summary>One plain hit of the boss (its melee's damage range).</summary>
-    public (int Min, int Max) Hit => Monster.Attack is { } a ? (a.MinimumDamage, a.MaximumDamage) : (1, 1);
+    /// <summary>One plain hit of the boss (its melee's damage range) at the boss damage scale
+    /// (<see cref="Poe2Bosses.HitRescale"/>).</summary>
+    public (int Min, int Max) Hit => Monster.Attack is { } a
+        ? (Math.Max(1, (int)Math.Round(a.MinimumDamage * Poe2Bosses.HitRescale)), Math.Max(1, (int)Math.Round(a.MaximumDamage * Poe2Bosses.HitRescale)))
+        : (1, 1);
     public bool Walkable(int x, int y) => _session.WalkableCell(x, y);
 
     /// <summary>The boss's action (0x1c8) with one of its skills (GrantedEffects Id) at a cell; it is busy for
