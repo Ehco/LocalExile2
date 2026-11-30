@@ -114,6 +114,7 @@ public sealed partial class InstanceSessionPoe2
     {
         for (int i = 0; i < _monsterStates.Length; i++) _monsterStates[i].NextDecision = now + ArrivalSeconds + Stagger(i);
         ArriveBosses();
+        ArriveEmerge();     // after the bosses: they keep their own intro (InstanceSessionPoe2.Emerge.cs)
     }
 
     // While the client has the game paused (loading, the Esc menu) the monsters wait; on resume their timers move on by
@@ -156,9 +157,10 @@ public sealed partial class InstanceSessionPoe2
         if (_pausedAt is not null) yield break;
         var player = Walk.Cell(now);
         foreach (var m in MonsterShotsTick(player, now)) yield return m;
+        foreach (var m in EmergeTick(player, now)) yield return m;
         for (int i = 0; i < _monsters.Count; i++)
         {
-            if (_monsterLife[i] <= 0 || _monsters[i] is not { Variety: { } variety } monster) continue;
+            if (_monsterLife[i] <= 0 || WaitingToEmerge(i) || _monsters[i] is not { Variety: { } variety } monster) continue;
             var (attack, ranged) = (monster.Attack, monster.Ranged);
             if (attack is null && ranged is null) continue;
             var s = _monsterStates[i];
@@ -244,6 +246,7 @@ public sealed partial class InstanceSessionPoe2
             s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
             if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
+        foreach (var m in AggroStepTick()) yield return m;
     }
 
     // Where the i-th monster heads for: the player, or, when another live monster's goal already lies where this one
