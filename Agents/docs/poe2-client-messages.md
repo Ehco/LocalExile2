@@ -1,0 +1,360 @@
+# PoE2 client messages (C→S, instance connection)
+
+This page lists every message the PoE2 Steam client (build 26744644) sends on the instance connection, as far as the
+static catalogue and the live logs show them. Each row gives the name, the layout, the builder and how the Gateway
+handles it. Wave 87 made the list (PORTING-POE2.md, "Wave 87"). The code side is `Poe2ClientMessages` and
+`InstanceSessionPoe2.ClientMessages.cs`.
+
+## Ids
+
+The code numbers messages the way PoE2 0.5.5e did. On builds 0.5.5f and 26744644, the ids from `0x2f1` up are 3
+higher on the wire (`Poe2WireIds.Client055f`), so the table gives both. The Gateway's log prints wire ids: "C→S 0x0354
+not framed" is code `0x351`.
+
+## How the table was made
+
+- **Builders.** `scripts/re/poe2/cs_sigs.py`, run with this build's addresses (send `0x14212f0f0`, raw writer
+  `0x1421a8400`, htons import `0x142e9dfa0`), finds every caller of the send helper. For each one it gives the id the
+  caller stores, the class vtable, and the writer's field sizes in write order (`2 1 4` = id, u8, u32;
+  `c141d08330` is the wide-string writer).
+  - A writer that branches shows each of its writes once, so its sizes are a lower bound. `0x62`, `0x178` and `0x355`
+    are longer than their signature (see below).
+  - Some ids are built outside the helper (`0x1c`, `0x1a9`, `0x1aa`, `0x63`). They were found by their immediates
+    near a call of the send function.
+- **Live.** Every `gateway*.log` in `logs/` (2026-11-29, `Game_POE2_TRACE=1`): each "C→S chunk" line was split with
+  these lengths, and each "not framed" line counted. The "Live" column counts the messages found at the start of a
+  read. For ids that follow a variable-length message in the same read, that is a lower bound.
+- **Status.**
+  - Handled: answered or acted on.
+  - Recorded: kept as session state; nothing is due.
+  - Ignored: framed and dropped on purpose.
+  - Not handled: the Gateway knows no length for it. An id the split does not know stops it, and the rest of the
+    client's read is dropped with it.
+
+## What wave 87 found in the logs
+
+| Wire id | Code id | Seen | Context | What it is |
+|---|---|---|---|---|
+| `0x1c` | `0x1c` | 173,833 | every 100 ms | Heartbeat: u8 route and a changing u32. Framed and ignored. |
+| `0x354` | `0x351` | 286 (262 dropped reads) | on entering, around the tutorial's `0x23d` | Tutorial hint panel (`0x140f28e30`), route only. Unframed, it also dropped the `0x23d` sent in the same read. |
+| `0x2e8` | `0x2e8` | 143 (156 dropped) | on entering | The option "sprint_continues_with_move_input" (string `0x1430b9990`), u8. Unframed, it also dropped the two `0x14c` after it. |
+| `0x14c` | `0x14c` | 156 (92 dropped) | on entering | Join a chat channel: global (`00`) or trade (`01`), channel `0xffff`. |
+| `0x62` | `0x62` | 210 | on entering | "user_input_mode": u8 mode, then 8 more bytes for mode 2 or 4 for mode 3 (writer `0x141f48d70`). It used to be framed at a fixed 4 bytes. |
+| `0xec` | `0xec` | 38 (37 dropped) | on entering, and when stash folders change | The stash tabs' positions (builder `0x142102db0`). The builder writes each tab record's `+0x38` itself before it sends. |
+| `0x15b` | `0x15b` | 20 | opening the shop | Asks for the point packages (Steam checkout). |
+| `0x1aa` | `0x1aa` | 19 | holding Chaos Bolt over monsters | A held action re-aimed onto an object: u32 object, u32 skill. It is the object branch of the `0x1a8` builder `0x14211f1f3`. |
+| `0x178` | `0x178` | 16 (22 dropped) | after a resurrect | Controller target lock (writer `0x141f51680`): u8 flags, then u32 object unless bit 0 is set. |
+| `0x2e6` | `0x2e6` | 16 | in combat | An input toggle (state `+0x420`). Already framed; ignored. |
+| `0x321` | `0x31e` | 5 | right after an S→C `0x1d3` | The client's error report: u16 n, then n ASCII bytes, for example "Buffer Underflow". Built by `0x1401102b0`, called from the exception reporter `0x14011c650`. |
+| `0x358` and "`0x362`" | `0x355` | 70 / 83 | leaving an area | The leave message carries a report of about 868 bytes (struct `0x1411ece60`). The "`0x0362` not framed, 868 B" lines are that report, not message `0x362`. |
+| `0x20b` / `0x20d` / `0x211` | same | 2 each | the shop | Shop window messages (`0x1408b2be0` …), u32. |
+| `0x200` | `0x200` | 5 (old logs) | none on this build | Friend request answer (wstr, u8, u8). The 4-byte `0200…` reads in the first logs (12:26–12:42) used another build's numbering. |
+| `0x173` | `0x173` | 1 | Esc → Exit to Character Selection | "FourLogOut". The client waits for an answer. PoE1 answers its `0x153` by closing the connection. |
+| `0xbc`, `0x13d`, `0x17a`, `0x221`, `0x35a`, `0x137` | same, `0x357` for `0x35a` | 143, 78, 143, 142, 143, 4 | on entering; the challenges panel | UI and loading notifications. Already framed; ignored. |
+
+No log shows a sort or a destroy, and split stack (`0x99`) has been handled since wave 31. PoE2's inventory panel has
+no sort button, and its cursor item goes back to the inventory instead of being destroyed; no builder was found for
+either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live and answered (`0xde`).
+
+## The catalogue
+
+| Code id | Wire id | Name | Layout after the id | Builder (first) | Live | Status |
+|---|---|---|---|---|---|---|
+| `0x16` | `0x16` | Chat | u8 route, wstr line | - | 369 | Handled (/points, guild commands; other lines ignored) |
+| `0x1c` | `0x1c` | Heartbeat | u8 route, u32 (changes every send) | - | 173833 | Ignored (every 100 ms; not catalogued: built outside the send helper) |
+| `0x27` | `0x27` | - | writer: `2 1 4 4 4 2 2` | `0x1416fd930` |  | Not handled (catalogued, not seen live) |
+| `0x2a` | `0x2a` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
+| `0x2b` | `0x2b` | - | writer: `2 1` | `0x140171a00` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x2c` | `0x2c` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
+| `0x2d` | `0x2d` | - | writer: `2 1 1 2 8 4 4` | `0x14211ebe0` |  | Not handled (catalogued, not seen live) |
+| `0x35` | `0x35` | - | writer: `2 1 1 4 4 4 4` | `0x140449810` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 x, u32 y, 4 × u8 | `0x1421231c0` (+1) |  | Handled (wave 31) |
+| `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32, 3 × u8 | `0x1421230c0` (+1) |  | Handled (wave 31) |
+| `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2 | - | 2 | Handled (wave 28) |
+| `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2 | - |  | Handled (wave 28) |
+| `0x40` | `0x40` | - | writer: `2 1 1` | `0x1421221a0` |  | Not handled (catalogued, not seen live) |
+| `0x41` | `0x41` | - | writer: `2 1 1` | `0x140d0bfd0` |  | Not handled (catalogued, not seen live) |
+| `0x46` | `0x46` | ChoosePassive | see InstancePassivesPoe2 | `0x1409a5390` (+1) |  | Handled |
+| `0x47` | `0x47` | ConfirmPassive | see InstancePassivesPoe2 | `0x1409a5390` (+1) |  | Handled |
+| `0x48` | `0x48` | RefundAllPassives | u8 route | `0x1409d3ac0` |  | Handled (wave 28) |
+| `0x4b` | `0x4b` | - | writer: `2 1 2` | `0x140c4a350` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x4c` | `0x4c` | - | writer: `2 1 1` | `0x140c16150` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x55` | `0x55` | - | writer: `2 1 2 1 1 1` | `0x14211ec70` |  | Not handled (catalogued, not seen live) |
+| `0x58` | `0x58` | - | writer: `2 1 2` | `0x140332320` |  | Not handled (catalogued, not seen live) |
+| `0x59` | `0x59` | - | writer: `2 1 4 4` | `0x14026c870` |  | Not handled (catalogued, not seen live) |
+| `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x140420716` (+6) | 2 | Handled (wave 27) |
+| `0x5c` | `0x5c` | SetSkillSlot | u8 route, u8 slot, u32 skill | `0x1421223d4` | 13 | Handled (wave 21) |
+| `0x5d` | `0x5d` | - | writer: `2 1 1` | `0x1402e1be0` |  | Not handled (catalogued, not seen live) |
+| `0x5e` | `0x5e` | - | writer: `2 1 2` | `0x142122b80` |  | Not handled (catalogued, not seen live) |
+| `0x5f` | `0x5f` | CutGem | u8 route, 3 × u32 | `0x140a50190` (+1) | 1 | Handled (wave 30) |
+| `0x60` | `0x60` | CutGemIntoSlot | u8 route, 4 × u32, u8 | `0x142122d30` | 2 | Handled (wave 30) |
+| `0x61` | `0x61` | - | writer: `2 1 4 4 4 4 4 1 1` | `0x142122dd0` |  | Not handled (catalogued, not seen live) |
+| `0x62` | `0x62` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Ignored (wave 87: framed by mode) |
+| `0x63` | `0x63` | DirectionMove | u8 route, compact ints, u8 | `0x142122f4d` | 4941 | Handled (wave 12) |
+| `0x67` | `0x67` | - | writer: `2 1 4 1 1` | `0x1421225c0` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x68` | `0x68` | - | writer: `2 1` | `0x1402dfcd0` |  | Not handled (catalogued, not seen live) |
+| `0x6c` | `0x6c` | Resurrect | u8 route, u8 | `0x142122300` | 16 | Handled (wave 23) |
+| `0x70` | `0x70` | UseItem | u8 route, u32 inventory, u32 item | `0x14211f5f0` |  | Handled (flasks wave 32, quest items wave 50) |
+| `0x71` | `0x71` | - | writer: `2 1 4 2 2 4 1 1` | `0x1421251d0` |  | Not handled (catalogued, not seen live) |
+| `0x72` | `0x72` | - | writer: `2 1 4 2 2 4 1 1 4` | `0x142125250` |  | Not handled (catalogued, not seen live) |
+| `0x74` | `0x74` | - | writer: `2 1 1 4` | `0x142106b30` |  | Not handled (catalogued, not seen live) |
+| `0x75` | `0x75` | - | writer: `2 1 4 1` | `0x140237c10` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x76` | `0x76` | - | writer: `2 1 4` | `0x140238570` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x77` | `0x77` | - | writer: `2 1 4` | `0x1409206d5` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x78` | `0x78` | - | writer: `2 1 1` | `0x1402261b0` |  | Not handled (catalogued, not seen live) |
+| `0x79` | `0x79` | - | writer: `2 1 1` | `0x14017abfa` |  | Not handled (catalogued, not seen live) |
+| `0x7a` | `0x7a` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x7b` | `0x7b` | - | writer: `2 1 4 1 4 1` | `0x140ea1a10` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x7c` | `0x7c` | - | writer: `2 1 4 4 1` | `0x140ea2200` |  | Not handled (catalogued, not seen live) |
+| `0x7d` | `0x7d` | - | writer: `2 1 4 4` | `0x140ea2320` |  | Not handled (catalogued, not seen live) |
+| `0x7e` | `0x7e` | - | writer: `2 1 4 1 1` | `0x140ea1aa0` |  | Not handled (catalogued, not seen live) |
+| `0x7f` | `0x7f` | - | writer: `2 1 4 4 1` | `0x140ea1b30` |  | Not handled (catalogued, not seen live) |
+| `0x80` | `0x80` | - | writer: `2 1 4 4 1` | `0x140ea2520` |  | Not handled (catalogued, not seen live) |
+| `0x81` | `0x81` | - | writer: `2 1 4 1` | `0x140ea2050` |  | Not handled (catalogued, not seen live) |
+| `0x82` | `0x82` | - | writer: `2 1 4` | `0x140ea24a0` |  | Not handled (catalogued, not seen live) |
+| `0x83` | `0x83` | - | writer: `2 1 4 4 4` | `0x1405d8500` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x84` | `0x84` | - | writer: `2 1 4 1` | `0x1405d83e0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x85` | `0x85` | - | writer: `2 1 4` | `0x1405d5670` |  | Not handled (catalogued, not seen live) |
+| `0x8c` | `0x8c` | UseFlaskSlot | u8 route, u32 flask bar slot | `0x14211f900` | 15 | Handled (build 26744644 flask keys) |
+| `0x8d` | `0x8d` | - | writer: `2 1 4 4` | `0x14211f9c0` |  | Not handled (catalogued, not seen live) |
+| `0x8e` | `0x8e` | - | writer: `2 1 4 4 4` | `0x140184cc0` |  | Not handled (catalogued, not seen live) |
+| `0x8f` | `0x8f` | UseItemOn | u8 route, 4 × u32 | `0x14211faa0` | 27 | Handled (currency, waves 39, 72) |
+| `0x90` | `0x90` | - | writer: `2 1 4 4 4 1 4 2 2` | `0x14211f870` |  | Not handled (catalogued, not seen live) |
+| `0x92` | `0x92` | - | writer: `2 1 4 4 4` | `0x14211fc60` |  | Not handled (catalogued, not seen live) |
+| `0x93` | `0x93` | - | writer: `2 1 4 4 4 4` | `0x14211fcd0` |  | Not handled (catalogued, not seen live) |
+| `0x95` | `0x95` | - | writer: `2 1 4 4 4 2 2` | `0x14017b060` |  | Not handled (catalogued, not seen live) |
+| `0x99` | `0x99` | GridStackPickUp | u8 route, 3 × u32, 3 × u8 | `0x142122030` |  | Handled (split a stack, wave 31) |
+| `0x9a` | `0x9a` | AreaGenerated | u8 route, u32 tile hash, u32 doodad hash | `0x1421303e0` | 143 | Handled (enters the world) |
+| `0x9d` | `0x9d` | - | writer: `2 1 c141d08330 1 1` | `0x142104630` |  | Not handled (catalogued, not seen live) |
+| `0x9f` | `0x9f` | - | writer: `2 1 c141d08330` | `0x140d4a5c0` |  | Not handled (catalogued, not seen live) |
+| `0xa0` | `0xa0` | - | writer: `2 1 1 4` | `0x1421233f0` |  | Not handled (catalogued, not seen live) |
+| `0xa1` | `0xa1` | ChooseTalk | u8 route, u8 option | `0x1405f74a0` (+1) | 20 | Handled (wave 27) |
+| `0xa4` | `0xa4` | CloseTalk | u8 route | - | 21 | Handled (wave 27) |
+| `0xa9` | `0xa9` | Buy | u8 route, u32 item, u32 inventory, u8 x, u8 y, u8, u8, compact uint | - | 2 | Handled (waves 41, 71) |
+| `0xaa` | `0xaa` | ShopOther | u8 route, 4 × u32, u8, u8 | `0x14047c5b0` |  | Handled (framed) |
+| `0xab` | `0xab` | - | writer: `2 1 4 4 1 1 c1408752b0 1 1` | `0x1421234d0` |  | Not handled (catalogued, not seen live) |
+| `0xac` | `0xac` | - | writer: `2 1` | `0x140df9390` |  | Not handled (catalogued, not seen live) |
+| `0xad` | `0xad` | CtrlClickSell | u8 route, u32 item, u8 | `0x140476f80` | 3 | Handled (wave 52) |
+| `0xae` | `0xae` | SellHeld | u8 route | `0x1404882e3` | 16 | Handled (wave 44) |
+| `0xb5` | `0xb5` | - | writer: `2 1` | `0x14211ffa0` |  | Not handled (catalogued, not seen live) |
+| `0xb6` | `0xb6` | - | writer: `2 1` | `0x14211fe30` |  | Not handled (catalogued, not seen live) |
+| `0xb7` | `0xb7` | - | writer: `2 1` | `0x140b26410` (+2) |  | Not handled (catalogued, not seen live) |
+| `0xb8` | `0xb8` | - | writer: `2 1 4` | `0x1403320f0` (+4) |  | Not handled (catalogued, not seen live) |
+| `0xb9` | `0xb9` | - | writer: `2 1 4` | `0x1421200d0` |  | Not handled (catalogued, not seen live) |
+| `0xba` | `0xba` | - | writer: `2 1` | `0x140c43260` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xbb` | `0xbb` | - | writer: `2 1 c141d08330 1` | `0x142124350` |  | Not handled (catalogued, not seen live) |
+| `0xbc` | `0xbc` | EnterUiState | u8 route, u8, u8 (three builders: panels 0x140ae4264, 0x140b2660a, local player 0x142120490) | `0x140ae4264` (+2) | 143 | Ignored (sent on entering) |
+| `0xc1` | `0xc1` | - | writer: `2 1 4` | `0x140afe4e0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xcc` | `0xcc` | - | writer: `2 1 1` | `0x142124430` |  | Not handled (catalogued, not seen live) |
+| `0xcf` | `0xcf` | - | writer: `2 1 1` | `0x140d76570` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xd0` | `0xd0` | - | writer: `2 1` | `0x1421236f0` |  | Not handled (catalogued, not seen live) |
+| `0xd1` | `0xd1` | - | writer: `2 1 4` | `0x140c85760` |  | Not handled (catalogued, not seen live) |
+| `0xd2` | `0xd2` | TradeAnswer | u8 route, u32, u8 | `0x1406520e0` (+16) | 4 | Handled (wave 44) |
+| `0xd3` | `0xd3` | TradeOffer | u8 route, u32, u32, u16, 4 × u8 | `0x142123800` |  | Handled (wave 44) |
+| `0xd4` | `0xd4` | TradeMove | u8 route, u32, u32, u8, u8 | `0x140481210` (+1) |  | Handled (wave 44) |
+| `0xd5` | `0xd5` | - | writer: `2 1 4 4 1 1` | `0x140479a60` |  | Not handled (catalogued, not seen live) |
+| `0xd6` | `0xd6` | TradeMoveAll | u8 route, u32, u32, u8, u8 | `0x140479a60` (+1) |  | Handled (wave 44) |
+| `0xd7` | `0xd7` | TradeAccept | u8 route, ... | - |  | Handled (wave 44) |
+| `0xd8` | `0xd8` | TradeUnaccept | u8 route, u16 | `0x140de7c20` |  | Handled (wave 44) |
+| `0xdb` | `0xdb` | - | writer: `2 1 4` | `0x142124ce0` |  | Not handled (catalogued, not seen live) |
+| `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47) |
+| `0xea` | `0xea` | - | writer: `2 1` | `0x140ae0a10` |  | Not handled (catalogued, not seen live) |
+| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Recorded (wave 87; per session, not saved) |
+| `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, wstr | `0x142103490` | 8 | Handled (wave 57) |
+| `0xee` | `0xee` | ColourStashTab | u8 route, u8 kind, u16 tab, u32 colour | - |  | Handled (wave 57) |
+| `0xef` | `0xef` | - | writer: `2 1 1 2 8 1` | `0x142103890` |  | Not handled (catalogued, not seen live) |
+| `0xf1` | `0xf1` | MoveStashTab | u8 route, u8 kind, u16 tab, u16 folder | `0x142102fb0` | 13 | Handled (stash folders) |
+| `0xf2` | `0xf2` | - | writer: `2 1 1 2` | `0x1402ac600` |  | Not handled (catalogued, not seen live) |
+| `0xf3` | `0xf3` | - | writer: `2 1 1 c141d08330` | `0x142103110` |  | Not handled (catalogued, not seen live) |
+| `0xf4` | `0xf4` | - | writer: `2 1 1 2 1 1 1 c140140ee0 c140152c00 c141046060 c140152c00 c140191210 c141046060 c140152c00 c140140ec0 c14010c060 c142c26cc0` | `0x1402a0750` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xf8` | `0xf8` | - | writer: `2 1 4 4` | `0x140c07300` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xf9` | `0xf9` | - | writer: `2 1 1` | `0x1404ef5b0` |  | Not handled (catalogued, not seen live) |
+| `0xfa` | `0xfa` | - | writer: `2 1 4 4` | `0x140642760` |  | Not handled (catalogued, not seen live) |
+| `0xfb` | `0xfb` | - | writer: `2 1 1` | `0x140628170` (+2) |  | Not handled (catalogued, not seen live) |
+| `0xfe` | `0xfe` | SwapWeaponSet | u8 route, u8 set | `0x142124600` | 1 | Handled |
+| `0x100` | `0x100` | - | writer: `2 1 c141d08330 1 1` | `0x140a6d7e0` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x101` | `0x101` | QuickDeposit | see InstanceStashPoe2 | `0x1403b4d30` (+2) | 7 | Handled (wave 52) |
+| `0x102` | `0x102` | QuickDepositAffinity | see InstanceStashPoe2 | `0x142124100` |  | Handled (wave 52) |
+| `0x103` | `0x103` | - | writer: `2 1` | `0x140498310` (+8) |  | Not handled (catalogued, not seen live) |
+| `0x106` | `0x106` | QuickWithdraw | see InstanceStashPoe2 | `0x142124250` | 2 | Handled (wave 52) |
+| `0x107` | `0x107` | CtrlClickMapDevice | u8 route, u32, 4 × u8, u32 | `0x142123b30` |  | Not handled (no map device) |
+| `0x108` | `0x108` | - | writer: `2 1 4 1 1` | `0x142123c30` |  | Not handled (catalogued, not seen live) |
+| `0x10b` | `0x10b` | CtrlClickDivinationTrade | u8 route, u32, u8, u8 | `0x140476f80` |  | Not handled |
+| `0x112` | `0x112` | - | writer: `2 1 4 1 1` | `0x142123c90` |  | Not handled (catalogued, not seen live) |
+| `0x114` | `0x114` | - | writer: `2 1 4 1 1 1 4` | `0x1404aa8c0` |  | Not handled (catalogued, not seen live) |
+| `0x115` | `0x115` | - | writer: `2 1 4 4 1` | `0x140456ff0` |  | Not handled (catalogued, not seen live) |
+| `0x11f` | `0x11f` | - | writer: `2 1 4 1` | `0x142123e10` |  | Not handled (catalogued, not seen live) |
+| `0x121` | `0x121` | - | writer: `2 1 4 1` | `0x142123cf0` |  | Not handled (catalogued, not seen live) |
+| `0x122` | `0x122` | - | writer: `2 1 4 1` | `0x142123d50` |  | Not handled (catalogued, not seen live) |
+| `0x123` | `0x123` | - | writer: `2 1 4 1 1` | `0x142123db0` |  | Not handled (catalogued, not seen live) |
+| `0x126` | `0x126` | - | writer: `2 1 4 1 1 1` | `0x142123f70` |  | Not handled (catalogued, not seen live) |
+| `0x127` | `0x127` | - | writer: `2 1 4 4 1 1` | `0x14054f521` |  | Not handled (catalogued, not seen live) |
+| `0x128` | `0x128` | - | writer: `2 1 4 1 4 1 1` | `0x142123e70` |  | Not handled (catalogued, not seen live) |
+| `0x129` | `0x129` | - | writer: `2 1 4 1 4 1 1` | `0x142123ef0` |  | Not handled (catalogued, not seen live) |
+| `0x12e` | `0x12e` | - | writer: `2 1` | `0x1408d3850` |  | Not handled (catalogued, not seen live) |
+| `0x131` | `0x131` | - | writer: `2 1 2` | `0x1408d37c0` |  | Not handled (catalogued, not seen live) |
+| `0x135` | `0x135` | - | writer: `2 1 32 1 1 c141d08330` | `0x140db1660` |  | Not handled (catalogued, not seen live) |
+| `0x136` | `0x136` | - | writer: `2 1 4 4` | `0x14041c560` |  | Not handled (catalogued, not seen live) |
+| `0x137` | `0x137` | ChallengesPanel | u8 route, u8 | `0x1404b47b0` (+1) | 4 | Ignored ("challenges_panel") |
+| `0x13d` | `0x13d` | ChatReady | u8 route | `0x141016430` | 78 | Ignored (chat setup 0x141016430, on entering) |
+| `0x140` | `0x140` | ShopPurchase | u8 route, wstr, wstr, u32, u8 | `0x1406bd290` | 3 | Handled (wave 56) |
+| `0x143` | `0x143` | - | writer: `2 1 1` | `0x1415ed500` |  | Not handled (catalogued, not seen live) |
+| `0x144` | `0x144` | ShopBalanceRequest | u8 route | `0x1405a57a0` (+3) | 7 | Handled (wave 56) |
+| `0x145` | `0x145` | ShopPackagePrices | u8 route, wstr, wstr | `0x140763e60` |  | Not handled (Steam checkout) |
+| `0x148` | `0x148` | - | writer: `2 1` | `0x1408441c0` |  | Not handled (catalogued, not seen live) |
+| `0x149` | `0x149` | - | writer: `2 1 c141d08330 1` | `0x140834800` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x14c` | `0x14c` | JoinChatChannel | u8 route, u16 channel (0xffff any), u8 kind (0 global, 1 trade), u8, u8 | `0x142138850` | 156 | Ignored (wave 87) |
+| `0x152` | `0x152` | - | writer: `2 1 8` | `0x141019fe2` |  | Not handled (catalogued, not seen live) |
+| `0x156` | `0x156` | - | writer: `2 1` | `0x142107a90` |  | Not handled (catalogued, not seen live) |
+| `0x15b` | `0x15b` | ShopPointPackages | u8 route | `0x140763d30` | 20 | Ignored (wave 87; Steam checkout) |
+| `0x160` | `0x160` | GuildCreate | u8 route, wstr | `0x140ab64b0` (+1) | 3 | Handled when Game_POE2_GUILDS=1 (wave 60) |
+| `0x161` | `0x161` | GuildInvite | u8 route, wstr | `0x140a6d5c0` |  | Handled when Game_POE2_GUILDS=1 |
+| `0x162` | `0x162` | GuildAcceptInvite | u8 route, u16 | `0x140ac7370` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x163` | `0x163` | GuildDeclineInvite | u8 route, u16 | `0x140ac73e0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x164` | `0x164` | - | writer: `2 1 c141d08330 1` | `0x140c15df0` |  | Not handled (catalogued, not seen live) |
+| `0x165` | `0x165` | GuildRemoveMember | u8 route, wstr | `0x142104720` |  | Handled when Game_POE2_GUILDS=1 |
+| `0x16d` | `0x16d` | GuildSetStatus | u8 route, wstr | `0x140ab91f0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x16e` | `0x16e` | GuildRename | u8 route, wstr | `0x140ab64b0` (+1) |  | Handled when Game_POE2_GUILDS=1 |
+| `0x16f` | `0x16f` | Guild0x16f | u8 route, wstr | `0x140d8b210` |  | Handled when Game_POE2_GUILDS=1 |
+| `0x173` | `0x173` | ExitToCharacterSelect | u8 route ("FourLogOut") | `0x14212edb0` | 1 | Handled (wave 87: the connection is closed; Game_POE2_EXIT_TO_SELECT=0 turns it off) |
+| `0x178` | `0x178` | TargetLock | u8 route, u8 flags, [u32 object unless flags bit 0] | `0x1401355a0` (+5) | 16 | Ignored (wave 87) |
+| `0x179` | `0x179` | - | writer: `2 1` | `0x142124c00` |  | Not handled (catalogued, not seen live) |
+| `0x17a` | `0x17a` | AreaAudioReady | u8 route (act environment / vocal sounds loader) | `0x140f90670` (+1) | 143 | Ignored (on entering) |
+| `0x17c` | `0x17c` | - | writer: `2 1 2` | `0x140645d80` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x17e` | `0x17e` | - | writer: `2 1` | `0x1404fc3d0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x188` | `0x188` | - | writer: `2 1` | `0x14051d590` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x18a` | `0x18a` | - | writer: `2 1` | `0x14051e130` |  | Not handled (catalogued, not seen live) |
+| `0x18d` | `0x18d` | - | writer: `2 1 c1408752b0 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
+| `0x190` | `0x190` | - | writer: `2 1` | `0x140e6a520` |  | Not handled (catalogued, not seen live) |
+| `0x194` | `0x194` | - | writer: `2 1` | `0x14062dd25` |  | Not handled (catalogued, not seen live) |
+| `0x198` | `0x198` | - | writer: `2 1 c141d08330 4 1` | `0x142125070` |  | Not handled (catalogued, not seen live) |
+| `0x19c` | `0x19c` | - | writer: `2 1 4 1` | `0x140c2dec0` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x19e` | `0x19e` | - | writer: `2 1 1` | `0x142104cb0` |  | Not handled (catalogued, not seen live) |
+| `0x1a1` | `0x1a1` | - | writer: `2 1` | `0x140fd0ca0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on) |
+| `0x1a6` | `0x1a6` | UseSkillAt | u8 route, 3 × u32 | `0x140184cc0` (+1) |  | Not handled (not seen live) |
+| `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use) |
+| `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (wave 87: as the relative 0x1a8) |
+| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (wave 87: the hold goes on at the monster) |
+| `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
+| `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43) |
+| `0x1b4` | `0x1b4` | - | writer: `2 1` | `0x1406363f0` |  | Not handled (catalogued, not seen live) |
+| `0x1bb` | `0x1bb` | - | writer: `2 1 4 4` | `0x140251bf0` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x1bc` | `0x1bc` | - | writer: `2 1 1 4 c141d08330 4 1 1` | `0x140c8eb00` |  | Not handled (catalogued, not seen live) |
+| `0x1ff` | `0x1ff` | PauseRequest | u8 route, u8 | `0x142138aa0` (+1) | 153 | Handled |
+| `0x200` | `0x200` | FriendRequestAnswer | u8 route, wstr account, u8, u8 ("FourSocialFriendAccept") | `0x140a6d6f0` | 3 | Ignored (wave 87) |
+| `0x206` | `0x206` | - | writer: `2 1 4 4` | `0x140456ff0` |  | Not handled (catalogued, not seen live) |
+| `0x20b` | `0x20b` | Shop0x20b | u8 route, u32 (shop window 0x1408b2be0) | `0x1408b2be0` | 2 | Ignored (wave 87) |
+| `0x20d` | `0x20d` | Shop0x20d | u8 route, u32 | `0x1408b2c60` | 2 | Ignored (wave 87) |
+| `0x211` | `0x211` | Shop0x211 | u8 route, u32 | `0x1408b2ce0` | 2 | Ignored (wave 87) |
+| `0x213` | `0x213` | - | writer: `?` | `0x1408b2d60` |  | Not handled (catalogued, not seen live) |
+| `0x217` | `0x217` | - | writer: `?` | `0x1408b33a0` |  | Not handled (catalogued, not seen live) |
+| `0x219` | `0x219` | - | writer: `?` | `0x1408b3470` |  | Not handled (catalogued, not seen live) |
+| `0x21b` | `0x21b` | - | writer: `?` | `0x1408b3220` |  | Not handled (catalogued, not seen live) |
+| `0x21d` | `0x21d` | - | writer: `?` | `0x1408b3310` |  | Not handled (catalogued, not seen live) |
+| `0x221` | `0x221` | InstanceDetailsReady | u8 route (after "Got Instance Details from login server") | `0x14101be30` | 142 | Ignored (on entering) |
+| `0x224` | `0x224` | - | writer: `2 1 4` | `0x14080ea7c` |  | Not handled (catalogued, not seen live) |
+| `0x225` | `0x225` | ShopListsRequest | u8 route, u8 | `0x1406a1e92` (+7) | 7 | Handled (wave 56) |
+| `0x22c` | `0x22c` | PickCosmetic | u8 route, u8, u32, u8 | `0x140ea4bd0` (+4) | 1 | Handled (wave 56) |
+| `0x22d` | `0x22d` | - | writer: `2 1 4 4` | `0x140ea70e0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x22e` | `0x22e` | - | writer: `2 1 4 1` | `0x140ea7150` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x22f` | `0x22f` | - | writer: `2 1 4` | `0x140ea7520` |  | Not handled (catalogued, not seen live) |
+| `0x230` | `0x230` | - | writer: `2 1 1 1` | `0x140ea7740` |  | Not handled (catalogued, not seen live) |
+| `0x231` | `0x231` | - | writer: `2 1 4 1` | `0x140ea77b0` |  | Not handled (catalogued, not seen live) |
+| `0x23a` | `0x23a` | MysteryBoxOpen | u8 route, u32 | `0x140920a10` (+2) | 1 | Handled (wave 58) |
+| `0x23b` | `0x23b` | - | writer: `2 1 4 4 4 4 4` | `0x140465580` |  | Not handled (catalogued, not seen live) |
+| `0x23c` | `0x23c` | - | writer: `2 1 4 4 4` | `0x142126730` |  | Not handled (catalogued, not seen live) |
+| `0x23d` | `0x23d` | TutorialDone | u8 route, u8 code | `0x14016ff10` (+29) | 109 | Handled |
+| `0x23e` | `0x23e` | - | writer: `2 1 4` | `0x140da9690` |  | Not handled (catalogued, not seen live) |
+| `0x240` | `0x240` | - | writer: `2 1 4 c1421e74c0 c1421e74c0 1` | `0x142126810` |  | Not handled (catalogued, not seen live) |
+| `0x241` | `0x241` | - | writer: `2 1 4` | `0x14093d9a0` |  | Not handled (catalogued, not seen live) |
+| `0x244` | `0x244` | - | writer: `2 1 2 2 1` | `0x142105460` |  | Not handled (catalogued, not seen live) |
+| `0x247` | `0x247` | - | writer: `2 1 1 4` | `0x140ea2120` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x248` | `0x248` | - | writer: `2 1 4` | `0x140ea7f50` |  | Not handled (catalogued, not seen live) |
+| `0x249` | `0x249` | - | writer: `2 1 4` | `0x140d85580` |  | Not handled (catalogued, not seen live) |
+| `0x24b` | `0x24b` | - | writer: `2 1 4` | `0x140d56f80` |  | Not handled (catalogued, not seen live) |
+| `0x24c` | `0x24c` | - | writer: `2 1 4 4 4` | `0x140d56be0` |  | Not handled (catalogued, not seen live) |
+| `0x24e` | `0x24e` | - | writer: `2 1 4` | `0x140e1c2c9` |  | Not handled (catalogued, not seen live) |
+| `0x259` | `0x259` | - | writer: `2 1` | `0x1404b8b10` |  | Not handled (catalogued, not seen live) |
+| `0x25a` | `0x25a` | - | writer: `2 1` | `0x1404f7560` |  | Not handled (catalogued, not seen live) |
+| `0x25c` | `0x25c` | - | writer: `2 1 1 1 1` | `0x140d6d1c0` |  | Not handled (catalogued, not seen live) |
+| `0x25d` | `0x25d` | - | writer: `2 1 1` | `0x140d6d5f9` |  | Not handled (catalogued, not seen live) |
+| `0x25e` | `0x25e` | - | writer: `2 1` | `0x140fabb91` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x25f` | `0x25f` | - | writer: `2 1 1` | `0x140d72390` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x273` | `0x273` | - | writer: `2 1` | `0x1404dfced` |  | Not handled (catalogued, not seen live) |
+| `0x278` | `0x278` | - | writer: `2 1` | `0x140db7f60` |  | Not handled (catalogued, not seen live) |
+| `0x279` | `0x279` | - | writer: `2 1` | `0x140db82b0` |  | Not handled (catalogued, not seen live) |
+| `0x27b` | `0x27b` | - | writer: `2 1 1` | `0x140db80e0` |  | Not handled (catalogued, not seen live) |
+| `0x280` | `0x280` | - | writer: `2 1` | `0x142126a60` |  | Not handled (catalogued, not seen live) |
+| `0x294` | `0x294` | - | writer: `2 1` | `0x14018faf0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x299` | `0x299` | - | writer: `2 1 4 4` | `0x140e35456` |  | Not handled (catalogued, not seen live) |
+| `0x29f` | `0x29f` | - | writer: `2 1 4` | `0x1404aa390` |  | Not handled (catalogued, not seen live) |
+| `0x2a2` | `0x2a2` | - | writer: `2 1 4` | `0x140d9e380` |  | Not handled (catalogued, not seen live) |
+| `0x2a7` | `0x2a7` | - | writer: `2 1 4` | `0x140e3d050` |  | Not handled (catalogued, not seen live) |
+| `0x2aa` | `0x2aa` | - | writer: `2 1 4` | `0x140e3cfe0` |  | Not handled (catalogued, not seen live) |
+| `0x2af` | `0x2af` | - | writer: `2 1 4` | `0x140e44f4d` |  | Not handled (catalogued, not seen live) |
+| `0x2b8` | `0x2b8` | - | writer: `2 1 4 4 4` | `0x140480420` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x2c3` | `0x2c3` | - | writer: `2 1 4 1` | `0x140e2e906` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x2c4` | `0x2c4` | - | writer: `2 1 1` | `0x142125b50` |  | Not handled (catalogued, not seen live) |
+| `0x2c9` | `0x2c9` | - | writer: `2 1 4 2` | `0x142126df6` |  | Not handled (catalogued, not seen live) |
+| `0x2cd` | `0x2cd` | - | writer: `2 1` | `0x140df9320` |  | Not handled (catalogued, not seen live) |
+| `0x2d0` | `0x2d0` | - | writer: `2 1 2 4 4 2 2 4 4 1` | `0x14042e9d0` |  | Not handled (catalogued, not seen live) |
+| `0x2d5` | `0x2d5` | - | writer: `2 1 1` | `0x140e20790` |  | Not handled (catalogued, not seen live) |
+| `0x2d6` | `0x2d6` | - | writer: `2 1 1` | `0x140e10e70` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x2d7` | `0x2d7` | - | writer: `2 1` | `0x140fcd750` |  | Not handled (catalogued, not seen live) |
+| `0x2da` | `0x2da` | - | writer: `2 1 1` | `0x1408f4c70` |  | Not handled (catalogued, not seen live) |
+| `0x2e0` | `0x2e0` | - | writer: `2 1` | `0x140c88eb0` |  | Not handled (catalogued, not seen live) |
+| `0x2e4` | `0x2e4` | - | writer: `2 1 4 4 1 1` | `0x140ce7570` |  | Not handled (catalogued, not seen live) |
+| `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172ab9` | 16 | Ignored |
+| `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
+| `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2` | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
+| `0x2f0` | `0x2f0` | - | writer: `2 1 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
+| `0x2f1` | `0x2f1` | - | writer: `2 1 4` | `0x140d02b20` |  | Not handled (catalogued, not seen live) |
+| `0x2fe` | `0x301` | - | writer: `2 1 c141d08330 1 1` | `0x14211cc30` |  | Not handled (catalogued, not seen live) |
+| `0x303` | `0x306` | - | writer: `2 1 1 1 4` | `0x142108110` |  | Not handled (catalogued, not seen live) |
+| `0x310` | `0x313` | - | writer: `2 1 4 4 1 1 1 1` | `0x14215c790` |  | Not handled (catalogued, not seen live) |
+| `0x31a` | `0x31d` | - | writer: `2 1 4 1` | `0x140a6f0c0` |  | Not handled (catalogued, not seen live) |
+| `0x31c` | `0x31f` | CrossplaySetting | u8 route, u8 allowed (option "crossplay_disabled", negated) | `0x14101c320` |  | Ignored (wave 87) |
+| `0x31e` | `0x321` | ClientErrorReport | u8 route, u16 n, n ASCII ("Buffer Underflow") | `0x1401102b0` | 5 | Handled (wave 87: logged) |
+| `0x323` | `0x326` | - | writer: `2 1 1 c1421e74c0 c1421e74c0 1` | `0x1421247b0` |  | Not handled (catalogued, not seen live) |
+| `0x338` | `0x33b` | - | writer: `2 1` | `0x1406574e0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x33a` | `0x33d` | - | writer: `2 1 4 4 4 4` | `0x14211c800` |  | Not handled (catalogued, not seen live) |
+| `0x33b` | `0x33e` | - | writer: `2 1 4` | `0x1403314b0` (+2) |  | Not handled (catalogued, not seen live) |
+| `0x33d` | `0x340` | - | writer: `2 1 4 1 1 1 1 1` | `0x1402fbbe0` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x340` | `0x343` | - | writer: `2 1 4 4` | `0x14030ef90` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x341` | `0x344` | - | writer: `2 1 4` | `0x14030ef90` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x346` | `0x349` | - | writer: `2 1 4` | `0x140310e00` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x351` | `0x354` | TutorialHintPanel | u8 route | `0x140f28e30` | 286 | Ignored (wave 87) |
+| `0x353` | `0x356` | - | writer: `2 1 1` | `0x140d05970` |  | Not handled (catalogued, not seen live) |
+| `0x355` | `0x358` | Leaving | u8 route, then a client report of about 868 bytes (struct 0x1411ece60) | `0x14212f340` | 70 | Handled (only the id is read; the report is dropped with the read) |
+| `0x356` | `0x359` | - | writer: `2 1` | `0x140110480` |  | Not handled (catalogued, not seen live) |
+| `0x357` | `0x35a` | AreaReady | u8 route | `0x140ba82e0` | 143 | Ignored (on entering) |
+| `0x359` | `0x35c` | - | writer: `2 1 4 4 1 1` | `0x1421082c0` |  | Not handled (catalogued, not seen live) |
+| `0x35a` | `0x35d` | - | writer: `2 1 4 4` | `0x14025d830` |  | Not handled (catalogued, not seen live) |
+| `0x35b` | `0x35e` | - | writer: `2 1 4 4 1` | `0x140bf9362` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x35f` | `0x362` | ShopAnalytics | u8 route, u32, u8, u8 (MTXOpen / MTXClose / "Buying pack") | `0x1406f57b0` | 8 | Not handled (not seen: the "0x362" in the logs is the 0x358 report) |
+| `0x360` | `0x363` | ChoosePassiveAlt | see InstancePassivesPoe2 | - |  | Handled |
+| `0x361` | `0x364` | ConfirmPassiveAlt | see InstancePassivesPoe2 | `0x1409a5390` |  | Handled |
+| `0x362` | `0x365` | - | writer: `2 1 2` | `0x1409a5390` |  | Not handled (catalogued, not seen live) |
+| `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x365` | `0x368` | - | writer: `2 1 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
+| `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x36e` | `0x371` | - | writer: `2 1 1` | `0x140de114b` |  | Not handled (catalogued, not seen live) |
+
+The builder list's ids `0x0`–`0x1b` that are missing here belong to the login connection's dialect, or to builders
+whose id the catalogue could not read.
+
+## Open points
+
+- **The passive tree's second Choose and Confirm.**
+  - The tree screen `0x1409a5390` builds wire `0x364` ("2 1 2 2", 7 bytes, the shape of `0x46`) and wire `0x365`
+    ("2 1 2", 5 bytes, the shape of `0x47`).
+  - Translated, those are code `0x361` and `0x362`. The code reads them as `0x360` and `0x361`
+    (`InstancePassivesPoe2.ChooseAltId` / `ConfirmAltId`, from 0.5.5e).
+  - If that is right, a `0x364` is framed as a 5-byte Confirm and the split goes wrong after it. Check live (choose an
+    attribute node's alternative) before changing the ids.
+- **The leave report (`0x355`).** Its 868 bytes are not read. Read them to learn what the report carries; its size
+  suggests performance figures.
+- **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping
+  the order needs a field in the account's stash save.
