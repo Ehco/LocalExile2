@@ -29,8 +29,9 @@ public sealed class Poe2Quests
 
     /// <summary>A quest reward (QuestRewardOffers and its QuestRewards rows; wave 50): the flag taking it sets (null when
     /// the offer has none: UnaLute), the items it offers (BaseItemTypes Id, level, stack; in RewardOrder) and its gold
-    /// (QuestRewardOffers column _14: MudBurrower 100; wave 97).</summary>
-    public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards, int Gold = 0);
+    /// (QuestRewardOffers column _14: MudBurrower 100; wave 97). <paramref name="Row"/>: its QuestRewardOffers row, the order of
+    /// quests.json's rewardOffers (quests.py writes every row in order; S→C 0xa8 names it, wave 102), -1 when unknown.</summary>
+    public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards, int Gold = 0, int Row = -1);
 
     public const string DefaultPath = "data/poe2/quests.json";
 
@@ -114,7 +115,7 @@ public sealed class Poe2Quests
                         ? [.. list.EnumerateArray().Select(r => (r.GetProperty("item").GetString() ?? "",
                             r.TryGetProperty("level", out var l) ? l.GetInt32() : 1, r.TryGetProperty("stack", out var s) ? s.GetInt32() : 1))]
                         : [],
-                    offer.Value.TryGetProperty("gold", out var gold) ? gold.GetInt32() : 0));
+                    offer.Value.TryGetProperty("gold", out var gold) ? gold.GetInt32() : 0, offers.Count));
         var met = new Dictionary<int, string>();
         if (root.TryGetProperty("npcMetFlags", out var metFlags))
             foreach (var npc in metFlags.EnumerateObject())

@@ -46,6 +46,7 @@ public sealed partial class InstanceSessionPoe2
     // AreaTransitionTo(area) sends the player there when QuestTravel is on (0x2f1, arriving by the area's waypoint).
     private IEnumerable<byte[]> RunTalkScript(NpcTalk talk)
     {
+        foreach (var m in DeliverBenchTools(talk)) yield return m;   // wave 102
         bool changed = false;
         foreach (string area in Poe2QuestTriggers.EnabledWaypoints(talk.Script))
             if (_quests.WaypointBit(area) is not null && _waypoints.Add(area)) changed = true;

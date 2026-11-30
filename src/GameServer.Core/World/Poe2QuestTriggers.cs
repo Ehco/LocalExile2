@@ -30,6 +30,10 @@ public static class Poe2QuestTriggers
         ["Metadata/NPC/Four_Act1/Una"] = "UnaLuteQuestDeliveredLute",
         ["Metadata/NPC/Four_Act1/UnaAfterHealHoodedMentor"] = "UnaLuteQuestDeliveredLute",
         ["Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree"] = "TreeOfSoulsMentorReleased",
+        // Wave 102 (Game_POE2_QUEST_OBJECTS=1): Leitis leaves Ogham Village through a portal (her option 1's DirtyTransition),
+        // the camp's bench shows Renly's tools (his option 24's globals.craftingbench.DirtyTransition()).
+        [Poe2QuestObjects.Leitis] = "ExecutionerFemaleNPCReturnToClearfell",
+        [Poe2QuestObjects.CraftingBench] = Poe2QuestObjects.BenchToolsUsed,
     };
 
     /// <summary>The "seen" flag of an Act 1 boss, by its kill flag: set when the fight starts (QuestStates: "Kill the
