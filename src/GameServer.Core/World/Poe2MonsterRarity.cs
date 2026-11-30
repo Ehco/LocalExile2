@@ -45,6 +45,14 @@ public static class Poe2MonsterRarity
     public static bool UniqueBosses { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_UNIQUE_BOSSES") != "0";
 
     /// <summary>
+    /// <c>Game_POE2_MONSTER_MODS=1</c> (wave 98; off by default until seen live): the mods the server now plays beyond
+    /// their stats roll too (<see cref="Poe2MonsterModEffects.Supported"/>: the allied auras, the grounds on death and
+    /// the trails), and what the client is sent changes: a rare's <c>actor_scale_+%</c> in its Stats, the rarity's glow
+    /// buff and the auras' buffs (S→C 0x1eb, InstanceSessionPoe2.MonsterMods.cs).
+    /// </summary>
+    public static bool ModsOn { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_MODS") == "1";
+
+    /// <summary>
     /// What a WorldAreas row says of its monsters' rarity (scripts/re/poe2/monster_mods.py "areas"). The columns are
     /// unnamed in the community schema; the reading is ours (PORTING-POE2.md, wave 66):
     /// <list type="bullet">
@@ -84,6 +92,15 @@ public static class Poe2MonsterRarity
     {
         /// <summary>The first spawn tag the monster has decides (0 = never), as in PoE1.</summary>
         public int WeightFor(IReadOnlySet<string> tags) => SpawnWeights.FirstOrDefault(w => tags.Contains(w.Tag)).Weight;
+
+        /// <summary>Its aura (monster_mods.py <c>aura</c>, wave 98: BuffTemplates' BuffDefinition Id, AuraRadius and
+        /// side); null without one or in a data file older than wave 98.</summary>
+        public string? AuraBuff { get; init; }
+        public int AuraRadius { get; init; }
+        public bool AuraAllies { get; init; } = true;
+
+        /// <summary>The daemon the official server spawns for it (Mods MonsterMetadata; wave 98), or null.</summary>
+        public string? Monster { get; init; }
     }
 
     public sealed record Word(uint Hash, string Text, IReadOnlyList<(string Tag, int Weight)> SpawnWeights)
@@ -111,6 +128,13 @@ public static class Poe2MonsterRarity
         IReadOnlyDictionary<string, int> Stats, string Name = "")
     {
         public int this[string stat] => Stats.GetValueOrDefault(stat);
+
+        /// <summary>The affixes' Mods Ids (in <see cref="Mods"/> order; an unknown hash left out): what
+        /// <see cref="Poe2MonsterModEffects"/> keys its auras and grounds by.</summary>
+        public IReadOnlyList<string> ModIds { get; init; } = [];
+
+        /// <summary>The affixes themselves (their aura data).</summary>
+        public IReadOnlyList<Mod> Affixes { get; init; } = [];
     }
 
     /// <summary>The table, or <see cref="Table.Empty"/> without the file (every monster stays normal).</summary>
@@ -131,10 +155,19 @@ public static class Poe2MonsterRarity
             IReadOnlyList<(string, int, int)> stats = [.. m.GetProperty("stats").EnumerateArray()
                 .Select(s => (s[0].GetString()!, s[1].GetInt32(), s[2].GetInt32()))];
             bool more = m.GetProperty("buff").GetBoolean() || m.GetProperty("skill").GetBoolean() || m.GetProperty("onDeath").GetBoolean();
+            // Since wave 98: a daemon (MonsterMetadata) also needs more than the stats, and an aura's buff and radius.
+            string? monster = m.TryGetProperty("monster", out var mm) && mm.ValueKind == JsonValueKind.String ? mm.GetString() : null;
+            var aura = m.TryGetProperty("aura", out var au) && au.ValueKind == JsonValueKind.Object ? au : (JsonElement?)null;
             return new Mod(m.GetProperty("id").GetString()!, m.GetProperty("hash").GetUInt16(), m.GetProperty("name").GetString() ?? "",
                 m.GetProperty("kind").GetString() == "prefix", m.GetProperty("level").GetInt32(),
                 [.. m.GetProperty("families").EnumerateArray().Select(f => f.GetString()!)], stats,
-                Weights(m.GetProperty("spawnWeights")), more);
+                Weights(m.GetProperty("spawnWeights")), more || !string.IsNullOrEmpty(monster))
+            {
+                Monster = string.IsNullOrEmpty(monster) ? null : monster,
+                AuraBuff = aura?.GetProperty("buff").GetString(),
+                AuraRadius = aura?.GetProperty("radius").GetInt32() ?? 0,
+                AuraAllies = aura is not { } x || !x.TryGetProperty("allies", out var al) || al.GetBoolean(),
+            };
         }).ToList();
         IReadOnlyList<Word> Words(string kind) => [.. root.GetProperty("words").GetProperty(kind).EnumerateArray()
             .Select(w => new Word(w[0].GetUInt32(), w[1].GetString() ?? "", Weights(w[2])))];
@@ -157,6 +190,11 @@ public static class Poe2MonsterRarity
     /// <summary>Whether an affix can roll: it has stats, needs no aura, skill or on-death monster, and none of its stats
     /// is one of <see cref="NeedsSystem"/>.</summary>
     public static bool CanRoll(Mod m) => m.Stats.Count > 0 && !m.NeedsMore && !m.Stats.Any(s => NeedsSystem.Contains(s.Stat));
+
+    /// <summary>Whether an affix can roll, with <paramref name="full"/> (<see cref="ModsOn"/>) also the ones the server
+    /// plays beyond their stats (<see cref="Poe2MonsterModEffects.Supported"/>).</summary>
+    public static bool CanRoll(Mod m, bool full) => CanRoll(m) || full && Poe2MonsterModEffects.Supported(m)
+        && !m.Stats.Any(s => NeedsSystem.Contains(s.Stat));
 
     /// <summary>The monster's tags for spawn weights.</summary>
     public static IReadOnlySet<string> TagsOf(Table table, string varietyId, MonsterRarity rarity)
@@ -202,11 +240,12 @@ public static class Poe2MonsterRarity
     /// <summary>Rolls a monster of this rarity: its affixes (prefixes first, each value in its range), a rare's name,
     /// and the sum of its stats with the rarity's own.</summary>
     public static Rolled Roll(Table table, string varietyId, int level, MonsterRarity rarity, Random random, int? count = null,
-        AreaRules? rules = null)
+        AreaRules? rules = null, bool? full = null)
     {
         if (rarity == MonsterRarity.Normal) return new(rarity, [], [], new Dictionary<string, int>());
         var tags = TagsOf(table, varietyId, rarity);
-        var pool = table.Affixes.Where(m => CanRoll(m) && m.Level <= level).Select(m => (m, m.WeightFor(tags)))
+        bool all = full ?? ModsOn;
+        var pool = table.Affixes.Where(m => CanRoll(m, all) && m.Level <= level).Select(m => (m, m.WeightFor(tags)))
             .Where(p => p.Item2 > 0).ToList();
         int want = count ?? AffixCount(rarity, random, rules);
         int max = AreaCounts(rarity, rules) ? want : rarity == MonsterRarity.Magic ? 1 : 3;
@@ -233,10 +272,14 @@ public static class Poe2MonsterRarity
         var stats = new Dictionary<string, int>();
         void Add(string stat, int value) => stats[stat] = stats.GetValueOrDefault(stat) + value;
         foreach (var (stat, value) in table.Innate.GetValueOrDefault(rarity) ?? []) Add(stat, value);
+        var affixes = new List<Mod>();
         foreach (var m in mods)
             if (table.ByHash(m.Hash) is { } mod)
+            {
+                affixes.Add(mod);
                 for (int i = 0; i < mod.Stats.Count && i < m.Values.Count; i++) Add(mod.Stats[i].Stat, m.Values[i]);
-        return new(rarity, mods, nameWords, stats);
+            }
+        return new(rarity, mods, nameWords, stats) { Affixes = affixes, ModIds = [.. affixes.Select(a => a.Id)] };
     }
 
     /// <summary>The rarity of each pack (by index) by the wave 49 rule: magic, rare (one member) or normal, at least one
@@ -304,7 +347,7 @@ public static class Poe2MonsterRarity
     /// one roll. With <paramref name="rules"/> the affix counts are the area's and its bosses are unique.
     /// </summary>
     public static List<Poe2Monster> Apply(Table table, IReadOnlyList<Poe2Monster> monsters, Func<Poe2Monster, int?> packOf,
-        IReadOnlyList<MonsterRarity> rarities, Random random, AreaRules? rules = null)
+        IReadOnlyList<MonsterRarity> rarities, Random random, AreaRules? rules = null, bool? full = null)
     {
         var packs = monsters.Select(m => packOf(m) is int p && p >= 0 && p < rarities.Count ? p : -1).ToList();
         var rare = new Dictionary<int, int>();
@@ -321,7 +364,7 @@ public static class Poe2MonsterRarity
             int p = packs[i];
             if (UniqueBosses && rules is not null && rules.Bosses.Contains(m.VarietyId))
             {
-                result.Add(With(m, Roll(table, m.VarietyId, m.Level, MonsterRarity.Unique, random)));
+                result.Add(With(m, Roll(table, m.VarietyId, m.Level, MonsterRarity.Unique, random), full));
                 continue;
             }
             var rarity = p < 0 ? MonsterRarity.Normal
@@ -331,11 +374,11 @@ public static class Poe2MonsterRarity
             if (rarity == MonsterRarity.Magic)
             {
                 if (!shared.TryGetValue((p, m.VarietyId), out var roll))
-                    shared[(p, m.VarietyId)] = roll = Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules);
-                result.Add(With(m, roll));
+                    shared[(p, m.VarietyId)] = roll = Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules, full: full);
+                result.Add(With(m, roll, full));
                 continue;
             }
-            result.Add(With(m, Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules)));
+            result.Add(With(m, Roll(table, m.VarietyId, m.Level, rarity, random, rules: rules, full: full), full));
         }
         return result;
     }
@@ -354,7 +397,7 @@ public static class Poe2MonsterRarity
     /// <item>drops: the item quantity, rarity and higher-level gear stats go into the drop (<see cref="Poe2Drops.ForMonster"/>).</item>
     /// </list>
     /// </summary>
-    public static Poe2Monster With(Poe2Monster m, Rolled rolled)
+    public static Poe2Monster With(Poe2Monster m, Rolled rolled, bool? visuals = null)
     {
         double life = (1 + rolled["monster_life_+%_final_from_rarity"] / 100.0) * (1 + rolled["maximum_life_+%"] / 100.0);
         double damage = (1 + (rolled["damage_+%"] + rolled["physical_damage_+%"]) / 100.0)
@@ -391,9 +434,26 @@ public static class Poe2MonsterRarity
             Rarity = rolled.Rarity,
             Mods = rolled.Mods,
             NameWords = rolled.NameWords,
-            ExtraStats = movement != 0 ? [(Poe2CharacterStats.MovementVelocityPermyriad, movement * 100)] : [],
+            ExtraStats = ClientStats(rolled, visuals ?? ModsOn),
         };
         return m with { Object = o, Attack = attack, Variety = variety, Rolled = rolled };
+    }
+
+    /// <summary>The client stat key of <c>actor_scale_+%</c> (Stats.datc64 row 1913 + 1 on build 26744644): the size the
+    /// client draws an actor at (PoE1's server sends a rare's in its Stats, Agents/docs/protocol/14-monster-packs.md).</summary>
+    public const uint ActorScaleKey = 0x77a;
+
+    /// <summary>The stats a magic or rare monster's Stats component adds (after its life and attack): its walk speed
+    /// (<c>movement_velocity_+permyriad</c>, wave 49) and, with <paramref name="visuals"/>
+    /// (<c>Game_POE2_MONSTER_MODS=1</c>), its size: MonsterRare9's <c>base_actor_scale_+%</c> 10 as
+    /// <c>actor_scale_+%</c>.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> ClientStats(Rolled rolled, bool visuals)
+    {
+        var stats = new List<(uint, int)>();
+        int movement = rolled["base_movement_velocity_+%"];
+        if (movement != 0) stats.Add((Poe2CharacterStats.MovementVelocityPermyriad, movement * 100));
+        if (visuals && rolled["base_actor_scale_+%"] is int scale and not 0) stats.Add((ActorScaleKey, scale));
+        return stats;
     }
 
     /// <summary>"rare Acidwhisper (MonsterIncreasedSpeed1, ...)" for the Gateway's log.</summary>
