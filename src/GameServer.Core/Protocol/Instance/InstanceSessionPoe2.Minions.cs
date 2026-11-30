@@ -131,7 +131,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MinionTick(double now)
     {
         for (int r = 0; r < _removals.Count; r++)
-            if (now >= _removals[r].At) { yield return InstanceProtocolPoe2.RemoveObject(_removals[r].Id); _removals.RemoveAt(r--); }
+            if (now >= _removals[r].At) { yield return RemoveWorldObject(_removals[r].Id); _removals.RemoveAt(r--); }
         for (int r = 0; r < _raises.Count; r++)
         {
             if (now < _raises[r].At) continue;
@@ -350,7 +350,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (index >= 0) _usedCorpses.Add(index);
             else _minionCorpses.RemoveAll(c => c.Id == corpseId);
-            yield return InstanceProtocolPoe2.RemoveObject(corpseId);
+            yield return RemoveWorldObject(corpseId);
             foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now)) yield return msg;
         }
     }
@@ -409,7 +409,7 @@ public sealed partial class InstanceSessionPoe2
         _minionCorpses.Add((m.Id, MinionCell(m, now)));
         while (_minionCorpses.Count > MinionCorpseLimit)
         {
-            yield return InstanceProtocolPoe2.RemoveObject(_minionCorpses[0].Id);
+            yield return RemoveWorldObject(_minionCorpses[0].Id);
             _minionCorpses.RemoveAt(0);
         }
     }
