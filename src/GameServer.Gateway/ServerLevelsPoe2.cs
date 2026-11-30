@@ -36,6 +36,10 @@ sealed class ServerLevelsPoe2
         /// <summary>The rooms' named points of the generated level (a boss room's "mapboss", wave 75); a capture has
         /// none of its own, the generation's are added when the boss framework asks (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
+
+        /// <summary>The generated level's rooms' "uniqueXN" tags (room path → "A1" …): Ogham Manor's stairs pair by letter
+        /// into in-area ways (Poe2InAreaExits, wave 86). A capture takes its generation's, as for the entrances.</summary>
+        public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
     }
 
     /// <summary>The area's data with the generated level's room points (the boss framework, wave 75): a generated
@@ -134,14 +138,15 @@ sealed class ServerLevelsPoe2
             // The generation failed: the capture, if any, still serves.
         }
         var entrances = _none;
+        IReadOnlyDictionary<string, string> roomTags = new Dictionary<string, string>();
         if (Policy != Mode.Off && objects is not null && Poe2Areas.ById(area) is { } known && !Poe2Areas.ExitsRuled(known, objects)
             && await Generated(area, seed) is { } forExits)
-            entrances = Entrances(forExits);
-        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances);
+            (entrances, roomTags) = (Entrances(forExits), forExits.RoomTags);
+        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances) { RoomTags = roomTags };
     }
 
     internal static AreaData From(Poe2Level level) =>
-        new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level)) { Points = level.Points };
+        new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level)) { Points = level.Points, RoomTags = level.RoomTags };
 
     internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
 
