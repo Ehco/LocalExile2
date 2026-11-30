@@ -6201,6 +6201,81 @@ reads nor sets them.
 3. Let A die while holding with the cursor on B: the outline should move to B (the sticky rule ends with the target's
    life) and the client sends a `0x1B` continuation naming B; the next bolt must name B.
 
+## Hit timing tool — the client's own hit frame against our `0x1cd` (2026-11-30)
+
+A measuring tool, static work on Steam build 26744644; not yet run live. The server's hit times so far were taken
+from the game data (wave "A later client", *Hit timing*: `contactMs`, the middle of the Melee clips' trails, averaged)
+and checked by eye. This measures them in the running client instead, on one clock: when the client's own animation
+fires the action's gameplay event (its "contact"), and when the client plays our `0x1cd`. Code:
+`scripts/re/frida/poe2-hit-timing.js`, `scripts/re/poe2/hit_timing_report.py` (self-check
+`test_hit_timing_report.py`), and the Gateway's `0x1cd` log line (`=> 0x1cd hit <attacker> <hex body>`). How to run
+it: HANDOFF-POE2.md, "Running a live test", step 6.
+
+**The client file.** Frida attaches to `PathOfExileSteam_le2.exe`, the patched copy. Against `PathOfExileSteam.exe`
+(sha256 `dfc10ef7…`), same size and sections, `.text` differs in 15 bytes only, the three patch sites: `0x141e5007e`,
+`0x141e500c2`–`c7`, `0x142122ff7`–`f8` and `0x142159271`–`76`. No hooked prologue is among them; the script compares
+32 (48) bytes at every hook and refuses another build.
+
+**The hooks** (all functions start in `.pdata`):
+- *`0x142159130`, the Actor message handler* `(actor, message)`, id at message `+8`. `0x1c8` is its `je 0x14215949a`
+  at `0x142159167`; `0x1cd` is the jump table's entry 4 (bytes at `0x14215af28`, offsets at `0x14215aedc`) →
+  `0x14215a7c3`, which calls `0x141e56ae0(actor, message + 0x20)`. The tool logs the read of each `0x1c8` (object
+  `+0x10`, skill id u32 `+0x34`, sequence u16 `+0x38`) and `0x1cd`.
+- *`0x141e4d4d0`, StartAction* `(actor, &action, &cell)`. The `0x1c8` case calls it at `0x142159745` (return
+  `0x14215974a`, the tool's "net"); the client's own skill use at `0x141e4e2f6` ("local"); the Actor's state reader
+  at `0x142157eaf`. It returns `al` = 1 when it takes the action (`0x141e4dc6c`), 0 when it refuses (`0x141e4dc84`).
+  It moves the new action into the queued slot (Actor `+0x248`, `0x141e4dc00`) and processes the queue
+  (`0x141e4ef20`), so the action is either current at return (Actor `+0x238`) or waits. The action: id u16 `+0x120`
+  (the low half of the skill's id; `0x2909` Move), sequence u16 `+0x122` (the `0x1c8`'s `+0x38`, `0x142159689`),
+  flags `+0x142` (`0x8000` set by the `0x1c8` case), the skill `+0xf8` (its `+0x40` is the skill id, as in wave 26's
+  weapon check).
+- *`0x141e66040`, the Actor's PlayAnimation* `(actor, params)`. It writes the row it plays into Actor `+0x380`
+  (`0x141e66b54`); `0x440` (1088, the row count of Animation.datc64) is "none" (`0x141e66160`). Params `+0` is the
+  row asked for.
+- *`0x141e5b190`, the Actor's animation-event listener.* The Actor's sub-object at `+0x160` has the vtable
+  `0x1433b7d48`; its `+0x80` is the thunk `0x1416ea370` → `0x141e5b190(Actor + 0x160, ?, layer, event)`, and its `+0x88`
+  is `0x1416ea3c0` → `0x141e5b410`, the same for layer `0xa` (`[layer + 0x4c] == 0xa`, `0x141e5b441`), which routes on
+  Actor `+0x398` instead of `+0x380`. For the event kinds of the mask `0x7ffefffc0001` (0, and 18 to 46 but 32) it
+  calls the current action's vtable `+0x200` with the event (`0x141e5b23a`; the action's own reaction to its
+  animation), then `0x141e5b860(actor, Actor +0x380, layer, event)`. That function looks the event up in the Actor
+  type's (`+0x450`) table `+0x150` by animation row, then by the event's name hash: the table the `.ot` parser
+  `0x141e477a0` builds from handler names `on_animation_event_<event>_for_<animation>` (the event through the hash
+  `0x141d493e0`, the animation through `0x141e47500`, a lookup of Animation.datc64 by Id over 0x6a-byte rows, which is
+  that table's row size). So it is the moment the client fires a clip's event for the action that plays it.
+- *The event object* (constructor `0x141d49310`; `.ao` reader `0x141d4d660`): kind u32 `+8`, time in the clip f32
+  `+0xc` (`0x141d4edc4`), name std::string `+0x18`, name hash u16 `+0x38` (`0x141d49370`). The hash is FNV-1 from 0
+  (`h = h × 0x1000193 ^ byte`, up to a `#`), folded `(h >> 16 ^ h) | 0x8000`. Checked: the `.ao` reader's switch
+  (`0x141d4ebf0`) on the hash has `start_face` `0xb091`, `end_face` `0x9d15`, `move` `0xa175`, `poise` `0xa0cb`,
+  `melee_trail` `0xce65` (kind `0x22`), `start_target_update` `0xffa0`, `subobject_collidable` `0xc1fa`, the names the
+  `.ao` files have (385 cached files: 5711 `contact`, 105 `melee_trail` events). `contact` is `0x9b8d`, the constant of
+  143 sites in the action classes (`0x1413dcecb`: `mov r8d, 0x9b8d; call 0x141d476e0`, the clip's event by name,
+  whose time the action keeps).
+- *`0x141e56ae0`, the action hit* `(actor, hit)`: hit `+0x98` (the kind's bit 0) applies it now; otherwise it waits in
+  Actor `+0x288` (0xe0-byte entries) for its action. Now: the action of sequence `+0x90` (and `+0x92`) among Actor
+  `+0x270`, else the current `+0x238` or `+0x240`; the target is `0x141e80670(id +0x94)`; then the Actor vtable `+0x318`.
+- *`0x141e58fa0`, ProcessDamagePackageInternal* `(attacker actor, hit, target entity, ?, action)`: the slot `+0x318` of
+  the Actor vtables `0x1434f0bc8` and `0x14351fde0` (ClientActor). The fifth argument is the action (`0x141e56c1a`).
+  This is when our hit plays, queued or not; the attacker is the Actor it is called on, in both directions.
+- Ids: the entity is Actor `+8`, its id `+0x88` (`0x1421597e1` compares a message's object id with it).
+
+**Timing.** Every record has `t`, QueryPerformanceCounter in µs, read in the hook, and `now`, the wall clock in ms
+for the Gateway's log. The report pairs by the action's pointer: the contact is the first event of the wanted names
+fired while that action is current; our hit is the hit whose fifth argument is that action (else the attacker's
+first hit without one before its next action). Both are ms after the action began (StartAction when it was current
+at once, else the first record that sees it current). It also gives the playback rate at the contact (the event's
+clip time over the ms since PlayAnimation), and with the Gateway log the server's own `0x1c8` → `0x1cd` and the
+`0x1c8`'s transit (same machine, wall clocks).
+
+**To settle on the first live run.**
+- The type path (entity `+8` → `+8`, a std::wstring) is read on trust and kept only when it starts with `Metadata/`;
+  monsters are named from the Gateway's spawn lines anyway, and the player by its own (local) actions.
+- The skill id read through the action's `+0xf8` is inferred (`0x141e4d5db`, `0x141e5babf` read the action's skill
+  there); the action id `+0x120` is logged beside it.
+- Which event names the monsters' melee clips fire through the listener (the `.ao` data says `melee_trail`, no
+  `contact`), and whether the layer `0xa` listener repeats an event of the main one.
+- Whether the first PlayAnimation after a StartAction is the action's own.
+- The tracer's cost: every Actor message and every gameplay animation event goes through JavaScript.
+
 ## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
 
 Static, on build 26744644 (the generated levels are not played live yet). Code: `ServerLevelsPoe2` (Gateway: policy,
