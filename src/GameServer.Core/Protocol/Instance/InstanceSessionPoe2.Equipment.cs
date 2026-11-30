@@ -222,6 +222,7 @@ public sealed partial class InstanceSessionPoe2
     {
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
         // armour change sent a skill removal and addition too, and the client stopped on "Buffer Underflow".)
+        ForgetCombatStats();   // wave 104
         var hands = (MainHand?.Hash, OffHand?.Hash);
         if (hands == _handsWorn)
         {

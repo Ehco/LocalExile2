@@ -76,6 +76,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> PassiveStatsMessages()
     {
         var sheet = CurrentSheet();
+        ForgetCombatStats();   // wave 104
         (_maximumLife, _maximumMana) = (sheet.MaximumLife, sheet.MaximumMana);
         if (_playerLife > _maximumLife) _playerLife = _maximumLife;
         int shield = _playerEnergyShield;

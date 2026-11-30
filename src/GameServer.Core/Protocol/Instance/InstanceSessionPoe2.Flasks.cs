@@ -43,8 +43,9 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> FlaskMessages() => _flaskChanges;
 
-    /// <summary>Mana regenerates this share of the maximum per second (PoE2's base, ours until the stat is read).</summary>
-    public const double ManaRegenPerSecond = 0.04;
+    /// <summary>Mana regenerates this share of the maximum per second: Character.ot
+    /// character_inherent_mana_regeneration_rate_per_minute_% 240 (wave 104).</summary>
+    public const double ManaRegenPerSecond = World.Poe2CombatRules.ManaRegenerationPerSecond;
 
     private double _manaRegenFrom, _manaFraction;
 
@@ -80,7 +81,7 @@ public sealed partial class InstanceSessionPoe2
         double elapsed = Math.Max(0, now - _manaRegenFrom);
         _manaRegenFrom = now;
         if (_playerLife <= 0 || _playerMana >= _maximumMana) { _manaFraction = 0; yield break; }
-        _manaFraction += elapsed * _maximumMana * ManaRegenPerSecond;
+        _manaFraction += elapsed * _maximumMana * ManaRegenPerSecond * ManaRegenFactor(now);   // wave 104: mana_regeneration_rate_+%
         int gain = (int)_manaFraction;
         if (gain <= 0) yield break;
         _manaFraction -= gain;

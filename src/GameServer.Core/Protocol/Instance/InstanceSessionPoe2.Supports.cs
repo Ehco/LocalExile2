@@ -69,8 +69,10 @@ public sealed partial class InstanceSessionPoe2
         bool culled = after > 0 && m.Culls((int)(_monsters[i].Rolled?.Rarity ?? MonsterRarity.Normal), after / (double)full);
         if (culled) foreach (var msg in DamageMonster(i, after, now)) yield return msg;
         bool attack = m.SkillTypes.Count == 0 || m.SkillTypes.Contains("Attack");
-        if (attack && m.LifeLeechPermyriad > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.LifePool, dealt * m.LifeLeechPermyriad / 10_000.0)) yield return msg;
-        if (attack && m.ManaLeechPermyriad > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.ManaPool, dealt * m.ManaLeechPermyriad / 10_000.0)) yield return msg;
+        // Wave 104: at most EffectiveMaxDamageForLeech counts; with Game_POE2_COMBAT_RULES the leech comes over time.
+        int leeched = Poe2CombatRules.LeechDamage(dealt);
+        if (attack && m.LifeLeechPermyriad > 0) foreach (var msg in Leech(InstanceCombatPoe2.LifePool, leeched * m.LifeLeechPermyriad / 10_000.0)) yield return msg;
+        if (attack && m.ManaLeechPermyriad > 0) foreach (var msg in Leech(InstanceCombatPoe2.ManaPool, leeched * m.ManaLeechPermyriad / 10_000.0)) yield return msg;
         if (culled && m.LifeOnCullPercent > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * m.LifeOnCullPercent / 100.0)) yield return msg;
         if (culled && m.ManaOnCullPercent > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.ManaPool, _maximumMana * m.ManaOnCullPercent / 100.0)) yield return msg;
     }
