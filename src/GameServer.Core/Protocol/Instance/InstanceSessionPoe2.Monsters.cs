@@ -306,7 +306,10 @@ public sealed partial class InstanceSessionPoe2
             InstanceMovementPoe2.Teleport(PlayerId, rx, ry),
         };
         if (_maximumEnergyShield > 0) sent.Insert(2, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
+        int manaBefore = _playerMana;
         sent.AddRange(RefillFlasks());
+        // Wave 107: the mana refilled above reaches the client too (it was set on the server only).
+        if (_playerMana != manaBefore) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
         ClearPlayerAilments();
         _monsterShots.Clear();
         // The bosses' fights start again (back to their spawn, the bar hidden: InstanceSessionPoe2.Bosses.cs).
