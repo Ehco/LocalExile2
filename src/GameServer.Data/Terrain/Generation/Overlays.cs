@@ -101,6 +101,9 @@ sealed class Overlays
         }
         foreach (var line in TerrainText.Lines(text))
         {
+            // PoE2's .toy files comment lines out with "//" (Act 3's 3_8 "//100 "…/ramp_bridge_01.arm"", the interludes'
+            // P1_2 / P1_5); the client's game-file text reader drops them. No PoE1 3.29.3b .toy has one.
+            if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
             var t = TerrainText.Tokenize(line);
             if (t.Count == 0 || t[0].Text == "version") continue;
             int q = t.FindIndex(x => x.Quoted);
@@ -149,7 +152,7 @@ sealed class Overlays
             {
                 if (word.Contains("SuppressUnderlying")) continue;
                 if (word.Length > 1 && word[0] == '!') { requires.Add(word[1..]); continue; }
-                if (word.StartsWith("limit=", StringComparison.Ordinal)) { limit = Math.Min(255, int.Parse(word[6..])); continue; }
+                if (word.StartsWith("limit=", StringComparison.Ordinal)) { limit = Math.Min(255, LeadingNumber(word[6..])); continue; }
                 if (word.Length > 1 && word[0] is '+' or '-') { roomFlags = Flag(roomFlags, word); continue; }
                 int o = Orientation.Parse(word);
                 if (o < 8) { mask |= (byte)(1 << o); continue; }
@@ -173,6 +176,17 @@ sealed class Overlays
         // largest first; then group by group as with FileOrder (the Beacon of Salvation hideout, Shipwreck Reef).
         if (order == 2) groups = [.. groups.OrderByDescending(g => g.Key.Width * g.Key.Height).ThenByDescending(g => g.Key.Width).ThenByDescending(g => g.Key.Height)];
         return new OverlayPass(passes, order, groups);
+    }
+
+    /// <summary>The PoE2 .toy parser's number after "limit=" / "required=" (<c>0x141fae230</c> at <c>0x141faea47</c>):
+    /// leading blanks skipped, then decimal digits up to the first other character, so the interlude P1_4's
+    /// "limit=[1]" reads 0 (no limit). Clamped to a byte by the caller.</summary>
+    internal static int LeadingNumber(string s)
+    {
+        int i = 0, n = 0;
+        while (i < s.Length && (s[i] == ' ' || s[i] is >= '\t' and <= '\r')) i++;
+        for (; i < s.Length && char.IsAsciiDigit(s[i]); i++) n = Math.Min(n * 10 + (s[i] - '0'), 0xfffffff);
+        return n;
     }
 
     // 0x141ffc8a0. OverlayExtraFeatures (0x20) is a known name that changes nothing: the client skips that bit for

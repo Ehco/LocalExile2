@@ -39,7 +39,7 @@ static class Poe2
         bool noWiggle = Environment.GetEnvironmentVariable("LEVELGEN_POE2_NOWIGGLE") is { Length: > 0 };
         if (_files is not null && _filesNoWiggle == noWiggle) return _files;
         _filesNoWiggle = noWiggle;
-        return _files = new TerrainCache(noWiggle ? p => NoWiggle(p, fs.Read(p)) : fs.Read);
+        return _files = new TerrainCache(noWiggle ? p => NoWiggle(p, fs.Read(p)) : fs.Read) { Poe2 = true };
     }
 
     static bool _filesNoWiggle;
@@ -129,6 +129,12 @@ static class Poe2
                     foreach (var id in ids) Level(id, seed);
                 }
                 return 0;
+            case "census":
+                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
+                // through Poe2Level.Generate, where it stops or what exits it finds (Poe2Census.cs).
+                return Poe2Census.Run(args.Skip(1).ToArray());
+            case "tdtscan":
+                return Poe2Census.TdtScan(args.Skip(1).ToArray());
             case "all":
                 foreach (var a in new[] { "G1_town", "G1_2", "G1_3", "G1_4" })
                 {

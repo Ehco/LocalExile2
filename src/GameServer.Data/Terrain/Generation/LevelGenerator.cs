@@ -359,8 +359,9 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// offset).</summary>
     Subgraph Record(string graphPath, int x, int y, int orientation, int parent, List<Subgraph>? records = null, (int W, int H)? entry = null)
     {
-        // The game's file lookup takes backslashes too (the Escher hideout's graph nodes name "Metadata\Terrain\...").
-        graphPath = graphPath.Replace('\\', '/');
+        // The game's file lookup takes backslashes too (the Escher hideout's graph nodes name "Metadata\Terrain\..."), and
+        // PoE2's Act 3 3_14 names "…/3_14//Subarea/Graphs/Utzaal_Interior_1.dgr": a doubled slash is one.
+        graphPath = graphPath.Replace('\\', '/').Replace("//", "/");
         var graph = GraphFile.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         // 0x14203c190: the area's TSI override, else the graph's master. A MasterFile that is no .tsi / .tgr / .dgr names
         // a group of the first record's FileGroups (master +0x268): its masters that no record uses yet (0x142050a80),
@@ -397,7 +398,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// in the graph's own master's FileGroups).</summary>
     int FeatureWeight(string graphPath, List<Subgraph> records, bool recurse)
     {
-        graphPath = graphPath.Replace('\\', '/');
+        graphPath = graphPath.Replace('\\', '/').Replace("//", "/");
         var graph = GraphFile.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         string masterPath = _areaMaster ?? TerrainText.Resolve(graphPath, graph.MasterFile);
         if (_areaMaster is null && !graph.MasterFile.EndsWith(".tsi", StringComparison.OrdinalIgnoreCase)
