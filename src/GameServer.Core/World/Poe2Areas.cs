@@ -98,14 +98,17 @@ public static class Poe2Areas
     /// <summary>The area's exits among its objects, each with its destination; one note per exit left out. A
     /// hand-written rule (<see cref="ExitRules"/>) wins; else <paramref name="entrances"/> (room path → K, the level
     /// graph's "entranceK" of the exit's room, from the server's own generation of the level) gives the area's K-th
-    /// connection.</summary>
+    /// connection. With <paramref name="roomTags"/> (room path → the graph's "uniqueXN" tag, wave 86), the transitions
+    /// of rooms tagged with a letter pair up as in-area ways (<see cref="Poe2InAreaExits"/>), after the other exits.</summary>
     public static IReadOnlyList<AreaTransitionObjectPoe2> Exits(Area area, IReadOnlyList<PlacedObject> objects, List<string> notes,
-        IReadOnlyDictionary<string, int>? entrances = null)
+        IReadOnlyDictionary<string, int>? entrances = null, IReadOnlyDictionary<string, string>? roomTags = null)
     {
         var rules = ExitRules.GetValueOrDefault(area.Id) ?? [];
         var exits = new List<AreaTransitionObjectPoe2>();
+        List<Poe2InAreaExits.End> inArea = roomTags is null ? [] : Poe2InAreaExits.Pair(objects, roomTags, notes);
         foreach (var o in objects.Where(o => ExitTypes.Contains(o.Type)))
         {
+            if (inArea.Any(e => e.X == o.X && e.Y == o.Y && e.Room == o.Room)) continue;
             string where = $"{o.Model?.Split('/')[^1]} at ({o.X}, {o.Y}) in {o.Room?.Split('/')[^1]}";
             string? destination = Rule(rules, o);
             if (destination is null && o.Room is not null && entrances is not null && entrances.TryGetValue(o.Room, out int k))
@@ -132,6 +135,7 @@ public static class Poe2Areas
                 notes.Add($"exit to {destination} at ({unused.GridX}, {unused.GridY}): not the gate kept, not created");
             }
         }
+        exits.AddRange(Poe2InAreaExits.Exits(area, inArea));
         return exits;
     }
 

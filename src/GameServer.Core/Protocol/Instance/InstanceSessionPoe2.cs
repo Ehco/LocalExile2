@@ -133,7 +133,7 @@ public sealed partial class InstanceSessionPoe2
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
-        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, walkable);
+        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithCheckpointFootprints(walkable));
         _walkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
@@ -306,6 +306,9 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } chestUse && UseOnChest(chestUse, now) is { } chest) return chest;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } item } pick && _groundItems.ContainsKey(item))
             return BeginPickup(item, pick, now);
+        // A click on a far lit checkpoint while standing at one travels there (wave 86, InstanceSessionPoe2.Checkpoints.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } checkpoint }
+            && CheckpointTravelClick(checkpoint, now) is { } travelled) return travelled;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } npc } talk && IsUsable(npc))
             return BeginTalk(npc, talk, now);
         // The wave 64 skills (minions beyond Unearth, curses, marks, offerings, persistent skills, warcries:
@@ -751,6 +754,7 @@ public sealed partial class InstanceSessionPoe2
         var near = _exits.Where((e, i) => Math.Abs(_exitTriggers[i].X - x) <= ExitReach && Math.Abs(_exitTriggers[i].Y - y) <= ExitReach).FirstOrDefault();
         if (near is null) { _awayFromExits = true; return null; }
         if (!_awayFromExits) return null;
+        if (near.InAreaTarget is { } inArea) return TakeInAreaTransition(inArea, now);   // wave 86: stairs within the area
         (LeavingBy, LeavingTo) = (near, near.DestinationHash16);
         return InstanceProtocolPoe2.ChangeArea(near.DestinationHash16);
     }
@@ -786,6 +790,7 @@ public sealed partial class InstanceSessionPoe2
             o.Blob())),
         .. ChestMessages(),
         .. QuestMessages(),
+        .. CheckpointMessages(),
         .. CosmeticMessages(),
         .. GuildEnterMessages(),
     ];

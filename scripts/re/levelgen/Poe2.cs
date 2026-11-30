@@ -129,6 +129,27 @@ static class Poe2
                     foreach (var id in ids) Level(id, seed);
                 }
                 return 0;
+            case "rooms":
+                // poe2 rooms <area> [seed]: the placed rooms that carry graph descriptions, the area transitions with their
+                // rooms, and the in-area pairs (Poe2InAreaTransitions) the Gateway would make of them (wave 86).
+                {
+                    uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
+                    var area = Poe2Level.LoadArea(Open().Read, args[1]);
+                    var result = LevelGenerator.Generate(Files(), area, seed, Poe2Level.DefaultVariant);
+                    foreach (var r in result.Records)
+                        foreach (var p in r.Rooms.Where(p => p.Descriptions.Count > 0))
+                            Console.WriteLine($"room {p.Room.Path} [{string.Join(", ", p.Descriptions)}]");
+                    var objects = Poe2Objects.Of(Files(), result);
+                    foreach (var o in objects.Where(o => o.Type.Contains("Transition") || o.Type.Contains("Stair")))
+                        Console.WriteLine($"object {o.Type} ({o.X}, {o.Y}) rot {o.Rotation:0.###} room {o.Room} model {o.Model}");
+                    var notes = new List<string>();
+                    var placed = objects.Select(o => new GameServer.Core.World.Poe2Areas.PlacedObject(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation)).ToList();
+                    foreach (var end in GameServer.Core.World.Poe2InAreaExits.Pair(placed, Poe2InAreaTransitions.RoomTags(result), notes))
+                        Console.WriteLine($"in-area {end}");
+                    foreach (var note in notes) Console.WriteLine(note);
+                }
+                Shared.ResetHooks();
+                return 0;
             case "all":
                 foreach (var a in new[] { "G1_town", "G1_2", "G1_3", "G1_4" })
                 {
