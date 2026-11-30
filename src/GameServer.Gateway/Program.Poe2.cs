@@ -792,6 +792,7 @@ partial class Program
         var monsters = Poe2Monsters.InArea(objects, Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes);
         monsters = Poe2RarityMonsters(remote, id, monsters, packCells, packOf.Count == 0 ? 0 : packOf.Max() + 1, random, packRows);
         monsters = Poe2BossMonsters(remote, id, monsters, level, random);
+        monsters = Poe2SkilledMonsters(remote, id, monsters);   // wave 96, Game_POE2_MONSTER_SKILLS=1
         monsters = Poe2EmergeMonsters(remote, id, monsters);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}: {monsters.Count} monsters " +

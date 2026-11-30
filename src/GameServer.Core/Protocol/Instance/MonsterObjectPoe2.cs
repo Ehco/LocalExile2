@@ -195,4 +195,7 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// <summary>It waits hidden until it emerges, or steps its Transitionable when it aggroes (wave 80,
     /// InstanceSessionPoe2.Emerge.cs); null for neither.</summary>
     public World.Poe2MonsterEmerge.Entry? Emerge { get; init; }
+
+    /// <summary>Its skill set and AI hints (wave 96, InstanceSessionPoe2.MonsterSkills.cs); null: the generic AI.</summary>
+    public World.MonsterKit? Kit { get; init; }
 }
