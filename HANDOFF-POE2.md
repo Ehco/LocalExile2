@@ -216,6 +216,9 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      writes `data/poe2/animation-clips.json` (645 varieties, 741 rigs, 16866 clips, 2.5 MB; a few minutes on a cold
      cache). Without it every hit keeps the earlier timing and the Gateway's startup line says so. Rerun it after a game
      update or a new variety (PORTING-POE2.md, "Hit timing from animation data").
+   - **Player clips** (the player's hit timing): `python scripts/re/poe2/player_clips.py` (with `POE2_BUNDLES`) writes
+     `data/poe2/player-clips.json` (the six class ACTs' stances, keys and timeline contacts, 6 MB). Without it the
+     player's hits keep the earlier shares (0.5 / 0.667 of the action), logged as gaps (PORTING-POE2.md, "The player").
    - **Monster hit types** (wave 92): after `monster_varieties.py`, with dat.py's cache, `python
      scripts/re/poe2/monster_hit_types.py` writes `data/poe2/monster-hit-types.json` (204 varieties, 61 typed hits, the
      levels' poise thresholds). Without it `Game_POE2_STUN_BAR` falls back to the maximum life and every monster hit is
@@ -476,6 +479,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_ENDGAME_OPEN` | off | `1` opens the hub to any character (test aid) | 105 |
 | `Game_POE2_BENCHES` | off | `1` serves the camp's Salvage Bench: the objects, the window, salvaging, Renly's tools hand-in (also with `Game_POE2_QUEST_OBJECTS=1`), the league flag set in the Player | 106 |
 | `Game_POE2_ANIMATION_CLOCK` | on | `0` turns off the animation clock: monster, kit, boss and minion hits go back to the averaged `contactMs` / half the attack time, and the melee 0x1cd to kind 0x01 (`animation-clips.json`) | hit timing |
+| `Game_POE2_ACTION_SEQUENCES` | on | `0` sends every monster, kit, boss and minion action (0x1c8) and melee hit (0x1cd) with sequence 0xffff again, so each monster plays one fixed clip of its pool; on, each object numbers its actions 0x8001, 0x8002, … as GGG's servers do, and the clip the client picks is the one the server times | hit timing |
 | `Game_POE2_PROGRESSION_RULES` | off | `1` turns on the endgame death penalty, the level 95+ penalty and the instance monster memory | 107 |
 
 Waves 91, 93 and 100 have no switch (the level generator's new parts touch no Act 1 area; the tree's alternative ids

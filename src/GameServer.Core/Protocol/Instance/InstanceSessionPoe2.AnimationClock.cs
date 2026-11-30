@@ -14,22 +14,51 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The clips the session times its monsters' actions with.</summary>
     public Poe2AnimationClips AnimationClips { get; set; } = Poe2AnimationClips.Shared;
 
-    /// <summary>The action sequence the server's monster 0x1c8 carries (<see cref="InstanceSkillsPoe2.ActionStarted"/>),
-    /// which seeds the client's clip choice (selector 0x141e64460 reads it from the request's +8).</summary>
-    public const ushort MonsterActionSequence = 0xffff;
+    /// <summary>The action sequence of a server action without one of its own (0xffff, what every monster 0x1c8 carried
+    /// before; seed 0xffff picks one fixed entry of each pool).</summary>
+    public const ushort NoActionSequence = 0xffff;
 
-    /// <summary>The sequence a monster's melee action hit (0x1cd) carries: with the clock, the monster's own action
-    /// sequence (kind 0x11, apply now and matched to that action: PoE1's 0x1af kind 3 "process now"), sent at the clip's
-    /// contact; without it, none (kind 0x01), as before.</summary>
-    private static ushort? MeleeHitSequence => Poe2AnimationClips.Enabled ? MonsterActionSequence : null;
+    /// <summary>
+    /// Whether the monsters' and minions' actions carry their own sequence (env <c>Game_POE2_ACTION_SEQUENCES=0</c>: all
+    /// 0xffff, as before). GGG's servers number them (PoE1 live 2026-10-30, ranged-monster-actions-port.md: a Sand
+    /// Spitter's spits 0x80bc, 0x80bd, …, its hits carrying the spit's sequence). The client copies the 0x1c8's u16 to the
+    /// action's +0x122 (0x142159684) and seeds the clip choice with it (0x141e64460 / 0x141e63e00, the request's +8), so
+    /// a monster plays the whole variety of its pool; the server's prediction (<see cref="Poe2AnimationClips.Swing"/>)
+    /// draws with the same seed.
+    /// </summary>
+    public static bool ActionSequences { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ACTION_SEQUENCES") != "0";
+
+    private readonly Dictionary<uint, ushort> _actionSequences = [];
+
+    /// <summary>
+    /// The sequence of the next action of object <paramref name="objectId"/>: its own counter with bit 15 set, as GGG's
+    /// (0x80bc, 0x80bd, … on one monster), 0x8001 to 0xfffe and round again (0xffff stays "none"); 0xffff with
+    /// <see cref="ActionSequences"/> off. The counter's start on GGG's servers is not known (any value seeds the same way).
+    /// </summary>
+    private ushort NextActionSequence(uint objectId)
+    {
+        int n = _actionSequences.GetValueOrDefault(objectId) % 0x7ffe + 1;
+        _actionSequences[objectId] = (ushort)n;
+        return ActionSequence(n);
+    }
+
+    /// <summary>The sequence of an object's <paramref name="n"/>-th action (1-based), as <see cref="NextActionSequence"/>
+    /// numbers them.</summary>
+    public static ushort ActionSequence(int n) => ActionSequences ? (ushort)(0x8000 | ((n - 1) % 0x7ffe + 1)) : NoActionSequence;
+
+    /// <summary>The sequence a monster's melee action hit (0x1cd) carries: with the clock, the sequence of the swing it
+    /// belongs to (kind 0x11, apply now and matched to that action: PoE1's 0x1af kind 3 "process now"), sent at the
+    /// clip's contact; without it, none (kind 0x01), as before.</summary>
+    private ushort? MeleeHitSequence(int i) => Poe2AnimationClips.Enabled ? _monsterStates[i].SwingSequence : null;
 
     /// <summary>
     /// When an action of <paramref name="monster"/> that plays ACT key <paramref name="key"/> lands and how long it lasts
-    /// (seconds from its start at action speed 1), its swing aimed from <paramref name="at"/> at <paramref name="target"/>;
-    /// null when the clock is off or the data has a gap (noted once per variety and key).
+    /// (seconds from its start at action speed 1), its swing aimed from <paramref name="at"/> at <paramref name="target"/>
+    /// and started with action sequence <paramref name="sequence"/> (the clip choice's seed); null when the clock is off or
+    /// the data has a gap (noted once per variety and key).
     /// </summary>
     private (double Contact, double Duration)? ClockedAction(Poe2Monster monster, string? key, (int X, int Y) at,
-        (int X, int Y) target, int attackMs, bool melee)
+        (int X, int Y) target, int attackMs, bool melee, ushort sequence)
     {
         if (!Poe2AnimationClips.Enabled || monster.Variety is not { } v) return null;
         if (key is null)
@@ -38,7 +67,7 @@ public sealed partial class InstanceSessionPoe2
             return null;
         }
         var d = ((double)target.X - at.X, (double)target.Y - at.Y);
-        var (t, gap) = AnimationClips.Swing(v.Id, key, MonsterActionSequence, monster.Object.Model, d, d, attackMs / 1000.0, melee);
+        var (t, gap) = AnimationClips.Swing(v.Id, key, sequence, monster.Object.Model, d, d, attackMs / 1000.0, melee);
         if (t is null)
         {
             Poe2AnimationClips.NoteGap($"{v.Id} {key}", gap!);

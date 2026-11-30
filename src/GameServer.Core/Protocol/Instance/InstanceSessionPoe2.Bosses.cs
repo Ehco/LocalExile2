@@ -253,9 +253,11 @@ public sealed partial class InstanceSessionPoe2
             _ => player,
         };
         // A move without a telegraph read from its clips by hand: the animation clock of its skill's clip (its contact,
-        // its melee sweep), which also gives its length when the move has none.
+        // its melee sweep), which also gives its length when the move has none. The action's own sequence seeds the clip.
+        s.SwingSequence = NextActionSequence(MonsterId(i));
         if (move.DelaySeconds is not > 0 && skill?.Animation is { } key
-            && ClockedAction(_monsters[i], key, at, aim, (int)Math.Round(seconds * slow * 1000), move.Shape == BossShape.Melee) is { } clocked)
+            && ClockedAction(_monsters[i], key, at, aim, (int)Math.Round(seconds * slow * 1000), move.Shape == BossShape.Melee,
+                s.SwingSequence) is { } clocked)
         {
             if (move.ActionSeconds is null) seconds = clocked.Duration / slow;
             delay = Math.Min(clocked.Contact / slow, seconds);
@@ -267,7 +269,7 @@ public sealed partial class InstanceSessionPoe2
         s.FreeAt = s.NextDecision = now + seconds;
         (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
-            move.Aim == BossAim.Target ? PlayerId : null);
+            move.Aim == BossAim.Target ? PlayerId : null, s.SwingSequence);
         var ctx = Context(i);
         for (int h = 0; h < Math.Max(1, move.Hits); h++)
             ScheduleBossHit(i, b, cast, cast.HitAt + h * move.RepeatSeconds);

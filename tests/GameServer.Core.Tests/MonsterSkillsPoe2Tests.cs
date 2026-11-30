@@ -75,11 +75,11 @@ public class MonsterSkillsPoe2Tests
 
     static bool IsAction(byte[] m, uint id, uint skill)
     {
-        // 0x1c8: the object id after the opcode, then the variable-length positions; the skill id (u16) and the 0xffff
-        // sequence follow them.
+        // 0x1c8: the object id after the opcode, then the variable-length positions; the skill id (u32), the action's own
+        // sequence (u16) and a 0 byte end it.
         var probe = InstanceSkillsPoe2.ActionStarted(id, 0, 0, 0, 0, skill, 0);
-        byte[] tail = [(byte)(skill >> 8), (byte)skill, 0xff, 0xff];
-        return m.AsSpan(0, 6).SequenceEqual(probe.AsSpan(0, 6)) && m.AsSpan(10).IndexOf(tail) >= 0;
+        byte[] skillId = [(byte)(skill >> 24), (byte)(skill >> 16), (byte)(skill >> 8), (byte)skill];
+        return m.AsSpan(0, 6).SequenceEqual(probe.AsSpan(0, 6)) && m.Length >= 17 && m.AsSpan(m.Length - 7, 4).SequenceEqual(skillId);
     }
 
     [Fact]
