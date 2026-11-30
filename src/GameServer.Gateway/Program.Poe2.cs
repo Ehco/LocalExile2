@@ -269,6 +269,7 @@ partial class Program
                     OnBossKilled = variety => Poe2BossDied(remote, Poe2ChestKey(area, instance), variety),
                     // Wave 97: the Hooded One's "Travel East" (AreaTransitionTo G2_1) sends the player to Act 2.
                     QuestTravel = Environment.GetEnvironmentVariable("Game_POE2_QUEST_TRAVEL") == "1",
+                    Benches = Poe2Benches.Enabled,   // wave 106: the Salvage Bench, Game_POE2_BENCHES=1
                 };
                 leaveInstance = () => Poe2LeaveInstance(monsterVisit, session);   // wave 107
                 // The monsters' estimate for scripts/re/poe2/track_monsters.py: the spawns, then each move sent, with the
@@ -856,7 +857,8 @@ partial class Program
     {
         string id = Poe2AreaId(hash);
         IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types;
-        try { types = Poe2ObjectTypes.Value; }
+        // Wave 106: the camp's crafting stations, only with Game_POE2_BENCHES=1 (Poe2Benches).
+        try { types = Poe2Benches.Enabled ? Poe2Benches.With(Poe2ObjectTypes.Value) : Poe2ObjectTypes.Value; }
         catch (System.Text.Json.JsonException e)
         {
             // An older file (wave 27 changed its talk entries): the area goes without NPCs rather than without a player.
@@ -871,6 +873,7 @@ partial class Program
         }
         var notes = new List<string>();
         var placed = Poe2ServerObjects.InArea(objects, types, notes);
+        if (Poe2Benches.Enabled) placed = Poe2Benches.WithTransitions(placed);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}: {placed.Count} server objects " +
             string.Join(", ", placed.Select(o => $"{o.TypePath.Split('/')[^1]} ({o.GridX}, {o.GridY})")));
