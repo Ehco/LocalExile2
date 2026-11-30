@@ -177,10 +177,11 @@ public sealed partial class InstanceSessionPoe2
     private bool Rolled(double chance) => chance >= 1 || chance > 0 && AilmentRandom.NextDouble() < chance;
 
     // Frozen: the attack in progress is lost, the player stands, skill uses are dropped (PlayerStunBlocks) until it thaws.
+    // A held skill's hold stays and goes on after the thaw, as after a heavy stun (InstanceSessionPoe2.Stun.cs).
     private IEnumerable<byte[]> FreezePlayer(double now)
     {
         _playerFrozenUntil = now + Poe2AilmentConstants.FreezeSecondsPlayer;
-        (_attack, _held) = (null, null);
+        _attack = null;
         var at = Walk.Cell(now);
         Walk.Place(at.X, at.Y, now);
         foreach (var m in ApplyBuff(PlayerId, "frozen", Poe2AilmentConstants.FreezeSecondsPlayer, now)) yield return m;

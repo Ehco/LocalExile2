@@ -1214,7 +1214,9 @@ and can require explicit recipes.
   skills and granted by their sources in the data (Killing Palm, Cull the Weak, Enduring Impact, Wing Blast, on-kill
   stats, passives), with Character.ot's maximum of 3 and 15 s, and lost on death.
   Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
-  key release (`0x1ad`) and a steady repeat rate.
+  key release (`0x1ad`) and a steady repeat rate; a heavy stun or a freeze pauses the hold instead of ending it (live
+  2026-11-30: a held cast stopped for good at the first heavy stun). The target highlight is the client's own input
+  selector, not set by the server (PORTING-POE2.md, "Held retarget").
   Monster hits on the player are split by their variety's damage types and apply chill, freeze, shock, ignite, poison
   and bleed against GameConstants' numbers, behind `Game_POE2_PLAYER_AILMENTS=1`.
   PoE2's hit and defence rules (armour, evasion with entropy, block, resistances with the act penalties, attack crits,

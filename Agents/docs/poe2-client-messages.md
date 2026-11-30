@@ -238,7 +238,7 @@ nothing.
 | `0x1a6` | `0x1a6` | UseSkillAt | u8 route, 3 × u32 | `0x140184cc0` (+1) |  | Not handled (not seen live) |
 | `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use) |
 | `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
-| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
+| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster, also through a heavy stun; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
 | `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
 | `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
 | `0x1b4` | `0x1b4` | - | writer: `2 1` | `0x1406363f0` |  | Not handled (catalogued, not seen live) |
@@ -371,7 +371,10 @@ action's `+0x122` equal to the sequence (the `0x1c8` u16, `0xffff` from this ser
 `+0x128` (`0x141e69710`), which the client's own re-aim outside lockstep also reaches (Player `+0x110`, `0x141de1cd0`).
 The action drops its target object (`0x141988680` with null, unless its `+0x240`) and gets the cell. The message carries
 no object. The server sends it after a held `0x1aa` / `0x1a7` onto another monster, behind `Game_POE2_HELD_RETARGET=1`
-(off by default; whether it moves the target highlight is not settled).
+(off by default). It cannot move the target highlight: the outline (Targetable `0x1417e96e0` on, `0x1417e9b00` off) is
+switched only by input code, from the input target selector's `+0xa8` (SetTarget `0x1401a3510` → selector vtable
+`+0x168` `0x1401a55f0`); no server message sets the selector. A held skill's next target reaches the client as the
+next action's `0x1c8` object, which the hold already sends ("Held retarget", second pass).
 
 The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats
