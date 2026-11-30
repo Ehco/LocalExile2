@@ -27,6 +27,7 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <summary>The placed rooms' "uniqueXN" graph tags (room path → "A1" …, <see cref="Poe2InAreaTransitions"/>): Ogham
     /// Manor's stairs rooms pair by letter into in-area ways (PORTING-POE2.md wave 86).</summary>
     public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
+
     /// <summary>Every placed room's "entranceK" descriptions, several per room included (<see cref="Poe2Exits"/>).</summary>
     public IReadOnlyDictionary<string, Poe2EntranceSet> EntranceSets { get; init; } = new Dictionary<string, Poe2EntranceSet>();
 
