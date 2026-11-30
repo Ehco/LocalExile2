@@ -209,6 +209,11 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
    - **Monster skills** (wave 96, used only with `Game_POE2_MONSTER_SKILLS=1`): after `monster_varieties.py` and
      `bosses.py` (it reads both), `python scripts/re/poe2/monster_skills.py` writes `data/poe2/monster-skills.json`
      (123 monsters, 303 skills). It exists here.
+   - **Animation clips** (hit timing): after `monster_varieties.py` (it reads `monster-varieties.json` and
+     `-later.json` when present), `python scripts/re/poe2/animation_clips.py ["<install>\Bundles2"]` (or `POE2_BUNDLES`)
+     writes `data/poe2/animation-clips.json` (645 varieties, 741 rigs, 16866 clips, 2.5 MB; a few minutes on a cold
+     cache). Without it every hit keeps the earlier timing and the Gateway's startup line says so. Rerun it after a game
+     update or a new variety (PORTING-POE2.md, "Hit timing from animation data").
    - **Monster hit types** (wave 92): after `monster_varieties.py`, with dat.py's cache, `python
      scripts/re/poe2/monster_hit_types.py` writes `data/poe2/monster-hit-types.json` (204 varieties, 61 typed hits, the
      levels' poise thresholds). Without it `Game_POE2_STUN_BAR` falls back to the maximum life and every monster hit is
@@ -452,6 +457,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_ENDGAME` | off | `1` serves the endgame hub, the server-side Atlas, waystone runs and map completion (needs the game files) | 105 |
 | `Game_POE2_ENDGAME_OPEN` | off | `1` opens the hub to any character (test aid) | 105 |
 | `Game_POE2_BENCHES` | off | `1` serves the camp's Salvage Bench: the objects, the window, salvaging, Renly's tools hand-in (also with `Game_POE2_QUEST_OBJECTS=1`), the league flag set in the Player | 106 |
+| `Game_POE2_ANIMATION_CLOCK` | on | `0` turns off the animation clock: monster, kit, boss and minion hits go back to the averaged `contactMs` / half the attack time, and the melee 0x1cd to kind 0x01 (`animation-clips.json`) | hit timing |
 | `Game_POE2_PROGRESSION_RULES` | off | `1` turns on the endgame death penalty, the level 95+ penalty and the instance monster memory | 107 |
 
 Waves 91, 93 and 100 have no switch (the level generator's new parts touch no Act 1 area; the tree's alternative ids

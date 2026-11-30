@@ -262,6 +262,7 @@ public sealed class Poe2MonsterSkills
             radius, damage, spell, projectile)
         {
             Basic = cooldown == 0,
+            Animation = s.Animation,
             FromReach = fromReach,
             SummonVariety = s.Summon?.Variety,
             SummonCount = s.Summon?.Count ?? 0,
@@ -313,6 +314,8 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
 {
     /// <summary>No cooldown: the monster's everyday attack (its sling, its basic bolt).</summary>
     public bool Basic { get; init; }
+    /// <summary>The ACT key the client plays for it (GrantedEffects Animation), for the animation clock.</summary>
+    public string? Animation { get; init; }
     /// <summary>The variety's own melee (MonsterVarieties' attack effect): the generic swing plays it.</summary>
     public bool Generic { get; init; }
     /// <summary>Used from the monster's melee reach: <see cref="MaxCells"/> is added to it (a melee, a slam).</summary>
