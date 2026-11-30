@@ -46,6 +46,8 @@ public sealed partial class InstanceSessionPoe2
         [InstanceItemsPoe2.GridStackPickUpId] = InstanceItemsPoe2.GridStackPickUpLength,
         [InstanceItemsPoe2.GridPlaceId] = InstanceItemsPoe2.GridPlaceLength, [InstanceSkillsPoe2.AimId] = InstanceSkillsPoe2.AimLength,
         [0x173] = 3, [0x17a] = 3, [0x1ac] = 3,
+        [InstanceHeldPoe2.AimAbsoluteId] = InstanceHeldPoe2.AimAbsoluteLength, [InstanceHeldPoe2.AimObjectId] = InstanceHeldPoe2.AimObjectLength,
+        [InstanceHeldPoe2.HeldAimId] = InstanceHeldPoe2.HeldAimLength, [InstanceHeldPoe2.HeldTargetId] = InstanceHeldPoe2.HeldTargetLength,
         [InstanceMysteryBoxesPoe2.OpenId] = InstanceMysteryBoxesPoe2.OpenLength,
         [0x221] = 3, [0x23d] = 4, [InstanceShopPoe2.BalanceRequestId] = InstanceShopPoe2.BalanceRequestLength,
         [InstanceShopPoe2.ListsRequestId] = InstanceShopPoe2.ListsRequestLength, [InstanceShopPoe2.PickCosmeticId] = InstanceShopPoe2.PickCosmeticLength, [InstanceProtocolPoe2.PauseRequestId] = 4, [0x2e6] = 4, [0x357] = 3,
@@ -227,6 +229,8 @@ public sealed partial class InstanceSessionPoe2
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
             InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
+        // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
+        if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
             // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos Bolt is
@@ -354,22 +358,9 @@ public sealed partial class InstanceSessionPoe2
             _held = new(ground.SkillId, ground.Flags, null, (ground.X, ground.Y));
             return [UseAtGround(ground.SkillId, ground.Flags, groundAttack, (ground.X, ground.Y), now), .. spentOnGround];
         }
-        // The re-aims of an action in progress (C→S 0x1a8, sent when the aim changes while the button is held) steer the
-        // approach to the ground; they get no answer. A held button swings once: what the client needs from a lockstep
-        // server to repeat is not known (PORTING-POE2.md, "A later client"). A skill with a behaviour takes its own.
-        if (InWorld && InstanceSkillsPoe2.ReadAim(message) is { } engineAim
-            && ReAimRegistered(engineAim.SkillId, (engineAim.X, engineAim.Y), now) is { } reAimed) return reAimed;
-        if (InWorld && InstanceSkillsPoe2.ReadAim(message) is { } aim &&
-            _player.Skills?.FirstOrDefault(s => s.Id == aim.SkillId) is { } aimed && AttackPoe2.Of(aimed) is { } aimedAttack)
-        {
-            if (_held is { Target: null } held && held.SkillId == aim.SkillId) _held = held with { Aim = (aim.X, aim.Y) };
-            if (_approach is not null && !aimedAttack.Projectile)
-            {
-                var at = ApproachCell(now);
-                Approach(at, (at.X + aim.X, at.Y + aim.Y), aimedAttack, now);
-            }
-            return [];
-        }
+        // The re-aims of an action in progress (C→S 0x1a8, sent when the aim changes) steer the hold and the approach to
+        // the ground; they get no answer. A skill with a behaviour takes its own (InstanceSessionPoe2.HeldSkills.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadAim(message) is { } aim) return ReAimHeld(aim.SkillId, (aim.X, aim.Y), now);
         // Anything else gets no answer.
         return [];
     }
@@ -402,6 +393,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> HeldTick(double now)
     {
         if (_held is not { } held || now < _attackFreeAt) yield break;
+        now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {
             foreach (var m in next) yield return m;
