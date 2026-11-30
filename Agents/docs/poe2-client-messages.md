@@ -396,6 +396,20 @@ m = byte & 31, (1 + m/32) × 2^(e−7), or m × 2^−11 for e = 0; `0xff` full),
 (wave 92). The server sends them with `Game_POE2_STUN_BAR=1` and zeros otherwise, as before; no other message sets
 the stun bar.
 
+**Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
+u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`
+(or a full bar on the client) marks the hit heavy (`+0x55` bit 0, lambda `0x141e58090`), with `+0x50` the target's
+`base_heavy_stun_duration_ms` (1000 without the stat). ProcessDamagePackageInternal (`0x141e59ac7`) then calls the
+target Actor's vtable `+0xe0` (`0x141e60970`): a heavy hit plays HeavyStunForward (the angle byte − facing + 180° within
+90–270°, or `is_sprinting`, or `all_hits_stun_you`) or HeavyStunBack (Animation rows 233 / 232; HeavyStun 231, then the directional TakeHit, when the Actor lacks them), a
+`0x400` hit TakeHitForward / Backward / Left / Right (146–149) from the angle byte against the facing. Both go through
+vtable `+0x100` (`0x141e601a0`, InterruptActionsForDuration): mode 1 heavy, 3 light. `+0xd8` (flag `0x40`, blocked) plays
+Block (66), `+0xe8` (`+0x55` bit 2) Electrocute (262–265). A player is immune to heavy stun (`0x141e578b5`) unless
+`player_is_not_inherently_immune_to_heavy_stun` or `all_hits_stun_you`, or an Actor state the server does not see.
+`0x1fc` calls the same `+0x100` with mode 0 and the row as given: live 2026-11-30 the player (IntFour) has no row 231 or
+5 (Client.txt "InterruptActionsForDuration attempting to interrupt object that doesn't have the animation"), so the
+server stuns the player through `0x1cd` with `Game_POE2_STUN=1`, and monsters still through `0x1fc`.
+
 `0x3a` (the passive tree, wave 101): its second u16 (+0xaa) is the **ascendancy points**, not refund points
 (`0x141eac700` compares the ascendancy nodes with `+0x2d8`, which it fills); its class byte (+0xae → tree +0x2b8) holds
 the Characters row in bits 0–4 and the Ascendancy ClassNo in bits 5–7 (`0x141eafea0` / `0x141eb5d30` →
