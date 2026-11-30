@@ -225,7 +225,7 @@ partial class Program
                     onCheckpoints: list =>
                     {
                         Poe2Checkpoints[Poe2CheckpointKey(ticket.Character, area, instance)] = [.. list];
-                        Console.WriteLine($"[gateway] {remote} checkpoint {list[^1]} of area 0x{area:x4} activated ({list.Count} lit)");
+                        Console.WriteLine(Poe2CheckpointLine(remote, area, list));
                         _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
                     },
                     stash: ticket.Stash, onStashMove: (items, stash) => _ = SavePoe2ItemsAndStash(remote, opening.Ticket, items, stash),
@@ -240,6 +240,7 @@ partial class Program
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
                     RecreateCheckpoints = Poe2CheckpointRecreate,
+                    SendCurrentCheckpoint = Poe2CheckpointCurrent, CheckpointTravel = Poe2CheckpointTravel,   // wave 86
                     ChestsAgainUnderNewId = Poe2ChestNewId,
                     SendEquipmentLook = Environment.GetEnvironmentVariable("Game_POE2_EQUIP_LOOK") != "0",
                     SendHandLooks = Environment.GetEnvironmentVariable("Game_POE2_HAND_LOOK") != "0",   // on: works since the component indexes were fixed (live 2026-11-29)
@@ -714,10 +715,11 @@ partial class Program
             return ([], []);
         }
         var notes = new List<string>();
-        var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances);
+        var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout));
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
-            string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → {Poe2AreaId(e.DestinationHash16)}")));
+            string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → " +
+                (e.InAreaTarget is { } to ? $"({to.X}, {to.Y}) in the area" : Poe2AreaId(e.DestinationHash16)))));
         return (exits, objects);
     }
 
