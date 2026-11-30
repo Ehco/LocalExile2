@@ -200,8 +200,13 @@ public static class InstanceGemsPoe2
     /// cref="ManaCostStat"/> and <see cref="BaseManaCostStat"/>, which the skill bar and tooltip show.</remarks>
     /// <remarks>wave 46 follow-up: only the supports that can support the gem's skill (<see cref="SupportsPoe2.Compatible"/>) go
     /// in the record and count; their damage and speed are in the hand's stats (<see cref="SupportedStats"/>).</remarks>
+    /// <remarks>Wave 83: a skill with a cooldown (<see cref="SkillCooldownPoe2.Of"/>: GEPL Cooldown and StoredUses with
+    /// the supports and <paramref name="playerRecoveryPercent"/>) carries its base time in the record (<see
+    /// cref="GrantedSkillPoe2.CooldownMs"/>) and its uses and recovery in the stats (<see
+    /// cref="SkillCooldownPoe2.RecordStats"/>), so the client keeps the cooldown and the skill bar greys and sweeps;
+    /// off with <see cref="CooldownsOnSkillBar"/>.</remarks>
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
-        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null)
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
     {
         if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
@@ -213,10 +218,20 @@ public static class InstanceGemsPoe2
         IReadOnlyList<(uint Key, int Value)>? stats = mana > 0
             ? [.. (handStats ?? []).Where(s => s.Key is not ManaCostStat and not BaseManaCostStat), (BaseManaCostStat, rows.Combat?.Mana ?? 0), (ManaCostStat, mana)]
             : handStats;
+        var cooldown = CooldownsOnSkillBar
+            ? SkillCooldownPoe2.Of(rows.Combat, modifiers, playerRecoveryPercent, SkillCooldownPoe2.SkillStats(gem, level))
+            : SkillCooldownPoe2.None;
+        if (cooldown.HasCooldown)
+            stats = [.. (stats ?? []).Where(s => s.Key is not SkillCooldownPoe2.BaseCooldownCountStat and not SkillCooldownPoe2.TotalCooldownCountStat
+                and not SkillCooldownPoe2.CooldownSpeedStat), .. cooldown.RecordStats()];
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
-            Supports: refs.Count > 0 ? refs : null);
+            Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs));
     }
+
+    /// <summary>Whether the gem skills' records carry their cooldowns (wave 83): on unless <c>Game_POE2_COOLDOWN_BAR=0</c>.
+    /// Off, the client keeps no cooldown and shows none (as before wave 83); the server refuses early uses either way.</summary>
+    public static bool CooldownsOnSkillBar { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_COOLDOWN_BAR") != "0";
 
     /// <summary>The server's values of the supports socketed in a gem (<see cref="Poe2Gems.Support"/>).</summary>
     public static IEnumerable<Poe2Gems.Support> SupportValues(IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports) =>
