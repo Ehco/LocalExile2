@@ -5725,9 +5725,43 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
 - **S→C `0x1fc` is the actor animation**, PoE1's `0x1d1` (the TakeHit recovery seen live on PoE1). World factory
   `0x142197070` (vtable `0x1434fe658`, reader `0x141f796c0`): the object header, a u32 BE float (the duration in
   seconds) and a u16 BE. The Actor handler (`0x142159130`, case `0x1fc` at `0x142159ef0`) calls the Actor vtable
-  `+0x100` = `0x141e601a0(duration, row, 0)`, which resets the queued actions, cancels the current one and plays the
-  row for the duration. The u16 is an **Animation.datc64 row** (1088 rows, no longer a u8): TakeHit 5, HeavyStun 231,
-  HeavyStunBack 232, HeavyStunForward 233, Knockdown 122, ElectrocuteForward … Right 262–265.
+  `+0x100` = `0x141e601a0(duration, row, 0)` (InterruptActionsForDuration), which resets the queued actions, cancels the
+  current one and plays the row for the duration. The u16 is an **Animation.datc64 row** (1088 rows, no longer a u8):
+  TakeHit 5, Block 66, Knockdown 122, TakeHitForward / Backward / Left / Right 146–149, HeavyStun 231, HeavyStunBack
+  232, HeavyStunForward 233, ElectrocuteForward … Right 262–265. It finds the row in the Actor's own animations
+  (`0x141e63680`) and only logs when it lacks it. **Live 2026-11-30 it played nothing on the player**: Client.txt has
+  "InterruptActionsForDuration attempting to interrupt object that doesn't have the animation:
+  Metadata/Characters/Int/IntFour, anim: 231" (27 times) and "anim: 5" (34), against two FungusZombie varieties for
+  231. Character.act has no TakeHit (only the directional four) and HeavyStun only inside weapon stance blocks.
+- **The client's own stuns ride on the action hit `0x1cd`** (reader `0x1419a3de0`): flag `0x400` adds a u16 BE after
+  the four build-up bytes, the stun in ms (`0x1419a3fa5`, hit `+0x50`), as PoE1's `0x1af`; a heavy stun byte `0xff`
+  ("full", +∞) heavy-stuns. In ProcessDamagePackageInternal (`0x141e58fa0`) the heavy stun lambda `0x141e58090`, on a
+  full byte, a crushing blow or a full bar, resets the bar, marks the hit heavy (`+0x55` bit 0), sets `+0x50` to the
+  target's `base_heavy_stun_duration_ms` (`0x432a`; 1000 when 0, `0x141e58467`) and drops `0x400`. Then (`0x141e59ac7`)
+  the target Actor's vtable (ClientActor `0x14351fde0`): `+0xe0` = `0x141e60970` for a heavy or `0x400` hit, `+0xd8` =
+  `0x141e60d20` for `0x400` with flag `0x40` (Block 66, mode 3), `+0xe8` = `0x141e60be0` for an electrocute (`+0x55` bit
+  2: rows 262–265, mode 2). `+0xe0` takes the angle a = angle byte × 360 / 255 − facing (`+0x44c`) + 180, mod 360: a
+  heavy hit plays HeavyStunForward 233 when a is in 90–270, the target is_sprinting (`0x5746`) or has all_hits_stun_you
+  (`0x5ada`), else HeavyStunBack 232; HeavyStun 231 when the Actor lacks the row (`0x141e63b30`), the directional TakeHit
+  last; mode 1 (Actor `+0x2a3` bit 0, heavy-stunned). A `0x400` hit plays TakeHitBackward 147 (a > 315 or ≤ 45),
+  TakeHitForward 146 (135–225), TakeHitLeft 148 (225–315), TakeHitRight 149, mode 3. All go through `+0x100` for `+0x50`
+  / 1000 s. A hit without `0x400` or a heavy stun plays no flinch.
+- **A player is immune to heavy stun** (`0x141e575c0`, `0x141e578b5`–`0x141e57938`, kept in the lambda's immune flag):
+  an Actor whose type has a Player component (ActorType `+0xe8`, the "Player" index set at `0x141e4ae4d`, -1 for a
+  monster) unless `player_is_not_inherently_immune_to_heavy_stun` (`0x6667`), Actor `+0x2a1` bit `0x40` (set / cleared
+  by `0x1419eadc0` / `0x1419eadf0`, vtable `0x1434148b0`, unnamed), `+0x2a2` bit 8 with `+0x4a0` (`0x141e5ef30`),
+  `all_hits_stun_you` without `must_sprint`, or its own hit with `self_hits_apply_heavy_stun`; `cannot_be_heavy_stunned`,
+  `is_player_minion` and a heavy stun in progress always protect. The lambda then returns before the gain: no build-up.
+  The light stun is dropped (`0x141e57f1d`) when the target is heavy-stunned or electrocuted (`+0x2a3` bits 0, 2), in an
+  action its vtable says cannot be interrupted (`+0x2f0`, `+0x260`, `+0x270`), or has `cannot_be_stunned`,
+  `virtual_cannot_be_light_stunned`, `keystone_unwavering_stance`.
+- **The player's numbers** (`Metadata/Characters/Character.ot`): `base_heavy_stun_duration_ms = 3000`,
+  `stun_base_duration_override_ms = 500`, `poise_decay_delay_ms = 2000`, `poise_decay_%_per_second = 50`,
+  `light_stun_threshold_+%_final_per_number_of_times_stunned_in_past_duration_from_ot = 50` over
+  `x_ms_for_number_of_times_stunned_in_past_duration_from_ot = 4000`, its own hits' physical and melee stun 50 % more.
+- **`is_heavy_stunned`** (`0x4684`) is a stat the client reads, not one it sets: the stun bar's "stunned"
+  (`0x1403adddf`), `hits_cannot_be_evaded_vs_heavy_stunned_enemies` (`0x141e7c9e0`), a "stunned, electrocuted or
+  immobilised" test (`0x14239bd70`, with `is_light_stunned` `0x4683`, `is_electrocuted`, `you_count_as_immobilised`).
 - **The enemy stun bar.** The UI (`0x1403adda1`…) fills it as `min(1, Actor +0x4e8 / poise_threshold)` plus
   `hunters_mark_build_up`; with `is_heavy_stunned` it shows "stunned". Shader `PShad_EnemyLifeBarStun`.
 - **The Actor's poise.** Four 0x1c-byte entries at Actor `+0x4d8` (heavy stun first): decay % a second, decay delay,
@@ -5754,20 +5788,39 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
   unique monsters are not light-stunned; the light stun has its own `Random` so the damage rolls do not move.
 - Monsters hit by the player or its minions (always on): a stun drops the swing, stops the walk and holds the decisions
   until it ends (light 0.5 s, heavy 2 s). A monster's stun messages and walk stop now follow its `0x1cf`.
-- **Switch:** `Game_POE2_STUN=1` (off by default) sends each stun as `0x1fc` (TakeHit 0.5 s / HeavyStun 2 s), a heavy
-  one with `is_heavy_stunned` 1 and 0 at its end, and lets monster hits stun the player (physical, melee unless a
-  projectile, against maximum life): the same messages on the player, skill uses dropped while stunned, a heavy stun
-  ending the attack and the walk.
+- **Switch:** `Game_POE2_STUN=1` (off by default) sends a monster's stun as `0x1fc` (TakeHit 0.5 s / HeavyStun 2 s), a
+  heavy one with `is_heavy_stunned` 1 and 0 at its end, and lets monster hits stun the player (physical, melee unless a
+  projectile, against maximum life).
+- **The player's stun is the client's own** (`InstanceSessionPoe2.Stun.cs`; `HitOnPlayer` / `CarryPlayerStun`, called
+  where a monster's, boss's or kit area's `0x1cd` on the player is built, the damage dealt first): a light stun goes out
+  as the hit's flag `0x400` and 500 ms (`StunPoe2.WithLightStun`), so the client plays its directional flinch; no `0x1fc`
+  on the player. The player is heavy-stunnable only as the client allows (`StunPoe2.PlayerHeavyStunnable`: the two stats;
+  `PlayerHeavyStunnableOverride` for tests): then it builds up and a full bar sends the player's
+  `base_heavy_stun_duration_ms` 3000 (`0x1d3`, all three lists) before the hit with byte `0xff` (`StunPoe2.WithHeavyStun`),
+  held 3 s with `is_heavy_stunned`. Otherwise it builds nothing, as the client's bar. The player's light stun threshold
+  grows 50 % per stun in the past 4 s; its decay is Character.ot's (2 s, 50 %/s). Both stuns, as the client's
+  InterruptActionsForDuration, end the attack in progress and the walk and drop skill uses until they end; a held
+  skill's hold goes on after. Tests: `StunPoe2Tests` (15), one in `RangedMonstersPoe2Tests`; the two held-skill stun tests
+  now set the override and expect 3 s.
 
 **To check live** (`Game_POE2_STUN=1`, `Game_POE2_TRACE=1`).
 1. A big Heavy Strike or Boneshatter on a Clearfell monster plays its heavy stun animation for 2 s; a medium hit plays
    TakeHit sometimes. If `0x1fc` disconnects, the u16 is wrong (try PoE1's u8 + bool).
 2. The monster's stun bar shows "stunned" only (its fill stays empty: Actor `+0x4e8` is not sent).
-3. Several zombies on a low-level character: it gets stunned, cannot use skills, and the client does not desync.
-4. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
+3. Several zombies on a low-level character (`Game_POE2_STUN=1`): each light stun is a `0x1cd` with flag `0x400` in
+   the trace, and the character flinches (TakeHitForward … Right) for 0.5 s; Client.txt gains no "InterruptActionsForDuration
+   … doesn't have the animation" line for IntFour; no heavy stun. With `scripts/re/frida/poe2-trace-stun.js`: per
+   light stun a "react" (flags & 0x400, ms 500) and an "interrupt" (row 146–149, mode 3, ran true); every "bar" on the
+   player has immune 1, and "window" shows which actions lift it (`+0x2a1` bit `0x40`).
+4. A stun while the player dodge-rolls or channels: if the client drops it (no "interrupt", the action goes on), the
+   server's 0.5 s hold is wrong for that action; the action's `+0x260` / `+0x270` / `+0x2f0` would then need modelling.
+5. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
 
 **Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback; stun timers are
-not shifted by a pause.
+not shifted by a pause. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
+their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
+needs the hit rebuilt at the attack sites). The player's heavy stun windows (`+0x2a1` bit `0x40`, `+0x2a2` bit 8) are
+not modelled; a melee hit sent with its swing (`Game_POE2_MONSTER_HIT_SYNC=1`) carries no stun.
 
 ## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)
 

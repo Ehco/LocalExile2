@@ -445,13 +445,13 @@ public sealed partial class InstanceSessionPoe2
         var player = Walk.Cell(now);
         if (!inside(player)) yield break;
         var from = MonsterCell(i, now);
-        yield return InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags,
-            InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: null);
         var attack = (_monsters[i].Attack ?? _monsters[i].Ranged ?? new Poe2Monsters.Attack(1, 1, 1000, 1, 0, 0)) with
         {
             MinimumDamage = damage.Min, MaximumDamage = Math.Max(damage.Min, damage.Max),
         };
-        foreach (var m in DamagePlayer(Weakened(i, attack, now), now, i)) yield return m;
+        foreach (var m in HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags,
+            InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: null),
+            DamagePlayer(Weakened(i, attack, now), now, i))) yield return m;
     }
 
     internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,

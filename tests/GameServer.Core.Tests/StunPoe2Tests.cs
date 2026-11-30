@@ -109,22 +109,115 @@ public class StunPoe2Tests
         return session;
     }
 
+    static bool IsActionHit(byte[] m) => m.Length > 2 && m[0] == 0x01 && m[1] == 0xcd;
+    static ushort HitFlags(byte[] m) => (ushort)(m[StunPoe2.ActionHitFlagsAt] << 8 | m[StunPoe2.ActionHitFlagsAt + 1]);
+    static byte[] UseSkill => Convert.FromHexString("01A500" + ActorSkillsPoe2.FirstSkillId.ToString("X8") + "0400FF00" + "00000005" + "00000000");
+
     [Fact]
-    public void A_big_monster_hit_heavy_stuns_the_player()
+    public void The_stuns_ride_on_the_action_hit_as_the_client_reads_them()
     {
-        // 40 physical melee: 106 stun against a threshold of 58 life.
+        var hit = InstanceSkillsPoe2.ActionHit(0x42, Player, InstanceSkillsPoe2.MeleeHitFlags, 0x80, sequence: null);
+        // Light: flag 0x400 and the u16 BE milliseconds after the four build-up bytes (reader 0x1419a3fa5).
+        var light = StunPoe2.WithLightStun(hit, 500);
+        Assert.Equal(hit.Length + 2, light.Length);
+        Assert.Equal(InstanceSkillsPoe2.MeleeHitFlags | StunPoe2.HitStunFlag, HitFlags(light));
+        Assert.Equal("01F4", Convert.ToHexString(light, light.Length - 2, 2));
+        Assert.Equal(hit[..StunPoe2.ActionHitFlagsAt], light[..StunPoe2.ActionHitFlagsAt]);
+        Assert.Equal(hit[(StunPoe2.ActionHitFlagsAt + 2)..], light[(StunPoe2.ActionHitFlagsAt + 2)..^2]);
+        // Heavy: the heavy stun build-up byte full, nothing else changed.
+        var heavy = StunPoe2.WithHeavyStun(hit);
+        Assert.Equal([HitBuildupPoe2.Full, 0, 0, 0], HitBuildupPoe2.Of(heavy));
+        Assert.Equal(hit[..^4], heavy[..^4]);
+        Assert.Equal([0, 0, 0, 0], HitBuildupPoe2.Of(hit));   // the original is untouched
+    }
+
+    [Fact]
+    public void A_player_is_immune_to_heavy_stun_unless_its_stats_lift_it()
+    {
+        // 0x141e578b5: player_is_not_inherently_immune_to_heavy_stun, or all_hits_stun_you without must_sprint;
+        // cannot_be_heavy_stunned wins.
+        Assert.False(StunPoe2.PlayerHeavyStunnable([]));
+        Assert.True(StunPoe2.PlayerHeavyStunnable([(StunPoe2.PlayerNotInherentlyImmuneKey, 1)]));
+        Assert.True(StunPoe2.PlayerHeavyStunnable([(StunPoe2.AllHitsStunYouKey, 1)]));
+        Assert.False(StunPoe2.PlayerHeavyStunnable([(StunPoe2.AllHitsStunYouKey, 1), (StunPoe2.MustSprintKey, 1)]));
+        Assert.False(StunPoe2.PlayerHeavyStunnable([(StunPoe2.PlayerNotInherentlyImmuneKey, 1), (StunPoe2.CannotBeHeavyStunnedKey, 1)]));
+    }
+
+    [Fact]
+    public void An_immune_target_gains_no_buildup_and_is_only_light_stunned()
+    {
+        var p = new StunPoe2.Poise();
+        Assert.Equal(StunPoe2.Outcome.Light, p.Hit(300, 100, MonsterRarity.Normal, 0, Never, 0, canHeavyStun: false));
+        Assert.Equal(0, p.Buildup);
+        Assert.False(p.HeavyStunned(0.1));
+        // Its own light threshold: 50 against 200 is 25 %, under the roll.
+        Assert.Equal(StunPoe2.Outcome.None, p.Hit(50, 100, MonsterRarity.Normal, 0, () => 0.3, 1, canHeavyStun: false, lightThreshold: 200));
+    }
+
+    [Fact]
+    public void A_big_monster_hit_light_stuns_the_player_through_the_action_hit()
+    {
+        // 40 physical melee: 106 stun against a threshold of 58 life, a certain light stun; the player is immune to heavy.
         var session = Fight(40, stuns: true);
         session.Tick(0);
-        var hit = session.Tick(1);
+        var hit = session.Tick(1).ToList();
 
         Assert.Equal(18, session.PlayerLife);
-        Assert.Contains(StunPoe2.ActorAnimation(Player, 2f, StunPoe2.HeavyStunAnimation), hit);
+        var action = Assert.Single(hit, IsActionHit);
+        Assert.Equal(InstanceSkillsPoe2.MeleeHitFlags | StunPoe2.HitStunFlag, HitFlags(action));
+        Assert.Equal("01F4", Convert.ToHexString(action, action.Length - 2, 2));     // 500 ms (stun_base_duration_override_ms)
+        Assert.Equal([0, 0, 0, 0], action[^6..^2]);
+        Assert.True(hit.IndexOf(action) < hit.FindIndex(m => m[0] == 0x01 && m[1] == 0xcf));   // before the damage
+        Assert.DoesNotContain(hit, m => m[0] == 0x01 && m[1] == 0xfc);                 // no actor animation on the player
+        Assert.DoesNotContain(hit, m => m[0] == 0x01 && m[1] == 0xd3);                 // no is_heavy_stunned
+        Assert.False(session.PlayerHeavyStunned(1.1));
+        Assert.Equal(0, session.PlayerStunShare);
+        // The client interrupts its actions for the stun; a use meanwhile is dropped, after it taken.
+        Assert.True(session.PlayerStunned(1.49));
+        Assert.Empty(session.Handle(UseSkill, 1.2));
+        Assert.False(session.PlayerStunned(1.51));
+    }
+
+    [Fact]
+    public void A_heavy_stun_on_a_player_without_the_immunity_rides_on_the_action_hit()
+    {
+        var session = Fight(40, stuns: true);
+        session.PlayerHeavyStunnableOverride = true;
+        session.Tick(0);
+        var hit = session.Tick(1).ToList();
+
+        var action = Assert.Single(hit, IsActionHit);
+        Assert.Equal(InstanceSkillsPoe2.MeleeHitFlags, HitFlags(action));
+        Assert.Equal([HitBuildupPoe2.Full, 0, 0, 0], HitBuildupPoe2.Of(action));
+        // The player's base_heavy_stun_duration_ms (Character.ot 3000) goes first: the client reads it when the hit lands.
+        var duration = InstanceCombatPoe2.StatsUpdate(Player, [(StunPoe2.BaseHeavyStunDurationKey, 3000)]);
+        Assert.True(hit.FindIndex(m => m.AsSpan().SequenceEqual(duration)) < hit.IndexOf(action));
         Assert.Contains(InstanceCombatPoe2.StatsUpdate(Player, [(StunPoe2.IsHeavyStunnedKey, 1)]), hit);
-        Assert.True(session.PlayerHeavyStunned(2.9));
-        // A skill use while stunned is dropped.
-        Assert.Empty(session.Handle(Convert.FromHexString("01A500" + ActorSkillsPoe2.FirstSkillId.ToString("X8") + "0400FF00" + "00000005" + "00000000"), 1.5));
-        Assert.Contains(InstanceCombatPoe2.StatsUpdate(Player, [(StunPoe2.IsHeavyStunnedKey, 0)]), session.Tick(3.05));
-        Assert.False(session.PlayerStunned(3.05));
+        Assert.DoesNotContain(hit, m => m[0] == 0x01 && m[1] == 0xfc);
+        Assert.True(session.PlayerHeavyStunned(3.9));
+        Assert.Empty(session.Handle(UseSkill, 1.5));
+        Assert.Contains(InstanceCombatPoe2.StatsUpdate(Player, [(StunPoe2.IsHeavyStunnedKey, 0)]), session.Tick(4.05));
+        Assert.False(session.PlayerStunned(4.05));
+    }
+
+    [Fact]
+    public void Each_recent_stun_raises_the_players_light_stun_threshold()
+    {
+        // 10 damage: 26.6 stun against 58, 46 %; with a roll of 0.4 a hit stuns, but one within 4 s of a stun is against
+        // 87 (31 %) and does not. The swings land about every 2 s.
+        var session = Fight(10, stuns: true);
+        session.StunRandom = new FixedRandom(0.4);
+        session.Tick(0);
+        var stuns = new List<bool>();
+        for (double t = 0.05; t < 10; t += 0.05)
+            stuns.AddRange(session.Tick(t).Where(IsActionHit).Select(m => (HitFlags(m) & StunPoe2.HitStunFlag) != 0));
+        // At 1, 3.05 (2 s after a stun), 5.1 (4.1 s after it: no longer recent), 7.15, 9.15.
+        Assert.Equal([true, false, true, false, true], stuns);
+    }
+
+    sealed class FixedRandom(double value) : Random
+    {
+        public override double NextDouble() => value;
     }
 
     [Fact]
@@ -142,8 +235,10 @@ public class StunPoe2Tests
     [Fact]
     public void A_small_hit_on_the_player_builds_up_without_a_stun()
     {
-        // 4 damage: 10.6 stun, 18 % of 58 at most a light stun's chance (rolled); the build-up stays.
+        // 4 damage: 10.6 stun, 18 % of 58 at most a light stun's chance (rolled); the build-up stays (on a player that
+        // can be heavy-stunned: an immune one builds none, as the client's bar).
         var session = Fight(4, stuns: true);
+        session.PlayerHeavyStunnableOverride = true;
         session.StunRandom = new Random(0);
         session.Tick(0);
         session.Tick(1);

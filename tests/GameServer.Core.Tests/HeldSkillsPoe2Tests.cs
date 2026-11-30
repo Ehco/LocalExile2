@@ -283,7 +283,7 @@ public class HeldSkillsPoe2Tests
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 1000, MonsterObjectPoe2.BaseComponents),
             variety, null, new Poe2Monsters.Attack(60, 60, 2000, 7, 21391, 26777));
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 150, Skills: WarriorSkills),
-            monsters: [zombie], random: new Random(1)) { StunMessages = true };
+            monsters: [zombie], random: new Random(1)) { StunMessages = true, PlayerHeavyStunnableOverride = true };   // 3 s (Character.ot)
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
@@ -298,7 +298,7 @@ public class HeldSkillsPoe2Tests
         session.Tick(0);
         session.Handle(PressAt(Punch, -3, 0), 0);                          // held punches at the ground, away from it
         var starts = new List<double>();
-        for (int frame = 1; frame * 0.033 < 3.6; frame++)
+        for (int frame = 1; frame * 0.033 < 4.6; frame++)
         {
             double t = frame * 0.033;
             if (Starts(session.Tick(t)).Any()) starts.Add(t);
@@ -306,8 +306,8 @@ public class HeldSkillsPoe2Tests
         }
 
         Assert.Equal(Punch, session.HeldSkillId);                          // the button is still held
-        Assert.DoesNotContain(starts, t => t > 1.05 && t < 3.0);           // nothing while stunned
-        Assert.Contains(starts, t => t >= 3.0 && t < 3.1);                 // the next punch as the stun ends
+        Assert.DoesNotContain(starts, t => t > 1.05 && t < 4.0);           // nothing while stunned
+        Assert.Contains(starts, t => t >= 4.0 && t < 4.1);                 // the next punch as the stun ends
     }
 
     [Fact]
@@ -323,7 +323,7 @@ public class HeldSkillsPoe2Tests
         Assert.Empty(session.Handle(HeldOn(Punch, Zombie, 205, 200), 1.5));
 
         Assert.Equal(Zombie, session.HeldTarget);
-        var next = Enumerable.Range(46, 10).SelectMany(f => Starts(session.Tick(f * 0.066))).First();   // from 3.0 s
+        var next = Enumerable.Range(61, 10).SelectMany(f => Starts(session.Tick(f * 0.066))).First();   // from 4.0 s
         Assert.Equal("00001001", Convert.ToHexString(next, 15, 4));
     }
 
