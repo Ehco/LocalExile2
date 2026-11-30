@@ -21,12 +21,15 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Known:** the Act 1 quests are audited step by step (PORTING-POE2.md wave 97): met flags, Renly at the forge,
   boss "seen" flags, quest items handed over, gem rewards with gold and the act's end are built, not seen live.
   The client builds the tracker from the flags.
-- **Start:** the reward choice window (PoE1's `0x87` analog, not found on this build; TheOutcast's three charms give
-  the first today).
-  The quest objects not served: the Lutebox, the Grelwood's rune spikes, the Red Vale's obelisks, the ritual altars,
-  the memorial gate (the crafting bench and Renly's tools hand-in are wave 106's).
-  The out-of-town quest NPCs: Leitis in Ogham Village (so the camp's Leitis shows), Lachlann, Una in the Grim Tangle,
-  the Hooded One's talks in the tree.
+  Wave 102 serves the obelisks, the rune stakes, the summon point and Una, Leitis, the Lute Box, the Blacksmith's Chest
+  and the memorial gate's trigger (`Game_POE2_QUEST_OBJECTS=1`), the reward window `0xa8`
+  (`Game_POE2_REWARD_WINDOW=1`), SendOpenScreen (`Game_POE2_OPEN_SCREENS=1`) and quest kills without bosses
+  (`Game_POE2_QUEST_KILLS=1`), not seen live.
+- **Start:** wave 102's live checks (each object's blob, the reward pick `0xa9` or `0xad`, the respec tree's refund
+  mode); the Blacksmith's Chest's tools are our own assignment.
+  Not served yet: the ritual altars (Buffs and Life components), the memorial gate object (nothing on this build
+  places it), Lachlann (a monster-shaped NPC), the Rust King fights out of the obelisks, the Hooded One's talks in the
+  tree.
   The proximity "Nearby" / "Seen" flags (the tree, the Mausoleum, ManorSeenCountBelow), the Riverbank (G1_1) prologue,
   and TheIronCount's reward offer, which no Act 1 NPCTalk row references.
 - **Done when:** Act 1 can be played through with every quest step, object and reward of the official game.

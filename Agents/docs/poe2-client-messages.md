@@ -105,7 +105,7 @@ nothing.
 | `0x77` | `0x77` | - | writer: `2 1 4` | `0x1409206d5` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x78` | `0x78` | - | writer: `2 1 1` | `0x1402261b0` |  | Not handled (catalogued, not seen live) |
 | `0x79` | `0x79` | - | writer: `2 1 1` | `0x14017abfa` |  | Not handled (catalogued, not seen live) |
-| `0x7a` | `0x7a` | Salvage | u8 route, u32 BE inventory (the grid's `+0x6f0`), u32 BE item; sent by a grid click while the Salvage Bench's cursor mode `0xd` is on (class `0x1434fb8a0`, writer `0x141f473a0`) | `0x14043cc80` (+1) |  | Read with `Game_POE2_BENCHES=1` (wave 106), **not framed yet** |
+| `0x7a` | `0x7a` | Salvage | u8 route, u32 BE inventory (the grid's `+0x6f0`), u32 BE item; sent by a grid click while the Salvage Bench's cursor mode `0xd` is on (class `0x1434fb8a0`, writer `0x141f473a0`) | `0x14043cc80` (+1) |  | Framed at 11 bytes; handled with `Game_POE2_BENCHES=1` (wave 106) |
 | `0x7b` | `0x7b` | - | writer: `2 1 4 1 4 1` | `0x140ea1a10` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x7c` | `0x7c` | - | writer: `2 1 4 4 1` | `0x140ea2200` |  | Not handled (catalogued, not seen live) |
 | `0x7d` | `0x7d` | - | writer: `2 1 4 4` | `0x140ea2320` |  | Not handled (catalogued, not seen live) |
@@ -132,11 +132,11 @@ nothing.
 | `0xa0` | `0xa0` | MapDeviceTalk | u8 route, u8, u32 device object (WorldScreen::RequestMapDeviceTalk lambda `0x140bf7310`; also `0x140bb1190`) | `0x1421233f0` |  | Not handled (wave 105: decoded statically, not framed) |
 | `0xa1` | `0xa1` | ChooseTalk | u8 route, u8 option | `0x1405f74a0` (+1) | 20 | Handled (wave 27) |
 | `0xa4` | `0xa4` | CloseTalk | u8 route | - | 21 | Handled (wave 27) |
-| `0xa9` | `0xa9` | Buy | u8 route, u32 item, u32 inventory, u8 x, u8 y, u8, u8, compact uint | - | 2 | Handled (waves 41, 71) |
+| `0xa9` | `0xa9` | Buy | u8 route, u32 item, u32 inventory, u8 x, u8 y, u8, u8, compact uint | - | 2 | Handled (waves 41, 71); with the reward window open, assumed to be the pick of a choice (wave 102, PoE1's; not seen live) |
 | `0xaa` | `0xaa` | ShopOther | u8 route, 4 × u32, u8, u8 | `0x14047c5b0` |  | Handled (framed) |
 | `0xab` | `0xab` | - | writer: `2 1 4 4 1 1 c1408752b0 1 1` | `0x1421234d0` |  | Not handled (catalogued, not seen live) |
 | `0xac` | `0xac` | - | writer: `2 1` | `0x140df9390` |  | Not handled (catalogued, not seen live) |
-| `0xad` | `0xad` | CtrlClickSell | u8 route, u32 item, u8 | `0x140476f80` | 3 | Handled (wave 52) |
+| `0xad` | `0xad` | CtrlClickSell | u8 route, u32 item, u8 | `0x140476f80` | 3 | Handled (wave 52); on a reward window choice, its pick (wave 102, assumed) |
 | `0xae` | `0xae` | SellHeld | u8 route | `0x1404882e3` | 16 | Handled (wave 44) |
 | `0xb5` | `0xb5` | - | writer: `2 1` | `0x14211ffa0` |  | Not handled (catalogued, not seen live) |
 | `0xb6` | `0xb6` | - | writer: `2 1` | `0x14211fe30` |  | Not handled (catalogued, not seen live) |
@@ -343,7 +343,7 @@ nothing.
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench; writer `0x1415ecae0`) | `0x140de114b` |  | Read with `Game_POE2_BENCHES=1` (wave 106) under the wire id `0x371` (`CloseUiId`), **not framed yet** |
+| `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench; writer `0x1415ecae0`) | `0x140de114b` |  | Framed at 4 bytes; handled with `Game_POE2_BENCHES=1` (wave 106; `CloseUiId` is code `0x36e`) |
 
 The builder list's ids `0x0`–`0x1b` that are missing here belong to the login connection's dialect, or to builders
 whose id the catalogue could not read.
@@ -382,7 +382,19 @@ the Characters row in bits 0–4 and the Ascendancy ClassNo in bits 5–7 (`0x14
 `0x98` (open a panel; dispatcher `0x142120660`) kinds decoded in wave 106: **`0x47`** the Salvage Bench window (case
 `0x142121b61`, listeners at local player `+0x3b50`, {first u32, first u32 ≠ 0}; sent with the bench object, behind
 `Game_POE2_BENCHES=1`), **`0x3e`** the Reforging Bench (ThreeToOne) panel (case `0x1421217c3`, listeners `+0x4fd0`;
-not sent), `0x3a` the Expedition panel (`+0x798`).
+not sent), `0x3a` the Expedition panel (`+0x798`). Wave 102 read the client's screen table (24-byte entries: UTF-16
+name, length, kind; CharacterPassiveTreeScreen's at `0x142f6a900`), which an NPC script's `SendOpenScreen( Name, n )`
+uses: WaypointScreen 0, StashScreen 1, GuildStashScreen 2, UnifiedCraftingBench `0x2b`, CharacterPassiveTreeScreen
+**`0x41`** (the Hooded One's respec sends it with 1), CurrencyExchangeWindow **`0x44`**, SkillGemPanel `0x46`,
+SalvageWindow `0x47` and the rest (`Poe2Screens`); sent behind `Game_POE2_OPEN_SCREENS=1`.
+
+`0xa8` (the quest reward window, wave 102): its own class in the main factory (vtable `0x143520e38`, reader
+`0x1421662e0`): u8 route, u32 BE the reward inventory, u16 BE the QuestRewardOffers row, bit 15 a flag (`+0x1e`; the
+row `& 0x7fff` at `+0x1c`), PoE1's `0x87` with the route byte. The local player dispatcher `0x1421160a0` (case
+`0x142116d6a`) sets the dialogue state `+0x81d0` = 2, calls the listeners at `+0x12d0` with (inventory, row) and plays
+"FourQuestReward". The server sends it behind `Game_POE2_REWARD_WINDOW=1` after the choices' inventory (`0x600`,
+manager 1: `0xdf`, `0xde`). `0xa6` has the same layout, but the shared class `0x1434fb900` and the dispatcher's default
+case: not the window.
 
 `0x6d` (the death panel, wave 107): reader `0x142163fe0`, wave 23's layout (u8 `+0x10`; flags bit 0 `+0x1a`, bit 1
 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). Which flags show "Resurrect in Town" (ClientStrings 757) and "in
@@ -411,10 +423,8 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
   `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
   caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
   plain `0x5b` from the pin is also to see.
-- **The Salvage Bench's `0x7a` and close (wave 106).** Neither is in the split's lengths, so live the split would stop
-  at them and drop the rest of the read; and `InstanceBenchesPoe2.CloseUiId` is `0x371`, the wire id, while the session
-  sees code ids (`0x36e`). The unit tests feed code-numbered messages directly. Frame `0x7a` (11) and `0x36e` (4) and
-  move `CloseUiId` to `0x36e` before the live check.
+- **The quest reward window's pick (wave 102).** Assumed to be PoE1's: the shop's buy `0xa9`, or `0xad` with Ctrl, on
+  a choice in inventory `0x600`. Log what the client sends, and whether emptying the grid closes the window.
 - **The Atlas panel (wave 105).** `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded statically and not
   framed; which UI action sets each of SelectEndGamePin's modes, the S→C endgame state and the device's activation
   message are not found.

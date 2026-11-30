@@ -128,8 +128,9 @@ features.
 ### PoE2: the crafting stations (Steam build 26744644)
 
 - **Known:** the Salvage Bench is served behind `Game_POE2_BENCHES=1` (PORTING-POE2.md wave 106), not seen live; the
-  Reforging Bench's panel (`0x98` kind `0x3e`) and Ctrl + click (`0x10a`) are decoded.
-- **Start:** frame `0x7a` and the close (code `0x36e`), then the live check; the Reforging Bench's confirm message and
+  Reforging Bench's panel (`0x98` kind `0x3e`) and Ctrl + click (`0x10a`) are decoded. Its `0x7a` and close (code
+  `0x36e`, wire `0x371`) are framed; wave 102's Blacksmith's Chest gives Renly's tools.
+- **Start:** the live check (wave 106's steps); the Reforging Bench's confirm message and
   the reforge, with `ThreeToOneRecipes` as a data file (a generator and its manifest entry); the league flag update
   without re-entering; the expanded inventory (row 0x61) as a salvage source; the official chance for the quality
   between steps; the Act 2 and 3 camps' benches.

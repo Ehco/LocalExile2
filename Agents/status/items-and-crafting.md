@@ -397,8 +397,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   None of this is seen live.
   The camp's Salvage Bench, its window and salvaging into quality currencies and shards, Renly's tools hand-in and the
   league quest flags in the Player are built behind `Game_POE2_BENCHES=1`, not seen live; its two client messages are
-  not framed yet.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95, 106.
+  framed. The tools come from the Blacksmith's Chest with `Game_POE2_QUEST_OBJECTS=1` (wave 102), and the hand-in
+  runs with either switch.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95, 102, 106.
 
 ## Not working yet
 

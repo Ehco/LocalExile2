@@ -37,8 +37,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The passive tree's alternative Choose / Confirm are in [progression.md](progression.md).
   The Act 2 caravan's stop travel (C→S `0x143`, wave 90): what the client expects back (the server answers `0x2f1`
   at once; the real server likely plays the 5 s travel first).
-  The Salvage Bench's salvage (`0x7a`, 11 bytes) and window close (wire `0x371` = code `0x36e`, 4 bytes) are not
-  framed, and `InstanceBenchesPoe2.CloseUiId` holds the wire id (wave 106): frame both before its live check.
+  The quest reward window's pick (wave 102): assumed to be the shop's `0xa9` / `0xad`, as PoE1's; log what the client
+  sends.
   The build planner's `0x2ef` (wave 101) and the death panel's other buttons (wave 107) are not handled.
 - **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
 
