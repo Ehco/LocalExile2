@@ -1,4 +1,4 @@
-namespace GameServer.Data.Terrain.Generation;
+﻿namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>The PoE2 client's league feature rolls (Steam build 26744644, <c>0x14200b950</c>, called by the generator
 /// <c>0x14200d7c0</c> at <c>0x14200dcac</c>), for an area without area stats (no map mods: every stat the client reads,
@@ -31,27 +31,64 @@ public static class Poe2LeagueFeatures
     public static List<ExtraTerrainFeatures.Feature> Roll(AreaInfo area, LevelRandom rng, Func<string, byte[]?> read)
     {
         var features = new List<ExtraTerrainFeatures.Feature>();
-        if (area.IsTown || area.RandomnessDisabled || area.AreaType is 0xf or 0x13 or 0x20 or 0x21 or 0x23 or 0x27) return features;
         RawDat Dat(string name) => new(read($"Data/Balance/{name}.datc64") ?? throw new FileNotFoundException($"Data/Balance/{name}.datc64"));
-        if (area.Row >= 0)
+        // 0x14200b981: 0x140b29e50 opens Data/Balance/EndgameMaps.dat and 0x142422bf0 looks the area up in its index by
+        // WorldAreas row (EndgameMaps +0). An area with a row skips every check below: its +0xf0 alone says "no rolls".
+        if (EndgameRow(area, read) is { } endgame)
+        {
+            if (endgame) return features;
+        }
+        else if (area.IsTown || area.RandomnessDisabled || area.AreaType is 0xf or 0x13 or 0x20 or 0x21 or 0x23 or 0x27) return features;
+        else if (area.Row >= 0)
         {
             // 0x14200ba15: WorldAreas +0x133 (count) / +0x13b, Tags rows; Tags +8 the hash.
             var areas = Dat("WorldAreas");
             var tags = Dat("Tags");
             if (areas.RefList(area.Row, 0x133).Any(t => t >= 0 && t < tags.Count && unchecked((uint)tags.I32(t, 8)) == 0x939d55cfu)) return features;
         }
+        // 0x14200ba6c: the world's terrain plugins (+0xd0) get vtable +0x18 here; every plugin's +0x18 is the no-op
+        // 0x14010c9b0 (TerrainPlugins.md in the wave notes), so nothing happens.
+        // Generator +0xb (0x141ffe7a0) skips shrines (0x14200bb42), Breach (0x14200bc47) and Incursion (0x14200be51);
+        // StoneCircles roll anyway. Area type 0x27 keeps the Breach, StoneCircle and Incursion features out.
+        bool flagB = GeneratorFlagB(area, read);
+        bool type27 = area.AreaType == 0x27;
         var leagues = Dat("CoreLeagues");
         foreach (var (row, chanceAt, repeatAt, name) in Rolled)
         {
+            if (flagB && row != 9 || type27 && row is 2 or 0xb) continue;
             int count = Count(area, leagues, row, chanceAt, repeatAt, rng);
             if (count == 0) continue;
             if (name is null) { features.Add(new("(shrines)", count)); continue; }
+            if (type27) continue;
             // StoneCircle is added once; the rest of its count goes to +0x18b / +0x18c (not used here).
             features.Add(new(name, row == 9 ? 1 : count));
             if (row == 0xb && IncursionTile(area, Dat("Incursion2EncounterTilePerArea"), Dat("SpecialTiles")) is { Length: > 0 } tile)
                 features.Add(new(ExtraRoomPool.PoolTile + tile, 1));
         }
         return features;
+    }
+
+    /// <summary>The generator's +0xb as its constructor <c>0x141ffe7a0</c> sets it (at <c>0x141ffea23</c>): the area is a
+    /// town (WorldAreas +0x14), a hideout (+0x12a), of area type 0xf, 0x1f, 0x20, 0x21 or 0x23, or its HASH16 (+0x2a) is
+    /// one of seven listed areas.</summary>
+    public static bool GeneratorFlagB(AreaInfo area, Func<string, byte[]?> read)
+    {
+        if (area.IsTown || area.AreaType is 0xf or 0x1f or 0x20 or 0x21 or 0x23) return true;
+        if (area.Hash16 is 0xb5be or 0x3064 or 0x5074 or 0xde57 or 0x91b9 or 0x9d57 or 0xcb44) return true;
+        if (area.Row < 0 || read("Data/Balance/WorldAreas.datc64") is not { } data) return area.RandomnessDisabled && area.AreaType != 0x29;
+        var t = new RawDat(data);
+        return t.Bool(area.Row, 0x12a);
+    }
+
+    /// <summary><c>0x142422bf0</c>: the area's EndgameMaps row (+0 WorldAreas), as its +0xf0 flag (the last column,
+    /// "no league features"); null when the area has none or the table is missing or too short.</summary>
+    public static bool? EndgameRow(AreaInfo area, Func<string, byte[]?> read)
+    {
+        if (area.Row < 0 || read("Data/Balance/EndgameMaps.datc64") is not { } data) return null;
+        var t = new RawDat(data);
+        if (t.RowSize <= 0xf0) return null;
+        int row = t.Find(r => t.Ref(r, 0) == area.Row);
+        return row < 0 ? null : t.Bool(row, 0xf0);
     }
 
     /// <summary><c>0x141e30a10</c> â†’ <c>0x141e30790</c>, then <c>0x141e311a0</c>, without area stats.</summary>
