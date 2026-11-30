@@ -761,8 +761,11 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         {
             var t = line.Trim();
             if (t.Length == 0 || t.StartsWith("version", StringComparison.OrdinalIgnoreCase)) continue;
-            if (t.StartsWith('"')) groups[t.Trim('"')] = current = [];
-            else current?.Add(TerrainText.Resolve(path, t));
+            // PoE2 quotes some file names too ("Upper" then "Metadata/…/_Upper_AlpineRidge_01.dgr": P3_5, MapAlpineRidge,
+            // MapAzmerianRanges; Act 3's 3_1 lists groups back to back without blank lines): there a quoted path is a
+            // file of the open group. The client's .fgp reader was not found; this reads every shipped .fgp alike.
+            if (t.StartsWith('"') && !(Poe2 && current is not null && t.Contains('/'))) groups[t.Trim('"')] = current = [];
+            else current?.Add(TerrainText.Resolve(path, t.Trim('"')));
         }
         return groups;
     }
