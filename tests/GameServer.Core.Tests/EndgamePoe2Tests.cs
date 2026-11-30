@@ -9,7 +9,7 @@ namespace GameServer.Core.Tests;
 /// hub and map state (Poe2Endgame) and the session's /atlas commands and map objective, with the real ids and hashes of
 /// G_Endgame_Town and two maps (build 26744644). Poe2Endgame and the served areas are global: the tests of this class
 /// run one at a time and reset them after.</summary>
-[Collection(nameof(EndgamePoe2Tests))]
+[Collection(nameof(LaterActsPoe2Tests))]   // both change Poe2Areas' static later-act table
 public class EndgamePoe2Tests : IDisposable
 {
     static readonly Poe2Areas.Area Hub = new("G_Endgame_Town", 6510, 65, [], Town: true, Act: 10);
