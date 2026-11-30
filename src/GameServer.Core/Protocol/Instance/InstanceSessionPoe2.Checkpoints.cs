@@ -63,7 +63,7 @@ public sealed partial class InstanceSessionPoe2
     public bool RecreateCheckpoints { get; init; }
 
     /// <summary>Name the current checkpoint to the client (S→C 0x6b) on entering and at each change (Gateway:
-    /// <c>Game_POE2_CHECKPOINT_CURRENT=0</c> turns it off).</summary>
+    /// <c>Game_POE2_CHECKPOINT_CURRENT=1</c> turns it on; off there by default until seen live).</summary>
     public bool SendCurrentCheckpoint { get; init; } = true;
 
     /// <summary>Travel between lit checkpoints by a click (Gateway: <c>Game_POE2_CHECKPOINT_TRAVEL=0</c> turns it off).</summary>
