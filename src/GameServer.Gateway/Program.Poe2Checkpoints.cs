@@ -10,10 +10,11 @@ partial class Program
     /// <summary>The room tags Poe2Areas.Exits pairs in-area transitions with, or null when they are off.</summary>
     static IReadOnlyDictionary<string, string>? Poe2InAreaTags(ServerLevelsPoe2.AreaData layout) => Poe2InAreaOn ? layout.RoomTags : null;
 
-    /// <summary>Game_POE2_CHECKPOINT_CURRENT=0 sends no current checkpoint (S→C 0x6b); Game_POE2_CHECKPOINT_TRAVEL=0 turns
-    /// the travel off (a click on a far lit checkpoint while standing at one). Both on by default. The walk estimate's
-    /// checkpoint footprints have their own switch in the session (Game_POE2_CHECKPOINT_BLOCK=0).</summary>
-    static readonly bool Poe2CheckpointCurrent = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_CURRENT") != "0";
+    /// <summary>Game_POE2_CHECKPOINT_CURRENT=1 sends the current checkpoint (S→C 0x6b; off by default until the client is
+    /// seen to take it); Game_POE2_CHECKPOINT_TRAVEL=0 turns the travel off (a click on a far lit checkpoint while
+    /// standing at one; on by default). The walk estimate's checkpoint footprints have their own switch in the session
+    /// (Game_POE2_CHECKPOINT_BLOCK=0).</summary>
+    static readonly bool Poe2CheckpointCurrent = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_CURRENT") == "1";
     static readonly bool Poe2CheckpointTravel = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_TRAVEL") != "0";
 
     // The log line for a change of the character's lit checkpoints: the list's last is its current one (an activation,
