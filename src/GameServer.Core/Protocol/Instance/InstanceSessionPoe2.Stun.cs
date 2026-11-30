@@ -100,6 +100,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> StunPlayer(int damage, Poe2Monsters.Attack attack, double now)
     {
         if (!StunMessages || _playerLife <= 0) yield break;
+        if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
         double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
         var outcome = _playerPoise.Hit(stunDamage, Math.Max(1, _maximumLife), MonsterRarity.Normal, 0, StunRandom.NextDouble, now);
         if (outcome == StunPoe2.Outcome.None) yield break;

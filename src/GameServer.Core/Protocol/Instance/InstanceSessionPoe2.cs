@@ -662,7 +662,7 @@ public sealed partial class InstanceSessionPoe2
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
         foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         if (_monsterLife[i] == 0)
-            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(FlaskChargesOnKill())) yield return m;
+            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now))) yield return m;   // wave 95
         foreach (var m in BossAfterDamage(i, now)) yield return m;
     }
 
