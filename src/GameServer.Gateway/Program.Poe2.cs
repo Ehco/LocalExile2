@@ -156,7 +156,7 @@ partial class Program
                 var row = Poe2Classes.Of(ticket.Class);
                 // The client derives no life or mana from the attributes: the final values go in the Stats, full pools.
                 // The quest flags' permanent stats (QuestStaticRewards: a Spirit Draught's spirit ...) count as the passives' do.
-                var sheet = Poe2CharacterStats.For(row, ticket.Level, [.. Poe2PassiveNodes.Value.Modifiers(ticket.Passives.Select(Poe2Passives.Decode)),
+                var sheet = Poe2CharacterStats.For(row, ticket.Level, [.. Poe2PassiveNodes.Value.ModifiersOf(ticket.Passives, ticket.WeaponSet),
                     .. Poe2QuestTables.Value.RewardStats(ticket.QuestFlags),
                     .. Poe2MoveSpeedPercent != 0 ? new[] { ("base_movement_velocity_+%", 0xadu, Poe2MoveSpeedPercent) } : []]);
                 if (Poe2PassiveNodes.Value.Count == 0)
@@ -301,6 +301,14 @@ partial class Program
                     (items, stash, guildStash) => _ = SavePoe2ItemsAndGuildStash(remote, opening.Ticket, items, stash, guildStash),
                     Poe2GuildLeaderType);
                 session.GuildLog = line => Console.WriteLine($"[gateway] {remote} guild: {line}");
+                // Wave 101, each off unless set to 1: Game_POE2_PASSIVE_RULES (weapon set nodes, the client's point
+                // rules, the tree's connections), Game_POE2_ASCENDANCY (the choice, its points and nodes),
+                // Game_POE2_PASSIVE_DAMAGE (the passives' increased damage in hits); data/poe2/passive-tree.json
+                // (scripts/re/poe2/passive_tree.py).
+                session.SetUpPassiveRules(Poe2PassiveTreeTable.Value, Poe2PassiveRulesOn, Poe2AscendancyOn, Poe2PassiveDamageOn);
+                session.PassiveLog = line => Console.WriteLine($"[gateway] {remote} passives: {line}");
+                if ((Poe2PassiveRulesOn || Poe2AscendancyOn) && Poe2PassiveTreeTable.Value.Count == 0)
+                    Console.WriteLine($"[gateway] {remote} no {Poe2PassiveTree.DefaultPath}: no tree connections or ascendancies (scripts/re/poe2/passive_tree.py)");
                 // Wave 87: the client's own error reports (C→S 0x31e; "Buffer Underflow" = a server message read short).
                 session.ClientErrorLog = text => Console.WriteLine($"[gateway] {remote} client error report: {text}");
                 if (Poe2MtxTable.Value.Count == 0)
@@ -440,6 +448,12 @@ partial class Program
     // Passive points beside the levels' and the quest flags' (QuestStaticRewards, data/poe2/quests.json passiveRewards):
     // env Game_POE2_PASSIVE_POINTS, for tests.
     static readonly Lazy<Poe2Passives> Poe2PassiveNodes = new(() => Poe2Passives.Load());
+
+    // Wave 101: the tree's shape and point rules, and its switches (all off by default).
+    static readonly Lazy<Poe2PassiveTree> Poe2PassiveTreeTable = new(() => Poe2PassiveTree.Load());
+    static readonly bool Poe2PassiveRulesOn = Environment.GetEnvironmentVariable("Game_POE2_PASSIVE_RULES") == "1";
+    static readonly bool Poe2AscendancyOn = Environment.GetEnvironmentVariable("Game_POE2_ASCENDANCY") == "1";
+    static readonly bool Poe2PassiveDamageOn = Environment.GetEnvironmentVariable("Game_POE2_PASSIVE_DAMAGE") == "1";
 
     static readonly Lazy<Poe2Gems> Poe2GemTable = new(() => Poe2Gems.Load());
 
