@@ -1,0 +1,304 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Core.Tests;
+
+/// <summary>Wave 102, Act 1's missing quest pieces: the reward window (S→C 0xa8), SendOpenScreen (S→C 0x98 kinds), the quest
+/// objects (obelisks, rune stakes, the Grim Tangle's summon, Leitis, the bench, the quest chests) and the proximity
+/// triggers (the memorial gate, the skipped bosses).</summary>
+public class Act1QuestObjectsPoe2Tests
+{
+    static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+    static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
+    static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
+    static byte[] CtrlBuy(uint id) => Convert.FromHexString("00AD00" + id.ToString("X8") + "00");
+
+    const string Ruby = "Metadata/Items/Flasks/FourCharm8", Sapphire = "Metadata/Items/Flasks/FourCharm9",
+        Lute = "Metadata/Items/QuestItems/Gallows/Act1/Lute";
+
+    static Poe2Items.ItemType Type(string id, uint hash, string[]? components = null) =>
+        new(id, (int)(hash & 0xffff), id[(id.LastIndexOf('/') + 1)..], hash, 1, 1, 1, 1, components ?? ["Base", "Quest"]);
+
+    static readonly Dictionary<string, Poe2Items.ItemType> Types = new()
+    {
+        [Ruby] = Type(Ruby, 0x4000, ["Base"]),
+        [Sapphire] = Type(Sapphire, 0x4001, ["Base"]),
+        [Lute] = Type(Lute, 0x3000),
+        [Poe2QuestObjects.Runes[0]] = Type(Poe2QuestObjects.Runes[0], 0x5001),
+        [Poe2QuestObjects.Runes[1]] = Type(Poe2QuestObjects.Runes[1], 0x5002),
+        [Poe2QuestObjects.Runes[2]] = Type(Poe2QuestObjects.Runes[2], 0x5003),
+    };
+
+    static readonly string[] Flags =
+    [
+        "CanopyQuestRewardSeen", "OminousAltarsQuestRewardTaken", "UnaLuteSeenLute", "UnaLuteQuestHaveLute",
+        "TreeOfSoulsRunesTakenFromRenly", "TreeOfSoulsMentorReleased", "TreeOfSoulsRuneSpiked", .. Poe2QuestObjects.SpikedFlags,
+        .. Poe2QuestObjects.ObeliskFlags, "GraveyardKey1Held", "GraveyardKey2Held", "GraveyardKeysUsed", "BitterGuyGraveyardGateOpened",
+        "UnaHoodedOneInjuredGoToGrimTangle", "UnaGrimTangleSummonAllySummoned", "ExecutionerSlain", "ExecutionerFemaleNPCReturnToClearfell",
+    ];
+
+    static readonly Poe2Quests Quests = new(Flags, [new("G1_town", 0x3f70, 1, true)],
+        questItems: new Dictionary<string, Poe2Quests.QuestItem> { [Lute] = new("UnaLuteQuestHaveLute", "UnaLuteQuestDeliveredLute") },
+        offers: [new("TheOutcast", "OminousAltarsQuestRewardTaken", [(Ruby, 11, 1), (Sapphire, 11, 1)], Row: 5)]);
+
+    static readonly string[] NpcComponents =
+        ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"];
+
+    static readonly Poe2ServerObjects.ObjectType FinnType = new("Metadata/NPC/Four_Act1/Finn", NpcComponents,
+        Talk: [new(17, "QuestReward", Excludes: ["OminousAltarsQuestRewardTaken"], Start: ["CanopyQuestRewardSeen"], Offer: "TheOutcast")],
+        NpcRow: 284);
+
+    static readonly Poe2ServerObjects.ObjectType HoodedType = new("Metadata/NPC/Four_Act1/HoodedMentor", NpcComponents,
+        Talk: [new(10, "RespecPassivePoints", Script: "triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );\r\ntriggerer.FinishNPCChat();")],
+        NpcRow: 279);
+
+    static System.Text.Json.JsonElement[] State(string name, int value) =>
+        [System.Text.Json.JsonSerializer.SerializeToElement(name), System.Text.Json.JsonSerializer.SerializeToElement(value)];
+
+    // quest-objects.json's rows (scripts/re/poe2/quest_objects.py, build 26744644).
+    static readonly Poe2ServerObjects.ObjectType ObeliskType = new(Poe2QuestObjects.Obelisk,
+        ["Positioned", "BaseEvents", "Animated", "InteractionAction", "StateMachine", "Transitionable", "MinimapIcon", "ControlZone"],
+        "Metadata/Terrain/Doodads/Woods/RedVale/ArmorspikeCollapse1.ao",
+        [State("quest_drop", 0), State("activate", 0), State("unclickable", 0), State("helper_state", 0)]);
+
+    static Poe2ServerObjects.ObjectType StakeType(int k) => new(Poe2QuestObjects.Stakes[k],
+        ["Positioned", "BaseEvents", "Transitionable", "InteractionAction", "Animated", "MinimapIcon", "StateMachine", "Functions"],
+        $"Metadata/Terrain/Woods/GrimTangle/areatransitions/Root{k + 1}_rune_glow.ao",
+        [State("stabbed", 0), State("ready", 0), State("readyresume", 0)]);
+
+    static readonly Poe2ServerObjects.ObjectType LeitisType = new(Poe2QuestObjects.Leitis,
+        ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "StateMachine", "Functions", "Transitionable"],
+        "Metadata/NPC/NezMordanne/OghamFemale.ao",
+        [State("headless", 0), State("released", 0), State("helper_state", 0), State("awakened", 0)], NpcRow: 318);
+
+    static readonly Poe2ServerObjects.ObjectType SummonType = new(Poe2QuestObjects.SummonAllyGrimTangle,
+        ["Positioned", "InteractionAction", "Animated", "StateMachine", "MinimapIcon", "BaseEvents", "ControlZone"], null,
+        [State("activated", 0), State("visible", 1), State("initial_hide", 1)]);
+
+    static readonly Poe2Chests.ChestType LuteboxType = new(Poe2QuestObjects.Lutebox,
+        ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction", "MinimapIcon", "StateMachine"],
+        "Metadata/Chests/Chests/TutorialChest.ao", "Una's Lute Box", 40, 4, SharedStates: [State("open", 0)]);
+
+    // Ids: the first server object is 0x1001, the chests after them.
+    static InstanceSessionPoe2 Session(IEnumerable<string> flags, Poe2ServerObjects.ObjectType[] types, IReadOnlyList<ChestObjectPoe2>? chests = null,
+        bool window = false, bool screens = false, IReadOnlyList<Poe2QuestObjects.Trigger>? triggers = null) =>
+        new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types,
+            serverObjects: [.. types.Select((t, i) => Poe2ServerObjects.Of(t, 210 + i, 200))],
+            questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"), chests: chests)
+        { RewardWindow = window, OpenScreens = screens, QuestTriggers = triggers ?? [] };
+
+    static List<byte[]> Use(InstanceSessionPoe2 session, uint id, double at = 0)
+    {
+        session.Handle(Click(id), at);
+        session.Handle(InstanceCombatPoe2Tests.Release, at);
+        return [.. session.Tick(at + 3)];
+    }
+
+    [Fact]
+    public void Reward_window_message_is_0xa8_with_route_inventory_and_offer_row()
+    {
+        Assert.Equal(Convert.FromHexString("00A800" + "00000600" + "0005"), InstanceNpcsPoe2.QuestRewardWindow(0x600, 5));
+        Assert.Equal(Convert.FromHexString("00A800" + "00000600" + "8005"), InstanceNpcsPoe2.QuestRewardWindow(0x600, 5, flag: true));
+    }
+
+    [Fact]
+    public void An_offer_of_several_items_opens_the_reward_window_and_the_pick_gives_that_item()
+    {
+        var session = Session([], [FinnType], window: true);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+        var opened = session.Handle(Option(17), 4);
+
+        Assert.Contains(InstanceNpcsPoe2.QuestRewardWindow(InstanceNpcsPoe2.RewardInventoryId, 5), opened);
+        Assert.Equal(2, session.RewardChoices.Count);
+        Assert.DoesNotContain("OminousAltarsQuestRewardTaken", session.QuestFlags);
+        Assert.Empty(session.MainInventory);
+
+        uint sapphire = session.RewardChoices.Max();
+        var claimed = session.Handle(CtrlBuy(sapphire), 5);
+
+        Assert.Contains("OminousAltarsQuestRewardTaken", session.QuestFlags);
+        Assert.Equal(Types[Sapphire].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Empty(session.RewardChoices);
+        Assert.Contains(InstanceNpcsPoe2.Talk(0), claimed);
+    }
+
+    [Fact]
+    public void Without_the_window_the_first_item_is_given_as_before()
+    {
+        var session = Session([], [FinnType]);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+        var sent = session.Handle(Option(17), 4);
+
+        Assert.DoesNotContain(sent, m => m[0] == 0 && m[1] == InstanceNpcsPoe2.QuestRewardWindowId);
+        Assert.Equal(Types[Ruby].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+    }
+
+    [Fact]
+    public void Screen_table_gives_the_respec_tree_and_the_currency_exchange()
+    {
+        Assert.Equal(((byte)0x41, 1u), Poe2Screens.Parse("triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );"));
+        Assert.Equal(((byte)0x44, 0u), Poe2Screens.Parse("triggerer.SendOpenScreen( CurrencyExchangeWindow ); triggerer.FinishNPCChat();"));
+        Assert.Equal((byte)0, Poe2Screens.Kinds["WaypointScreen"]);
+        Assert.Equal((byte)1, Poe2Screens.Kinds["StashScreen"]);
+        Assert.Equal((byte)2, Poe2Screens.Kinds["GuildStashScreen"]);
+        Assert.Null(Poe2Screens.Parse("triggerer.FinishNPCChat();"));
+    }
+
+    [Fact]
+    public void Respec_option_opens_the_passive_tree_in_refund_mode_only_with_the_switch()
+    {
+        var on = Session([], [HoodedType], screens: true);
+        on.Handle(AreaGenerated, 0);
+        Use(on, 0x1001);
+        Assert.Contains(InstanceWaypointsPoe2.OpenUi(0x41, 1), on.Handle(Option(10), 4));
+
+        var off = Session([], [HoodedType]);
+        off.Handle(AreaGenerated, 0);
+        Use(off, 0x1001);
+        Assert.DoesNotContain(InstanceWaypointsPoe2.OpenUi(0x41, 1), off.Handle(Option(10), 4));
+    }
+
+    [Fact]
+    public void Quest_object_types_serialise_with_their_ot_components()
+    {
+        foreach (var t in new[] { ObeliskType, StakeType(0), LeitisType, SummonType })
+            Assert.True(ServerObjectPoe2.CanSerialize(t.Id, t.Components), t.Id);
+        Assert.True(ChestObjectPoe2.CanSerialize(LuteboxType.Components));
+        Assert.NotEmpty(Poe2ServerObjects.Of(ObeliskType, 1, 1).Blob());
+    }
+
+    [Fact]
+    public void Clicking_the_obelisks_opens_them_in_turn_and_drops_the_runes()
+    {
+        var session = Session([], [ObeliskType, ObeliskType]);
+        session.Handle(AreaGenerated, 0);
+        var first = Use(session, 0x1001);
+
+        Assert.Contains("TreeOfSoulsRedValeObeliskSeen", session.QuestFlags);
+        Assert.Equal(2, session.ServerObjects[0].TransitionState);
+        Assert.Equal(1, session.ServerObjects[0].State("quest_drop"));
+        Assert.Single(session.GroundItems);
+        Assert.Contains(InstanceProtocolPoe2.RemoveObject(0x1001), first);
+
+        Use(session, 0x1001, 5);                     // used already: nothing more
+        Assert.Single(session.GroundItems);
+        Use(session, 0x1002, 10);
+        Assert.Contains("TreeOfSoulsRedValeObeliskSeenTwo", session.QuestFlags);
+        Assert.Equal(2, session.ServerObjects[1].State("quest_drop"));
+        Assert.Equal(2, session.GroundItems.Count);
+    }
+
+    [Fact]
+    public void Obelisks_already_activated_are_created_open()
+    {
+        var session = Session(["TreeOfSoulsRedValeObeliskSeen"], [ObeliskType, ObeliskType]);
+        Assert.Equal(2, session.ServerObjects[0].TransitionState);
+        Assert.Equal(1, session.ServerObjects[1].TransitionState);
+    }
+
+    [Fact]
+    public void The_three_rune_stakes_release_the_hooded_one()
+    {
+        var none = Session([], [StakeType(0)]);
+        none.Handle(AreaGenerated, 0);
+        Use(none, 0x1001);
+        Assert.DoesNotContain(Poe2QuestObjects.SpikedFlags[0], none.QuestFlags);
+
+        var session = Session(["TreeOfSoulsRunesTakenFromRenly"], [StakeType(0), StakeType(1), StakeType(2)]);
+        Assert.All(session.ServerObjects, o => Assert.Equal(1, o.State("ready")));
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+        Use(session, 0x1002, 5);
+        Assert.Contains(Poe2QuestObjects.SpikedFlags[1], session.QuestFlags);
+        Assert.Equal(1, session.ServerObjects[0].State("stabbed"));
+        Assert.DoesNotContain("TreeOfSoulsMentorReleased", session.QuestFlags);
+        Use(session, 0x1003, 10);
+        Assert.Contains("TreeOfSoulsMentorReleased", session.QuestFlags);
+    }
+
+    [Fact]
+    public void The_grim_tangle_summon_point_brings_una()
+    {
+        var una = new Poe2ServerObjects.ObjectType(Poe2QuestObjects.UnaGrimTangle, NpcComponents, null, [State("spawned", 0), State("sing", 0)], NpcRow: 288);
+        var session = Session(["UnaHoodedOneInjuredGoToGrimTangle"], [SummonType, una]);
+        Assert.Equal(0, session.ServerObjects[1].State("spawned"));
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+
+        Assert.Contains("UnaGrimTangleSummonAllySummoned", session.QuestFlags);
+        Assert.Equal(1, session.ServerObjects[0].State("activated"));
+        Assert.Equal(1, session.ServerObjects[1].State("spawned"));
+    }
+
+    [Fact]
+    public void Una_is_placed_at_the_summon_point_only_with_her_serialisation_flag()
+    {
+        Poe2Areas.PlacedObject[] objects = [new(Poe2QuestObjects.SummonAllyGrimTangle, null, null, 418, 292, 0)];
+        Assert.Null(Poe2QuestObjects.UnaSummon(objects, new HashSet<string>()));
+        var una = Poe2QuestObjects.UnaSummon(objects, new HashSet<string> { "UnaHoodedOneInjuredGoToGrimTangle" });
+        Assert.Equal(Poe2QuestObjects.UnaGrimTangle, una!.Type);
+        Assert.InRange(Math.Abs(una.X - 418) + Math.Abs(una.Y - 292), 1, 10);
+    }
+
+    [Fact]
+    public void Leitis_is_released_after_the_executioner_and_leaves_with_her_return_flag()
+    {
+        var o = Poe2ServerObjects.Of(LeitisType, 0, 0);
+        Assert.Equal(0, o.ForFlags(new HashSet<string>()).State("released"));
+        Assert.Equal(3, o.ForFlags(new HashSet<string> { "ExecutionerSlain" }).State("released"));
+        Assert.Equal(1, o.ForFlags(new HashSet<string> { "ExecutionerSlain" }).TransitionState);
+        Assert.Equal(2, o.ForFlags(new HashSet<string> { "ExecutionerFemaleNPCReturnToClearfell" }).TransitionState);
+    }
+
+    [Fact]
+    public void The_lute_box_gives_the_lute_once_and_is_created_open_afterwards()
+    {
+        var box = Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string>(), new Random(1));
+        Assert.False(box.Opened);
+        Assert.True(Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string> { "UnaLuteQuestHaveLute" }, new Random(1)).Opened);
+
+        var session = Session([], [], [box]);
+        session.Handle(AreaGenerated, 0);
+        Use(session, session.ChestId(0));
+
+        Assert.Contains("UnaLuteSeenLute", session.QuestFlags);
+        Assert.Equal(Types[Lute].Hash, Assert.Single(session.GroundItems.Values).Item.TypeHash);
+    }
+
+    [Fact]
+    public void Near_the_memorial_gate_with_both_keys_the_keys_are_used()
+    {
+        Poe2Areas.PlacedObject[] objects = [new(Poe2QuestObjects.GateBlocker, null, null, 205, 205, 0)];
+        var triggers = Poe2QuestObjects.GateTriggers(objects).ToList();
+
+        var without = Session(["GraveyardKey1Held"], [], triggers: triggers);
+        without.Handle(AreaGenerated, 0);
+        without.Tick(1);
+        Assert.DoesNotContain("GraveyardKeysUsed", without.QuestFlags);
+
+        var session = Session(["GraveyardKey1Held", "GraveyardKey2Held"], [], triggers: triggers);
+        session.Handle(AreaGenerated, 0);
+        session.Tick(1);
+        Assert.Contains("GraveyardKeysUsed", session.QuestFlags);
+        Assert.Contains("BitterGuyGraveyardGateOpened", session.QuestFlags);
+    }
+
+    [Fact]
+    public void A_skipped_boss_spot_sets_its_seen_and_kill_flags_and_drops_its_item()
+    {
+        var skip = Poe2QuestObjects.BossSkip(205, 200, ["ExecutionerSlain"], Lute)!;
+        Assert.Equal(["ExecutionerSeen", "ExecutionerSlain"], skip.Sets);
+        Assert.Null(Poe2QuestObjects.BossSkip(0, 0, [], null));
+
+        var session = Session([], [], triggers: [skip]);
+        session.Handle(AreaGenerated, 0);
+        session.Tick(1);
+        Assert.Contains("ExecutionerSlain", session.QuestFlags);
+        Assert.Single(session.GroundItems);
+        session.Tick(2);
+        Assert.Single(session.GroundItems);
+    }
+}

@@ -39,6 +39,24 @@ public static class InstanceNpcsPoe2
     public static byte[] Talk(uint npcObjectId, byte mode = OpenDialogue, byte playerSlot = 0) =>
         new LoginWriter().U16(TalkId).U32(npcObjectId).U32(0).U8(0).U16(0).U8(mode).U8(playerSlot).ToArray();
 
+    public const ushort QuestRewardWindowId = 0xa8;
+
+    /// <summary>
+    /// S→C 0xa8 (wave 102; main factory case <c>0x142180efa</c>, class vtable <c>0x143520e38</c>, reader <c>0x1421662e0</c>):
+    /// the quest reward window, PoE1's 0x87 with the route byte. u8 route (+0x10), u32 BE the reward inventory (+0x18),
+    /// u16 BE the QuestRewardOffers row, bit 15 split off into a flag (+0x1e; the row & 0x7fff → +0x1c). The local
+    /// player's dispatcher (<c>0x1421160a0</c>, case <c>0x142116d6a</c>) sets the dialogue state +0x81d0 to 2, calls the
+    /// listeners at +0x12d0 with the inventory and the row, and plays "FourQuestReward" (UTF-16 at <c>0x14351dbd8</c>).
+    /// As PoE1's, the inventory (manager 1) is created first with the choices (0xdf, 0xde); the pick is taken to come back
+    /// as PoE1's did, the shop's buy (C→S 0xa9, or 0xad with Ctrl). Not 0xa6 (same layout, shared class
+    /// <c>0x1434fb900</c>; its dispatcher case is the default). Not seen live.
+    /// </summary>
+    public static byte[] QuestRewardWindow(uint inventoryId, ushort offerRow, bool flag = false) =>
+        new LoginWriter().U16(QuestRewardWindowId).U8(0).U32(inventoryId).U16((ushort)((offerRow & 0x7fff) | (flag ? 0x8000 : 0))).ToArray();
+
+    /// <summary>The reward window's inventory (manager 1), as PoE1's 0x600, apart from the shop tabs.</summary>
+    public const uint RewardInventoryId = 0x600;
+
     public const ushort ShopWindowId = 0xaf;
 
     /// <summary>

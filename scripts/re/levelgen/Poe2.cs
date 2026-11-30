@@ -177,6 +177,10 @@ static class Poe2
                     if (Environment.GetEnvironmentVariable("LEVELGEN_OBJECTS_OF") is { Length: > 0 } of)
                         foreach (var (o, i) in level.Objects.Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
                             Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y})");
+                    // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
+                    foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
+                    foreach (var p in level.Points.Where(p => p.Name.StartsWith("Metadata/", StringComparison.Ordinal)))
+                        Console.WriteLine($"   typed point {p.Name} ({p.X}, {p.Y})");
                 }
                 Shared.ResetHooks();
                 return 0;

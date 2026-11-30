@@ -36,6 +36,9 @@ public static class Poe2QuestTriggers
         // Reward" (MatriarchGatesRewardTaken, DirtyTransition()).
         ["Metadata/NPC/Four_Act3/OswaldZigguratEncampment"] = "OswaldG3IntroSeen",
         ["Metadata/NPC/Four_Act2/MarakethMatriarchWalk"] = "MatriarchGatesRewardTaken",
+        // Wave 102 (Game_POE2_QUEST_OBJECTS=1): Leitis leaves Ogham Village through a portal (her option 1's DirtyTransition).
+        // The camp's bench (Renly's tools drawn on it) is Poe2Benches.WithTransitions' (wave 106, Game_POE2_BENCHES=1).
+        [Poe2QuestObjects.Leitis] = "ExecutionerFemaleNPCReturnToClearfell",
     };
 
     /// <summary>The "seen" flag of an Act 1 boss, by its kill flag: set when the fight starts (QuestStates: "Kill the

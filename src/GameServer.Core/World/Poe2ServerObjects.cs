@@ -113,7 +113,7 @@ public static class Poe2ServerObjects
     public static ServerObjectPoe2 Of(ObjectType type, int x, int y, float rotation = 0, string? model = null) =>
         new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. type.States.Select(s => s.Default)])
             {
-                StateDefaults = type.States, StateRules = type.Rules, Talks = type.Talks, NpcRow = type.NpcRow,
+                StateDefaults = type.States, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
             };

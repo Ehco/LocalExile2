@@ -28,6 +28,10 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// Manor's stairs rooms pair by letter into in-area ways (PORTING-POE2.md wave 86).</summary>
     public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The Act 1 quest objects tiles place (<see cref="AreaObjects.Poe2QuestTiles"/>: Leitis, the rune stakes;
+    /// wave 102), apart from <see cref="Objects"/>, which a capture is compared with.</summary>
+    public IReadOnlyList<Poe2PlacedObject> QuestTiles { get; init; } = [];
+
     /// <summary>Every placed room's "entranceK" descriptions, several per room included (<see cref="Poe2Exits"/>).</summary>
     public IReadOnlyDictionary<string, Poe2EntranceSet> EntranceSets { get; init; } = new Dictionary<string, Poe2EntranceSet>();
 
@@ -75,7 +79,8 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, Poe2Objects.Of(files, result), AreaObjects.Rooms(result),
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
         { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
-          EntranceSets = Poe2Exits.Sets(result) };
+          EntranceSets = Poe2Exits.Sets(result),
+          QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))] };
     }
 
     /// <summary>The generated level against a capture (its walk grid of <paramref name="width"/> × <paramref name="height"/>
