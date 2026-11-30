@@ -123,7 +123,7 @@ public sealed partial class InstanceSessionPoe2
                 return sent;
             }
         }
-        Schedule(cast.Start + cast.Seconds * SpellRelease, t => SpellReleaseAt(c, t), cancellable: true);
+        Schedule(cast.Start + PlayerContact(cast.Effect?.Id ?? def.EffectId, cast.SkillId, cast.Seconds, SpellRelease), t => SpellReleaseAt(c, t), cancellable: true);
         return sent;
     }
 
