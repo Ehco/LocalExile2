@@ -125,13 +125,7 @@ public static class AttacksPoe2
         return end;
     }
 
-    /// <summary>Stun (ours, after PoE2's rules as the game describes them; not checked against the client): a monster's
-    /// stun threshold is its maximum life; each hit builds up its damage times (100 + the hit's stun multiplier) %. A hit
-    /// that alone reaches <see cref="LightStunShare"/> of the threshold interrupts the monster (a light stun, <see
-    /// cref="LightStunSeconds"/>); a build-up that reaches the threshold heavy-stuns it for <see cref="HeavyStunSeconds"/>
-    /// and starts again. The build-up is lost <see cref="StunDecaySeconds"/> after the last hit.</summary>
-    public const double LightStunShare = 0.15, LightStunSeconds = 0.35, HeavyStunSeconds = 3, StunDecaySeconds = 4;
-
-    /// <summary>A hit's stun build-up: its damage at the hit's stun multiplier (−100: none, Boneshatter's strike).</summary>
+    /// <summary>A hit's stun build-up before the physical and melee multipliers: its damage at the hit's stun multiplier
+    /// (−100: none, Boneshatter's strike). The light and heavy stun rules are <see cref="StunPoe2"/>'s (wave 82).</summary>
     public static double StunBuildup(int damage, int stunPercent) => Math.Max(0, damage * (100 + stunPercent) / 100.0);
 }
