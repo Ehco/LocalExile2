@@ -47,8 +47,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   The reported native picker mismatch still needs user verification; packet tests do not establish a UI fix.
   Protocol evidence, limits and client acceptance steps: [23](../docs/protocol/23-microtransactions.md) §4.
 - PoE2: the owned lists and equipping (`0x229`, `0x227`, `0x226`), bundles, mystery boxes, bought stash tabs and
-  Extra Character Slots are built but not seen live; a worn pet spawns no object yet.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 56–59.
+  Extra Character Slots are built but not seen live.
+  Worn cosmetics are drawn behind `Game_POE2_MTX_DRAW=1` (not seen live): skins, attachments and weapon effects in the
+  model's Inventories records and on the character screen, the cosmetic-only slots, the cosmetics' stats, and pets as
+  objects that follow the player.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 56–59, 94.
 
 ## Not working yet
 

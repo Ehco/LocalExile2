@@ -61,9 +61,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Known:** the PoE2 tree allocates, refunds server-side and saves (PORTING-POE2.md wave 28); the client does not let
   a refund click through yet.
-  The alternative Choose / Confirm messages are likely one id higher on this build: the builder `0x1409a5390` sends
-  wire `0x364` / `0x365`, while the code expects `0x363` / `0x364` (`InstancePassivesPoe2.ChooseAltId` `0x360`,
-  `ConfirmAltId` `0x361`; wave 87).
-- **Start:** check the alternative ids live and move them if the client sends `0x364` / `0x365`; the screen's refund
-  click (HANDOFF-POE2.md, "Wave 28 follow-ups"); weapon set allocation, jewel sockets and ascendancies.
+  The alternative Choose / Confirm are framed at their real ids, wire `0x364` / `0x365` = code `0x361` / `0x362`
+  (the apply loop `0x1409a5390`'s mode 2; wave 93), and not handled.
+  Quest respec points (The Lost Lute's 2) are not modelled (wave 97).
+- **Start:** which tree action sends mode 2 and what its two u16 carry, then handle it; the screen's refund click
+  (HANDOFF-POE2.md, "Wave 28 follow-ups"); weapon set allocation, jewel sockets and ascendancies; respec points.
 - **Done when:** every PoE2 tree action the client offers is answered as in the official game.

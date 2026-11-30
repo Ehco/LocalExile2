@@ -391,7 +391,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PoE2: unidentified magic and rare drops with the Scroll of Wisdom, modifier pools and weights per class, item
   bases and their properties, 432 uniques, data-driven loot, every crafting currency, vendors' stock and gambling are
   unit-tested but not seen live; runes, soul cores and omens cannot exist yet (their components are not decoded).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72.
+  Flasks follow the data: charges per kill by monster Power and rarity, the flask mods and global stats on a use, a
+  recovery ending at full; the flask bar takes flasks and charms in its open cells; charms trigger on their implicit
+  (ailments, damage taken, stun, a rare kill) with their buffs and immunities behind `Game_POE2_CHARMS=1`.
+  None of this is seen live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95.
 
 ## Not working yet
 

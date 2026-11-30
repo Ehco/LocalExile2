@@ -54,7 +54,9 @@ not framed" is code `0x351`.
 
 No log shows a sort or a destroy, and split stack (`0x99`) has been handled since wave 31. PoE2's inventory panel has
 no sort button, and its cursor item goes back to the inventory instead of being destroyed; no builder was found for
-either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live and answered (`0xde`).
+either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live and answered (`0xde`). Charms have no
+use message: they trigger by themselves (waves 92 and 95, `Game_POE2_CHARMS=1`), and a flask key on a charm's cell does
+nothing.
 
 ## The catalogue
 
@@ -365,6 +367,12 @@ The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats
 `life_` / `mana_` / `energy_shield_recovery_per_minute`, so mana is pool 1.
 
+The last four bytes of `0x1cd` (reader `0x1419a3de0`, hit `+0x89..+0x8c`, read unless the hit is a miss) are the
+heavy stun, freeze, electrocute and pin build-ups, each a small float (`0x141e47240`: e = byte >> 5,
+m = byte & 31, (1 + m/32) × 2^(e−7), or m × 2^−11 for e = 0; `0xff` full), as a share of the target's base threshold
+(wave 92). The server sends them with `Game_POE2_STUN_BAR=1` and zeros otherwise, as before; no other message sets
+the stun bar.
+
 The five "Buffer Underflow" reports (`0x31e`) in the logs all come from 2026-11-29 16:09–16:23, after an equipment
 change. That was the Actor's and the look's `0x2f9` going to the component one below their own (7 = PlayerClass,
 fixed then to Inventories 8 / Actor 9). No report followed in the later logs (about 1,500 `0x324`, 270 `0x2f9`,
@@ -381,5 +389,9 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
   - Still to see live: which tree action sends them (the loop's mode `[+0x2f0]` = 2), and what the two u16 carry.
 - **The leave report (`0x355`).** Its 868 bytes are not read. Read them to learn what the report carries; its size
   suggests performance figures.
+- **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind
+  `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
+  caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
+  plain `0x5b` from the pin is also to see.
 - **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping
   the order needs a field in the account's stash save.

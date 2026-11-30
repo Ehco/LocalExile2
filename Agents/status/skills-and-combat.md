@@ -1211,10 +1211,13 @@ and can require explicit recipes.
   off unless `Game_POE2_GROUND_EFFECTS=1`, and the client object is behind `Game_POE2_GROUND_OBJECTS=1`.
   Skill cooldowns and stored uses go in the skill record (its third u32 and `virtual_total_cooldown_count`) and are
   kept on the server with recovery and refusal without cost; endurance, frenzy and power charges are consumed by
-  skills, but nothing grants them yet.
+  skills and granted by their sources in the data (Killing Palm, Cull the Weak, Enduring Impact, Wing Blast, on-kill
+  stats, passives), with Character.ot's maximum of 3 and 15 s, and lost on death.
   Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
   key release (`0x1ad`) and a steady repeat rate.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84.
+  Monster hits on the player are split by their variety's damage types and apply chill, freeze, shock, ignite, poison
+  and bleed against GameConstants' numbers, behind `Game_POE2_PLAYER_AILMENTS=1`.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95.
 
 ## Not working yet
 

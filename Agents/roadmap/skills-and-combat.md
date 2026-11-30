@@ -37,16 +37,17 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
   The GroundEffect component is decoded and the grounds run server-side, off by default (wave 81); cooldowns and
   stored uses go in the skill record (wave 83); held skills follow the client's continuations (wave 84).
   None of these is seen live.
-- **Start:** the live checks of waves 81, 83 and 84 (the ground object drawn with `Game_POE2_GROUND_OBJECTS=1`, the
-  bar's sweep, a held Chaos Bolt).
+- **Start:** the live checks of waves 81, 83, 84, 92 and 95 (the ground object drawn with
+  `Game_POE2_GROUND_OBJECTS=1`, the bar's sweep, a held Chaos Bolt, the player's ailment buffs, charges from Killing
+  Palm and whether the client drops them on death).
   Grounds: the player's chill, shock and slows (tar, oil, quicksand), consecrated ground, the attack skills' and
   supports' grounds, the component update (slot 22).
-  Charge sources (heavy stun, armour break, Disengage's parry, kills, items) and the per-skill effects of consumed
-  charges.
+  The charge sources left (armour break itself, parry, block, perfect timing, combo, critical hits) and the per-skill
+  effects of consumed charges; the chill's slow on the server's walk estimate (wave 92).
   The end of a lockstep channel on release (the S→C `0x1ca` layout) and combo stages (Whirling Slash, Tempest Bell).
   Player stun from monster hits (`Game_POE2_STUN=1`), checked live.
-  The mana pool index of `0x1cf`: the code sends 1 (the Life handler `0x141d9c120` reads 4 as ward), while wave 32's
-  notes said 4; check that mana updates land on the mana globe.
+  The mana pool index of `0x1cf`: the code sends 1, which the Life handler `0x141d9c120` confirms (wave 93); check
+  that mana updates land on the mana globe.
   The client's own on/off message for persistent Spirit skills (today they switch on by themselves).
 - **Done when:** ground effects draw on the client, the skill bar shows cooldowns and charges, buffs end on screen,
   and persistent skills toggle as in the official game.
