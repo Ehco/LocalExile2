@@ -238,6 +238,7 @@ public sealed partial class InstanceSessionPoe2
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
+        if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
             // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos Bolt is
@@ -669,7 +670,7 @@ public sealed partial class InstanceSessionPoe2
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
         foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         if (_monsterLife[i] == 0)
-            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now))) yield return m;   // wave 95
+            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
         foreach (var m in KitAfterDamage(i, now)) yield return m;   // wave 96: on-death skills
     }

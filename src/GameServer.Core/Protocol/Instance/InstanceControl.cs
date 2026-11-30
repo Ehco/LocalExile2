@@ -63,7 +63,8 @@ public static class InstanceControl
 /// "set_character_slots" (Ticket, CharacterSlots, ShopPoints) → its account's bought character slots and shop points in
 /// one write (wave 59);
 /// "set_skill_slots" (Ticket, Values) → its whole skill bar; "set_guild" (Ticket, Guild) → its account's guild (wave 60;
-/// "set_items" with GuildStash saves the guild stash with the inventory). "resolve" returns all of them.
+/// "set_items" with GuildStash saves the guild stash with the inventory); "set_atlas" (Ticket, Atlas) → its endgame Atlas
+/// seed and completed nodes (wave 105). "resolve" returns all of them.
 /// </summary>
 public sealed record ControlRequest
 {
@@ -110,6 +111,8 @@ public sealed record ControlRequest
     /// <summary>"set_items": the account's whole PoE2 guild stash (null: unchanged), saved with <see cref="Items"/> (and
     /// <see cref="Stash"/>) in one write (wave 60).</summary>
     public List<SavedItem>? GuildStash { get; init; }
+    /// <summary>"set_atlas": the character's endgame Atlas seed and completed nodes (wave 105).</summary>
+    public SavedAtlasPoe2? Atlas { get; init; }
 }
 
 public sealed record ControlResponse
@@ -178,6 +181,8 @@ public sealed record ControlResponse
     /// <summary>"resolve": the account's guild (null: none) and its guild stash's items (wave 60).</summary>
     public SavedGuild? Guild { get; init; }
     public List<SavedItem>? GuildStash { get; init; }
+    /// <summary>"resolve": the character's endgame Atlas (null: none saved; wave 105).</summary>
+    public SavedAtlasPoe2? Atlas { get; init; }
 }
 
 public sealed record ControlInstance(ulong Id, long CreatedUnix, int SecondsLeft, List<string> Players);

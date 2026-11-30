@@ -63,6 +63,7 @@ public enum CharacterClass { Scion, Marauder, Ranger, Witch, Duelist, Templar, S
 /// owned ones are the account's (<see cref="Account.Poe2Microtransactions"/>), what is worn is the character's.</param>
 /// <param name="Poe2Checkpoints">PoE2: the lit checkpoints per area ("set_checkpoints"): lit checkpoints are the
 /// character's, kept between sessions (live 2026-11-29 they were only kept while the Gateway ran).</param>
+/// <param name="Poe2Atlas">PoE2: the endgame Atlas's seed and completed nodes ("set_atlas"; wave 105).</param>
 public sealed record Character(
     Guid Id, Guid AccountId, string Name, CharacterClass Class, int Level,
     string League, string AreaId, DateTimeOffset CreatedUtc, DateTimeOffset LastPlayedUtc, string? LastTown = null,
@@ -70,7 +71,12 @@ public sealed record Character(
     IReadOnlyList<string>? Waypoints = null, IReadOnlyList<int>? Passives = null, uint Experience = 0, uint Gold = 0,
     IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null, IReadOnlyList<int>? SkillSlots = null,
     byte WeaponSet = 0, IReadOnlyList<SavedCosmeticPoe2>? Poe2Cosmetics = null,
-    IReadOnlyList<SavedCheckpointsPoe2>? Poe2Checkpoints = null);
+    IReadOnlyList<SavedCheckpointsPoe2>? Poe2Checkpoints = null, SavedAtlasPoe2? Poe2Atlas = null);
+
+/// <summary>A PoE2 character's endgame Atlas (wave 105, "set_atlas"; Game_POE2_ENDGAME=1): the seed of its node layout
+/// (World.Poe2Atlas.Generate) and the nodes it has completed. Null on a character that never ran a map (older saves
+/// load as before).</summary>
+public sealed record SavedAtlasPoe2(uint Seed, IReadOnlyList<int> Completed);
 
 /// <summary>A PoE2 area's lit checkpoints as the character record keeps them: the area's WorldAreas HASH16 and the lit
 /// checkpoints' order among the area's checkpoints, in activation order.</summary>
