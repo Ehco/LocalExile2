@@ -261,6 +261,7 @@ public sealed partial class InstanceSessionPoe2
         var ctx = Context(i);
         for (int h = 0; h < Math.Max(1, move.Hits); h++)
             ScheduleBossHit(i, b, cast, cast.HitAt + h * move.RepeatSeconds);
+        BossMoveLeavesGround(i, b, cast);   // wave 81: a ground skill's ground (InstanceSessionPoe2.GroundEffects.cs)
         if (move.Shape == BossShape.Summon && move.Variety is { } variety)
             foreach (var m in ctx.Summon(variety, move.Count, aim, 8, now)) yield return m;
         if (move.Use is { } use) foreach (var m in use(ctx, cast)) yield return m;
@@ -479,6 +480,9 @@ public sealed class BossContextPoe2
     readonly InstanceSessionPoe2 _session;
 
     internal BossContextPoe2(InstanceSessionPoe2 session, int index) => (_session, Index) = (session, index);
+
+    /// <summary>The session (helpers of other files: the grounds, BossGroundPoe2).</summary>
+    internal InstanceSessionPoe2 Session => _session;
 
     /// <summary>The boss's index among the area's monsters.</summary>
     public int Index { get; }
