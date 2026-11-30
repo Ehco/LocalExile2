@@ -134,7 +134,7 @@ public sealed partial class InstanceSessionPoe2
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
         // from building after the first one.
         bool channel = Poe2SpellKeys.Channels.Contains(key);
-        if (!(channel && repeat) && !CooldownReady(skillId, cast.Combat, now)) return [];
+        if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (!SpendMana(skillId, out var spent)) { if (repeat) _held = null; return []; }
         CancelAttack(now);
         _approach = null;
@@ -144,6 +144,7 @@ public sealed partial class InstanceSessionPoe2
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();
+        var charges = ConsumeSkillCharges(cast, now);   // wave 83: before the behaviour, which reads ConsumedCharges
         if (behaviour.Echo)
         {
             var at = cast.AimCell;
@@ -152,6 +153,7 @@ public sealed partial class InstanceSessionPoe2
         }
         sent.AddRange(behaviour.Use(this, cast));
         sent.AddRange(spent);
+        sent.AddRange(charges);
         return sent;
     }
 
@@ -202,38 +204,7 @@ public sealed partial class InstanceSessionPoe2
         return [];
     }
 
-    // ---- Cooldowns and stored uses ------------------------------------------------------------------------------------
-
-    // skill id → when each spent use comes back (a skill with StoredUses n has n uses; GEPL Cooldown each).
-    private readonly Dictionary<uint, List<double>> _cooldowns = [];
-
-    /// <summary>Whether a skill can be used at <paramref name="now"/>: it has no cooldown (GEPL Cooldown 0), or fewer
-    /// of its uses (StoredUses, at least 1) are recharging than it has.</summary>
-    internal bool CooldownReady(uint skillId, Poe2Gems.Combat? combat, double now)
-    {
-        if (combat is not { CooldownMs: > 0 }) return true;
-        if (!_cooldowns.TryGetValue(skillId, out var spent)) return true;
-        spent.RemoveAll(t => t <= now);
-        return spent.Count < Math.Max(1, combat.Uses);
-    }
-
-    // A use spends one: it comes back a cooldown after the previous spent one (uses recharge one at a time). The
-    // supports may change the cooldown (AdjustCooldown).
-    private void StartCooldown(SkillCastPoe2 cast)
-    {
-        if (cast.Combat is not { CooldownMs: > 0 } combat) return;
-        double seconds = combat.CooldownMs / 1000.0;
-        AdjustCooldown(cast, ref seconds);
-        var spent = _cooldowns.TryGetValue(cast.SkillId, out var list) ? list : _cooldowns[cast.SkillId] = [];
-        double from = spent.Count > 0 ? Math.Max(cast.Start, spent.Max()) : cast.Start;
-        spent.Add(from + Math.Max(0, seconds));
-    }
-
-    /// <summary>When a skill's next use is free again (null: now).</summary>
-    public double? CooldownEnds(uint skillId)
-    {
-        lock (_lock) return _cooldowns.TryGetValue(skillId, out var spent) && spent.Count > 0 ? spent.Min() : null;
-    }
+    // ---- Cooldowns and stored uses: InstanceSessionPoe2.Cooldowns.cs (wave 83) ------------------------------------------
 
     // ---- The scheduler -----------------------------------------------------------------------------------------------
 
@@ -260,8 +231,8 @@ public sealed partial class InstanceSessionPoe2
     private void ShiftSkillEngine(double seconds)
     {
         for (int i = 0; i < _scheduled.Count; i++) _scheduled[i] = _scheduled[i] with { At = _scheduled[i].At + seconds };
-        foreach (var spent in _cooldowns.Values)
-            for (int i = 0; i < spent.Count; i++) spent[i] += seconds;
+        _skillCooldowns.Shift(seconds);
+        _charges.Shift(seconds);
         foreach (var b in _buffs.Values) b.Ends += seconds;
     }
 
@@ -329,11 +300,10 @@ public sealed partial class InstanceSessionPoe2
     // Hooks for one generic pass over a cast's supports (K4's InstanceSessionPoe2.Supports.cs may implement them; an
     // unimplemented one is a no-op): the cast before it runs (more projectiles, damage, radius, action time), a hit's
     // damage before it lands (conditional more, culling), what follows a hit (leech, life on cull), and a use's
-    // cooldown (Hourglass's added cooldown, cooldown recovery).
+    // cooldown (Hourglass's added cooldown, cooldown recovery: SkillCooldownPoe2.Of since wave 83).
     partial void ApplySupportModifiers(ref SkillCastPoe2 cast);
     partial void BeforeSkillHit(SkillCastPoe2 cast, int monster, ref int damage);
     partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int damage, double now, List<byte[]> sent);
-    partial void AdjustCooldown(SkillCastPoe2 cast, ref double cooldownSeconds);
 
     /// <summary>Damage without a hit (damage over time, a degen): 0x1cf only, and the death at 0.</summary>
     internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now) =>
