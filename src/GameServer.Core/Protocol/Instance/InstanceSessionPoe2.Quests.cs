@@ -82,7 +82,7 @@ public sealed partial class InstanceSessionPoe2
         // A flag with a QuestStaticRewards row (a skill book used, a Spirit Draught ...): the tree again with the new
         // point totals, and the player's stats again with the reward's stats.
         var rewards = _quests.PassivePoints(added);
-        if (rewards.Points != 0 || rewards.WeaponSetPoints != 0) yield return PassivesMessage();
+        if (rewards.Points != 0 || rewards.WeaponSetPoints != 0 || AscendancyPointsOf(added) != 0) yield return PassivesMessage();
         if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
         for (int i = 0; i < _objects.Length; i++)
         {
