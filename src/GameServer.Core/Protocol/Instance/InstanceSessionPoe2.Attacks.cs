@@ -267,7 +267,10 @@ public sealed partial class InstanceSessionPoe2
         yield return melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null);
-        foreach (var m in DamageMonster(i, _random.Next(minimum, Math.Max(minimum, maximum) + 1), now, stun)) yield return m;
+        int damage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
+        _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
+        try { foreach (var m in DamageMonster(i, damage, now, stun)) yield return m; }
+        finally { _stunHitMelee = false; }
     }
 
     // The projectiles' flight since the last tick (as the monsters' shots: FlightStep cells at a time, stopped by walls).
@@ -340,39 +343,5 @@ public sealed partial class InstanceSessionPoe2
             if (d <= nearest) (best, nearest) = (i, d);
         }
         return best;
-    }
-
-    // Each monster's stun: its build-up, the last hit and the end of a stun.
-    private double[] _stunBuildup = [], _stunLastHit = [], _stunnedUntil = [];
-
-    /// <summary>Whether the i-th monster is stunned at <paramref name="now"/> (light or heavy; <see cref="AttacksPoe2.HeavyStunSeconds"/>).</summary>
-    public bool MonsterStunned(int i, double now) { lock (_lock) return i < _stunnedUntil.Length && now < _stunnedUntil[i]; }
-
-    /// <summary>The i-th monster's stun build-up as a share of its threshold (its maximum life).</summary>
-    public double MonsterStunShare(int i) { lock (_lock) return i < _stunBuildup.Length ? _stunBuildup[i] / Math.Max(1, (int)_monsters[i].Object.Life) : 0; }
-
-    // A hit's stun on the i-th monster (AttacksPoe2's rules): a light stun interrupts its action, a heavy one holds it
-    // HeavyStunSeconds. Both stop its walk and drop the swing in progress; nothing is sent for the stun itself (the
-    // client's stun bar and animation are not mapped).
-    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
-    {
-        if (_stunBuildup.Length != _monsters.Count)
-            (_stunBuildup, _stunLastHit, _stunnedUntil) = (new double[_monsters.Count], new double[_monsters.Count], new double[_monsters.Count]);
-        if (_monsterLife[i] <= 0) yield break;
-        if (now - _stunLastHit[i] > AttacksPoe2.StunDecaySeconds) _stunBuildup[i] = 0;
-        _stunLastHit[i] = now;
-        double threshold = Math.Max(1, (int)_monsters[i].Object.Life), added = AttacksPoe2.StunBuildup(damage, stunPercent);
-        _stunBuildup[i] += added;
-        double until;
-        if (_stunBuildup[i] >= threshold) { until = now + AttacksPoe2.HeavyStunSeconds; _stunBuildup[i] = 0; }
-        else if (added >= threshold * AttacksPoe2.LightStunShare) until = now + AttacksPoe2.LightStunSeconds;
-        else yield break;
-        _stunnedUntil[i] = Math.Max(_stunnedUntil[i], until);
-        if (i >= _monsterStates.Length) yield break;
-        var s = _monsterStates[i];
-        s.Hit = null;
-        s.FreeAt = Math.Max(s.FreeAt, until);
-        s.NextDecision = Math.Max(s.NextDecision, until);
-        if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
     }
 }

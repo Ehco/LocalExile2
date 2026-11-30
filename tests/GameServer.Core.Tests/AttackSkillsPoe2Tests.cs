@@ -217,9 +217,28 @@ public class AttackSkillsPoe2Tests
 
         Assert.InRange(session.MonsterLife(0), 8, 32);
         Assert.True(session.MonsterStunned(0, 0.5));
-        Assert.True(session.MonsterStunned(0, 3.2));                       // heavy: 3 s
-        Assert.False(session.MonsterStunned(0, 3.4));
+        Assert.True(session.MonsterHeavyStunned(0, 2.2));                  // heavy: 2 s (Monster.ot)
+        Assert.False(session.MonsterStunned(0, 2.4));
         Assert.Equal(0, session.MonsterStunShare(0));                       // the build-up starts again
+    }
+
+    [Fact]
+    public void With_the_switch_a_heavy_stun_is_shown_on_the_monster_and_taken_off_at_its_end()
+    {
+        var session = InWorld(null, Heavy, 40, (201, 200));
+        session.StunMessages = true;
+        uint monster = session.MonsterId(0);
+
+        session.Handle(UseOn(GemId, monster, 201, 200), 0);
+        var hit = session.Tick(0.4).ToList();
+
+        // After its life: the HeavyStun animation for 2 s (the hit at 0.303 s, so a little less from the tick) and the stat.
+        int life = hit.FindIndex(m => m[0] == 0x01 && m[1] == 0xcf && BitConverter.ToUInt32([.. m.AsSpan(2, 4).ToArray().Reverse()]) == monster);
+        int anim = hit.FindIndex(m => m[0] == 0x01 && m[1] == 0xfc);
+        Assert.True(life >= 0 && anim > life);
+        Assert.Equal(StunPoe2.HeavyStunAnimation, (ushort)(hit[anim][^2] << 8 | hit[anim][^1]));
+        Assert.Contains(InstanceCombatPoe2.StatsUpdate(monster, [(StunPoe2.IsHeavyStunnedKey, 1)]), hit);
+        Assert.Contains(InstanceCombatPoe2.StatsUpdate(monster, [(StunPoe2.IsHeavyStunnedKey, 0)]), session.Tick(2.5));
     }
 
     [Fact]
