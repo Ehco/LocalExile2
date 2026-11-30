@@ -93,7 +93,8 @@ public class MonsterEmergePoe2Tests
         Assert.Empty(session.Tick(0.99));
         var swing = session.Tick(1.0);
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(First, 203, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), MonsterAiPoe2Tests.SwingAtPlayer(swing));
+            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+            MonsterAiPoe2Tests.SwingAtPlayer(swing));
     }
 
     [Fact]

@@ -183,9 +183,11 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(ResyncIfDrifted(i, now));
         double slow = MonsterActionSpeed(i, now);
         double seconds = move.ActionSeconds / slow, delay = move.DelaySeconds / slow;
-        // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length.
+        // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length; the
+        // action's own sequence seeds the clip the client picks.
+        s.SwingSequence = NextActionSequence(MonsterId(i));
         if (ClockedAction(_monsters[i], move.Animation, at, move.FromReach ? foe : player, (int)Math.Round(move.ActionSeconds * 1000),
-                move.Kind == MonsterMoveKind.Melee) is { } clocked)
+                move.Kind == MonsterMoveKind.Melee, s.SwingSequence) is { } clocked)
             (seconds, delay) = (clocked.Duration / slow, Math.Min(clocked.Contact, clocked.Duration) / slow);
         if (move.CooldownSeconds > 0) k.Ready[move] = now + move.CooldownSeconds;
         (s.SwingFrom, s.Throw, s.Hit) = (at, false, null);
@@ -295,7 +297,8 @@ public sealed partial class InstanceSessionPoe2
             if (BossGroundSpec(ground.AsBossSkill(), aim, hit, $"kit:{i}:{ground.Id}") is { } spec)
                 Schedule(now + delay, t => MonsterAlive(i) ? AddGround(spec, t) : []);
         }
-        sent.Add(InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, move.SkillId, MonsterActionFlags, target));
+        sent.Add(InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, move.SkillId, MonsterActionFlags, target,
+            s.SwingSequence));
         if (move.Kind == MonsterMoveKind.Melee && target == PlayerId && SwingHitOnPlayer(i, at, player) is { } synced) sent.Add(synced);
         return sent;
     }

@@ -478,7 +478,7 @@ public sealed partial class InstanceSessionPoe2
             // A bolt at the ground: what it strikes is decided when it leaves, along its flight (ReleaseBolts). Chosen at
             // the click, a monster that walked into its way during the cast was flown through (live 2026-11-29).
             double swing = Math.Max(now, _attackFreeAt), seconds = attack.AttackMs / 1000.0;
-            _groundBolts.Add(new(attack, aim, swing + seconds * SpellReleasePoint));
+            _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint)));
             _attackFreeAt = swing + seconds;
         }
         return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
@@ -606,7 +606,8 @@ public sealed partial class InstanceSessionPoe2
         var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
         double arrive = now + walk / _walkSpeed, swing = Math.Max(arrive, _attackFreeAt);
         double seconds = attack.AttackMs * (GemCombat(skillId)?.ActionTimeMultiplier ?? 1) / 1000.0;   // the supports' speed (wave 46 follow-up)
-        double released = swing + seconds * (attack.Projectile ? SpellReleasePoint : ContactPoint);
+        // The contact of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier share.
+        double released = swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, attack.Projectile ? SpellReleasePoint : ContactPoint);
         // A projectile then flies to the monster.
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
         _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId);

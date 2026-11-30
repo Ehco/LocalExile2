@@ -100,6 +100,11 @@ public sealed class Poe2AnimationClips
     /// that does not time its actions by the clip (action_attack_or_cast_time_uses_animation_length unset).
     /// </summary>
     public (SwingTiming? Timing, string? Gap) Swing(string varietyId, string key, ushort sequence, string? model,
+        (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee) =>
+        Swing(varietyId, key, sequence, null, model, facing, target, attackSeconds, melee);
+
+    // The same with the pool entry chosen by the caller (entry), instead of by the selector (the coverage report).
+    (SwingTiming? Timing, string? Gap) Swing(string varietyId, string key, ushort sequence, int? entry, string? model,
         (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee)
     {
         if (!_varieties.TryGetValue(varietyId, out var v)) return (null, "no clips for the variety");
@@ -112,7 +117,7 @@ public sealed class Poe2AnimationClips
         SwingTiming? first = null;
         foreach (var ao in aos)
         {
-            var (t, gap) = SwingOn(v, ao, key, pool, sequence, facing, target, attackSeconds, melee);
+            var (t, gap) = SwingOn(v, ao, key, pool, sequence, entry, facing, target, attackSeconds, melee);
             if (t is null) return (null, gap);
             if (first is null) first = t;
             else if (Math.Abs(first.ContactSeconds - t.ContactSeconds) > 1e-6 || Math.Abs(first.DurationSeconds - t.DurationSeconds) > 1e-6)
@@ -121,7 +126,7 @@ public sealed class Poe2AnimationClips
         return (first, null);
     }
 
-    (SwingTiming?, string?) SwingOn(Variety v, string ao, string key, Entry[] pool, ushort sequence, (double X, double Y) facing,
+    (SwingTiming?, string?) SwingOn(Variety v, string ao, string key, Entry[] pool, ushort sequence, int? entryIndex, (double X, double Y) facing,
         (double X, double Y) target, double attackSeconds, bool melee)
     {
         var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
@@ -138,7 +143,7 @@ public sealed class Poe2AnimationClips
                 && !(e.MinSpeed is { } c && c > speed) && !(e.MaxSpeed is { } d && speed >= d);
             allowed[n] = ((uint)Math.Max(0, Math.Round(e.Weight ?? 1)), ok);
         }
-        int pick = Poe2AnimationClock.Select(sequence, allowed);
+        int pick = entryIndex ?? Poe2AnimationClock.Select(sequence, allowed);
         if (pick < 0) return (null, $"{key}: no pool entry passes");
         var entry = pool[pick];
         var clip = clips[pick]!;
@@ -155,15 +160,16 @@ public sealed class Poe2AnimationClips
         }
         else if (melee && clip.Patterns is { Length: > 0 } patterns)
         {
+            // The first hit is the earliest of the clip's patterns, so every pattern must be timed: one the server cannot
+            // time could hit first.
+            if (patterns.Select(Poe2AnimationClock.Unported).FirstOrDefault(r => r is not null) is { } unported)
+                return (null, $"{key}: {entry.Clip}'s damage pattern {unported}");
             double? best = null;
             foreach (var p in patterns)
                 if (Poe2AnimationClock.SweepProgress(p, facing, target) is { } progress
                     && Poe2AnimationClock.FractionAt(p.Keys, progress) is { } fraction)
                     best = Math.Min(best ?? double.MaxValue, fraction);
-            if (best is null)
-                return (null, patterns.Any(p => p.Shape == "Circle" && p.Direction is "Left" or "Right")
-                    ? $"{key}: {entry.Clip}'s sweep does not cover the target's bearing"
-                    : $"{key}: {entry.Clip}'s damage pattern ({string.Join(", ", patterns.Select(p => $"{p.Shape}/{p.Direction}").Distinct())}) is not ported");
+            if (best is null) return (null, $"{key}: {entry.Clip}'s sweep does not cover the target's bearing");
             contactMs = (int)Math.Round(best.Value * clip.Length);
             source = "sweep";
         }
@@ -180,9 +186,10 @@ public sealed class Poe2AnimationClips
     }
 
     /// <summary>
-    /// The startup report: for every variety with a Melee key, whether its swing (sequence 0xffff, as the server sends
-    /// its 0x1c8, a target <paramref name="targetCells"/> straight ahead) is timed by its sweep, its contact event, or is a
-    /// gap, and the gaps counted by reason (the reason's text before the clip name).
+    /// The startup report: for every variety with a Melee key, whether every entry of its pool (the monsters' actions
+    /// carry their own sequences, so any entry can play) is timed, a target <paramref name="targetCells"/> straight
+    /// ahead: by a sweep (any entry timed by its damage pattern), by contact events only, or a gap (the first entry's
+    /// reason), and the gaps counted by reason (the reason's text after the clip name).
     /// </summary>
     public (int Varieties, int Sweep, int Contact, Dictionary<string, int> Gaps) MeleeCoverage(double targetCells = 6)
     {
@@ -190,17 +197,25 @@ public sealed class Poe2AnimationClips
         var gaps = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var (id, v) in _varieties)
         {
-            if (!v.Acts.ContainsKey("Melee")) continue;
+            if (!v.Acts.TryGetValue("Melee", out var k)) continue;
             n++;
-            var (t, gap) = Swing(id, "Melee", 0xffff, null, (0, targetCells), (0, targetCells), 1, melee: true);
-            if (t?.Source == "sweep") sweep++;
-            else if (t is not null) contact++;
-            else
+            string? gap = null;
+            bool swept = false;
+            for (int e = 0; e < Math.Max(1, k.Pool?.Length ?? 0) && gap is null; e++)
             {
-                string reason = gap!.Contains(": ") ? gap[(gap.IndexOf(": ", StringComparison.Ordinal) + 2)..] : gap;
-                reason = System.Text.RegularExpressions.Regex.Replace(reason, @"^\S+('s)? ", "");
-                gaps[reason] = gaps.GetValueOrDefault(reason) + 1;
+                var (t, g) = Swing(id, "Melee", 0xffff, e, null, (0, targetCells), (0, targetCells), 1, melee: true);
+                gap = g;
+                swept |= t?.Source == "sweep";
             }
+            if (gap is null)
+            {
+                if (swept) sweep++;
+                else contact++;
+                continue;
+            }
+            string reason = gap.Contains(": ") ? gap[(gap.IndexOf(": ", StringComparison.Ordinal) + 2)..] : gap;
+            reason = System.Text.RegularExpressions.Regex.Replace(reason, @"^\S+('s)? ", "");
+            gaps[reason] = gaps.GetValueOrDefault(reason) + 1;
         }
         return (n, sweep, contact, gaps);
     }
