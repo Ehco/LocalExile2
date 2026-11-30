@@ -74,6 +74,8 @@ public sealed partial class InstanceSessionPoe2
                 _playerEnergyShield = _maximumEnergyShield;
                 yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
             }
+            // And the flasks' charges (wave 87): PoE2 refills flasks in town, as resurrecting does here.
+            foreach (var change in RefillFlaskCharges()) yield return change;
         }
         double elapsed = Math.Max(0, now - _manaRegenFrom);
         _manaRegenFrom = now;
@@ -137,6 +139,12 @@ public sealed partial class InstanceSessionPoe2
     {
         _playerMana = _maximumMana;
         _recoveries.Clear();
+        return RefillFlaskCharges();
+    }
+
+    // Every flask not full back to its most charges (0xde per flask refilled).
+    private IEnumerable<byte[]> RefillFlaskCharges()
+    {
         foreach (var entry in _flasks.Items.ToList())
         {
             if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges >= flask.MaxCharges) continue;

@@ -291,6 +291,8 @@ partial class Program
                     (items, stash, guildStash) => _ = SavePoe2ItemsAndGuildStash(remote, opening.Ticket, items, stash, guildStash),
                     Poe2GuildLeaderType);
                 session.GuildLog = line => Console.WriteLine($"[gateway] {remote} guild: {line}");
+                // Wave 87: the client's own error reports (C→S 0x31e; "Buffer Underflow" = a server message read short).
+                session.ClientErrorLog = text => Console.WriteLine($"[gateway] {remote} client error report: {text}");
                 if (Poe2MtxTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2Microtransactions.DefaultPath}: shop purchases are refused (scripts/re/poe2/mtx.py)");
                 if (Poe2Trace)
@@ -335,6 +337,8 @@ partial class Program
                                 _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
                         }
                     }
+                    // Exit to Character Selection (C→S 0x173, wave 87): closing the connection is the answer, as PoE1's 0x153.
+                    if (session.ExitRequested) { reason = "exit to character selection (0x173)"; break; }
                     if (session.LeavingTo is not null && leavingSince is null) leavingSince = clock.Elapsed.TotalSeconds;
                     if (leavingSince is { } since && !transferred
                         && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
