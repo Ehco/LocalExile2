@@ -334,9 +334,9 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x35a` | `0x35d` | - | writer: `2 1 4 4` | `0x14025d830` |  | Not handled (catalogued, not seen live) |
 | `0x35b` | `0x35e` | - | writer: `2 1 4 4 1` | `0x140bf9362` (+3) |  | Not handled (catalogued, not seen live) |
 | `0x35f` | `0x362` | ShopAnalytics | u8 route, u32, u8, u8 (MTXOpen / MTXClose / "Buying pack") | `0x1406f57b0` | 8 | Not handled (not seen: the "0x362" in the logs is the 0x358 report) |
-| `0x360` | `0x363` | ChoosePassiveAlt | see InstancePassivesPoe2 | - |  | Handled |
-| `0x361` | `0x364` | ConfirmPassiveAlt | see InstancePassivesPoe2 | `0x1409a5390` |  | Handled |
-| `0x362` | `0x365` | - | writer: `2 1 2` | `0x1409a5390` |  | Not handled (catalogued, not seen live) |
+| `0x360` | `0x363` | - | no C→S builder on this build (wave 93) | - |  | Not framed |
+| `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16, u16 (class `0x1434fc540`, as `0x46`) | `0x1409a5390` |  | Framed (wave 93), not handled |
+| `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 (class `0x1434fb5e8`, as `0x47`) | `0x1409a5390` |  | Framed (wave 93), not handled |
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x365` | `0x368` | - | writer: `2 1 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
@@ -345,15 +345,40 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 The builder list's ids `0x0`–`0x1b` that are missing here belong to the login connection's dialect, or to builders
 whose id the catalogue could not read.
 
+## The S→C side: the server's messages against the client's readers (wave 93)
+
+Every S→C message the PoE2 server builds was compared with its reader on build 26744644: the main factory
+`0x142180510` (dword table `0x14218320c`) and the world factory `0x142197070`; raw read `0x1421a82d0`, object header
+`0x141f5a300` (u32, u32, u8, u16), compact unsigned `0x1408746f0`, compact signed `0x141d09160`, wstr `0x141d08540`.
+Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
+
+| Wire | Code | Reader | Checked |
+|---|---|---|---|
+| `0x24`, `0x5a`, `0x6b`, `0x6d`, `0x98`, `0xff`, `0x141`, `0x14a`, `0x229`, `0x239`, `0x242`, `0x2db`, `0x2f4` | same, `0x2f1` | fixed shapes | reads match |
+| `0x166`–`0x16c` | same | details `0x141f44b60` (3 wstr, u64, u16), member (wstr, u64, u8, u8) | match (never live) |
+| `0x64`, `0x1c8`, `0x1cd`, `0x1cf`, `0x1d3`, `0x1d5`, `0x1dd`, `0x1e0`, `0x1fc`, `0x1fe`, `0xa3` | same | world readers | match |
+| `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches |
+| `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
+| `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
+
+The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
+4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats
+`life_` / `mana_` / `energy_shield_recovery_per_minute`, so mana is pool 1.
+
+The five "Buffer Underflow" reports (`0x31e`) in the logs all come from 2026-11-29 16:09–16:23, after an equipment
+change. That was the Actor's and the look's `0x2f9` going to the component one below their own (7 = PlayerClass,
+fixed then to Inventories 8 / Actor 9). No report followed in the later logs (about 1,500 `0x324`, 270 `0x2f9`,
+180 `0x1d3`).
+
 ## Open points
 
-- **The passive tree's second Choose and Confirm.**
-  - The tree screen `0x1409a5390` builds wire `0x364` ("2 1 2 2", 7 bytes, the shape of `0x46`) and wire `0x365`
-    ("2 1 2", 5 bytes, the shape of `0x47`).
-  - Translated, those are code `0x361` and `0x362`. The code reads them as `0x360` and `0x361`
-    (`InstancePassivesPoe2.ChooseAltId` / `ConfirmAltId`, from 0.5.5e).
-  - If that is right, a `0x364` is framed as a 5-byte Confirm and the split goes wrong after it. Check live (choose an
-    attribute node's alternative) before changing the ids.
+- **The passive tree's second Choose and Confirm** (settled statically in wave 93).
+  - The tree screen's apply loop `0x1409a5390` sends wire `0x364` with the class of `0x46` (vtable `0x1434fc540`,
+    7 bytes) and wire `0x365` with the class of `0x47` (vtable `0x1434fb5e8`, 5 bytes), to the instance with the route
+    byte `+0x181`.
+  - They are code `0x361` / `0x362` (`InstancePassivesPoe2.ChooseAltId` / `ConfirmAltId`), now framed at 7 and 5
+    bytes. Wire `0x363` has no C→S builder.
+  - Still to see live: which tree action sends them (the loop's mode `[+0x2f0]` = 2), and what the two u16 carry.
 - **The leave report (`0x355`).** Its 868 bytes are not read. Read them to learn what the report carries; its size
   suggests performance figures.
 - **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping

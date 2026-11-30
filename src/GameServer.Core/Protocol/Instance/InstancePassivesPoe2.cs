@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// PoE2's passive skill tree (PORTING-POE2.md, wave 28): the character's tree (S→C 0x3a, PoE1's 0x33) and the tree
-/// screen's requests (C→S 0x3c allocate, 0x3e refund, 0x48 refund all; 0x46 / 0x360 and 0x47 / 0x361 not mapped).
+/// screen's requests (C→S 0x3c allocate, 0x3e refund, 0x48 refund all; 0x46 / 0x361 and 0x47 / 0x362 framed, not mapped).
 /// </summary>
 public static class InstancePassivesPoe2
 {
@@ -57,7 +57,12 @@ public static class InstancePassivesPoe2
     public static byte[] Gold(uint amount) => new LoginWriter().U16(GoldId).U8(0).U32(amount).ToArray();
 
     public const ushort AllocateId = 0x3c, RefundId = 0x3e, RefundAllId = 0x48;
-    public const ushort ChooseId = 0x46, ChooseAltId = 0x360, ConfirmId = 0x47, ConfirmAltId = 0x361;
+    /// <summary>The tree screen's choose and confirm (not handled, framed only). The apply loop 0x1409a5390 sends them in
+    /// one of three modes: 0x3c / 0x3e, 0x46 / 0x47 (to another connection, route byte +0x3a54), or, to the instance
+    /// with the route +0x181, wire 0x364 (class 0x1434fc540, as 0x46: u8 route, u16, u16; 7 bytes) and wire 0x365
+    /// (class 0x1434fb5e8, as 0x47: u8 route, u16; 5 bytes). Those are code 0x361 / 0x362 (<see cref="Poe2WireIds"/>,
+    /// +3 from 0x2f1 up); wave 87's 0x360 / 0x361 framed wire 0x364 as 5 bytes and left 0x365 unframed (wave 93).</summary>
+    public const ushort ChooseId = 0x46, ChooseAltId = 0x361, ConfirmId = 0x47, ConfirmAltId = 0x362;
     public const int AllocateLength = 9, RefundLength = 6, RefundAllLength = 3, ChooseLength = 7, ConfirmLength = 5;
 
     /// <summary>C→S 0x3c: the tree screen asks for a node; for an attribute node, <paramref name="Choice"/> is the generic
