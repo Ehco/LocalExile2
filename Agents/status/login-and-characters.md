@@ -70,6 +70,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Unknown save fields are kept; a save holding items the game data doesn't know stops the login.
   JSON saves and accounts.json are imported once (`Saves.cs`, `ItemMoves.cs`, `GameServer.Storage/SaveDatabase.cs`,
   `SqliteAccountStore.cs`; [saves](../docs/saves.md)).
+- PoE2: Extra Character Slots raise the account's character limit, and the character rename at character select
+  is answered (C→S `0x3d`, S→C `0x3e`); not seen live, and what opens the rename window is not found.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) wave 59.
 
 ## Not working yet
 

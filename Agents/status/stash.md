@@ -50,6 +50,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Verified in the real client (2026-10-28): blight oils, all divination cards in both rows of the tab, and the gem tab's
   colour sub-tabs. Automated tests cover caps, in-place growth, reloads, refused tabs, tab lookup, cell fill and every
   real layout against its published size. Map and unique tabs remain open (roadmap).
+- PoE2: the camp stash, Ctrl + click moves and stash folders seen live on Steam build 26744644.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 47, 52, 53.
 
 ## Partly working
 
@@ -63,6 +65,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - **Crafting cells.** Delve crafting cells accept equipment, support swaps and retain their contents after reload.
   Lioneye's Watch now creates a guild stash beside its personal stash.
   Persistence checks pass; the real client opened the city guild stash and loaded its guild tab.
+- PoE2: stash tabs bought in the shop (normal, premium, currency, quad) and the guild stash are built but not seen
+  live; special tab pages are not done.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 57, 60.
 
 ## Not working yet
 

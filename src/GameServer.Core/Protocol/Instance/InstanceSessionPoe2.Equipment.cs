@@ -28,13 +28,15 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The active weapon set: 0 (I) or 1 (II).</summary>
     public byte WeaponSet { get { lock (_lock) return _weaponSet; } }
 
-    /// <summary>Whether an equipment change also sends the model's look (the Inventories update; Gateway
-    /// Game_POE2_EQUIP_LOOK=1). Off: it is the first suspect of a Buffer Underflow on equipping, live 2026-11-29.</summary>
+    /// <summary>Whether an equipment change also sends the model's look (the Inventories update). On by default
+    /// (Gateway: Game_POE2_EQUIP_LOOK=0 turns it off); the Buffer Underflow once blamed on it was the update going to the
+    /// wrong component (InstanceEquipmentPoe2.InventoriesComponent, live 2026-11-29).</summary>
     public bool SendEquipmentLook { get; set; } = true;
 
-    /// <summary>Whether the look update also carries the hands (Gateway Game_POE2_HAND_LOOK=1): off, as any hand record in an
-    /// update hid both hands live (2026-11-29); on for tracing how the client draws them.</summary>
-    public bool SendHandLooks { get; set; }   // live 2026-11-29: the look works (the crash was the skill removal)
+    /// <summary>Whether the look update also carries the hands. The Gateway turns it on by default (Game_POE2_HAND_LOOK=0
+    /// turns it off): live 2026-11-29 the hands draw and clear per slot once the component indexes were fixed; before,
+    /// a hand record hid both hands. The property's own default (off) is for tests that build a session directly.</summary>
+    public bool SendHandLooks { get; set; }
 
     // The rows' inventories; weapon set I's main hand is _weapon1.
     private Dictionary<byte, Poe2Inventory> Equipment => _equipment ??= Poe2Equipment.Rows.ToDictionary(row => row,
@@ -138,14 +140,12 @@ public sealed partial class InstanceSessionPoe2
     // row hid what was worn, and the off hand's took the wand off the model too), sent before the worn items.
     private IReadOnlyList<VisibleItem> WornLooks(bool empty, bool hands = false)
     {
-        // The hands never get an empty record: live 2026-11-29 an empty record for either hand hid both hands, in any
-        // order, and the worn hand items in the same update did not draw again. A weapon taken off stays drawn until the
-        // next entry (to fix once the hand model is decoded); a weapon put on is drawn.
+        // The hands get an empty record only with SendHandLooks (on in the Gateway). Before the component indexes were
+        // fixed, an empty hand record hid both hands live (2026-11-29); with them fixed the hands clear per slot.
         var emptied = empty ? Poe2Equipment.Rows.Where(row => WornType(row) is null && _lookRows.Contains(row)
             && (SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))).ToList() : [];
         if (empty) _lookRows = [.. Poe2Equipment.Rows.Where(row => WornType(row) is not null)];
-        // In an update (`empty`) the hands are left out: live 2026-11-29 any hand record in the Inventories update, empty
-        // or a weapon, hid both hands, while the same records at entry draw them. A weapon change shows on the next entry.
+        // In an update (`empty`) the hands go out only with SendHandLooks (see above).
         return
         [
             .. emptied.Select(row => VisibleItem.Empty(Poe2Equipment.VisualSlot(row))),
@@ -243,8 +243,8 @@ public sealed partial class InstanceSessionPoe2
         // gone as removals (the wand's Chaos Bolt leaves the bar with the wand). The "Buffer Underflow" once blamed on a
         // removal was the update going to the wrong component (InstanceEquipmentPoe2.InventoriesComponent).
         if (changed.Count > 0 || gone.Count > 0) messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, changed, gone));
-        // The look (the Inventories update) is off unless SendEquipmentLook: live 2026-11-29 an equip stopped the client on
-        // "Buffer Underflow" with it, the first suspect of the reply; the hands, skills and stats go out without it.
+        // The look (the Inventories update) goes out with SendEquipmentLook (on by default; the Buffer Underflow it was
+        // once suspected of was the update going to the wrong component).
         // Every skill the client holds is checked again against the new hands, the ones the server dropped too (they stay
         // on the client, live 2026-11-29: Chaos Bolt stayed lit with the wand off); both hands are drawn again.
         _clientSkills.ExceptWith(gone);
