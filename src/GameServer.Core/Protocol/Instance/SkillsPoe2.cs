@@ -12,9 +12,12 @@ namespace GameServer.Core.Protocol.Instance;
 /// the client reads even when it is empty (without it: "Buffer Underflow").</param>
 /// <param name="Supports">The support gems socketed in the skill's gem (wave 46): each one's GEPL reference in the
 /// record's supports list.</param>
+/// <param name="CooldownMs">The record's third u32 (skill +0xe8 on build 26744644, PoE1's +0xc8): the base time of a
+/// use, which the client's cooldown record takes (0x141e94d90) when the stats have virtual_total_cooldown_count (wave 83,
+/// <see cref="SkillCooldownPoe2.RecordStats"/>); 0 keeps no cooldown on the client.</param>
 public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint StatSetsPerLevelRow,
     IReadOnlyList<(uint Key, int Value)>? Stats = null, byte Source = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null,
-    bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null);
+    bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0);
 
 /// <summary>A support of an Actor skill: the support gem level's GrantedEffectsPerLevel row and its
 /// GrantedEffectStatSetsPerLevel rows (the effect's StatSet first, then its AdditionalStatSets, as for the skill).</summary>
@@ -53,7 +56,9 @@ public static class ActorSkillsPoe2
     ///     the skill's +0x158 list, read by the same GEPL reference reader 0x142696040 as the skill's, so a support
     ///     with additional stat sets sends one more stat-set reference each; the u32 lands at the element's +0x58,
     ///     meaning unknown, 0 sent)
-    /// u32, u32, u32, u8                                  (PoE1: +0xc0, +0xc4, cooldown ms, +0xcc)
+    /// u32, u32, u32, u8                                  → skill +0xe0, +0xe4, +0xe8 (cooldown ms), +0xec (16 bytes copied
+    ///     by the skill constructor 0x141e92eb0; PoE1's +0xc0 … +0xcc). +0xe0 is also part of the cooldown record's key
+    ///     (0x141e98f40 compares it with the record's +4), sent 0
     /// compact stats list (count × (compact key, compact value)): the skill's own stats
     /// one stats list per additional stat set
     /// only when GrantedEffects MinionType (GE +0x10d) is set: u8 count × minion entries (sent empty)
@@ -73,7 +78,7 @@ public static class ActorSkillsPoe2
             foreach (uint row in support.StatSetRows) w.U8(0).U32(row);
             w.U32(0);
         }
-        w.U32(0).U32(0).U32(0).U8(0)
+        w.U32(0).U32(0).U32(s.CooldownMs).U8(0)
          .Stats(s.Stats);
         foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
         if (s.Minion) w.U8(0);   // no minion entries: the server summons none
