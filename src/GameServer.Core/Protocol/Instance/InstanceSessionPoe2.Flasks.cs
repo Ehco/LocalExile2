@@ -43,6 +43,49 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> FlaskMessages() => _flaskChanges;
 
+    /// <summary>Mana regenerates this share of the maximum per second (PoE2's base, ours until the stat is read).</summary>
+    public const double ManaRegenPerSecond = 0.04;
+
+    private double _manaRegenFrom, _manaFraction;
+
+    // A gem skill's mana cost (gems.json "mana", the level's CostAmounts) off the player's mana: false, and no use, when
+    // there is not enough; the new mana (0x1cf on the mana pool) when there was a cost.
+    private bool SpendMana(uint skillId, out byte[][] sent)
+    {
+        sent = [];
+        if (GemCombat(skillId) is not { Mana: > 0 } combat) return true;
+        if (_playerMana < combat.Mana) return false;
+        _playerMana -= combat.Mana;
+        sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        return true;
+    }
+
+    // The mana's regeneration since the last tick, in whole points.
+    private IEnumerable<byte[]> ManaTick(double now)
+    {
+        // In a town the pools are full (PoE2's towns restore everything; live 2026-11-29 a ring's life put on in the camp
+        // was not filled).
+        if (_area is { Town: true } && _playerLife > 0)
+        {
+            if (_playerLife < _maximumLife) { _playerLife = _maximumLife; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife); }
+            if (_playerMana < _maximumMana) { _playerMana = _maximumMana; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool); }
+            if (_playerEnergyShield < _maximumEnergyShield)
+            {
+                _playerEnergyShield = _maximumEnergyShield;
+                yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
+            }
+        }
+        double elapsed = Math.Max(0, now - _manaRegenFrom);
+        _manaRegenFrom = now;
+        if (_playerLife <= 0 || _playerMana >= _maximumMana) { _manaFraction = 0; yield break; }
+        _manaFraction += elapsed * _maximumMana * ManaRegenPerSecond;
+        int gain = (int)_manaFraction;
+        if (gain <= 0) yield break;
+        _manaFraction -= gain;
+        _playerMana = Math.Min(_maximumMana, _playerMana + gain);
+        yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
+    }
+
     // C→S 0x70: the flask spends a use's charges (0xde with the flask again) and its recovery starts; a flask without
     // the charges, a dead player or an unknown item change nothing.
     private IReadOnlyList<byte[]> UseFlask(InstanceFlasksPoe2.UseFlask use, double now)

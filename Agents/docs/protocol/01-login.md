@@ -152,7 +152,8 @@ every class are created in any league, enter the game right away, and the league
 
 **Character slots.** 0x15's second trailing byte (`B29`, login+0xe81 → character screen +0x281) is the account's
 character slot count. The Create Character button (0x140d17cc0) is enabled only while the account has fewer characters;
-with 0 it stayed greyed out. We send `AccountService.MaxCharacters` (24). `B28` (+0x280) is unknown.
+with 0 it stayed greyed out. We send `AccountService.MaxCharactersOf` the account: `MaxCharacters` (24) and the slots it
+bought in the PoE2 shop, at most 255 (PORTING-POE2.md, wave 57). `B28` (+0x280) is unknown.
 
 **The league list is S→C 0x1b** (login+0xe88, copied by the character screen 0x140d12590). The create screen's Create
 button (0x140cf97a0) needs a non-empty list, a name and a class. A league entry (0xe8 bytes, reader 0x1424ed2c0):

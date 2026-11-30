@@ -69,13 +69,19 @@ public sealed partial class InstanceSessionPoe2
     // objects whose states the flags change, created again (0x2fa, 0x2f7). Nothing for flags already set.
     private IEnumerable<byte[]> SetQuestFlags(IEnumerable<string> flags)
     {
-        int added = 0;
-        foreach (string flag in flags) if (_questFlags.Add(flag)) added++;
-        if (added == 0) yield break;
+        var added = flags.Where(_questFlags.Add).ToList();
+        if (added.Count == 0) yield break;
         _onQuestFlags?.Invoke([.. _questFlags]);
         if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
+        // A flag with a QuestStaticRewards row (a skill book used, a Spirit Draught ...): the tree again with the new
+        // point totals, and the player's stats again with the reward's stats.
+        var rewards = _quests.PassivePoints(added);
+        if (rewards.Points != 0 || rewards.WeaponSetPoints != 0) yield return PassivesMessage();
+        if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
         for (int i = 0; i < _objects.Length; i++)
         {
+            // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value.
+            if (_objects[i].StateRules.Count == 0) continue;
             var updated = _objects[i].ForFlags(_questFlags);
             if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? [])) continue;
             _objects[i] = updated;

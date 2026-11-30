@@ -19,6 +19,8 @@ that drive their shared states (PORTING-POE2.md, wave 27).
   _4, PoE1's QuestFlag1 / QuestFlag2: the client offers the option when the player has all of the first and none of the
   second), start (QuestFlags1, set when the option is picked), finish (QuestFlag2, set after its talk; NEVER_SET is
   none) and the row's Script (SetQuestFlag(...) sets more flags; triggerer.FinishNPCChat() ends the dialogue at once).
+  A QuestReward option also has "offer": its QuestRewardOffersKey's Id (Una's UnaLute, the Book of Specialisation;
+  quests.json "rewardOffers" has the items; wave 50).
 
 Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2.
 """
@@ -51,6 +53,7 @@ def main():
     npc_rows = {r["Id"]: i for i, r in enumerate(dat.table("NPCs"))}
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
+    offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
 
     def flags(v):
         return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
@@ -59,10 +62,13 @@ def main():
     for r in dat.table("NPCTalk"):
         if r["NPCKey"] is not None and r["Category"] is not None:
             finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
-            talk.setdefault(r["NPCKey"], []).append({
+            option = {
                 "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
                 "excludes": flags(r["_4"]), "start": flags(r["QuestFlags1"]),
-                "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""})
+                "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
+            if r["QuestRewardOffersKey"] is not None:
+                option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
+            talk.setdefault(r["NPCKey"], []).append(option)
     rows = []
     for t in placed:
         m = ot_components.merge(t, files, {})
@@ -76,7 +82,7 @@ def main():
             continue
         rows.append({"id": t, "components": m["components"][:m["read"]], "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
-                     "talk": talk.get(npc_rows.get(t), [])})
+                     "talk": talk.get(npc_rows.get(t), []), "npcRow": npc_rows.get(t)})
         print(f"{t}: {', '.join(rows[-1]['components'])}", file=sys.stderr)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:

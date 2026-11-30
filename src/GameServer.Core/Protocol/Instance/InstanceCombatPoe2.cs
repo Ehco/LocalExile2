@@ -3,19 +3,33 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>An attack skill's weapon values, from the stats the server granted it (<see cref="Poe2StartingSkills"/>):
-/// damage per hit, the attack time and the reach in cells.</summary>
-public sealed record AttackPoe2(int MinimumDamage, int MaximumDamage, int AttackMs, int Range)
+/// damage per hit, the attack time and the reach in cells. A <paramref name="Projectile"/> (a weapon's spell) flies
+/// from the player: it hits <paramref name="Range"/> cells away at most, after its flight.</summary>
+/// <param name="Ranged">A weapon's projectile (a bow's or crossbow's attack, K2): a <paramref name="Projectile"/> whose
+/// hit is an attack's (physical, main hand), not a spell's; <paramref name="Range"/> is in cells.</param>
+public sealed record AttackPoe2(int MinimumDamage, int MaximumDamage, int AttackMs, int Range, bool Projectile = false,
+    bool Ranged = false)
 {
-    /// <summary>The attack of a skill whose stats carry a main-hand damage range and attack time, else null (the dodge
-    /// roll has no stats).</summary>
+    /// <summary>The main hand's WieldableClasses row in a skill's stats (0 unarmed), what a skill's weapon requirement checks.</summary>
+    public static int WieldableOf(GrantedSkillPoe2 skill) =>
+        (skill.Stats ?? []).FirstOrDefault(s => s.Key == Poe2StartingSkills.MainHandWeaponType).Value;
+
+    /// <summary>How far a bow's or crossbow's projectile flies, in cells (ours, as the weapons' spells).</summary>
+    public const int RangedAttackRange = Poe2StartingSkills.SpellProjectileRange;
+
+    /// <summary>The attack of a skill whose stats carry a main-hand damage range and attack time, or the spell the server
+    /// knows it by, else null (the dodge roll has no stats). With a bow or a crossbow in the main hand
+    /// (<see cref="Poe2StartingSkills.MainHandWeaponType"/>) the attack is <see cref="Ranged"/>.</summary>
     public static AttackPoe2? Of(GrantedSkillPoe2 skill)
     {
+        if (skill.Spell is { } spell) return spell;
         var stats = (skill.Stats ?? []).ToDictionary(s => s.Key, s => s.Value);
         if (!stats.TryGetValue(Poe2StartingSkills.MainHandMinimumTotalDamage, out int min) ||
             !stats.TryGetValue(Poe2StartingSkills.MainHandMaximumTotalDamage, out int max) ||
             !stats.TryGetValue(Poe2StartingSkills.MainHandBaseWeaponAttackDurationMs, out int ms)) return null;
         int range = stats.GetValueOrDefault(Poe2StartingSkills.MainHandMaximumAttackDistance, Poe2StartingSkills.UnarmedAttackDistance);
-        return new(min, Math.Max(min, max), ms, range);
+        bool ranged = stats.GetValueOrDefault(Poe2StartingSkills.MainHandWeaponType) is World.Poe2Items.BowWieldable or World.Poe2Items.CrossbowWieldable;
+        return new(min, Math.Max(min, max), ms, ranged ? RangedAttackRange : range, ranged, ranged);
     }
 }
 
@@ -26,7 +40,7 @@ public static class InstanceCombatPoe2
 
     /// <summary>The Life component's pools in <see cref="LifeUpdate"/> (handler 0x141d8ea60): 0 life (+0x1a8), 1 +0x200,
     /// 2 energy shield (+0x240), 3 +0x298, 4 mana (+0x2e0), 5 +0x330.</summary>
-    public const byte LifePool = 0, EnergyShieldPool = 2, ManaPool = 4;
+    public const byte LifePool = 0, EnergyShieldPool = 2, ManaPool = 1;   // build 26744644: 1 is mana (4 is ward; handler 0x141d9c120)
 
     // The flags byte's field bits (reader 0x141f6cb20); the low 3 bits are the pool.
     const byte HasCurrent = 0x80, HasU24 = 0x40, HasU28 = 0x20, HasU2e = 0x10;
@@ -57,9 +71,9 @@ public static class InstanceCombatPoe2
     /// 0x1421820a0), PoE1's 0x1b3 with a u8 after the object header: u8 (+0x20, 0 here), compact count, then per stat a
     /// compact key and a compact signed value.
     /// </summary>
-    public static byte[] StatsUpdate(uint objectId, IReadOnlyList<(uint Key, int Value)> stats)
+    public static byte[] StatsUpdate(uint objectId, IReadOnlyList<(uint Key, int Value)> stats, byte list = 0)
     {
-        var w = new LoginWriter().U16(StatsUpdateId).U32(objectId).U32(0).U8(0).U16(0).U8(0);
+        var w = new LoginWriter().U16(StatsUpdateId).U32(objectId).U32(0).U8(0).U16(0).U8(list);
         InstanceProtocol.CompactUInt(w, (uint)stats.Count);
         foreach (var (key, value) in stats)
         {
@@ -67,6 +81,19 @@ public static class InstanceCombatPoe2
             InstanceProtocol.CompactInt(w, value);
         }
         return w.ToArray();
+    }
+
+    /// <summary>The player's weapon-set stat lists (the u8 of 0x1d3): set I and II (PlayerObjectPoe2's Stats tail).</summary>
+    public static readonly byte[] WeaponSetLists = [0x40, 0x41];
+
+    /// <summary>The player's stats: the base list, then each weapon-set list with the same values. Some readers take the
+    /// active set's list (the Life pools' maximums), others its own entries only: live 2026-11-29 with empty set lists the
+    /// gems' attribute check failed ("9 Intelligence required (Current Intelligence: 26)"). Every player update goes to all
+    /// three, so no list shadows another with an old value.</summary>
+    public static IEnumerable<byte[]> PlayerStatsUpdate(uint playerId, IReadOnlyList<(uint Key, int Value)> stats)
+    {
+        yield return StatsUpdate(playerId, stats);
+        foreach (byte list in WeaponSetLists) yield return StatsUpdate(playerId, stats, list);
     }
 
     public const ushort DeathScreenId = 0x6d, ResurrectId = 0x6c;

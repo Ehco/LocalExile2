@@ -30,6 +30,17 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
 - **Completed area fix:** Cyclone's `/set_aoe` final radius is now sent to the client and shared with hit selection;
   see Status and protocol/11-skills.md (live check pending).
 
+### PoE2: ground effects and skill feedback (Steam build 26744644)
+
+- **Known:** PoE2 skills, supports, curses and minions run on the server (PORTING-POE2.md waves 61–64, 46 follow-up).
+  Buffs are shown with S→C `0x1eb`; the removal `0x1ec` is placed by adjacency only (medium confidence).
+  Ground effects (Flame Wall, Firestorm, burning or chilled ground, boss telegraphs) exist only on the server.
+- **Start:** the PoE2 GroundEffect reader (not traced on this build); the skill bar cooldown (likely the skill
+  record's third u32 with the cooldown and the stat `virtual_total_cooldown_count`, key `0x437e`); skill charges;
+  the client's own on/off message for persistent Spirit skills (today they switch on by themselves).
+- **Done when:** ground effects draw on the client, the skill bar shows cooldowns and charges, buffs end on screen,
+  and persistent skills toggle as in the official game.
+
 ### The player's real stats
 
 Track the exact issue #75 target in the [357-stat ledger](../docs/dev/issue75-stat-ledger.md). Partial audit

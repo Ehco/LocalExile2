@@ -150,6 +150,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     && accounts?.SetLastTown(info.Character, town) is { Ok: true })
                     Console.WriteLine($"[auth] {info.Character}: last town {town}");
                 var character = accounts?.FindCharacter(info.Character);
+                var shopOwner = character is { } buyer ? accounts!.GetAccount(buyer.AccountId) : null;
                 return new ControlResponse
                 {
                     Ok = inst is not null, Error = inst is null ? "instance expired" : null, Area = info.Area,
@@ -165,7 +166,18 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Passives = [.. character?.Passives ?? []],
                     Experience = character?.Experience ?? 0, Gold = character?.Gold ?? 0,
                     Gems = [.. character?.Gems ?? []], Items = [.. character?.Items ?? []],
-                    SkillSlots = [.. character?.SkillSlots ?? []],
+                    SkillSlots = [.. character?.SkillSlots ?? []], WeaponSet = character?.WeaponSet ?? 0,
+                    Stash = [.. (character is { } holder ? accounts!.GetAccount(holder.AccountId)?.Poe2Stash : null) ?? []],
+                    StashFolders = [.. (character is { } folderHolder ? accounts!.GetAccount(folderHolder.AccountId)?.Poe2StashFolders : null) ?? []],
+                    StashTabs = [.. shopOwner?.Poe2StashTabs ?? []],
+                    ShopPoints = shopOwner?.Poe2ShopPoints ?? 0,
+                    Microtransactions = [.. shopOwner?.Poe2Microtransactions ?? []],
+                    Cosmetics = [.. character?.Poe2Cosmetics ?? []],
+                    Checkpoints = [.. character?.Poe2Checkpoints ?? []],
+                    MysteryBoxes = [.. shopOwner?.Poe2MysteryBoxes ?? []],
+                    CharacterSlots = shopOwner?.Poe2CharacterSlots ?? 0, CharacterSlotBase = accounts?.MaxCharacters ?? 0,
+                    Guild = shopOwner?.Poe2Guild,
+                    GuildStash = [.. shopOwner?.Poe2GuildStash ?? []],
                 };
             }
             case "list":
@@ -225,9 +237,69 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "set_items":
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
-                var r = accounts.SetItems(info.Character, req.Items ?? []);
+                var r = req.GuildStash is { } guildStash ? accounts.SetItemsAndGuildStash(info.Character, req.Items ?? [], req.Stash, guildStash)
+                    : req.Stash is { } stash ? accounts.SetItemsAndStash(info.Character, req.Items ?? [], stash)
+                    : accounts.SetItems(info.Character, req.Items ?? []);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_stash_folders":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetStashFolders(info.Character, req.StashFolders ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: stash folders {(req.StashFolders ?? []).Count}");
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_stash_tabs":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetStashTabs(info.Character, req.StashTabs ?? [], req.StashTabPoints);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: {(req.StashTabs ?? []).Count} bought stash tabs" +
+                    (req.StashTabPoints is { } paid ? $", shop points {paid}" : ""));
+                return new ControlResponse { Ok = true, Character = info.Character, ShopPoints = r.Value!.Poe2ShopPoints };
+            }
+            case "set_shop":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetShop(info.Character, req.ShopPoints, req.Microtransactions ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: shop points {r.Value!.Poe2ShopPoints}, {(r.Value.Poe2Microtransactions ?? []).Count} microtransactions");
+                return new ControlResponse
+                {
+                    Ok = true, Character = info.Character, ShopPoints = r.Value.Poe2ShopPoints,
+                    Microtransactions = [.. r.Value.Poe2Microtransactions ?? []],
+                };
+            }
+            case "set_character_slots":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetCharacterSlots(info.Character, req.CharacterSlots, req.ShopPoints);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: {r.Value!.Poe2CharacterSlots} bought character slots, shop points {r.Value.Poe2ShopPoints}");
+                return new ControlResponse
+                {
+                    Ok = true, Character = info.Character, ShopPoints = r.Value.Poe2ShopPoints,
+                    CharacterSlots = r.Value.Poe2CharacterSlots, CharacterSlotBase = accounts.MaxCharacters,
+                };
+            }
+            case "set_mystery_boxes":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetMysteryBoxes(info.Character, req.MysteryBoxes ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: {(r.Value!.Poe2MysteryBoxes ?? []).Count} unopened mystery boxes");
+                return new ControlResponse { Ok = true, Character = info.Character, MysteryBoxes = [.. r.Value.Poe2MysteryBoxes ?? []] };
+            }
+            case "set_guild":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetGuild(info.Character, req.Guild);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine(req.Guild is { } g ? $"[auth] {info.Character}: guild {g.Name} <{g.Tag}>, {g.Points} points, {g.Tabs} tabs"
+                    : $"[auth] {info.Character}: no guild");
+                return new ControlResponse { Ok = true, Character = info.Character, Guild = r.Value!.Poe2Guild };
             }
             case "set_gems":
             {
@@ -241,6 +313,28 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
                 var r = accounts.SetSkillSlots(info.Character, req.Values ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_checkpoints":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetCheckpoints(info.Character, req.Area, req.Values ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_cosmetics":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetCosmetics(info.Character, req.Cosmetics ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: {(r.Value!.Poe2Cosmetics ?? []).Count} worn cosmetics");
+                return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_weapon_set":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetWeaponSet(info.Character, req.WeaponSet);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }

@@ -64,6 +64,14 @@ calls `0x14204d820` "Generating terrain...". The generator object (`gen`):
 Checked: the first draw of Lioneye's Watch seed 1 is 1791095845 in the client trace and in the port (test
 `FirstDrawsMatchLionsEyeWatchTrace`).
 
+**PoE2** (Steam build 26744644, static): unchanged. The mt19937 is a heap object behind TLS +0x20190 (+0 seed, +4
+"randomness off" byte, +8 index, +0xc state, +0x138c temper mask), seeded by `0x141faad90(params +4, flag)` from the
+generator entry `0x14200d7c0`; the flag is WorldAreas +0x12a (IsHideout) or area type (+0x1b4) 0x29. `Next` is
+`0x141faafe0`, `Range` `0x141fab0b0`, `Uniform` `0x141f1c020` (MSVC `_Rng_from_urng`), the raw draw `0x140a65f30`
+(standard tempering), the LCG pick `0x14102ec20` (TLS +0x170 saved, set to the seed, restored), the orientation
+`0x1421d4390`. `0x141faaf00` reseeds the RNG from its own draw. After the tile hash the generator sets TLS +0x170 to
+it. Tests: `LevelGenerationPoe2Tests`.
+
 ## 3. Topology
 
 `0x142046c60`: stat 0xc1f forces topology N (1-based), stat 0xc20 an orientation (else 8 = random). Otherwise
@@ -80,6 +88,55 @@ Labyrinth areas (`master_endgame.tsi` beside the graphs' `master.tsi`, `master_e
 room sets, `*_endgame.arm` rooms and weights) and the Delve biomes; the client's traces place the endgame rooms. The
 port (`AreaInfo.Master`) uses it for the primary record only; sub-area records take their own graph's master (not
 checked against a trace).
+
+**PoE2** (`0x142008000`, generator vtable `0x143504548` slot 0; changed). Stat 0x6a94 names a topology row, stats
+0xb92 / 0xb93 force the index / orientation (PoE1 0xc1f / 0xc20). `0x141feebb0(area, world +0xc0)` lists WorldAreas
++0x60's Topologies whose +0x40 is the variant, else 57, else retries with 1 (Act 1: Clearfell's 18 plain graphs are
+variant 1 and its 15 `league_` graphs 54; Grelwood's 12 are 57). Topologies (0x44 bytes): +8 graph, +0x1c a new list
+of compass codes (0 S, 1 E, 2 N, 3 W, 8 any: the letters of `felling_S_N_W`), +0x2c orientations, +0x40 variant. Then,
+**new**: for towns and area type 2, `0x141fb4ca0(area, generator +0x280, seed, variant)` fills params +0x70, and
+`0x141fb51b0` turns the list into (topology, orientation) pairs that fit it (`0x141fb56d0` / `57c0` / `58b0`, three
+passes, needs Topologies +0x1c); with pairs, the LCG (seeded with `Next(0xffffffff)`, or with the area seed for area
+type 0x21) picks one pair and its orientation is used as is; without, `0x142007e70` is PoE1's pick (same seed rule).
+Generator +0x280 comes from the **world-map pre-pass** `0x14200d670` (before the seeding; towns and area type 2):
+`0x141fb4670(out, act = WorldAreas +0x10, params +0, &generator +0x298, world +0xc0)`. It takes the Acts.dat row of
+the act (`0x142456770`; Act1's WorldAreaMap +0x5d is `G1_WorldMap`, area type 0x21), lists its topologies
+(`0x141feebb0`: six `.dgr`, `Metadata/Terrain/WorldMaps/Act1/Graphs/act1_{NE,NW,SN,SE,SW,WE}_01.dgr`), lists the act's
+map pins (MapPins rows of the act, +0x48), reseeds the RNG with params +0 (`0x141faad90(seed, 0)`), picks the world-map
+graph with the LCG seeded with params +0 (`0x14102ec20`, no MT draw) and reads it (`0x141fb8300`: its exist rolls are
+the pre-pass's only MT draws, 24 `Next(100)` for `act1_NE_01.dgr`). **No layout runs**: `0x141fc7740` gives every node
+with a tag and an orientation below 8 the first room of the RoomSet's per-tag list in that orientation (`0x141faa780`,
+callback `0x141fc7bb0`), and notes each object whose type is a pin's MetadataId (MapPins +0x8c; `0x141fb2ff0` collects
+them) at `((node x / 23) · (RoomUnitSize − RoomOverlap) + OuterBufferSize) · 23` plus the object's cell turned by the
+room's orientation (the `0x142f16228` table, `Orientation.Map`); also the objects of the room's tagged slots' tiles
+(the TileSet's first tile of the tag, `0x141d256f0` → `0x141d14630`, callback `0x141fc8840`: the town's `Town_01.tdt`,
+the Canopy's), and the room's object links (room +0x88, "a b "next"") make b a child of a. `0x141fb3230` →
+`0x141fb2bb0`: a type with several live instances, sorted by (x, y), keeps the one the LCG seeded with params +0 ^
+Murmur2(UTF-8 type, seed 0) picks; the others and their children are cleared (`0x141fb2b20`). `0x141fb4160` gives each
+pin its type's position, sorted by the packed (y, x). `0x141fb4ca0` → `0x141fb3b10`: `0x141fb3520` gives each pin
+with areas (+0x18) a slot per MapConnections neighbour (by pin row): the compass code of the neighbour's position
+(dx = 0 or dy = 0 exactly; else `0x1421d54e0`'s integer angle to the x axis in eight sectors, y up = N, 4 SW, 5 SE,
+6 NE, 7 NW). The pins, by row and then stably by slot count (most first), each take the pair the LCG seeded with
+params +0 picks among those `0x141fb51b0` lists, set their slots index by index to its directions, and push the
+opposite code (`0x141f9b1a0`'s 9 × 9 table, row 2) into each neighbour's slot facing them; a change that leaves the
+area no pair is undone. `0x141fb51b0`: the codes asked are `0x141fb4ec0`'s, one per WorldAreas connection (+0x16, each
+HASH16 once) in its order, from the slot of the connection's pin (or of a pin whose parent, +0x84, it is); a topology
+fits orientation o when each code turned by o's inverse (`0x142f20078`) is its direction (`0x141fb56d0`), else also
+when that direction is 8 (`0x141fb57c0`), else also when it is one of the two codes beside (`0x141fb58b0`); each
+topology tries its orientations (all eight when it lists 8). The area's slots go to params +0x70 and the pick above
+draws `Next(0xffffffff)` among its pairs. Ported (`Poe2WorldMap`, used by `LevelGenerator.Generate` for PoE2 towns
+and area type 2; `lg.ps1 poe2 worldmap`): with params +0 = 0 every LCG pick of the client's three Act 1 traces
+matches (world map 6 → 0; instances 2:1 5:1 2:0 3:0 4:3 4:3 2:1 3:1; propagation 8 24 2 8 1 8 32 6 1 5 8 8 96 24 48 4,
+all index 0), the town gets 1 pair (`town_W_1`), Clearfell 1 (`felling_S_N_W.tgr` orientation 0, #14 of 18) and the
+Grelwood 4, of which `LcgPick(1791095845, 4)` = 2 is `oldforest_S_N.tgr` orientation 1 (#7 of 12), as the captures
+show; G1_2 seed 1 then matches the trace's first 4044 MT draws (the 24 pre-pass draws included) up to the unported
+edge wiggle. Not ported: a "graph" subgraph node or a .tgr world map, the turn of a tagged slot's tile inside its room
+(taken unturned), and the object property 0x8adef7ff that keeps every instance of a type (`0x141fb2a50`). Params +0
+is 0 in all five traces (G1_town, G1_2, G1_4, G_login, G1_WorldMap) while +4 is the S→C 0x1e seed; the generator's
+params are world +0x4b8 (+0, +4 = the two first arguments of `0x14213ed00`, a vtable entry at `0x14351ec18`), whose
+source in 0x1e (its `U24`, which the server sends as 0, or a constant) is not mapped. `G1_WorldMap` generated as an
+area (seed 0, type 0x21, the world-map UI) is a plain .dgr dungeon: the port's first 2366 MT draws match the client's
+6162, to the first overlay draw (`0x141fb120c`, `Next(7680)` against the port's 7500: two more 90-weight spots).
 
 **Sub-areas** (`LevelGenerator.SubAreas`): while the records are not yet counted (generator +0x30 +9 = 0),
 `0x1420457f0` runs `0x14204f590` on each new record's graph: every node passing the league filter (`0x142036490`)
@@ -125,6 +182,19 @@ otherwise the generator's +0x18b breach count goes up and no row is added (2026-
 Rolls with a nonzero
 league-mechanic chance (`0x141ea1c80`, which mixes in stats) are not ported and throw. The WorldAreas row in memory
 is the `.datc64` row, so `AreaInfo.Load` reads these offsets from the file (`RawDat`).
+
+**PoE2** (`0x14200b950`; changed, `ExtraTerrainFeatures.RollPoe2`). Nothing rolls when a per-area table row
+(`0x142422bf0`) has +0xf0 set, or else for towns, hideouts (+0x12a), area types 0xf, 0x13, 0x20, 0x21, 0x23, 0x27 and
+areas tagged with hash 0x939d55cf; plugins (vtable +0x18) run; params +0xe8 list features added as they are; stats
+0x562f / 0x24c4 / 0x2436 stop it. Then four league rows of the table at generator +0x18 (0xfe-byte rows, by index)
+are counted by `0x141e311a0` over `0x141e30a10`'s chances (WorldAreas +0x20e row × (100 + stat 0x3b30) / 100 + stat
+0x3b3f): row 0 shrines (+0x24, +0x28; generator +0x188 / +0x189, skipped with stat 0x9a3 or 0x3dd9 / 0x3d23), row 2
+BrequelExpandingEncounter (+0x40; stat 0x60c6 gives BrequelHiveEncounter instead), row 9 StoneCircle (+0x64; a count
+above 1 sets +0x18b / +0x18c), row 0xb IncursionEncounter (+0x68, then an area's `.tdt` / `.tst` extra). A count:
+the base, `chance / 100` sure ones plus a roll of the rest, repeat rolls up to the most, one extra roll; each roll
+`Next(100) < p`. No Vaal side area, labyrinth trial, hideout or fishing roll. Every Act 1 row (`G1_1` … `G1_4`) has 0
+at those offsets (its 100s are Expedition +0x6c and Ritual +0x70), so Act 1 draws nothing here; the port throws on a
+nonzero chance.
 
 **The extra room pool** (generator +0x40, `ExtraRoomPool.cs`). Each rolled feature that is an `ExtraTerrainFeatures`
 row (`0x141f28aa0`: by id; the Vaal side area flag, the discoverable hideout and the shrine count are not rows) goes
@@ -234,6 +304,23 @@ tiles) generates tile for tile: all 2 835 entries, tile hash 3341726258, all 2 0
 225 layout draws, the cells at every recorded stage and all 17 rooms included). So does **the Prison (`1_1_7_1` seed
 1; seeds 1898277627, 4162278830 match only 3.27 hashes, §8; `prisonlower_4_1.dgr`, 12 × 8 units of 5, buffer 5, 59 × 43): seed 1 all 2 537 entries,
 tile hash 1542354689, all 1 962 draws up to the doodads, all 13 rooms** (untagged nodes, special rooms, door tiles).
+
+**PoE2: the graph is turned first.** `0x141fff370` (the `.dgr` subgraph, PoE1 `0x14203c900`) calls the dungeon
+graph's vtable slot 0 (`0x141d220b0`, vtable `0x1434d4ff8`, the object `0x141d27fa0` builds) with the record's
+orientation (+0x97) right after loading it, before the preparation draws, as `0x1420019d0` does for a tile graph
+(§3c3 "Turned tile graphs"): the same node and edge functors (`0x141d21cb0` / `0x141d21e90`), the sizes swapped for an
+odd code, the graph's orientation (+0x58) composed, but no x / y lock swap (that is the tile graph's own `0x141f01a50`).
+So the nodes sit at their turned cells, node orientations below 8 compose with the code ("(best)" = 9 stays), and the
+layout's map is the turned size; the anchors keep using the graph orientation (now the composed code, the value the
+port passed before). `DungeonTiler.Poe2` → `TileGraph.Turn(code, …, tileGraph: false)`; PoE1 is unchanged.
+**The Mud Burrow (G1_3) seed 1 (`mudburrows_SW.dgr` at orientation 2, 5 × 6 units of 9, buffer 5, 51 × 59) matches
+the PoE2 trace: all 1 969 draws up to the client-only stages (topology pick, exist rolls, layout, tiler, doodads), all
+3 009 tile entries, tile hash 1292631133, the 40 doodads in order, the walk grid (1173 × 1357) cell for cell and all 68
+objects.** Unturned, its untagged "(best)" node at cell (2, 3) lay inside the boss room (PoE1 order: "Non-feature node
+overlapping another node"); the trace's next draws (`n(2964)` from `0x1420bf502`, then the node door type from
+`0x1420a5e03`) show the client placing it, at the turned cell (2, 2). The same turn let G1_7, G1_9, G1_11 and G1_13_2
+generate (unchecked: no trace), and changed G1_10's level (orientation 6; tile hash 3124417920 → 4118416472,
+unchecked).
 
 The master's **RoomOverlap defaults to 1** (Lioneye's Watch sets 0; the cave and the tile-graph masters set nothing):
 rooms step by unit − overlap tiles and share their outer row and column with the neighbour. For tile graphs it only
@@ -490,7 +577,12 @@ shrinks the overlay exclusion of rooms whose own overlap (`.arm` header after ve
      (`0x1420f69c0`). A side is movable when it has an edge that is not virtual (.et +0x48 flag 4) nor N2 (flag 8),
      its point A (key +0x46) is not the middle, and the slot beyond it is a shared slot: at (x, y − size),
      (x + w, y), (x, y + h), (x − size, y) for top, right, bottom, left, size = .et +0x4b (a size of 0 above or to the
-     left means no slot; master +0x162 set would drop the shared-slot test, taken as clear);
+     left means no slot). PoE2 (`0x1420ae640`, `0x1420ae87f`): master +0x162 set drops the shared-slot test, so any
+     such side moves. +0x162 is the .tsi key **AllowInteriorOverlapFixes** (the parser `0x14293b160` stores it at its
+     struct +4, which `0x141fa2f40` copies to +0x162; the same copy puts DisableDoors at +0x167, AllowChisel +0x160,
+     ForceOuterGT +0x15e, RemoveOuterEdge +0x163, CountAsPrimary +0x170). The Grimtangle's master sets it: without it
+     G1_6 seed 1 stopped at "Could not find matching overlap tile at (12, 39)" (a 3 × 3 grim_abyss key whose left
+     point is 1). `DungeonTiler._interiorFixes`, PoE2 only (PoE1's reader of +0x162 was not looked up); unchecked;
    - when the key has any height, from the key again: one corner whose ground is set and lacks .gt flag 1 at height 0
      at a time (`0x1420f6ab0`); then the points, then the corners once more; failing all, the key again;
    - every such corner at 0 at once (the others keep theirs), then the points;
@@ -676,7 +768,28 @@ entries, tile hash 1294234863, all 4 134 draws up to the doodads, every room of 
   `_glacier_vertical_01.tgr`, 36 × 57) generates tile for tile: tile hash 3320701478 and all 4 778 draws up to the
   doodads** (with the Village row in `mission_4_1.arm`, §3c2). One view vertex differs at the fill (18, 45): flag 2 in
   the client, not in the port; heights and tiles are equal.
-- Not ported: turned subgraphs (orientation ≠ 0), the pool's
+- **Turned tile graphs** (PoE2; `TileGraph.Turn`): `0x1420019d0` calls the graph's vtable slot 0 with the record's
+  orientation (+0x97) right after loading it, before the preparation draws (tile graph `0x141f01a50` →
+  `0x141d21b10`; codes 1..7, nothing for 0 or 8+). Each node's position goes through the placement code over the
+  unturned cell size (`Orientation.Map`, (x, y) → (H·23 − 1 − y, x) for R90), its orientation (+0x40, when below 8 and
+  not locked by +0x41) is composed with the code (`0x141d0e080`, the 9 × 9 table), its offset rectangle's corners turn
+  as vectors and are re-ordered; each edge's points turn the same way, and for codes 4..7 its chirality (+0x41) flips
+  when its type has a direction (`0x141d11930`). An odd code then swaps the sizes (+0x40 / +0x48 tiles, +0x50 / +0x54
+  cells) and every node's x / y locks; the graph's own orientation (+0x58) is composed with the code. The record's
+  orientation is also what the special and plain node stages centre, snap and push by (`0x1420d7d90`, `0x1420db450`,
+  `0x1420dad90`, `0x1420d8f60`: the placement table) and what turns the room spiral's directions (`0x1420d8850` →
+  `0x141f9b1a0`, `Orientation.TurnSide`). **The Grelwood (G1_4) seed 1, `oldforest_S_N.tgr` at orientation 1, matches
+  the PoE2 trace draw for draw (5 710 draws after the topology pick) and at all six graph snapshots, up to the first
+  woods.et edge tile (the edge wiggle).** Mirrored codes 4..7 have no trace yet.
+- **Turned subgraphs on a shared map** (PoE2; `Orientation.SubgraphCorner`): a graph node's record keeps its parent's
+  orientation. `0x14200f1d0` (PoE1 `0x14204f030`) passes `0x142007ce0` the view's corner + step × cell plus the corner
+  of the node's rectangle (w × h cells as tiles, step × w + overlap) that the anchor table (0x142f16228, the same as
+  0x142fa04b0) gives for the orientation over the sizes turned back; `0x142007090` (PoE1 `0x1420457f0`), after the
+  record's turned size plus margins (here at the master data's +0x171 top, +0x172 right, +0x173 bottom, +0x174 left),
+  takes the same corner of the record's rectangle off it. Orientation 0 gives the old corner. The child `.dgr` is then
+  turned like the top one. G1_8 (`mausoleum_E_3.dgr` at 6 with `_secretchamber.dgr`) and G1_12 (`CanopyW_S.dgr` at 3
+  with `_CanopyW_S.dgr` and `Trees_Subscene.dgr`) generate with it (unchecked: no trace); PoE1 still throws there.
+- Not ported: the pool's
   rows in a `.tgr` subgraph's special nodes, sub-area records beside a `.tgr` primary (§3), and the rest of
   `0x1420457f0` (oversize-feature / telepad-injector records).
 
@@ -910,7 +1023,12 @@ are the doodads, `0x142042fae`).
    ((x+1)A + (y+1)B) mod 707 / 101 + size) × 100 + g; backtracking deques), then one tile per cell (`0x14210f470`): the
    key has the type on the sides to the previous and next cell (`0x14210ee30`), points from a placed neighbour
    (`0x141ffbf40`, reading its opposite side) or the path's Bézier curve (`0x14210e9f0` / `0x14210f0f0`), or 3s/2 for
-   types with flag 8; corner grounds from the type (`0x14210f2b0` / `0x14210f1b0`); `Next(total)` among untagged
+   types with flag 8; a type with a wiggle (.et +0x4d ≥ 1, woods.et's `0 3 0 1`) builds no curve and takes the cell's
+   own wiggle point instead (`0x140df93f0` with the cell, the side and the size, as the tiler's wiggle does: no draw;
+   PoE2 `0x1420c7520` → `0x1421a6f80`, the same code with its mod-13 step; `0x1421a6ef0`, mod 3 alone, is another
+   caller's). PoE1's areas never had one; PoE2's Clearfell (`G1_2`) seed 1 then matches every client draw to the end
+   of the doodads (7 660), the tile hash 3857611019, all 344 doodads with their angles and the walk capture cell for
+   cell (with the PoE2 collision stamp, §6c); corner grounds from the type (`0x14210f2b0` / `0x14210f1b0`); `Next(total)` among untagged
    tiles. Tiles of an edge type listed in the FillTiles object (master +0x218, +0x140) are recorded for step 3.
    **A closed chain** (its first point is its last, `0x14210d2e0`, 2026-10-25) splits at points[n / 2]: the first half
    keeps points [0, n / 2] and the bits before n / 2, the second takes the points and bits from n / 2 on, the edge's
@@ -1156,6 +1274,15 @@ Checked against four live traces (seed 1): Lioneye's Watch 1139181677, The Twili
 "Generating level … with seed …" / "Tile hash" pairs for every load; only the local 3.29 client's loads are an
 oracle (262 (area, seed) pairs on 2026-10-24; §8).
 
+**PoE2** (Steam build 26744644): unchanged. `0x141d21350` is the same loop over the same entry layout (0x38 bytes,
++0x30 height, +0x34 / +0x35, +0x36 code, +8 → path at +8), the path hash `0x14041bf90` is MurmurHash2 over the UTF-16
+units (seed ^ 2·length, two units a step: the byte hash of the UTF-16 bytes), the array hash `0x1421a5530`. The entry
+`0x14200d7c0` stores 1 for a hash of 0 (world +0x11c). C→S 0x9a carries it (u8, u32 BE tile hash, u32 BE doodad hash,
+`InstanceProtocolPoe2.ReadAreaGenerated`), and `logs/gateway*.log` (`Game_POE2_TRACE`) records every 0x9a. The PoE2
+client's own log (`<install>\logs\Client.txt`) is the oracle: on 2026-11-29 it has G1_town seed 1 892597717 (doodads
+979693953), G1_2 seed 1 3857611019 (1021479575) and G1_4 seed 1 2490588406 (1681221194), the first two also in the
+0x9a chunks.
+
 ## 6b. Walkability and projectile grids (`Walkability.cs`)
 
 The grids the walk-map recorder captures ([03](../protocol/03-area-and-world.md) §7: `0x1410ddb90` asks the terrain
@@ -1192,6 +1319,12 @@ value, so the order does not matter.
   (`0x142028510`) that holds an area transition (tile data +0x16f bit 0) is fatal, "Area transition tile is
   inaccessible", unless area data +0x14 is set (WorldAreas IsTown: `1_2_town`, `1_5_town` enclose their waypoint).
 - **Doodads** lower both grids around their collision as they are created (§6c).
+- **PoE2** (`0x141d1b770`, called by the generator for every area type but 0x20): the same nibble grids (fill 0x55, 23
+  cells a tile, walk +0xd0 and projectile +0xe8 written by the per-entry pass and the blocked patch `0x141d1c610`),
+  but the map holds four of them (+0xd0, +0xe8, +0x100, +0x118, all filled with 5; the last two are not written there)
+  and the row length moved to +0x130. The captures (`data/walkability/G1_*_seed1.bin`, `scripts/walkmaps/poe2_walkmap.py`)
+  are the walk grid only, one byte a cell (values 0 … 5 as in PoE1), no projectile file. The per-entry rules and the
+  `.tdt` parser are not compared yet.
 
 Checked with `levelgen walk` against the seed-1 captures (`data/walkability/<area>_seed1.bin`, `.projectile.bin`;
 `LEVELGEN_NODOODADS` leaves the doodads out, `LEVELGEN_CAPTURED_DOODADS` stamps the captured ones instead of the
@@ -1330,6 +1463,26 @@ projectile shapes; triangles at 1/16 cell with a top-left rule, circles as dx² 
 later walk checks (`walk < 5` in the random loop) see earlier doodads: this is what kept the Strand's draws apart
 before.
 
+**PoE2** (Steam build 26744644, `Walkability.Poe2Collision`): the doodad stage's draws and placements are PoE1's
+(G1_town seed 1: all 235 doodads in the client's order, cell and angle), but the collision stamp `0x141d1d650`
+changed. The rotation and scale (`0x141d26270` triangles, `0x141d264f0` circles; a hull flag at +0x88 turns rotation
+off) and the 1/16-cell rasteriser are PoE1's. Each grid now takes both layers' shapes (four passes; the projectile grid
+takes the walk shapes too), sections can be switched off per entity (+0x20), and the falloff comes from the shapes
+themselves, not a Chebyshev ring around every blocked cell. Every write keeps the lower value, with 5 counting as
+above all:
+- **Triangle** (`0x141d1dd60`; skipped when two corners are equal):
+  - Its cells become 0 (`0x141d2a3d0`).
+  - Each corner's cell (the corner truncated) becomes 0, and the cells within 4 of it take round(distance) (the table at
+    `0x1434d4d50`).
+  - Each side is pushed 4 cells out, away from the third corner. The two triangles of that band (`0x141d25ee0`,
+    callback `0x141d1e1f0`) take round(distance from the side's line); 0 blocks.
+- **Circle:** the cells within round((r + 4)²) of the rounded centre take ceil(distance from the true centre − r)
+  (`0x141d1e400`); 0 or less blocks.
+
+The height shapes follow (`0x141d268b0`/`0x141d26bc0` into a 32×32 buffer, `0x141d26f00` with the per-corner heights)
+and leave the walk grid alone. With this change G1_town seed 1's walk grid matches the capture cell for cell (it had 194
+cells off by 1 at the edges of the randomly turned doodads).
+
 Results: The Twilight Strand matches every doodad-stage draw (to #25 151, then the mesh variation `0x141530658`) and
 places all 250 captured doodads (its torches and waterfalls are tile objects); its grids match cell for cell, as 60
 other captures' (all 61 with a matching tile hash; 60 before the outer buffer's flag 8, 47 before the tile objects and the type rules, 53 before the
@@ -1431,6 +1584,31 @@ had kept 3 of its 5 objects: on Windows, `os.replace` fails while another proces
 the target open, so the recorder's write of the fourth object threw and left the full list in the `.tmp`
 (`2_7_9` seed 68149332 lost its third the same way). walkmaps.py now retries the replace.
 
+**PoE2** (`ServerLevelsPoe2.cs`, Gateway; `Poe2Level`, `Poe2Objects`, GameServer.Data; PORTING-POE2.md wave 65). The
+PoE2 Gateway generates an area from PoE2's Steam `Bundles2` (`Game_POE2_BUNDLES`) when it has no capture
+(`data/walkability/<area>_seed<seed>.bin` / `.json` / `.objects.json`); a capture wins unless
+`Game_POE2_SERVER_LEVELS=1` (`=0` turns generation off). It serves:
+- the walk grid with PoE2's collision stamp (§6c), cell for cell the capture's for G1_town, G1_2, G1_3 and G1_4 seed 1;
+- the server objects: every typed line of the placed rooms in the doodad stage's order (record, room, line; the
+  capture's order), then the tile objects, without the client-only types and without **league objects**. A type is a
+  league object when its `.ot`, or a type it extends, sets `league_category` before its `client` part. The client
+  creates none of those in Standard: Clearfell's 7 `Abyss/AbyssLeagueDoodadNoBlocking` ("Abyss") and the camp's
+  `FarrowTown_Sitting` and `CraftingBenchExpedition` ("Expedition2") are typed room lines missing from every capture,
+  and no captured type has the key. All 211 objects of the four captures match (type, cell, model, room, angle,
+  order);
+- each exit room's connection index (`Poe2Level.FindEntrances`): the room's node description "entranceK" (K-th
+  WorldAreas connection; a letter suffix such as "disabled" or "east" keeps K), else, in a `.dgr` without any, the
+  room's name ("entr…" 1, "exit…" 2). `Poe2Areas.Exits` uses it where no hand rule names the exit.
+
+Each (area, seed) is generated once, on the thread pool, one at a time, and kept while among the last 8. At start the
+Gateway compares the generation of every captured Act 1 (area, seed) with its capture and logs the result
+(`Game_POE2_LEVEL_CHECK=0` skips it). All 17 Act 1 areas generate at seed 1 since the turned `.dgr` graphs (§3c2,
+PoE2), the turned subgraph records (§3c3) and AllowInteriorOverlapFixes (§3c2 tilising, shared slots); before, G1_3,
+G1_6–G1_9, G1_11, G1_12 and G1_13_2 stopped in the dungeon layout. Only G1_town, G1_2, G1_3 and G1_4 are checked
+against the client. Two readers were widened on the way: a tile graph's own map takes four outer buffer margins (G1_1's
+`3 3 3 0`), and `.tmd` version 6 (x, y, z, a rotation quaternion, the four string offsets, a byte; 45 bytes a
+record).
+
 ## 8. Tooling
 
 - **Trace:** `live.ps1 -Walkmaps` also hooks the generator (`scripts/walkmaps/walkmaps.js`, `hookGeneration`) and
@@ -1467,10 +1645,53 @@ the target open, so the recorder's write of the fourth object threw and left the
   quest objects) and the rooms' monster points fitted from either side's doodads; `tourloop.py` adds one for a stop it
   drops (the client's log and its Windows crash event) and keeps each run's server logs in `logs/tour-runs/`. A list's areas must be known to the
   transition catalog (`AreaTransitionCatalog.HashOf`; the Labyrinth areas are not yet).
+- **PoE2 (Steam build 26744644; not yet run live):** `scripts/walkmaps/poe2-gentrace.js`, loaded by
+  `poe2_walkmap.py` beside the walk-map script (`--follow` keeps it running and names walk maps by `current.json`),
+  writes the same `<area>_seed<seed>.gen.json` / `.doodads.json` / `.failtrace.json`. The PoE2 generator is
+  `0x14200d7c0` (gen +0x30 params: +4 seed asked, +8 seed used; world +0xa0 WorldAreas row, +0xc4 level, +0x11c tile
+  hash); the RNG is a heap object at TLS +0x20190. Draw kinds: `n` Next `0x141faafe0`, `u` Uniform `0x141f1c020`,
+  `r` raw `0x140a65f30`, `l` LcgBelow(n) `0x14102ec20` (PoE2 has no LcgBits), and two new ones the PoE1 tools skip:
+  `g` Range(lo, hi) `0x141fab0b0` and `i` uniform_int_distribution `0x141f196f0` (the shuffles), both written
+  `[kind, caller, n, result − lo, lo]`; `L` marks an LCG state change made by inlined code. Graph snapshots at five
+  stages (special, relax, route, virtualNode, corners; the last two of lower confidence). The RNG hooks are native
+  (CModule) and, like the stage and doodad hooks, attached only while the generator runs. Capture tour without chat:
+  `Game_POE2_TOUR=<list>` on the PoE2 Gateway (`Poe2Tour.cs`; lines `<area id> <seed> [HASH16]`) sends the character
+  through each stop at its seed once it is in the world (0x2f1, Auth `transfer` with New and Seed) and records each stop
+  in `data/walkability/poe2-tour.jsonl` (the client's 0x9a tile hash against the trace's); the rest is kept in
+  `data/poe2-tour-left.txt`.
+- **PoE2 trace diff:** `lg.ps1 poe2 diff <area> <seed> [trace]` (`Poe2Diff.cs`, `Poe2Trace.cs`) runs the port on PoE2's
+  files with `LevelRandom.Poe2Log` on. That log records the PoE2 kinds: `n`, `g` for Range with its lo, `i` for a direct
+  Uniform (the shuffles), `r` for a direct raw draw, and `l` for one LcgBelow(n) per pick (840 for the orientation).
+  The command compares the port's draws with the trace's and reports, in order:
+  - the client draws made before the port's first, skipped (the world-map pre-pass);
+  - the first divergence: index, kind, caller VA, argument and result, with the port's `Type.Method:line` and stage;
+  - the rest as resynced difference blocks;
+  - then the graph snapshots, the tiles, the tile hash, the doodads (order and set) and the walk grid.
+
+  `u`/`g`/`i` compare as one family, and a kind-only difference is reported apart. `L` records are skipped, and `r`
+  records too unless `--raw` is given. The `LEVELGEN_POE2_*` switches apply. Options: `--from N`, `--no-align`,
+  `--around N`, `--blocks N`, `--all`. Tests: `Poe2TraceDiffTests` (made-up traces). G1_town seed 1 matches the
+  client's 1205 draws, its tiles and its tile hash. The port draws one orientation `l(840)` that the client does not,
+  and the client makes 646 more draws after the doodads.
+- **What the PoE2 Gateway serves:** `lg.ps1 poe2 level [seed] [area…]` (all of Act 1 without areas) runs
+  `Poe2Level.Generate` with no switches, as the Gateway does, and prints per area the time, size, doodads, objects,
+  tile hash, each exit's room and entrance index, and the self-check against a capture. `lg.ps1 poe2 <area> <seed>`
+  and `poe2 all` compare the objects through `Poe2Objects` too, and list the league lines left out; without a capture
+  they still build the walk grid and the objects. `poe2 all` runs the four captured areas: G1_town, G1_2, G1_3 (the
+  Mud Burrow, a `.dgr`, recorded 2026-11-29) and G1_4.
 - **Running levelgen:** `scripts/re/levelgen/lg.ps1 <command> …` (not `dotnet run`, which costs ~12 s a call): it
   builds into `bin/lg` only when a source changed and hands the command to the levelgen server (`levelgen serve`,
   started on first use from a copy of the build, replaced after a rebuild), which keeps the game files and the
-  terrain cache open: ~0.5 s a call. `LEVELGEN_LOCAL=1` runs a command in its own process.
+  terrain cache open: ~0.5 s a call. `LEVELGEN_LOCAL=1` runs a command in its own process. `LEVELGEN_POE2=1` reads
+  PoE2's Steam `Bundles2` (`POE2_BUNDLES`, `GameFileSystem.OpenBundles`) instead of `Client/Content.ggpk`, its tables
+  from `Data/Balance/` with PoE2's row offsets (`Poe2Data`: WorldAreas +0x60 topologies, +0x12a hideout, +0x1b4 area
+  type; Topologies +0x2c orientations, +0x40 variant, default 57; ExtraTerrainFeatures rows one byte shorter); it
+  always runs locally. The terrain formats are PoE1's (graphs v25, `.arm` up to v36, `.tdt` v14/v15, text `.tmd` v8)
+  and the PoE1 readers take every file of G1_town, G1_2 and G1_4; G1_town seed 1 gives the PoE2 client's tile hash
+  892597717 (the Steam install's `logs/Client.txt` logs "Tile hash" as PoE1's does). `… files <area> [level] [--list]`
+  reads every file the area's topologies can pull in through the port's readers (`TerrainFileCensus`) and lists
+  versions, failures and missing files; `… graph <.tgr | area [topology index]>` prints a graph as parsed, with its
+  master's keys; `LEVELGEN_READS=<file>` logs every path a command reads.
 - **Gate:** `scripts/re/levelgen/gate.ps1` before every commit to the generator: every seed-1 trace (tile hash,
   every draw the port makes, both grids, the doodads; a trace with no `.doodads.json` is counted apart, not as a
   doodad failure, and an empty one (the recorder writes it for an area that places none, such as HideoutTemplarLab and

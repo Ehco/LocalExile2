@@ -150,14 +150,18 @@ public static class InstanceProtocolPoe2
     /// Each weapon inventory panel (rows 2/3, 14/15, 79/80 → set 0, 1, 2; 0x142606af0) reads its set's row without a
     /// null check (0x14049849b), so all three must be valid; the table has exactly three rows.</para>
     /// </summary>
-    public static byte[] EnterArea(params uint[] localPlayerIds)
+    public static byte[] EnterArea(params uint[] localPlayerIds) => EnterArea([], localPlayerIds);
+
+    /// <summary>Enter area with the personal stash's tabs in each entry's first list (<see cref="InstanceStashPoe2"/>;
+    /// PoE1 sends its personal tabs in 0x21's first list, its trade tabs in the second).</summary>
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, params uint[] localPlayerIds)
     {
         var w = new LoginWriter().U16(EnterAreaId).U8(0);
         InstanceProtocol.CompactUInt(w, 0);
         w.U8(0).U8(checked((byte)localPlayerIds.Length));
         foreach (var _ in localPlayerIds)
         {
-            InstanceStash.WriteTabs(w, []);
+            InstanceStash.WriteTabs(w, stash);
             InstanceStash.WriteTabs(w, []);
             w.U8(0).WStr("").Bytes([0, 0, 0]);
         }

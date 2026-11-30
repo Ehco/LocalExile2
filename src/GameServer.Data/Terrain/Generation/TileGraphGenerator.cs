@@ -34,6 +34,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
 
     TileGrid? _grid;
     int _ox, _oy;
+    // The own map's outer buffer margins (top, right, bottom, left).
+    (int Top, int Right, int Bottom, int Left) _margins;
 
     /// <summary>The rooms placed in the subgraph (special nodes, overlays, fill rooms), in placing order.</summary>
     public List<PlacedRoom> Rooms { get; private set; } = [];
@@ -67,9 +69,9 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
     {
         var (masterPath, master, fills) = Stages(graphPath, orientation, null, 0, 0, primary: true);
         var grid = _grid!;
-        int buffer = _ox;
+        int bx = _ox, by = _oy;
         // 0x14203ece0: the TileSet's post-unique tiles.
-        PostUniqueTiles.Run(rng, grid, buffer, buffer, Graph.Width, Graph.Height, Store, notes);
+        PostUniqueTiles.Run(rng, grid, bx, by, Graph.Width, Graph.Height, Store, notes);
         // 0x142049d10 → 0x142044f30: per subgraph the outer ground (0x14201db80, needs the master's OuterGroundType) and
         // the outer buffer (0x14201ffa0).
         if (master.TryGetValue("OuterGroundType", out var outerGround))
@@ -78,10 +80,10 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
             // no height fixing.
             var ground = files.Ground(TerrainText.Resolve(masterPath, outerGround)) ?? throw new FileNotFoundException(outerGround);
             DungeonTiler.OuterGroundStart(grid, DungeonTiler.OuterTile(files, fills, ground),
-                (buffer, buffer, buffer + Graph.Width, buffer + Graph.Height), fixHeights: false);
+                (bx, by, bx + Graph.Width, by + Graph.Height), fixHeights: false);
         }
-        if (buffer != 0)
-            new OuterBuffer(files, rng, new OuterBuffer.View(grid), buffer, buffer, buffer + Graph.Width, buffer + Graph.Height, Store, fills, notes).Run();
+        if (_margins != (0, 0, 0, 0))
+            new OuterBuffer(files, rng, new OuterBuffer.View(grid), bx, by, bx + Graph.Width, by + Graph.Height, Store, fills, notes).Run();
         // 0x142044f30 then runs the walkability pass (0x1420289a0) again for the primary record, over its whole
         // rectangle (the buffer included), and 0x142028870 flags the map's border vertices (the pass's border flags).
         // Only grounds and vertex flags change: the walkability grids read flag 8.
@@ -123,7 +125,12 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         string graphPath, int orientation, TileGrid? shared, int x, int y, bool primary)
     {
         Graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
-        if (orientation != 0) throw new NotSupportedException($"turning a tile graph (orientation {orientation}) is not ported");
+        // PoE2 0x1420019d0: the record's orientation turns the graph before the preparation (TileGraph.Turn).
+        if (orientation != 0)
+        {
+            Graph.Turn(orientation, t => files.Edge(t) ?? throw new FileNotFoundException(t));
+            notes.Add($"graph {graphPath}: turned by orientation {orientation} to {Graph.Width} x {Graph.Height}");
+        }
         SideAreaKept = Prepare(Graph, rng, vaalSideArea, Hideout, primary, Pool ?? PreparePool, Labyrinth);
         notes.Add($"graph {graphPath}: {Graph.Nodes.Count} nodes, {Graph.Edges.Count} edges after exist rolls");
         var cells = new VoronoiCells(Graph);
@@ -134,12 +141,13 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         TileGrid grid;
         if (shared is null)
         {
-            // The tile map has the graph's size plus the outer buffer on every side; graph positions sit at the buffer.
-            if (master.GetValueOrDefault("OuterBufferSize", "0").Split(' ') is { Length: > 1 })
-                throw new NotSupportedException($"{masterPath}: an OuterBufferSize with several margins on a tile graph's own map is not ported");
-            int buffer = int.Parse(master.GetValueOrDefault("OuterBufferSize", "0"));
-            grid = new TileGrid(Graph.Width + 2 * buffer, Graph.Height + 2 * buffer) { GroundFlags = g => files.Ground(g)?.Flags ?? 0, Unmirrored = files.Unmirrored };
-            (_ox, _oy) = (buffer, buffer);
+            // The tile map has the graph's size plus the outer buffer's margins (top, right, bottom, left: the
+            // master's OuterBufferSize, DungeonTiler.Margins; PoE2's G1_1 has "3 3 3 0"); graph positions sit at the
+            // top-left margin.
+            var m = DungeonTiler.Margins(master);
+            _margins = m;
+            grid = new TileGrid(Graph.Width + m.Left + m.Right, Graph.Height + m.Top + m.Bottom) { GroundFlags = g => files.Ground(g)?.Flags ?? 0, Unmirrored = files.Unmirrored };
+            (_ox, _oy) = (m.Left, m.Top);
         }
         else
         {

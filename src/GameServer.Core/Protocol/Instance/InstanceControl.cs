@@ -55,8 +55,15 @@ public static class InstanceControl
 /// "set_passives" (Ticket, Values) → its whole list of allocated passive nodes;
 /// "set_progress" (Ticket, Experience, Gold) → its total experience and gold;
 /// "set_gems" (Ticket, Values) → its whole list of socketed skill gems;
-/// "set_items" (Ticket, Items) → its whole inventory;
-/// "set_skill_slots" (Ticket, Values) → its whole skill bar. "resolve" returns all of them.
+/// "set_items" (Ticket, Items, Stash) → its whole inventory, and with Stash its account's whole PoE2 stash in the same write;
+/// "set_shop" (Ticket, ShopPoints, Microtransactions) → its account's shop points and owned microtransactions (wave 56);
+/// "set_cosmetics" (Ticket, Cosmetics) → its whole list of worn cosmetics (wave 56);
+/// "set_checkpoints" (Ticket, Area, Values) → one area's lit checkpoints, kept with the character;
+/// "set_mystery_boxes" (Ticket, MysteryBoxes) → its account's unopened mystery boxes (wave 58);
+/// "set_character_slots" (Ticket, CharacterSlots, ShopPoints) → its account's bought character slots and shop points in
+/// one write (wave 59);
+/// "set_skill_slots" (Ticket, Values) → its whole skill bar; "set_guild" (Ticket, Guild) → its account's guild (wave 60;
+/// "set_items" with GuildStash saves the guild stash with the inventory). "resolve" returns all of them.
 /// </summary>
 public sealed record ControlRequest
 {
@@ -78,6 +85,31 @@ public sealed record ControlRequest
     public uint Gold { get; init; }
     /// <summary>"set_items": the whole inventory.</summary>
     public List<SavedItem>? Items { get; init; }
+    /// <summary>"set_weapon_set": the active weapon set (0 or 1).</summary>
+    public int WeaponSet { get; init; }
+    /// <summary>"set_items": the account's whole PoE2 stash (null: unchanged), saved with <see cref="Items"/> in one write
+    /// (an item moved between the inventory and the stash; wave 47).</summary>
+    public List<SavedItem>? Stash { get; init; }
+    /// <summary>"set_stash_folders": the account's whole list of PoE2 stash folders (wave 53).</summary>
+    public List<SavedStashFolder>? StashFolders { get; init; }
+    /// <summary>"set_stash_tabs": the account's whole list of bought PoE2 stash tabs (wave 57), and the shop points to save
+    /// with them (null: unchanged, a rename or a colour).</summary>
+    public List<SavedStashTab>? StashTabs { get; init; }
+    public uint? StashTabPoints { get; init; }
+    /// <summary>"set_shop": the account's shop points and its whole list of owned microtransactions (MtxTypes HASH32s).</summary>
+    public uint ShopPoints { get; init; }
+    public List<uint>? Microtransactions { get; init; }
+    /// <summary>"set_cosmetics": the character's whole list of worn cosmetics (wave 56).</summary>
+    public List<SavedCosmeticPoe2>? Cosmetics { get; init; }
+    /// <summary>"set_mystery_boxes": the account's whole list of unopened mystery boxes (a MtxTypes HASH32 per box; wave 58).</summary>
+    public List<uint>? MysteryBoxes { get; init; }
+    /// <summary>"set_character_slots": the account's bought character slots, all of them (with <see cref="ShopPoints"/>).</summary>
+    public int CharacterSlots { get; init; }
+    /// <summary>"set_guild": the account's whole guild, null = it has none (wave 60).</summary>
+    public SavedGuild? Guild { get; init; }
+    /// <summary>"set_items": the account's whole PoE2 guild stash (null: unchanged), saved with <see cref="Items"/> (and
+    /// <see cref="Stash"/>) in one write (wave 60).</summary>
+    public List<SavedItem>? GuildStash { get; init; }
 }
 
 public sealed record ControlResponse
@@ -122,6 +154,30 @@ public sealed record ControlResponse
     public List<SavedItem>? Items { get; init; }
     /// <summary>"resolve": a PoE2 character's saved skill bar.</summary>
     public List<int>? SkillSlots { get; init; }
+    /// <summary>"resolve": a PoE2 character's active weapon set (0 or 1; wave 48).</summary>
+    public int WeaponSet { get; init; }
+    /// <summary>"resolve": the PoE2 stash of the character's account (wave 47).</summary>
+    public List<SavedItem>? Stash { get; init; }
+    /// <summary>"resolve": the stash folders of the character's account (wave 53).</summary>
+    public List<SavedStashFolder>? StashFolders { get; init; }
+    /// <summary>"resolve": the stash tabs the character's account bought (wave 57).</summary>
+    public List<SavedStashTab>? StashTabs { get; init; }
+    /// <summary>"resolve" and "set_shop": the account's shop points and owned microtransactions (MtxTypes HASH32s; wave 56).</summary>
+    public uint ShopPoints { get; init; }
+    public List<uint>? Microtransactions { get; init; }
+    /// <summary>"resolve": the character's worn cosmetics (wave 56).</summary>
+    public List<SavedCosmeticPoe2>? Cosmetics { get; init; }
+    /// <summary>"resolve": the character's lit checkpoints per area.</summary>
+    public List<SavedCheckpointsPoe2>? Checkpoints { get; init; }
+    /// <summary>"resolve": the account's unopened mystery boxes (a MtxTypes HASH32 per box; wave 58).</summary>
+    public List<uint>? MysteryBoxes { get; init; }
+    /// <summary>"resolve" and "set_character_slots": the account's bought character slots, and
+    /// <see cref="CharacterSlotBase"/> the slots every account has (AccountService.MaxCharacters; wave 59).</summary>
+    public int CharacterSlots { get; init; }
+    public int CharacterSlotBase { get; init; }
+    /// <summary>"resolve": the account's guild (null: none) and its guild stash's items (wave 60).</summary>
+    public SavedGuild? Guild { get; init; }
+    public List<SavedItem>? GuildStash { get; init; }
 }
 
 public sealed record ControlInstance(ulong Id, long CreatedUnix, int SecondsLeft, List<string> Players);

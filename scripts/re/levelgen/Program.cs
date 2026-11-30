@@ -32,8 +32,19 @@ static int Dispatch(string[] args)
     {
         switch (args.FirstOrDefault())
         {
+            case "poe2":
+                // poe2 <area> <seed> | all | ls | cat | row: the generator on PoE2's Steam bundles against the PoE2 captures (Poe2.cs).
+                return LevelGenTool.Poe2.Run(args.Skip(1).ToArray());   // the class, not Shared.Poe2 (the LEVELGEN_POE2 flag)
             case "hash":
                 foreach (var path in args.Skip(1)) Hash(path);
+                break;
+            case "files":
+                // files <area> [level] [--list]: every terrain file the area's topologies pull in, parsed by the port.
+                FileCommands.Files(args);
+                break;
+            case "graph":
+                // graph <.tgr/.dgr | area [topology index]>: the graph as the port parses it, and its master's keys.
+                FileCommands.Graph(args);
                 break;
             case "cat":
                 // Terrain files as text (what the generator reads).
@@ -300,7 +311,7 @@ static void Oracle(string filter)
         string outcome;
         try
         {
-            var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
+            var area = Area(areaId, level);
             var result = LevelGenerator.Generate(files, area, seed);
             uint mine = result.Grid.Hash();
             outcome = mine == hash ? "match" : $"MISMATCH ({result.Topology.Graph})";
@@ -331,7 +342,7 @@ static void Rooms(string filter)
         GenerationResult result;
         try
         {
-            result = LevelGenerator.Generate(files, AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level), seed);
+            result = LevelGenerator.Generate(files, Area(areaId, level), seed);
             if (result.Grid.Hash() != hash) continue;
         }
         catch (Exception) { continue; }
@@ -388,7 +399,7 @@ static void Objects(string filter)
         GenerationResult result;
         try
         {
-            result = LevelGenerator.Generate(files, AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level), seed);
+            result = LevelGenerator.Generate(files, Area(areaId, level), seed);
             if (result.Grid.Hash() != hash) continue;
         }
         catch (Exception) { continue; }
@@ -460,7 +471,7 @@ static void Heights(string areaId, uint seed)
     if (File.Exists(stem + ".gen.json"))
         using (var head = JsonDocument.Parse(File.ReadAllText(stem + ".gen.json")))
             level = head.RootElement.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
-    var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
+    var area = Area(areaId, level);
     var grid = LevelGenerator.Generate(files, area, seed).Grid;
     var mine = CellHeights.Build(grid, t => files.Walk(t.Path));
     int w = grid.Width * 23;
@@ -489,7 +500,7 @@ static void Doodads(string areaId, uint seed)
     using var trace = JsonDocument.Parse(File.ReadAllText(stem + ".gen.json"));
     var t = trace.RootElement;
     int level = t.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
-    var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
+    var area = Area(areaId, level);
     var rng = new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
     var result = LevelGenerator.Generate(files, area, seed, rng: rng);
     var grid = result.Grid;
@@ -555,7 +566,7 @@ static void WalkArea(GameFileSystem fs, TerrainCache files, string root, string 
             level = head.RootElement.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
             clientHash = head.RootElement.TryGetProperty("tileHash", out var th) ? th.GetUInt32() : null;
         }
-    var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
+    var area = Area(areaId, level);
     var result = LevelGenerator.Generate(files, area, seed);
     var grid = result.Grid;
     var walk = Walkability.Build(grid, t => files.Walk(t.Path));
@@ -704,7 +715,7 @@ static void Generate(string areaId, uint seed, string? tracePath)
     int level = 1;
     if (tracePath is not null)
         using (var head = JsonDocument.Parse(File.ReadAllText(tracePath))) level = head.RootElement.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
-    var area = AreaInfo.Load(p => fs.TryReadFile(p, out var d) ? d : null, areaId, level);
+    var area = Area(areaId, level);
 
     GenerationResult? result = null;
     var rng = new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };

@@ -50,6 +50,207 @@ public static class InstanceNpcsPoe2
     /// either: its listener 0x140de08d0 is the trade close (plays Trade_Complete.ogg and erases a trade by id from local
     /// player +0x308); live it crashed the client at 0x140de0a90 on the empty trade list.
     /// </summary>
-    public static byte[] ShopWindow(uint npcObjectId) =>
-        new LoginWriter().U16(ShopWindowId).U8(0).U32(npcObjectId).U16(0).U8(0).U8(0).U16(0).U16(0).ToArray();
+    public static byte[] ShopWindow(uint npcObjectId) => ShopWindow(npcObjectId, 0, [], []);
+
+    /// <summary>A tab of the buy window (0xaf's 0x38-byte element, reader 0x1426faa40 on build 26744644, list reader
+    /// 0x142185990): compact uint colour (0x1408746f0 → +0x34; the window's setup gives it to the tab bar, 0x1428036e0,
+    /// with 0 meaning the default 0xff625236), u32 BE ClientStrings row (0xffffffff: none; looked up in
+    /// "Data/Balance/ClientStrings.dat" → +0x20/+0x28, the tab's text when the name is empty), the name (wide string,
+    /// 0x141d08540 → +0x00), u8 enabled (+0x30). PoE1's 0x8c choice without the ClientStrings row.</summary>
+    public sealed record ShopTab(uint Colour, string Name, bool Enabled = true, uint ClientString = NoClientString);
+
+    public const uint NoClientString = 0xffffffff;
+
+    /// <summary>
+    /// S→C 0xaf with stock, re-read on build 26744644 (factory 0x142180530, table +0x218320c; class size 0x50, vtable
+    /// 0x143520d58, reader 0x142166530): u8 route (+0x10), u32 BE NPC (+0x30), u16 BE NPCShop row (+0x34), u8 named tabs
+    /// (+0x36), u8 async trade vendor (+0x37), u16 BE n + n × u32 BE (+0x18, 0x141f5bad0: the window's inventories, one tab
+    /// each), u16 BE m + m <see cref="ShopTab"/>s (+0x38). Each inventory must have been created first (S→C 0xdf, manager
+    /// <see cref="ShopManager"/>) with its priced items (0xde).
+    /// <para>The local player's case (0x142116e2d) hands the lists, +0x36, the NPC, a mode (the NPC component's +0x74, 6
+    /// without it) and +0x37 to the game UI (0x140ff0860), which opens NPCBuyWindow (0x1406183d0, setup 0x1406168d0;
+    /// BuyWindow 0x140612260 for a "LEGACY" NPC). The setup makes one tab per inventory: tab i &lt; +0x36 takes element i's
+    /// name, else its ClientStrings text, else "{i+1}"; every tab from +0x36 on is named ClientStrings VendorTabBuyback
+    /// ("Buyback", index 0x1f16 = row 7957 + 1). So +0x36 is the number of stock tabs and the inventories after them are
+    /// the buyback grids; +0x36 = 0 named the only stock tab "Buyback". +0x37 set shows AsyncTradeVendorPanelTitle in
+    /// place of the mode's title (0x140619600: mode 0 "Buy or Sell", 1 Haggle, 2 Deal, 3 Gamble, 4 Exchange): 0 for a
+    /// camp vendor.</para>
+    /// </summary>
+    public static byte[] ShopWindow(uint npcObjectId, ushort shopRow, IReadOnlyList<uint> tabInventories, IReadOnlyList<ShopTab> tabs,
+        bool asyncTrade = false)
+    {
+        var w = new LoginWriter().U16(ShopWindowId).U8(0).U32(npcObjectId).U16(shopRow)
+            .U8((byte)Math.Min(tabs.Count, tabInventories.Count)).U8((byte)(asyncTrade ? 1 : 0));
+        w.U16((ushort)tabInventories.Count);
+        foreach (uint id in tabInventories) w.U32(id);
+        w.U16((ushort)tabs.Count);
+        foreach (var t in tabs)
+        {
+            InstanceProtocol.CompactUInt(w, t.Colour);
+            w.U32(t.ClientString).WStr(t.Name).U8((byte)(t.Enabled ? 1 : 0));
+        }
+        return w.ToArray();
+    }
+
+    /// <summary>The buy window's Buyback grid: a manager-1 inventory listed in 0xaf after the stock tabs, below the sell
+    /// window's offers (<see cref="SaleMineId"/>).</summary>
+    public const uint BuybackTabId = FirstShopTabId + 0x0f;
+
+    /// <summary>The inventory manager of NPC inventories (PoE1's shop tabs, manager 1).</summary>
+    public const byte ShopManager = 1;
+
+    /// <summary>Shop tab inventory ids, above the player's (as PoE1's NpcShops.FirstTabId).</summary>
+    public const uint FirstShopTabId = 0x400;
+
+    /// <summary>A shop tab's grid: 12 × 11, Inventories.datc64 row 77 (kind 53). The buy window (setup 0x1406168d0) anchors
+    /// its tab bar to its bottom (0x1427c4a90 anchor 3, 96 up), and the bar is the tab row plus the grid, so a taller grid
+    /// pushes the tabs up: the window is the VendorBuy art (1060 × 1116, inner rect 951 × 876, twelve by eleven cells), and
+    /// a twelfth row put the tabs on the "Buy or Sell" title hanging below NPCHeader (live 2026-11-29). Which row the
+    /// client wants for a vendor grid is not checked (77 is RelicStorage1).</summary>
+    public static readonly InstanceInventoriesPoe2.Slot ShopTabSlot = new(77, 53, 12, 11, false, false);
+
+    /// <summary>Shop item ids, apart from the player's inventories' own (each counts from 1).</summary>
+    public const uint FirstShopItemId = 0x10000;
+
+    public const ushort SellHeldId = 0xae;
+    public const int SellHeldLength = 3;
+
+    /// <summary>C→S 0xae (3 bytes, the route byte alone; live 2026-11-29): a click on the vendor's grid with an item on the
+    /// cursor (picked up from the inventory with 0x2a first): PoE2 sells by dropping the item on the vendor, in the one
+    /// buy-and-sell window. Unanswered, the client sent it again at each click and kept the item held.</summary>
+    public static bool IsSellHeld(ReadOnlySpan<byte> m) => m.Length == SellHeldLength && m[0] == 0 && m[1] == SellHeldId;
+
+    public const ushort BuyId = 0xa9;
+
+    /// <summary>C→S 0xa9: buy an item of an open shop tab into a cell.</summary>
+    public sealed record Buy(uint ItemId, uint InventoryId, byte X, byte Y, byte U8, byte Flags, uint Extra);
+
+    /// <summary>
+    /// C→S 0xa9 (build 26744644: built at 0x14047c4ff, vtable 0x1434fc888, writer 0x141f4bba0), PoE1's 0x88 with the route
+    /// byte: u8 route (the player's +0x181), u32 BE item (+0x18), u32 BE inventory (+0x1c, the window's +0x6f0), u8 x, u8
+    /// y (clamped to 0xff), u8, u8 flags (bit 0, bit 1), compact uint (+0x20, 0x1408752b0). Taken to be the buy from its
+    /// layout alone: to verify live (a click on a shop item, then a click on the inventory).
+    /// </summary>
+    public static Buy? ReadBuy(ReadOnlySpan<byte> m)
+    {
+        if (BuyLength(m) is not int n || n != m.Length || m[0] != 0 || m[1] != BuyId) return null;
+        var r = new LoginReader(m[3..]);
+        uint item = r.U32(), inventory = r.U32();
+        byte x = r.U8(), y = r.U8(), u8 = r.U8(), flags = r.U8();
+        return new Buy(item, inventory, x, y, u8, flags, CompactUInt(m[15..]));
+    }
+
+    /// <summary>The length of a C→S 0xa9 at the start of <paramref name="data"/>, or null until its compact int arrived.</summary>
+    public static int? BuyLength(ReadOnlySpan<byte> data) =>
+        data.Length < 16 ? null : 15 + CompactLength(data[15]) is int n && data.Length >= n ? n : null;
+
+    public const ushort CtrlBuyId = 0xad;
+    public const int CtrlBuyLength = 8;
+
+    /// <summary>
+    /// C→S 0xad (8 bytes; build 26744644: built at 0x140477b39, vtable 0x1434fba00, writer 0x141f47720): u8 route, u32 BE
+    /// item, u8 (1 when the item is in ExpandedInventory1, Inventories row 0x61). Wave 52: sent by the grids' Ctrl + click
+    /// handler 0x140476f80 (grid vtable slot +0xb10) with no trade open, when the game UI's +0x6d8 (the vendor window)
+    /// is open and the clicked grid is the main inventory (row 0 or 0x61): the quick sell, not PoE1's 0x8a. The session
+    /// still buys when the id is one of the open shop's lines (wave 41's reading, kept until seen live).
+    /// </summary>
+    public static uint? ReadCtrlBuy(ReadOnlySpan<byte> m) =>
+        m.Length == CtrlBuyLength && m[0] == 0 && m[1] == CtrlBuyId ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[3..]) : null;
+
+    /// <summary>C→S 0xaa (21 bytes; built at 0x14047c5bd, writer 0x141f4c1b0): u8 route, four u32 BE, u8, u8. Unknown
+    /// (PoE1's 0x89); only its length is known, so the split goes on past it.</summary>
+    public const ushort ShopOtherId = 0xaa;
+    public const int ShopOtherLength = 21;
+
+    // The sell window (wave 44): PoE1's NPC sale (0xb8 / 0xb9, 0xb1–0xb7) with ids + 0x21 and the route byte.
+
+    public const ushort TradeOpenId = 0xd9, TradeCloseId = 0xda;
+
+    /// <summary>0xd9 flags bit 0: the trade is the active one (Ctrl + click on an inventory item then offers it, C→S
+    /// 0xd3 with x = y = 0xff), and bit 4: Accept needs no mouse-over of the other side's items (the Accept handler
+    /// 0x140de7c20 sends 0xd7 only with 0x10 set and 0x04 clear). PoE1's 0xb8 flags.</summary>
+    public const byte TradeActive = 0x01, TradeNoMouseOver = 0x10;
+
+    /// <summary>The sell window's two offers ("Your Offer", the NPC's), manager-1 inventories above the shop tabs.</summary>
+    public const uint SaleMineId = FirstShopTabId + 0x10, SaleTheirsId = SaleMineId + 1;
+
+    /// <summary>An offer grid: the main inventory's row and size, as PoE1's (the client checks a drop against the row).</summary>
+    public static readonly InstanceInventoriesPoe2.Slot SaleOfferSlot = InstanceInventoriesPoe2.PlayerDefaults[0];
+
+    /// <summary>The NPCs row the sell window is sent when the server does not know the NPC's (out of range: the listener
+    /// skips the portrait and shows the plain vendor panel, game UI +0x878).</summary>
+    public const uint NoNpcRow = 0xffffffff;
+
+    /// <summary>
+    /// S→C 0xd9 (factory case 0x142180fc4, class size 0x50, reader 0x142167090): open a trade. u8 route (+0x10), u32 BE
+    /// <paramref name="other"/> (+0x40; 0 = an NPC sale), u32 BE <paramref name="mine"/> (+0x38) and <paramref name="theirs"/>
+    /// (+0x3c), the two offer inventories (manager 1, created first with 0xdf), u8 flags (+0x48), wide string name (+0x18),
+    /// u32 BE NPCs row (+0x44), u16 BE (+0x4a). PoE1's 0xb8 without its TradeWindowVisuals row and last two u16. The game
+    /// UI's listener 0x140ff0b50 (listener struct = message + 0x18), on other = 0: closes the dialogue panels (+0x848,
+    /// +0x850), plays "SellingItem", shows the vendor sell panel (+0x880 when 0x140600f40 accepts the NPCs row, else
+    /// +0x878) and, for a row in range, gives the NPC to 0x1408f0ed0.
+    /// </summary>
+    public static byte[] TradeOpen(uint other, uint mine, uint theirs, byte flags, string name, uint npcRow = NoNpcRow) =>
+        new LoginWriter().U16(TradeOpenId).U8(0).U32(other).U32(mine).U32(theirs).U8(flags).WStr(name).U32(npcRow).U16(0).ToArray();
+
+    /// <summary>S→C 0xda (factory case 0x142180fe4, the "u8 route, u32, u8" class 0x1434fba00): the trade ended. u32 BE
+    /// trade (0 = the NPC sale), u8 accepted. The game UI's listener 0x140ff1310 plays "AcceptItem" when accepted and,
+    /// for trade 0, hides both vendor sell panels (+0x878, +0x880).</summary>
+    public static byte[] TradeClose(uint other, bool accepted) =>
+        new LoginWriter().U16(TradeCloseId).U8(0).U32(other).U8((byte)(accepted ? 1 : 0)).ToArray();
+
+    public const ushort TradeAnswerId = 0xd2, TradeOfferId = 0xd3, TradeMoveId = 0xd4, TradeMoveAllId = 0xd6,
+        TradeAcceptId = 0xd7, TradeUnacceptId = 0xd8;
+    public const int TradeAnswerLength = 8, TradeOfferLength = 17, TradeMoveLength = 13, TradeAcceptLength = 7,
+        TradeUnacceptLength = 5;
+
+    /// <summary>C→S 0xd2 (8 bytes, the "u8 route, u32, u8" class 0x1434fba00, sent by 0x1421237a0 and many windows'
+    /// buttons; the trade window's Cancel 0x140de7e50 sends it with its +0x380 and 0): u8 route, u32 BE trade (0 for the
+    /// NPC sale), u8 answer. PoE1's 0xb1.</summary>
+    public static (uint Other, byte Answer)? ReadTradeAnswer(ReadOnlySpan<byte> m) =>
+        m.Length == TradeAnswerLength && m[0] == 0 && m[1] == TradeAnswerId ? (U32(m[3..]), m[7]) : null;
+
+    /// <summary>C→S 0xd3: an item into the player's offer.</summary>
+    public sealed record TradeOffer(uint InventoryId, uint ItemId, byte X, byte Y);
+
+    /// <summary>
+    /// C→S 0xd3 (17 bytes, class 0x1434fbdb0, writer 0x141f4c450 "2 1 4 4 2 1 1 1 1"): u8 route, u32 BE source inventory,
+    /// u32 BE item, u16 BE, u8 x, u8 y (the offer cell; 0xff, 0xff: anywhere), u16 (low byte first). Sent by 0x142123800
+    /// for a drop of the held item on the offer grid (0x140481480: the held item's +0x47c inventory, +0x480 id) and by
+    /// 0x142123910 for Ctrl + click on an inventory item (0x140476f80: the grid's +0x6f0 inventory, x = y = 0xff). PoE1's
+    /// 0xb2 with the route byte.
+    /// </summary>
+    public static TradeOffer? ReadTradeOffer(ReadOnlySpan<byte> m) =>
+        m.Length == TradeOfferLength && m[0] == 0 && m[1] == TradeOfferId
+            ? new(U32(m[3..]) & 0x1FFFFF, U32(m[7..]), m[13], m[14]) : null;
+
+    /// <summary>C→S 0xd4 / 0xd6 (13 bytes, class 0x1434fb628, writer 0x141f4c710 "2 1 4 4 1 1"): u8 route, u32 BE item,
+    /// u32 BE the grid's inventory (0 from the offer grid, 0x140481210), u16 (low byte first). 0xd4: Shift + click on an
+    /// inventory item while a trade is open (0x140443a10 → 0x142123a10) or a click on an offered item; the item goes to
+    /// the other side. PoE1's 0xb3 / 0xb5.</summary>
+    public static (uint ItemId, uint InventoryId)? ReadTradeMove(ReadOnlySpan<byte> m) =>
+        m.Length == TradeMoveLength && m[0] == 0 && (m[1] == TradeMoveId || m[1] == TradeMoveAllId)
+            ? (U32(m[3..]), U32(m[7..]) & 0x1FFFFF) : null;
+
+    /// <summary>C→S 0xd7 (7 bytes, the "u32" class 0x1430b5960; the Accept handler 0x140de7c20, the only sender): u8
+    /// route, u32 BE the revision of the other side's offer (its inventory's +0x1e8, the last 0xde revision). With the
+    /// window accepted already (flag 0x04) Accept sends 0xd8 instead (5 bytes, writer 0x141f47e60: u8 route, u16 0).
+    /// PoE1's 0xb6 / 0xb7.</summary>
+    public static uint? ReadTradeAccept(ReadOnlySpan<byte> m) =>
+        m.Length == TradeAcceptLength && m[0] == 0 && m[1] == TradeAcceptId ? U32(m[3..]) : null;
+
+    public static bool IsTradeUnaccept(ReadOnlySpan<byte> m) => m.Length == TradeUnacceptLength && m[0] == 0 && m[1] == TradeUnacceptId;
+
+    static uint U32(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m);
+
+    static int CompactLength(byte first) => first < 0x80 ? 1 : first < 0xc0 ? 2 : first < 0xe0 ? 3 : first < 0xf0 ? 4 : 5;
+
+    static uint CompactUInt(ReadOnlySpan<byte> b) => CompactLength(b[0]) switch
+    {
+        1 => b[0],
+        2 => (uint)(b[0] & 0x3f) << 8 | b[1],
+        3 => (uint)(b[0] & 0x1f) << 16 | (uint)b[1] << 8 | b[2],
+        4 => (uint)(b[0] & 0x0f) << 24 | (uint)b[1] << 16 | (uint)b[2] << 8 | b[3],
+        _ => (uint)b[1] << 24 | (uint)b[2] << 16 | (uint)b[3] << 8 | b[4],
+    };
 }

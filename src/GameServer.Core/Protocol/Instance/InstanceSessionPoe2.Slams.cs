@@ -26,27 +26,29 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit of an attack at the ground: it lands at At on the monsters within Radius cells of Centre, rolling damage
     // in [Minimum, Maximum]; Carry, when set, is where the action has taken the player by then.
-    private sealed record PendingAreaHit(double At, (int X, int Y) Centre, double Radius, int Minimum, int Maximum, (int X, int Y)? Carry);
+    private sealed record PendingAreaHit(double At, (int X, int Y) Centre, double Radius, int Minimum, int Maximum, (int X, int Y)? Carry, uint SkillId = 0);
 
     private readonly List<PendingAreaHit> _areaHits = [];
 
-    // The level's combat values of the gem behind a skill id (FirstGemSkillId + slot), null for the other skills.
+    // The level's combat values of the gem behind a skill id (FirstGemSkillId + slot), with its supports' cost, damage
+    // and area (InstanceGemsPoe2.Supported, wave 46); null for the other skills.
     private Poe2Gems.Combat? GemCombat(uint skillId)
     {
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
-            ? g.Gem.At(g.Level)?.Combat
+            ? InstanceGemsPoe2.SupportedCombat(g.Gem, g.Level, SupportsOf((byte)slot))
             : null;
     }
 
-    // Queues the hits of an attack used at the ground from the player's cell towards aim (relative to it). The
-    // action starts once the previous one has ended. Later re-aims (C→S 0x1a8) are not followed: the hits stay where
-    // the use aimed.
+    // Queues the hits of an attack used at the ground from the player's cell towards aim (relative to it), swinging
+    // from `now` (the arrival of the walk into reach). The action starts once the previous one has ended. Later re-aims
+    // (C→S 0x1a8) move the approach but not the hits already queued.
     private void BeginAreaAttack(uint skillId, AttackPoe2 attack, (int X, int Y) from, (int X, int Y) aim, double now)
     {
         var combat = GemCombat(skillId);
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
-        double seconds = (attack.AttackMs + (combat?.AddedAttackMs ?? 0)) / 1000.0, start = Math.Max(now, _attackFreeAt);
+        double seconds = (attack.AttackMs + (combat?.AddedAttackMs ?? 0)) * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
+        double start = Math.Max(now, _attackFreeAt);
         double weapon = attack.Range / UnitsPerCell;
         double far = (attack.Range + (combat?.AddedReach ?? 0)) / UnitsPerCell + (hits.Count > 1 ? RollCells : 0);
         for (int k = 0; k < hits.Count; k++)
@@ -54,10 +56,10 @@ public sealed partial class InstanceSessionPoe2
             double scale = (10_000 + hits[k].Multiplier) / 10_000.0, reach = k == 0 ? weapon : far;
             bool last = k == hits.Count - 1 && hits.Count > 1;
             _areaHits.Add(new(start + seconds * (k + 1) / (hits.Count + 1), Toward(from, aim, reach),
-                hits[k].Radius / UnitsPerCell + AreaSlack,
+                AreaCells(hits[k].Radius) + AreaSlack,
                 (int)Math.Round(attack.MinimumDamage * scale, MidpointRounding.AwayFromZero),
                 (int)Math.Round(attack.MaximumDamage * scale, MidpointRounding.AwayFromZero),
-                last ? Toward(from, aim, Math.Max(0, far - weapon)) : null));
+                last ? Toward(from, aim, Math.Max(0, far - weapon)) : null, skillId));
         }
         _attackFreeAt = start + seconds;
     }
@@ -81,11 +83,12 @@ public sealed partial class InstanceSessionPoe2
         foreach (var hit in landed)
         {
             if (hit.Carry is { } carry) Walk.Place(carry.X, carry.Y, now);
+            foreach (var m in BreakChestsIn(hit.Centre, hit.Radius)) yield return m;
             for (int i = 0; i < _monsters.Count; i++)
             {
                 if (_monsterLife[i] <= 0 || Distance(MonsterCell(i, now), hit.Centre) > hit.Radius) continue;
                 Provoke(i);
-                foreach (var m in DamageMonster(i, _random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), now)) yield return m;
+                foreach (var m in DamageMonsterWith(hit.SkillId, i, _random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), now)) yield return m;
             }
         }
     }

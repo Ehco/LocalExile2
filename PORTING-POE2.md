@@ -1153,7 +1153,7 @@ of the client's own level generation.
   | Animated | u8 bit 0, then `WStr32` .ao | |
   | AreaTransition (`0x1416e2dc0`) | 4 or 5 | u8 state (7 bits + top bit), u8 variant 2 + u16 WorldAreas HASH16 (`0x141d9bca0`), then a compact index **only** when a flag of the area is set (`[[object +8] +0x78] +0x98`, byte `+0x14`) and the state is 0 |
   | Stats | 7 | compact count, u32, u8, u8 |
-  | ObjectMagicProperties (`0x141dc8190`) | 4 | |
+  | ObjectMagicProperties | 4 | reader `0x141dd5850` on build 26744644 (wave 49; `0x141dc8190` lies in a copy constructor there) |
   | MinimapIcon (`0x141d91260`) | u8 | bit 1 shown (`+0x39`, object `+0x8d` \|= 8), bit 2 `+0x38`, bit 0 → u16 icon, bit 3 → variant |
   | InteractionAction (`0x141d81480`), tasks | u8, u8 | |
 
@@ -1266,8 +1266,13 @@ there since wave 19.
     PoE1's pause state `0x1d3` behind the world message header: u8 flags, bit 0
     → `+0x20`, bit 1 → `+0x21`.
   - The session answers each request with its state. `0x1ff` and C→S `0x23d`
-    (4 bytes; sent by `0x140f55790` outside towns: u8 route, u8 local player
-    slot, u8 2) are now framed.
+    are now framed. `0x23d` (4 bytes: u8 route, u8 code) is "tutorial done", not
+    part of the pause: code = Tutorial.datc64 row + 1 (2 the life flask's, from
+    `0x140f55790`; 7 the stash's Ctrl+click when the stash closes, `0x140f2acfb`;
+    `0x10` the shop or cosmetics tab; `0x63` sprint). The server sets the row's
+    QuestFlagComplete (`InstanceSessionPoe2.Tutorials.cs`): each tutorial checks
+    its flag when it starts (CTRLClick `0x140f2a77d`, Sprint `0x140f68aa9`) and,
+    unset, started again every time (the stash hint stayed on screen, live).
 - **Monster types: S→C `0x21`** (read `0x14215aac0`, write `0x14215a9e0`). It is
   PoE1's `0x20` with the route byte:
   - u8 route, u16 count and u16 preload (big-endian);
@@ -1638,7 +1643,7 @@ the player there and puts it in the main inventory. Code:
 - **The drop** is our own rule, not PoE2's: 35 % per kill
   (`Game_POE2_DROP_CHANCE`, 0–100), then Scroll of Wisdom 60, Orb of
   Transmutation 25, Orb of Augmentation 15 among those whose drop level the
-  monster reaches.
+  monster reaches. (Wave 67 replaces these numbers.)
 - **The pickup click** is a skill use, C→S `0x1a5`:
   - skill `0x2000C266`, flags `0x0400`, options `08`, the item's entity id as
     target, then x, y;
@@ -1750,7 +1755,8 @@ Limits:
   keep Punch with the weapon in hand, which the client will likely refuse. Only
   the Warrior was tested.
 - The weapon is given again at each entry; equipment is not saved and cannot be
-  moved.
+  moved. (Wave 39: equipment moves and is saved; the weapon is given only to a save
+  without equipment and without it.)
 - The weapon's own basic attack (Mace Strike etc.) is not usable: fixed in the
   wave 26 follow-up below (after wave 27).
 
@@ -1803,7 +1809,8 @@ and travels. Code: `ServerObjectPoe2.cs`, `Poe2ServerObjects.cs`,
 - **Options.** C→S **`0xa1`** (4 bytes: route, NPCTalk column `_1`, the
   option's index among the NPC's rows) and **`0xa4`** (3 bytes: Goodbye, Esc,
   or Continue at the end of a talk), PoE1's `0x82` / `0x85`.
-  - BuyItems answers **S→C `0xaf`**, PoE1's `0x8c` buy window, still empty.
+  - BuyItems answers **S→C `0xaf`**, PoE1's `0x8c` buy window, with the NPC's stock
+    since wave 39.
   - Any other option sets its start flags (`QuestFlags1`, and the Script's
     `SetQuestFlag(...)`, delays ignored), then plays its talk: `0xa3` with the
     index as mode. `0xa4` then sets the finish flag (`QuestFlag2`; `NEVER_SET`
@@ -1900,11 +1907,9 @@ Ruled out (do not retry):
   crashes at `0x140de0a90` on an empty trade list.
 
 Limits:
-- No shop: `0xaf` sends no stock (its line list u16 n + n × u32 and its
-  0x38-byte tabs, reader `0x142175980`, are unread), no NPCShop data, no buy,
-  sell or Disenchant. QuestReward options do nothing; Music options end the
-  dialogue (their `Script2` interlude is the client's). Left for a wave of
-  its own.
+- The shop's stock and buying came in wave 39; selling, Disenchant and the
+  NPCShop data did not. QuestReward options give a single quest item since
+  wave 50 (Una's book), otherwise nothing; Music options end the dialogue (their `Script2` interlude is the client's).
 - The Script's `ForceInteractWithNPC`, `DirtyTransition` and delays are
   ignored; `DirtyStateMachine` is covered by the state recomputation.
 - A click on the stash, the guild stash or the healing well does nothing.
@@ -1966,7 +1971,7 @@ the source byte the trace read 37/119 and the button said "[Not enough mana]"
 at full mana (a decoy label, as in wave 26).
 
 Limits:
-- Weapon set II and the weapon swap are not handled; Default Attack keeps
+- Weapon set II and the weapon swap: wave 48. Default Attack keeps
   source 0 (it works through the empty off hand).
 - The creation blob's first record still sends off hand 0 (the client resets
   it to `0x77`); `0x324` is what the client keeps.
@@ -2078,12 +2083,38 @@ NPC, a flag in the `0x3a` flag set, or the `+0xaa` refund points); a node
 allocated and undone in the same Apply batch does unallocate client-side
 ("Successfully unallocated", hash `f4ab5b1d`, no message).
 
+**Quest passive points (follow-up, untested live).** PoE2's quest points are
+not a quest's reward but a quest flag's: `Data/Balance/QuestStaticRewards`
+(131 rows) gives per QuestFlag, beside its RewardStats, the passive skill
+points in column `_1` (the row's `+0x10`) and the weapon set passive skill
+points in `_7` (`+0x5c`). Read from the values: the twelve skill book flags
+(FinalLetterSkillBookUsed, CrowbellSkillBookUsed, UnaSkillBookUsed ...
+InterludeFinalSkillBookUsed, with SacrificialHeartDestroyed and A4Tattoo4Used)
+give 2 and 2, which is PoE2's 24 quest points; G5_6_7_FishCaught 1 and 0;
+LogbookQuestRune1Used 1 and 1; the test rows SplitPointsTestFlag and
+SplitPassiveTestFlagOne only `_7` (30, 6), the "split" (weapon set) points.
+`quests.py` writes them to `quests.json` `passiveRewards` (flag Id →
+points, weapon set points, the RewardStats as [Stats Id, key = row + 1,
+value]; 106 flags, the Split* rows left out). The session (`Poe2Quests`,
+`InstanceSessionPoe2.Passives.cs`) sends the flags' points plus
+`Game_POE2_PASSIVE_POINTS` in `0x3a` `+0xa8` and their weapon set points
+in `+0xac`, counts them and the allocated nodes' SkillPointsGranted in the
+points left (the client's sum, `0x141ea1580`), sends `0x3a` again when a
+flag with points is set, and folds the flags' stats (base_spirit 30 for a
+Spirit Draught, base_maximum_life 20 for ManorGargoyleUsed, resistances) into
+the sheet like the passives' (`0x1d3` again when one is set). Every rewarding
+flag is set by using an item (the skill books, the draughts): wave 50 makes the
+quest items usable (C→S `0x70`) and Una's book obtainable.
+
 Limits:
-- Quest passive points are a Gateway knob (`Game_POE2_PASSIVE_POINTS`, added to
-  every character); PoE2's quest rewards (+2 per quest) are not granted.
+- The quest flags' points are granted (above); of the items that set them only
+  Una's book can be obtained (wave 50); `Game_POE2_PASSIVE_POINTS` still adds to
+  every character.
 - The refund is implemented server-side but not reachable from the client yet
-  (above). The refund points field (`+0xaa`) is sent as 0, the weapon set
-  points as 0 and the per-node weapon set byte as 0.
+  (above). The refund points field (`+0xaa`) is sent as 0 and the per-node
+  weapon set byte as 0; how the client asks for a node on a weapon set (`0x3c`'s
+  u8 at offset 5 is the candidate) is not decoded, so the weapon set points can
+  be shown but not spent.
 - Jewel sockets, ascendancies, the IsMultipleChoice nodes and PoE2's
   "allocated by a jewel" stats are out.
 
@@ -2103,7 +2134,7 @@ only, to be checked in game first thing. Code: `Character.Experience` /
   its gold the saved amount (`Game_POE2_GOLD` only for a character with none).
   This closes "the experience into a level is not saved" from wave 24.
 - **Gold piles.** A kill also rolls a gold pile (`Poe2Items.RollGold`: 50 %,
-  3 + 2 × level to 8 + 4 × level coins, our own numbers), a WorldItem of
+  3 + 2 × level to 8 + 4 × level coins, our own numbers; wave 67 replaces them), a WorldItem of
   `Metadata/Items/Currency/GoldCoin` (BaseItemTypes row 1943, "Gold", stack
   up to 10 000) dropped where the monster fell, after the currency roll on the
   same generator. A click walks to it as to any item; on arrival the pile
@@ -2171,7 +2202,7 @@ Auth op `set_gems` (`Character.Gems`), `scripts/re/poe2/gems.py`,
   Thunder `DexIntFourb`, Volcano `StrIntFourb`; the four `Four` Str classes
   have unused ones), `gems.json`'s "starting"; a saved character without
   gems gets it too, and it is saved. Kills drop uncut gems (4 %, the highest
-  tier the level reaches); `startingUncutGem` is a test knob only.
+  tier the level reaches; wave 67: by the tiers' DropLevel); `startingUncutGem` is a test knob only.
 - **`scripts/re/poe2/cs_sigs.py`**: the catalogue of every C→S message
   builder (callers of the send helper `0x14211fa00`, 514 sites): id, vtable,
   builder, the writer slot (the one that starts with `movzx ecx, word ptr
@@ -2210,15 +2241,13 @@ Written without a live test. Code: `InstanceItemsPoe2.cs`,
   the cursor (`0xde`); a placement puts the held item at the cell (free cell;
   a stack of its type grows, the rest stays held; another item is swapped
   onto the cursor; two items under it or a cell off the grid refuse), with
-  Shift one of the stack. Only the main inventory (id 1) and the cursor are
-  moved: the equipment, the flasks and the skill slots refuse for now (an
-  equipment move would need the model's Inventories component and the
-  weapon records again).
+  Shift one of the stack. The main inventory (id 1), the cursor and (wave 39)
+  the equipment are moved; the flasks and the skill slots refuse for now.
 - **Saving.** The main inventory and the cursor go to Auth after each change
   (`set_items`, `SavedItem`: inventory, cell, type HASH32, stack) and come
   back on entering (`0xde` after the starting weapon; what was held returns
-  to the inventory where it fits; unknown types are dropped). Mods are not
-  kept (nothing dropped has any yet). This closes "the inventory is not
+  to the inventory where it fits; unknown types are dropped). Since wave 39 the
+  item level, rarity, level requirement and explicit mods are kept too. This closes "the inventory is not
   saved" from wave 25.
 
 To check live: the two ids and their field order (the Gateway's trace shows
@@ -2275,19 +2304,17 @@ equipment).
   Bow ...); the others under the same folders are PoE1's, dev items
   (Keyblade) or skill-made ones (Energy Blade), so `IsGearBase` keeps the
   "Four" ones.
-- **The drop** is ours, not PoE2's: 12 % per kill, one base among those whose
+- **The drop** is ours, not PoE2's (wave 67 replaces it): 12 % per kill, one base among those whose
   DropLevel the monster's level reaches, each as likely, normal rarity, item
   level the monster's, level requirement the base's. It goes out as the
   currency does (a WorldItem, the item data from the base's .it chain: Base,
   Mods, Weapon or Armour, Sockets ...; the Armour component's u8 roll is 0),
   is picked up into the inventory at its grid size, moved and saved like the
   rest.
-- **Not done:** mods (magic and rare items): `dat.py` cannot read PoE2's
+- **Not done:** mods (magic and rare items): `dat.py` could not read PoE2's
   `Mods.datc64` with the schema it has (rows are 693 bytes, the schema 661:
-  the four "StatNValue" i32 columns at +126 are really min/max pairs, Stat1
-  5–8 for Strength1, so Stat3/Stat4's ranges add 16 bytes and the spawn
-  weight tags sit at +158, not +142; 16 more bytes are missing further on),
-  so every drop is white; **equipping** (a move into Weapon1, Body
+  every "StatNValue" column is a min/max pair), so every drop is white. Wave 39
+  reads the table and makes magic items with currency; drops stay white; **equipping** (a move into Weapon1, Body
   Armour ...) is refused by wave 31's rule: it needs the model's Inventories
   component update, the weapon records (`0x324`) and the attack's values
   again, which are the next step; attribute requirements are not checked.
@@ -2297,6 +2324,12 @@ To check live: a dropped armour's look on the ground and in the inventory
 relog with gear in it.
 
 ## Wave 30 follow-up — the gem window live, attacks at the ground (2026-11-05)
+
+**Attribute requirements** (found 2026-11-29): the client's checker `0x141e0b1f0` tests a gem's or item's strength,
+dexterity and intelligence against the virtual stats `0x3876`–`0x3878` (`virtual_*_for_requirements`) and, for gems
+and the tooltip's red number, `0x4d41`–`0x4d43` (`virtual_*_for_gem_requirements`), not against `0x233`/`0x239`/`0x236`;
+the "Current Intelligence" in its warning is the Player's cached `0x236` (`0x141ddfb10`). The client does not compute
+them: the server sends them with the attributes (`Poe2CharacterStats.Sheet.Stats`), equal to them without omniscience.
 
 Live test of wave 30 with `Game_POE2_UNCUT_GEM=1` (an Uncut Skill Gem
 (Level 1) in the inventory). Code: `InstanceItems.cs` (the SkillGem data),
@@ -2641,9 +2674,129 @@ north and south ones looked like walking through a wall. Only the east one is an
 **Skill bar.** Saved on the character (`set_skill_slots`) and restored on entering, as each change of area is a new
 session.
 
+**Monster animations (live).**
+- *Walking.* Monsters chase with direction moves (S→C `0x64`, as the player walks) instead of MoveTo (`0x1e0`), which
+  only glides them: the client walks them with their walk animation and their own collision. (The 0x1c8 Move of wave
+  23 named skill `0x2909`; this build's ids for the type's actions are `0x2000xxxx`, Move `0x20002909`.)
+- *Attacking.* The 0x1c8 case of the Actor handler (`0x142159130`, case at `0x14215949a`) finds the skill by id and
+  asks `0x141e97870` to build the action, which refuses an unusable skill (status `+0x18c`, hand flags `+0x188` /
+  `+0x190`). A monster's hand records stayed the blob's empty ones, so its attack failed the weapon check and no
+  swing ever played; a Frida trace of that case showed "skill found, no action made" for the monsters and "action
+  made" for the player. The Gateway now sends `0x324` with an unarmed main hand (type 37, ItemClasses "Unarmed") after
+  each monster, and the attack's final numbers (the main hand stats) in its skill and Stats.
+- *Hit timing.* PoE2 rigs carry no "contact" event; the swing is the `.ao`'s MeleeTrailEventType (time, end_time).
+  `monster_varieties.py` writes `contactMs`, the middle of the Melee clips' trails (`.act` Melee pool) averaged:
+  Rotting Guard 604 ms (axe), 538 ms (unarmed), of a 2.5 s attack. The hit lands then, not at half the attack time
+  (1.25 s, about 0.65 s late live). Rerun `monster_varieties.py`.
+- *Test aid.* `Game_POE2_ARRIVE=G1_2:1138,1306` puts every entry into that area at that cell (here 20 cells from the
+  Rotting Guards). A stat for movement speed (`base_movement_velocity_+%`, key `0xad`, +100) did not change the
+  client's 36 cells/s.
+
+**Movement speed.** The client walks at `movement_velocity_+permyriad` (key `0xec`, a virtual stat: the final
+increase in 1/100 %); its speed functions (`0x141dda6c0` and five more) read it with `virtual_action_speed_+%` and
+`movement_velocity_cap`. `base_movement_velocity_+%` alone left it at 36 cells/s. `Poe2CharacterStats` folds
+`base_movement_velocity_+%` (passives) into `0xec`, and the server's walk estimate goes as much faster. Live, +100 %:
+73 cells/s. `Game_POE2_MOVE_SPEED` (percent) adds it as a test aid.
+
+**Weapon skills (the wand).** `ItemInherentSkills` gives a weapon its own skill (SkillGems row → GemEffects →
+GrantedEffects): the Witch's Withered Wand grants Chaos Bolt (`WeaponGrantedChaosboltPlayer`, 5–9 chaos at level 1,
+750 ms cast). `item_types.py` writes `grants` (253 item types); the server grants the skill of weapon set I and hits
+with it as a projectile: on the targeted monster, or the first one within 2.5 cells of its line (60 cells, 80 cells/s:
+ours). The caster does not walk. Live: it hits and kills.
+
+**Monsters and the player in combat (live).** The server's monsters went straight at the player through walls while
+the client walked them round, so they drifted apart (79 cells, a Rotting Guard stuck on a wall that could not be hit),
+and a 0x1c8 put the actor on the server's cell. Now:
+- monsters route on the walk map (`GridPath`: A* away from walls, the farthest clear point of the route, planned again
+  every 0.25 s); live the server's monster cells stayed within 7 cells (median) of the client's;
+- `patch_position.py` also takes out the lockstep branch of `0x141e50048`, which put an actor starting an action on
+  its start cell: now only from 46 cells away, as outside lockstep;
+- a melee reach (Punch 8) is in world units, not cells: the server walks the player up to the target's body;
+- a basic attack at the ground out of reach: the client walks there first, and the server follows (re-aims steer it).
+
+**Monster positions (static RE and unit tests; not yet measured live).** A Chaos Bolt passed visibly through a monster
+the server's estimate had elsewhere. How the client walks a monster told a direction:
+- *No path of its own.* A `0x64` is a direction, not a destination: the client walks the object straight along it at
+  its own speed, with its collision, until the next `0x64` or a stop. Only the server's legs route round walls.
+- *Correction without a snap.* The world handler's `0x64` case (`0x142159220`…`0x1421593c8`) leaves a stop (0, 0)
+  alone. With a direction, when the sent cell is not the object's: in mode 1 (what `patch_position.py` gives every
+  object, its NOP at `0x142159271`) and under 46 cells (`0x844` squared), it keeps the object where it is and aims the
+  direction (same length) from the object at the sent cell's world point plus the sent vector, 180 units (16.6 cells)
+  ahead on the server's line (`0x1421a3680`: world = (cell + 0.5) × 250/23; `0x14010d9b0` adds, `0x14010d960`
+  subtracts, `atan2` at `0x142c54b08`). So the same move sent again with the server's
+  current cell pulls a drifted client back onto the server's line without a jump. It does not fix a lag along the line,
+  so the speeds must match. On an unpatched (lockstep) client each such move puts the object on the sent cell.
+- *Speed.* `0x141dda660` (Positioned): the override `+0x554` when not negative; else the base `+0x550` × (1 + stat `0xec`
+  / 10000) × (1 + stat `0xc39` / 100) × `+0x55c`, capped by stat `0x44a` (a type whose data byte `+0x59` is negative
+  skips the stats: base × scale). The constructor `0x141dda860` sets `+0x550` from the u16 at `+0x5a` of the type's
+  data, `+0x554` to −1 and `+0x55c` to 1. That u16 is the `.ot`'s `base_speed` (`Pathfinding { base_speed = 14 }` in
+  RenlyIntro.ot; key parser `0x141dd8b50`), 10 by default (data constructor `0x141dccee0`: dword `+0x58` = `0x000aff00`);
+  no monster `.ot` here sets it. `0x141da1540` multiplies `+0x550` by a float at `+0x230` of another object (not
+  followed): possibly where a variety's MovementSpeed comes in. So the unit and what a monster's speed is made of are
+  not known; the server takes MovementSpeed as cells per second. `track_monsters.py` prints the fields and measures the
+  walk. No acceleration code was looked for.
+Built (`MonsterWalk`, used by monsters and minions):
+- while walking, the move is sent again every 0.25 s with the estimate's cell (before: only on a turn of 12 or more);
+- the estimate keeps a fractional position (each re-plan rounded it to whole cells) and a bolt is checked against it;
+- a route's straight legs keep half the body (ObjectSize / 2, at most 2 cells) clear of walls (`GridPath.Next`'s
+  `body`): a line that grazes a corner stops the client's body there;
+- monsters near the player head for a free place round it (turned up to 90°), not all for the one cell the client
+  then pushes them apart from;
+- `Game_POE2_MONSTER_SPEED` (percent) scales every monster's and minion's estimate speed once a measure shows a
+  difference; `Game_POE2_MONSTER_CORRECT` (seconds; 0 = only on a turn, the old behaviour) sets the correction's
+  interval, to compare both live; `Game_POE2_TRACE=1` logs `monster-trace` lines: the spawns and each move with the estimate it starts.
+
+To measure (in game, the client patched with `patch_position.py`, the Gateway with `Game_POE2_TRACE=1`): enter an area
+with monsters (`Game_POE2_ARRIVE` helps), press Esc (the server's monsters wait), run
+`python scripts/re/poe2/track_monsters.py record logs\monsters.jsonl --gateway-log <the Gateway's log>`, wait for
+`ready`, close the menu and fight; Ctrl-C ends it. Then
+`python scripts/re/poe2/track_monsters.py compare logs\monsters.jsonl <the Gateway's log>` prints, per monster, the
+distance between the client's cell and the server's estimate (median, 90 %, max) and the client's speed against the
+server's. A client speed off the server's by a constant factor is what `Game_POE2_MONSTER_SPEED` is for.
+
+**Held attacks (open).** A held button swings once. The client sends one `0x1a5`, then `0x1a8` only when the aim
+changes, and no release. A Frida trace of the `0x1c8` case showed no pending action of the client's own (unlike
+PoE1's lockstep, where it waits for its sequence): the action starts on the server's `0x1c8` (`0x141e5d180`, which
+counts up the actor's `+0x348`; `0x1ca` counts it down and ends the action only outside lockstep). Answering each use
+with `0x1ca` did not help, and repeating on re-aims was unreliable (they stop with a still mouse).
+
+**Checkpoints (not yet seen live).** The level places `Metadata/MiscellaneousObjects/Checkpoint` objects: 5 in
+Clearfell (the first at (1037, 534), by the camp exit; room `lumbermill_exteriorN.arm`, model
+`Doodads/Checkpoints/EzomyteCheckpoint.ao`), 6 in the Grelwood. They were left out ("components ... not written").
+Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2Tests`.
+- *The object.* `CheckpointBase.ot`: Positioned (object_size 2, blocking), BaseEvents, Animated, MinimapIcon (icon
+  `CheckpointNotActive`), StateMachine (`define_shared_checkpoint_state = "checkpoint_state = 0"`,
+  `define_shared_state = "reveal_minimap = 0;"`), ControlZone (empty), InteractionAction (distance 10). The blob is
+  the other server objects' with ControlZone written as nothing: its .ot section is empty, PoE1's reader is a bare
+  `ret`, and in this build the .ot type's vtable `0x1433b7bc8` (name `0x1416f4a40` → "ControlZone") builds the
+  component in slot 19 `0x141702c90` with vtable `0x1433cea10`, whose slots 12 to 23 are all `ret 0` (`0x14010c9b0`).
+  ControlZone is written for the checkpoint only (`ServerObjectPoe2.ControlZoneTypes`); RenlyIntro stays out.
+- *Activation.* The client's own scripts do the rest: `on_state_checkpoint_state_1` plays `activate` then
+  `idle_on` and sets the minimap icon `Checkpoint`; `create_state_checkpoint_state_1`/`_2` show it lit;
+  `reveal_minimap_1` runs `RevealMinimapInRadius(20)`. Nothing shows the client sending anything for an approach,
+  so the server decides, as for the waypoint: within 12 cells (each axis; the interaction distance 10 plus the
+  object_size) it sets both states to 1 and sends **S→C `0x2f9`** to the StateMachine (component 4) with the
+  creation blob's StateMachine data: `02 00 01 02 01 02` (PoE1's 0x2ba StateMachine update reads the creation
+  layout). A click (`0x1a5` with the checkpoint as target) walks up and does the same. Fallback if the client refuses
+  the update: `Game_POE2_CHECKPOINT_RECREATE=1` sends `0x2fa` and `0x2f7` with the lit states instead.
+- *Resurrect at Checkpoint* revives 4 cells from the checkpoint activated or walked by last, on the side of the
+  entry point (the first walkable cell), else at the entry point as before. The Gateway keeps each character's lit
+  checkpoints per area instance while it runs (`Poe2Checkpoints`, by their order among the area's checkpoints); they
+  are not saved with the character.
+- *Not done.* Travel between checkpoints (a click on a lit one): its message is not known. `checkpoint_state` 2
+  (shown lit as 1) and 15 (icon hidden) are not used.
+- *To check live* (entering Clearfell from the camp arrives at (1001, 460), about 75 cells from the first one): the
+  checkpoints drawn and on the minimap unlit (the 7 creation blobs read exactly, no "Buffer Underflow"); walking to
+  (1037, 534) logs `checkpoint 0 of area 0x9875 activated` and `=> 0x02f9`, and the client plays the activation,
+  switches the icon and reveals the minimap round it; die there, "Resurrect at Checkpoint" lands beside it. With
+  `Game_POE2_TRACE=1`, note any C→S message on the approach or the click (a checkpoint's own interaction or the travel
+  map's) for the travel.
+
 **Open on this build:**
-- Wands have no basic attack, and Unearth plays and spends mana but summons nothing (no minions).
-- Monsters glide without a walk animation.
+- Unearth's Bone Crawlers: see wave 51 (the monsters fighting them, and the gem's stats, are not seen live yet).
+- A held attack swings once (see "Held attacks").
+- The monster sync of "Monster positions" is not measured live yet, nor the client's monster speed source.
+- No action hit (`0x1fb`): hits have no impact sound or blood.
 - The arrival by a gate is a step or two from it, so a held movement key takes it straight back.
 - Flasks are not tried (`Game_POE2_FLASKS=0` here).
 
@@ -2685,3 +2838,2747 @@ swapped item held, and all five scrolls still countable after both are placed ba
 **Not done.** Nothing here was tried against the live client — these are offline-verified semantics
 only. Still unvalidated on the 2026-11-13 build: every message id and address (see wave 37), the
 `0x39`/`0x38` ids this wave's tests drive assumed unchanged, and the cursor's 4x4 size.
+## Wave 39 — item mods, the Orbs of Transmutation and Augmentation (2026-11-29)
+
+Written without a live test, on build 26744644. Code: `Poe2ModTable.cs`, `Poe2Currency.cs`,
+`InstanceSessionPoe2.Currency.cs`, `InstanceItemsPoe2.ReadUseOn`, `MagicProperties.cs` (the PoE2 mod), `Models.cs`
+(`SavedItem`), `scripts/re/poe2/mods.py`, `dat.py` (`OVERRIDES`), `item_types.py` (`tags`).
+
+- **Mods.datc64.** Every `StatNValue` column is a min/max pair (8 bytes, not the schema's i32): 8 × 4 bytes make the
+  rows' 693 against the schema's 661. The client confirms it: the mod reader's stat lookup (`0x1426b6fb0`, index 0–7)
+  takes Stat1..Stat4 at `+0x1e` / `+0x2e` / `+0x3e` / `+0x4e` and Stat5..Stat8 at `+0x12e` / `+0x196` /
+  `+0x1df` / `+0x1ef`, which fit only with 8-byte values. `dat.py` overrides the eight columns as `interval`
+  (data/schema is unchanged). With it: Strength1 "of the Brute", suffix (GenerationType 2), level 1, 5–8
+  `additional_strength`; SpawnWeight_Tags at `+158` pair with the last column, SpawnWeight_Values. PoE2's weights
+  are 0 or 1 only. `mods.py` writes `data/poe2/mods.json`: the item domain's (Domain 1) prefixes and suffixes that
+  can spawn and are not essence-only, 1662 mods, with the HASH16, kind, level, ModType, families, stats (to the first
+  empty one) and the spawn weights by tag.
+- **Item tags.** A mod's spawn tags match the item's: the `.it` chain's Base `tag` entries (Item.it `default`,
+  AbstractWand `wand`, `onehand`) and the BaseItemTypes row's Tags (the Withered Wand's `no_fire_spell_mods` ...).
+  `item_types.py` writes them as `tags`. The first spawn tag the item has decides, as in PoE1: the wand's level 1
+  item level 1 candidates (the starting wand's) are Apprentice's (spell damage) and Beryl (mana) prefixes, and the
+  cast speed, mana regeneration, life / mana on kill and Intelligence suffixes.
+- **The item data.** The Mods component (reader `0x1421f3870` on this build) is wave 26's; its magic properties
+  (`0x1423d3830`) read u16 flags (bits 0–2 rarity, bit 3 identified), u8 `+0x7a`, bit 9 u8 + u8, the lists of bit 4
+  (implicit), 6 (enchant), 10, then for identified items the name (bit 7 / bit 8) and bit 5 (explicit), then bit 11 as a
+  **u32** (`+0x1f0`), not PoE1's hidden list. A mod (`0x1426b69e0`) is u16 HASH16, **u8** (the mod's `+0x38`;
+  meaning not known, 0 sent), then a signed compact (`0x141e34250`) per stat, as many as the row's stats. A magic
+  wand with Apprentice's 30 %: flags `0x0029`, `01`, `A6B1 00 1E`. A normal item's bytes are unchanged.
+- **C→S `0x8f`, use an item on an item** (19 bytes, live capture): u8 route, u32 BE the orb's inventory and item id,
+  u32 BE the target's. Orb of Transmutation (main inventory, item 3) on the equipped wand (Weapon1, inventory 3,
+  item 1): `008F 00 00000001 00000003 00000003 00000001`. PoE1's `0x71`.
+- **The server** (main inventory, cursor and main hand): the target is replaced (`0xde`: its id removed, the changed
+  item added under a new id) and one orb taken from its stack (`0xde`; the last one removed). Anything else (an
+  unknown item, a scroll, a magic item for Transmutation, a full one for Augmentation, no mod that fits) gets no
+  answer and spends nothing. The rules are the orbs' CurrencyItems texts: Transmutation "a Magic item with 1
+  modifier" (prefix or suffix, by weight), Augmentation "a new random modifier", up to one prefix and one suffix; no
+  two mods of a family. The level requirement becomes 80 % of the highest mod level when that is higher (PoE1's rule).
+- **Saved.** `SavedItem` keeps the item level (0 = 1), rarity, level requirement and explicit mods (`SavedMod`: HASH16,
+  values); old saves read as before. A mod the table does not know, or with the wrong value count, is dropped on
+  loading (the client stops on an unknown mod), and an item left without mods is normal. The main hand is saved once it
+  is crafted; on entering it takes the starting weapon's place when it is of the same type (the starting weapon's
+  `0xde`, then its removal and the crafted wand's addition).
+- **Combat.** The main hand's granted spell (Chaos Bolt, 5–9 at level 1) takes the wand's `spell_damage_+%`: each
+  damage × (100 + increase) / 100, server side only. No other mod stat changes combat yet.
+
+To check live:
+- the orb's use: the two `0xde` in the Gateway's trace, the orb stack one lower, the wand's tooltip with its affix
+  (name "Apprentice's Withered Wand" composed by the client) and the mod line; whether the client leaves the targeting
+  cursor by itself;
+- that the replaced wand (new item id) stays drawn on the model and Chaos Bolt stays usable (its skill names no item);
+- the mod's extra u8: a wrong guess shows as "Buffer Underflow" or a wrong mod line on the first magic item;
+- a relog: the wand comes back magic.
+
+Not done: rares by orb (Regal, Exalted), the cursor's 0x8f from a stash. Implicit mods, magic and rare drops and the
+worn mods in the character sheet came in wave 42.
+
+## Wave 40 — equipping: the equipment inventories, the model, the hands and the save (2026-11-29)
+
+Written without a live test; decoded statically on Steam build 26744644. Code: `Poe2Equipment` (World),
+`InstanceEquipmentPoe2`, `InstanceSessionPoe2.Equipment.cs`, the equipment paths in `InstanceSessionPoe2.Items.cs`,
+`Poe2CharacterStats.Armour` / `EvasionRating`, `item_types.py` (every piece of equipment's class).
+
+- **The rows** (Inventories.datc64 on this build, `dat.py`): BodyArmour1 1, Weapon1 2, Offhand1 3, Helm1 4, Amulet1 5,
+  Ring1 6, Ring2 7, Gloves1 8, Boots1 9, Belt1 10 (inventory id row + 1; visual slots 6, 0, 1, 8, 17, 14, 15, 9, 10, 16,
+  as wave 18). `0x39` from an equipment inventory takes the item off; `0x38` into one puts the held item at the first
+  cell (whatever cell the click names), swapping what was there onto the cursor. Refused: an item whose class does not
+  belong there (weapons in the main hand; Shield, Buckler, Focus, Quiver in the off hand; each armour piece and piece of
+  jewellery in its own; a ring in either ring), a two-handed weapon with an off hand held (a bow takes a quiver), an off
+  hand under a two-hander. Not done: dual wielding, attribute and level requirements; weapon set II (rows 14, 15) is wave 48.
+- **The component indexes (live, traced 2026-11-29).** The player's components in order are Positioned 0, Stats 1,
+  Pathfinding 2, Buffs 3, Life 4, Animated 5, Player 6, PlayerClass 7 (no data), **Inventories 8, Actor 9**. This wave
+  first counted without PlayerClass (7 and 8): the look went to PlayerClass and was dropped, and the Actor's skill updates
+  went to Inventories, where they were read as look records (slots 18, 13, 180), cleared both hands and later stopped
+  the client on "Buffer Underflow". With 8 and 9 the hands draw and clear per slot, and skill removals work (the wand's
+  Chaos Bolt leaves the bar and comes back). An empty record is the type byte alone: padded to the full record, the
+  client read the padding as more (empty main hand) records, so taking the shield off hid the wand.
+- **The model: S→C `0x2f9` to component 8, Inventories.** The component's vtable is `0x1434def40` (made by
+  `0x141d8ffb0`; its name getter `0x141d8fd70` "Inventories" at slot `+0x70`). The world handler's `0x2f9` case calls
+  the component's `+0xb0` (`0x1421458a4`), here `0x141d90280`, and the create slot `+0x98` jumps to it: an update is
+  the creation blob's bytes. u8 n × (u8 visual slot, the character screen's record, reader `0x1426d6940`), then u8 m ×
+  u32 skill id (raw, little-endian). Each record replaces its visual slot only (`0x141d92070`, then the model's vtable
+  `+0xe8`): the server sends every equipment slot, an empty record (type 0) where nothing is worn. Each listed skill is
+  found in the Actor's list and its weapon check is run again on the Actor's current hand records (`+0x2c8` + `0x28` ×
+  record, or the defaults `+0x924` / `+0x928` for set 0) by `0x141e93f80`, which sets the skill's `+0x18c`, `+0x191`,
+  `+0x192`; the server lists every skill.
+- **The hands: `0x324`** (wire `0x327`) first, with the main hand's type (ItemClasses row + 1; Unarmed 37 for an empty
+  hand) and the off hand's (`0x77` none). On entering it now carries the off hand too.
+- **The skills.** The starting skills are made again for the main hand (`Poe2StartingSkills.For`: Punch or Default
+  Attack with the weapon's values, the weapon's own attack, the skill it grants), the gem skills take the new hand's
+  stats and source byte. A changed skill is removed and added again in two Actor updates: the update's skill change
+  (`0x14219bbd0`, Actor update `0x142158e80`) reads both counts, then runs the additions (`0x14219b580`) before the
+  removals (`0x14219b930`), so one update would drop the new record. A skill that is gone (the weapon's attack when it
+  comes off) leaves the skill bar; the changed ones get a `0x66` merge with their slots.
+- **The stats** (`0x1d3`): the main hand's values (every key, 0 when gone: `main_hand_weapon_type` 0 unarmed), and the
+  armour pieces' ArmourTypes values summed into the sheet: `armour` (key `0xeb`, Stats row 234), `evasion_rating`
+  (`0x114`, row 275), both virtual and sent as finals, and `base_maximum_energy_shield` folded into the maximum energy
+  shield (`0xf1`; the pool gains the change, as with passives).
+- **The save.** The equipment goes with `set_items` (its inventory ids); on entering it is worn again (`0xde` after the
+  inventories) and the player object is made for it (look, skills, stats, energy shield). The class's starting weapon
+  is given only when the save holds no equipment and no item of its type (a new character, or a save from before this
+  wave); taking it off no longer brings a second one.
+- **`item_types.py`** now gives every piece of equipment `itemClass`, `className`, `stance`, `wieldable` and, for a
+  weapon, its class's basic `attack` (before: only the starting weapons and the bases with WeaponTypes / ArmourTypes
+  rows; wands, sceptres, jewellery and quivers had no class, so no look or hand type). Rerun it; without the rerun the
+  server still knows where an item goes from its base's folder.
+
+To check live (`Game_POE2_TRACE=1`, a gear drop with `Game_POE2_DROP_CHANCE=100`):
+- the client sends `0x38` with the equipment inventory's id (2–11) and what cell; the place answer is `0xde` × 2, then
+  `0x327` (wire), `0x2fc` (wire) Actor removal and addition (component 8, first byte `08`), `0x2fc` to component 7
+  (payload `07 0a` then ten (slot, record) pairs, `n` and the skill ids), `0x66`, `0x1d3`;
+- the model: the cuirass on the body, the weapon in the hand, and empty slots cleared when an item comes off; no
+  "Buffer underflow" (a wrong length would show it on the `0x2fc` to component 7);
+- the skill bar after a weapon swap: Default Attack and Mace Strike lit with the new values, Punch after unequipping
+  (if a skill greys, the `0x324` hand types or the recheck list are the suspects);
+- the character panel's armour, evasion and energy shield (keys `0xeb`, `0x114` not checked against the panel);
+- the equipment after a relog and after a change of area, and that no second club appears.
+
+## Wave 41 — the camp vendors' stock and buying for gold (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code:
+`InstanceNpcsPoe2.cs` (the messages), `InstanceSessionPoe2.Shops.cs` (the session),
+`Poe2Shops.cs` (the stock), `InstanceItems.cs` (the PoE2 price), tests in `ShopPoe2Tests.cs`.
+
+**Finding the readers on this build.** The S→C factory moved: the switch is at
+`0x142180530` (`add eax, -0xd; cmp eax, 0x362`), its dword table at image base +
+`0x218320c`, the default case `0x1421831f0` (0.5.5e's `ifact_map.py` constants are
+stale). C→S builders were found by their vtables: the writers start with `movzx ecx,
+word ptr [rcx + 8]; call [htons]` (332 of them); a RIP-relative `lea` of a writer's vtable
+with a u16 id stored nearby gives the id.
+
+**The stock (ours).** The client files name the shops but not what they sell, as in
+PoE1, so the stock is our own table (`Poe2Shops`), not NPCShop data: Renly sells PoE2's
+own bases (`Poe2Items.IsGearBase`) up to drop level 5 in a Weapons and an Armour tab
+(10 + 5 × drop level gold); Una, Finn and any other BuyItems NPC sell the two Lesser
+flasks (15), Scrolls of Wisdom (5), Orbs of Transmutation (40) and Augmentation (60).
+The vendor keeps its stock (a bought line is sent again). The NPCShop row in `0xaf` is 0.
+
+- **Price.** The Base component's flag bit 7 (`InstanceItems.cs`), re-read in PoE2's Base
+  reader `0x1425b17b0` (the one that raises "Attempt to set visual identity to NULL"
+  through `0x1425b2ab0`): at `0x1425b1d01` it reads a u8 (record +5) and a u32 (+8) into a
+  0x28-byte record at the Base's +0xb8, *then* PoE1's u8-counted list of (u32 item type
+  HASH32, compact amount; the entry reader `0x1419a2c00` is the compact uint). PoE1 has
+  no u8/u32. We send 0 and 0, and the price as one entry of `GoldCoin`.
+- **Tabs.** Each tab is a manager-1 inventory (`0xdf` manager 1, id `0x400` + tab, then
+  `0xde` manager 1 with the priced items, item ids from `0x10000`), a 12 × 11 grid of
+  Inventories row 77 (kind 53; the row is a guess). The window (setup `0x1406168d0`, the VendorBuy art 1060 × 1116,
+  inner rect twelve by eleven cells) anchors its tab bar 96 up from its bottom, and the bar is the tab row plus the grid:
+  a twelfth row pushed the tabs onto the "Buy or Sell" title (live 2026-11-29, fixed with 11). The 0xaf byte after the
+  NPCShop row is the number of named stock tabs; every inventory listed after them is a "Buyback" tab (ClientStrings
+  `VendorTabBuyback`), and the next byte switches to the async-trade title (0 for camp vendors). The server keeps the
+  session's sold items in a buyback grid listed last; a buy from it pays back the gold the sale gave.
+- **`0xaf`** (class 0x50, vtable `0x143520d58`, reader `0x142166530`): u8 route, u32 BE
+  NPC, u16 BE NPCShop row, u8, u8 has tabs, u16 BE n + n × u32 BE (the tab inventories,
+  `0x141f5bad0`), u16 BE m + m tabs (`0x142185990`, 0x38-byte elements). A tab
+  (`0x1426faa40`): compact uint id (+0x34), u32 BE ClientStrings row (0xffffffff: none),
+  the name (`0x141d08540`, the usual wide string), u8 enabled (+0x30). PoE1's `0x8c`
+  choice plus the ClientStrings row.
+
+**Buying.** The buy pays from `_gold` (S→C `0x2db` with the new total, saved through
+`onProgress`), the item goes to the main inventory (saved through `onItems`) and the
+line is sent again to its tab (`0xde` manager 1, the same id). Not enough gold or no room:
+only `0x2db` again.
+
+- **C→S `0xa9`** (built at `0x14047c4ff`, vtable `0x1434fc888`, writer `0x141f4bba0`):
+  u8 route, u32 BE item, u32 BE inventory (the window's +0x6f0), u8 x, u8 y, u8, u8
+  flags, compact uint — PoE1's `0x88` with the route byte. Taken for the buy by its layout.
+  A stackable item goes onto stacks first; anything else to the cell given, else the first
+  free one.
+- **C→S `0xad`** (8 bytes, built at `0x140477b39` beside it, writer `0x141f47720`): u8
+  route, u32 BE item, u8. Taken for PoE1's `0x8a` (Ctrl + click). The class is a generic
+  "u32 + u8" one (S→C `0xda` uses its vtable too). Wave 52: it is the Ctrl + click quick sell from the main inventory.
+- **C→S `0xaa`** (21 bytes, writer `0x141f4c1b0`: route, four u32, u8, u8): unknown,
+  framed only so the split goes on past it.
+
+**For selling (done in wave 44).** The trade messages are PoE1's with `+0x21` and the route
+byte: S→C **`0xd9`** opens the trade (reader `0x142167090`: u8 route, u32 other, u32 mine,
+u32 theirs, u8 flags, wide string name, u32 NPC row, u16 — PoE1's `0xb8` without its
+last u32 and two u16), S→C `0xda` closes it (u32, u8; wave 27). C→S `0xd2` is the
+"u32 + u8" class (PoE1's `0xb1` answer); `0xd3` / `0xd4` (writers `0x141f4c450`,
+`0x141f4c710`) and `0xd7` / `0xd8` sit where PoE1's offer `0xb2` and accept `0xb6` /
+`0xb7` would. Whether PoE2's buy window's Sell side uses this trade is not known.
+
+**To check live** (the Gateway's trace of client messages):
+1. Una → "Buy or Sell Items" (BuyItems, option 21): the trace shows `0xdf`, `0xde` and
+   `0xaf`; the window shows one tab "Supplies" with 5 items and a gold price each. Renly
+   (option 25): two tabs. A client stop or a "deserialise" error on `0xde` points at the
+   price's u8/u32; one on `0xaf` at the tab element.
+2. A click on a shop item, then on the inventory: expect C→S `00A9 00 0001xxxx
+   00000001 xx yy ..` and the item in the inventory, the gold down. Ctrl + click: `00AD 00
+   0001xxxx ..`. Any other id from the window is the real one; its bytes say the layout.
+3. The Sell side of the window: which C→S messages it sends (`0xd2`–`0xd8`?).
+
+## Wave 45 — ranged monsters: the Vile Imp's sling (2026-11-29)
+
+Static work and unit tests on Steam build 26744644; nothing here has been tried live yet. Before it, every monster
+used its melee (wave 23's pick of the ActiveSkills `melee` effect), so the Vile Imps walked up and punched. Code:
+`Poe2Monsters.RangedOf` / `Skill`, `InstanceSessionPoe2.Monsters.cs` (the throw, `MonsterShotsTick`), tests in
+`RangedMonstersPoe2Tests.cs`.
+
+**The data (`monster_varieties.py`, rerun it).** A variety's `ranged` entry is its first monster projectile skill
+(ActiveSkills `monster_projectile_weapon`, `_weapon_no_los`, `_spell`) whose projectile resolves:
+- *The projectile.* The skill's stat set has the constant `monster_projectile_variation`; it is the `Id` (not the row)
+  of a MonsterProjectileAttack row (weapon skills) or MonsterProjectileSpell row (spells), whose `Projectile` is the
+  Projectiles row. Vile Imp: GrantedEffects 1732 `UrchinSlingProjectile`, stat set 1923, variation 1001 →
+  MonsterProjectileAttack row 157 → Projectiles 1086 `Metadata/Projectiles/SlingUrchinProjectile` (ProjectileSpeed
+  2250 units/s, 207 cells/s; CollisionRadius 2). The link resolves for 584 of the game's 585 monster projectile skills
+  (one weapon skill has no variation). PoE1's server did not know this link for weapon projectiles.
+- *The release.* The effect's `Animation` (Animation.dat: the sling's is 63, `Snipe`) is the `.act` key of the clip
+  the client plays (`UrchinSling.act`: `Snipe = "projectile_01"`), and that clip's `StandardEventType` "contact" in the
+  `.ao` (`UrchinSlingOveralls.ao`: 0.896 s) is when the shot leaves: `releaseMs` 896 of the 1320 ms attack.
+  `UrchinSling.ot`'s `on_event_contact_for_projectile_01` hides the rock in the hand there.
+- *The stat set's other constants:* `spell_maximum_action_distance_+%` −40 (`actionDistance`); implicit
+  `base_is_projectile`, `projectile_uses_contact_position`, `action_attack_or_cast_time_uses_animation_length`,
+  `projectile_ballistic_angle_from_reference_event`. No AdditionalStatSets and no MinionType: the record is the plain
+  one. The generator also writes `minion` / `attackMinion` when an effect has a MinionType (none of the 14 varieties
+  here has one).
+- *The range is ours.* MonsterVarieties' Minimum/MaximumAttackDistance are the melee's (4 / 6 for the imps), and the
+  AI files (`UrchinSling.ais`) are not in the client's bundles. The server takes 50 cells × (1 + the stat / 100):
+  30 cells for the sling (`Poe2Monsters.BaseShotCells`).
+- Both `SlingUrchin1` and `MeleeUrchin1` have the sling (and share `UrchinSling.act` / `.ais`), so both throw.
+
+**The skill records.** A monster with both gets two: its melee at `0x102` (with its combo's five additional stat
+sets, as before) and the projectile skill at `0x103` (its own GEPL and GESSPL rows, `[[1, 22044, 27480]]` for the
+imp); one with only a projectile skill gets it at `0x102`. Each carries one stat-set reference and one stats list per
+AdditionalStatSets entry and the minion list exactly when its effect has a MinionType (`Poe2Monsters.Skill`).
+
+**The fight.** Each decision (0.25 s), in order: in melee reach (MaximumAttackDistance + 2) it swings its melee; in
+range of its projectile with a clear line (no unwalkable cell between) it stops and throws; else it walks: out of
+range only until the player is 0.8 of the range away (24 cells), in range with the line blocked on towards the
+player. So a ranged monster keeps its distance and throws, and melees only a player who comes to it.
+- *The throw.* `0x1c8` from the monster's cell at the player's cell with the projectile skill's id, flags `0x0408` and
+  no target object, so the client throws at the cell the server checks. `Game_POE2_RANGED_TARGET=1` adds the player
+  as the target object (flag `0x80`), to compare in case the client then aims at the player's place at the release.
+- *The shot.* At the release the server's shot leaves the monster's cell towards that cell and flies at the
+  projectile's speed, 10 cells past the range. Each tick its path since the last is checked: it strikes the player
+  within CollisionRadius + 1.5 cells, stops at an unwalkable cell, else flies on. A player who walks off the line during
+  the 0.9 s throw is missed.
+- *The hit.* `0x1cd` from the monster on the player (flags `0x4201`, as PoE1's Sand Spitter hits on the official
+  servers; kind 1, applied at once), then the shield and life updates (`0x1cf`) and at 0 the death screen. The damage
+  is the melee's (level Damage × DamageMultiplier, no PoE2 rule for a monster projectile is known).
+
+**To check live** (Clearfell, the imps' packs; `Game_POE2_TRACE=1`):
+1. Entering Clearfell with the new `monster-varieties.json`: no "Buffer Underflow" or stop on the imps' creation (two
+   skill records now).
+2. An imp 10 to 30 cells away stops and throws: its sling animation and the rock flying (the client draws its own
+   projectile; the server creates no object). No throw animation: the action was refused (the skill unusable, for
+   example the weapon check of wave 26744644's "Attacking"); try `Game_POE2_RANGED_TARGET=1`.
+3. Standing still, the rock hits about 1 s after the throw starts, with the hit's effect and the life loss. Walking
+   sideways during the wind-up, the rock misses and no life is lost. If the drawn rock follows the player while the
+   server misses (or the other way round), compare with `Game_POE2_RANGED_TARGET=1`.
+4. Walking up to an imp: it melees within about 8 cells.
+5. The range: whether real imps throw from much nearer or farther than 30 cells (`BaseShotCells`).
+
+## Wave 42 — implicit mods, magic and rare drops, the worn mods in the sheet (2026-11-29)
+
+Written without a live test, on Steam build 26744644. Code: `Poe2Items` (`ImplicitMod`, `RollImplicits`, `Create`,
+`RollGear`), `Poe2Currency` (`RollDropRarity`, `AffixLimits`, `SheetModifiers`), `Poe2ModTable` (`Word`, `RareName`),
+`InstanceSessionPoe2.Currency.cs` (save and restore), `InstanceSessionPoe2.Equipment.cs` (`EquipmentModifiers`),
+`Models.cs` (`SavedItem`), `item_types.py` (`implicits`), `mods.py` (`words.json`); tests in `ImplicitsPoe2Tests.cs`.
+
+- **Implicit mods.** BaseItemTypes `Implicit_Mods` names Mods rows of GenerationType 3 (588 entries on 519 rows): the
+  Iron Ring's row 1586 RingImplicitPhysicalDamage1 (HASH16 6949, 1 and 4 added physical), the Lazuli Ring's 20–30
+  mana, the amulets' attributes, life, energy shield, the belts', a few weapons' (the Hardwood Spear has one). Live
+  2026-11-29 the Iron Ring and the Penumbra Ring showed no stats: the server sent no implicit list. `item_types.py`
+  now writes `implicits` per type ({id, hash, stats: [{id, min, max}]}, Stat1..Stat8 to the first empty one, as
+  `mods.py`): 398 of the 3612 types.
+- **On the wire** the implicit list is the magic properties' bit 4, the first list the reader `0x1423d3830` reads
+  (`test r12b, 0x10` at `0x1423d39b3`, u8 count, `0x1426b69e0` per mod into `+0x88`), before bit 6 and bit 10, read
+  for unidentified items too. Each mod as wave 39's: u16 HASH16, u8 (0), a compact per stat. The Iron Ring: flags
+  `0x0018` (normal, identified, bit 4), `00`, `01 251B 00 01 04`. A magic ring adds bit 5 (`0x0039`), its explicit
+  list after. An item without implicits is unchanged.
+- **Rolls.** Every item the server makes (`Poe2Items.Create`) gets its type's implicits: drops roll them on the
+  session's generator, the rest (a vendor's line, the starting weapon) take the type's own fixed roll (a generator
+  seeded by its HASH32), so a shop's line is the item it sells. The orbs keep them (they only count explicits).
+- **Rare names.** The reader's bit 8 is PoE1's: u8 n × u32 Words HASH32 (`0x1423d3c30`, each looked up by
+  `0x142413e40`); bit 7 a custom name (u32 length, UTF-16). `mods.py` writes `data/poe2/words.json`, Words.datc64 lists
+  1 and 2 (179 and 431 words), and a rare gets a word of each by the item's tags ("Dire" + " Bind"). Whether the
+  client needs the name (or makes one itself) is not known: it is sent.
+- **Drops (ours; wave 67 moves them to item rarity and Rarity.datc64's 4–6 rare mods).** A gear drop (12 %) is rare with 6 %, magic with 24 %, else normal. A magic one gets 1–2 mods, a
+  rare one 3–6, each as an orb rolls it (an open kind, by weight among the mods the tags and item level allow, no two of
+  a family). The limits are 1 / 3 prefixes and suffixes, moved by the implicits' `local_maximum_prefixes_allowed_+` /
+  `local_maximum_suffixes_allowed_+` (the Penumbra Ring: 5 prefixes, 1 suffix as a rare; Augmentation uses the same
+  limits). The level requirement follows the mods (wave 39's rule).
+- **Saved.** `SavedItem` gains `Implicits` (the rolls; null: rolled again from the type, as a save from before, so the
+  rings already found get theirs) and `Name` (a rare's words); a rare comes back rare. A saved implicit that is not one
+  of the type's rows, or has the wrong value count, is dropped.
+- **The sheet.** The worn items' implicit and explicit stats the sheet already folds go into it
+  (`additional_strength` / `_dexterity` / `_intelligence` / `_all_attributes`, `base_maximum_life`, `maximum_life_+%`,
+  the mana and energy shield ones, `base_movement_velocity_+%`): equipping, entering with them worn, and an orb on the
+  main hand that changes them send `0x1d3`; the maximum life and mana move as with a passive (not refilled). The rest
+  (resistances, added damage, accuracy, rarity ...) is shown by the tooltip only.
+
+To check live (`Game_POE2_TRACE=1`, `Game_POE2_DROP_CHANCE=100`):
+- an Iron Ring's tooltip: "Adds 1 to 4 Physical Damage to Attacks" under its properties; in the trace its Mods data
+  `01 01 07 00 00 00 18 00 00 01 25 1B 00 01 04`; a ring found before this wave shows it after a relog;
+- a magic and a rare drop's colour and tooltip; a rare's name (two words). If the rare stops the client ("Buffer
+  Underflow" or an unknown word), the name's bit 8 is the suspect: send the rare without it (`NameWords` empty);
+- a Lazuli Ring worn: the character panel's mana +20–30, and the same after a relog.
+
+Not done: Regal and Exalted Orbs; corrupted implicits; the other mod stats in the server's numbers (resistances,
+added damage on attacks, accuracy, cast speed); PoE2's own drop rarity rules (item rarity, monster rarity).
+
+## Wave 49 — magic and rare monsters (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code: `Poe2MonsterRarity` (World),
+`MonsterObjectPoe2.WriteMagicProperties`, `Poe2Monster.Rolled`, `Poe2MonsterPacks.Place` (`packOf`),
+`InstanceSessionPoe2.Rarity.cs` (drops), `Program.Poe2Rarity.cs` (Gateway), `scripts/re/poe2/monster_mods.py`
+(writes `data/poe2/monster-mods.json`), tests in `MonsterRarityPoe2Tests.cs`.
+
+**The blob.** ObjectMagicProperties' reader on this build is **`0x141dd5850`** (the only caller of the base magic
+properties `0x1423d3830` besides the item Mods reader `0x1421f3870`; wave 19's `0x141dc8190` is inside a copy
+constructor). It reads the base magic properties into the component's `+0xc8`, then one **u8** of flags: bit 0 →
+`+0x2d0`, bit 1 → a u16 key into `Data/Balance/FlavourText.dat` (`+0x2c0`), the other bits nothing. The base
+(`0x1423d3830`) re-read in full for monsters: u16 flags (bits 0–2 rarity → `+0x7c`, bit 3 identified → `+0x78`),
+u8 `+0x7a`; bit 9: u8 + u8; lists of bit 4 (`+0x88`), 6 (`+0xb8`), 10 (`+0xd0`); only when identified: bit 7 a
+u32-counted UTF-16 name, else bit 8 a u8 n × u32 Words key (`0x142413e40`, the key index of
+`Data/Balance/Words.dat`, PoE1's HASH32), then bit 5 the explicit list (`+0xa0`); bit 11 a u32 (`+0x1f0`); then
+`0x1423d1680`. A mod (`0x1426b69e0`): u16 HASH16, u8 (`+0x38`), then one compact (`0x141e34250`) per stat of the row,
+counted to its first empty stat (`0x1426b6fb0`). So:
+
+| Monster | ObjectMagicProperties bytes |
+|---|---|
+| normal (as before) | `00 00 00 00` |
+| magic, "of Fleeting" 30 / 30 | `29 00` `00` `01 9ed8 00 1e 1e` `00` |
+| rare, name words a, b, two affixes | `2a 01` `00` `02 <u32 a> <u32 b>` `02 <mod> <mod>` `00` |
+
+The rest of the blob is unchanged; a magic or rare monster's Stats add `movement_velocity_+permyriad` (`0xec`) when its
+mods change its walk. The rarity's own mods (below) are not sent: PoE2's bit 11 is a u32, not the hidden list PoE1
+sent them in.
+
+**The data** (`monster_mods.py`):
+- *The rarity's own mods* (Mods Domain 3, GenerationType 3; each has `monster_rarity` too: MonsterMagic 1, MonsterRare 2,
+  MonsterUnique 3). Magic (MonsterMagic1–14): `monster_slain_experience_+%` 250, `monster_life_+%_final_from_rarity` 148,
+  `monster_dropped_item_quantity_+%` 400, item rarity +25, `monster_rarity_damage_+%_final` **0**, flask charges 50;
+  rare (MonsterRare1–16): 400, 700, 1980, 167, **0**, `base_movement_velocity_+%` 10, `base_actor_scale_+%` 10;
+  unique: 750, 2800, 2400, 1500, −35. So in PoE2's data magic and rare monsters have more life but no more damage than
+  normal ones; only their affixes add damage. `MagicMonsterLifeScalingPerLevel` / `RareMonsterLifeScalingPerLevel`
+  are in the schema but not in this build's bundles.
+- *Affixes*: 74 monster-domain prefixes and suffixes that can spawn. The prefixes are the rare-only (`magic` weight 0)
+  auras, beacons, volatile and on-death mods (BuffTemplate, no stats, or skills): none can roll here. 31 suffixes roll.
+- *Names*: Words list 3 (167 prefixes, "Acid") and 4 (211 suffixes, "viper"), weighted by the monster's tags (1000 for a
+  matching tag, default 0). `Rarity.datc64`: Magic MinMods 1, MaxMods 2, MaxPrefix 1, MaxSuffix 1; Rare 4–6, 3, 3 (the
+  items' numbers; there is no monster row).
+- *Tags*: each variety's MonsterVarieties Tags (CourtGuardZombie: `undead`, `zombie`, `very_slow_movement`, ...).
+
+**The rules.**
+- *Which packs*: replaced by the area's WorldAreas numbers (wave 66). Kept where an area has none, or with
+  `Game_POE2_RARITY=ours`: 15 % of spread packs are magic throughout, 8 % have one rare member, at least one rare pack
+  in an area of 4 or more packs (`Game_POE2_MAGIC_PACKS`, `Game_POE2_RARE_PACKS` set the percentages). The capture's
+  own monsters stay normal (its bosses are unique, wave 66).
+- *Affixes*: by spawn weight against the monster's tags plus `default` and `magic` / `rare` (the first matching tag
+  decides), at most the monster's level, a family once; how many is the area's (wave 66), else magic 1–2 (at most
+  one prefix and one suffix), rare 2–4 (at most three of each). A mod with a buff, a granted skill, an on-death monster, no stats or a stat that needs a
+  system the server lacks (`Poe2MonsterRarity.NeedsSystem`: the ghost of Last Gasp, the immunity pulse, damage moved to
+  the pack) does not roll. Since every rollable mod is a suffix, a magic monster has one affix and a rare up to three.
+- *Applied* (`Poe2MonsterRarity.With`): life × (1 + monster_life_+%_final_from_rarity) × (1 + maximum_life_+%);
+  the attack's damage × (1 + damage_+% + physical_damage_+%) × (1 + monster_rarity_damage_+%_final) × (1 + the four
+  `non_skill_base_all_damage_%_to_gain_as_*`, added as more of the one-type hit); the attack time and the swing's
+  contact ÷ (1 + attack_and_cast_speed_+% + attack_speed_+%); the walk × (1 + base_movement_velocity_+%) on the server
+  and as `0xec` to the client; experience × (1 + monster_slain_experience_+%) (a magic Rotting Guard × 3.5, a rare × 5);
+  drops rolled 1 + item quantity / 100 times, at most 8 (ours): magic 5, rare 8 (wave 67: the quantity, rarity and
+  higher-level gear go into one drop roll instead). Shown but not applied: resistances,
+  accuracy, evasion and armour ratios, critical chance, stun, ailments on hit, hexproof, leech, projectiles, area, life
+  regeneration, item rarity, actor scale.
+
+**To check live** (Clearfell; the Gateway logs each magic or rare monster: `rare Gravegnaw (MonsterIncreasedSpeed1, ...)
+life N`):
+1. The area loads with no "Buffer Underflow": the first magic or rare monster's blob is read through. A stop there
+   points at the mod's u8 or the trailing flags byte.
+2. A magic monster's name plate is blue with its affix in the name ("Rotting Guard of Fleeting"), a rare's yellow with
+   its Words name ("Gravegnaw") and its affixes listed; their life bars hold the larger life (life updates `0x1cf`
+   reach 0 at the kill).
+3. Whether the client draws the champion glow by itself. PoE1 needed hidden buffs (`monster_magic_effect_buff`,
+   `monster_rare_effect_buff`); PoE2's Buffs component is still sent empty.
+4. A Fleeting monster walks faster and stays on the server's line (`track_monsters.py compare`).
+5. A rare kill gives about five times the experience and a heap of drops.
+
+## Wave 66 — magic, rare and unique monsters by the area's own numbers (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. It replaces wave 49's "which packs" rule
+(15 % magic, 8 % rare, one rare per 4 packs) with what the game data holds. Code: `Poe2MonsterRarity.AreaRules`,
+`PackRarities(upgrade, rules, random)`, `AffixCount(..., rules)`, `Apply(..., rules)`; `Poe2MonsterPacks.Pack`
+(`Weight`, `Leader`, `Additional`, `Upgrade`), `Members`, `Place(..., rows)`; `Program.Poe2Rarity.cs`;
+`monster_mods.py` (the `areas` of `data/poe2/monster-mods.json`), `monster_varieties.py` (the new pack fields of
+`data/poe2/monster-packs.json`). Tests: `MonsterRarityPoe2Tests`, `MonsterPacksPoe2Tests` (fixed seeds, per area).
+Run `monster_varieties.py` then `monster_mods.py` again: the packs now place 4 more varieties (UrchinHag1, the two
+FungalZombieOneHandSword and the Fungalmancer).
+The pack table and its varieties come from the game data for every Act 1 area (`ACT1` in `monster_varieties.py`: the
+area's MonsterPacks rows and its Bosses varieties), not only the captured ones, so an area the server generates without
+a capture (waves 65, 76) gets its packs: the Gateway places them on the generated walk grid as on a captured one, away
+from the arrival and the exits. A pack member whose variety the script cannot write is left out with a log line.
+
+**What is not in the client.** The spawn is the server's. The client has no rarity constant: no GameConstants row,
+no `enable_rarity` / `disable_rarity` in any of the 1842 monster `.ot` files (base types of all MonsterVarieties and
+their parents), and its only strings on the subject are the stash search keys `map_magic_monsters`,
+`map_rare_monsters`, `map_packsize` (`0x142fdac78`..., the waystone properties). `MonsterPackCounts` is empty,
+`AdditionalMonstersFromMapStats` is not in the bundles. The Stats table names the server's model:
+`map_upgrade_pack_to_magic_%_chance`, `map_upgrade_pack_to_rare_%_chance`, `map_number_of_magic_packs_+%`,
+`map_number_of_rare_packs_+%`, `map_additional_rare_in_rare_pack_chance_+%`, `map_magic_pack_size_+%`,
+`map_all_monster_packs_magic_and_allow_rare_chance_%`: packs are upgraded to magic or rare by a chance, magic is a
+property of the whole pack, a rare pack has a rare (and a base chance, not in the data, of another).
+
+**WorldAreas** (row 736 bytes; the columns are unnamed in the community schema, so the meaning of each is ours, from
+how they vary over the 448 rows and from the patch notes):
+
+| Offset | Column | Values | Read as | Confidence |
+|---|---|---|---|---|
+| `+0x1f6` | `_54` | Riverbank 0, Clearfell 2000, Grelwood 1000, Red Vale 5000, Molten Vault 24000, maps 5000 (Rugosa 7500, Slick 8000) | least magic packs × 1000 | medium |
+| `+0x1fa` | `_55` | Riverbank 0, Clearfell 1000, Grelwood 2000, Utzaal 22000, Spires of Deshar 12500, maps 5000 (Rugosa 7500) | least rare monsters × 1000 | medium |
+| `+0x297` | `_73` | 0 (G1_1, G1_2), 300, 400, 500 (rest of act 1), 600 (acts 2–4, maps), unclaimed hideout 5000 | each pack's chance to be magic, 1/10000 | medium |
+| `+0x29b` | `_74` | 0 to G1_6, 200 G1_7, 300 rest of act 1, 400 acts 2–4, maps, hideout | each pack's chance to have a rare, 1/10000 | medium |
+| `+0x262` | `_66` | [0] act 1 start; [95, 5], [55, 45], [24, 76]; G3_9 [0, 92, 8]; maps [100, 25, 8, 2] | weights of 1, 2, 3, ... affixes of a magic monster; [0] = not set | medium |
+| `+0x252` | `_65` | Clearfell [0, 70, 30], act 2 [0, 0, 66, 34], act 3 [0, 0, 55, 45] / [0, 5, 95], act 4 [0, 6, 94]; maps [0, 50, 25, 15, 5, 4, 1]; Red Vale [70, 30]; boss arenas, towns [0] | weights of 1, 2, 3, ... affixes of a rare monster | medium |
+| `+0x1c8` | `_47` | Riverbank 6000, Clearfell 12000, Grelwood 25000, maps ~40000, hideout 7400 | probably the area's monster amount (not used: the pack count is ours) | low |
+
+Why: the 0.1.1 patch notes say "Unclaimed Hideout Areas now have substantially more Magic Monsters, and fewer Rare
+Monsters" (the hideout row has `_73` 5000 against the maps' 600, and a small `_47`), "A number of Maps now contain 50 %
+more Magic Monsters / Rare Monsters" (Rugosa 7500 / 7500 against the maps' 5000 / 5000) and "Map areas now contain a
+minimum of 3 Rare Monsters" (a per-area minimum: the maps' `_55` is 5 on this build). The affix weights give exactly
+poe2wiki's and Fextralife's ranges in the campaign (magic 1–2, rare 2–4), and more in maps ("Atlas passives can
+increase this beyond 2–4"); read as counts of monsters instead, `_66` would need a meaning for "0 with 95 %". The
+places with none are right: the Riverbank (no magic or rare monsters), towns, trials and boss arenas. The Bosses
+column (`Bosses_MonsterVarietiesKeys`, named) lists each area's unique boss; poe2db's life for Beira of the Rotten
+Pack, 568 at level 2, is DefaultMonsterStats' 20 × LifeMultiplier 98 % × (1 + MonsterUnique2's 2800 %).
+
+**MonsterPacks** (`+0x39` `_8` and `+0xa6` `_18` unnamed, the rest named):
+- `_8`: one weight per WorldAreas entry (Grelwood: werewolf pack 15, prowler 10, sling urchins 5, fungus zombies 5;
+  Clearfell's three 1 each), as PoE1's `__col9` ([14](Agents/docs/protocol/14-monster-packs.md)). High confidence.
+- `BossMonsterSpawnChance` / `BossCount` / `BossMonsters`: the pack's leader (Clearfell's imps: a Vile Hag at 75 %).
+- `AdditionalMonsters` / `AdditionalCounts`: members every pack of the row has (the imps' second Hag, the werewolves'
+  Prowler, the fungus zombies' two swordsmen and two Fungalmancers). Medium: it could also be what only an upgraded
+  pack adds; `Game_POE2_PACK_EXTRAS=0` leaves leaders and additional members out.
+- `_18`: false on 56 of 1116 rows, the big single monsters, patrols and formations (G1-mudgolem, G1-brambleburrower,
+  G2-twoheadedtitan, G3-livingvaalguardpatrol1–4, the expedition elites, the incursion bosses): read as "can be
+  magic or rare". Low–medium.
+
+**The rules now** (`Poe2MonsterRarity`, where the area has a row in `monster-mods.json` `areas`, 327 of them):
+1. Each pack that can be upgraded rolls once in 10000: below `rareChance` it has a rare, below `rareChance` +
+   `magicChance` it is magic.
+2. Then normal packs, at random, are made rare until the area has `rareMonsters` rares, and magic until it has
+   `magicPacks` magic packs; a fraction is the chance of one more (3.5 → 3 or 4). Never more than the packs; a pack
+   none of whose members found a spot does not count.
+3. A rare pack's rare is one member at random (ours; wave 49 took the first). A magic pack's members of one variety
+   share one roll (ours, after PoE1 3.19.0's "monsters that are the same or very similar will have the same magic
+   monster modifier").
+4. The affixes: `AffixCount` by the area's weights, and with them no prefix / suffix cap (Rarity.datc64's 1 / 1 and
+   3 / 3 are the items'); without them magic 1–2 and rare 2–4 as before. Every rollable monster affix is a suffix, so
+   a Clearfell rare has 2 or 3 suffixes now, not 1–3.
+5. The area's bosses are unique wherever they are placed (scripted or by the level generation): MonsterUnique1–14,
+   life × 29, damage × 0.65, experience × 8.5, no affixes, its own name. `Game_POE2_UNIQUE_BOSSES=0` keeps them normal.
+6. The packs: a row by its weight, MinCount–MaxCount members by entry weight, the leader at its chance, the
+   additional members.
+
+What it gives, per area (the tests' numbers; 40 packs unless said):
+
+| Area | magic packs | rare monsters | rare affixes |
+|---|---|---|---|
+| G1_1 The Riverbank | 0 | 0 | — |
+| G1_2 Clearfell | 2 | 1 | 2 (70 %), 3 |
+| G1_4 The Grelwood | 1.8 on average (≥ 1, 4 % each) | 2 | 2 (20 %), 3 (80 %) |
+| G2_1 Vastiri Outskirts | 3.7 (≥ 3.5, 6 % each) | 1.6 (4 % each) | 3 (66 %), 4 |
+| maps (MapBluff) | ≥ 5 (6 % each) | ≥ 5 (4 % each) | 2–7, mostly 2–3 |
+
+**Switches.** `Game_POE2_MAGIC_PACKS` / `Game_POE2_RARE_PACKS` (percent): as before where an area has no rules, and
+now also replace every area's per-pack chance (the minimums stay). `Game_POE2_RARITY=ours`: wave 49's rule
+everywhere. `Game_POE2_UNIQUE_BOSSES=0`, `Game_POE2_PACK_EXTRAS=0`, `Game_POE2_PACKS=0` (no packs) as said.
+
+**Not known:** the base chance of a second rare in a rare pack (0 here), whether the counts are minimums or
+additions (minimums here: the 0.1.1 wording), whether a magic pack shares its roll per pack or per instance, the units
+of `_47`, what `_14`, `_58`, `_76` / `_77` (one or two foreign rows with percent weights) mean.
+
+**To check live** (the Gateway logs per area `rarity rules: at least 2 magic packs and 1 rares, per pack 0% magic,
+0% rare; 2 magic, 1 rare of 20 packs`, then each magic, rare or unique monster):
+1. Clearfell: two blue packs and one yellow monster; the Riverbank: none. A rare's name plate lists 2 or 3 affixes.
+2. A Vile Hag stands with most imp packs (a second one in 75 %): the Hag's model, AI and attack work (it is new to
+   `monster-varieties.json`).
+3. The Grelwood's fungus zombie packs bring two swordsmen and two Fungalmancers.
+4. Where the level generation places Beira of the Rotten Pack: orange name plate and the boss bar, about 29 × the life
+   of a normal one of its level (no "Buffer Underflow" on the rarity-3 blob with no mods).
+
+## Wave 77 — the Act 2 and Act 3 bosses, scripted on the boss framework (2026-11-29)
+
+The 25 bosses and sub-bosses of the Act 2 and Act 3 story areas, each a `BossScriptPoe2` on wave 75's framework
+(`src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs`, `RegisterAct2And3Bosses`), behind the
+framework's `Game_POE2_BOSSES=1` (off by default). The server serves no Act 2 or Act 3 area yet: the scripts wait for
+their areas and are checked by unit tests (`BossesAct2And3Poe2Tests`). Nothing here is seen live. The trials
+(Trial of the Sekhemas, Trial of Chaos), Akthi and Anundr (the Khari Crossing, an interlude) and Tavakai (Act 4) are
+wave 78's.
+
+**Where the numbers come from (static, build 26744644).**
+- The list: WorldAreas Bosses_MonsterVarietiesKeys of the G2_* / G3_* rows, plus two sub-bosses QuestFlags names
+  (`G2_3MutewindWomanSpearCorrodedBossKilled`: L'im the Impaler; `G2_4_2LargeEtchedBeetleBossKilled`: the Ninth
+  Treasure of Keth) and Iktab (with Ekbab in the Bone Pits, no Bosses entry).
+- Life: DefaultMonsterStats.MonsterLife × LifeMultiplier × 29 (the unique rarity's MonsterUnique2,
+  monster_life_+%_final_from_rarity 2800). poe2db's Titan Grotto page gives Zalmarath at level 22 26,535 = 305 × 3.00
+  × 29; its monster page gives the 915 without the rarity.
+- Hit: DefaultMonsterStats.Damage × DamageMultiplier (Zalmarath 129, poe2db "103 to 155" = ±20 % spread), then
+  MonsterUnique5's −35 % final and the server's Game_POE2_MONSTER_DAMAGE scale; a move × (1 + its GESSPL
+  BaseMultiplier / 10000). An action move (empty_action_*) has no multiplier of its own: the script gives it the
+  multiplier of the triggered hit it fires (EAARathbreakerLacerateSlam → GARathbreakerLacerate*: 2.05 ×).
+- Spells: a move whose stat set (or its triggered hit's) has spell_minimum/maximum_base_*_damage float stats deals
+  wave 78's monster spell damage (float × BaseEffectiveness × (3.885209 + c (L − 1)) × (1 + DamageIncrementalEffectiveness)^(L − 1)
+  × (1 + BaseMultiplier / 10000), c = 0.3885 with an incremental, 0.2137 without; no DamageMultiplier). The script
+  writes it as `DamageMore` over the attack at the boss's area level (Zalmarath's GSTitanBossMegaBlast at L22: fire
+  1.0 × 1.3 × 12.04 × 1.305 = 20.4, 0.158 × his 129 attack). 350 moves get it; B3 checked the formula at L47 to L74
+  only, so the Act 2 / Act 3 levels (16 to 45) are extrapolated.
+- Telegraphs: the move's `DelaySeconds` is the first gameplay event (contact, else the melee trail's start) of the clips
+  the variety's .act gives the effect's Animation key (`monster_varieties.py`'s clip readers), `ActionSeconds` the
+  clips' last event (Zalmarath's GSTitanBossMegaBlast: 5.8 s of 8.64 s; Mighty Silverfist's EAAQuadrillaBossSpin 3.62 s).
+  0.8 s (ours) where the clips say nothing.
+- Moves: the variety's GrantedEffects whose ActiveSkills kind the AI chooses (a GrantedEffectsPerLevel cooldown, the
+  basic attack, charges, dashes, teleports, projectiles, summons); the cooldowns are the data's. Summons resolve their
+  variety through the skill's `alternate_minion` stat → SummonedSpecificMonsters (BalbalaSpawnClone → BalbalaClone_,
+  SSMPerennialKingVolatileBeetle → EtchedBeetles/MediumEtchedBeetleSummon, SSMGiantSnakeBossVomit →
+  MarakethSkeletonUnarmedSnakeBossMinion, SSMGiantSnakeBossRagingSpirits → RagingSpirit, SSMDredgeFiendShamanBossZombie*
+  → BogCorpse*Summon, SSMQueenOfFilth* → QueenOfFilthAura*, SSMNecroBulletHellOrb* → the soul orbs).
+- Lines: NPCTextAudio rows whose NPCs entry is the variety (`Kabala_Summon_*`, `Forgemaster_50Percent_*`,
+  `ZarokhBoss_*`, `ViperNapuatzi_Intro_*`); the client plays them from the action (`0x1c8`) through the .ot's
+  `on_effect_start_<effect>` / `PlayCharacterAudioEvent`, so the server sends none.
+- Item drop delay: the .ot's `monster_delay_item_drops_millis` (Balbala 7500, Rudja 8500, Jamanra the Abomination
+  11000, Doryani's Triumph 35000).
+- Quest items: QuestItems rows named for the bosses (Balbala's Barya `SanctumKeyQuest`, Kabala Clan Relic
+  `MedallionSerpentClan`, Sun Clan Relic `MedallionHyenaClan`, Mastodon Tusks, The Flame Ruby `EyeOfTheTitan`, the
+  Chimeral Inscribed Ultimatum `UltimatumKeyQuest`, Silverfist's Book of Specialisation `QuadrillaSkillBook`, The Flame
+  Core, the Large Soul Core, Ignagduk's Ghastly Spear `BogWitchBroom`, The Hammer of Kamasa). The table links no item
+  to a monster: the pairing is from the Ids and the guides, so the scripts do not drop them yet.
+
+**Not in the bundles.** The .ais (server-side AI) is missing (`TitanBoss.ais` fails to fetch), so the move order and
+weights (basic 4, others 2), the area sizes (12 cells for an area attack, 10 for a spell;
+GeometryAttack holds the shapes in undecoded columns), the summon counts (the guides' "packs", "about six snakes") and
+the phase thresholds (maxroll's act 2 / act 3 boss guides) are ours. Each phase's added GrantedEffects exist on the
+variety (the generator checks every name). Life in the table is the unique's (×29) for the boss-bar varieties; L'im and the
+Ninth Treasure have no boss bar and are shown without the rarity.
+
+| Boss | Area (level) | Life ×, damage × | Life / hit at the area level | Phases (life ≤) | Kill flag | Quest item |
+|---|---|---|---|---|---|---|
+| Rathbreaker | G2_1 (16) | 203 %, 281 % | 9,301 / 84 | 60 % Call the Pack | `G2_1RathbreakerBossKilled` | — |
+| Balbala, the Traitor | G2_2 (19) | 188 %, 250 % | 12,212 / 88 | — | `G2_2BalbalaKilled` | SanctumKeyQuest |
+| Jamanra, the Risen King | G2_3 (20) | 333 %, 375 % | 24,046 / 140 | 25 % Sandstorm | `G2_3PerennialKingHumanBossKilled` | — |
+| L'im the Impaler | G2_3 (20) | 230 %, 173 % | 573 / 65 | — | `G2_3MutewindWomanSpearCorrodedBossKilled` | — |
+| The Ninth Treasure of Keth | G2_4_2 (22) | 150 %, 227 % | 458 / 94 | — | `G2_4_2LargeEtchedBeetleBossKilled` | — |
+| Kabala, Constrictor Queen | G2_4_1 (21) | 266 %, 240 % | 21,291 / 94 | — | `G2_4_1SerpentClanCasterBossKilled` | MedallionSerpentClan |
+| Azarian, the Forsaken Son | G2_4_3 (23) | 250 %, 300 % | 24,288 / 130 | — | `G2_4_3ForsakenSonKilled` | MedallionHyenaClan |
+| Ekbab, Ancient Steed | G2_5_2 (22) | 200 %, 270 % | 17,690 / 112 | 35 % Iktab slain | `G2_5_2MastodonBossKilled` | MastodonTusks |
+| Iktab, the Deathlord | G2_5_2 (22) | 200 %, 208 % | 17,690 / 86 | 35 % Ekbab slain | `—` | — |
+| Zalmarath, the Colossus | G2_7 (22) | 300 %, 313 % | 26,535 / 129 | 50 % Decimation, 35 % Constructs | `G2_7TitanBossKilled` | EyeOfTheTitan |
+| Tor Gul, the Defiler | G2_9_2 (30) | 300 %, 350 % | 51,591 / 210 | 50 % Raging spirits | `G2_9_2SkeletonSnakeBossKilled` | — |
+| Rudja, the Dread Engineer | G2_10_2 (18) | 225 %, 275 % | 13,050 / 92 | 50 % Enraged | `G2_10_2RudjaBossKilled` | — |
+| Jamanra, the Abomination | G2_12 (31) | 600 %, 200 % | 110,838 / 125 | 50 % Obsidian Shards, 25 % Obsidian Turbine | `G2_12_2PerennialKingBossKilled` | — |
+| Rootdredge | G3_1 (33) | 240 %, 200 % | 50,878 / 136 | — | `G3_1DredgeFiendShamanBossKilled` | — |
+| Mighty Silverfist | G3_3 (34) | 250 %, 463 % | 57,275 / 329 | — | `G3_3QuadrillaBossKilled` | QuadrillaSkillBook |
+| Xyclucian, the Chimera | G3_5 (36) | 288 %, 250 % | 76,922 / 192 | 75 % High Ground, 50 % High Ground, 25 % High Ground | `—` | UltimatumKeyQuest |
+| Blackjaw, the Remnant | G3_6_1 (37) | 263 %, 281 % | 75,889 / 225 | 50 % Enraged slams | `G3_6_1BlackJawKilled` | SoulCoreConsumable |
+| Zicoatl, Warden of the Core | G3_6_2 (38) | 288 %, 208 % | 89,700 / 173 | — | `G3_6_2VaalStatueBossKilled` | VaalSoulGem |
+| Ignagduk, the Bog Witch | G3_7 (40) | 288 %, 250 % | 104,651 / 225 | 75 % Effigies | `G3_7IgnagdukBogWitchKilled` | BogWitchBroom |
+| Mektul, the Forgemaster | G3_9 (41) | 300 %, 250 % | 117,711 / 234 | 50 % Reheat | `G3_9VaalForgeMasterKilled` | VaalForgermasterHammer |
+| The Queen of Filth | G3_11 (41) | 288 %, 300 % | 113,003 / 281 | — | `G3_11QueenOfFilthKilled` | — |
+| Ketzuli, High Priest of the Sun | G3_12 (42) | 288 %, 250 % | 122,106 / 243 | 66 % Intermission, 33 % Intermission | `G3_12VaalSunWorshipperBossKilled` | — |
+| Viper Napuatzi | G3_14 (43) | 288 %, 250 % | 131,795 / 252 | 75 % Arakaali, 50 % Shield wall shrinks | `G3_14ViperNapuatziKilled` | — |
+| Doryani, Royal Thaumaturge | G3_17 (45) | 330 %, 300 % | 176,184 / 325 | 50 % Mounts the mech | `—` | — |
+| Doryani's Triumph | G3_17 (45) | 420 %, 450 % | 224,234 / 488 | 50 % Flight | `—` | — |
+
+**Moves per boss** (GrantedEffects the AI chooses, cooldown from GrantedEffectsPerLevel; the triggered hits they fire are left out):
+
+- **Rathbreaker** — moves: `MeleeAtAnimationSpeedBoss`, `RathbreakerCharge` (8 s), `GARathbreakerEnrageSlam` (5 s), `EGHyenaDogpileBig`, `GTRathbreakerBossSpawnPack`, `TCRathbreakerDrivebyCharge` (8 s), `EAARathbreakerLacerateSlam` (15 s). Adds: HyenaMonsterBossMinion, HyenaCentaurSpearBossMinion_. open; after the kill spearmen (Sun Clan Scavengers) jump down from the cliffs.
+- **Balbala, the Traitor** — moves: `BalbalaTeleportStrike1` (10 s), `BalbalaTeleportStrike2` (10 s), `BalbalaFlickerCloneStrike` (26 s), `BalbalaSpawnClone`, `BalbalaMinionFinisher`, `BalbalaWhirl` (13.5 s), `BalbalaHideAndSeekDisappear` (40 s), `BalbalaTeleportToClone` (6.5 s), `MeleeAtAnimationSpeedBoss`, `BalbalaCloneMelee`, `BalbalaCloneKnifeThrow` (10 s), `BalbalaFlickerCloneStrikeEnd`, `MPSBalbalaCoin` (16 s), `BalbalaGlaiveProjectileLeft` (6 s), `BalbalaGlaiveProjectileRight` (6 s), `EAABalbalaDaggerSummonMultiThrow` (26 s), `BalbalaReverseKnifeFirestorm`, `EAABalbalaCombo` (26 s). Adds: BalbalaClone_. Golden Barya rune: an untouched rune spawns a Shadow of Balbala (BalbalaClone); stepping on it dispels it and she slams it (burning ground). Hide and Seek: she vanishes (state hiding) while poison gas spreads from the centre until found..
+- **Jamanra, the Risen King** — moves: `MeleeAtAnimationSpeedBoss`, `DTTPerennialKingDash` (8 s), `GSPerennialKingBigBeam` (12 s), `GAPerennialKingSwordSlam` (32 s), `CTSPerennialKingStance3` (20 s), `DPPerennialKingCorruptionBall` (10 s), `SSMPerennialKingCorruptionTotem`, `TBPerennialKingBall` (10 s), `MAASPerennialKingTripleSlash` (15 s), `SSMPerennialKingVolatileBeetle`, `GTPerennialKingVolatileBeetles`, `MDPerennialKingObsidianBall` (20 s). Adds: PerennialKingCorruptionTotem, MediumEtchedBeetleSummon. Flameblast: the sword thrown into the ground, safe in the small circle around it.
+- **L'im the Impaler** — moves: `MeleeAtAnimationSpeedComboTEMP`, `EAAFarudinSpearThrow` (8 s), `GTFarudinSpearArenaLeftElite` (30 s), `GTFarudinSpearCascadeElite` (10 s), `GTFarudinSpearCascadeSlow` (10 s). Adds: none. optional named Faridun Impaler in the Halani Gates; spear arena from both sides (GTFarudinSpearArena*).
+- **The Ninth Treasure of Keth** — moves: `MeleeAtAnimationSpeedUniqueWithDirectionalKnockback`, `GSBeetleBossNuke`, `TBBeetleBossLaserFront`, `TBBeetleBossLaserBack`, `TBBeetleBossLaserLeft`, `TBBeetleBossLaserRight`. Adds: LargeEtchedBeetleBossMinion. The Lost City sub-boss (not in the Bosses column; QuestFlags names its kill); Adorned Beetles with it.
+- **Kabala, Constrictor Queen** — moves: `MeleeAtAnimationSpeedUnique`, `SerpentClanCurseBoss` (6 s), `DeceleratingProjectileSerpentClanBoss`, `GSSerpentCasterBossSnakeSwarm` (25 s), `GTSerpentClanBossDeceleratingProjectiles` (12 s), `DeceleratingProjectileSerpentClanBossIdleForImpact`, `SerpentClanTailWhip` (8 s), `EASSerpentBossCurseWallNuke` (25 s). Adds: none. Bone Cage (EASSerpentBossCurseWallNuke): she submerges, Bone Walls close all but one entrance, then an arena-wide physical detonation applying Vulnerability (20 s); tail whip grows as life falls.
+- **Azarian, the Forsaken Son** — moves: `MeleeAtAnimationSpeedFire`, `ForsakenCyclone` (8 s), `EASForsakenSonDoubleSlam` (10 s), `EASForsakenSonDoubleLacerate` (15 s), `MPWForsakenSonRubbleToss` (6 s), `MPWForsakenSonRubbleTossBreakThings` (20 s). Adds: none. the arena shrinks quickly; burning pitch in the corners.
+- **Ekbab, Ancient Steed** — moves: `MeleeAtAnimationSpeed`, `MastodonCharge` (10 s), `MastodonSlam` (3 s), `MastodonAttackLeftTurn` (3.25 s), `MastodonAttackRightTurn` (3.25 s), `MastodonSlamBackTurn` (4.25 s), `MastodonLeftTurn` (3.25 s), `MastodonRightTurn` (3.25 s), `MastodonSlamComboLeftTurn` (3.25 s), `MastodonSlamComboRightTurn` (3.25 s), `MastodonDualSwipe` (3.25 s), `MastodonAttackRightTurnHalf` (3.25 s), `MastodonAttackLeftTurnHalf` (3.25 s). Adds: none. duo with Iktab; killing one empowers the other (shared states mastodondeath / necromancerdeath).
+- **Iktab, the Deathlord** — moves: `BoneCultistClusterBurst`, `GTBoneStorm` (12.5 s), `GTBoneStormSingle` (14 s), `GTNecroMeteor` (12 s), `MastodonNecroMeteor`, `TeleportMastodonNecromancerBoss` (6.5 s), `GTNecroLightningMarker` (12 s), `EDSNecroExplodingBall` (22.5 s), `GTNecroMateorEnraged` (14 s), `GTNecroLightningEnraged` (14 s), `SSMNecroBulletHellOrb` (22.5 s), `SSMNecroBulletHellOrbDeath`, `SSMNecroBulletHellOrbVolatile`. Adds: none. after Iktab dies two spheres: a tracking sphere that explodes on contact and a roaming one firing projectiles.
+- **Zalmarath, the Colossus** — moves: `MAASTitanBossSwordOuter`, `MAASTitanBossSwordMid`, `MAASTitanBossSwordInner`, `MAASTitanBossArmSweepSlam` (15 s), `MAASTitanBossArmSweepSlamLeft` (15 s), `MAASTitanBossSwordThrustLeft`, `MAASTitanBossSwordThrustMid`, `MAASTitanBossSwordThrustRight`, `MAASTitanBossSwordThrustMidRight`, `EASTitanBossMultiStabLeft` (3 s), `EASTitanBossMultiStabRight` (3 s), `EASTitanBossLaserBeam` (20 s), `EASTitanBossLaserBeamRoof` (30 s), `EASTitanFissueSlam` (12.5 s), `EASTitanSweepEndToIdle`, `EASTitanSweepEndToSlam`, `GSTitanBossMegaBlast` (30 s), `GATitanArmSlam` (8 s), `EGTitanBossSpawnWisps`, `GATitanArmSlam2` (8 s), `GATitanArmSlam3` (8 s), `GATitanBossChiselSlam` (9 s), `MPWTitanBossRockThrow` (10 s), `SOStationaryLaserTarget` (10 s). Adds: TitanBossWisp. the body is immobile (Pathfinding immobile false but movement 0); target the hand; roof falls and fissures.
+- **Tor Gul, the Defiler** — moves: `MAASGiantSnakeBossSweepLeft` (12 s), `MAASGiantSnakeBossSweepRight` (12 s), `MAASGiantSnakeBossSweepLeft90` (12 s), `MAASGiantSnakeBossSweepRight90` (12 s), `EASGiantSnakeBossVomit` (22 s), `EASGiantSnakeBossFlameBreathStart` (21 s), `GASkeletonSnakeBossHeadSlam` (12 s), `GTSkeletonSnakeBossSoulerCoasterBarrage` (16 s), `SSMGiantSnakeBossVomit`, `EASGiantSnakeBossFlameBlastTrap` (20 s), `SSMGiantSnakeBossRagingSpirits`, `EAAGiantSnakeBossMultiSlam` (18 s), `GTGiantSnakeBossFlameBlastArena`, `EASGiantSnakeBossBasicSlamLeft90Near` (6 s), `EASGiantSnakeBossBasicSlamRight90Near` (6 s). Adds: MarakethSkeletonUnarmedSnakeBossMinion, RagingSpirit. poison spew raises skeletons (SSMGiantSnakeBossVomit); flame breath over a third of the arena.
+- **Rudja, the Dread Engineer** — moves: `MeleeAtAnimationSpeedUnique`, `MPWRudjaGasGrenade` (6.5 s), `MPWRudjaTarGrenade` (6.5 s), `MPWRudjaFlashbang` (3 s), `MPWRudjaExplosiveGrenade` (6.5 s), `EASRudjaFlamethrowerLeft` (12.5 s), `EASRudjaFlamethrowerRight` (12.5 s), `MPWRudjaExplosiveGrenadeUnderhand` (6.5 s), `RudjaDodgeBackward` (3 s), `RudjaDodgeForward` (3 s), `EASRudjaFlameSpin` (40 s), `MPWRudjaExplosiveGrenadeTargetLocationLow` (8 s), `MPWRudjaExplosiveGrenadeTargetLocationHigh` (8 s), `RudjaDodgeLeft` (3 s), `RudjaDodgeRight` (3 s), `EAARudjaEnragedAttacks`, `MAASRudjaEnragedAttacks`. Adds: none. oil ground ignites from the flamethrower; dragging her through an undetonated grenade staggers her.
+- **Jamanra, the Abomination** — moves: `GSPerennialKingBasicLightningZap`, `MASPerennialKingSandWhip` (6 s), `EASPerennialKingBeaconBolts` (15 s), `EASPerennialKingLightningSpray` (22.5 s), `EASPerennialKingBeaconOrbitStart` (30 s), `CTS3PerennialKingMultistab` (25 s), `MPWPerennialKingGlassSpearToss` (18 s), `GPAPerennialKingGlassSpearMultiToss` (13 s), `GAPerennialKingGlassSwordSlam` (18 s), `EAAPerennialKingGlassSwordFence` (15 s), `GAPerennialKingAxeCleave` (26 s), `MDPerennialKingObsidianStorm` (32 s), `MDPerennialKingTornado` (35 s), `SOPerennialKingObsidianMinigun` (15 s). Adds: PerennialKingCorpseFriend1. Sandstorm (CTS5PerennialKingSandstorm): hide behind Sekhema Asala's shield; King's Attendants rush the player meanwhile; tornadoes roam (MDPerennialKingTornado).
+- **Rootdredge** — moves: `MeleeAtAnimationSpeedUnique`, `EGDredgeFiendBossZombieCall` (22.5 s), `EGDredgeShamanBossDetonateDead` (12.5 s), `GSDredgeShamanBossVolatileDeadSingle` (5 s), `GSDredgeShamanBossVolatileDead` (12.5 s), `GTDredgeFiendShamanBossZombieLeft` (10 s), `GTDredgeFiendShamanBossZombieRight` (10 s), `DredgeFiendShamanBossQuicksand` (6.5 s), `GTDredgeFiendShamanBossZombieBullrush` (10 s), `GTDredgeFiendShamanBossZombieWall` (10 s), `GTDredgeFiendShamanBossZombieCircleOffensive` (12.5 s), `GTDredgeFiendShamanBossZombieCircleDefensive` (12.5 s), `SSMDredgeFiendShamanBossZombieOffense`, `SSMDredgeFiendShamanBossZombieDefense`. Adds: BogCorpseOffensiveSummon, BogCorpseDefensiveSummon. corpses detonate (Detonate Dead); Volatile Curse marks the zombies.
+- **Mighty Silverfist** — moves: `MeleeAtAnimationSpeedUnique`, `EAAQuadrillaBossCleaveLeft` (6.5 s), `EAAQuadrillaBossCleaveRight` (6.5 s), `EAAQuadrillaBossSpin` (16 s), `EAAQuadrillaBossSlam` (12 s), `DTTQuadrillaCommandoRoll` (8 s). Adds: none. open jungle arena. Reward: Book of Specialisation: 2 weapon set passive points.
+- **Xyclucian, the Chimera** — moves: `MeleeAtAnimationSpeedUnique`, `GAChimeraBossGroundslam` (10 s), `DTTChimeraBossLeap` (9 s), `MPSChimeraWetlandsBossLightningBreath` (20 s), `MPSChimeraWetlandsBossChaosSpray` (20 s), `MPSChimeraWetlandsBossChaosSprayPillar` (20 s), `GSChimeraWetlandsBossFrostBreath` (20 s), `GSChimeraWetlandsBossFireSpray` (15 s), `MPSChimeraWetlandsBossFireball` (15 s), `MPSChimeraWetlandsBossFireballPillar`, `EASChimeraWetlandsBossDragonBreath` (20 s), `EAAChimeraBossForwardDash180` (7 s), `EAAChimeraBossWindBlast180` (10 s), `EAAChimeraBossDodgeBackwards` (5 s), `CTS5ChimeraBossGroundToOffscreen` (18 s), `CTS5ChimeraBossPillarToOffscreen` (10 s), `CTS3ChimeraBossOffScreenToPillar`. Adds: none. stone pillars block most ranged attacks.
+- **Blackjaw, the Remnant** — moves: `MeleeAtAnimationSpeedFire`, `GABlackJawSlam` (8 s), `CTS4BlackJaw` (18 s), `EAABlackJawTripleSlam` (16 s), `DTTBlackJawLeap` (10 s), `EASBlackJawFireBreathLacerate` (16 s), `EASBlackJawFireBreathSpin` (14 s), `EASBlackJawFireBreathR` (8 s), `EASBlackJawFireBreathL` (8 s), `GABlackJawSlamFire` (8 s). Adds: none. braziers blaze (EGBlackJawBrasierBlaze).
+- **Zicoatl, Warden of the Core** — moves: `MeleeAtAnimationSpeedUniqueDoNotFaceTarget`, `MeleeAtAnimationSpeedUniqueDoNotFaceTargetOffhand`, `EASVaalStatueBossSnakeBarrage` (8 s), `EASVaalBossStatueLaserCrisCross` (11 s), `EGVaalStatueBossWallToBallLasers` (16 s), `MDVaalBossStatueFrontToBack` (11 s), `MDVaalBossStatueFocusExplosion` (11 s), `MDVaalBossStatueLeftRightCombo` (11 s), `MDVaalBossStatueBallLightning` (8 s), `GSVaalStatueBossTriangleSlam` (16 s). Adds: none. lightning fonts around the room arc to each other and fire lasers at the boss (Lightning Conduit, Arcing Surge).
+- **Ignagduk, the Bog Witch** — moves: `GSIgnagdukBoneBlast`, `GTIgnagdukSpikeCascadeLeft` (15 s), `GTIgnagdukSpikeCascadeRight` (15 s), `GTIgnagdukBoneWall1` (12.5 s), `GTIgnagdukBoneWall2` (12.5 s), `GTIgnagdukBoneWall3` (12.5 s), `DTTIgnagdukBogWitchDashBone` (6 s), `GTIgnagdukBoneBlast` (17.5 s), `TCIgnadukBroomChargeNoEnd` (20 s), `TCIgnadukBroomChargeNoStartNoEnd`, `TCIgnadukBroomChargeNoStart`, `TCIgnadukBroomChargeCrash`, `TCIgnadukBroomChargeIntro` (20 s), `MPSIgnagdukBigFireProj` (5 s), `MPSIgnagdukBigFireProj2` (5 s), `EASIgnagdukFirewall` (15 s), `GPSIgnagdukFireSpray` (20 s), `GTIgnagdukFireSuck` (17.5 s), `DTTIgnagdukBogWitchDashFlame` (3 s), `EASIgnagdukBossFireWave` (15 s), `GSIgnagdukFlamethrower` (20 s), `GTIgnagdukBoneSpearArc` (8 s), `EASIgnagdukArenaBoneSpearSummon` (15 s). Adds: none. bone clusters; two effigies send flame walls across the arena. Reward: +30 Spirit (guide).
+- **Mektul, the Forgemaster** — moves: `MeleeAtAnimationSpeedBoss`, `DTTForgeBossLeap` (8 s), `EASForgeBossBrandExplosion` (22.5 s), `EAAVolcanicFissure` (12 s), `GTVaalForgeBossSunder1` (15 s), `DTTForgeBossLeapLava`, `MDForgeBossWaves1`, `MDForgeBossWaves2`, `MDForgeBossWaves3`, `MDForgeBossWaves4`, `SOFissureSlamSpike` (10 s), `EGDetonateWarcry` (12 s). Adds: none. timer: molten gold covers the aqueduct in under 4 minutes; stalagmites explode as the gold nears or on his warcry.
+- **The Queen of Filth** — moves: `MeleeAtAnimationSpeedUnique`, `GSAntiAttackDebuff` (8 s), `GSAntiCasterDebuff` (8 s), `GSAntiMinionDebuff` (8 s), `EASSummonSpecificInbreds` (25 s), `GPSQueenOfFilthCorpseBall` (30 s), `EASQueenOfFilthDoubleSlam` (15 s), `EASQueenOfFilthRollSlam` (15 s), `GAQueenOfFilthOverheadSlam` (1 s), `SSMQueenOfFilthVulnerability` (12 s), `SSMQueenOfFilthEnfeeble` (12 s), `MAASQueenOfFilthCombo` (8 s), `SSMQueenOfFilthTempChains` (12 s). Adds: AnchoriteFlathead, QueenOfFilthAuraVulnerability, QueenOfFilthAuraEnfeeble, QueenOfFilthAuraTempChains. mushroom patches creep and chain-explode; Family Meeting summons flatheads.
+- **Ketzuli, High Priest of the Sun** — moves: `MPSSunWorshipperBasicProj`, `SunWorshipperFireLaser` (30 s), `EASSunWorshipperSummonSuns` (30 s), `EASSunWorshipperSummonSunWall`, `CTS3SunWorshipperEnrageDash` (22 s), `DTTSunWorshipperEnrageDash`, `SGLSunWorshipperEyeLaser` (18 s), `GPSSunWorshipperStarSwarm` (20 s), `EASSunWorshipperSummonNeutronStar` (5 s), `EASSunWorshipperSummonOrbitSun` (5 s), `EASSunWorshipperDodgeForwards` (4 s), `EASSunWorshipperDodgeBackwards` (5 s), `EASSunWorshipperDodgeLeft` (5 s), `EASSunWorshipperDodgeRight` (5 s), `EASSunWorshipperDodgeForwardsShort` (5 s). Adds: SunWorshipperBossBlackhole, SunWorshipperBossSunWall. black hole suns slow the player the closer they are.
+- **Viper Napuatzi** — moves: `MeleeAtAnimationSpeedBoss`, `GSViperNapuatziSpinSlam` (15 s), `EGViperNapuatziSnakeSacrifice` (30 s), `ViperNapuatziSnakeSpark`, `EASViperNapuatziCrissCrossCascade` (40 s), `MAASViperNapuatziCombo` (7 s), `MAASViperNapuatziSerpentStrike` (40 s), `ViperNapuatziLightningSpear` (10 s), `EASViperNapuatziProjectileBarrage` (17.5 s), `EASViperNapuatziSnakeRelease` (15 s), `MAASViperNapuatziCombo2` (7 s), `MAASViperNapuatziStepThrust` (5 s), `MAASViperNapuatziStepSwipes` (5 s), `MAASViperNapuatziDashThrust` (5 s), `MPSViperNapuatziPoisonSpray`, `EASViperNapuatziDashForward` (5 s), `EASViperNapuatziDashBackward` (5 s), `EASViperNapuatziDashLeft` (5 s), `EASViperNapuatziDashRight` (5 s), `MAASViperNapuatziJumpStab` (5 s), `MAASViperNapuatziJumpStabMoving` (5 s), `MAASViperNapuatziStepSweep` (5 s). Adds: ViperLegionnaireShieldNapuatzi, ViperNapuatziSnakeMinion. shield guard wall around the arena; Arakaali's Sting poisons the guards, a side-to-side wave shrinks the arena; stragglers remain after her death.
+- **Doryani, Royal Thaumaturge** — moves: `GSDoryaniHumanBossBasicLightningZap`, `MPSDoryaniHumanBossCrystalTossLeft` (12 s), `MPSDoryaniHumanBossCrystalTossRight` (12 s), `EASDoryaniHumanBossMultiLightningZap` (50 s), `GSDoryaniHumanBossLightningClap` (25 s), `SODoryaniHumanBossSolarOrb` (8 s), `MPSDoryaniHumanBossFireballPrimary` (4.5 s), `EDSDoryaniHumanBossFlameblast` (12 s), `EDSDoryaniHumanBossFlameblastSelf` (20 s), `GSDoryaniHumanBossBeamBlast` (12.5 s), `EASDoryaniHumanBossCrystalTraps` (28 s), `EASDoryaniHumanBossActivateMechanism` (40 s), `DTTDoryaniHumanBossJumpAround` (15 s), `DTTDoryaniHumanBossJumpToArenaMiddle`, `CGEDoryaniIonCannon` (20 s), `GTDoryaniLightningStorm` (20 s), `DTTDoryaniHumanBossDeathJumpShort`, `DTTDoryaniHumanBossDeathJumpMedium`, `DTTDoryaniHumanBossDeathJumpLong`. Adds: none. crystal traps (Soul Trap), Price of Progress altar beams.
+- **Doryani's Triumph** — moves: `MeleeAtAnimationSpeedUnique`, `GADoryaniCrabBodySlam` (35 s), `EDADoryaniCrabClawSlam` (20 s), `GSDoryaniCrabBrazierSlam` (15 s), `GSDoryaniCrabDiscoLazer` (35 s), `GSDoryaniCrabFlamethrower` (35 s), `GSDoryaniCrabFlamethrower90Right` (35 s), `GSDoryaniCrabFlamethrowerCorrupt` (35 s), `GSDoryaniCrabFrostLaser` (40 s), `GSDoryaniCrabFrostLaser90Left` (40 s), `GSDoryaniCrabFrostLaserCorrupt` (40 s), `EAADoryaniCrabLegToss` (27.5 s), `MASDoryaniCrabSweep180` (15 s), `EASDoryaniCrabLightningCage` (45 s), `EAADoryaniCrabComboSlam` (32.5 s), `EASDoryaniCrabExplode` (40 s), `EASDoryaniCrabPlatformDetach` (50 s). Adds: none. pylons (state pylons_active); orbital strike lasers from the detached legs.
+
+**Approximations to replace.**
+- Ekbab and Iktab: killing one empowers the other; the framework has no partner hook yet, so each enters its
+  empowered phase at 35 % of its own life.
+- Mektul's four-minute molten gold, Kabala's Bone Cage walls, Viper Napuatzi's shrinking shield wall, Xyclucian's
+  pillars and Zicoatl's fonts are arena objects the server does not place: only the boss's own moves run.
+- Doryani mounts Doryani's Triumph at 50 %: the script hands over to the mech (`NextVariety`, `HandOver`).
+
+**Next.** The areas themselves (levels, exits, the boss rooms' `mapboss` points); then live: each boss's `0x1c8`
+actions against the client's animations, the telegraph timings (the clips' contact events), the area shapes from
+GeometryAttack, the quest item drops, and the lines.
+
+## Wave 51 — minions: the monsters fight them, the gem's stats, engagement (2026-11-29)
+
+Unearth's Bone Crawlers (`InstanceSessionPoe2.Minions.cs`) were raised, fought and followed the player live, but the
+monsters only ever went for the player, the minions were at the player's level with our limit (5) and time, and they
+were sometimes slow to engage. Built (unit tests in `MinionsPoe2Tests`; not yet seen live):
+- *Monsters fight minions.* At each decision a monster goes for whoever hit it in the last 4 s (the player, or the
+  minion whose hit `Provoke` records), else the nearest of the player and the live minions (its target counts 3 cells
+  nearer, so that it does not swap between two). A minion in its aggro range wakes it as the player does. The chase,
+  the swing (`0x1c8` with the minion's id as the target object, at the minion's cell) and the hit work as on the player;
+  the hit takes the minion's life (`0x1cf` on the minion) and at 0 the minion dies as at the end of its time (life 0
+  plays the death, the body stays raisable). The swing's target is kept from its start (`SwingTarget`), so a hit lands
+  on whom it was aimed at. A minion's life is its type's (DefaultMonsterStats life × the variety's LifeMultiplier 35 at
+  the minion's level: 7 at level 2); PlayerMinionIntrinsicStats has no life stat (only `global_always_hit`, crit,
+  stun duration).
+- *The gem's stats.* `gems.py` writes, for an effect with a MinionType, per gem level: `minionLevel` from
+  MinionGemLevelScaling (the minion's level is twice the gem's: 2 at gem level 1, 40 at 20), `minionLimit` from the
+  level's `base_` + the MinionType's LimitStat (SkeletalConstruct: `number_of_skeletal_constructs_allowed`; Unearth
+  8 at gem level 1, 20 at 20) and `durationMs` from `base_skill_effect_duration` (Unearth 15000, a constant stat).
+  Rerun `gems.py`. The session registers the minion type at each level its socketed minion gems raise it at with the
+  area's types (`0x21`; a type registered later is not known to work), made by the Gateway with
+  `Poe2Minion(level)` (life and damage at that level, `Poe2Monsters.InArea`). A gem cut since entering raises the
+  player's level's minion. Without the values the old ones stay (the player's level, 5, 15 s).
+  The damage keeps `Poe2Monsters.DamageScalePercent` (50) as every monster's; Unearth's own spell damage (its cone,
+  `spell_minimum_base_physical_damage`) is not dealt. `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
+  aggro range (40) stays.
+- *Engagement.* A monster waking up or starting a swing at the player has every minion without a live target decide
+  at once, that monster first (before: at its own next decision, up to 0.1 s later, and only for monsters it ranked
+  first). The order of choice is now: the alerting monster, monsters after the player, monsters after a minion or within
+  20 cells of the player, any in its aggro range; the nearest of each, its own target counting 3 cells nearer. A
+  raised minion waits 0.3 s before it acts, alerted or not.
+- *Following.* A minion with no target starts following once more than 10 cells from the player and replans its
+  route (`GridPath`, `MonsterWalk`) at every decision until within 5 cells (before: one leg to where the player was,
+  then it stood until the player was 10 cells off again). The minions' timers (life, swing, raise) move on by a pause.
+
+To check live (Witch with Unearth, Clearfell): kill two or three monsters, raise them, let a pack come. Expect in the
+Gateway log `0x1c8` from monsters with the minions' ids as targets and `0x1cf` on the minions; the Bone Crawlers'
+death animation at 0 and their bodies raisable again; a monster that a minion hit turning on it even with the player
+nearer. The minions should start for a pack as soon as it wakes (not after it has reached the player) and trail the
+player at a walk instead of in steps. If the client shows the minion at another level than the server's (its life
+bar's maximum), the type's `@level` registration is what to look at. A minion on a client that refuses `0x1cf` below
+its maximum would keep full life on screen while the server's goes down.
+
+## Wave 64 — minion skills, curses and marks, offerings, Spirit, heralds and warcries (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live. Code: `Poe2SkillKinds` (which skill is what),
+`InstanceSessionPoe2.MinionSkills.cs`, `.Curses.cs`, `.Buffs.cs`, the minion code of wave 51 (`.Minions.cs`), tests in
+`SkillKindsPoe2Tests`. Rerun `gems.py` and `monster_varieties.py`.
+
+- **Which monster a skill summons.** The stat sets name only a `display_minion_monster_type` (Raise Zombie 1, the
+  skeletons 2, the hound 8, Raging Spirits 20), and DisplayMinionMonsterType is empty on this build, so the variety is
+  the MonsterVarieties row named for the skill: `Zombies/PlayerSummoned/PlayerSummonedZombie_` (Raised Zombie, row 1661),
+  `Skeletons/PlayerSummoned/Skeleton{Warrior,Reaver,Brute_,Archer,FrostMage,StormMage_,Arsonist,Cleric_}PlayerSummoned`
+  (1653–1660), `Hellhound/HellhoundPlayerSummoned` (1818), `RagingSpirit/RagingSpiritPlayerSummoned` (30).
+  `monster_varieties.py` writes all twelve (13 components each, `DiesAfterTime` last, as the Bone Crawler). Their
+  attacks: the warriors, reaver, brute, zombie, hound and spirit `melee` (MinionMeleeStep / MinionMelee); the Sniper's
+  MinionMeleeBow, the Arsonist's FireBombSkeletonMinion (`fire_grenade`), the mages' frost bolt and arc are their first
+  effect, with MaximumAttackDistance 80: the server makes a minion with a distance of 30 or more **ranged** (it attacks
+  from up to 40 cells with a clear line; the hit lands after the cast and a flight at 80 cells/s, ours). The Cleric's
+  first effect is `add_buff_to_target`: it heals the most hurt minion by twice its damage roll instead (ours).
+- **gems.py** writes per level `reservation` (GrantedEffectsPerLevel Reservation: Skeletal Warrior 60, Arsonist 90, Brute
+  165, mages 120, heralds 30, Archmage 100), `baseDamage` (the two BaseResolvedValues of a level's
+  spell_minimum/maximum_base or secondary_* float stats: Detonate Dead 19–28, Seismic Cry 7–10 at level 1) and `stats`
+  (K3_STATS: the durations, radii, curse delay and effects, resummon time, minion counts, offering, herald and warcry
+  stats; additional stat sets' constants under the main set's). The minion values (level, limit, duration) are also
+  written for an effect without MinionType whose set has `display_minion_monster_type` (Raise Zombie: level 2 at gem
+  level 1, 10 allowed, 20 s; Raging Spirits 10 allowed, 5 s), the limit from its `base_number_of_*_allowed`. Loaded as
+  `Poe2Gems.Combat.Reservation`, `.BaseMinimum`/`BaseMaximum`, `.Stats` (`Stat(id)`); the tags as `Poe2Gems.Tags(gem)`.
+- **Minion types** are registered on entering with the area's, one per (variety, the gem's `minionLevel`), made by the
+  Gateway (`MinionOf`, `Poe2Monsters.InArea`). The minion limit now counts per skill.
+- **Raise Zombie** takes the clicked corpse or the nearest to the aim within 15 cells (a monster's or a dead minion's),
+  spends its mana only then, and raises a zombie 0.4 s later for 20 s (limit 10).
+- **Persistent minions** (the Skeletal gems, Summon Infernal Hound): switched on while the Spirit fits (below), they
+  summon `skill_desired_amount_override` / `skill_desired_initial_amount` minions (Warriors 2, the others 1) beside the
+  player, which never expire, follow and fight as the Bone Crawlers; one that dies comes back after
+  `minion_base_resummon_time_ms` (12 s) while the skill stays on (not while the player is dead). Its body stays for
+  Unearth. A use of the skill (PoE2's "on Command") sends its minions at the monster nearest the aim for 4 s. The hound
+  burns monsters within `infernal_familiar_minion_burn_radius` (25 units) for 20 % of its life per second.
+  The minions' own command skills (the Arsonist's detonation, the Reaver's enrage, the Brute's warcry, the Frost Mage's
+  shield, the Storm Mage's strike, the Sniper's gas arrow) are not done.
+- **Raging Spirits** (persistent): a fire spell gem the player uses (tags fire and spell, not minion) summons
+  `skill_raging_spirits_max_per_action` (2) spirits for 5 s, at most 10; the monsters do not go for them.
+- **Offerings** impale the skeleton nearest the aim (it dies and, persistent, comes back): Bone Offering, every minion
+  takes `bone_offering_damage_taken_+%_final` (−15 %) for 8 s; Pain Offering, the minions within its radius (60 units)
+  deal `pain_offering_damage_+%` (+20 %) more and attack `pain_offering_attack_and_cast_speed_+%` faster; Soul Offering,
+  the player's spells +20 % (`PlayerSpellDamageMore`, for the spells' code). The bone spike object is not created; Bone
+  Offering's hit threshold shield is not done.
+- **Detonate Dead**: the corpse near the aim explodes after `explosion_delay_ms` (400): its level's fire damage plus 5 %
+  (`corpse_explosion_monster_life_permillage_physical`) of the corpse's life on the monsters within 26 units.
+- **Curses** land after `curse_delay_duration_ms` (1.5 s) on the monsters within the radius (15 units at level 1: 1.4
+  cells + 2 slack) up to `skill_curses_cannot_apply_to_targets_above_level`, for `base_skill_effect_duration`; one curse
+  per monster (a new one replaces it). Applied: Enfeeble's `base_skill_buff_damage_+%_final_to_apply` (−20 %: the
+  monster's hits on the player and the minions), Temporal Chains' `base_skill_debuff_action_speed_+%_final_to_inflict`
+  (−40 %: its walk speed and attack times), the resistance curses' `base_skill_buff_*_damage_resistance_%_to_apply`
+  (Flammability, Hypothermia, Conductivity −23, Elemental Weakness −40, Despair −35: a hit of that element takes as much
+  more, the monsters' own resistances being 0 here). A hit's elements: the gem's tags for the player's skills (GemTags
+  0 fire, 1 cold, 2 lightning, 3 chaos, 30 physical), chaos for the wand's bolt, physical otherwise; the minion's kind
+  for minions. Vulnerability's armour and the marks' crit and ailment stats have no server counterpart (shown only).
+  **Marks** take the clicked monster or the nearest to the aim; one mark of a kind at a time.
+- **Spirit** = the player's `base_spirit` (0x3edf, the Spirit Draught's 30) + `spirit` (0x3ee1) stats + `Game_POE2_SPIRIT`.
+  Persistent skills switch on in slot order while they fit (checked every 0.5 s, so a gem cut or socketed later too);
+  a persistent minion skill reserves Reservation × (minions − `first_X_minions_have_0_base_spirit_reservation`):
+  Skeletal Warriors' two are free. A use of a persistent buff toggles it (the client's toggle is not mapped). Each
+  change sends `0x1d3` with `spirit` and `spirit_reservation` (0x3ef3) — not verified on the HUD. Spirit gems
+  (GemType 2) can now be cut from an uncut spirit gem.
+- **Heralds and buffs.** Herald of Ash: a kill with an overkill of at least 20 % of the monster's life burns the
+  monsters within 12 units for half the overkill over 3 s (1000 %/min). The other heralds, Archmage, Blink and Ghost
+  Dance only reserve and show their buff.
+- **Warcries** taunt the monsters within their radius (40 units) and empower the next attacks (their power, normal 1,
+  magic 2, rare 5, per `warcry_empowers_per_X_monster_power`, at least one): Infernal Cry's add 30 %; Seismic Cry hits
+  the area with its secondary damage at once.
+- **Buffs shown** through the skill engine's `ApplyBuff` / `RemoveBuff` (S→C `0x1eb` / `0x1ec`, sent when
+  data/poe2/buffs.json has the row; `BuffMessage` / `BuffRemovedMessage` replace them in tests). Buffs used:
+  `curse_enfeeble`, `curse_vulnerability`, `curse_temporal_chains`, `curse_{fire,cold,lightning,chaos}_weakness`,
+  `curse_elemental_weakness`, `snipers_mark`, `freezing_mark`, `voltaic_mark`, `offering_defensive`,
+  `pain_offering_buff`, `soul_offering`, `herald_of_{ash,ice,thunder,agony,blood}`, `archmage_reservation`,
+  `blink_reservation`, `ghost_dance`, `infernal_cry`.
+
+To check live (Witch, Clearfell, `Game_POE2_SPIRIT=200`, `Game_POE2_TRACE=1`): cut and socket Skeletal Arsonist and
+Raise Zombie (or give them with the test aids). Expect the arsonist created beside the player on entering (`0x2f7` with
+team 0), throwing from range at a pack; killed, back 12 s later. Raise Zombie on a corpse: the corpse goes, a zombie
+rises. Enfeeble on a pack: after 1.5 s the monsters' hits on the player fall by a fifth (the Gateway log's `0x1cf`). If
+the client refuses a minion type (Buffer Underflow on its `0x2f7`), compare its .ot chain with the Bone Crawler's.
+
+## Wave 78 — the bosses from Act 4 on: Act 4, the interludes, the trials, the maps and the pinnacles (2026-11-29)
+
+Static work on Steam build 26744644, on wave 75's boss framework; nothing here has been tried live (no Act 4+,
+interlude, trial or map area is served yet). Code: `Poe2BossesLate` (World), `BossesLate.cs`
+(`RegisterLateBosses`, Protocol/Instance/Bosses), `scripts/re/poe2/bosses_late.py` (writes
+`data/poe2/bosses-late.json`), tests in `BossesLatePoe2Tests.cs`. Without the file no late boss is registered and the
+framework's `FromData` default plays them. Everything runs behind wave 75's `Game_POE2_BOSSES=1`. Write the file with
+`python scripts/re/poe2/bosses_late.py` (needs `.venv`, the user-local .NET for steamdump and `npm ci` in `Tools/ooz`).
+
+**Scope** (WorldAreas `Bosses_MonsterVarietiesKeys`): the Act 4 rows (11 bosses), the Act 6 rows (the three
+interludes, 21 placements), the trials (Sanctum_1..4 and G3_10, filed under acts 2 and 3), and every IsMapArea row with
+bosses (119 map placements, 36 pinnacle / league placements); plus, from wave 75's inventory, the two act 3 extras
+(Design: the Bodach; Programming_Lite: Xipocado), Tavakai's second and third stages (`KaruiCaptainBoss_2`, `_3`), and
+the 223 BossHealthBar varieties in no area's Bosses column (the STANDALONE, CRUEL, boss rush and league copies:
+"standalone", no area). 371 varieties, 8354 skills, 2244 lines. The [DNT] Dog Trader of four maps and the BossRush_*
+test areas are left out. A variety another wave registered first (an Act 1–3 copy) keeps that wave's script, and one
+with no move to pick (the Devourer's trap heads) falls back to the framework's `FromData`.
+
+**What the data gives** (`bosses_late.py`; per boss in `data/poe2/bosses-late.json`):
+
+| Field | From |
+|---|---|
+| life, damage, experience multipliers, attack time, reach, size, speed, poise, crit, boss bar, damage spread, resistances | MonsterVarieties, MonsterTypes |
+| kill flag | MonsterVarieties Questflag → QuestFlags |
+| drop and tier mods | Special_Mods / Endgame_Mods with their stats (MonsterUniqueT2Boss / T3Boss, MonsterMapBossT1..3, MonsterMapBossPinnacle) |
+| phases' switches, drop delay | the base type's .ot: define_shared_state, set_monster_delay_item_drops_millis |
+| moves | every GrantedEffects entry: ActiveSkills id (the kind), Animation key → the .act's clip → the .ao's clip length and first gameplay event, GEPL cooldown and stored uses, each stat set's effectiveness, float damage, shape stats, BaseMultiplier |
+| adds | the stat sets' minion stats → SummonedSpecificMonsters Id → MonsterVarieties |
+| lines | NPCTextAudio rows whose NPCs entry is the variety (NPCs.Metadata = the variety Id), grouped by move |
+
+**Stripped tables.** MonsterMapBossDifficulty, MonsterMapDifficulty and every `*LifeScalingPerLevel` table (Boss,
+Sanctum, SanctumFodder, Breach boss, Abyss boss, Primordial boss, Lake boss) are in the bundles with their rows and
+stat columns (`map_hidden_monster_life_+%_final`, `map_hidden_monster_damage_+%_final`, item quantity and rarity,
+`ailment_threshold_pluspercent_final_for_map_boss`) but every value is 0; AtlasUberMonsterLifeScalingPerLevel,
+UltimatumLifeScalingPerLevel and BossKillEvent are not in the bundles. The map boss scaling is the server's: 0 here,
+`Game_POE2_MAP_BOSS_LIFE` / `Game_POE2_MAP_BOSS_DAMAGE` (percent) set one for map placements. It is not 0 live:
+poe-vault gives the Arbiter of Ash 5.04 M life, against 14,887 × 9.90 × 29 = 4.27 M from the data (× 1.18).
+
+**The numbers** (`Poe2BossesLate`; checked against poe2db's resolved monster pages):
+- *Life*: DefaultMonsterStats life × LifeMultiplier — poe2db's figure, exact for Yama the White (L47 5,526, L65
+  17,240) and the Arbiter of Ash (L74 147,381, L68 81,744) — then × 29 for the unique rarity (wave 66).
+- *Attack*: DefaultMonsterStats damage × DamageMultiplier ± DamageSpread (Yama L47 315–473, Arbiter L74
+  1007–1510), × the move's (1 + BaseMultiplier / 10000) and active_skill_damage_+%_final.
+- *Spells* (new; holds for every monster spell skill): a hit's base = the float stat
+  (`spell_minimum/maximum_base_<type>_damage`, 0.8 / 1.2) × the stat set's BaseEffectiveness ×
+  (3.885209 + c × (L − 1)) × (1 + DamageIncrementalEffectiveness)^(L − 1), with c = 0.3885 when the incremental
+  effectiveness is 0.0175 (nearly every boss skill) and 0.2137 when it is 0. No DamageMultiplier. 3.885209 is
+  GameConstants `SkillDamageBaseEffectiveness`; its `SkillDamageIncrementalEffectiveness` row reads 0 (stripped), so
+  c is fitted: within 0.6 % of poe2db for Yama at L47 (chaos cloud 4.75: 183.6–275.5; eye blast 10; time freeze
+  slam 40: 1546–2320; jump projectiles 4) and the Arbiter at L74 and L68 (fireball 1: 91.54–137.3 and 76.52–114.8;
+  impact 4.5; donut nuke 200: 18,307–27,461; the pulsing-ball explosion, no incremental: 15.59 and 14.56). A damage
+  over time per second = `base_<type>_damage_to_deal_per_minute` × BaseEffectiveness × the same / 3.6 (Soulrend 124.2,
+  eye blast 335.6). Confidence: high for c = 0.3885 (three levels, two bosses), medium for 0.2137 (two points).
+- *Timing*: GrantedEffects CastTime is 1000 ms for nearly all boss skills; the move is the clip the variety's .act
+  gives the skill's Animation key. Its MoveEventType end_time is the clip's length (how long the boss is busy), its
+  first StandardEventType among contact, slam, target, fire, projectile, impact, cast, explode, release is when it
+  lands (the telegraph's time). Of the first 145 bosses' 3603 skills, 1679 have a length and 966 a landing; the others
+  default to 1000 / 500 ms.
+  Yama: chaos cloud 3800 / 1400 ms, eye blast 2533 / 400, time freeze 7821 / 1531, Soulrend 2000 / 1568.
+- *Range*: an attack's MaximumAttackDistance + `attack_maximum_action_distance_+`; a spell, projectile or summon 50
+  cells × (1 + `spell_maximum_action_distance_+%`) (wave 45's base). *Area*: `active_skill_base_area_of_effect_radius`
+  ÷ 10.87 when given, else 10 cells (ours), × (1 + `active_skill_area_of_effect_radius_+%_final`).
+- *Rewards*: the boss's own mods add item rarity / quantity, experience, the map key chance and a guaranteed rare
+  (MonsterMapBossT3: quantity +800 %, rarity +3200 %, experience +9000 %, 25 % key, a rare); the Arbiter sums
+  +4800 + 3200 + 9500 % rarity. The .ot's drop delay (Yama 6399 ms, the Arbiter 5500). The unique drop tables are not
+  in the bundles.
+
+**Moves and phases.** A move is picked by the AI when it has its own action (an Animation key) and is an attack, a
+spell, a projectile, a summon, or a body move (dodge, dash, teleport, stance, plain action) with a cooldown; the
+skills without an animation are the hits those trigger. Kinds by ActiveSkills id (`Poe2BossesLate.KindOf`). The
+phases are the guides' (poe-vault: Act 4, Ogham / Vastiri / Kriar interludes, Zarokh, the Trialmaster, Xesht, the
+Arbiter of Ash), each change matched to the boss's GrantedEffects by id (`Poe2BossesLate.Phases`); a map copy
+(`…MAP_`, `…Map`) plays its campaign variety's:
+
+| Boss | Phases (life ≤) |
+|---|---|
+| The Blind Beast | 75 % Raging Combo |
+| Krutog, Lord of Kin | 80 % sulphite eat / vomit / burp |
+| Captain Hartlin | 80 % Spirit Barrage |
+| Scourge of the Skies | 80 % Blood Spit; 75 % Plagueling, blood mortars |
+| Great White One | 85 % Tornado Dive |
+| Diamora, Song of Death | 85 % Scream, Water Gun; 70 % Water Bubble; 65 %, 35 % intermissions |
+| The Prisoner | 85 % Frost Slam; 50 % spear (the unarmed moves stop; regenerates until a ballista hits); 20 % Blood Tendrils |
+| Yama the White | 85 % Retreating Bolts, Leaping Kick; 75 % clones on the pillars; 65 % Premonition |
+| Torvian, Hand of the Saviour | 25 % Holy Beam, Axe Bomb |
+| Benedictus | 75 % Earth Eruption; 65 % boulders, lightning pillars; 60 % shrunken arena; 40 % lightning beam |
+| Tavakai, the Chieftain | 95 % Hulking Slam; 80 % Sunder, Raging Combo; 50 % the Fallen; 15 % the Consumed |
+| Siora | 90 % Hide in the Storm; 75 % Chaos Cyclone |
+| Oswin | 90 % Bell Smash; 75 % Ice Crash |
+| Azmadi | 75 % Zarokh's gift; 60 % Omnislash |
+| Lythara | 50 % wisps |
+| Rakkar | 70 % Ice Armour |
+| Stormgore | 65 % Slam Combo, Leap Slam; 50 % Lightning Frenzy |
+| Zelina | 50 % Blood Circle |
+| Anundr | 75 % Eruption; 30 % Poison Barrage |
+| Zarokh, the Temporal | 60 %, 30 % Time Trial; 50 % temporal traps |
+| The Arbiter of Ash | 55 % the sword: the melee set starts, Bullet Hell and the multi-seed stop |
+| Xesht, We That Are One | 60 % arm slams, Tul and Esh together |
+
+The other bosses fight in one phase with every picked move (no guide gives numbers; the .ais is not in the bundles).
+Weights: the basic attack 4, the rest 2 (ours, as wave 77). The adds a summon move names are registered for the
+framework's dormant pre-placement, one per move (the counts are the .ais's).
+
+**Lines.** 1040 NPCTextAudio rows; a move takes the group whose words (less the boss prefix all its groups share)
+appear in its effect id (YamaBoss_SoulRend → YamaSoulrend); the fight events by name: Emerge / Approach (engage),
+Death / Defeat, Knockdown / HeavyStun, PlayerKill / KillsPlayer. The client plays most of them itself from the .ot's
+effect events, so the server sends none in this wave; they are in the data for when a line needs a send.
+
+**Not 1:1, and why.** The move order, the weights and the add counts (the .ais); the map boss and per-content life
+scaling (stripped tables); the unique drop tables and the pinnacle rewards (server-side); the area shapes (the
+geometry skills' shapes are not decoded); the arena mechanics (Diamora's gaze, the Prisoner's ballistas, Torvian's
+mages, Benedictus' mazes, Zarokh's time trial, the Arbiter's seed circles, Tavakai's totems: objects and state
+machines the server lacks, kept as phase notes); the partner fights (Sigbert / Godwin, Wulfric / Elswyth: one's
+death empowers the other); and the areas themselves (none served yet; bosses whose types carry NPC or
+InteractionAction wait for wave 75's creatable list).
+
+**To check live** (once an Act 4 area is served, with `Game_POE2_BOSSES=1`):
+1. Yama at L47: life 160,243 (5,526 × 29), the basic attack 205–307 after the unique's −35 %, chaos cloud 120–179
+   after it (both before `Game_POE2_MONSTER_DAMAGE`); the cloud lands 1.4 s into its 3.8 s action.
+2. Below 85 % Yama starts jumping back (DTTYamaJumpBackwards), below 65 % casts the time stop.
+3. A kill sets `G4_4_2YamaKilled` and the drop comes after 6.4 s.
+
+## Wave 43 — sprinting (2026-11-29)
+
+Static work on Steam build 26744644; not tried live yet. Code: `InstanceSessionPoe2.Sprint.cs`,
+`DirectionWalk.SetSpeed`, `SprintPoe2Tests`.
+
+Live before: the tutorial says holding Space sprints, but the player kept walking at its normal speed.
+
+**How PoE2 sprints.** There is no sprint skill (no GrantedEffects, ActiveSkills or ActionTypes row) and no sprint
+message. Sprinting is a state the server gives:
+- *The buff.* BuffDefinitions row 2737 `post_dodge_roll_sprint` (invisible) has Stats `base_move_speed_+%_from_sprint`
+  (Stats row 173, client key `0xae`) and `sprint_blend_time_override_ms` (`0x5735`), and GrantedFlags `is_sprinting`
+  (row 22341, key `0x5746`). Beside it: `minimum_sprint_period` (grants `must_sprint`, `0x579a`), `sprint_speed_delay`
+  (`base_movement_velocity_+%`), `sprint_heavy_stunnable`. None of these names is in the client: the server applies
+  them.
+- *The numbers.* `Metadata/Characters/Character.ot` Stats: `sprint_movement_speed_+% = 50`,
+  `dodge_roll_sprint_minimum_time_ms = 100`, `dodge_roll_sprint_turn_rate = 150`, `sprint_end_stun_linger_duration_ms =
+  200`. The stat calculator's `virtual_sprint_movement_speed_+%` (`0x14220aa30`) is `sprint_movement_speed_+%` + the
+  per-minion part (`0x65a6` × `0x65a7`), so a player sprints at +50 %.
+- *When.* The dodge roll's timeline (`Metadata/Characters/Timelines/base_dodge_roll/base_dodge_roll.atl`,
+  `GP_dodge_roll_base_01`) has a gameplay event `sprint_start` at 0.5, after the dodge window (`ActiveDodgeEventType`
+  0–0.53). The `.act` has `DodgeRollSprint`, `Sprint`, `SprintEnd` and `SprintEndBonk` animations
+  (`base_sprint.atl`).
+- *What the client reads.* The C→S `0x63` sender (`0x142122f4d`) sets its last byte from the player's Stats key
+  `0x5746` (`0x142123030`, while actor `+0x3e7` is 1). The Actor reads `0x5746` from the current action's stats source
+  (`0x141980e30`) when actions start and end (`0x141e5d180`, `0x141e4ef20`, `0x141e50ec0`), and Positioned reads it
+  with `dodge_roll_sprint_turn_rate` (`0x141dd9b20`). The speed is still `movement_velocity_+permyriad` (`0xec`,
+  `0x141dda660`), which the server sends as the final value ("A later client", "Movement speed").
+- *The key.* The client code has the input `use_dodge_roll_no_sprint` (`0x1400462d0`) and the option
+  `sprint_continues_with_move_input` (`0x140955c50`), and an action component `SprintComponentClient`
+  (`SetupSprint` `0x14141ede0`: animation set-up). The input manager (`0x14017f270`) sends C→S **`0x1ad`** (8 bytes,
+  builder `0x14211f3e0`: u8 route, u32 skill id, u8) when a skill's key is let go; `0x1ac` (3 bytes, `0x14211f360`)
+  can follow.
+
+**Built.** The session (`InstanceSessionPoe2.Sprint.cs`):
+- a dodge roll use (`0x1a5` with the dodge roll's id) starts holding the key. From 0.5 s after it, while the key is held
+  and the player walks, the sprint starts: S→C `0x1d3` with the player's whole stat list plus `is_sprinting` 1,
+  `base_move_speed_+%_from_sprint` 50 and `0xec` raised by 5000 (+50 %), and the walk estimate goes 1.5 times as
+  fast (the player's own movement increase adds: +10 % gives +60 %, 1.6 times the base);
+- the sprint ends on `0x1ad` with the dodge roll's id, on `0x1ac` while sprinting, on a stop (`0x63` with 0, 0), on any
+  other skill use and at death: `0x1d3` with the stats back (`0x5746` and `0xae` at 0), the walk at its own speed. A
+  `0x1ac` before the sprint starts does not take back the hold (it also follows plain clicks);
+- `0x1ad` is framed (8 bytes); the `0x64` echo already carries the `0x63`'s sprint byte back.
+
+Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here), `must_sprint`, the turn rate,
+sprint ending on a hit or a heavy stun.
+
+**To check live** (`Game_POE2_TRACE=1`, WASD on):
+1. Walk, tap Space: the trace shows `0x1a5` with skill `0x103`; note what follows the release (`01AD 00 00000103 00`,
+   `01AC 00`, or nothing) and how soon. A tap must not sprint.
+2. Walk and hold Space: about 0.5 s after the `0x1a5` the Gateway sends `0x1d3` to the player. Expected: the Sprint
+   animation, about 55 cells/s (`track_player.py`), and the next `0x63` ending in `01` instead of `00`. If the
+   client does not sprint, try the buff (`0x1eb`) next; if it sprints but the `0x63` byte stays 0, the flag is read
+   from the action's stats, not the player's.
+3. Let go of Space while walking: the trace shows the release message and a `0x1d3` back; the walk slows to 37
+   cells/s and `0x63` ends in `00` again. With the option `sprint_continues_with_move_input`, note whether the client
+   still sends the release.
+4. Stand still and hold Space: no sprint until the player walks with it held.
+
+## Wave 44 — selling to the camp vendors (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code: `InstanceNpcsPoe2.cs` (the
+messages), `InstanceSessionPoe2.Sale.cs` (the session), `Poe2Inventory.cs` (an inventory of manager 1), tests in
+`SalePoe2Tests.cs`. The live report was "selling does nothing".
+
+**Which option sells.** NPCTalk's texts (`scripts/re/poe2/dat.py NPCTalk`): BuyItems is **"Buy or Sell items"** and
+SellItems is **"Disenchant Items"** (Una's options 21 and 22). PoE2 has one vendor window; its Sell side is PoE1's NPC
+sale, the trade with no other party. So "Buy or Sell items" now sends the buy window (wave 41) and then opens the sale
+on it; "Disenchant Items" opens the sale alone (for gold, as the disenchant's own reward is not known).
+
+**S→C `0xd9`** (factory case `0x142180fc4`, class size 0x50, reader `0x142167090`): u8 route, u32 BE other (+0x40; 0 =
+an NPC sale), u32 BE mine (+0x38), u32 BE theirs (+0x3c), u8 flags (+0x48), wide string name (+0x18), u32 BE NPCs row
+(+0x44), u16 BE (+0x4a). The game UI's listener `0x140ff0b50` (registered by `0x140fe08e0`; its struct is the message
++ 0x18) on other = 0: hides the dialogue panels (+0x848, +0x850), plays "SellingItem", shows the vendor sell panel
+(+0x880 when `0x140600f40` accepts the NPCs row, else +0x878) and, for a row in range of NPCs.dat (0xbf-byte rows),
+gives the NPC to `0x1408f0ed0`. We send `0xffffffff` (no row: the server does not have NPCs.dat; Una is row 283),
+flags `0x11` (PoE1's: bit 0 the active trade, for Ctrl + click; bit 4 no mouse-over before Accept) and the name from
+the NPC type ("UnaHoodedOneInjured": Una). First the two offers: `0xdf` manager 1, ids `0x410` / `0x411` (a new pair
+for each sale in the same window, up to `0x41f`), the main inventory's row 0 (12 × 5) as PoE1's offers.
+
+**S→C `0xda`** (case `0x142180fe4`, the "u8 route, u32, u8" class `0x1434fba00`): u32 BE trade, u8 accepted. The
+listener `0x140ff1310` plays "AcceptItem" when accepted and, for trade 0, hides both vendor sell panels.
+
+**C→S** (builders found through the send function `0x14212f0f0`'s callers, ids by the immediate stored at +8):
+
+| Id | Bytes | Sender | Layout | PoE1 |
+|---|---|---|---|---|
+| `0xd2` | 8 | `0x1421237a0`, the trade window's Cancel `0x140de7e50`, Esc `0x140fef440` (when a vendor sell panel is open) | u8 route, u32 BE trade (0), u8 answer | `0xb1` |
+| `0xd3` | 17 | `0x142123800` (a drop of the held item on the offer, `0x140481480`: the held item's +0x47c inventory, +0x480 id), `0x142123910` (Ctrl + click, `0x140476f80`: the grid's +0x6f0, x = y = 0xff) | u8 route, u32 BE inventory, u32 BE item, u16, u8 x, u8 y, u16 (low byte first); writer `0x141f4c450` | `0xb2` |
+| `0xd4` | 13 | `0x142123a10` (Shift + click in a grid, `0x140443a10`), `0x140481210` (a click in the offer: inventory 0) | u8 route, u32 BE item, u32 BE inventory, u16; writer `0x141f4c710` | `0xb3` |
+| `0xd6` | 13 | `0x140479a60`, `0x140481300` | as `0xd4` (class `0x1434fb628`) | `0xb5` |
+| `0xd7` | 7 | Accept, `0x140de7c20` only (flags 0x10 set, 0x04 clear; `[+0x1a8]+0x2185` = 0) | u8 route, u32 BE the revision of theirs (its +0x1e8) | `0xb6` |
+| `0xd8` | 5 | the same, once accepted (flag 0x04, not 0x08) | u8 route, u16 0; writer `0x141f47e60` | `0xb7` |
+
+Accept and Cancel live in the trade window class (`0x140de3be0` and `0x140de5cd0` both register `0x140de7e50` as
+the button handler); that the vendor sell panel is one of them is taken, not checked.
+
+**The session.** An item from the main inventory or the cursor goes into "Your Offer" (`0xd3`, the cell given when
+free, else the first free one; also `0x2a` / `0x2c` naming the offer, and `0xd4` / `0xd6` from an inventory); the
+vendor's offer is sent again on each change: the sum of `Poe2Shops.SellPrice` as GoldCoin stacks in its grid.
+
+**The price is the client's own** (static, build 26744644; live 2026-11-29 a Golden Visage showed 330 and paid about 10
+under our old rule). With the vendor window open the tooltip (`0x14178ae80`) shows `0x1426fb8e0`:
+`max(1, (int)(value × 0.11)) × stack` (GameConstants SellPriceMultiplier), 0 for BaseItemTypes column 25 (GoldCoin, the
+`*Gamble` bases) and quest items. The value (`0x1426fb140`): GoldBaseTypePrices Cost of the base (gems: the per-level and
+per-quality tables, supports 228); unidentified × 1.5 magic / × 6 rare; identified: + each explicit mod's GoldModPrices
+Value + base × BasePricePercent / 100, then × 1 magic / × 2 rare; quality × (100 + q) / 100. Implicits and item level do
+not count. `item_types.py` writes `gold` / `unsellable`, `mods.py` each mod's `gold`; rerun both after pulling.
+`Poe2Shops.ItemValue` / `SellPrice` follow it.
+`0xd4` / `0xd6` on an offered item (inventory 0) takes it back. Accept (`0xd7`, or `0xd2` with a non-zero answer)
+adds the gold (`0x2db`, saved through onProgress), the items are gone (onItems), `0xda` accepted; with the buy window
+open a new sale opens on it, otherwise the dialogue ends (`0xa3` object 0, as PoE1 needed). Cancel (`0xd2` 0),
+Goodbye and any other end of the dialogue put the offered items back in the main inventory (or the cursor) and send
+`0xda`. Offered items are saved as main inventory items, so a disconnect mid-sale loses nothing. The revision in
+`0xd7` is not checked. Buying (wave 41) is unchanged: its senders on this build match wave 41's reading.
+
+**To check live** (the Gateway's trace of client messages):
+1. Una → "Buy or Sell items": the trace shows `00DF`, `00DE`, `00AF`, then `00DF` ×2 and `00D9`; the window shows the
+   stock and a sell area. If `0xd9` hides the buy window, or the sell side stays empty, the window may want the sale
+   only from a button: note any C→S message a "Sell" tab or button sends.
+2. Ctrl + click a flask in the inventory: expect `00D3 00 00000001 <item> 0000 FF FF ....`, the flask in "Your Offer"
+   and gold (3 for a Lesser Life Flask) in the vendor's offer. A drag onto the offer: `00D3` with the cursor inventory
+   (13) and a cell, or `002C` with inventory `0x410`. A click on the offered item: `00D4 00 <item> 00000000 ....`.
+3. Accept: `00D7 00 <revision>`; the gold goes up, the flask is gone, `AcceptItem` plays, the window stays usable.
+   Any other id from the Accept button is the real one.
+4. Cancel / Esc: `00D2 00 00000000 00`, the flask back in the inventory. A client stop on `0xda` (wave 27 saw one at
+   `0x140de0a90` on an empty trade list) means the NPC sale needs a different close.
+5. "Disenchant Items": the same window alone, if it opens; what the real disenchant gives is still to find.
+
+## Wave 46 — support gems and the skills' mana cost (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code: `InstanceGemsPoe2` (`ReadSocketClick`,
+`Supported`, `Skill` with supports, `SavedSupports`), `InstanceSessionPoe2.Gems.cs` (`SocketGem`, `CutSupport`, the
+gem items with sockets), `SkillsPoe2.cs` (`SkillSupportPoe2`, the record's supports list), `Poe2Gems` (`Support`,
+`EncodeSupport`), `gems.py` (`support`), tests in `GemSupportsPoe2Tests.cs`.
+
+- **The socket panel's messages.** The socket element (`0x140a8aca0` / `0x140a8aed0`, and the gem panel
+  `0x140aa4f73`) keeps the item's inventory at `+0x318`, the socket index at `+0x31c` (checked below 6), a second index
+  at `+0x328` (−1 normally), and gets the item id from `0x140a88d40`. **C→S `0x39`, take out** (18 bytes; builders
+  `0x1421230c0` and, with `+0x328` set, `0x1421232d0`; vtable `0x1434fc8e8`): u8 route, u32 BE inventory, u32 BE item,
+  u32 BE socket, u8 the second index (`0xff` without), u16. **C→S `0x38`, put in** (19 bytes; `0x1421231c0` /
+  `0x142123350`; vtable `0x1434fbf10`): the same, with a u8 before the second index (the panel's key state bit 15
+  from `0x142e9db68`, or 0). Field order is the builders' store order. They have the length and id that wave 31 took for
+  the grid moves (this build sends `0x2a` / `0x2c` for those), so the session takes them as socket clicks when the item
+  named is a gem of the skill slots and the inventory is the skill slots or one the grid moves do not know.
+- **The Sockets component** (reader `0x1425ad0b0`) is PoE1's: u8 (bit 0 / 1 special, count << 2, link groups << 5),
+  per socket u8 (colour << 1 | has item) and the item (`0x1421fd410`: u32 type hash, u16 flags, the components), a
+  u8 per link group. A skill gem now has **two white sockets** (`SupportSocketCount`; PoE2 gems start with two), with
+  the supports in them.
+- **The record's supports** (reader `0x1421991a0`): u8 n × (GEPL reference, u32). Each support is a 0x78-byte element of
+  the skill's `+0x158` list, read by the same GEPL reference reader (`0x142696040`: u8, u32 GEPL row, a stat-set
+  reference u8 + u32 GESSPL row, one more per AdditionalStatSets entry); the u32 lands at the element's `+0x58`, meaning
+  unknown, 0 sent. Brutality I: u8 0, GEPL 19917, u8 0, GESSPL 25133, u32 0.
+- **The server.** `0x38` with a support gem held puts it in the empty socket; `0x39` gives it back to the empty cursor.
+  The answer: the cursor's `0xde`, the skill slots' `0xde` (the gem item with its sockets, under a new id) and the Actor
+  update with the skill again (an added id replaces the skill). Refused, nothing sent: no held support, a skill gem
+  held, the same support already in the gem, a full socket, a socket out of range. An uncut support gem is cut (`0x5f`)
+  into a support gem in the main inventory. Compatibility (AllowedActiveSkillTypes) is left to the client.
+- **What a support does on the server** (`gems.py` writes `support` per support level: GEPL CostMultiplier, the
+  combined percent of its unconditional `support_*damage_+%_final` stats, `base_skill_area_of_effect_+%`, its
+  `support_*cost_+%_final`): the skill's mana cost × each CostMultiplier (Magnified Area 130, Brutality 120) × each cost
+  final (Efficiency −30); each area hit's damage × each more damage (Brutality +25 %, Multishot −35 %); the hits' radii ×
+  √(1 + area increase). Rounded half away from zero. Rolling Slam with Brutality: 17 mana, slams at 93.75 % and
+  187.5 %.
+- **The mana cost shown.** The skill's cost getter `0x141e953b0` reads its stats (`+0x170`: the record's stats list over
+  its source) through `0x141e958c0`: `mana_cost` (key `0x2ac2`, Stats row 10945 + 1, virtual), `life_cost` `0x3333`,
+  `es_cost` `0x3659`, `rage_cost` `0x3356`, `ward_cost`, the per-minute ones and `divinity_cost`. The record had no cost
+  stat, so the bar showed none. A gem skill's record now carries `base_mana_cost` (`0x2ac3`, the level's CostAmounts) and
+  `mana_cost` (with the supports), as PoE1's server does; the server spends the same `mana_cost`.
+- **Saved** in the `set_gems` list: a support is `row | socket << 16 | level << 20 | slot << 24 | 1 << 31`
+  (`Poe2Gems.EncodeSupport`; skill gems never have the top bit). On entering the supports go back in their sockets and
+  in the skill's record; a support of an empty slot is dropped.
+- **`gems.py` fix.** The mana loop reused `kind`, so 326 skill gems were written with a cost type index as their kind
+  and could not be cut. Rerun `gems.py`: 512 skill, 633 support, 43 spirit gems.
+
+To check live (`Game_POE2_TRACE=1`):
+1. On entering with a saved gem: no "Buffer Underflow" (the gem item now has two sockets); the gem panel shows two empty
+   support sockets; the skill bar and tooltip show the mana cost (Rolling Slam 14). If the cost stays hidden, try
+   sending only `mana_cost`, then look for a "can afford" check reading another stat.
+2. Cut an uncut support gem (a drop or `Game_POE2_DROP_CHANCE`), pick the support up, click a socket: expect C→S
+   `0038 00 <inventory> <gem item> <socket> ..`. The inventory id the panel sends decides whether `IsGemSocket` takes it
+   (63 the skill slots, or an unknown one); the reply `0xde`, `0xde`, `0x2f9`; the support shown in the socket and in the
+   skill's tooltip, the cost up by its multiplier. A "Buffer Underflow" on the `0x2f9` points at the supports' u32.
+3. Take the support out (`0039 ..`): it comes back on the cursor. Relog: the supports are back.
+
+Not done: Jeweller's Orbs (a third to fifth socket), spirit gems. The supports' other stats: wave 46 follow-up below.
+
+## Wave 46 follow-up — what the support gems do, and which skills they support (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code: `SupportsPoe2.cs` (`SupportsPoe2`,
+`SkillModifiers`), `Poe2Supports.cs` (the data), `InstanceSessionPoe2.Supports.cs` (the hit), `InstanceGemsPoe2`
+(`SupportedStats`, `SupportedCombat`, `Skill`), `supports.py`, tests in `SupportsPoe2Tests.cs`.
+
+- **The data.** `scripts/re/poe2/supports.py` writes `data/poe2/supports.json` (633 supports, 556 skill gems), keyed by
+  the gem's BaseItemTypes row like gems.json, which `Poe2Gems.Load` reads beside it (`Gem.SupportData`,
+  `Gem.SkillData`): per support GrantedEffects AllowedActiveSkillTypes, AddedActiveSkillTypes and
+  ExcludedActiveSkillTypes (ActiveSkillType Ids), IgnoreMinionTypes, SkillGems CraftingLevel and Tier, and per level the
+  GEPL CostMultiplier and the stats (StatSet constants, the level's additional stats, implicit stats as 1); per skill
+  gem ActiveSkills ActiveSkillTypes and MinionActiveSkillTypes and CannotBeSupported. Without the file every support
+  is taken and only gems.json's `support` values count (wave 46).
+- **Which skill a support supports.** The type lists are postfix expressions (ActiveSkillType rows 72–74 are `OR`,
+  `AND`, `NOT`): a type pushes whether the skill has it, any true left passes (Path of Building's
+  `doesTypeExpressionMatch`). Allowed empty: any skill (Efficiency); excluded empty: none. The skill's types are its own
+  plus the added types of the supports that apply, repeated until none joins; the exclusion sees the support's own
+  added types (Unleash excludes `HasSeals AND NOT SupportedByUnleash`). The minion types count for the allowed list
+  unless IgnoreMinionTypes (Rapid Attacks takes Unearth for its Bone Crawlers' attacks). Brutality takes Rolling Slam
+  and Spark; Controlled Destruction (`Damage Spell AND`) and Rapid Casting take Spark, not Rolling Slam.
+- **Refused on the server.** `0x38` with a support the skill cannot take changes nothing (the client refuses it too);
+  a saved incompatible support stays in its socket but is not in the record and does nothing.
+- **The support's level** is its item's SkillGem i32 (`Poe2Gems.Gem.ItemExperience`): `Gem.SupportLevel` clamps it to
+  the support's levels. On this build 630 supports have one level (I / II / III are separate gems), Uncut Support Gem
+  (Level n) decides which: the cut is refused for a support whose CraftingLevel is above n, or 0 (lineage supports).
+  Act 1's Level 1 cuts 84 supports.
+- **What applies** (`SkillModifiers`, from the stat names): cost (GEPL CostMultiplier × `support_*cost_+%_final`),
+  "more"/"less" damage (`<head>damage[_x]_+%_final[_y]`: the damage types and the kind of skill from the head —
+  Brutality physical, Fire Attunement's cold and lightning, Controlled Destruction spell, Retreat melee; with a
+  condition word it applies only to a hit that meets it: Execute's target on low life, ≤ 35 %), damage gained as extra
+  (`non_skill_base_all_damage_%_to_gain_as_x`) and converted, no damage of a type (Brutality's no elemental or chaos),
+  attack / cast speed (increased and `*skill_speed_+%_final`), projectiles (additional, pierce chance, chains, fork,
+  speed), area (increased and more; radius × √), duration, cooldown recovery, the supports' own cooldown (Hourglass),
+  limit (Overabundance), ailment chance / effect / duration / never, critical chance, cannot crit, accuracy, Culling
+  Strike (Culling Strike I: rare and unique, 10 % / 5 %), life and mana on cull, life and mana leech of the physical
+  attack damage, minion damage / damage taken / life / level. The rest goes to `Unapplied` (277 of the 633 supports have
+  at least one: buffs a support grants, stun and armour break, charges, seals, combos); every
+  stat is in `SkillModifiers.Stats` for the skills' own code.
+- **The record and the tooltip.** The client's skill tooltip shows the skill record's stats (it derives none: PoE1's
+  server sends final values too), and the server's hits read the same stats (`AttackPoe2.Of`). So the supports' damage
+  goes into the hand's stats of the gem's record (`SupportedStats`): the physical min / max through the supports, the
+  gained elements as their own min / max (`main_hand_minimum_fire_damage` 0x103 …), the totals the sum, attacks and
+  damage per second with the attack speed; the base attack duration stays the weapon's. The record's supports list has
+  the compatible supports only. Rolling Slam unarmed (2–8, 1.65/s, 14 mana) with Brutality I and Rapid Attacks I:
+  3–10 physical and total, 190 attacks per second × 100, 17 mana. The slams' own multipliers (75 %, 150 %) are not
+  touched any more: wave 46 multiplied them by the "more" and would now count it twice.
+- **The hit** (`DamageMonsterWith`, for a gem skill's area hits and targeted attacks): the conditional "more" the
+  server can judge (target on low life or full life, the player on low life), Culling Strike, the life / mana on cull
+  and the leech (given at once, whole points, the fractions kept). The action time takes the supports' speed
+  (`Combat.ActionTimeMultiplier`).
+- **The skill engine** (`InstanceSessionPoe2.SkillEngine.cs`): its cast takes `SupportedCombat`, then `SupportsCast`
+  (a spell's damage through the supports by element in `DamageMore`, the area, the added projectiles), its action time
+  the speed, and its `HitMonster` the conditional "more", culling and leech. No support needs its own behaviour for
+  these; one that triggers or grants something can still be registered by its GrantedEffects Id.
+
+To check live: socket Brutality I into Rolling Slam; the tooltip's damage and cost should be 3–10 and 17 unarmed (if
+the tooltip shows 4–12 or so the client applies the supports itself and `SupportedStats` must go); try Controlled
+Destruction on Rolling Slam (refused); Rapid Attacks I: the slams come faster and the tooltip's attacks per second go
+up; an Uncut Support Gem (Level 1) offers only level-1 supports in the gem window.
+
+Not done: the projectile, chain, pierce, fork, ailment and duration values are computed but the skills that use them
+are K1–K3's; cooldowns (Hourglass, Expanse) are not enforced; the minion modifiers are not applied to the minions; the
+supports' granted buffs (Ice Bite, Innervate, Arcane Surge) and triggers.
+
+## Wave 61 — the skill engine: a behaviour per skill, buffs on the wire (2026-11-29)
+
+Static work and unit tests, not tried live. Code: `SkillEnginePoe2.cs` (`SkillCastPoe2`, `SkillBehaviourPoe2`,
+`SupportBehaviourPoe2`, `SkillRegistryPoe2`), `InstanceSessionPoe2.SkillEngine.cs`, `InstanceBuffsPoe2.cs`,
+`Poe2Buffs.cs`, `scripts/re/poe2/buffs.py`, `gems.py` (more fields), `SkillEnginePoe2Tests`.
+
+- **Registry.** A skill's behaviour is registered under its ActiveSkills Id (`spark`), else its GrantedEffects Id (a
+  weapon's skill: `FireboltPlayer`), in one partial method per category (`RegisterSpellSkills`, `RegisterAttackSkills`,
+  `RegisterSpiritSkills`, `RegisterSupportSkills`), each implemented in its own file. A use (`0x1a5`) of such a skill
+  goes to the engine before the older paths: its cast (the gem level's data with the supports, the aim relative to the
+  player, the action's start and time), the cooldown (GEPL Cooldown, StoredUses one by one) and mana check, the `0x1c8`
+  echo, then the behaviour; a held button repeats it when the action ends, a re-aim (`0x1a8`) and the release (`0x1ac`)
+  reach it, a move keeps it when it is usable while moving. A skill without a behaviour keeps the older paths.
+- **Helpers.** A scheduler (each entry runs with its own time, so a strike after a release is worked out where the
+  monsters were then), hits (`0x1cd` and `0x1cf` with the supports' hooks), area, cone and line queries, projectiles
+  (flight against the monsters' predicted positions, pierce, chain, an end callback), damage over time, buffs, objects.
+  A pause moves the schedule, the cooldowns and the buffs on.
+- **Buffs (`0x1eb` / `0x1ec`).** The world factory is `0x142197070` on this build (`world_sigs.py` still has
+  `0x142186c20`). `0x1eb`'s reader `0x141f7a960` is PoE1's add buff (0x1c1) with u16 flags and a u32 skill id in the
+  skill association: header, u16 instance, u16 BuffDefinitions row, u32 source, u16 source skill, u16 flags (bit 0
+  compact u32 u8 u16; bit 1 f32 duration; bit 7 f32 rate; bit 2 u16 stacks; bit 3 u16 u32 u8; bit 4 u16 visual; bit 5
+  u8), a u16 when the row's bool at +0xfe is set, a u32 per GrantedStats entry when its +0x7c bool is set, a u32-counted
+  u32 list. `0x1ec` (header, u16 instance) is taken for the removal by its place. `buffs.py` writes what each row needs.
+- **gems.json** gains, per effect, the cast time, ActiveSkillTypes, weapon requirement and stat sets (flags and
+  constant stats), and per level the cooldown, stored uses, spirit, attack speed and each stat set's level stats,
+  resolved base damage by element, damage over time and BaseMultiplier. Rerun `gems.py` and `buffs.py`.
+
+Open: the cooldown on the skill bar (the record's cooldown u32 is still 0), ground effects' objects, whether `0x1eb`
+shows on a monster as a debuff, the element bits of `0x1cd`.
+
+## Wave 50 — the Act 1 quest reward items: Una's Book of Specialisation, used from the inventory (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code: `InstanceSessionPoe2.QuestItems.cs`,
+`Poe2Quests` (`QuestItem`, `RewardOffer`), `NpcTalk.Offer`, the `0x70` dispatch in `InstanceSessionPoe2.cs`,
+`Program.Poe2.cs` (`Game_POE2_QUEST_FLAGS`), `quests.py`, `server_objects.py`, `item_types.py`, tests in
+`QuestItemsPoe2Tests.cs`.
+
+- **The use message is C→S `0x70`**, the one the flask bar was taken for in wave 32: u8 route, u32 BE inventory id,
+  u32 BE item id (11 bytes). The C→S catalogue on this build (`cs_sigs.py` with the send function `0x14212f0f0`, htons
+  import `0x142e9dfa0`, raw writer `0x1421a8400`) lists `0x70` once, built by `0x14211f5f0(state, inventory, item)`
+  (vtable `0x1434fb8a0`, writer `0x141f473a0` "2 1 4 4"), whose only caller is the inventory panel at `0x14047a08d`
+  (the panel's `+0x6f0` inventory id, the item under the cursor). The builder looks the inventory up first: when its
+  `+0x140` is 10 (the flask bar's InventoryIdKey) it calls the `0x8c` builder `0x14211f900` with the slot instead (the
+  flask key presses seen live on this build, `InstanceFlasksPoe2.ReadUseFlaskSlot`). So a right-click in the main inventory sends `0070 00 00000001 <item>`;
+  PoE1's `0x58`. The other ids near it are not this: `0x8d` (u32, u32; builder `0x14211f9c0`, from `0x140184cc0`) and
+  `0x7a` (u32, u32; from `0x14043cc80`) were left aside.
+- **The item → flag link is QuestItems** (Data/Balance, 194-byte rows): BaseItemType, the flag held while carrying it
+  (TriggeredQuestFlag: `UnaSkillBookHeld`), and in the column the shared schema calls QuestComplete the flag using it
+  sets (`UnaSkillBookUsed`, whose QuestStaticRewards row gives 2 passive and 2 weapon set points, wave 28), then the
+  Script (`skill_book` for both Act 1 books and Candlemass' Essence, `consume_quest_item_create_item` for the Gembloom
+  Skull, SpiritDraught1). Act 1: UnaSkillBook and CrowbellSkillBook (Book of Specialisation), ManorGargoyleDrop
+  (Candlemass' Essence, +20 life), SpiritDraught1 (Gembloom Skull, +30 spirit), FinnsPotion (Vagrant's Brew),
+  CroneDrop (Head of the Winter Wolf). `quests.py` writes them to `quests.json` `questItems` (221 items).
+- **Obtaining: QuestRewardOffers / QuestRewards.** An NPCTalk QuestReward row names its offer (QuestRewardOffersKey;
+  `server_objects.py` writes it as the option's `offer`): Una's option 17 (needs `UnaLuteQuestDeliveredLute`, excludes
+  `UnaLuteQuestRewardTaken`) offers `UnaLute`, whose single QuestRewards row is the UnaSkillBook. The offer's QuestFlag
+  is the "taken" flag where it has one (TheMiller → `MillerRewardTaken`); UnaLute has none, and offers with column `_6`
+  set (UnaLute, TreeOfSouls, FindTheSuicideNote ...) all hold one quest item. `quests.py` writes `rewardOffers` (139
+  offers: taken flag, items with level and stack). The quest items' bases (Base, Quest; 184 under
+  Metadata/Items/QuestItems/) are now in `item-types.json`.
+- **The server.** A QuestReward option whose offer holds exactly one quest item puts it in the main inventory (`0xde`,
+  saved), then sets the offer's taken flag (or the option's excluded `...RewardTaken` flags) and the item's held flag,
+  and plays the talk as before. A `0x70` from the main inventory on a quest item with a used flag the character lacks
+  removes it (`0xde`), drops the held flag when it was the last of its type and sets the used flag, which sends the
+  tree again with the points (`0x3a`) and the stats (`0x1d3`) through wave 28's code. Anything else is ignored; the
+  flask bar's `0x70` is unchanged.
+- **Reaching it.** The lute (`UnaLuteQuestHaveLute`) is found in an area we do not serve (Una's quest option needs
+  `Visited-G1_11`). Test aid: `Game_POE2_QUEST_FLAGS=UnaLuteQuestDeliveredLute` (QuestFlags Ids, comma-separated) gives
+  every entering character the flags; they are saved with the next flag change.
+
+To check live (`Game_POE2_TRACE=1`, `Game_POE2_QUEST_FLAGS=UnaLuteQuestDeliveredLute`, a character in the camp):
+1. Una lists the reward option; choosing it logs `=> 0x00de` and the Book of Specialisation (2 × 2) shows in the main
+   inventory with its name and tooltip. A "Buffer Underflow" on that `0xde` means the Quest component reads data here
+   (PoE1's reads nothing; not checked on this build).
+2. The option is gone from Una's list afterwards (`UnaLuteQuestRewardTaken`).
+3. Right-click the book: the trace shows C→S `0070 00 00000001 <item id>` (a different id or length is the real
+   message: note its bytes); the book disappears, `0x3a` follows and the tree's "Skill Points" rises by 2 and "Weapon
+   Set" shows 2. Whether the client asks first (PoE2 may confirm "use the book?") and whether it sends anything else.
+4. Relog: the book stays used (`UnaSkillBookUsed` saved), the points stay.
+
+Not done: the reward window for offers of several items or a choice (TheOutcast's charms, the gems of TheMiller and
+MudBurrower, PoE1's `0x87` analog not looked for on this build); the Crowbell's book and the other drops (boss kills in
+areas we do not serve); the Gembloom Skull's "create item" part of its script; the held flag on picking a quest item
+up from the ground.
+
+## Wave 48 — weapon set II and the weapon swap (2026-11-29)
+
+Written without a live test; decoded statically on Steam build 26744644. Code: `Poe2Equipment` (rows, `MainRow` /
+`OffRow` / `SetOf`), `InstanceEquipmentPoe2` (the three messages), `InstanceSessionPoe2.Equipment.cs` (`SwapWeaponSet`,
+`HandRecords`), `InstanceSkillsPoe2.WeaponRecords` (three records as given), `PlayerObjectPoe2.WeaponSet`, the save
+(`Character.WeaponSet`, Auth `set_weapon_set`, `Program.Poe2.cs`), tests in `WeaponSetPoe2Tests.cs`.
+
+- **The rows.** Inventories Weapon2 14 and Offhand2 15 (server inventory ids 15, 16), visual slots 2 and 3 (row byte 23;
+  Weapon1 0, Offhand1 1): the model has its own slots for set II. A third set (Weapon3 79, Offhand3 80, slots 4, 5) exists
+  for stat `0x433f` and is not used. Set II takes what set I takes (moves `0x39` / `0x38`, the same refusals; a set's two
+  hands must go together, the other set's do not matter). Items stay in their rows on a swap (PoE1's server traded them,
+  13-items.md "Weapon swap"; this client looks each set up by its own rows).
+- **C→S `0xfe`** (4 bytes; builder `0x142124600`, class vtable `0x14339fd58`, writer `0x1415ecae0`): u8 route, u8 the set
+  wanted, from 0. PoE1's `0xdd` with the route byte. The swap key calls `0x142124490`: the next set after the active one
+  (2 sets, 3 with `0x433f`; the count is the Stats type data's `+0x21`) that has an inventory registered (rows 2/3, 14/15,
+  79/80 through `0x141d06820`). The inventory panel's set tabs call `0x142124600` directly (`0x14044ad61`,
+  `0x140a8018d`). Nothing is sent for the set already active. In lockstep (network mode `+0x669` = 2) the client then
+  waits (session `+0x7b10` = 1, no other swap); otherwise it refuses while `[+0x198] +0x424` (a cooldown) is above 0 and
+  switches its own Stats component at once (`0x141e54520` → Stats vtable `+0xf0`).
+- **S→C `0x1d5`** (world group, vtable `0x1434fe6b8`, reader `0x141f78700`: object header, u8): the Stats component's
+  active weapon set. The world handler gets the Stats component (`0x140153bc0`, at `0x1421454ff`) and its handler
+  `0x1421924f0` routes `0x1d3`–`0x1d7`; `0x1d5` calls the Stats vtable (`0x143522278`) `+0xf0`, `0x141e09f80`: below the set
+  count it stores the set at `+0x168`, recomputes (`+0x118`) and tells the listeners; else it logs an error. PoE1's
+  `0xde` carried it in the instance group.
+- **S→C `0xff`** (instance group, the generic "u8" class `0x1434fb548`, made by `0x14216a700`): the instance handler's
+  case at `0x142117846` only clears `+0x7b10`, ending the wait. The u8 is not read.
+- **The creation blob.** The player's Stats (reader `0x1421915b0`) with weapon sets (type data `+0x20`, on for the player)
+  reads after the stat pairs: u8 the active set (`+0x168`), u8, 3 × u8, u8 n × (u8, a compact-counted stat list;
+  `0x142192270`), u32 `+0x1b0`, u8 `+0x1b4`, u8 `+0x1b5`. The first is the saved set; the lists are two empty ones,
+  `0x40` and `0x41` (set I and II). The Life pools' listener (`0x141e0baf0`, from Life's post-init `0x141d942d0`)
+  registers only on these weapon-set lists, which fall back to the base list (`0x1426bf120`, `0x1426bf600`); with none,
+  a `0x1d3` changed the stats but not the life, mana and shield maximums (each pool's `+0x38` via `0x141d99a00`) until
+  the next entry. With them the maximums follow an equip live (2026-11-29). Writing stats into `0x40`/`0x41` themselves
+  would shadow the base list.
+- **The hands.** A skill's `+0xdc` (the record's source byte) picks a hand record in the weapon check `0x141e98120`: bits
+  7–6 = 1 or 2 read record (bits 5–0) at `+0x2c8` + `0x28` × record, 0 or 3 the defaults `+0x924`. The set bits do not
+  select the record, and nothing seen compares them with the active set. The server keeps every hand skill on `0x40`
+  (record 0) and puts the active set's hands in record 0 of `0x324`, then set I's and set II's in records 1 and 2 (an
+  empty main hand is Unarmed in the active set, none in the other).
+- **The swap** (`SwapWeaponSet`): `0x1d5` with the new set, then what a change of both hands sends (wave 40: `0x324`, the
+  skills made again for the new main hand as additions, the Inventories update with every skill's recheck, the skill
+  bar merge, `0x1d3` with the main hand's values and the active set's defences), then `0xff`. A request for the active set
+  or a set out of range gets `0x1d5` with the active set and `0xff` (a client outside lockstep has already switched).
+  The inactive set's items give no defences; an item put into it sends its hand record (and the look) only.
+- **Saved.** The set II items go with `set_items` (ids 15, 16); the active set with Auth `set_weapon_set` (`Character.WeaponSet`,
+  resolved into the Gateway's ticket). On entering, the blob names the set and the player is made for its hands.
+
+To check live (`Game_POE2_TRACE=1`, a second weapon from a drop or a vendor):
+- the set II slots in the inventory panel (the I / II tabs): placing a weapon there sends `0x38` with inventory 15
+  (row 14 + 1), answered by `0xde` × 2 and `0x327` (wire) with the third record changed; the weapon drawn on the back
+  (visual slot 2), not in the hand;
+- the swap key (X): the trace shows `00FE 00 01` (if another id or length comes, it is the real one); the answer `0x1d5`,
+  `0x327`, `0x2fc` …, `0x1d3`, `0x00ff`. The panel's tab follows; the weapons change hands on the model (if both sets stay
+  where they are, the model needs set II's look in slots 0/1 while active: the first suspect);
+- the skill bar: Default Attack's damage the new weapon's, the weapon's own attack lit or greyed for the new hands
+  (if all grey after the swap, record 0 is not what `0x40` reads: try set II's skills on `0x81` / `0x82`);
+- a second X back to set I; a relog and a change of area with set II active (the panel and hands come back on II);
+- whether the client sends its swap again with no answer (the `0xff` wait) or plays a swap animation of its own.
+
+Not done: the third set, the weapon-set passive points (`0x3c`'s weapon set byte is not decoded), dual wielding, a skill
+bound to one set (PoE2's per-set skills) and the client's own auto-swap for it.
+
+## Wave 47 — the camp stash (2026-11-29)
+
+Static, on build 26744644 (none of it seen live yet). PoE1's stash (Agents/docs/protocol/18-stash.md) carries over
+with the ids moved and the route byte; the tab record is PoE1's, field for field. Code: `InstanceStashPoe2`,
+`InstanceSessionPoe2.Stash.cs`, `StashPoe2Tests`.
+
+**Finding the tables on this build.** `msg_sigs.py` / `ifact_map.py` / `cs_sigs.py` hold older addresses. Here the
+message factory is `0x142180510` (id − 0xd into the dword table at `0x14218320c`, 0x363 entries, default
+`0x1421831f0`); the raw read is `0x1421a82d0`, the raw write `0x1421a8400`, the C→S send `0x14212f0f0`, htons
+`0x142e9dfa0`. The instance dispatcher `0x1421317e0` switches at `0x142131868` (ids 0xd–0x100: byte table `0x142135140`
+→ dword table `0x1421350c0`; 0x130–0x24e: `0x142135280` → `0x142135234`); its default `0x142134e16` hands the
+message to the local player whose `+0x181` is the route byte, through the local player dispatcher `0x1421160a0`
+(ids 0x3a–0x132 at `0x14211611c`: byte table `0x14211a800` → dword table `0x14211a76c`).
+
+**The panel.** S→C **`0x98` kind 1** (`InstanceWaypointsPoe2.OpenUi`, already used for the World panel). The local
+player case (`0x14211615f`) calls `0x142120660` (kind, the four u32; 0x54 kinds, jump table `0x142121ed4`). Kind 1
+(`0x14212080c`) clamps the second u32 to 0x16 and calls `0x1404fdb50`, which tells the listeners at local player
+`+0xfd0` (u32 a, u32 b): PoE1's `0x7b` kind 1 (a = the Stash object, b = an affinity, 0x16 = keep the panel's tab).
+Kind 2 (`0x142120852`, listeners at `+0xb48`) has the same clamp: PoE1's guild stash. The server sends
+`0098 00 01 <stash object> 00000016 00000000 00000000` once the click's walk has brought the player within
+`TalkReach` (the Stash object `Metadata/MiscellaneousObjects/Stash` is a server object of the camp capture;
+`IsUsable` now takes it; the GuildStash beside it is not opened).
+
+**The tab list.** Enter area `0x23` (reader `0x142167d10`) reads per local-player entry two lists with
+`0x1421864c0` (u16 BE count; vector resize `0x14218b0d0`; records `0x141cf0030`, 0x68 bytes). The record reader is
+PoE1's `0x141d4d1f0` read for read: u32 inventory id (+0x28), u32 (+0x2c), wstr name (`0x141d08540`), str id
+(`0x14087fb30`), u16 position (+0x38), two flag bytes (+0x3d, +0x3e), u16 parent (+0x3a), R, G, B, u8 StashType
+(+0x34), then the flag-dependent u64 (0x20), u8 (0x10), 4 affinity bytes (0x40). `0x1421864c0` has no other caller
+here (PoE1's `0x136` list message has no reader that uses it). The server sends the tabs in the first list, as PoE1's
+`0x21`: four NormalStash tabs "1" to "4" (StashType row 0, 12 × 12 on this build; `InstanceStashPoe2.Tabs`).
+
+**The tab contents, without a request.** The panel's tab lists are at local player `+0x1b0` → `+0x3b10 + kind ×
+0x18` (`0x140b14200`: `(kind + 0x276) × 0x18`). When a tab is shown, `0x140b152f3` sends a tab whose `+0x3e` bit 1
+(loaded) is set straight to the page builder `0x140b14200` (which also builds folders, type 0x10) and queues any other
+for a request (`0x142102cd0`). So every tab goes out **loaded**, its inventory created on entering with `0xdf`
+(manager 0, Inventories row 26 `StashInventoryId`, InventoryIdKey 17, as PoE1; inventory id 0x800 + tab), appended to
+the entry's one buffer of 14-byte `0xdf`s, and filled with `0xde`. PoE1 sent the contents only on request; here a full
+stash is in every entry (4 × 144 cells at most).
+
+**C→S `0xe7`** (6 bytes, PoE1's tab request `0xc7`): u8 route, u8 stash kind, u16 BE tab index. Vtable
+`0x1434fbf90`, writer `0x141f4c920` (u8 at +0x18, u16 at +0x1a); the tick `0x1420fd5b0` sends one per 0xc8 ms from the
+deque at local player `+0x3e80`, newest first (as PoE1's `0x142148880`); the push `0x142102cd0` stores the page's
+kind (`dl`, page `+0x4f0`) in the entry's byte 0 and the tab (`r8w`) in its u16 at +2. Framed and kept
+(`StashTabRequests`), not answered: **PoE1's S→C `0xc8` (tab loaded) was not found on this build.** Neither
+dispatcher's cases near the shifted id read "u16 tab, u32 inventory, u8 kind" (the local player's 0xe1–0xe6 are
+inventory messages; the factory's 0xe8 class "u8, u16, u32" (reader `0x141f4ea90` → `0x141f5be10`) has no case in
+either dispatcher), and no `or …+0x3e], 2` sets the loaded bit in place.
+
+**Moves.** The grid's moves (`0x2a` / `0x99` / `0x2c`) name the tab's inventory id; `InventoryOf` takes the tabs, so
+pick up, place, swap and stack work in a tab as in the inventory.
+
+**Saved per account.** `Account.Poe2Stash` (the account's row in `data/saves.db`, through Auth): "resolve" returns it
+(`Stash`); a move that changes the stash sends `"set_items"` with `Items` and `Stash`, which
+`AccountService.SetItemsAndStash` writes in one `IAccountStore.UpdateCharacterAndAccount` (`SqliteAccountStore`: one
+transaction), so an item moved between the inventory and the stash is saved in one place. Other moves save the
+inventory alone, as before. On entering, a saved item on a taken cell (or of another inventory id) goes to the first
+free cell of its tab, then of any tab; items of an unknown type are left out, as the inventory does.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`, in the camp):
+1. Entering: no client complaint on `0x23` (the tab records) or the `0xdf` buffer (its four row-26 inventories at
+   0x800–0x803).
+2. Click the stash: the log shows `0x98 open ui kind 1 (stash)` and the panel opens with tabs "1"–"4". If it does not
+   open, note any C→S message after the click (a stash-specific use message would be the real trigger).
+3. Switch tabs: a C→S chunk starting `00E7 00 00 000n` means the client did not take the loaded bit, and its page stays
+   empty; the S→C tab-loaded message is then still needed (search the instance handlers for a reader of u16 tab, u32
+   inventory id, u8 kind that sets `+0x3e |= 2` on a tab record under local player `+0x3b10`).
+4. Drop an item from the inventory onto a tab cell: C→S `002C 00 00000800 …`, two `0xde`, the log line
+   `… items and … stash items saved`; take it out again (`002A 00 00000800 …`). Relog (and with another character
+   of the account): the item is in the tab where it was left.
+5. Ctrl + click: `0x101` / `0x102` / `0x106`, handled in wave 52.
+
+## Wave 52 — Ctrl + click: quick sell, quick stash moves (2026-11-29)
+
+Static, on build 26744644 (none of it seen live yet). Code: `InstanceStashPoe2` (`ReadQuickDeposit`,
+`ReadQuickDepositAffinity`, `ReadQuickWithdraw`), `InstanceSessionPoe2.Stash.cs` (`QuickDeposit`, `QuickWithdraw`,
+`MoveWhole`), `InstanceSessionPoe2.Shops.cs` (`CtrlClickWithVendor`, `Sell`), tests in `StashPoe2Tests`, `ShopPoe2Tests`.
+
+**What PoE2 does** (public guides; no official source): Ctrl + left click sells an inventory item to the open vendor
+and moves items between the inventory and the stash (an affinity tab takes its items whatever tab is shown); a vendor
+with a Disenchant option opens it on Ctrl + click of the NPC, Alt + click opens Buy or Sell. Right click uses an item
+(wave 50, `0x70`); Shift + click splits a stack (`0x99`, wave 31) and moves items in a trade (`0xd4`, wave 44).
+
+**The grid's handlers.** Every item grid (vtable `0x142fee468` and 24 others) has the left click at slot `+0xae8`
+(`0x140456dd0` → `0x140476080`: `0x2a`, or `0x99` with the split window), and **Ctrl + click at `+0xb10`,
+`0x140476f80`**. The grid's `+0x6f8` is its inventory, whose `+0x144` is the Inventories row (0 MainInventory1, 0x61
+ExpandedInventory1, 0x1a StashInventoryId …); `+0x720` is the game UI, whose virtuals say which panel is open.
+`0x140476f80` reads the local player's entry in a 0x1c-byte table (`[+0x490]`): a trade id other than -1 sends
+`0xd3` (x = y = 0xff, wave 44). With no trade, in this order:
+- the vendor window open (UI `+0x6d8`) and the grid the main inventory (row 0 or 0x61): **C→S `0xad`** (8 bytes, built
+  inline at `0x140477b39`, vtable `0x1434fba00`, writer `0x141f47720`): u8 route, u32 BE item, u8 1 for row 0x61. It
+  also stores the item's screen position (`0x1445a50e8`, the fly-to-vendor). So `0xad` is the **quick sell**, not
+  PoE1's `0x8a` buy as wave 41 took it;
+- other panels (UI `+0x7f8`, `+0x8e0`, `+0x780` the map device `0x107`, `+0x798` `0x109` Expedition, `+0x7a0` `0x10a`
+  ThreeToOne, `+0x7a8` `0x10b` DivinationCardTrade, `0xe08`, and `0x108`, `0x112`, `0x11f`, `0x121`–`0x123`,
+  `0x126`, `0x128`, `0x129`, `0x83` for the league panels): each sends its own message with flag 1 from the main
+  inventory and 0 from the panel's own inventory;
+- the stash open (`0x1415a44a0`, Shift read through `GetKeyState(VK_SHIFT)` `0x142e9db68`): `0x14047a0b0`, which sends
+  one of the three below (PoE1's `0xe0` / `0xe1` / `0xe3` with the route byte; the stash kind byte carries the flags).
+
+| Id | Bytes | Builder (vtable / writer) | Layout | PoE1 |
+|---|---|---|---|---|
+| `0x101` | 20 | `0x142123fe0` (`0x1434fc968` / `0x141f4e300`) | u8 route, u16 BE tab, u32 BE item, u8 kind \| flags << 6, u16 token, u64 | `0xe0` into the tab shown |
+| `0x102` | 11 + 3n | `0x142124100` (`0x1434fc028` / `0x141f4e5c0`) | u8 route, u32 BE item, u8 kind \| flags << 6, u8, u8 (token), u8 n, n × (u16 BE tab, u8 affinity) | `0xe1` affinity tab |
+| `0x106` | 12 | `0x142124250` (`0x1434fc5a8` / `0x141f4eb60`) | u8 route, u16 BE tab, u32 BE item, u8 kind \| bulk << 7, u16 token | `0xe3` out of a tab |
+
+No quick equip was found: none of the handler's messages names an equipment slot, so equipping stays pick up + place
+(wave 40). The Ctrl + click on a *shop* item is not in `0x140476f80` (the shop grid fails the main-inventory check and
+falls through to the panels); its message is not found.
+
+**The session.** `0xad` with a main inventory item and the vendor window open sells it as `0xae` sells the held item
+(`Poe2Shops.SellPrice`; `0xde`, `0x2db`, saved); an id of the open shop's lines still buys (wave 41), so nothing breaks
+if the reading is wrong. `0x101` / `0x102` move the main inventory's item (the item ids count per inventory and these
+name none; the handler sends them from the main inventory) into the tab (`0x102`: the first tab named), onto its
+stacks first; `0x106` moves the tab's item into the main inventory. Whole or nothing (room checked first); each move
+is `0xde` from, `0xde` to, and saved with the stash in one call. Bulk and the flags are read but not used: a tab stack
+is never bigger than an inventory stack here. `0x101`, `0x106` are framed; `0x102` is measured by its count.
+
+**To check live** (`Game_POE2_TRACE=1`):
+1. Una's "Buy or Sell items", Ctrl + click a flask in the inventory: expect `00AD 00 <item> 00`, the flask gone, the gold
+   up (3 for a Lesser Life Flask). If another id comes, it is the quick sell; `00D3` means the client thinks a trade is
+   open.
+2. Ctrl + click a shop item: note the id (expected not `00AD`).
+3. The stash open on tab 1, Ctrl + click an inventory item: `0101 00 0000 <item> 00 ....`, the item in tab 1; Ctrl +
+   click it in the tab: `0106 00 0000 <item> 00 ....`, back in the inventory. A `0102` (affinity) is unlikely with
+   normal tabs only.
+4. Ctrl + click with nothing open: whatever comes (if anything) is the quick equip's message.
+
+## Wave 56 — the microtransaction shop: points, purchases, owned cosmetics, equipping (2026-11-29)
+
+On build 26744644. Seen live 2026-11-29: the balance, `/points` and a purchase. The owned lists' crash fix and
+equipping are static only. Code: `InstanceShopPoe2` (the messages),
+`InstanceSessionPoe2.Microtransactions.cs` (the session), `Poe2Microtransactions` (data/poe2/mtx.json,
+`scripts/re/poe2/mtx.py`), `Account.Poe2ShopPoints` / `Poe2Microtransactions` (saved by Auth's "set_shop"), tests in
+`MtxShopPoe2Tests`.
+
+**The catalogue is not ours.** The shop's categories, items, prices and art come from the web: the client's
+EShopResource requests "shop data" over HTTPS (Client.txt: `[EShopResource] Attempting to request shop data`, then
+`Loaded cached shop data from disk`) and caches it in `%LOCALAPPDATA%\Path of Exile 2\ShopData\<sha256>.json`
+(1.4 MB here, `{"retrieved-at", "data": [...]}`; each item: `id`, `name`, `cost`, `guild`, `items` for a bundle,
+`itemHash`, `forSaleIfOwned` ...). Site settings and the featured pages come the same way; the item videos from
+web.poecdn.com. On our server the client loaded its cached catalogue and played a shop item's video (Client.txt,
+2026-11-29): the listing needs nothing from us. Nothing here writes the cache or the client's files.
+
+**What goes over the instance connection** (all to the local player, u8 route 0 after the id; C→S builders found as
+in wave 47, readers through the factory `0x142180510`, the local player dispatcher `0x1420fd9b0`, whose four switches
+cover 0x43–0x36f):
+
+| Id | Dir | Layout | Where | Confidence |
+|---|---|---|---|---|
+| `0x144` | C→S | u8 route (3 bytes) | the shop opening (`0x140716e20`, with `0x225`), the details pages (`0x140d9ca10`, `0x140da3110`, which then show `+0x42f0`) | high: seen live `014400` with every shop open |
+| `0x14a` | S→C | u8 route, u32 BE points → local player `+0x42f0`, u32 → `+0x42fc` (added to the points by the console details panel `0x140d90db0`), u32 the guild's points → `+0x42f4`, u32 → `+0x42f8`; listeners `+0x2530` | class `0x1434fc068`, read `0x141f552a0`, case `0x14210044a` | high for the layout and `+0x42f0` (the label `player_mtx_points_label` formats it, `0x140282040`); the other three are sent 0 |
+| `0x140` | C→S | u8 route, wstr the item's catalogue `id`, wstr (empty from the cart), u32 BE its `cost`, u8 1 = guild item | vtable `0x1434fbb80`, writer `0x141f50410`, built by `0x1406bd290` | high for the layout (writer and builder read); not seen live |
+| `0x141` | S→C | u8 route, u16 BE result | the "u8, u16" class `0x1434fb5e8`, case `0x1421005ad` → listeners `+0x24b0` | medium-high: the purchase manager's handler `0x140718d50` takes the u16 (0 = next item, then PurchaseComplete) |
+| `0x225` | C→S | u8 route, u8 lists (PoE1's `0x1f2` bits) | vtable `0x1434fbfb0`, writer `0x141f52450` | high: seen live `02250007` (shop) and `02250001` |
+| `0x227` | S→C | u8 route, u32 BE n, n PoE1 records (u8, u32 BE MtxTypes HASH32, u32 BE id, raw u64, wstr, wstr, u8, u8 0, u8 0), u8 list bits (0 records → `+0x40e0`, 1 store owned → `+0x40f8`, 3 guild → `+0x4110`) | class `0x1435215e8`, read `0x142172360`, record `0x141f40c20` (the last two bytes are two optionals, `0x141f5add0` / `0x141f5af80`), case `0x1420ff850` | high: reader and handler read |
+| `0x228` | S→C | u8 route, u8 flags (bit 0 guild → `+0x4140`, else `+0x4128`; bit 1 report the last one as new), compact count, a Hideouts row byte each (16-byte entries: the row and its table) | read `0x1421725f0`, case `0x1420ff9de` | high; sent empty, after an `0x229` |
+| `0x229` | S→C | u8 route, 16 raw bytes: one bit per Hideouts row (85 rows, row r = byte r/8 bit r%8) → the bitset at local player `+0x4020`, sized on the first one (`+0x3f4d` set) | class `0x143520c58`, read `0x142170b80`, case `0x1420ffae1` | high: PoE1's `0x1f6`; sent all clear |
+| `0x22c` | C→S | u8 route, u8 MicrotransactionSlot Id, u32 BE record id (0 = unequip), u8 option (9 bytes) | vtable `0x1434fc718`, writer `0x141f52580`; Equip `0x140ea4bd0`, unequip `0x140ea7420` (cosmetics class vtable `0x14316a4d8`) | high: writer and both senders read; not seen live |
+| `0x226` | S→C | u8 route, u8 n records (as `0x227`'s, upserted by id into `+0x40e0`), u8 n worn (u8 slot, u32 BE record id, u32 BE hash, raw u64, u8 option), u8 n skill slots (u32 raw key + target `0x1426a2030`), u8 n of a 32-byte list, u8 flags (bits 0–2, default 1) | class `0x1435211b8`, read `0x142171f50`, dispatcher `0x1421160a0` case `0x14211806c` (worn table `+0x7b38`, 0x3d slots of 24 bytes, emptied first) | high for the layout (PoE1's `0x1f3` with the route); not seen live |
+| `0x16` | C→S | u8 route, compact wstr, u8 n + n × u32 BE linked items | vtable `0x1434fc698`, writer `0x141f46140`, sender `0x14211e460` | high: seen live (`0016 00 0001 2F 00` was "/") |
+| `0x18` | S→C | u8 route, PoE1's chat line `0x17` (wstr sender, wstr text, wstr guild, u16 flags, u8, u8, 8 bytes, u8, u8 n) | read `0x142160660` → `0x1421b7970`, instance case `0x142132e78` | medium: reader matches PoE1's field for field; not sent live yet |
+
+*The purchase.* The cart's buy (EShopCart::DoBuyAction `0x1407bbe50` → `0x1407186c0`) queues the cart's items in a
+purchase manager (singleton `0x140718570`: queue `+0x88` of 0x50-byte entries, index `+0xa0`, ready `+0xac`, timer
+`+0xa8`); its tick (`0x1407145f0`) sends the item at the index (`0x1406bd290` → `0x140`) when ready, then waits.
+`0x141` code 0 moves to the next item 0.2 s later and, after the last, plays PurchaseComplete; any other code is shown
+from the language's BackendErrors table (`0x1425dcef0`) and ends the purchase (`0x140719190`). So every `0x140` gets a
+`0x141`. The codes used are BackendErrors rows + 1, as PoE1's `0x12d` (the + 1 is not checked on PoE2):
+102 MicrotransactionDoesNotExist, 93 MultiplePurchasesNotAllowed, 257 NotEnoughPointsForTransaction.
+
+*The grant.* MtxTypes column 18 is the catalogue's item id: 837 of the cached catalogue's 881 cosmetics match one,
+every match with the catalogue's `itemHash` as its HASH32 (the 44 others are "Guild..." copies of personal items).
+`scripts/re/poe2/mtx.py` writes those MtxTypes rows that have an MtxTypeGameSpecific row (6193) to
+`data/poe2/mtx.json`; a purchase finds its row there, so the server needs no copy of the web catalogue. Bundles,
+mystery boxes and stash tabs have no MtxTypes row (`itemHash` 0): they are refused (MicrotransactionDoesNotExist; a
+bundle of cosmetics is granted, *Bundles* below), as
+are guild items (no guild, no guild points) and an item already owned. A successful item pays its `cost` (as the client
+sends it) from the account's points and is owned: the server answers `0x141` 0, `0x14a` with the new balance and both
+owned lists (`0x227` records and store owned), and saves the points and the owned list with the account. The owned
+record's id is the MtxTypes row + 1, its hash the HASH32, as PoE1's MtxCatalog.
+
+*The owned lists.* `0x225` was not framed before (the shop's lists stayed unanswered): now records and store owned get
+the account's owned microtransactions, hideouts and the guild's lists empty. Live 2026-11-29, the first answer to the
+shop's `0x225 07` (`0x227` 0, `0x227` 1, `0x228`, all empty) crashed the client at `0x1408d66a5` in `0x1408d65e0`.
+That function is the hideout test, not the cosmetics' one. Its argument is a Hideouts row (93 bytes: the `0x5d` the
+divide recovers). A row with IsEnabled (`+0x32`) and an MtxType (`+0x45`) is looked up in the `0x228` lists (`+0x4128`,
+the guild's `+0x4140`). Any other row is looked up in the bitset at `+0x4020`, and nothing checks that the bitset exists.
+Only S→C `0x229` sizes that bitset, from the Hideouts row count (`0x1401f4d50`). The `0x228` set the hideout list's loaded
+flag, so the shop drew its hideout tiles, and the bitset was read through a null pointer. The record layout was never
+at fault. Now an `0x229` (no hideout unlocked) goes before every `0x228`, and `SendOwnedLists` is on again (default
+true; `Game_POE2_MTX_LISTS=0` turns the lists and the worn table off).
+
+*Equipping.* The Equip button calls the cosmetics class's equip method (`0x140ea4bd0`: record id, slot, option). It finds
+the record in the records list (`+0x40e0`) and sends `0x22c`; an effect that resets data asks first. Unequip
+(`0x140ea7420`) sends record 0. The client changes nothing until the server answers. The answer is `0x226`, PoE1's
+`0x1f3`, handled by another dispatcher (`0x1421160a0`, which also takes `0x232` one slot, `0x233` / `0x235` skill
+slots). The handler empties the 0x3d-slot worn table, fills a slot per entry, and fires each changed slot's listeners.
+Its records are upserted by id into the local player's records list (`0x142107210`), so a worn item is known as owned
+even before the shop asks. The server keeps the worn cosmetics per character (`Character.Poe2Cosmetics`: slot,
+MtxTypes HASH32, option; Auth's "set_cosmetics", returned by "resolve"). It wears only an owned microtransaction's
+record (its row + 1) in a MicrotransactionSlot Id from 1 to 60, and answers every `0x22c` with the whole table, so a
+refused pick leaves the client as it was. On entering an area it sends the table again when something owned is worn.
+The pets are slots 18 and 19.
+
+*Bundles.* No game table lists a bundle's contents (MtxTypes, MicrotransactionCombineFormula and ShopItemToStashId
+have none): they are only in the catalogue, where a bundle is an item with `items: [{quantity, item}]`, each `item` a
+whole catalogue item, never a bundle (the parser `0x140eb0bb0` reads `items` into the item's `+0x1c0`, 0x28-byte
+`{wstr id, u32 quantity}` entries, and parses each content as an item of its own; `cost` is `+0x110`, `baseCost`
+`+0x114`, `forsale` / `forSaleIfOwned` the bytes `+0x129` / `+0x12a`, "discounted" `+0x12b` when baseCost > cost).
+`mtx.py` writes them to `data/poe2/mtx-bundles.json` from the cached catalogue: 115 bundles of the 2026-11-29
+catalogue, 573 cosmetic parts (all in `mtx.json`, by id or else by `itemHash`: `TransmutedPeddlersRain` is MtxTypes'
+`GuildTransmutedPeddlersRain`) and 25 others (`itemHash` 0: stash tabs, `CharacterSlot`, `GuildMemberSlot`, mystery
+boxes). 99 bundles are cosmetics only; 4 mix tabs and cosmetics (`CurrencyHoardersBundle`, `SpeedrunnersMappingBundle`
+...); 10 are tabs, slots or guild slots alone, 2 mystery boxes. Supporter packs and point packs are not in it: they
+are the payment packages (`EShopPaymentPackages`, `packageContents`, bought through Steam), never a `0x140`.
+- The cart sends a bundle like any item: DoBuyAction collects the cart entries' ids (`0x1407bc3b0`) and the purchase
+  manager queues one entry each (`0x1407186c0`), with the item's `cost` (`+0x110`) and its byte `+0x128`; nothing
+  expands a bundle or lowers its price for parts owned (the shop only shows ClientStrings `ShopPanelPartiallyOwnedItem`
+  "{0}/{1} Already Owned"). So one `0x140` with the bundle's id and cost, answered by one `0x141`.
+- The server (`InstanceSessionPoe2.Bundles.cs`, one branch at the top of `Buy`): a guild bundle is refused (no guild
+  points); every part that is not a cosmetic must be accepted by `IPoe2ShopPartGrants.CanGrant` (for the stash-tab,
+  account and mystery-box work; none yet, so such a bundle is refused as MicrotransactionDoesNotExist and the log
+  names each part), else the whole bundle is refused before anything is paid; a bundle whose parts are all owned
+  cosmetics is refused as already owned; then the client's price is paid (a mismatch with the catalogue's cost is
+  logged), the cosmetics not owned are owned, the other parts granted, and the account saved. Partly owned bundles
+  cost the full price, as the client asks it.
+
+**Buy Points.** The page's Buy Points (EShopPointPage::BuyPoints `0x140765c20`) buys one of the payment packages the
+server sends (C→S `0x15b` → S→C `0x15c`, then C→S `0x145` with two wide strings for the packages list, answered by a
+string message, `0x158` / `0x159`, not decoded) through EShopPaymentPackagePurchaseHandler: on Steam
+BuyPackSteamAsync (`0x14075b680`, C→S `0x156`, `0x150` with four strings), then the Steam overlay's
+MicroTxnAuthorizationResponse (SteamMTXAuthorizeResultHandler). The amounts are fixed packages and the money step is
+Steam's: there is no client text entry for an amount, and no server message opens one. The options:
+- *A chat command* (done): the chat box is a real text entry, and C→S `0x16` brings every line the client does not
+  handle itself (Commands.dat has no "points"). `/points <amount>` adds, `/points set <amount>` sets, `/points` shows;
+  digits with `,`/`_` separators, clamped to the client's u32 (4 294 967 295), an add stops there. Answered with a chat
+  line (`0x18`) and the balance (`0x14a`), so an open shop's label follows. The first `0x144` of each session also gets
+  a chat line saying so.
+- *Payment packages that grant on click*: the packages JSON (`0x159`?) and the Steam purchase messages are not
+  decoded, and the client would wait for Steam's authorisation callback, which only Valve sends. Not done.
+- *A local page at the button's URL*: the Steam client's Buy Points opens no URL (it is the overlay checkout), and the
+  web URLs are in the exe: patching the client is ruled out. Not possible.
+
+**Not done.** *The pet itself.* The worn table marks the pet worn, but a pet in the world is a server object. Pet.dat
+maps the MTXTypeGameSpecific row to its object type: Bandit Otter Pet (MtxTypes 6215, `Metadata/Items/Pets/WhiteOtterPet`)
+is Pet row 477, `Metadata/Pet/OtterPet/WhiteOtter` (GameSpecific row 7725, `.ot` / `.ao` / `.act` in the bundles). No
+pet object is spawned: its `.ot` components, its creation blob and how it follows the player are not decoded. The model's
+cosmetic references are not sent either (PoE1, Agents/docs/protocol/23 §3), so a worn skin or effect may change nothing
+on the character until those are decoded. Also not done: the Cosmetics tab's other C→S messages (`0x22d`–`0x231`, the
+skill-slot picks, the toggles that write `+0x8121` / `+0x8122`), the single-slot `0x232`, guild points, bundles (their
+contents are only in the web catalogue), mystery boxes, and `0x15b` / `0x145`.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`, `data/poe2/mtx.json` written):
+1. Open the shop: `=> 0x14a shop points N`, the chat line about `/points`, then `0x227 owned list 0` / `1`, `0x229
+   hideout unlocks`, `0x228`. The shop's top bar shows N points and the client does not stop. If it stops anyway, note
+   the address, then try `Game_POE2_MTX_LISTS=0` to compare.
+2. Type `/points 1000` in the chat box: the log shows `shop: /points add 1000: N -> N+1000` and `shop points ... saved`;
+   the chat shows the line, the shop's balance changes. If nothing comes back, the trace shows whether `0016 00 ...`
+   arrived; if the chat line is not drawn, try S→C `0x0d` (u8 route + wstr, the message box) instead.
+3. Buy a cosmetic of 50 points or less (a pet): C→S `0140 00 <wstr id> 0000 00000032 00`, `=> 0x141 purchase result
+   0`, the balance down, the item shown as owned (ALREADY OWNED) and listed in My Cosmetics. A BackendErrors text
+   instead of PurchaseComplete: note it (the code's + 1 may be off by one).
+4. Buy it again (refused), a stash tab bundle (refused, "Microtransaction does not exist" if the + 1 holds), and with
+   too few points. Buy a cosmetics bundle (an armour pack): one `0140 00 <wstr bundle id> ...`, `shop: bought bundle
+   ...: N cosmetics owned`, one `0x141` 0, PurchaseComplete; buy it again: refused as already owned. Relog and change
+   area: the points and the owned items stay (account `saves.db`).
+5. The owned pet: its Equip button is enabled. Click it: `022C 00 12 00001848 00` (slot 18, record 6216), `shop:
+   cosmetic slot 18 wears BanditOtterPet`, `=> 0x226 worn cosmetics: 1 records`, `1 worn cosmetics saved`; the
+   button turns to Unequip. Change area or relog: the `0x226` comes with the area. No otter appears (no pet object yet).
+   Unequip: `022C 00 12 00000000 00` and slot 18 emptied.
+
+## Wave 57 — stash tabs bought in the shop, renamed and recoloured (2026-11-29)
+
+Static, on build 26744644 (none of it seen live yet). Code: `InstanceStashTabsPoe2` (the products, sizes, `0xed` /
+`0xee`), `InstanceSessionPoe2.StashTabs.cs` (purchase, rename, colour, the Currency tab's slots), `Poe2StashLayouts`
+(`data/poe2/stash-layouts.json`, `scripts/re/poe2/stash_layouts.py`), `Account.Poe2StashTabs` (Auth's
+`"set_stash_tabs"`), tests in `StashTabsPoe2Tests`.
+
+**The products.** The cached catalogue (`ShopData/<sha256>.json`, 2026-11-29) has 27 personal stash tab items (tags
+`PoE2StashTabs`) and 16 guild ones; none carries a StashType, and no game table links a shop id to one (they have no
+MtxTypes row either). The mapping is therefore a list in code, from the items' names and descriptions:
+
+| Catalogue id | Cost | Grants | StashType (row) | Inventory |
+|---|---|---|---|---|
+| `StashTab` ("Extra Stash Tab") | 30 | 1 tab | NormalStash (0) | 12 × 12 |
+| `StashTabBundle` | 150 | 6 × `StashTab` | NormalStash | 12 × 12 |
+| `PremiumStashTab` | 40 | 1 tab | PremiumStash (1) | 12 × 12 |
+| `PremiumStashTabBundle` | 200 | 6 × `PremiumStashTab` | PremiumStash | 12 × 12 |
+| `CurrencyTab` | 75 | 1 tab | CurrencyStash (3) | 53 × 4 (slots) |
+| `PremiumQuadTab` | 150 | 1 tab | QuadStash (7) | 24 × 24 |
+| `QuadTabBundle` | 500 | 4 × `PremiumQuadTab` | QuadStash | 24 × 24 |
+
+Refused (DoesNotExist, logged as a stash tab): `MapTab` (MapStash 5, waystone tiers), `FragmentTab` (9), `EssenceTab`
+(8), `GemTab` (18), `FlaskTab` (17), `UniqueTab` (4), `RelicTab` (24), `SocketableTab` ("Augment", 19), `BreachTab`
+(22), `ExpeditionTab` (20), `AbyssTab` (23), `DeliriumTab` (15), `RitualTab` (21), `TradeStashTab` (Merchant's, 2) and
+its bundle, `UpgradeToPremiumStashTab` (which tab it upgrades is not in `0x140`: maybe its second wstr), and the bundles
+that mix tabs and cosmetics (`CurrencyHoardersBundle`, `CurrencyCollectorsBundle`, `SpeedrunnersMappingBundle`,
+`ExilesStashBundleAncients`). Guild tabs are refused like every guild item.
+
+**Sizes.** StashType columns 3 and 4 are the inventory's width and height, as on PoE1 (18-stash §4): Normal, Premium,
+Relic 12 × 12, Quad 24 × 24; the special tabs count slots (Currency 53 × 4, Essence 88 × 4, Fragment 18 × 6, Map 12 × 8,
+Flask 250 × 4, Gem 250 × 2, Socketable 232 × 1, Expedition 24 × 4, Ritual 42 × 1, Breach 13 × 5, Abyss 12 × 3, Delirium
+60 × 1, Unique 146 × 4). A bought tab's inventory is `0xdf` with Inventories row 26 (StashInventoryId, kind 17), the type's
+size, id 0x800 + its index (tabs 4 … after the free four, never moved).
+
+**The purchase.** `Buy` gives a stash tab product to `BuyStashTabs` first: refused as a cosmetic is (guild, price above
+the balance; also a stash that would pass 100 tabs); else the price is paid and the server sends, per tab, its `0xdf`,
+then the whole list `0x14e` (the new records loaded, `+0x3e` bit 1, so the panel builds the page on the inventory
+without asking, as wave 47's tabs), then `0x141` 0 and the balance `0x14a`. What the real server sends is not known
+(no capture); this is the smallest set that gives the client a usable tab. PoE1's tab-loaded `0xc8` (the folder wave's
+`0xe8`, u8 route, u8 kind, u16 tab, u32 inventory) is not needed with the loaded bit and is not sent. The folders' indices
+move up by the new tabs (they follow the tabs in the list), which the list tells the client. New tabs are named by their
+number ("5" …), "Currency" or "Quad" (the real names are not known); premium (`+0x3d` 0x02) is every bought type but
+NormalStash. The account saves the tabs and the points in one write (`"set_stash_tabs"` with `StashTabPoints`), so a
+paid tab is never lost nor free; `"resolve"` returns them and the session creates them before it places the saved stash.
+
+**C→S `0xed` and `0xee`** (the tab settings), found as `0xf1` was: the builders near `0x142102fb0` index the tab lists
+the same way (`(kind + 0x276) × 0x18`, records 0x68):
+
+| Id | Bytes | Builder (vtable / writer) | Layout | PoE1 |
+|---|---|---|---|---|
+| `0xed` | 16 + name | `0x142103490` (`0x1434fc048` / `0x141f4cec0`) | u8 route, u8 kind (+0x18), u16 BE tab (+0x1a), u64 raw sub-stash (+0x20, a map tab's), compact wstr name (+0x28, `0x141d08330`) | `0xcd` rename |
+| `0xee` | 18 | inline in the tab settings at `0x1402ac07c` (`0x1434fb5c8` / `0x141f4d2f0`) | u8 route, u8 kind, u16 BE tab, u64 raw sub-stash, u32 BE colour (htonl `0x142e9dea8`) | `0xce` colour |
+| `0xef` | 15 | `0x142103890` (`0x1434fc228` / `0x141f4d520`) | u8 route, u8 kind, u16 BE tab, u64 raw, u8 on (sets or clears record `+0x3d` bit 0x08) | not handled |
+| `0xec` | 5 + 4n | `0x142102db0` (`0x1434fc438` / `0x141f4caf0`) | u8 route, u8 kind, u8 n, n × (u16 BE tab, u16 BE position) | `0xcc` order, not handled |
+
+`0xed`'s builder sends nothing for a name over 0x1f characters and renames the record itself before sending; `0xee`'s
+caller stores the colour in the record's `+0x2c` (the tab record's second u32). The server keeps a bought premium tab's
+name and colour with the account and answers both with the list `0x14e`, which puts back a refused change and (PoE1,
+verified there) closes the settings; a folder's `0xed` renames the folder (wave 53). The free tabs and bought normal
+tabs are not renamed.
+
+**The Currency tab.** CurrencyStashTabLayout (52 rows): slot n is cell (n, 0); 41 slots hold one currency each
+(`StoredItem`, a BaseItemTypes row), Generic1–14 (slots 27–40) any of those, CraftingSlot (slot 25, 2 × 4, the cells
+25–26 × 0–3, which no slot uses) any item. `StashPlacement` (called from `PlaceItem`) puts a held currency in its own
+slot wherever it is dropped, unless dropped on a spare slot; an item without a slot goes only into the crafting slot. A
+Ctrl + click (`0x101`, `0x102`) goes to its own slot, else onto a spare slot of its type, else a free spare slot, or
+nowhere. The stacks keep the item's own size (the real tab holds 5000; the cursor and the inventory would need PoE1's
+split rules first).
+
+**Data.** `scripts/re/poe2/stash_layouts.py` writes `data/poe2/stash-layouts.json` (StashType sizes, the currency
+slots); without it a bought Currency tab takes nothing.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`, in the camp, `/points 1000`):
+1. Buy a Premium Stash Tab (40): `=> 0xdf`, `=> 0x14e`, `=> 0x141 purchase result 0`, the balance down by 40, the log
+   `shop: bought PremiumStashTab: 1 tab(s) of StashType 1`. Open the stash: a fifth tab "5". If the panel does not show
+   it, send `0xe8` (`00E8 00 00 0004 00000804`) after the list; if the client stops on `0x14e`, check the record
+   (premium flag, colour u32).
+2. Drop an item in tab 5, relog: it is there, with tab 5.
+3. Tab settings on tab 5: rename (`00ED 00 00 0004 0000000000000000 …`) and recolour (`00EE … 00RRGGBB`?): note the
+   colour u32's byte order from the bytes. Relog: name and colour kept. Tabs 1–4 offer no rename (not premium).
+4. Buy a Premium Quad Stash Tab: a 24 × 24 page; a Currency Stash Tab: its page with the slots; drop a Scroll of Wisdom
+   anywhere on it: it lands in its slot (x 14). Note what a plain click on a currency slot sends (PoE1 sends a split).
+5. Buy a Map Stash Tab: refused ("Microtransaction does not exist").
+
+## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
+
+Static, on build 26744644 (nothing seen live yet). Code: `InstanceMysteryBoxesPoe2` (the messages),
+`InstanceSessionPoe2.MysteryBoxes.cs` (the session), `Poe2MysteryBoxes` (data/poe2/mystery-boxes.json,
+`scripts/re/poe2/mystery_boxes.py`), `Account.Poe2MysteryBoxes` (saved by Auth's "set_mystery_boxes", returned by
+"resolve"), tests in `MysteryBoxesPoe2Tests`.
+
+**What a box is.** An MtxTypes row of its own, `Metadata/Items/MicrotransactionCurrency/MysteryBox...` (Curse of the
+Allflame: row 7912, HASH32 459828111; Return of the Ancients: 7910, 2239170795), with an MtxTypeGameSpecific row of
+Category 19 (the panel's art, `Art/2DItems/Effects/MysteryChest/...`) and column 11 `open_box`. `MysteryBoxes.dat`
+(97 rows: MtxTypesKey, BK2File the opening video, BoxId and BundleId the shop ids, Logo, Gradient) ties the shop's box
+and its five-box bundle to the row; rows whose MtxTypes Id ends in `Tencent` reuse the global shop ids (row 95) and are
+skipped. An unopened box is an **owned record** with the box's HASH32 (one record per box, each its own id); the
+cosmetics panel stacks one hash's records in one tile (its +0x4e0 vector of 0x18-byte record heads: id, hash, flags,
+u64) and the MysteryBoxWindow shows the count (vector size / 24, `0x140da3110`).
+
+**The prizes.** No table holds a box's contents or weights. The shop's web catalogue (the client's cache,
+`%LOCALAPPDATA%\Path of Exile 2\ShopData\<sha256>.json`, read only) lists each box's `contents` (56 each, all 50
+points: "guaranteed to cost at least as much as the box"); `mystery_boxes.py` finds each by its shop id in MtxTypes
+column 18 (the first row with an MtxTypeGameSpecific row, as `mtx.py`) and gives each weight 1. The server rolls by
+weight among the prizes the account does not own, all of them when every one is owned (whether the real game avoids
+duplicates is not known).
+
+| Id | Dir | Layout | Where | Confidence |
+|---|---|---|---|---|
+| `0x23a` | C→S | u8 route, u32 BE the box's record id (7 bytes) | the generic "u8, u32" class (vtable `0x1430b5960`, writer `0x14086ffd0`); built by the MysteryBoxWindow's open `0x140da4810` (the last record of its tile) and the panel's tile click `0x140920a10` (the first record; it opens the window instead for a box, `0x1409211e8` → `0x140da3110`) | high for the layout; medium that the window's button is the only box path |
+| `0x242` | S→C | u8 route, u32 BE the prize's MtxTypeGameSpecific HASH32, 8 raw bytes | class `0x143520a60`, read `0x1408a5f10`, case `0x142101133` → local player `+0x2bb0` (u32, u64) | high for the layout and the listener: the window registers `0x140da4290` there (`0x140da37b0`), looks the hash up in MTXTypeGameSpecific (`0x1423f5da0`, an unknown hash is ignored), keeps the row (`+0x3f8`) and the u64 (`+0x438`, pushed into the prize tooltip's list by `0x140da4b10` when not 0), builds the prize tile, plays the reveal; nothing while the window shows no box (`+0x3c0`) |
+| `0x238` | S→C | u8 route, u8, u8 (the list: 0,0 records `+0x40e0`; 1,0 store owned `+0x40f8`; 1,1 guild `+0x4110`), one 0x227 record (`0x141f40c20`), u8 flag | class `0x14351d028`, read `0x1420fb240`, case `0x14210080c` | high: upserts by id (`0x142102360`), a new hash fires `+0x2e30` with the flag (`0x14210f280`), then `+0x2cb0`; does not touch the owned bitset `+0x4020` that 0x227 replaces |
+| `0x239` | S→C | u8 route, u8, u8 (the list, as 0x238), u32 BE record id | class `0x1434fbb30`, read `0x141f4f410`, case `0x142101041` | high: removes the record (`0x14210ab60`), fires `+0x2d30` |
+
+Nearby, not used: `0x2a2` (C→S, the Salvage Box's recycle: u8, a list of (u32 record, u32 count) from local player
+`+0x4300`, u32 the box; `0x140d9e380`, RecyclingMysteryBoxWindow `0x140d97a20`), `0x23e` and `0x249` (C→S u32 from
+other panels of the same family, `0x140da9690`, `0x140d85580`).
+
+*The server.* A purchase (`0x140`) of a box's shop id adds one box, of its bundle's the bundle's count (5): the price is
+paid, `0x141` 0 and the balance go out, then a `0x238` (records list) per new box record; ids start at `0x40000000`,
+above every MtxTypes row + 1 the other records use, given again each session. A guild purchase or too few points is
+refused (NotEnoughPoints). The boxes are saved per account (a HASH32 per box, duplicates kept). A `0x23a` of an
+unopened box rolls the prize, owns it (saved with the shop's owned list) and answers `0x242` (the prize, u64 0), the
+prize's `0x238` in the records and the store owned lists (only if it was not owned), then the box's `0x239`; the reveal
+goes first because the window plays it only while it still shows the box's tile. Any other record id is logged and
+gets nothing. The owned list (`0x227`, when `SendOwnedLists`) lists the unopened boxes with the records but not with
+the store's owned list (an unopened box is not "already owned": the catalogue sells boxes with `forSaleIfOwned` false).
+
+**Not done / not known.** The `0x238` flag's meaning (sent 0; it reaches the `+0x2e30` listeners); the u64 of `0x242`
+(sent 0); whether the real server sends the three answers in this order; the official weights; hideout prizes are
+granted as records (the hideout list `0x228` stays empty); the two saves of a purchase ("set_shop" and
+"set_mystery_boxes") are separate calls.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`, `data/poe2/mtx.json` and `data/poe2/mystery-boxes.json`
+written; the box needs the panel to show owned records, see wave 56's owned lists):
+1. `/points 100`, buy one Curse of the Allflame Mystery Box: `shop: bought MysteryPackCurseOfTheAllflameBox: 1 × ...`,
+   `1 unopened mystery boxes saved`. The box shows in the cosmetics panel (a "Loading…" panel means the records list
+   was never loaded: 0x227 is off).
+2. Click the box, then Open: C→S `023A 00 40000000`, `shop: opened ... (record 1073741824): <prize>`; the window plays
+   the opening video and shows the prize. Nothing at all: the window ignored `0x242` (check the hash is in
+   MTXTypeGameSpecific); the box left but no reveal: try `0x239` after a delay.
+3. Relog: the remaining boxes and the prize stay. Buy the bundle: five boxes, the tile counts 5.
+
+## Wave 59 — the shop's account services: character slots, the character rename (2026-11-29)
+
+Static, on build 26744644 (none of it seen live yet). Code: `InstanceSessionPoe2.ShopServices.cs` (`InstanceShopServicesPoe2`,
+the purchase), `Program.Poe2ShopServices.cs` (the Gateway's save), `AccountService.SetCharacterSlots` /
+`MaxCharactersOf` / `RenameCharacter`, `Account.Poe2CharacterSlots` (Auth's "set_character_slots"), `RenameCharacterPoe2` /
+`RenameCharacterResultPoe2` (login), tests in `ShopServicesPoe2Tests`.
+
+**What the catalogue sells besides cosmetics.** Of the cached catalogue's 696 top-level entries (572 with a price), the
+ones that are neither an MtxTypes cosmetic (`itemHash` ≠ 0), a stash tab, a bundle nor a mystery box come down to one:
+`CharacterSlot` (Extra Character Slot, 30 points, tags AccountFeatures). `CharacterSlotBundle` (180 points, ten
+`CharacterSlot`s) is a bundle of it. The other account features have an MtxTypes row and are already granted as
+cosmetics (Hideout Music Player `1724796870`, the Tracking Scrolls, the Item Display Case, the map devices, Skin Transfer
+`3551001385`, a consumable that the owned list keeps as owned once); `CursorPack` is a bundle; `GuildMemberSlotBundle`
+(ten `GuildMemberSlot`, `guild` true) and `GuildHideoutMusicPlayer` are guild items. **There is no character name change
+in the PoE2 shop**, and nothing is league-specific: every entry has `requiresLeague` false.
+
+| Product | Status here |
+|---|---|
+| `CharacterSlot`, `CharacterSlotBundle` | granted: +1 / +10 slots, saved per account |
+| `GuildMemberSlotBundle`, `GuildHideoutMusicPlayer` | refused with every guild item (no guild, no guild points) |
+| `CursorPack`, the Legends of Wraeclast packs, the tracking scroll bundle | bundles: refused (`MicrotransactionDoesNotExist`) |
+| Hideout Music Player, Tracking Scrolls, Display Case, map devices, Skin Transfer | MtxTypes rows: granted as cosmetics (wave 56) |
+
+**Character slots.** The login's `0x15` B29 is the account's slot count (01-login §7; the create screen's button is
+enabled while the account has fewer characters). Auth's limit was `AccountService.MaxCharacters` (24) for every
+account; now `MaxCharactersOf(account)` adds `Account.Poe2CharacterSlots`, at most 255 (BackendErrors row 380
+TooManyCharacterSlots: "You can not have more than 255 character slots on a single account."; 0x15 counts entries and
+slots in a byte). Both the list's B29 and the create refusal (`0x13` TooManyCharacters) use it. A purchase in game:
+`0x140` with `CharacterSlot` / `CharacterSlotBundle` (not a guild item) is handled before the cosmetics; refused with
+`0x141` 381 (TooManyCharacterSlots + 1) when the account would pass 255 slots, 257 above the balance, 102 when the
+Gateway did not get the account's slots from Auth. Else the points are paid, the slots added, and both go to Auth in one
+write ("set_character_slots": `CharacterSlots`, `ShopPoints`); the client gets `0x141` 0 and the balance `0x14a`. The
+client needs nothing more in game: the new count shows when the character screen opens (it asks for `0x15` with `0x18`
+each time). "resolve" returns `CharacterSlots` and `CharacterSlotBase` (Auth's MaxCharacters).
+
+**The character rename** (login, not the shop). The client has one at character select:
+SelectCharacterState::RenameCharacterResult (`0x140f13710`) and a `RenameCharacterWindow` (`0x140f16ae0` builds it,
+`0x1405844c0` opens it with the character's index and name; old name `+0x400`, new `+0x420`).
+- C→S `0x3d` (vtable `0x14351c9c0`, write `0x1420f4a30`, read `0x1420f4b40`, sender `0x1420f9b00`): str old name, str
+  new name (u16 BE length + UTF-8), u8 play, u32 BE login record id. PoE1's `0x3d` was two wide strings and a bool. The
+  window's OK goes through the listener `0x140f23d80`.
+- S→C `0x3e` (vtable `0x143520700`, read `0x14215efc0`): u16 BE result, u8 play, u32 BE record id (PoE1: u16, bool).
+  Dispatch case `0x3e` (`0x1420f8b8a`) hands (record, result, play) to the listeners at login `+0xc88`. On 0
+  RenameCharacterResult renames the entry of that record's list in place (old → new) and, with play, sends Play itself
+  (`0x140f11b40`); other codes are BackendErrors rows + 1.
+- The window opens from two character list events (`0x140f0e060` registers them): `+0x388` → `0x140f11780` (rename
+  only) and Play `+0x408` → `0x140f11b40`, whose third argument opens the window with play set. What raises them (a
+  rename entry on a character, an expired name flag in the `0x15` entry, cf. BackendErrors 373 CharacterIsExpired) is
+  not found yet: the rename may not be reachable from the screen without that flag.
+- Auth answers `0x3d` with `0x3e` alone: the new name passes the create rules (3–23 letters, digits, `_`, `-`; result
+  23 / 24 / 22), is not another character's (21) and the old one is the account's (16). The store renames the record by
+  id and, in SQLite, moves the Gateway's save of that name (`characters` table) in the same transaction, setting aside a
+  stale save under the new name. Free: no shop product grants a rename.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`):
+1. Open the shop, `/points 500`, buy an Extra Character Slot (Account Features): C→S `0140 00 <wstr CharacterSlot> 0000
+   0000001E 00`, `shop: bought CharacterSlot for 30 points: 1 character slot, 25 in all (1 bought)`, Auth `[auth]
+   <char>: 1 bought character slots, shop points 470`; the shop shows PurchaseComplete and 470 points. A BackendErrors
+   text instead: note it.
+2. Log out to character select: the 0x15 in Auth's log has B29 25; create characters until 25 (the button greys out
+   only at 25). Buy the bundle: 35.
+3. With `CharacterSlotBase` 24 and 231 bought (set by hand in `saves.db`), buy one more: "You can not have more than 255
+   character slots on a single account." and nothing paid.
+4. Rename: if the character screen offers a rename (a right-click or a menu on a character), rename one: Auth logs
+   `renamed <old> to <new>`, the list shows the new name, Play enters with it, its items and progress kept. A taken
+   name shows "A character with this name already exists."
+
+## Wave 60 — guilds: the guild, its stash, guild points (2026-11-29)
+
+Static, on build 26744644 (none of it seen live), and **off unless the Gateway runs with `Game_POE2_GUILDS=1`**: the
+guild message sent on entering (`0x168`) has not been seen by a client. Code: `InstanceGuildPoe2` (the messages,
+`IGuildPoints`), `InstanceSessionPoe2.Guild.cs` (the session), `Account.Poe2Guild` / `Poe2GuildStash` (Auth's
+"set_guild"; the guild stash with the inventory in "set_items"), tests in `GuildPoe2Tests`. No log had a guild message:
+the panel was never used on our server.
+
+**Where the guild lives.** The log strings "Joined guild named", "Left guild", "Guild member added / updated / removed",
+"Guild details changed" and "Guild invite added / removed with index" are all in the local player dispatcher's
+pre-filter `0x1420fd9b0` (its four switches; the class sizes and readers from the factory `0x142180510`). The guild
+state is a 0x88-byte object at local player `+0x40a0` (null: no guild): the details at `+0x00`, the members at `+0x70`
+(a vector of 0x30-byte records). The RTTI names the handlers' owners: `GuildPage`, `GuildPanel_Gamepad`, `GuildBar`,
+`GuildTagEditor`, `PlayerContextMenu` (Kick / Promote / Cancel invitation), `ClientInstanceAccountSession`.
+
+*The records.* Details (writer `0x141f44ab0`, reader `0x141f44b60`): wstr name (`+0x00`), wstr tag (`+0x20`), wstr
+status message (`+0x40`), raw u64 (`+0x60`), u16 BE (`+0x68`). Member (writer `0x141f44bf0`): wstr account name
+(`+0x00`), raw u64 (`+0x20`), u8 member type (`+0x28`), u8 (`+0x29`). The client finds the player's own entry by the
+account name `0x1420fce30` gives (the character's account); `0x140b071d0` returns 5 when it is not in the list.
+
+| Id | Dir | Layout | Where | Confidence |
+|---|---|---|---|---|
+| `0x166` | S→C | u8 route, u16 BE index, details, wstr | class `0x143520a80`, write `0x14216d060`, case `0x1420fefa9` | high for the layout; not sent |
+| `0x167` | S→C | u8 route, u16 BE index (invite removed) | "u8, u16" class, case `0x1420feffd` | high; not sent |
+| `0x168` | S→C | u8 route, details, u16 BE n, n members | class `0x143520860` (0xa0), write `0x14216d320`, read `0x14216d4c0` → `0x142186e80` (u16 BE count), case `0x1420ff169` (state to `+0x40a0`, listeners `+0x1830`) | high for the layout; the player as the one member |
+| `0x169` | S→C | u8 route (left the guild) | route-only class, case `0x1420ff431` (state freed, listeners `+0x18b0`) | high |
+| `0x16a` | S→C | u8 route, member (added, or updated when the name is known) | class `0x143521788`, write `0x14216d6a0`, case `0x1420ff4f5` | high; not sent |
+| `0x16b` | S→C | u8 route, wstr account (member removed) | "u8, wstr" class `0x1434fb5a8`, case `0x1420ff6f6` | high; not sent |
+| `0x16c` | S→C | u8 route, details (changed) | class `0x1435214a8`, write `0x14216d950`, case `0x1420ff2e7` (`0x142102a10`, listeners `+0x1ab0`) | high |
+| `0x160` | C→S | u8 route, wstr name: **create** | `0x140aca810` (the create entry's box `+0x420`); `0x140ab64b0` sends it, or `0x16e` when its `+0x310` is set | medium-high (the create window's code, near `create_guild_entry` `0x140ac9150`) |
+| `0x16e` | C→S | u8 route, wstr: **rename** | `0x140acb470`: the guild bar's box, sent when it differs from the state's `+0x00` | medium-high |
+| `0x16d` | C→S | u8 route, wstr: **status message** | `0x140acb670`: sent when it differs from `+0x40` | medium-high |
+| `0x165` | C→S | u8 route, wstr account: **remove** | `0x142104720`; `0x140a6d560` sends the player's own account when the state is set: **leave**; `0x140ad83a0` / `0x140c488a0` a member's (kick) | medium-high |
+| `0x161` | C→S | u8 route, wstr name | `0x140a6d5c0`, from the player menus, beside the party's `0x100` / `0x200` | medium: taken to be the invite |
+| `0x162` / `0x163` | C→S | u8 route, u16 BE | `0x140ac7370` / `0x140ac73e0`, `0x140c780b0` / `0x140c78130` | low-medium: accept / decline an invite |
+| `0x16f` | C→S | u8 route, wstr (empty) | `0x140d8b210` | unknown; logged |
+| `0x15f` | S→C | u8 route, u16 BE → listeners `+0x1b30`, next to the guild's | case `0x14210041c` | low: maybe a guild error code; not sent |
+
+*The member type.* The member frame (`0x140b05e70`) maps the type to a badge tier: 1 → 2 and 4 → 1 (both
+`GuildSilverStar`), 2 → 3 (`GuildGoldStar`), 3 → 4, 0 → none; the member list (`0x140abfa60`) keeps 0–4 in five
+categories, and `0x140ac3800` skips 5. The gold star is taken to be the leader's: **type 2 = leader** (medium; the
+enum's names are not in the client). `Game_POE2_GUILD_LEADER_TYPE` overrides it.
+
+**The session.** One guild per account, whose only member and leader is the account (`ticket.Account`). Created from the
+Guild panel (`0x160`: the name, trimmed, letters, digits and spaces, at most 30; the tag defaults to the name's first
+six letters and digits in upper case) or with `/myguild create <name> [TAG]`; answered with `0x168` and a chat line.
+`0x16e` and `0x16d` change the name and the status message (`0x16c`); `/myguild tag <TAG>` the tag (2–6 letters or
+digits; no panel message for the tag was found). `0x165` with the player's own account leaves, which disbands: `0x169`
+and the guild removed from the account; the guild stash's items stay with the account for a next guild. Entering an
+area with a guild sends `0x168` last. `/guild` is the client's own command (Commands row 43, WarpToGuildHideout), hence
+`/myguild` (`/myguild` alone shows the guild).
+
+**The guild stash.** The camp's `Metadata/MiscellaneousObjects/GuildStash` server object (logged at (349, 338)) is
+usable with guilds on. The guild's tab inventories are in **inventory manager 2**: the `0xdf` / `0xde` manager byte goes
+through `0x142124d40` (0 → local player `+0x1b8`, 1 → `+0x358`, 2 → `+0x1b0` → `+0x3c18`), a stash page of kind 1 looks
+its inventory up there (`0x140c9ee40`: page `+0x431` 1 → `+0x3c18`, 0 and 2 → `+0x1b8`), and the item grid treats a
+row-26 inventory of that manager as the guild's (`0x140447100`). As PoE1 (manager 2, `0x7b` kind 2). The panel is
+`0x98` kind 2 (`0x142120852`, listeners `+0xb48`). The click, once in reach, sends the first time the tabs' inventories
+(`0xdf` manager 2, ids 0x900 + tab: the grid's moves name only the inventory id, so they are apart from the personal
+0x800 + tab) and their saved items (`0xde` manager 2), then every time the tab list `0x14e` kind 1 (normal tabs
+"Guild 1" …, loaded) and `0x98 00 02 <object> 00000016 0 0`. Nothing of the guild stash goes out on entering. Moves use
+the grid's messages; Ctrl + click with the guild stash open carries kind 1 in the kind byte's low bits (`0x101`,
+`0x102`, `0x106`, wave 52) and is handled before the personal stash's. A move that changes the guild stash saves the
+inventory, the guild stash (and the personal stash if it changed too) in one "set_items". The guild starts with one
+tab; each Premium Guild Stash Tab bought adds one (at most 32).
+
+**Guild points.** The guild has a points balance (`SavedGuild.Points`); `/myguild points [set] <amount>` adds or sets
+it (answered with the chat line and `0x14a` carrying it in the guild field). The shop code reaches the guild through
+`IGuildPoints` (`HasGuild`, `GuildPoints` for `0x14a`'s third u32 / local player `+0x42f4`, `SpendGuildPoints`,
+`GuildMicrotransactions` for `0x227` list 3); the only edit in the shop is one line in `Buy`: a `0x140` with the guild
+flag while the player has a guild is paid from the guild's points (`BuyForGuild`), else refused as before. A purchase
+of `GuildStashTab` adds a tab (with the stash already opened, its `0xdf` and the new list follow the result); a guild
+cosmetic is granted to the guild's owned list by its MtxTypes row, the catalogue id's or, for the catalogue's "Guild…"
+copies that have none, the personal item's (`GuildKaruiWellDecoration` → `KaruiWellDecoration`); anything else
+(the other guild tabs, member slots, bundles) is refused (MicrotransactionDoesNotExist). The account's points are not
+touched.
+
+**To check live** (Gateway with `Game_POE2_GUILDS=1` and `Game_POE2_TRACE=1`):
+1. Log in without a guild: nothing changes. Open the Guild panel (the social menu), note any C→S chunk.
+2. Create a guild in the panel: `0160 00 <wstr name>`, the log `guild: created … <TAG>`, `0x168` back; the panel shows
+   the guild with the player as its one member. Look at the badge: gold star = leader. If the player shows as an
+   ordinary member, relog with `Game_POE2_GUILD_LEADER_TYPE=0` (then 1, 3, 4). If the client stops on `0x168`, start
+   without `Game_POE2_GUILDS` (nothing is sent) and bisect: the details' u16 or u64, or the member's last byte.
+3. Change area / relog: `0x168` is sent last on entering; the panel still shows the guild. Note whether the tag shows
+   over the character or in chat lines (the tag's source on the character is not known).
+4. Change the status message and the name in the panel: `016D` / `016E`, `0x16c` back. `/myguild tag ABC`.
+5. Click the camp's guild stash: `0xdf` (manager 2), `0x14e` kind 1, `0x98` kind 2; the guild stash panel opens on
+   "Guild 1". Put an item in, take it out, Ctrl + click both ways (`0101 … 01 …` with kind 1); relog: the item is where
+   it was left (`… guild stash items saved`).
+6. `/myguild points 500`, then buy a Premium Guild Stash Tab in the shop's guild page: `0140 … 01`, `0x141` 0, the
+   guild balance down 50, a second tab in the guild stash.
+7. Leave the guild in the panel: `0165 00 <own account>`, `0x169`; the panel offers to create one again.
+
+## Wave 63 — attack skills from their gems' data: strikes, slams, projectiles, jumps, crossbow ammo, stun (2026-11-29)
+
+Written without a live test. Every player attack gem now lands as its data says instead of one weapon swing. Code:
+`SkillsPoe2.Attacks.cs` (`AttacksPoe2`, `AttackShapePoe2`), `InstanceSessionPoe2.Attacks.cs`, `Poe2Gems` (the attack
+values), `AttackPoe2.Of` (ranged hands), `InstanceGemsPoe2.HandOf` / `Supported`, `gems.py`, `item_types.py`;
+tests `AttackSkillsPoe2Tests`.
+
+- **The data** (`gems.py`; rerun it, and `item_types.py`):
+  - per gem `skillTypes` (ActiveSkillTypes Ids) and `weapons` (the WieldableClasses rows of ActiveSkills
+    WeaponRequirements: Rolling Slam / Boneshatter `[5, 10]` any mace, Lightning Arrow `[6]` bow, the crossbow gems `[18]`,
+    spears `[17]`, quarterstaves `[16]`);
+  - per level `speed` = GEPL AttackSpeedMultiplier (Boneshatter −40: 60 % of the weapon's speed; Ice Strike +40);
+  - each hit `[multiplier, radius, projectiles, pierce, chains, stun %, flags]`: base_number_of_projectiles,
+    projectile_base_number_of_targets_to_pierce (255 with always_pierce), number_of_chains,
+    active_skill_hit_damage_stun_multiplier_+%_final, flags 1 projectile / 2 area / 4 hidden. A set's level stats
+    (GESSPL AdditionalStats) now override its constants (Fragmentation Rounds' pierce 2 is a level stat);
+  - a crossbow ammo gem's `shot`: the gem's GemEffects AdditionalGrantedEffects (Fragmentation Rounds' main effect is
+    "Load Fragmentation Rounds", the shot is FragmentationRoundsPlayer): its GEPL / GESSPL rows, hits, speed, the bolts
+    a load gives (`base_number_of_crossbow_bolts`: 1, Armour Piercing Rounds 12, Rapid Shot 100) and the load time (the
+    load effect's CastTime, 600–1500 ms);
+  - `item_types.py`: the basic attacks of bows (Bow Shot, `player_melee_bow`), crossbows (Crossbow Shot), two-handed
+    maces/axes/swords and claws, `projectile: true` for the two ranged ones. Before, a bow or crossbow had no basic attack.
+  - `Poe2Gems.Load` also takes K0's names (the effect's `types`, `attackSpeed`).
+- **The shape** (`AttacksPoe2.ShapeOf`, from the skill types; the gem must be an `Attack`, not a persistent buff):
+  CrossbowAmmoSkill → ammo; Rain → arrows on the aimed area; Jumping/Travel/Movement with a ranged attack or a negative
+  reach → escape (a hit, then a jump back: Escape Shot, Disengage, Rake, Wave of Frost); with Channel → charge (Shield
+  Charge, Rampage, Gathering Storm); with Jumping/Travel → leap (Leap Slam, Vaulting Impact, Thunderous Leap,
+  Stampede); a hit with the projectile flag → projectiles (Lightning Arrow, the spears, the grenades, Molten Blast);
+  MeleeSingleTarget → strike; anything else → slam (melee areas in front). 102 of K0's 109 K2 gems get a shape; the
+  others are buffs or have no hit (Magma Barrier, Wind Dancer, Ice-Tipped Arrows, Trail of Caltrops, Charged Staff,
+  Toxic Domain, Walking Calamity).
+- **Numbers**: the hit's damage is the main hand's (the skill's final stats) × (1 + BaseMultiplier / 10 000), with the
+  supports' more damage; the attack time is the weapon's × 100 / (100 + speed) plus total_attack_time_+_ms.
+- **Geometry and timing (ours)**: hit k of n at (k + 1)/(n + 1) of the attack time (the contact at half for one hit);
+  a strike walks into reach (the client does) and hits its target, or the nearest monster round the aimed point, plus
+  the hit's area; a slam keeps wave 30's geometry; projectiles leave at the contact from the player's cell, fanned 8°
+  apart (60° at most), fly 60 cells at Chaos Bolt's 350 cells/s, are stopped by walls, strike each monster once
+  within 4 cells of their line, pierce, splash their area round the monster struck, then chain to the nearest monster
+  within 30 cells; a rain hits the aimed area 0.3 s after the contact; a leap lands at the aim (30 cells at most, the
+  last walkable cell on the line) at the contact; a charge rushes 30 cells at 3× the walk speed; an escape jumps 12
+  cells back. The server's walk estimate is placed where the action takes the player. A new use drops the last one's
+  hits not landed yet; a move drops only melee ones.
+- **The weapon requirement**: a gem attack whose `weapons` the main hand is not in is refused (no echo, no mana). The
+  client greys it itself from the skill record's source byte and the hand records (wave 26 follow-up); a gem's skill
+  now takes weapon set I's source whenever the hand holds a weapon (`HandOf`), not only when the weapon's basic attack
+  is granted: with a bow and no Bow Shot (before `item_types.py` above) Lightning Arrow was judged unarmed.
+- **Ranged hands**: `AttackPoe2.Of` makes any attack with a bow or crossbow in the main hand (stat key 3 = 6 / 18) a
+  projectile with an attack's hit (`Ranged`, flags `0x4201`), 60 cells; Bow Shot and Crossbow Shot fly like Chaos
+  Bolt.
+- **Crossbow ammo** (ours, the client's ammo state is not mapped): a use with no bolt loaded loads (no damage, the load
+  time), the next fires the shot (Fragmentation Rounds: 10 bolts at 20 %, pierce 2), one bolt a use. Whether the client
+  wants the shot effect as an Actor skill of its own is not known; it is not granted.
+- **Mana** is now also spent for a gem attack on a monster and for each repeat of a held gem attack (it was only the
+  first use at the ground); a held attack ends without mana.
+- **Stun** (ours, after PoE2's described rules; the client shows nothing, its stun messages are not mapped): threshold
+  the monster's maximum life; a hit builds damage × (100 + stun %) / 100; one hit of 15 % of the threshold interrupts
+  (0.35 s), a build-up reaching it heavy-stuns for 3 s and starts again; lost 4 s after the last hit. A stunned monster
+  stops (its walk stopped, the swing in progress dropped, no decision until it ends).
+
+To check live (each class with its starting gem, `Game_POE2_TRACE=1`): Boneshatter / Earthquake / Rolling Slam with the
+club; Lightning Arrow and Escape Shot with the bow (the arrows' hits land, Escape Shot's jump ends where the server
+puts the player); Fragmentation Rounds with the crossbow (what the client plays on the first use: a load or a shot —
+if a shot, swap the order in `BeginSkillAttack`); Falling Thunder / Killing Palm with the quarterstaff; Leap Slam's
+landing cell against the client's; a bow gem with a mace in hand greyed; a heavy-stunned monster standing still.
+
+Not done: Spear Throw (the spear's implicit `local_display_grants_spear_throw_skill`, not granted yet), Crossbow Shot's
+own bolts (Basic Bolt reload), charges (power/frenzy/endurance: Falling Thunder's bolts, consumers), combo stacks
+(Tempest Bell, Whirling Slash's stages), Boneshatter's shockwave on a heavy-stunned target, Lightning Arrow's beams
+(their own target count), channelled skills held (Snipe, Shield Charge's hold), cooldowns, ailments and conversions,
+Parry and Raise Shield (block), and monsters' stun bar and animation.
+
+## Wave 62 — the player's spells and elemental ailments (2026-11-29)
+
+Static work and unit tests on the skill engine, not tried live. Code: `World/Poe2Spells.cs` (the spell of a gem level,
+its kind), `InstanceSessionPoe2.Spells.cs` (the behaviours, registered by GrantedEffects Id: 33 skill gems' spells and
+23 weapon or other player spells, `Poe2SpellKeys`), `InstanceSessionPoe2.SpellAilments.cs`, `SpellsPoe2Tests`; small
+hooks in `InstanceSessionPoe2.cs` (shock in `DamageMonster`) and `.Monsters.cs` (a frozen monster stands, a chilled one
+walks slower).
+
+- **The spell of a use.** The gem level's stat sets from gems.json (wave 61): each set's constant and level stats
+  (added up when a stat is in both: Frost Bomb's radius 24 + 0 at level 1, + 7 at level 20), its resolved damage by
+  element (Spark level 1: lightning 1–10) and its damage over time per minute. A weapon's own spell (a staff's
+  Firebolt, a wand's Bone Blast) is found in the gem table by its GrantedEffects Id at the GEPL row the weapon grants;
+  the Withered Wand's Chaos Bolt stays on its live-tested path. The kind comes from a table of effects
+  (`Poe2Spells.KindOverrides`) or the ActiveSkillTypes: Channel, Projectile (with `base_is_projectile`), Chains, Nova,
+  Orb, Storm, Wall, Area; a damaging spell of no shape is a strike on the target (Power Siphon); curses, buffs, minions
+  and spells without damage are left to the others.
+- **Timing.** The engine's cast time (`base_spell_cast_time_ms`, else CastTime); the spell leaves at two thirds of it
+  (Chaos Bolt's contact) as a cancellable entry: a new use before it drops it, a walk does not.
+- **Kinds.** Projectiles: n of them (+ the supports' extra) in a fan along the aim, 30° (Spark 70°), all round with
+  `projectiles_nova`; speed from Projectiles.dat by name for six spells (Spark 1000, Fireball and Firebolt 1040, Frostbolt
+  300, Ball Lightning 400, Bonestorm 2700 world units/s), else 1500; range `projectile_maximum_range_override`, else
+  the duration at that speed (at most 150 cells), else 70 cells; a wall of the walk map stops one; each strikes the first
+  live monster within 4 cells of its line (`always_pierce`: every one, once); an explosion set (Firebolt, Fireball,
+  Frostbolt) bursts where it stops; Ball Lightning discharges at the nearest monster in its radius every
+  `ball_lightning_base_hit_frequency_ms`. Areas at the aim (at most 70 cells away), after `base_skill_detonation_time`
+  (Frost Bomb) or `comet_fall_time_ms`; novas round the player; chains (Arc): the monster aimed at or nearest the aim,
+  then `number_of_chains` jumps to the nearest monster not struck within `arc_chain_distance` (30 cells without);
+  Flame Wall: a hit on the monsters on a wall of `wall_maximum_length` across the aim, then its burn while they stand in
+  it, three walls at most; storms: a bolt every `lightning_storm_hit_frequency_ms` / `fire_storm_fireball_delay_ms` /
+  `rain_hit_delay_ms` at a random monster in the larger radius, hitting in the smaller; orbs: Orb of Storms' chaining
+  bolt every `orb_of_storms_base_bolt_frequency_ms` (at most `orb_of_storms_maximum_number_of_hits`), Solar Orb's pulse
+  every `solar_orb_base_pulse_frequency_ms`; Contagion: its chaos damage over time on every monster in its area, passed
+  on to the monsters round one that dies with it (and its `contagion` buff); Living Bomb: in the monster aimed at, bursts
+  round it at the end of its duration or its death; Essence Drain and Soulrend: their damage over time on the monster
+  hit; Profane Ritual and Tornado: a burning circle; Incinerate: one action for the hold (the engine's echo off), a hit
+  in a cone (`incinerate_cone_angle` each side) every cast while held, steered by the re-aims; Flameblast: a stage per
+  repeat, the burst on release (20 + 6 units a stage, +75 % damage a stage); Lightning Warp: the burst at the monster
+  aimed at (no teleport). Damage over time: one per skill and element on a monster (the stronger kept, refreshed), a
+  `0x1cf` every 0.25 s (ignite, contagion as their buffs).
+- **The hit.** Each element rolled, times the supports' more damage (the engine applies it to attack hits only), one
+  `HitMonster` with `0x1cd` flags `0x4080 | 1 << element` (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos
+  0x10: Chaos Bolt's live `0x4090` and the melee hits' physical bit fit it; the others are not seen live), the cull
+  (`spells_have_culling_strike`, `kill_enemy_on_hit_if_under_10%_life`: 10 %), then the ailments.
+- **Ailments** (threshold: the monster's maximum life; PoE2's base values as we know them). Chill: a cold hit slows the
+  monster's walk by 10 % + its share of the threshold (at most 50 %, × `active_skill_chill_effect_+%_final`) for 2 s.
+  Freeze: cold damage × (1 + `active_skill_hit_damage_freeze_multiplier_+%_final`) builds up (lost after 4 s without a
+  cold hit); at the threshold the monster is frozen for 4 s: its swing is lost, it stands. Shock: chance = the lightning's
+  share of the threshold × (1 + `active_skill_shock_chance_+%_final`); 20 % more damage taken (× `shock_effect_+%`) from
+  every hit for 4 s. Ignite: chance = the fire's share × (1 + `active_skill_ignite_chance_+%_final`); 20 % of the fire
+  damage a second for 4 s. Each goes out as its buff (`chilled` with the slow, `shocked` with the damage taken,
+  `frozen`, `ignited`).
+- **Units.** A radius stat is taken as decimetres: cells = units × 10 / (250/23) (Ice Nova's 32: 29 cells), plus 1.5
+  cells of slack. The engine's helpers and Rolling Slam divide by 250/23 instead (2.9 cells): one of the two is ten times
+  off. The live monsters' `MaximumAttackDistance` (Rotting Guard 7) works as cells, and the player walks 36 cells (about
+  3.9 m) a second, which favours decimetres; Ice Nova's reach live settles it.
+
+To check live: Spark at a Rotting Guard (the hit about 0.5–0.8 s after the cast, a cast every 0.7 s while held); Ice Nova
+with one monster at 2.5 m and one at 4 m (the radius); Frost Bomb's burst after 4 s and its 6 s cooldown; Flame Wall
+burning monsters that walk through it; Contagion spreading on a kill; a freeze after two or three Ice Novas on a weak
+monster; the element bits of `0x1cd` (a cold hit `0x4084`); the chilled / shocked / frozen buffs on a monster.
+
+Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure), Spark's
+wander, knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember
+Fusillade's hover, Frost Wall's blocking crystals, corpse targeting (Detonate Dead, Volatile Dead), monster resistances,
+crits, spell damage from passives and the wand, cast speed.
+
+## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
+
+Static, on build 26744644 (the generated levels are not played live yet). Code: `ServerLevelsPoe2` (Gateway: policy,
+cache, self-check), `Poe2Level` / `Poe2Objects` (GameServer.Data: the generation the Gateway serves, the exit rooms'
+indexes, the league filter, the comparison with a capture), `Poe2Areas.Exits` (the entrances), `Program.Poe2.cs`
+(`Poe2Walkability`, `Poe2Layout`, `Poe2AreaMonsters` take the area's data); tests in `ServerLevelsPoe2Tests`,
+`Poe2LevelTests`, `Poe2AreasTests`. The levelgen port reproduces G1_town, G1_2 and G1_4 at seed 1 exactly (waves of
+2026-11-29, Agents/docs/re/011-level-generation.md §3, §6c, §8); this wave puts it behind the PoE2 area load, as
+`ServerLevels` does for PoE1.
+
+**What an area is served from.** At the opening, once the ticket names the area, `ServerLevelsPoe2.Shared.Load(area,
+seed)` starts; the Gateway awaits it after `0x1e`, while the client loads.
+- A capture (`data/walkability/<area>_seed<seed>.bin` / `.json` / `.objects.json`) wins by default.
+- Without one the area is generated: walk grid (PoE2's collision stamp), objects, exit rooms. Generation takes 0.6 to
+  2.1 s per Act 1 area; it runs on the thread pool, one at a time (the game file caches are not thread-safe), and each
+  (area, seed) is kept while among the last 8. The log says `poe2 levels: generated G1_5 seed 1 in 1520 ms: …`.
+- `Game_POE2_SERVER_LEVELS=1` prefers the generator even where a capture exists (for testing); `=0` turns it off (the
+  captures only, as before). A failed generation falls back to the capture, if any.
+- The game files: the Steam install's `Bundles2` (default `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2`,
+  env `Game_POE2_BUNDLES` elsewhere), Node and `Tools/ooz` (`npm ci` there) for the Oodle blocks.
+- The walk grid, the objects and the monster packs (`Poe2MonsterPacks.Place`, now over the served grid) all come from
+  the same source; the rooms' monster lines (Clearfell's three zombies, the Grimtangle's spawners) are among the objects.
+
+**The objects.** Every typed line of the placed rooms, record by record, room by room, line by line (the capture's
+order: the checkpoints' and the camp's exit indexes follow it), then the tile objects (`AreaObjects.Transitions`).
+Left out: the client-only types (poe2-walkmap.js's NOT_SERVER) and **league objects**: a type whose `.ot` (or a type
+it extends) sets `league_category` in its server part. That is the client's filter as the captures show it: every such
+line is missing from all three (Clearfell's 7 `Abyss/AbyssLeagueDoodadNoBlocking`, "Abyss"; the camp's
+`FarrowTown_Sitting` and `CraftingBenchExpedition`, "Expedition2"), and no captured type has one (the Grelwood's
+`FarrowTreeOfSoulsSummon` has no key and is captured). With it, G1_town, G1_2 and G1_4 seed 1 match their captures in
+type, cell, model, room, angle and order (81, 19, 43 objects), and the walk grids cell for cell.
+
+**Exits for areas never captured.** A level graph's exit node says which connection it is: "entranceK" (the K-th
+WorldAreas connection, `Poe2Areas.Act1`), and the generated level keeps each placed room's descriptions
+(`Poe2Level.Entrances`: room path → K; a suffix as in "entrance1disabled" or "entrance3east" keeps K). `Poe2Areas.Exits`
+takes a hand rule first (`ExitRules`: the camp, whose one room holds all five entrances, and G1_2 / G1_4, which agree
+with the graph), else the room's K. A `.dgr` whose rooms name no entrance (Ogham Manor) falls back on the room's file
+name ("entr…" first connection, "exit…" second; logged as by name). A captured area with an exit no rule names is
+generated too, for its rooms' K. Exits whose room has no entrance (the Grelwood's boss room, Ogham Manor's stairs) are
+left out with a note, as before.
+
+**The self-check.** At start (env `Game_POE2_LEVEL_CHECK=0` skips it), in the background, every captured Act 1 (area,
+seed) is generated and compared with its capture: `poe2 levels: self-check G1_2 seed 1: generation matches the capture:
+walk grid 1656x1656 identical; objects: all 19 objects match (type, cell, model, room, angle, order)`, or "DIFFERS
+FROM" with the counts. `lg.ps1 poe2 level [seed] [area…]` runs the same generation and check offline.
+
+**Act 1 at seed 1** (`lg.ps1 poe2 level 1`):
+
+| Area | Result | Exits (room → connection) |
+|---|---|---|
+| G1_town | generated, matches the capture | the hand rules (lumbermill → G1_1, east gate → G1_2) |
+| G1_1 | generated (after the margins fix below) | `arena_riverside_fastflow` entrance1 → G1_town |
+| G1_2 | generated, matches the capture | entrance1 → G1_town, entrance2 → G1_3, entrance3 → G1_4 |
+| G1_3 | generated, matches the capture and the trace (wave 79) | `entrance_1_flipcavemouth` entrance1 → G1_2; the boss room's two: none |
+| G1_4 | generated, matches the capture | entrance1 → G1_2, entrance2 → G1_5, entrance3 → G1_6 (boss room's two: none) |
+| G1_5 | generated | `entrance_redvale` entrance1 → G1_4 |
+| G1_6, G1_7, G1_8 | generated since wave 79 (unchecked) | see wave 79 |
+| G1_9, G1_11, G1_13_2 | generated since wave 79 (unchecked) | see wave 79 |
+| G1_10 | generated (after the .tmd v6 fix below; turned since wave 79) | `entrance_1` entrance1 → G1_4 |
+| G1_12 | generated since wave 79 (unchecked) | see wave 79 |
+| G1_13_1 | generated | `hunting_grounds` entrance1 → G1_11, `village_transition_01` entrance2 → G1_13_2 |
+| G1_14 | generated | `entrance_1` entrance1(disabled) → G1_13_2, `exit_2` entrance2 → G1_15 |
+| G1_15 | generated | `entry` (by name) → G1_14; four stairs (in-area, uniqueA/B pairs) left out |
+
+None of the generated areas but the three is checked against the client (no capture or trace).
+
+**Two small port fixes on the way.**
+- A tile graph on its own map with several outer buffer margins (G1_1's master `OuterBufferSize 3 3 3 0`) threw
+  "not ported"; the map now takes the four margins (top, right, bottom, left, `DungeonTiler.Margins`) and the layout
+  sits at the top-left one. PoE1 masters with one number are unchanged.
+- `.tmd` version 6 (the Grimtangle's `thickwall/CvWW_01.tmd`, met in G1_10): 45-byte records, x, y, z, a quaternion
+  (the angle is 2·atan2(qz, qw)), the four string offsets and a byte (taken as the flip).
+
+**Next blockers.** The `.dgr` dungeon layout on PoE2 and the subgraph map of G1_12 are done in wave 79 (traces of the
+dungeons it generates unchecked are still wanted); Ogham Manor's in-area stairs (pairs by their "uniqueA0/A1/B0" descriptions); checking the generated areas against
+captures (walk G1_1, G1_5, G1_10, G1_13_1, G1_14, G1_15 with `poe2_walkmap.py --follow` running, then
+`lg.ps1 poe2 level 1`); whether "entrance1disabled" (the camp's lumbermill, Hunting Grounds' way back) means anything
+to the client; seeds other than 1.
+
+**To check live** (Gateway and Auth as usual, a character in the camp):
+1. Start the Gateway: the log has `poe2 levels: Fallback (…)` and three `self-check … matches the capture` lines.
+2. Walk camp → Clearfell → the Grelwood (captures). Then the Grelwood's Red Vale exit: `generated G1_5 seed 1 in …`,
+   `walk map G1_5_seed1 (1656x1656, generated)`, `exits (1270, 929) → G1_4`; the player arrives on walkable ground by
+   the exit back, walls hold, the exit back leads to the Grelwood.
+3. The same for the Grimtangle (G1_6) and Clearfell's Mud Burrow (G1_3): generated since wave 79 (G1_3 is captured
+   too and matches).
+4. With `Game_POE2_SERVER_LEVELS=1`: camp and Clearfell are generated (`(…, generated)` in the walk map line) and play
+   as with the captures.
+
+## Wave 79 — the PoE2 `.dgr` dungeon layout: turned graphs and turned subgraphs (2026-11-29)
+
+Static, on build 26744644, against the Mud Burrow (G1_3) seed 1 trace and capture recorded the same day (9 112 trace
+records, 51 × 59 tiles, tile hash 1292631133; walk grid 1173 × 1357; 68 objects). Code: `LevelGenerator.cs`
+(`DungeonTiler.Poe2`, `Layout`, `Record`, `PlaceOverlap`), `TileGraph.Turn` (`tileGraph`), `Orientation.SubgraphCorner`
+(`TileKey.cs`); tests `DungeonGraphTurnTests`; levelgen `poe2 all` now runs G1_3 too. Details in
+Agents/docs/re/011-level-generation.md §3c2 (turn, AllowInteriorOverlapFixes) and §3c3 (turned subgraphs).
+
+**One PoE2 difference behind seven of the eight stops: the `.dgr` graph is turned.** `0x141fff370` calls the dungeon
+graph's vtable slot 0 (`0x141d220b0`) with the record's orientation right after loading it, as the tile graph path
+does: the nodes move to their turned positions, node orientations compose with the code, the sizes swap for odd codes
+(no lock swap). The port kept the graph unturned and only turned the anchor corners, so G1_3's "(best)" node fell at
+cell (2, 3), inside the boss room (orientation 2 turns it to (2, 2)). With the turn, **G1_3 seed 1 matches the client
+in every checked layer**: all 1 969 draws the port makes (topology pick, exist rolls, layout, tiler, doodads; the
+client's remaining 7 066 are client-only stages), the 3 009 tiles, the tile hash, the 40 doodads in order, the walk
+grid and all 68 objects (type, cell, model, room, angle, order). The world-map pre-pass picks the same topology the
+client does: `mudburrows_SW.dgr`, pair #6 of 8, orientation 2 (`Next(0xffffffff)` = 1791095845, `l(8)` = 6).
+
+**Turned subgraph records** (G1_8, G1_12): a graph node's record keeps the parent's orientation, and its corner is the
+node rectangle's corner for that orientation less the same corner of the record's rectangle (`0x14200f1d0` →
+`0x142007ce0` → `0x142007090`, the anchor table `0x142f16228`). PoE1 still throws "not ported" there.
+
+**AllowInteriorOverlapFixes** (G1_6): the .tsi key sets master +0x162 (parser `0x14293b160` → copy `0x141fa2f40`), and
+`0x1420ae640` then lets a shared slot's sides move their points to the middle without the shared-slot test. The
+Grimtangle's master sets it. PoE2 only in the port.
+
+**Act 1 at seed 1 after this wave** (`lg.ps1 poe2 level 1`): all 17 areas generate.
+
+| Area | Graph, orientation | Depends on | Checked |
+|---|---|---|---|
+| G1_3 | `mudburrows_SW.dgr`, 2 | turn | trace and capture: exact |
+| G1_6 | `grimtangle_dungeon_W.dgr`, 2 | turn, AllowInteriorOverlapFixes | no (tile hash 2022138971) |
+| G1_7 | `graveyard_W_S.dgr`, 3 | turn | no (999278234) |
+| G1_8 | `mausoleum_E_3.dgr`, 6, + `_secretchamber.dgr` | turn, turned subgraph | no (1819364532) |
+| G1_9 | `tomb_W_3.dgr`, 2 | turn | no (1522363209) |
+| G1_10 | `RootHollow_3.dgr`, 6 (one node) | turn: its level changed (3124417920 → 4118416472) | no |
+| G1_11 | `HuntingGroundsS_W.dgr`, 5 (mirrored) | turn | no (3478871457) |
+| G1_12 | `CanopyW_S.dgr`, 3, + `_CanopyW_S.dgr`, `Trees_Subscene.dgr` | turn, turned subgraphs | no (1182573276) |
+| G1_13_2 | `village_EW.dgr`, 5 (mirrored) | turn | no (1479620283) |
+
+G1_1, G1_5, G1_13_1, G1_14 and G1_15 are unchanged (orientation 0); the captured G1_town, G1_2 and G1_4 still match.
+
+**Which trace would check what** (each a `poe2-gentrace.js` trace and a walk-map capture of seed 1):
+- G1_6: AllowInteriorOverlapFixes (its first moved point is the shared slot at tile (12, 39));
+- G1_8 or G1_12: the turned subgraph corner (G1_12 also three dungeon records on one map);
+- G1_11 or G1_13_2: a mirrored turn (codes 5), the directed edges' chirality flip;
+- G1_7, G1_9, G1_10: the same path as G1_3, for confidence (G1_10 a one-node `.dgr`).
+
+Not done: PoE1 behaviour is unchanged (every change is gated on `AreaInfo.Poe2`), but `gate.ps1` was not run (no
+PoE1 game files or traces on this machine).
+
+## Wave 67 — drops from the game data where it has them (2026-11-29)
+
+Static work on Steam build 26744644; not tried live. Code: `Poe2Drops` (new, World), `Poe2Currency.RollDropRarity` /
+`DropRarityChances` / `RareModCounts`, `Poe2Items.DropChance` / `IsGearBase` / `UnreleasedClasses`,
+`InstanceSessionPoe2.Loot.cs` (`DropLoot`), `Program.Poe2.cs` (`Game_POE2_GOLD_CHANCE`); tests in `DropsPoe2Tests.cs`.
+It replaces the invented constants of waves 25, 29, 30, 33, 42 and 49's drop rolls.
+
+**What the client's data has** (read with `dat.py`; no new data file: everything is already in `item-types.json`,
+`gems.json` and `monster-mods.json`):
+- *BaseItemTypes DropLevel* gates every drop: currency (Orb of Transmutation 1, Regal / Exalted / Alchemy / Artificer's
+  5, Chaos / Chance / Gemcutter's 12, Lesser Jeweller's 25, Divine / Vaal / Annulment / Mirror 35, Hinekora's Lock 46,
+  the Greater orbs 46 / 72, the Perfect ones 72 / 79), gear, flasks (Lesser 1, Medium 4, Greater 10 ...), charms (Ruby
+  / Sapphire / Topaz 5 ... Golden 50), runes (Lesser 5, 11), jewels (20), waystones (58+).
+- *The uncut gem tiers*: UncutGemTiers names a BaseItemTypes row per tier, and its DropLevel is the tier's level:
+  Uncut Skill Gem (Level 1–14) 1, 4, 7, 11, 15, 19, 23, 27, 32, 37, 42, 47, 53, 59, then 62 for 15–20; Support (1–5) 1, 16,
+  33, 45, 55; Spirit (4–14) 11 ... 59, 62 for 15–20. The wave-30 rule took the tier from the monster's level directly
+  (a level 2 monster dropped tier 2).
+- *The rarities' own mods* (wave 49): item quantity +400 / +1980 / +2400 %, item rarity +25 / +167 / +1500 %, and
+  `monster_drop_higher_level_gear` 0 / 1 / 2 for magic, rare and unique monsters.
+- *Rarity.datc64*: Magic 1–2 mods, Rare 4–6 (the Orb of Alchemy's "4 modifiers" agrees; wave 42 rolled 3–6).
+- *UniqueStashTypes*: Claw, Dagger, Sword, Axe, Flail, Trap and the two-handed sword and axe have no unique
+  (TotalCount 0): PoE2 has their "Four" bases but not the weapons. They no longer drop (`UnreleasedClasses`, with the
+  fishing rod); nor do the unsellable bases (the gamble placeholders, the ascendancy gloves).
+- *Not in the bundles* although the schema has them: DropPool, GoldActScaling, GoldConstants, GoldPriceFromItemLevel,
+  BossKillEvent, ItemisedCorpse. `MonsterMapDifficulty` / `MonsterMapBossDifficulty` are there but every
+  quantity / rarity / life / damage value is 0. BaseItemTypes' unnamed bool after FragmentBaseItemType (`_22`) is set on
+  240 rows (keys, scouting reports, PoE1 leftovers): a "not a world drop" candidate, none of them in the drop lists.
+- *Server-side, unknowable from the client*: the drop chance per monster, the share of each kind, the currency
+  weights, the gold amounts, the base weights, unique items (UniqueStashLayout has their Words names and art, not their
+  bases or mods), bosses' specific drops. These are ours, below, after public knowledge.
+
+**The rules** (`Poe2Drops.Roll(tables, context, random)`):
+1. *How many items*: `Game_POE2_DROP_CHANCE` (default 10) % × (1 + quantity / 100), the whole part always, the fraction as
+   a chance, at most 40: a normal monster 0.1, magic 0.5, rare 2.08, unique 2.5 (+ a guaranteed rare).
+2. *The kind of each* (‰, ours): gear 630, currency 250, flask 50, charm 25, uncut skill gem 25, support 15, spirit 5,
+   among the kinds that have something at the item level.
+3. *Item level*: the monster's level + its higher-level gear (a rare's +1, a unique's +2).
+4. *Gear*: a PoE2 base of a released class the item level reaches, each as likely; magic 24 % and rare 6 % (ours) ×
+   (1 + rarity / 100), normal what is left (a rare monster: 64 % / 16 %; a unique: 4 % / 96 %); rares 4 / 5 / 6 mods by
+   7 : 4 : 1 (PoE1's odds). A unique monster or a boss drops no normal gear and always a rare (0.2.0g).
+5. *Currency*: `Poe2Drops.Currency`, 37 orbs, shards and quality currency by weight; the "rare" ones (regal and up)
+   × (1 + rarity / 100), PoE2's rarity making currency rarer rather than more (0.2.0g). PoE1's leftovers (Orb of
+   Alteration, Portal Scroll, Scouring, Chromatic ...) do not drop.
+6. *Flasks and charms*: by DropLevel, magic at times, never rare. *Uncut gems*: the highest tier the item level reaches;
+   tiers that share the last DropLevel need 4 more each (Level 16 at 66 ... 20 at 82, ours).
+7. *Gold* apart: 25 % × (1 + quantity / 100) piles (`Game_POE2_GOLD_CHANCE`), each 2 + 0.6 L + 0.012 L² coins (L the
+   area level: 3 at 1, 14 at 15, 45 at 40, 127 at 80) × 0.75–1.25 × (1 + rarity / 100); 4 % × (1 + rarity / 100) of the
+   piles are "rare gold", × 5 (0.2.0g's rare gold).
+8. *Guarantees for chests* (0.2.0g): a magic chest at least one magic item, a rare or unique chest a rare one.
+
+Simulated on the real tables (1500 kills, 10 % magic, 2 % rare): level 10 gives about 270 items (200 gear, 70 currency
+and gems, 15 flasks and charms) and 650 gold piles worth 11 700 gold; level 75 about 140 000 gold.
+
+**For chests** (the chest work): `Poe2Drops.Roll(new Poe2DropTables(types, gems, mods), new Poe2DropContext(level,
+rarity, quantity, itemRarity, Poe2DropSource.Chest), random)` returns the items to place, gold included.
+
+**Sources and confidence** (the numbers in `Poe2Drops` say which are ours): the 0.2.0g patch notes and GGG's loot post
+(rarity tiers for gear, currency and gold, normal items cut at high rarity, bosses no normal items, the unique / rare
+chest guarantees): high for the rules, none for numbers. PoE1's drop rules (16 % base drop chance, quantity as more
+items, rarity × magic / rare): medium as PoE2's. The currency weights, kind shares, drop and gold chances and gold sizes:
+low, ours, ordered by the public picture (wiki currency pages, trade prices) and Act 1 play. The poe2wiki.net pages were
+behind a bot check here; poe2db has no drop-rate page.
+
+**To check live** (Clearfell, Gateway `Game_POE2_TRACE=1`):
+1. Kill normal monsters: roughly one item in ten kills and a gold pile in four; mostly armour and jewellery, Scrolls of
+   Wisdom and Transmutation Shards; no sword, axe, dagger or claw; gold 2–5 a pile at level 1–3.
+2. A magic pack drops a few items; a rare monster 2–3 items plus 5 gold piles, its gear one item level above the area's.
+3. A Regal Orb or Exalted Orb now and then from level 5; no Chaos Orb below level 12.
+4. `Game_POE2_DROP_CHANCE=100 Game_POE2_GOLD_CHANCE=100`: every normal kill drops one item and one pile.
+5. Uncut gems: (Level 1) in the first areas, (Level 2) from area level 4, an Uncut Support Gem now and then.
+6. A charm or a flask on the ground: its label, the pickup, the tooltip (a charm has no Flask values in the item types:
+   check its charges show).
+
+Not done: unique items, bosses' own drops (the quest items, first-kill bonuses), runes, soul cores, jewels and waystones
+(not in `item-types.json` yet; most are past Act 1 anyway), the player's own item quantity and rarity (no stat summed
+yet), area-specific drops, the PoE1 character-level penalty (not known for PoE2).
+
+## Wave 68 — chests and breakable containers (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet, and the Gateway sends no chest unless
+`Game_POE2_CHESTS=1`. Code: `ChestObjectPoe2.cs`, `Poe2Chests.cs` (World), `InstanceSessionPoe2.Chests.cs`,
+`Program.Poe2Chests.cs` (Gateway), `scripts/re/poe2/chests.py` (writes `data/poe2/chests.json`), tests in
+`ChestsPoe2Tests.cs`. Small edits: `InstanceSessionPoe2.cs` (constructor `chests` / `openedChests` / `onChests`, the
+use handler, the move, the tick, the creations), `InstanceSessionPoe2.Loot.cs` (dropped items' ids after the chests),
+`InstanceSessionPoe2.Slams.cs` (an area hit breaks breakables), `Program.Poe2.cs`.
+
+**The object type (high confidence).** The client's GameObjectRegister loader (`0x141e83130`) walks the Chests rows
+(`imul 0x19a`) and registers each Id on the .ot named at row `+0xd1` (InheritsFrom), as it does the NPCs rows
+(`imul 0xbf`, `+0x10`). So a row without an .ot of its own (`Metadata/Chests/MossyBoulder1`, the Ezomyte figurines) is
+created as `ObjectTypeHash(Id)` with `Metadata/Chests/Chest.ot`'s components: Positioned, BaseEvents, Animated,
+Chest, Stats, ObjectMagicProperties, InteractionAction (client: Render, Targetable). Chest.ot names no model: the row's
+first AOFiles entry goes in Animated. One captured type disagrees with itself: the Grelwood's `HagCauldron` is Chests
+row 565 with InheritsFrom `Chests/Chest`, while its own .ot adds a StateMachine (`open`); which one the register's entry
+builds is not known, so it is left out (`chests.json` "ambiguous"). Clearfell's `CampsiteChest` (row 564) is its own
+InheritsFrom and has the StateMachine.
+
+**The Chest component (high confidence on the layout, not seen live).** The component pool is registered by
+`0x140067df0` (`"Chest"`, pool `0x1445da5f0`); its factory `0x141dc4df0` allocates 0x190 bytes and the constructor
+`0x141dc5220` installs vtable `0x1434e6be8` (the `ClientChest` factory `0x1416f04b0` builds on it with `0x1433b8280`).
+Slot 19 (`+0x98`, the creation reader for every component on this build: ObjectMagicProperties' slot 19 forwards to its
+reader `0x141dd5850` at slot 22, ControlZone's is `ret 0`) is **`0x141dc50d0`**: u8 flags (bit 0 opened `+0x168`,
+bit 1 `+0x169`, bit 2 `+0x16a`, bit 3 `+0x16c`, bit 4 `+0x16b`), u8 `+0x16d`, u8 `+0x16e`, then the vtable's `+0x108`.
+Slot 17 `0x141dc4ff0` (the writer) emits exactly those 3 bytes. Slot 20 (the update reader; slot 21 forwards to it) is
+`ret 0`: an update carries nothing, as PoE1's (`Agents/docs/protocol/12-quests.md`, opening encounter). Slot 24
+`0x141dc56c0` is the client's own open: it refuses while `+0x168`, `+0x169` or `+0x16b` is set, sets `+0x168` and calls
+`+0xe8`. The server sends the flags 0 (closed) or 1 (opened) and two zero bytes.
+
+**The blob** (`ChestObjectPoe2.Blob`): object flags 02, no base data; Positioned the server objects' 17 bytes;
+Animated 01 + `WStr32` model; Chest 3 bytes; Stats the empty 7 bytes; ObjectMagicProperties a normal monster's
+`00 00 00 00` (with `Game_POE2_CHEST_RARITY=1` a magic or rare chest writes its rarity as a monster's, identified, no
+mods); InteractionAction 00; StateMachine (CampsiteChest) `01 00` + the `open` value + 02; MinimapIcon 02;
+Transitionable 1 closed, 2 opened (a guess, for the 137 types that have one); tasks 00. A boulder at (1160, 1348):
+`0200 88040000 44050000 00000000 0000 000000 01 04000000 <m.ao> 000000 00000000000000 00000000 00 00`.
+
+**The data** (`chests.py`, medium confidence on the unnamed columns). 961 writable chest types (of 1033 rows), 51
+clusters with chests. Columns read: `drops` = `_6` (1 an urn, 0 its "Empty" twin, 2 a boulder or a figurine, 4 a
+basket, 6 an effigy, 10 a chest or strongbox, 20 a large strongbox; `_42` is 100 × `_6` on every ordinary row, an item
+quantity in percent); `breakable` = `_8` (true for urns, boulders, baskets, figurines, barrels; false for chests,
+strongboxes, the tutorial chest); MinLevel / MaxLevel; ChestEffects (the mossy chests' rarity glow); the .ot Chest
+section's `rarity` (Magic / Rare) and the `*MagicAndRare` rows. Chest.ot's own keys are few (`opening_destroys`,
+`drop_slots = 2`, `item_drop_delay`, `large`); PoE1's `open_on_damage` is not an .ot key here, hence `_8`. ChestClusters:
+Id, chests, weights (`_2`), min, max (`_3`, `_4`), spread (`_5`): `MossyBoulders` (1–3, 8), `FigurineGreen` (3–5, 15).
+
+**Where chests spawn.**
+- *The level.* A room line or a tile .tmd record whose type is a chest. The room lines are in the captures: Clearfell
+  seed 1 has the CampsiteChest "Abandoned Stash" at (1160, 1348) (`1_2/Rooms/Unique/campsite_03.arm`; campsite_01/02
+  place it too), the Grelwood the HagCauldron (left out). Act 1's tiles hold a few more as .tmd records
+  (`x y 1 wx wy z angle quaternion flip 1 "model.ao" "" "" "Type"`): the Grim Tangle's `GrimTangleBoulder1–6`, the
+  canopy's `CarverTribeWickerBasket01–03` and `EzomyteChest_01–04` (the `*_chest.tmd` tile variants); none in the 178
+  tile files Clearfell's and the Grelwood's captured generations use under the names that match their .tdt. The walk-map
+  recorder hooks room lines only, so tile chests come with the generator's objects (`Poe2Chests.FromLevel` takes any
+  `Poe2Areas.PlacedObject` list, `Poe2Chests.InArea` also the generator's rooms).
+- *Scattered by the server (ours).* No table ties chests to areas: WorldAreas, MonsterPacks, Environments have no such
+  column, `SpawnAdditionalChestsOrClusters` is stat-driven (maps), and the woods' `.ddt` doodad tables and Clearfell's
+  rooms hold no chest. The pools (`Poe2Chests.Pools`): Act 1's outdoor areas (G1_2, G1_4–G1_7) get the mossy chests and
+  trunks (one in five their `MagicAndRare` twin: magic 70 %, rare 30 %), and the MossyBoulders and FigurineGreen clusters;
+  one chest per 100 000 walkable cells (at most 8) and one cluster per 40 000 (at most 16), on open ground 40 cells from
+  the arrival and the exits and 20 from each other, clear of the monsters and server objects. Clearfell (520 562
+  walkable cells) gets 5 chests and 13 clusters. The list is rolled from (area, seed, instance), so it is the same at
+  every entry into the instance.
+
+**The flow (the click as the NPCs', medium confidence; the open itself unverified).**
+- A click is C→S `0x1a5` with the interaction `0x2000C266` and the chest as target (as an NPC's or a ground item's):
+  echoed (`0x1c8`), the walk estimate goes to 3 cells past the object size (ours), and on arrival the chest opens.
+- An attack skill (Punch, a weapon's attack, a bolt) on a breakable is echoed the same way and breaks it at the swing's
+  contact (a bolt after its flight); a slam's area hit breaks every breakable within its radius. A chest that is no
+  breakable ignores attacks; a click on a breakable opens it too. A move before the open cancels it.
+- The open: the update reader is empty, so the object goes (`0x2fa`) and comes again (`0x2f7`) with the opened bit (and
+  `open` = 1), under its own id; `Game_POE2_CHEST_NEWID=1` uses a new id instead (PoE1's client logged "Replacing awake
+  object" for the same id). Then the drops: the chest's `drops` rolls of a monster's drop at the area level (currency,
+  gold, uncut gem, equipment, magic or rare at times; a magic chest 1.5 × the rolls, a rare 2 ×), on the chest's cell; a
+  breakable's rolls land 35 % of the time (ours). This is the one place (`RollChestDrops`) to switch to the monster loot
+  tables when they land.
+- The opened chests are kept per area instance while the Gateway runs (`Poe2OpenedChests`): a return finds them open.
+
+**Not done.** Strongboxes and their waves (`StrongboxPacks` names the MonsterPacks; no strongbox is placed); the
+CampsiteController's `complete` state (its minimap icon) when the stash is opened; the HagCauldron; tile chests until the
+generator gives its objects; bolts breaking breakables on their way; the open animation (whether the client plays it on
+a creation with bit 0 set is to see live; it may need the `+0x108` hook's trigger, not followed); chests blocking the
+server's walk estimate.
+
+**To check live** (Clearfell from the camp, `Game_POE2_CHESTS=1`, `Game_POE2_TRACE=1`):
+1. The area loads with no "Buffer Underflow" and no "Unknown object type": the log lists `N chests`. A stop at the first
+   chest points at the blob (try `Game_POE2_CHEST_SCATTER=0`, the CampsiteChest alone at (1160, 1348)).
+2. The chests and boulders are drawn with their labels ("Chest", "Boulder", "Figurine").
+3. Click a mossy chest: the player walks up, `=> 0x02fa`, `=> 0x02f7`, the chest shows opened, items fall. Note whether
+   the open animation plays; if the client complains about the id, retry with `Game_POE2_CHEST_NEWID=1`.
+4. Punch a boulder or a figurine: it breaks at the swing. Slam near a cluster (a mace's Rolling Slam): all break.
+5. Leave and come back to the same instance: the opened ones stay open. Note any C→S message on the click other than
+   `0x1a5` (a chest's own interaction).
+6. With `Game_POE2_CHEST_RARITY=1`, a magic chest's label turns blue.
+
+**Crash risks.** A wrong byte in the blob stops the area's load at the first chest (hence the switch, off by default).
+An unknown type crashes the client (wave 27): every type sent is a Chests row (registered) or a captured .ot type.
+
+## Wave 69 — the modifier pools, 1:1 with poe2db (2026-11-29)
+
+Static work on Steam build 26744644; not tried live. Code: `scripts/re/poe2/mods.py`, `scripts/re/poe2/poe2db_mods.py`
+(new) and its output `scripts/re/poe2/poe2db-mods.json` (committed community data), `Poe2ModTable` (pools, options,
+domains, affix rolls, tiers, essences), `Poe2Currency.AffixLimits` (one line); tests in `ModsPoe2Tests.cs`.
+
+**What the game data has** (`dat.py`, `Mods.datc64` and friends):
+- *The pools are exact.* An item draws from its BaseItemTypes.ModDomain (1 equipment, 2 LifeFlask / ManaFlask /
+  UtilityFlask = flasks and charms, 11 jewels), GenerationType 1 / 2, the first of the mod's SpawnWeight_Tags that the
+  item has. With that rule the item's candidates equal poe2db's "Base" table for 63 class pages: Rings 203, Amulets 209,
+  Belts 135, Wands 185, Bows 140, Body Armours (str) 144, every armour slot and attribute, Foci, Quivers, Bucklers,
+  Sceptres, Staves, Quarterstaves, Crossbows, Spears, maces, Life / Mana Flasks 57, Charms 51, Ruby 50 ... Diamond 160.
+  The few extras are one-off bases (a str_dex buckler, a "cannon" crossbow) and old tiers poe2db hides
+  (LifeGainedFromEnemyDeath8 ...).
+- *Mods.Tags are tags the mod gives the item*: the wands' and foci's element spell damage prefixes add
+  `no_cold_spell_mods` ... so a wand gets one element; the Withered Wand's base already has four of them (chaos only).
+  The roll now adds them to the item's tags before drawing.
+- *Mods.ImplicitTags are the mod's own tags* ("attribute", "life", "attack", "unveiled_mod" ...): written as `modTags`
+  for omens and "of a type" crafting.
+- *The weights are not in the client*: every SpawnWeight_Values entry is 0 or 1 (7933 ones). poe2db shows them per class
+  (the `new ModsView({...})` JSON of each class page, `DropChance`): Strength 1000 on rings, 500 on str/dex armour, 250
+  on spears and sceptres; spell damage on wands 1000 down to 50 by tier; chaos resistance 250. A page's weight belongs
+  to the first of the mod's spawn tags its base has, so `mods.py` puts it on that (mod, tag).
+- *Essences*: EssenceMods.datc64 (Essence, EssenceTargetItemCategories, Mod) — the Lesser Essence of the Body gives a
+  ring IncreasedLife2 and armour / belts IncreasedLife3; the Perfect ones and the essence-only rows never spawn.
+- *Corrupted implicits*: GenerationType 5 (Domains 1 and 11, the Vaal Orb's; poe2db calls them corrupted
+  enchantments); GenerationType 3 with weights in Domain 1 are the CorruptionUpgrade rows. *Desecrated*: Domain 28's
+  prefixes and suffixes for items (Amanamu / Kurgal / Ulaman; the "Map..." rows there are waystone mods).
+- *Unused columns checked*: GenerationWeight is empty on every item mod, MaxLevel 100, CraftingItemClassRestrictions
+  empty; SpawnLevel_Override is 1 on 197 desecrated rows and 30 on four armour / evasion suffixes (meaning not known; not
+  used). HASH16 stays unique over all 2676 rows.
+
+**mods.json** now keeps every row an item can get with `source` (regular, desecrated, corrupted, corruption_upgrade,
+essence), `domain`, `modTags`, `addsTags`, `essences` ([essence BaseItemTypes Id, [ItemClasses Ids]]) and the weights;
+a weight poe2db does not know (it shows 1, or 0 for flasks and charms) is a guess marked `"guess"`: the median of the
+mod's known weights on other tags, else of its family's, else 1000 (regular) / 1 (other pools). 2475 (mod, tag) weights
+come from poe2db, 2343 are guesses: on released equipment almost none (the tri-attribute armour, a few jewellery cast
+speed rows), but all of the flasks, charms, jewels, traps and the corrupted / desecrated pools.
+
+**The roll** (`Poe2ModTable`): `Candidates` / `Roll(tags, itemLevel, kind, existing, random, options)` with
+`ModRollOptions(Source, MinimumLevel, RequiredModTag, ExcludedModTag, Filter, Domain)`; `RollAffix` / `RollAffixes`
+(an open kind under the rarity's limits), `RollCorruptedImplicit` (an enchantment, the magic properties' bit 6 list:
+a guess), `Ladder` / `TierOf`, `EssenceMods(essence, itemClass)`, `Chances`. Affix limits: magic 1 + 1, rare 3 + 3,
+a rare jewel 2 + 2, flasks and charms never rare; the rings' implicits move them as before. The orbs and drops use the
+same `Roll`, so they get the weights, domains and added tags without a change.
+
+**Sources and confidence**: the pools, levels, ranges, families, tags and essences are the client's (high; poe2db agrees
+on every class). The weights are poe2db's (medium: poe2db's own numbers, which the client does not carry); the guesses
+low. The poe2wiki.net pages answered "Access Denied" here.
+
+**To check live** (Gateway with the regenerated `mods.json`):
+1. Transmute and augment ten Iron Rings: the suffixes are mostly attributes, life / mana on kill, resistances, chaos
+   resistance rarer (250 against 1000); never a flask or jewel mod.
+2. A Withered Wand: only chaos spell damage among the element prefixes; after a fire prefix on another wand, no cold.
+3. A magic Lesser Life Flask drop: a flask mod (recovery, charges), not an equipment one.
+4. A Vaal corrupted implicit (when the Vaal Orb lands, wave 72): its line shows above the implicits; if the client stops
+   on it, send it in the implicit list instead (`Rolled`).
+
+Not done: the weights of flasks, charms, jewels and the special pools (nobody publishes them), SpawnLevel_Override,
+rune and soul core stats (SoulCoreStats, not Mods rows: wave 72's), jewels as bases (wave 70), Talisman / Claw / Dagger
+pools exist but the classes do not drop.
+
+## Wave 70 — item bases, their properties, and unique items (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live. Code: `Poe2ItemProperties` (new, World),
+`Poe2Uniques` (new, World), `Poe2Items.ItemType` (new fields), `Item.NoData` (`InstanceItems.cs`),
+`InstanceSessionPoe2.Equipment.cs` (`EquipmentModifiers`, `MainHand`, the Spirit message), `InstanceSessionPoe2.Currency.cs`
+(`Restored`: a saved unique), `InstanceSessionPoe2.Uniques.cs` (`Game_POE2_UNIQUE`), `Program.Poe2.cs` (loads the
+uniques), `scripts/re/poe2/item_types.py`, `scripts/re/poe2/uniques.py` (new, writes `data/poe2/uniques.json`); tests
+in `ItemBasesPoe2Tests.cs`.
+
+**Every base in item-types.json** (`item_types.py`, rerun it; 4144 types, was 3796). Added: runes, soul cores and
+talismans (`Metadata/Items/SoulCores/`, 305: Base, Stack, SoulCore), jewels (9), waystones (`Maps/MapKeyTier*`, 16:
+Base, LocalStats, Mods, Quality, Map), precursor tablets (`TowerAugment/`, 8) and relics (10), each with its item class.
+Per base, from the client's tables:
+- `requirements` (AttributeRequirements, columns Str / Int / Dex: Silk Robe 37 Int, Full Plate 54 Str, Plated Buckler
+  18 Dex, Shrine Sceptre 17 Str and 38 Int; the level 1 bases need none, left out);
+- `block` (ShieldTypes: the Leather Buckler 20 %), `spirit` (ItemSpirit: the sceptres' 100), a crossbow's `weapon.reloadMs`
+  (WeaponTypes ReloadTime), `armour.movementPercent` (ArmourTypes IncreasedMovementSpeed, when set);
+- `runeSockets`: the .it chain's Sockets `socket_info` ("count:item level:weight"): 2 on body armour, two-handed weapons
+  and staves, 1 on other weapons (wands and sceptres included), helmets, gloves, boots, shields, bucklers, foci; jewellery,
+  belts and quivers list sockets only at item level 9999: 0;
+- a charm's `flask.buffs` (Flasks UtilityBuff → UtilityFlaskBuffs → BuffDefinitions: the Thawing Charm's
+  `utility_charm_freeze_immunity`; its RecoveryTime is the duration);
+- a rune's `socketable` (SoulCores: level, SoulCoreTypes Id, CanSocketInJewellery; SoulCoreStats per
+  SoulCoreStatCategories: the Lesser Desert Rune gives a Martial Weapon 4–6 added fire, a Wand or Staff 6 % gained as fire,
+  Armour 10 % fire resistance); `waystoneTier` (Maps Tier).
+
+**The item data of the new components (medium confidence, not seen live).** `Item.Supported` had no `Spirit`, `Belt` or
+`SoulCore`, so a sceptre, a belt or a rune could not be sent at all (`Payload` threw). They are now data-less, like
+`Shield` and `Usable`: their values are per type (ItemSpirit, SoulCores); statically, each component's name object
+(found by its name string: `SoulCore` `0x14352b558`, `Spirit` `0x14352b098`, `Belt` `0x14352b068`) leads through slot 0
+to an instance vtable whose reader (slot 5) is `ret 0`, the chain that gives SkillGem's reader `0x1421f7690` and Mods'
+`0x1421f3870` as documented. The same chain gave Armour a `ret 0` too, although Armour reads its u8 (seen live), so the
+evidence is weak: the first sceptre, belt or rune on the wire is the test. Waystones' `Map` keeps PoE1's 3 bytes
+(unverified on PoE2).
+
+**Properties from the base, local mods and quality** (`Poe2ItemProperties`; PoE2's tooltip arithmetic, flat local
+additions first, then the local increases with quality added to them, rounded down; checked against poe2db pages, not
+the client's code):
+- a weapon: physical (base + local flat) × (100 + local_physical_damage_+% + quality) / 100, the local added fire / cold /
+  lightning / chaos, the attack time ÷ (1 + local_attack_speed_+%), the critical chance + local_critical_strike_chance,
+  the reach × local_+%_weapon_range. The worn main hand is now its item's values (`MainHand`): the sheet's main hand
+  stats and every attack take them (the total of all damage types in the physical keys: the elemental keys are not
+  mapped). Before, a main hand was always its base;
+- armour, evasion, energy shield: (base + local flat) × (100 + local increases + quality) / 100 (wave 42's
+  `LocalDefences` plus quality and unique mods);
+- block: ShieldTypes × (100 + local_block_chance_+%) / 100; Spirit: ItemSpirit × (100 + local_spirit_+%) / 100, quality
+  not counted. A worn sceptre's Spirit goes into `base_spirit` (key `0x3edf`), the pool of wave 64, and an equipment
+  change that moves the pool sends the Spirit stats again;
+- requirements: base × (100 + local_attribute_requirements_+%) / 100 + the flat `local_*_requirement_+`, none with
+  `local_no_attribute_requirements`; `MeetsRequirements` (attributes and level; the server does not refuse yet: the
+  client checks them itself against the `_for_requirements` stats);
+- flasks: charges × local_max_charges_+%, cost × local_charges_used_+%, recovery × (100 + local_flask_amount_to_recover_+%
+  + quality); charms: duration × (100 + local_charm_duration_+% + quality). Not used by the flask code yet;
+- a socketed rune's stats for its host (`SocketedStats`: the category naming the host's class first, then Martial Weapon
+  / Armour / All).
+The sheet's worn mods now count only the active weapon set's (before: both sets) and take a unique's mods.
+
+**Uniques** (`uniques.py`, `data/poe2/uniques.json`; `Poe2Uniques`). The client has their names (Words wordlist 6) and
+art (UniqueStashLayout → ItemVisualIdentity) but no base and no mods. poe2db.tw has a page per unique (the list
+`/us/Unique_item`: 432 names) whose mod cards give each line's Family, Domain, GenerationType and stat ids with their
+ranges; the generator matches each to the Mods row with the same generation type, domain, stats (in any order: poe2db
+lists a maximum before its minimum) and ranges, the family breaking ties. 2151 lines match, 8 do not (hidden jewel and
+map lines, "Blood Magic" on Mask of the Sanguimancer, Prism of Belief's skill levels: no such Mods row in this client).
+Every one of the 432 has a base; 6 have no name word (Splinter of Lorrata, Reverie, Safrin's Resolve, Eshtera's Path,
+Zaida's Longevity, Byrnabas: not in this client's Words); 21 are legacy (no UniqueStashLayout row). A line the popup
+shows among the implicits is the unique's own implicit (50, such as Carnage Heart's Strength): it replaces the base's
+implicit; the base's own Implicit_Mods lines are left to the type's roll. Each entry has the level and attributes poe2db
+shows, the release and the stash type. Drop restrictions (boss-only, area-only) are on neither poe2db's pages nor in
+the data: open.
+- *The item* (`Poe2Uniques.Create`): the base, rarity 3, the name as one Words HASH32 (the magic properties' bit 8, as
+  PoE1's uniques, `Agents/docs/protocol/13-items.md` §2e), the art as the Base component's visual identity, each mod
+  rolled in its range, the unique's level requirement; unidentified for a drop (no name, no explicit list: the client
+  shows the base's name). The Wicked Quill: flags `0x012B` (unique, identified, explicit list, name words), `00`, `01`
+  and its word, then its three mods.
+- *Saved*: as any item (rarity, name word, mods); `Restored` takes a rarity 3 item to `Poe2Uniques.Restore`, which gives
+  the art back and keeps only the unique's own mods with a value per stat.
+- *For the drops*: `Droppable(itemLevel, types)` (not legacy, a name word, a base the server can send, its DropLevel
+  reached) and `Create(unique, types, random, itemLevel, identified: false)`; the weights are the drop code's. A Chance
+  Orb: `ForBase(baseId)` and `Create`.
+- *Test aid*: `Game_POE2_UNIQUE="The Wicked Quill|Bramblejack"` puts those uniques in the main inventory at each entry
+  without one.
+
+To check live (`Game_POE2_TRACE=1`):
+1. `Game_POE2_UNIQUE="The Wicked Quill"`: the wand in the inventory in the unique colour, with its name, its art and its
+   lines (Chaos Bolt from the base). A stop or "Buffer Underflow" on it points at the name (bit 8).
+2. A sceptre (`Game_POE2_UNIQUE="The Dark Defiler"`, a Rattling Sceptre), a belt and a rune: no stop on their creation
+   (the data-less Spirit, Belt and SoulCore). If one stops, that component reads data after all.
+3. Equip the sceptre: the Spirit in the character panel goes up by 100; take it off: down again.
+4. A magic weapon with "Adds 2 to 4 Physical Damage" or "10% increased Attack Speed": the character panel's damage and
+   attacks per second follow the tooltip; an armour piece with quality: the panel's armour as the tooltip's.
+5. Relog with the unique: it comes back unique with the same rolls.
+
+Not done: the drop weights and boss-only uniques (the drop code), runes in sockets (the Artificer's Orb and the socketed
+item data), the server's requirement check on equipping, the flask code using `Poe2ItemProperties.Flask`, the sheet's
+elemental damage keys, unique mechanics beyond their stats (most lines are tooltip-only), the tree's jewel sockets.
+
+## Wave 71 — where items come from: boss quest items, socketables, the unique pool, the vendors, the disenchant (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live. Code: `Poe2Drops.cs`, `Poe2Shops.cs`,
+`InstanceSessionPoe2.Loot.cs` / `.Shops.cs` / `.Sale.cs` / `.Npcs.cs`; tests in `DropsPoe2Tests.cs`, `LootPoe2Tests.cs`,
+`VendorsPoe2Tests.cs` (new), `ShopPoe2Tests.cs`, `SalePoe2Tests.cs`, all on fixed seeds. No new data file: everything read
+here is already in `item-types.json`, `quests.json` and `mods.json`, or is a constant with its table named below.
+
+**What the client data says** (dat.py on build 26744644; confidence high unless marked):
+
+| Fact | Table |
+|---|---|
+| The Act 1 shops are NPCShop rows 12 `G1_Weapons`, 13 `G1_Magic`, 14 `G1_Gamble` (G2_* 15–17 and so on); the rows hold no item lists. Renly has BuyItems, Una BuyItems and SellItems ("Disenchant Items"), Finn BuyItems and CurrencyExchange. | NPCShop, NPCTalk (server-objects.json) |
+| The buy price is the item's own value: the Scroll of Wisdom's GoldBaseTypePrices cost is 25 and Una sells one for 25 (public guides); GameConstants has only the sale's SellPriceMultiplier (0.11), no buy multiplier. | GoldBaseTypePrices, GameConstants |
+| The gamble bases are the 51 HiddenItem rows `…Gamble` ("Random Ring" 1000, "Random Amulet" 1500, body armour 350, gloves / boots 250 …), DropLevel 1 (the Str/Dex hybrids 4–6). | BaseItemTypes, GoldBaseTypePrices |
+| Disenchanting: rarity 1 → Transmutation Shard, 2 → Regal Shard, 3 → Chance Shard, BaseValue 1. | ItemDisenchantValues |
+| Runes: the Lesser elemental / Iron / Robust / Adept / Resolve / Tempered / Ward / Charging runes 5, Lesser Body / Mind 11, Lesser Stone / Vision 16, Lesser Rebirth / Inspiration 21, the normal tier 31–45, Greater 52–62, Perfect 65. The named, Ancient, "Rune of X", Warding, Olroth's Legacy, Warping and Aldur runes sit outside that ladder (league and boss content). Soul cores ("Soul Core of X") 35, the named ones 65. Jewels 20. Waystone Tier 1 58. ThreeToOneRecipes: 3 lesser → 1 normal → 1 greater per line (a bench recipe, not a drop). | BaseItemTypes, ThreeToOneRecipes |
+| The Act 1 bosses' MonsterVarieties Ids (Beira `Hags/UrchinHagBoss`, Candlemass `Gargoyle/GargoyleBoss/ManorGargoyleBoss`, the Crowbell `CrowBell/CrowBellBoss_`, the King in the Mists `VoodooKing/VoodooKingBoss2`/`3`, Asinia `WifeMonster/WifeMonster`, Draven `HusbandMonster/HusbandMonster`, Lachlann `BitterGuy/BitterGuyBoss` …) and their quest items (QuestItems: CroneDrop, ManorGargoyleDrop, CrowbellSkillBook, SpiritDraught1, GraveyardKey1 / 2, RingOfTheCount). Which boss drops which item is not in the data: names and public knowledge (I3-drops.md; medium-high for the King's skull, high for the rest). | MonsterVarieties, QuestItems |
+| The boss .ot files delay their drops (`set_monster_delay_item_drops_millis`: the Crowbell 1200, Candlemass 2600, the Bloated Miller 3300 ms). Not done. | monster .ot |
+
+**Drops** (`Poe2Drops`):
+- **Boss quest items.** `BossQuestItems` maps a boss variety to its quest item; `DropLoot` adds it to the kill's drops
+  unless the character has had it (`HadQuestItem`: its held or used flag, or one in the main inventory or on the ground).
+  Picking up a quest item now sets its held flag (QuestItems' TriggeredQuestFlag), as a reward given does (wave 50).
+  None of these bosses is spawned by the server yet.
+- **Runes, soul cores, jewels, waystones.** New kinds (weights 15 / 4 / 6 / 12 per mille, ours, low) picked from whatever
+  the item types hold by Id (`Socketables`: the rune ladder, the 15 generic soul cores, Ruby / Emerald / Sapphire, the
+  waystone tiers), gated by DropLevel and by `Item.CanSerialize`: the SoulCore component's data is not known, so runes
+  and soul cores only drop once their bases are in `item-types.json` and the component can be written. A jewel drops
+  magic or rare. A kind with nothing at the level takes no share and draws nothing, so wave 67's rolls are unchanged
+  until then (tested).
+- **Uniques.** `Poe2DropTables.Uniques` (`Poe2UniquePool`: entries of name, base, weight, DropLevel and an optional
+  `OnlyFrom` source, plus the builder) and `InstanceSessionPoe2.Uniques`. A gear drop is a unique at `UniqueChance`
+  0.25 % × (1 + rarity / 100) (ours, low: no public weight exists; one in 400 gear items, one in 25 from a unique boss),
+  by weight among the entries the item level reaches; a restricted entry only from its source (`Poe2DropContext.SourceId`,
+  the monster's variety). Without a pool nothing is drawn. The unique tables (wave 70) fill the pool.
+
+**Vendors** (`Poe2Shops.Stock`, per vendor by the NPC type's last segment, `VendorOf`):
+- Renly: two tabs, Weapons (One / Two Hand Mace, Warstaff, Spear, Bow, Crossbow, Quiver; 12 lines) and Armour (body,
+  helmet, gloves, boots, shield, buckler, belt; 16 lines), the wiki's "martial weapons and armours".
+- Una: Supplies (Scrolls of Wisdom, the two highest life and mana flask tiers the level reaches; restocked) and
+  Equipment (wands, staves, sceptres, foci, rings, amulets; 12 lines): "magic items merchant" (classes medium confidence).
+- Finn: Gamble, every gamble base of a released class with a base to become; bought once. A bought gamble base
+  becomes a random base of its stem (`FourBodyStrGamble` → `FourBodyStr1`, `2` …; not the hybrids), at the character's
+  level, 70 % magic, 27 % rare, 3 % unique from the pool (else rare) — the odds are ours, low.
+- Rolled lines: different bases of the classes the character's level reaches, item level = the character's level,
+  40 % magic (ours, low; campaign vendors sell normal and magic), identified, priced at `ItemValue`, sold once (the line
+  leaves the tab, S→C `0xde` with the id removed). At a level up a third of the lines reroll (`Refresh`, ours: "vendors
+  refresh a portion of their stock whenever you level up"). The stock lives in the session (an area change rolls it
+  anew); the real server keeps it per character.
+- The `0xaf` window names the NPCShop row (12 / 13 / 14).
+- Belts and sceptres are left out while their Belt / Spirit components cannot be written (`Item.CanSerialize`).
+
+**The disenchant.** Una's SellItems opens the same sale (`0xd9`, which the client shows as its Disenchant panel); only
+magic, rare and unique items go in, the vendor's side shows the shards (a rare with six explicit mods gives two, 0.1
+patch note), and Accept puts them in the main inventory (refused without room) and ends the dialogue. No gold.
+
+**Not done.** The boss drop delay; uniques until the unique tables are merged; the gambler's extra stock after unique
+kills; the stock saved per character; Finn's currency exchange; salvaging (the Salvage Bench); QuestReward offers of
+several items; omens and other league currency as drops; the official kind shares, currency weights and gold (server
+data; wave 67's numbers stand).
+
+**To check live** (`Game_POE2_TRACE=1`, a character in the camp):
+1. Renly → "Buy or Sell Items": two tabs of weapons and armour, some blue; the tooltip's price matches the window's.
+   Buy one: it leaves the tab and the gold drops by its price. Level up, open again: about a third changed.
+2. Una: Scrolls of Wisdom at 25, flasks, then caster weapons and jewellery; `0xaf` row 13. Finn: "Random Ring" and the
+   other gamble bases; buying one gives a magic or rare item of its class (note the tooltip before the buy: whether
+   the client expects the gamble base to show its own name and art).
+3. Una → "Disenchant Items": a normal item is refused; a magic item shows one Transmutation Shard on her side; Accept
+   gives it and closes the window. Note what the client's Disenchant panel sends if it is not `0xd3` / `0xd7`.
+4. With a boss spawned later: its quest item drops once; picking it up shows the quest tracker's change.
+
+## Wave 72 — crafting: every orb, the quality currencies, sockets, essences, runes and omens (2026-11-29)
+
+Static work on Steam build 26744644; nothing here has been tried live yet. Code: `Poe2Crafting.cs` (every rule),
+`Poe2CraftingData.cs` (`data/poe2/crafting.json`), `scripts/re/poe2/crafting.py`, `Poe2Currency.Apply` (the other
+currencies go to `Poe2Crafting`), `InstanceSessionPoe2.Currency.cs` (`UseItemOn`, the omens, `SavedCraft`),
+`InstanceSessionPoe2.QuestItems.cs` (`0x70` on an omen), `Models.cs` (`SavedCraft`); tests in `CraftingPoe2Tests.cs`.
+
+- **The data.** CurrencyItems' `Action` names each rule (`reroll`, `add_mod_to_rare`, `corrupt_item` ...) and
+  `CurrencyUseType` how it is used: 2 "right click this item then left click an item" (C→S `0x8f`, wave 39), 1 a
+  right-click use (the omens, `toggle_item`: C→S `0x70`, wave 50), 3 neither (shards, runes, soul cores).
+  TieredCurrency gives the Greater / Perfect orbs' minimum modifier level: Transmutation and Augmentation 44 / 70,
+  Regal, Exalted and Chaos 35 / 50. Essences (95) with EssenceMods (178) and EssenceTargetItemCategories (50 class
+  lists); SoulCores (313: 221 runes, 52 soul cores, 35 idols, ...) with SoulCoreStats (526) by SoulCoreStatCategories.
+  `crafting.py` writes the three into `data/poe2/crafting.json` (rerun it like `mods.py`). The `.it` files give the
+  augment socket limit (`Sockets socket_info`: AbstractBodyArmour and the two-handed bases list 2, the rest 1) and the
+  quality limit (`Quality max_quality = 20`). The corruption implicits are Mods Domain 1 GenerationType 5 (108 rows).
+- **The rules** (the CurrencyItems texts, quoted in `Poe2Crafting`): Regal "Upgrades a Magic item to a Rare item,
+  adding 1 modifier"; Exalted "Augments a Rare item with a new random modifier"; Chaos (PoE2's) "Removes a random
+  modifier and augments a Rare item with a new random modifier"; Alchemy "a Normal or Magic item to a Rare item with 4
+  random modifiers"; Alteration, Scouring (both exist on this build), Annulment "Removes a random modifier", Divine
+  (the explicit values), Blessed (the implicit values), Sacred (the armour's base roll), Fracturing "a rare item with
+  at least 4 modifiers", Mirror "a Mirrored copy" of a non-unique item (the copy goes to the main inventory; nothing
+  changes a mirrored item), Orb of Chance (unique or destroyed; the unique comes from `UniqueRoller`, refused without
+  it; never destroys a worn item here), Artificer's Orb (an empty augment socket up to the limit), Jeweller's Orbs (a
+  skill gem's 3 / 4 / 5 sockets), Whetstone / Scrap / Etcher / Bauble / Prism (+5 / +2 / +1 quality by rarity, up to
+  20: **unconfirmed**, PoE1's numbers). No fractured mod is removed or rerolled. Every rule refuses corrupted items
+  except where the data says otherwise; a refusal spends nothing (no answer, as wave 39).
+- **Vaal Orb** (equipment): always corrupted, then as likely (ours, **unconfirmed** odds) one of nothing, a corruption
+  implicit (a GenerationType 5 row, sent in the magic properties' enchant list, bit 6), one more augment socket past
+  the limit, or the explicit values rerolled. Corrupted is the Base component's u8 `+0xc7` bit 0, PoE1's; unchecked on
+  this build.
+- **Essences.** Lesser / normal / Greater: magic → rare, the magic mods kept, the class's guaranteed mod added (item
+  level ignored). Perfect, Corrupted and the alloys: a rare item loses a random mod that makes room for it, then gets
+  it. The mod must be in `mods.json`: the 44 essence-only rows need wave 69's table. Special rows (a notable passive,
+  the Mark of the Abyssal Lord) are refused.
+- **Runes, soul cores, idols** go into the first empty augment socket of an item their SoulCoreStats rows name (a class
+  list, or "All" / "Martial Weapon" / "Armour" by the item's components), as the socket's nested item (the Sockets
+  component, wave 46); the client computes their stats. The C→S message is taken to be `0x8f` (the rune held or in the
+  inventory, then the item). The rune items are not in `item-types.json` yet: their `SoulCore` component's data is not
+  known (Item.Payload refuses it), so this path only runs in the tests.
+- **Omens.** A right-click (`0x70`) on an omen in the main inventory makes it active (again: inactive); the next
+  currency whose rule it changes uses it and one leaves its stack (`0xde`). Supported: Whittling, Sinistral / Dextral
+  Erasure (Chaos), Alchemy, Coronation (Regal), Exaltation (Exalted), Annulment, Crystallisation (Perfect essences),
+  Greater Exaltation / Annulment, Homogenising Coronation / Exaltation (ours: the same ModType), Corruption (Vaal),
+  the Blessed (Divine), Chance. Omens are not in `item-types.json` either: their `Toggleable` component's data and the
+  active state's message are not known.
+- **Saved.** `SavedItem.Craft` (`SavedCraft`): quality, corrupted, the fractured count, mirrored, the enchants, the
+  augment sockets (0 or the rune's HASH32) and the defence roll; null for an untouched item, so old saves read as before.
+
+To check live (`Game_POE2_TRACE=1`; put the orbs in the inventory with the stash or a vendor):
+1. A Regal, an Exalted and a Chaos Orb on a magic / rare wand: two `0xde`, the tooltip's new mods and rare name.
+2. Armourer's Scrap on a normal armour: `0xde` with the Quality byte 5 and the tooltip's "Quality: +5%" (if the game
+   shows 10 %, change `NormalQuality`).
+3. Artificer's Orb on a body armour: an empty socket drawn. A "Buffer Underflow" or a wrong socket points at
+   `AugmentSocketColour` (white, 4).
+4. A Vaal Orb: "Corrupted" in the tooltip (else the Base flag differs on this build); a corruption implicit's line.
+5. A Fracturing Orb on a rare with 4 mods: the fractured line.
+6. A Mirror: the copy in the inventory, "Mirrored".
+7. Relog: quality, corruption, sockets and the fractured mod are still there.
+
+Not done: Hinekora's Lock (the foreseen result needs its window), catalysts (the quality type is the magic properties'
+bit 9, not written), the salvage bench, shards turning into orbs at a full stack (CurrencyItems FullStack_BaseItemType),
+Vaal Orbs on gems, the rune / soul core / omen item data, Chance's unique table (`UniqueRoller`), the Abyss /
+desecration omens and currencies, the Incursion and other league currencies.
+
+## Wave 75 — the boss framework (2026-11-29)
+
+Static work and unit tests on Steam build 26744644; nothing here has been tried live, and nothing about bosses is placed
+or sent unless `Game_POE2_BOSSES=1`. Code: `Poe2Bosses` (World: data/poe2/bosses.json), `BossEnginePoe2.cs` (the script
+types and the registry), `InstanceSessionPoe2.Bosses.cs` (the fight and `BossContextPoe2`), `MonsterObjectPoe2` (shared
+state values, component indexes, the no-data components), `Program.Poe2Bosses.cs` (placement), `AreaObjects.RoomPoints` /
+`Poe2Level.Points` / `RoomDef.Points` (the rooms' named points), `ServerLevelsPoe2.WithPoints`, `scripts/re/poe2/bosses.py`,
+`monster_varieties.py` (the boss varieties). Tests: `BossesPoe2Tests`, `Poe2RoomPointsTests`, `ServerLevelsPoe2Tests`.
+The per-boss work (Act 1, Acts 2–3, the rest) builds on it in waves of its own; the inventory of every boss and the API
+are in the agents' notes (`bosses/B0-bosses.md`, `bosses/B0-framework.md`).
+
+**The bosses in the data.** WorldAreas `Bosses_MonsterVarietiesKeys` names each area's boss: 69 areas outside the maps
+(Act 1 G1_1–G1_15, Act 2, Act 3, Act 4, the interludes P1–P3, the Trials of the Sekhemas `Sanctum_1–4` and of Chaos
+`G3_10`, the Abyss arenas, two test areas) and 137 map areas. Their MonsterVarieties rows carry `BossHealthBar` (409 rows
+have it), `Questflag` (the QuestFlags row the kill sets: Beira's `G1_2UrchinHagBossKilled`), the multipliers and the
+GrantedEffects (9 to 64 skills a boss; by ActiveSkills kind over the campaign: `geometry_attack` 430, `geometry_spell`
+275, `empty_action_*` 380, `melee` 201, `geometry_trigger` 155, projectiles 137, `monster_cast_ground_effect_location`
+49, `execute_geal` 48, `spawn_object` 40, `summon_specific_monsters_*` 32, `change_to_stance*` 30). Several fights are
+several varieties (Count Geonor → Geonor, the Putrid Wolf; Jamanra; Doryani → Doryani's Triumph; Tavakai's three).
+`bosses.py` writes the 83 bosses outside the maps with every skill (rows by level as `monster_varieties.py` writes an
+attack's, cast time, animation key, first-level cooldown and BaseMultiplier, the main stat set's constant stats and
+flags); poe2db's 568 life for Beira at level 2 is DefaultMonsterStats 20 × 98 % × MonsterUnique's 29.
+
+**Where a boss stands (high confidence).** The boss room's .arm has a named point `mapboss` (Clearfell's
+`1_2/Rooms/Unique/boss_hagwitch_3.arm`: (107, 135), beside its `BossRoomMinimapIcon` line at (106, 136), `HagArena` audio
+and `checkpoint2`); the capture has no boss (the server spawns it), as PoE1's Hillock at `mapboss`
+(Agents/docs/protocol/12-quests.md §6). `RoomDef` keeps the points now and `Poe2Level.Points` places them; a captured area
+takes its generation's when the grid sizes agree, else the boss stands at the room's minimap icon.
+
+**The framework the client has (BossBase.ot, high confidence).** Every campaign boss type extends
+`Metadata/Monsters/BossBase` (Beira's `Hags/HagBoss.ot`: `extends "Metadata/Monsters/Monster"`, `extends
+"Metadata/Monsters/BossBase"`). Its StateMachine shared states, documented in the file's own comments, are the whole
+boss protocol: `boss_life_bar` ("controls when to show the big life bar (also requires the checkbox in MonsterVarieties
+to be checked)"; `on_state_boss_life_bar_1` → `SetStaticLifeBarVisibilty(True)`), `hidden` (unaggro + hidden monster
+buff), `light`, `introsequence` (the boss starts in stance 2 and plays `ChangeToStance1BossFightStart` on a proximity
+trigger; BossBase's Actor has `leveled_starting_effects = "CTS1BossFightStart"`, GrantedEffects 2735), `disable_life_bar`,
+`intro_zoom`, `intro_pan`, `use_offset_camera_controller`, `door_type` (1 the force field door
+`Metadata/MiscellaneousObjects/BossForceFieldDoor`, a TriggerableBlockage; 2 the prisoner door), `roaming`,
+`first_aggro`, `room_marker`, `arena_sector_id`, `use_custom_sector_removal_handling`, `quick_death_enabled`,
+`quick_death`, `am_final_boss_in_fight`, `part_of_multiple_boss_fight`, `use_shared_skill_events`, `bb_collidable`,
+`bb_visible`, and the checkpoint state `dead` ("saved to the character checkpoint"). Its Render has
+`hide_mini_life_bar = true`, Monster `is_boss = true`, Stats `set_additional_life_scaling_index = 6` (BossLifeScalingPerLevel).
+The server sets these with the StateMachine component update (`0x2f9`, the creation layout with flag 0x02, as the
+checkpoints): `boss_life_bar` 1 and `first_aggro` 1 when the fight starts, `door_type` when the script has one, `dead` 1 at
+the death, `boss_life_bar` 0 on a reset. The client also has `BossBarDisplay::AddEntity(GameObject const&)` (lambda RTTI
+`0x14445cbf0`, its std::function target at `0x1403cadf0`, made in `0x1403a78a0`, which first tests the object's `+0xc8`);
+which component calls it was not traced.
+- **Voice lines and telegraphs are the client's.** The boss .ot ties its lines to its skills
+  (`on_effect_start_GTCarrionCroneWolfSummon = { PlayTextAudio( CarrionCroneSummonWolvesRandom, … ) }`, `Life
+  on_death = { … PlayTextAudio( CarrionCroneDeath, … ) }`), and a skill's ground decals and effects come with its action:
+  the server sends the action (`0x1c8` with the skill's Actor id and the aimed cell) and times the hit.
+- **The no-data components.** Boss types add `Preload` (every one), `ControlZone`, `Transitionable`, and a few `NPC`,
+  `InteractionAction`, `MinimapIcon`, `TriggerableBlockage`, `SectorEvents`, `Brackets` or shared timers. Preload's two .ot
+  type vtables (`0x1433b99a0`, `0x1433b9a88`, name getter `0x141701650`) have `ret 0` as slot 19, the component builder:
+  the client builds no Preload component, so it takes neither bytes nor a component index. ControlZone is built and reads
+  nothing (wave 27). With the switch on, `MonsterObjectPoe2` accepts both; 69 of the 78 boss types outside the maps can then be
+  written; blocked: the Crowbell (SectorEvents), Doryani in the past and Jamanra the Risen King (NPC, InteractionAction),
+  the Mastodon (Brackets), the Bodach and Yama (MinimapIcon), Diamora (TriggerableBlockage), the two Viper Napuatzi (a shared
+  timer).
+
+**The server's fight** (`InstanceSessionPoe2.Bosses.cs`; numbers ours unless said):
+1. *Placement* (Gateway): each boss of the area's row not killed in this instance, at the next `mapboss` point; unique
+   (wave 66); its Actor list holds every skill of bosses.json in order (ids `0x102` + k), the first with the melee's
+   numbers, so any action names a skill the client knows. A script's `Adds` and `NextVariety` are created as dormant
+   monsters at the boss's cell (their types registered on entering, the objects sent when woken).
+2. *Start*: the player within the script's trigger (else the variety's MaxAgroRange) or a hit; the intro action if the
+   script names one, the bar.
+3. *Moves*: every decision (0.25 s) when free, the current phase's moves whose cooldown is over and whose range fits, by
+   weight; the action, then the hit after its delay (the telegraph time): a melee on the player still in reach, a circle
+   at the aimed cell, a cone or a line from the boss, a shot (wave 45's flight), repeated `Hits` times. The damage is the
+   melee's (level Damage × DamageMultiplier × rarity, × `Game_POE2_MONSTER_DAMAGE`) × (1 + the skill's BaseMultiplier /
+   10000) unless the script says. No move fits: it walks to the player.
+4. *Phases*: entered at their life fraction; a hit that would cross the threshold leaves the boss at it; on entering,
+   shared states, an optional action, an untargetable time.
+5. *Death*: `dead` 1, the kill flag and the script's flags (saved, sent; the NPCs they move are created again), the
+   Gateway remembers the kill for the instance, the second stage is woken. The drop is the boss drop of wave 67.
+6. *Reset*: Resurrect at Checkpoint, or the player out of the script's arena for its time: back to the spawn, full life,
+   phase one, the bar off.
+7. *Without a script* a boss fights from its data (`BossScriptPoe2.FromData`): its melee, its projectile skills, and an
+   area at the target for its other starting skills with their radius stat, each with its cooldown or 4 s.
+
+**Not done / not known.** Ground effects that stay (`monster_cast_ground_effect_location`: GroundEffects objects), the
+`geometry_trigger` / `execute_geal` / `spawn_object` parts of a skill (they follow events in the .ais / .ots, server
+files not in the bundles: the scripts stand in for them), the intro skill (`CTS1BossFightStart` is not among a variety's
+GrantedEffects: whether the server must add it to the Actor list is not known, so no intro action by default), arena
+doors and the instant-teleport sectors, the BossRoomMinimapIcon's `boss_dead` (the object is `server_only`), damage to
+minions from boss moves, boss loot tables (uniques, quest items).
+
+**To check live** (`Game_POE2_BOSSES=1`, `Game_POE2_TRACE=1`; Clearfell with its capture and the generator on):
+1. The log has `boss Beira of the Rotten Pack at (x, y)` and no "Buffer Underflow" on her creation (25 shared states,
+   Preload and the 21 skill records); a stop there points at the Actor list (try a boss with fewer skills) or Preload.
+2. Walking up: her name plate and the big life bar at the top on `boss_life_bar` 1 (if not, compare the component index
+   12 against the client's list).
+3. Her moves: animations with their ice decals and voice lines; standing in a decal costs life, walking out of it does
+   not.
+4. Her death: `G1_2UrchinHagBossKilled` in the quest flags, the drop, no respawn on re-entry into the instance.
+
+## Wave 76 — the Act 1 bosses (2026-11-29)
+
+Static work on Steam build 26744644, on wave 75's framework; nothing here has been tried live yet, and it all sits
+behind wave 75's `Game_POE2_BOSSES=1` (off by default). Code: `Protocol/Instance/Bosses/BossesAct1.cs`
+(`RegisterAct1Bosses`, `Act1BossScripts`), tests in `BossesAct1Poe2Tests.cs`. Per-boss research, sources and live steps:
+the B1 notes (scratchpad `bosses/B1-act1.md`), summarised here.
+
+**Which bosses.** The thirteen WorldAreas G1_* `Bosses_MonsterVarietiesKeys` (the Bloated Miller, Beira of the Rotten
+Pack, the Devourer, the Brambleghast, the Rust King, the Rotten Druid (G1_6 and G1_10), Lachlann of Endless Lament,
+Draven, Asinia, the Crowbell, the Executioner, Candlemass, Count Geonor), the King in the Mists (Freythorn; not in the
+column, a ritual boss) and the phase forms and second bodies: the Devourer's tail, Geonor, the Putrid Wolf, the
+treant King. Each script is registered under the campaign row and its `CampaignSTANDALONE` copy (same effects).
+
+**What the data gives** (dat.py; high confidence):
+- *Life*: DefaultMonsterStats life × LifeMultiplier × 29 (wave 66's unique rarity). The Bloated Miller at level 1:
+  15 × 1.05 × 29 = 457, poe2wiki's 457; Beira 568 (poe2db). poe2db's own figure is before the rarity (Geonor 318).
+- *Moves*: each variety's GrantedEffects; every move of the scripts names one of them (a test checks it against the
+  game's list), with the effect's GEPL cooldown and its BaseMultiplier as the damage (the framework's default) unless
+  the move says otherwise (a triggered part's multiplier: the Miller's saw, the Brambleghast's hammer vines ×4.2).
+- *Kill flags*: MonsterVarieties `Questflag` (`G1_2UrchinHagBossKilled` ...; the framework sets it) and the quest
+  flags the NPCs read, set with it (`KillFlags`): MillerDefeated, MudBurrowerQuestDefeatedMudBurrower,
+  TreeOfSoulsRedValeBossSlain, BitterGuyDestroyed / HusbandDefeated / WifeDefeated, EinharCrowbellSlain,
+  CanopyQuestBossDefeated, ExecutionerSlain, IronCountKilled.
+- *Adds*: the summon skills' `alternate_minion` → SummonedSpecificMonsters → MonsterVarieties (Beira's
+  `RottenWolfHagSummonedDead`, the Devourer's `HuhuGrubLarvaeEmergeSummoned1_`, Lachlann's wife ghost and surge, the
+  Rotten Druid's `FungusBehemothVine`, Asinia's `WifeMonsterBoneWall`); the Miller's and the Rust King's name a
+  GameObjectRegister entry, taken as `LumberingDrownedUnarmedHighAggroRangeMiller` and `RustedSoldierOneHandSwordBoss`
+  (medium).
+- *States* (the `.ot`): `sitting` (Geonor on his chair), `faded` (the Brambleghast), `pre_emerge_hidden` (the Rust King
+  until the obelisks), `hiddenz` / `with_bell` / `enrage` (the Crowbell), `raising_wolves` (Beira), `spirits` (Draven,
+  Asinia), `big_wolf_time` / `removed` (Geonor's transformation: `removed` takes away his collision and rendering).
+- *Voice lines* come with the actions (the `.ot`s' `on_effect_start_*` / animation events), e.g. "Saw you in half!",
+  "No noose this time. I'll remove your head myself!".
+
+**What is ours** (the `.ais` are not in the bundles): the thresholds from the guides (Beira's phase 2 at 80 %, the
+Devourer's tail at 75 %, Draven and Asinia's spirits at 75 %, the King in the Mists' treant at 25 %, Geonor's wolf at
+33 % (poe2wiki; maxroll says 25 %), the Putrid Wolf's Blood Moon at 50 %); the Miller's enrage, the Crowbell's bell and
+the Executioner's "I grow impatient!" at 50 % (no source has a number); every radius, cone, line, telegraph time and
+weight (from the guides' descriptions and the skills' range stats).
+
+**Beira's moves, after a public guide** (\"Rotten!\" / \"Swell!\" / \"Be still!\" / \"Feed!\" are the lines her .ot plays on
+`GTCarrionCroneIceSpikeField` (and `…EnemyTargeted`), `GTCarrionCroneFrostWaves`, `EGCarrionCroneCorpseDetonate` and
+`GTCarrionCroneWolfSummon`): Ice Spikes are 9 (round the player) or 18 (round her) small runes scattered with gaps that
+impale after 2.7 s (`ScatterCircles`); Creeping Frost Nova charges 1 s, then a ring crawls out at 9 cells/s to 30 cells,
+hitting every 0.35 s a player within 3 cells of its front (`CreepingNova`: several instances, none inside or outside
+the ring); AoE Spikes are three large circles (9 cells, one on the player) exploding after 2 s; the wolf summon deals no
+damage. Her hits should Chill and Freeze: the framework's hits carry no ailment on the player yet (needs player
+ailments). Where the client draws the runes, and whether it matches the server's random spots, is to see live.
+
+**Spell damage.** The spell moves (Beira's spear, shards, cone, runes, nova and detonation; the Brambleghast's orb; the
+Rotten Druid's mortars; Asinia's runes, bone cone and bone storm; the King's projectiles and spore bomb; Candlemass's
+breath and candle mortar; the Putrid Wolf's breath and moonbeams) hit for the monster spell formula B3 matched against
+poe2db (wave 78): float × BaseEffectiveness × (3.885209 + 0.3885 (L − 1)) × 1.0175^(L − 1), no DamageMultiplier, then
+the unique −35 % and the playability scale every monster hit takes (`Act1BossScripts.SpellDamage`; a move's `.Spell(…)`
+keeps its shape and resolves it with that damage). Attack moves keep the framework's hit (Damage × DamageMultiplier).
+
+**Basic actions.** Several `.ot`s declare `basic_action` stance changes and emerges (Beira and the Miller ChangeToStance1 /
+2, the Executioner 1–3, Candlemass 3, the Crowbell 1–4, the Devourer's head and tail and the Putrid Wolf Emerge): Beira's
+phase 2 likely plays ChangeToStance2. Wave 75 sends GrantedEffects actions only, so they are listed
+(`Act1BossScripts.BasicActions`) and not played yet.
+
+**Transformations.** Count Geonor at 33 % and the King in the Mists at 25 % call `Act1BossScripts.Transform`: the first
+form's bar off, its hiding states set, untargetable and idle for good, and the next variety (pre-placed dormant from
+`NextVariety`) woken at its cell with its own full bar. The second form's death sets the fight's kill flag.
+
+**Not done / limits.** The King's teleports and dashes, hexes (Ritual of Dance / Meditation), the Rotten Druid's
+warp and teleport, Asinia's body swap teleport (played as a melee), the Devourer's burrow (no untargetable time under
+ground), the Brambleghast's orb (a straight shot), lingering ground effects (wave 75: GroundEffect objects), the
+Eternal Knights of the graves, the Executioner's reinforcements by script (a summon here), the Count's intro action
+(`CTS1BossFightStart` is not among his effects). The Crowbell's type is not creatable yet (SectorEvents, wave 75).
+The Mud Burrow (G1_3), the Grim Tangle (G1_6), the Cemetery (G1_7), the Mausoleum and the Tomb (G1_8, G1_9), the
+Hunting Grounds (G1_11), Freythorn (G1_12) and Ogham Village (G1_13_2) are not generated yet (wave 65): their scripts
+are ready for when they are.
+
+**To check live** (`Game_POE2_BOSSES=1`, `Game_POE2_TRACE=1`):
+1. The Riverbank: the Bloated Miller stands up as you come near (bar, orange name, 457 life at level 1), saws in a
+   line, charges, raises Drowned every 12 s or so; below half he uses the enraged charge. Killing him sets
+   MillerDefeated (the camp's reward dialogue opens).
+2. Clearfell: Beira's ice spikes under the player, the shard semicircle; at 80 % her wolves rise and the arena fills
+   with runes. The kill: `G1_2UrchinHagBossKilled`.
+3. The Grelwood's boss room (when the exit is generated) and the Red Vale: the Brambleghast appears from `faded`, the
+   Rust King emerges; their adds.
+4. Ogham Manor: Candlemass; Count Geonor gets up from his chair, at a third of his life he vanishes and the Putrid
+   Wolf appears with a full bar; its death sets `G1_15BaronBossKilled` and IronCountKilled.
+For each: whether the client plays each action (an unknown skill id leaves the boss frozen), whether the telegraphs
+match the server's hit times, and the hit damage against poe2db's numbers.

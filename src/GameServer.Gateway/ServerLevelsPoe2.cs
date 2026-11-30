@@ -1,0 +1,200 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+using GameServer.Data.Ggpk;
+using GameServer.Data.Terrain.Generation;
+using GgDump;
+
+/// <summary>Server-side level generation for the PoE2 client (Agents/docs/re/011-level-generation.md §7, PoE2;
+/// PORTING-POE2.md, wave 65), the PoE2 counterpart of <see cref="ServerLevels"/>: the Gateway generates an area's walk
+/// grid, server objects and exit rooms itself from PoE2's game files (the Steam install's Bundles2, env
+/// Game_POE2_BUNDLES; Node and Tools/ooz for the Oodle blocks) instead of reading its walk-map capture
+/// (data/walkability/&lt;area&gt;_seed&lt;seed&gt;.bin / .json / .objects.json, scripts/walkmaps/poe2_walkmap.py).
+/// <list type="bullet">
+/// <item>A capture, when present, wins (<see cref="Mode.Fallback"/>, the default); env Game_POE2_SERVER_LEVELS=1 prefers
+/// the generator (<see cref="Mode.Prefer"/>, for testing), =0 turns it off.</item>
+/// <item>Each (area, seed) is generated once, off the connection's thread, one at a time (the game file caches are not
+/// thread-safe), and kept while among the last <see cref="Kept"/>; the time is logged.</item>
+/// <item>An area with a capture and an exit no hand-written rule names (Poe2Areas.ExitRules) is generated too, for its
+/// exit rooms' connection indexes.</item>
+/// <item><see cref="CheckCaptures"/> (started with the PoE2 Gateway, env Game_POE2_LEVEL_CHECK=0 skips it) compares the
+/// generation of every captured Act 1 (area, seed) with its capture and logs the result, so drift shows up.</item>
+/// </list></summary>
+sealed class ServerLevelsPoe2
+{
+    public enum Mode { Off, Fallback, Prefer }
+
+    /// <summary>What an area is served from: <paramref name="Source"/> says which ("capture", "generated", "none"); the
+    /// walk grid (null: walks go through walls), the objects (null: none placed) and the exit rooms' connection
+    /// indexes (room path → K, for Poe2Areas.Exits).</summary>
+    public sealed record AreaData(string Source, byte[]? Cells, int Width, int Height, IReadOnlyList<Poe2Areas.PlacedObject>? Objects,
+        IReadOnlyDictionary<string, int> Entrances)
+    {
+        public Func<int, int, bool>? Walkable => Cells is null ? null : InstanceSessionPoe2.Walkable(Cells, Width, Height);
+
+        /// <summary>The rooms' named points of the generated level (a boss room's "mapboss", wave 75); a capture has
+        /// none of its own, the generation's are added when the boss framework asks (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
+    }
+
+    /// <summary>The area's data with the generated level's room points (the boss framework, wave 75): a generated
+    /// area has them already; a captured one gets those of its generation at the same seed, when the generation is on
+    /// and matches the capture's walk grid size (else none).</summary>
+    public async Task<AreaData> WithPoints(AreaData data, string area, uint seed)
+    {
+        if (data.Points.Count > 0 || data.Source != "capture" || Policy == Mode.Off) return data;
+        if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
+        return data with { Points = level.Points };
+    }
+
+    public const int Kept = 8;
+    const string DefaultBundles = @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
+
+    public Mode Policy { get; }
+    readonly string _folder;
+    readonly Func<string, uint, Poe2Level> _generate;
+    readonly Action<string> _log;
+    readonly ConcurrentDictionary<(string Area, uint Seed), Task<Poe2Level?>> _levels = new();
+    readonly Queue<(string Area, uint Seed)> _order = new();
+    readonly SemaphoreSlim _gate = new(1, 1);
+    readonly IReadOnlyDictionary<string, int> _none = new Dictionary<string, int>();
+
+    public ServerLevelsPoe2(Mode policy, string folder, Func<string, uint, Poe2Level> generate, Action<string>? log = null)
+    {
+        Policy = policy;
+        _folder = folder;
+        _generate = generate;
+        _log = log ?? (line => Console.WriteLine($"[gateway] poe2 levels: {line}"));
+    }
+
+    /// <summary>The Gateway's: data/walkability, Game_POE2_SERVER_LEVELS, PoE2's files opened on the first generation.</summary>
+    public static ServerLevelsPoe2 Shared => SharedLevels.Value;
+
+    static readonly Lazy<ServerLevelsPoe2> SharedLevels = new(() =>
+        new(ModeOf(Environment.GetEnvironmentVariable("Game_POE2_SERVER_LEVELS")), "data/walkability", GenerateFromGameFiles));
+
+    internal static Mode ModeOf(string? value) => value switch { "1" => Mode.Prefer, "0" => Mode.Off, _ => Mode.Fallback };
+
+    static string Bundles => Environment.GetEnvironmentVariable("Game_POE2_BUNDLES") is { Length: > 0 } b ? b : DefaultBundles;
+
+    static readonly Lazy<(TerrainCache Files, Func<string, byte[]?> Read)> GameFiles = new(() =>
+    {
+        var oodle = new NodeOodleDecoder("node", Path.GetFullPath(Path.Combine("Tools", "ooz", "ooz_worker.mjs")));
+        var fs = GameFileSystem.OpenBundles(Bundles, oodle);
+        byte[]? Read(string path) => fs.TryReadFile(path, out var d) ? d : null;
+        return (new TerrainCache(Read), Read);
+    });
+
+    static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);
+
+    /// <summary>The generated level of (area, seed), or null when the generation is off or fails (logged once).</summary>
+    public Task<Poe2Level?> Generated(string area, uint seed)
+    {
+        if (Policy == Mode.Off) return Task.FromResult<Poe2Level?>(null);
+        lock (_order)
+        {
+            if (_levels.TryGetValue((area, seed), out var known)) return known;
+            var task = Task.Run(() => Generate(area, seed));
+            _levels[(area, seed)] = task;
+            _order.Enqueue((area, seed));
+            while (_order.Count > Kept) _levels.TryRemove(_order.Dequeue(), out _);
+            return task;
+        }
+    }
+
+    async Task<Poe2Level?> Generate(string area, uint seed)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var level = _generate(area, seed);
+            _log($"generated {area} seed {seed} in {level.Milliseconds} ms: {level.Width}x{level.Height} cells, " +
+                 $"{level.Objects.Count} objects, {level.Doodads} doodads, tile hash {level.TileHash}");
+            foreach (var note in level.Notes.Where(n => n.StartsWith("doodad stage stops", StringComparison.Ordinal))) _log($"{area} seed {seed}: {note}");
+            return level;
+        }
+        catch (Exception e)
+        {
+            _log($"{area} seed {seed} not generated ({e.GetType().Name}: {e.Message.Split('\n')[0]})");
+            return null;
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>What (area, seed) is served from (see the class summary).</summary>
+    public async Task<AreaData> Load(string area, uint seed)
+    {
+        byte[]? cells = LoadCells(_folder, area, seed, out int w, out int h);
+        var objects = Poe2Areas.LoadObjects(area, seed, _folder);
+        bool captured = cells is not null || objects is not null;
+        if (Policy == Mode.Prefer || (Policy == Mode.Fallback && !captured))
+        {
+            if (await Generated(area, seed) is { } level) return From(level);
+            // The generation failed: the capture, if any, still serves.
+        }
+        var entrances = _none;
+        if (Policy != Mode.Off && objects is not null && Poe2Areas.ById(area) is { } known && !Poe2Areas.ExitsRuled(known, objects)
+            && await Generated(area, seed) is { } forExits)
+            entrances = Entrances(forExits);
+        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances);
+    }
+
+    internal static AreaData From(Poe2Level level) =>
+        new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level)) { Points = level.Points };
+
+    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
+
+    static Poe2PlacedObject ToData(Poe2Areas.PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
+
+    internal static IReadOnlyDictionary<string, int> Entrances(Poe2Level level) =>
+        level.Entrances.ToDictionary(e => e.Key, e => e.Value.Index, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Generates (area, seed) and compares it with its capture; the line logged, or null without a capture.</summary>
+    public async Task<string?> Check(string area, uint seed)
+    {
+        if (LoadCells(_folder, area, seed, out int w, out int h) is not { } cells) return null;
+        var objects = Poe2Areas.LoadObjects(area, seed, _folder);
+        string line;
+        if (await Generated(area, seed) is not { } level) line = $"self-check {area} seed {seed}: not generated, the capture serves";
+        else
+        {
+            var (same, report) = level.Check(cells, w, h, objects?.Select(ToData).ToList());
+            line = $"self-check {area} seed {seed}: generation {(same ? "matches" : "DIFFERS FROM")} the capture: {report}";
+        }
+        _log(line);
+        return line;
+    }
+
+    /// <summary><see cref="Check"/> for every captured (area, seed) of Act 1 in the folder, one after the other.</summary>
+    public async Task<IReadOnlyList<string>> CheckCaptures()
+    {
+        var lines = new List<string>();
+        if (Policy == Mode.Off || !Directory.Exists(_folder)) return lines;
+        foreach (var area in Poe2Areas.Act1)
+            foreach (var bin in Directory.EnumerateFiles(_folder, $"{area.Id}_seed*.bin").Order(StringComparer.Ordinal))
+                if (uint.TryParse(Path.GetFileNameWithoutExtension(bin)[(area.Id.Length + "_seed".Length)..], out uint seed)
+                    && await Check(area.Id, seed) is { } line)
+                    lines.Add(line);
+        return lines;
+    }
+
+    /// <summary>A capture's walk grid (&lt;area&gt;_seed&lt;seed&gt;.bin of the .json's w × h), or null.</summary>
+    internal static byte[]? LoadCells(string folder, string area, uint seed, out int w, out int h)
+    {
+        (w, h) = (0, 0);
+        string bin = Path.Combine(folder, $"{area}_seed{seed}.bin"), meta = Path.ChangeExtension(bin, ".json");
+        if (!File.Exists(bin) || !File.Exists(meta)) return null;
+        try
+        {
+            var m = JsonDocument.Parse(File.ReadAllText(meta)).RootElement;
+            (w, h) = (m.GetProperty("w").GetInt32(), m.GetProperty("h").GetInt32());
+            byte[] cells = File.ReadAllBytes(bin);
+            return cells.Length == w * h ? cells : null;
+        }
+        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+}

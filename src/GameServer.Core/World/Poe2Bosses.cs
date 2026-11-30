@@ -1,0 +1,123 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GameServer.Core.Protocol.Instance;
+
+namespace GameServer.Core.World;
+
+/// <summary>
+/// The PoE2 bosses (PORTING-POE2.md, wave 75): data/poe2/bosses.json (scripts/re/poe2/bosses.py), one entry per
+/// MonsterVarieties row that WorldAreas lists as an area's boss outside the maps, with its skills (GrantedEffects) and
+/// the quest flag its death sets. The boss framework (<see cref="BossScriptPoe2"/>) and the Gateway read it.
+/// </summary>
+public sealed class Poe2Bosses
+{
+    public const string DefaultPath = "data/poe2/bosses.json";
+
+    /// <summary>Whether the boss framework runs (env <c>Game_POE2_BOSSES=1</c>; off by default: nothing about bosses is
+    /// placed or sent, and the generic monster AI runs as before).</summary>
+    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSSES") == "1";
+
+    /// <summary>A boss skill: its GrantedEffects row and Id, ActiveSkills Id, cast time, animation key, rows by level
+    /// ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL row per AdditionalStatSets
+    /// entry]), the first level's cooldown and BaseMultiplier (1/10000 more damage), the main stat set's constant stats
+    /// and implicit flags, and whether it has a MinionType.</summary>
+    public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
+        int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
+        bool Minion = false)
+    {
+        /// <summary>A constant stat of the main set, or <paramref name="fallback"/>.</summary>
+        public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;
+
+        /// <summary>Whether the skill is a move a boss starts itself (an attack, a spell, an animation that fires its
+        /// triggered parts), not a part triggered by another (geometry_trigger, move_daemon, execute_geal, spawn_object,
+        /// the stance changes).</summary>
+        public bool IsMove => Active switch
+        {
+            "melee" or "geometry_attack" or "geometry_spell" or "monster_projectile_spell" or "monster_projectile_weapon"
+                or "monster_mortar" or "dash_to_target" or "dash_attack_to_target" or "table_charge" or "shield_charge"
+                or "geometry_projectiles_attack" or "geometry_projectiles_spell" or "monster_cast_ground_effect_location"
+                or "summon_specific_monsters_on_target" or "summon_specific_monsters_in_front" or "leap_slam"
+                or "effect_driven_attack" or "effect_driven_spell" or "geometry_spell_channelled" or "trigger_beam" => true,
+            _ => Active.StartsWith("empty_action_", StringComparison.Ordinal),
+        };
+
+        /// <summary>The row of the highest level not above <paramref name="level"/> (the first without).</summary>
+        public int[]? RowAt(int level) =>
+            Levels.Length == 0 ? null : Levels.Where(r => r[0] <= level).DefaultIfEmpty(Levels[0]).MaxBy(r => r[0]);
+    }
+
+    /// <summary>Where a boss stands: a WorldAreas Id and its AreaLevel.</summary>
+    public sealed record AreaEntry(string Area, int Level);
+
+    /// <summary>A boss: its MonsterVarieties Id, row and Name, its areas, the QuestFlags Id its death sets (MonsterVarieties
+    /// Questflag), BossHealthBar, its multipliers (percent) and its skills in GrantedEffects order.</summary>
+    public sealed record Boss(string Id, int Row, string Name, IReadOnlyList<AreaEntry> Areas, string? KillFlag, bool Bar,
+        int LifeMultiplier, int DamageMultiplier, IReadOnlyList<Skill> Skills)
+    {
+        /// <summary>The Actor skill id of a skill (GrantedEffects Id), as <see cref="Poe2Bosses.SkillsFor"/> numbers them;
+        /// null when the boss has no such skill.</summary>
+        public uint? SkillId(string effectId)
+        {
+            for (int k = 0; k < Skills.Count; k++)
+                if (string.Equals(Skills[k].Id, effectId, StringComparison.Ordinal)) return ActorSkillsPoe2.FirstSkillId + (uint)k;
+            return null;
+        }
+    }
+
+    sealed record File_(List<Boss> Bosses);
+
+    readonly Dictionary<string, Boss> _byId;
+    readonly Dictionary<string, List<Boss>> _byArea;
+
+    public Poe2Bosses(IEnumerable<Boss> bosses)
+    {
+        _byId = new(StringComparer.OrdinalIgnoreCase);
+        _byArea = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var b in bosses)
+        {
+            _byId[b.Id] = b;
+            foreach (var a in b.Areas)
+                (_byArea.TryGetValue(a.Area, out var list) ? list : _byArea[a.Area] = []).Add(b);
+        }
+    }
+
+    public static readonly Poe2Bosses Empty = new([]);
+
+    public int Count => _byId.Count;
+    public IEnumerable<Boss> All => _byId.Values;
+
+    public Boss? Find(string? varietyId) => varietyId is not null && _byId.TryGetValue(varietyId, out var b) ? b : null;
+
+    /// <summary>The bosses WorldAreas names for an area (its Id), in the file's order.</summary>
+    public IReadOnlyList<Boss> InArea(string area) => _byArea.TryGetValue(area, out var list) ? list : [];
+
+    static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
+
+    /// <summary>The table from data/poe2/bosses.json, or <see cref="Empty"/> without the file.</summary>
+    public static Poe2Bosses Load(string path = DefaultPath) =>
+        File.Exists(path) ? Parse(File.ReadAllText(path)) : Empty;
+
+    public static Poe2Bosses Parse(string json) =>
+        new(JsonSerializer.Deserialize<File_>(json, JsonOptions)?.Bosses ?? []);
+
+    /// <summary>
+    /// The boss's Actor skill records at a level: every skill of <see cref="Boss.Skills"/>, in order, from
+    /// <see cref="ActorSkillsPoe2.FirstSkillId"/> (0x102) on, each with its rows (the GESSPL row per AdditionalStatSets
+    /// entry, the minion list for a MinionType: a record missing either stopped the client, wave 23), the first carrying
+    /// <paramref name="attack"/>'s numbers as a monster's melee does. A skill without level rows is skipped but keeps its
+    /// number (its id is never used for an action).
+    /// </summary>
+    public static IReadOnlyList<GrantedSkillPoe2> SkillsFor(Boss boss, int level, Poe2Monsters.Attack? attack)
+    {
+        var skills = new List<GrantedSkillPoe2>();
+        for (int k = 0; k < boss.Skills.Count; k++)
+        {
+            if (boss.Skills[k].RowAt(level) is not { } row) continue;
+            var stats = attack is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null;
+            skills.Add(new GrantedSkillPoe2(ActorSkillsPoe2.FirstSkillId + (uint)k, (uint)row[1], (uint)Math.Max(0, row[2]),
+                AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(r => (uint)Math.Max(0, r))] : null,
+                Minion: boss.Skills[k].Minion, Stats: skills.Count == 0 ? stats : null));
+        }
+        return skills;
+    }
+}

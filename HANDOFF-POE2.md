@@ -41,21 +41,31 @@ passive tree allocates and refunds nodes, saves them, and their stats reach the 
 | Player object, inventories, enter area | Done. The player has the saved name, class (object type) and level, and its class's base life, mana and attributes at that level, plus its passives (no items) | `PlayerObjectPoe2.cs`, `Poe2CharacterStats.cs`, `InstanceInventoriesPoe2.cs`; waves 9–10, 16–17 |
 | Lockstep frames (`0x2f5` / `0x2f4`) | Done; the world is drawn | wave 11 |
 | Movement (C→S `0x63`, S→C `0x64`) | Done, with a server-side walk estimate | `InstanceMovementPoe2.cs`, `DirectionWalk.cs`; wave 12 |
+| Sprinting | Holding Space after a dodge roll: the player's Stats get `is_sprinting` and +50 % movement speed, the walk estimate follows; ends on release, stop or another skill. Not tried live | `InstanceSessionPoe2.Sprint.cs`; wave 43 |
 | Gateway in PoE2 mode | `Game_CLIENT=poe2` | `Program.Poe2.cs`, `InstanceSessionPoe2.cs`; wave 13 |
-| Walkability | Clearfell Encampment and Clearfell (seed 1); the estimate stops at walls (median 2 cells off live) | `scripts/walkmaps/poe2_walkmap.py`, `AreaLayouts.LoadCells`; wave 14 |
-| Exits, change of area | Town ↔ Clearfell: exits from a capture of the level generation, `0x2f1` / `0x29` transfer, arrival by the exit back. Exits are taken by walking into them | `AreaTransitionObjectPoe2.cs`, `Poe2Areas.cs`, `poe2-walkmap.js`; wave 19 |
+| Walkability | Clearfell Encampment, Clearfell and the Grelwood from their captures (seed 1); without a capture the Gateway generates the area itself (waves 65, 76: all 17 Act 1 areas generate at seed 1). The four captured areas' generation (G1_town, G1_2, G1_3, G1_4) matches their captures cell for cell and object for object; `Game_POE2_SERVER_LEVELS=1` prefers the generator, a start-up self-check logs any drift. The estimate stops at walls (median 2 cells off live). Generated areas untested live | `scripts/walkmaps/poe2_walkmap.py`, `ServerLevelsPoe2.cs`, `Poe2Level.cs`; waves 14, 65, 76 |
+| Exits, change of area | Town ↔ Clearfell ↔ the Grelwood: exits from a capture of the level generation, or from the server's own generation (wave 65: each exit room's graph node "entranceK" is the area's K-th connection; the hand rules of `Poe2Areas.ExitRules` still win), `0x2f1` / `0x29` transfer, arrival by the exit back. Exits are taken by walking into them | `AreaTransitionObjectPoe2.cs`, `Poe2Areas.cs`, `poe2-walkmap.js`, `Poe2Level.FindEntrances`; waves 19, 65 |
 | Monsters | Placed from the captures at the area's level: types (`0x21`), blob, wake zone. No AI, attacks or hits; life is a placeholder | `MonsterObjectPoe2.cs`, `Poe2Monsters.cs`, `scripts/re/poe2/monster_varieties.py`; wave 20 |
 | Skills, skill bar, attacks | Punch and the dodge roll in the Actor; the picker's list `0x66`, slot binding `0x5c`, skill use `0x1a5` echoed with `0x1c8` for targeted uses. No damage; slots kept per session only | `SkillsPoe2.cs`, `Poe2StartingSkills.cs`, `InstanceSkillsPoe2.cs`, `scripts/re/poe2/dat.py`; wave 21 |
 | Hits, monster death | Punch hits land after the approach (`0x1cf` life, `0x1d3` stats); monster life from DefaultMonsterStats × LifeMultiplier; death at 0. No loot, no action hit `0x1fb` | `InstanceCombatPoe2.cs`, `InstanceSessionPoe2.cs`, `Poe2Monsters.cs`; wave 22 |
-| Monster AI, player death | Aggro, chase (MoveTo `0x1e0`, no pathing), swings (`0x1c8`) and hits on the player; the death screen `0x6d`, resurrect C→S `0x6c` (teleport `0x1dd`) | `InstanceSessionPoe2.Monsters.cs`, `Poe2Monsters.AttackOf`; wave 23 |
+| Monster AI, player death | Aggro, chase (MoveTo `0x1e0`, no pathing), swings (`0x1c8`) and hits on the player; the death screen `0x6d`, resurrect C→S `0x6c` (teleport `0x1dd`). Ranged monsters (Vile Imps) throw their projectile skill from range, the shot flies and can be dodged, its hit sends `0x1cd` from the monster (wave 45, untested live) | `InstanceSessionPoe2.Monsters.cs`, `Poe2Monsters.AttackOf` / `RangedOf`; waves 23, 45 |
+| Quest reward items | Una's QuestReward option (offer UnaLute) puts the Book of Specialisation in the main inventory (`0xde`); a right-click on a quest item there (C→S `0x70`, the inventory panel's use message on build 26744644) consumes it and sets its QuestItems "used" flag (`UnaSkillBookUsed`), which grants the QuestStaticRewards points and stats; `Game_POE2_QUEST_FLAGS` gives flags for testing (the lute is in an area not served). Offers of several items, boss drops (the Crowbell's book) not done; untested live | `InstanceSessionPoe2.QuestItems.cs`, `Poe2Quests.cs`, `scripts/re/poe2/quests.py`, `server_objects.py`, `item_types.py`; wave 50 |
+| Ctrl + click | The grids' Ctrl + click handler (`0x140476f80`) decoded: with the vendor window open a main inventory item is sold (C→S `0xad`, priced as the held-item sale); with the stash open an item moves into the tab shown (`0x101`), its affinity tab (`0x102`) or out of a tab (`0x106`). No quick equip exists in the handler; the Ctrl + click buy's message is not found. Untested live | `InstanceSessionPoe2.Stash.cs`, `InstanceSessionPoe2.Shops.cs`, `InstanceStashPoe2.cs`; wave 52 |
+| Microtransaction shop | The catalogue is the client's own (web, cached in `%LOCALAPPDATA%`); the server answers the balance (`0x144` → `0x14a`), the owned lists (`0x225` → `0x227`, then `0x229` before `0x228`: the missing `0x229` was the shop crash) and purchases (`0x140` → `0x141`, then the balance and lists): a cosmetic (an MtxTypes row, `data/poe2/mtx.json`) is paid from the account's shop points and owned; a bundle (`data/poe2/mtx-bundles.json`) owns all its cosmetics for its one price, but one with a stash tab, slot or mystery box is refused until `IPoe2ShopPartGrants` has a grant for it (`InstanceSessionPoe2.Bundles.cs`, `Poe2ShopBundles.cs`); a mystery box (`data/poe2/mystery-boxes.json`) is kept unopened and opened with the box window's reveal (C→S `0x23a` → `0x242`, `0x238` / `0x239`, wave 58); Extra Character Slots raise the account's character limit (`set_character_slots`, wave 59); guild items are refused. Points come from the chat command `/points <amount>` (`0x16`, answered with the `0x18` chat line), clamped to the client's u32; Buy Points is Steam's checkout and does nothing. Points and owned items are saved with the account (`set_shop`). Equip (`0x22c`) wears an owned cosmetic, answered with the worn table `0x226` (also sent on entering an area) and saved per character (`set_cosmetics`); a worn pet spawns no pet object yet. Balance, `/points` and a purchase seen live; the lists' fix and equipping untested live | `InstanceShopPoe2.cs`, `InstanceSessionPoe2.Microtransactions.cs`, `Poe2Microtransactions.cs`, `scripts/re/poe2/mtx.py`; wave 56 |
+| Chests and breakables | Off unless `Game_POE2_CHESTS=1`. The level's chests (Clearfell's CampsiteChest) and an Act 1 pool scattered by the server (mossy chests, boulder and figurine clusters; ours); a click walks up and opens (the object again with the Chest component's opened bit, decoded statically: 3 bytes, reader `0x141dc50d0`), an attack or a slam breaks a breakable, the drops roll a monster's drop the chest's Chests `_6` times at the area level; opened chests stay open for the instance. No strongboxes; untested live | `ChestObjectPoe2.cs`, `Poe2Chests.cs`, `InstanceSessionPoe2.Chests.cs`, `Program.Poe2Chests.cs`, `scripts/re/poe2/chests.py`; wave 68 |
+| Minions | Unearth raises Bone Crawlers (team 0) from corpses in front of the player, near the aim or at its feet; they go for the monsters after the player, swing and hit (`0x1c8`), follow the player, and die after the gem's duration or when the monsters' hits take their life (`0x1cf` on the minion; the body stays raisable). The monsters go for the nearest of the player and its minions, or for whoever hit them last. Level (MinionGemLevelScaling), life, damage, limit and duration from the gem's level; the targeting of minions is not seen live yet. Wave 64 (not seen live): Raise Zombie, the eight Skeletal gems and Summon Infernal Hound as persistent minions (Spirit, resummon after 12 s, a use commands them), Raging Spirits, the offerings, Detonate Dead, curses and marks on the monsters, heralds and warcries | `InstanceSessionPoe2.Minions.cs`, `.MinionSkills.cs`, `.Curses.cs`, `.Buffs.cs`, `Poe2SkillKinds`, `MinionsPoe2Tests`, `SkillKindsPoe2Tests`, `gems.py`, `monster_varieties.py`; waves 51, 57 |
+| Magic, rare and unique monsters | Each area's WorldAreas numbers (unnamed columns, our reading) set its least magic packs and rares, each pack's chance to be magic or have a rare, and the affix counts; the area's bosses are unique; packs, for every Act 1 area with or without a capture, get their row weights, leaders and additional members (wave 66; wave 49's 15 % / 8 % where an area has no numbers). ObjectMagicProperties carries the rarity, the affixes (Mods Domain 3, by the monster's tags) and a rare's Words name, decoded statically; the rarity's own mods give life (magic × 2.48, rare × 8), experience (× 3.5, × 5) and item quantity (+400 %, +1980 %), rarity (+25 %, +167 %) and a rare's +1 item level for its drops (wave 67); affixes' damage gains, attack and movement speed act. Untested live | `Poe2MonsterRarity.cs`, `MonsterObjectPoe2.WriteMagicProperties`, `InstanceSessionPoe2.Rarity.cs`, `Program.Poe2Rarity.cs`, `Poe2MonsterPacks.cs`, `scripts/re/poe2/monster_mods.py`; waves 49, 66 |
+| Bosses | Off unless `Game_POE2_BOSSES=1`. The framework of wave 75: each boss WorldAreas names for the area stands at its boss room's `mapboss` point (generated levels' room points; a capture takes its generation's, else the boss room's minimap icon), unique, with all its skills (bosses.json) in its Actor list; a script per variety (`BossRegistryPoe2`, one partial method per act group) or its data's generic one picks weighted moves with cooldowns and ranges, resolves their hits after the telegraph time (circle, cone, line, projectile, melee), holds phases at their life thresholds, wakes dormant adds, shows the big life bar (BossBase's `boss_life_bar` shared state, `0x2f9`), sets the kill flag and `dead`, resets on Resurrect or leaving the arena. Decoded statically, untested live | `BossEnginePoe2.cs`, `InstanceSessionPoe2.Bosses.cs`, `Poe2Bosses.cs`, `Program.Poe2Bosses.cs`, `scripts/re/poe2/bosses.py`; wave 75 |
 | Experience, levels | A kill's experience in the Player component (`0x2f9`); a new level raises and refills life and mana and is saved to Auth; the total experience and the gold are saved at each change (`set_progress`, wave 29, untested live) | `InstanceSessionPoe2.Experience.cs`, `InstanceProgressionPoe2.cs`, `scripts/re/poe2/experience_levels.py`; waves 24, 29 |
-| Drops, pickup | A kill may drop currency on the ground (`0x2f7` WorldItem, 35 % or `Game_POE2_DROP_CHANCE`), a gold pile (50 %, wave 29), an uncut gem (4 %, wave 30) and a white piece of PoE2 equipment of its level (12 %, wave 33; untested live); a click walks to it and puts it in the main inventory (`0x2fa`, `0xde`), a gold pile into the character's gold (`0x2db`). The main inventory and the cursor are saved (`set_items`, wave 31) | `InstanceSessionPoe2.Loot.cs`, `Poe2Inventory.cs`, `Poe2Items.cs`, `scripts/re/poe2/item_types.py`; waves 25, 29 |
+| Drops, pickup | A kill rolls its drops with `Poe2Drops` (wave 67): items at 10 % × (1 + item quantity) (`Game_POE2_DROP_CHANCE`), each gear (63 %), currency (25 %), a flask or charm, or an uncut skill, support or spirit gem of the highest tier its DropLevel allows; gold piles apart (25 % × quantity, `Game_POE2_GOLD_CHANCE`, size by area level × rarity). The monster's rarity brings its own quantity, rarity and item level (wave 49 data); gear is a PoE2 base of a released class, magic or rare by 24 % / 6 % × (1 + rarity), rares with Rarity.datc64's 4–6 mods; a unique monster drops a rare and no normal gear. Only the DropLevels, tiers, rarity mods and mod counts are game data: the rates are ours (sources in the wave). Wave 71: an Act 1 boss drops its quest item once (`Poe2Drops.BossQuestItems`: Beira, Candlemass, the Crowbell, the King in the Mists, Asinia, Draven, Lachlann; none is spawned yet) and picking a quest item up sets its held flag; runes, soul cores, jewels and waystones drop by DropLevel once the item types hold them (and the SoulCore component can be written); a gear drop is a unique at 0.25 % × (1 + rarity) from `InstanceSessionPoe2.Uniques` (the unique tables fill it; none yet). A click walks to an item and puts it in the main inventory (`0x2fa`, `0xde`), a gold pile into the character's gold (`0x2db`). The main inventory and the cursor are saved (`set_items`, wave 31). Untested live since wave 67 | `Poe2Drops.cs`, `InstanceSessionPoe2.Loot.cs`, `Poe2Inventory.cs`, `Poe2Items.cs`, `Poe2Currency.RollDropRarity`, `scripts/re/poe2/item_types.py`; waves 25, 29, 33, 42, 58, 71 |
+| Vendors, disenchant | Wave 71: Renly (NPCShop G1_Weapons) sells martial weapons, quivers and armour, Una (G1_Magic) Scrolls of Wisdom, flasks, caster weapons and jewellery, Finn (G1_Gamble) the gamble bases ("Random Ring" …, bought once, turned into a random magic / rare / unique item of the class); lines are rolled at the character's level, normal or magic, sold once, and a third reroll at a level up; the supplies restock. Prices are the client's own item value (the Scroll of Wisdom's 25 gold), the `0xaf` NPCShop row is set. Una's "Disenchant Items" pays ItemDisenchantValues' shards (magic → Transmutation, rare → Regal, unique → Chance), not gold. Which classes Una sells, the counts, the magic share and the gamble odds are ours. Untested live | `Poe2Shops.cs`, `InstanceSessionPoe2.Shops.cs`, `InstanceSessionPoe2.Sale.cs`, `InstanceSessionPoe2.Npcs.cs`; waves 41, 44, 71 |
 | Starting weapon | The class's starting weapon in the main hand (`0xde` into Weapon1), drawn on the model, usable (Mods `+0x263` = 7) and swung with Default Attack at the weapon's values; monster damage scaled to 50 % (`Game_POE2_MONSTER_DAMAGE`). The weapon's own attack (Mace Strike, skill `0x104`, weapon set I source `0x40`) is granted and usable since the Actor's weapon records go out again (`0x324`); equipment is not saved | `Poe2StartingSkills.cs`, `InstanceSkillsPoe2.cs`, `InstanceSessionPoe2.Loot.cs`, `InstanceItems.cs`, `PlayerObjectPoe2.cs`, `Poe2Items.cs`; wave 26 and its follow-up |
 | NPCs, dialogue, quest flags, waypoints | The town's NPCs, waypoint, stash and well are drawn; a click on an NPC opens its dialogue (`0xa3`), its options (`0xa1` / `0xa4`) set the quest flags (start, finish and Script flags) and play their talks, Buy opens an empty buy window (`0xaf`). The flags are saved per character (Auth), sent as a Player update (`0x2f9`) and recompute the NPCs' states (objects created again). The waypoint activates (town, click, 25 cells; `0x5a`), opens the World panel (`0x98`) and travels (`0x5b` → `0x2f1`, arrival by the waypoint), all live. No shop stock | `ServerObjectPoe2.cs`, `Poe2ServerObjects.cs`, `Poe2Quests.cs`, `InstanceSessionPoe2.Npcs.cs`, `InstanceSessionPoe2.Quests.cs`, `InstanceNpcsPoe2.cs`, `InstanceQuestsPoe2.cs`, `InstanceWaypointsPoe2.cs`, `scripts/re/poe2/server_objects.py`, `quests.py`; wave 27 |
 | Flasks | A new character has a Lesser Life and a Lesser Mana Flask (inventory 12); a use (`0x70`) spends charges and recovers over the flask's time (`0x1cf`); kills give charges, resurrecting refills; untested live | `InstanceFlasksPoe2.cs`, `InstanceSessionPoe2.Flasks.cs`; wave 32 |
 | Inventory moves | A click picks an item up to the cursor (`0x39`), a click with an item held places it (`0x38`: free cell, stack merge, swap, Shift for one); main inventory and cursor only, untested live | `InstanceItemsPoe2.cs`, `InstanceSessionPoe2.Items.cs`, `Poe2Inventory.cs`; wave 31 |
+| Currency on items | An item used on another (`0x8f`, the layout from a live capture): the Orb of Transmutation makes a normal item magic with one mod, the Orb of Augmentation adds the missing prefix or suffix, by the item's tags and item level (`data/poe2/mods.json`); since wave 72 every crafting currency of the build (Regal, Exalted, PoE2's Chaos, Alchemy, Alteration, Scouring, Annulment, Divine, Blessed, Sacred, Vaal, Chance, Fracturing, Mirror, the Greater / Perfect tiers' minimum mod levels, the quality currencies, Artificer's and Jeweller's Orbs, essences, runes and soul cores into augment sockets, the crafting omens; `Poe2Crafting`, `data/poe2/crafting.json`); the target is replaced and one orb spent (`0xde` each); rarity and mods are saved, a crafted main hand too; the wand's increased spell damage raises its Chaos Bolt. Bases carry their implicit mods (BaseItemTypes Implicit_Mods, the magic properties' bit 4) and the worn items' attribute, life, mana and energy shield mods go into the sheet (wave 42). The magic item's data (an extra u8 per mod) is decoded statically; untested live | `Poe2ModTable.cs`, `Poe2Currency.cs`, `InstanceSessionPoe2.Currency.cs`, `MagicProperties.cs`, `Poe2Crafting.cs`, `scripts/re/poe2/mods.py`, `crafting.py`, `dat.py`; waves 39, 42, 72 |
 | Skill gems | A skill gem in the skill slots inventory (63) grants its skill (Actor skill list, `0x66`); the gem window's cut (`0x5f` / `0x60`) turns an uncut gem of the inventory into one; the gems are saved (`set_gems`); a new character starts with its class's gem (Characters StartSkillGem) and kills drop uncut gems. The cut and the skill's use work live (2026-11-05); its hits at the ground (two slams for Rolling Slam, `gems.json` combat values) are not seen live yet; supports and spirit gems refused | `Poe2Gems.cs`, `InstanceGemsPoe2.cs`, `InstanceSessionPoe2.Gems.cs`, `scripts/re/poe2/gems.py`, `cs_sigs.py`; wave 30 |
-| Passive skill tree | The tree screen shows the character's nodes (`0x3a`), allocates (`0x3c`, with the attribute chosen); the allocations are saved per character (Auth `set_passives`) and their stats fold into the sheet (`0x1d3`). Points: (level − 1) + `Game_POE2_PASSIVE_POINTS`. The gold goes out (`0x2db`, `Game_POE2_GOLD`) and refunds (`0x3e`, `0x48`) cost GoldRespecPrices' gold server-side, but the client does not let a refund click through yet; no quest rewards, weapon sets, jewels or ascendancies | `InstancePassivesPoe2.cs`, `InstanceSessionPoe2.Passives.cs`, `Poe2Passives.cs`, `Poe2CharacterStats.cs`, `scripts/re/poe2/passives.py`, `scripts/re/frida/poe2-trace-refund.js`; wave 28 |
+| Passive skill tree | The tree screen shows the character's nodes (`0x3a`), allocates (`0x3c`, with the attribute chosen); the allocations are saved per character (Auth `set_passives`) and their stats fold into the sheet (`0x1d3`). Points: (level − 1), the quest flags' passive and weapon set points (QuestStaticRewards: 2 + 2 per skill book, sent in `0x3a`; untested live) + `Game_POE2_PASSIVE_POINTS`, and the nodes' SkillPointsGranted; the flags' permanent stats (a Spirit Draught's spirit, +life, resistances) go into the sheet. The gold goes out (`0x2db`, `Game_POE2_GOLD`) and refunds (`0x3e`, `0x48`) cost GoldRespecPrices' gold server-side, but the client does not let a refund click through yet; no weapon set allocation, jewels or ascendancies | `InstancePassivesPoe2.cs`, `InstanceSessionPoe2.Passives.cs`, `Poe2Passives.cs`, `Poe2CharacterStats.cs`, `scripts/re/poe2/passives.py`, `scripts/re/frida/poe2-trace-refund.js`; wave 28 |
 
 **Tests.** 773/773 pass:
 
@@ -102,7 +112,9 @@ dotnet test tests/GameServer.Core.Tests -c Release
     static disassembly of the PoE2 exe. The exe defaults to this machine's `G:\SteamLibrary\...` path; set
     `POE2_EXE` elsewhere.
   - `scripts/re/frida/run.py`: the Frida runner, also used for PoE1.
-  - `scripts/walkmaps/poe2-walkmap.js` + `poe2_walkmap.py`: walk-map capture.
+  - `scripts/walkmaps/poe2-walkmap.js` + `poe2_walkmap.py`: walk-map capture; with `poe2-gentrace.js` (Steam build
+    26744644) also the level generator's trace, and `Game_POE2_TOUR` on the Gateway visits (area, seed) pairs without
+    playing (Agents/docs/re/011-level-generation.md §8, "PoE2").
   - `scripts/re/poe2_login_keys.py`: checks the login key blobs on any build.
     - It ignores `POE2_EXE`: pass the exe path as its argument.
     - Its default is `C:\Program Files (x86)\Steam\...`.
@@ -155,8 +167,9 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      `gateway_id=Australia`.
    - The client then dials `127.0.0.1:21265` (the Australia entry of `gateway_list.txt`). That file is not edited.
    - Both are in place on this machine. **Undo them to play on the real servers.**
-6. **Walk map of Clearfell Encampment.** Without it the Gateway logs "no walk map" and walks go through walls.
-   Capture it once:
+6. **Walk map of Clearfell Encampment.** Without it the Gateway generates the camp itself from the Steam install's
+   `Bundles2` (wave 65; `Game_POE2_BUNDLES` for another install, `npm ci` in `Tools/ooz` first); without either it logs
+   "no walk map" and walks go through walls. A capture is the reference the generation is checked against:
    ```bash
    python scripts/walkmaps/poe2_walkmap.py
    ```
@@ -169,7 +182,17 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
    ```bash
    python scripts/re/poe2/monster_varieties.py
    ```
-   - Rerun it after capturing a new area. It exists here.
+   - Rerun it after capturing a new area. It exists here. A file older than 2026-11-29 lacks `contactMs`: the
+   - Then `python scripts/re/poe2/monster_mods.py` (waves 49, 66): `data/poe2/monster-mods.json`, the monster mods, rare
+     names, the varieties' tags and each area's rarity numbers. Without it every monster is normal; a file older than
+     wave 66 (no `areas`) falls back to wave 49's percentages.
+     monsters then hit at half their attack time, late against their swing. One without `ranged` entries (wave 45)
+     leaves the Vile Imps walking up to melee.
+   - **Bosses** (wave 75, used only with `Game_POE2_BOSSES=1`): `python scripts/re/poe2/bosses.py` writes
+     `data/poe2/bosses.json` (83 bosses of the acts, interludes, trials and arenas, 2097 skills: rows by level, cast time,
+     cooldown, BaseMultiplier, constant stats, the kill quest flag). `monster_varieties.py` now also writes every boss
+     variety (110 varieties instead of 29; the others are unchanged): rerun both after a game update. Without
+     `bosses.json` the Gateway logs "no bosses" and places none.
 8. **Experience levels.** Without `data/tables/ExperienceLevels.json` the player stays level 1 and kills give nothing:
    ```bash
    python scripts/re/poe2/experience_levels.py
@@ -186,13 +209,16 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
     ```
     - It exists here (21 types). Rerun it after capturing a new area, and after wave 27 (its `talk` entries became
       objects with the options' flags; an older file does not load).
+    - **Chests** (wave 58): `python scripts/re/poe2/chests.py` writes `data/poe2/chests.json` (the Chests rows, their
+      components, ChestClusters). Without it, `Game_POE2_CHESTS=1` logs "no chests".
 11. **Quest tables** (wave 27). Without `data/poe2/quests.json` the quest flags are kept but never sent to the client,
     and the World panel knows no waypoint (the Gateway logs it):
     ```bash
     python scripts/re/poe2/quests.py
     ```
     - It exists here (6252 flags, 103 waypoint areas, 402 areas with entry or granted flags). Rerun it after wave 27's
-      live fixes ("granted" flags).
+      live fixes ("granted" flags), and after the quest passive points (wave 28 follow-up: `passiveRewards`, 106 flags;
+      without it no quest flag grants points or stats). On build 26744644 it writes 6647 flags and 406 areas.
 12. **Passive nodes** (wave 28). Without `data/poe2/passives.json` the tree works but no node grants a stat (the
     Gateway logs it):
     ```bash
@@ -207,6 +233,41 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
     ```
     - A `gems.json` older than 2026-11-29 lacks `effect.minion`: rerun `gems.py`, or a minion gem crashes the client.
     - Both exist here (1188 gems, 47 uncut, 12 starting; 3612 item types with the flasks and the equipment, waves 32–33).
+14. **Item mods** (wave 39). Without `data/poe2/mods.json` no currency orb changes an item (the Gateway logs it); the
+    item types need their `tags` (rerun `item_types.py` after wave 39):
+    ```bash
+    python scripts/re/poe2/mods.py
+    python scripts/re/poe2/item_types.py
+    ```
+    - Since wave 69: 2676 mods in pools (2076 regular prefixes and suffixes of the equipment, flask / charm and jewel
+      domains, 299 desecrated, 114 Vaal corrupted implicits, 110 corruption upgrades, 77 essence-only rows), with
+      poe2db's weights from the committed `scripts/re/poe2/poe2db-mods.json` (refresh it with
+      `python scripts/re/poe2/poe2db_mods.py`). An older file still loads (every mod regular, weights 0/1).
+      `dat.py` reads PoE2's `Mods.datc64` with its stat values as min/max pairs (`dat.OVERRIDES`).
+    - Since wave 42 `mods.py` also writes `data/poe2/words.json` (610 rare name words) and `item_types.py` the bases'
+      `implicits` (398 types): rerun both, or the rings show no implicit and rares drop without a name.
+    - Since wave 70 `item_types.py` also writes the runes, soul cores, talismans, jewels, waystones, tablets and relics
+      (4144 types) and per base `requirements`, `block`, `spirit`, `runeSockets`, a crossbow's `reloadMs`, a charm's
+      `buffs`, a rune's `socketable`: rerun it, or sceptres show no Spirit and no rune can exist.
+    - **Uniques** (wave 70). Without `data/poe2/uniques.json` no unique exists (`Game_POE2_UNIQUE` and a saved unique
+      come back as their plain base). The client's data has no unique's base or mods, so the generator reads poe2db.tw
+      (one page per unique, cached in `Tools/re/out/poe2db`; `--offline` reads the cache only) and matches each line
+      to its Mods row:
+      ```bash
+      python scripts/re/poe2/uniques.py
+      ```
+      432 uniques, 2151 mod lines matched (8 not: hidden map / jewel lines), 21 legacy (no UniqueStashLayout row).
+15. **Shop microtransactions** (wave 56). Without `data/poe2/mtx.json` the shop opens and shows the points, but every
+    purchase is refused (the Gateway logs it):
+    ```bash
+    python scripts/re/poe2/mtx.py
+    ```
+    - 6193 microtransactions on build 26744644 (MtxTypes rows with an MtxTypeGameSpecific row, by their shop id).
+    - It also writes `data/poe2/mtx-bundles.json` (115 bundles and their parts) from the client's cached catalogue
+      (the newest file in `%LOCALAPPDATA%\Path of Exile 2\ShopData`, or a path as its argument): open the in-game shop
+      once first. Without it a bundle is refused like before; rerun after the shop catalogue changes.
+    - The shop's catalogue is the client's own (downloaded from the web, cached under
+      `%LOCALAPPDATA%\Path of Exile 2\ShopData`); nothing to set up for it.
 
 ## Running a live test
 
@@ -255,6 +316,8 @@ From the repo root, in separate terminals or background jobs. Logs go to `logs/`
    - Set the movement option to **WASD** (in Options). Click-to-move is not served: the player stays put
      (PORTING-POE2.md, "A later client").
    - Walk with WASD (W sometimes sent nothing during testing) or by holding the mouse on the ground.
+   - To test a fight without the walk, start the Gateway with `Game_POE2_ARRIVE=G1_2:1138,1306`: every entry into
+     Clearfell then arrives beside its Rotting Guards.
 5. **Optional, check the walk estimate.** Start the tracker before step 4.
    - `--follow` makes it wait for the client process.
    - It starts tracking only when the client reads the player object, on entering the area. Attached later, it
@@ -331,7 +394,7 @@ activation on approach, the World panel's pins and the travel both ways, the arr
 - A Music option (ends the dialogue; its interlude is the client's `Script2`).
 
 **Left out (wave 27 scope):**
-- The shop (Next steps 7). QuestReward and SellItems options do nothing; Music options end the dialogue.
+- The shop sells (wave 39, not tried live): BuyItems opens the buy window on our stock and a buy pays gold; selling is not done (Next steps 7). A QuestReward option gives its offer's item when that is a single quest item (wave 50: Una's Book of Specialisation); offers of several items and SellItems options do nothing; Music options end the dialogue.
 - A click on the stash, the guild stash or the healing well does nothing (`IsUsable` is NPCs and the waypoint
   only). RenlyIntro is left out: its ControlZone component is not supported.
 - The Script's `ForceInteractWithNPC` (Una's "The Seed" opens the Hooded One's dialogue) and delays are ignored.
@@ -371,21 +434,65 @@ unallocate, validate, can-unallocate, node cost), then what it checks for an all
 flag set, the `+0xaa` field). The server side (`0x3e` / `0x48`, the cost, `0x2db` again) is in place and unit-tested.
 
 **Left out (wave 28 scope):**
-- PoE2's quest passive points (+2 per rewarding quest): `Game_POE2_PASSIVE_POINTS` stands in for them. The quest
-  tables name no such reward; find how the official server grants them (a quest flag per reward, most likely) and
-  grant them from the character's flags.
-- The respec cost (gold) and the refund points field (`+0xaa`); weapon set points and the per-node weapon set
-  (both sent as 0); jewel sockets; ascendancy nodes and the IsMultipleChoice nodes; `0x46` / `0x47` (`0x360` /
-  `0x361`).
-- A node's SkillPointsGranted is counted by the client (`+0x2d0`) but not by the server's points.
+- Quest passive points are granted from the character's quest flags (QuestStaticRewards columns `_1` / `_7`, in
+  `quests.json` `passiveRewards`; PORTING-POE2.md, wave 28), and the rows' stats go into the sheet. The flags are
+  set by using the quest items (wave 50: a right-click, C→S `0x70` from the main inventory, consumes the item and sets
+  its QuestItems flag); only Una's Book of Specialisation can be obtained so far (her QuestReward option, reached with
+  `Game_POE2_QUEST_FLAGS=UnaLuteQuestDeliveredLute`). Check live with wave 50's list: "Skill Points" goes up by 2 and
+  "Weapon Set" shows 2.
+- The refund points field (`+0xaa`); the per-node weapon set (sent as 0, and how the client asks for a weapon set
+  node in `0x3c`, likely its byte at offset 5, is not decoded: such a node costs a normal point here); jewel
+  sockets; ascendancy nodes and the IsMultipleChoice nodes; `0x46` / `0x47` (`0x360` / `0x361`).
 - Gold: wave 29 drops it and saves it (untested live); `Game_POE2_GOLD` only seeds a character without any.
+
+## Wave 47 follow-ups (the camp stash)
+
+The findings are in PORTING-POE2.md, wave 47. Nothing tested live; its "To check live" lists the steps. Built: the
+four tabs in `0x23` (sent loaded), their inventories (`0xdf` row 26, ids 0x800–0x803) filled on entering, the click
+on the Stash object (`0x98` kind 1), moves in and out with the grid's moves, and the stash saved per account with the
+inventory in one `set_items`. Open: PoE1's S→C tab loaded (`0xc8`) is not found on this build, so a C→S `0xe7` tab
+request gets no answer; Ctrl + click into and out of a tab; the guild stash (`0x98` kind 2: wave 60); tab settings
+(rename, colour, affinities), more tab types, a second character of the account online at the same time (the last
+save wins).
+
+## Wave 56 follow-ups (the microtransaction shop)
+
+The findings are in PORTING-POE2.md, wave 56. The balance, `/points` and a purchase were seen live; its "To check live"
+lists the remaining steps. Built: the
+balance (`0x14a`, the points a u32 at local player `+0x42f0`), the owned lists, purchases of single cosmetics paid from
+the account's points, `/points [set] <amount>` in the chat box, the points and owned items saved per account
+(`Account.Poe2ShopPoints`, `Poe2Microtransactions`; Auth's "set_shop", returned by "resolve"). **Adding points:** open
+the chat box (Enter), type `/points 1000` and press Enter; `/points set 0` resets, `/points` shows the balance; the most
+is 4 294 967 295. Equipping: `0x22c` → `0x226` (the worn table), saved per character (`Character.Poe2Cosmetics`,
+"set_cosmetics"). `Game_POE2_MTX_LISTS=0` turns the owned lists and the worn table off. Open: the pet object (Pet.dat
+maps the cosmetic to `Metadata/Pet/...`, not spawned), the model's cosmetic references, bundles with stash tab, slot or box parts (`IPoe2ShopPartGrants`), mystery box
+prize weights (none in the data: every prize weighs 1), guild points, the
+payment packages flow (`0x15b` / `0x15c`, `0x145`, `0x156`, `0x150`: Steam's checkout), whether the purchase error codes
+need the BackendErrors row + 1 as in PoE1. Two characters of one account online at once: the last save wins, as for the
+stash.
+
+## Wave 60 follow-ups (guilds)
+
+The findings are in PORTING-POE2.md, wave 60. Nothing tested live, and **off by default**: the Gateway turns guilds on
+with `Game_POE2_GUILDS=1` (the guild message on entering, `0x168`, is unverified). Built: the guild messages (S→C
+`0x166`–`0x16c`, C→S `0x160` create, `0x16e` rename, `0x16d` status message, `0x165` leave), one guild per account with
+the account as leader, `/myguild` in the chat box (`create <name> [TAG]`, `tag`, `motd`, `rename`, `leave`,
+`points [set] <amount>`), the camp's GuildStash object opening the guild stash (`0x98` kind 2, tabs in inventory
+manager 2, ids 0x900 + tab, listed with `0x14e` kind 1), guild points and the shop's guild purchases (Premium Guild
+Stash Tab, guild cosmetics) through `IGuildPoints`, all saved per account (`Account.Poe2Guild`, `Poe2GuildStash`;
+Auth's "set_guild", the guild stash with the inventory in "set_items"). Open: the leader's member type (2 is a guess;
+`Game_POE2_GUILD_LEADER_TYPE` overrides it), where the tag over the character comes from, the guild's points in the
+shop's `0x14a` (a hook for the shop code: `IGuildPoints.GuildPoints`), the guild's owned list (`0x227` list 3), the
+donation of account points to the guild, invites (`0x161`, `0x162` / `0x163`) and `0x16f`.
 
 ## Wave 33 follow-ups (equipment drops)
 
 The findings are in PORTING-POE2.md, wave 33. Nothing tested live. Next, in order: **equipping** (moves into the
 equipment inventories: the model's Inventories component update, the weapon records `0x324`, the main hand's stats
 and the weapon's attack again, PoE1's `Program.Equipment.cs` is the template); **mods** (fix `dat.py` on PoE2's
-`Mods.datc64`, then magic and rare rolls with the PoE2 `Mods` component writer, checked live on one item first);
+`Mods.datc64`, then magic and rare rolls with the PoE2 `Mods` component writer, checked live on one item first;
+wave 39 did the data and magic items through Transmutation and Augmentation, wave 42 implicits and magic and rare
+drops with the Words name; Regal / Exalted are next);
 attribute and level requirements; the drop table itself (PoE2's rarity and class weights).
 
 ## Wave 32 follow-ups (flasks)
@@ -397,19 +504,20 @@ recovery rate) from its mods once items have mods; the flask bar's slot count.
 ## Wave 31 follow-ups (inventory moves)
 
 The findings are in PORTING-POE2.md, wave 31. Nothing tested live. Next: confirm `0x39` / `0x38` and their field
-order in the trace; then moves to the equipment (Weapon1 ... with the model's Inventories component, the weapon
-records `0x324` and the attack's values), the flasks (wave 32) and out of the skill slots (a skill removal: the
+order in the trace; then (equipment moves are wave 39) the flasks (wave 32) and out of the skill slots (a skill removal: the
 Actor list only adds, so the player object may have to be created again); dropping an item on the ground (the
-catalogue's `0x0` from `0x140479b20`, "2 1 4 4 1 1 1 1", is the candidate); the stash.
+catalogue's `0x0` from `0x140479b20`, "2 1 4 4 1 1 1 1", is the candidate). The stash is wave 47.
 
 ## Wave 30 follow-ups (skill gems)
 
 The findings are in PORTING-POE2.md, wave 30 and its follow-up. The cut (`0x5f` sends the gem's HASH32), the skill
 gem item (16-byte SkillGem data) and the Actor update work live. Next: see Rolling Slam's two slams land (the
 `0x1cf` on the zombies), then the skill's own damage stats, the starting gem and flasks together on entering
-(`Game_POE2_GEMS`, `Game_POE2_FLASKS`, both on by default); then support gems
-(the Sockets component of a skill gem, the support's effect on the skill), spirit gems, gem levels above 1 (uncut
-tiers, `0x72`-like level-up messages are not mapped), the gem window's requirements (attributes, level).
+(`Game_POE2_GEMS`, `Game_POE2_FLASKS`, both on by default); support gems and the skills' mana cost are built
+statically (wave 46: two support sockets per skill gem, the socket panel's `0x38` / `0x39`, the record's supports
+list, `mana_cost` in the skill's stats) and wait for the live checks listed there; then spirit gems, gem levels above
+1 (uncut tiers, `0x72`-like level-up messages are not mapped), the gem window's requirements (attributes, level),
+Jeweller's Orbs (more sockets), the supports' compatibility rules (AllowedActiveSkillTypes; the client is trusted).
 
 ## Next steps
 
@@ -418,11 +526,11 @@ In rough order. Each is a wave of its own.
 1. **The rest of the character** (waves 16–17 did the name, class, level, life, mana and attributes):
    - why the HUD's mana starts near 32 whatever pool is sent (perhaps the second mana pool at `+0x330`);
    - the accuracy and spirit stat keys; items;
-   - the inventory: equipment moves and saved equipment (wave 31 moves and saves the main inventory);
-   - items: saved equipment and the weapon swap (wave 26 and its follow-up give the starting weapon, Default Attack and
-     the weapon's own attack, PORTING-POE2.md). The character screen's preview is mapped and encoded (wave 18,
-     `CharacterPreviewPoe2`, `LoginServerSession.Poe2Preview`) but has nothing to show yet. The in-game player's
-     visible equipment (the Inventories component) is not mapped;
+   - items: equipment moves, the model's Inventories update, the hands, skills and defences, and saved equipment are
+     wave 39 (untested live; see its "To check live"). Weapon set II and the swap are wave 48 (untested live). Open: dual wielding, the
+     server's check of attribute and level requirements on equipping (wave 70 has the values,
+     `Poe2ItemProperties.MeetsRequirements`; the client checks them itself), a bow's quiver look. The character screen's preview is mapped and encoded (wave 18,
+     `CharacterPreviewPoe2`, `LoginServerSession.Poe2Preview`) but Auth does not fill it from the saved equipment yet;
    - the act and premade start states (CharacterStartStates rows 12 on);
    - optionally, the Gateway's fallback for unknown tickets (`ResolvePoe2Ticket`), once the harness is retired.
 2. **Exit to Character Selection.** Its C→S `0x173` waits for a Gateway answer.
@@ -433,17 +541,21 @@ In rough order. Each is a wave of its own.
    - Make server objects (NPCs, stash) block the walk.
    - Retest in game the latest `DirectionWalk` fixes (the diagonal corner rule, the non-finite distance guard).
      They are covered by unit tests only.
-5. **More areas.** Wave 19 did the town and Clearfell. For each further Act 1 area:
-   - visit it with `poe2_walkmap.py --area <id>` running, started in the area before;
-   - add its exit rules to `Poe2Areas` (room fragments → destinations, from its `.tgr` entranceK labels).
+5. **More areas.** Wave 19 did the town and Clearfell; wave 65 generates the Act 1 areas the levelgen port lays out
+   (all 17 Act 1 areas since wave 79's turned `.dgr` graphs; G1_town, G1_2, G1_3, G1_4 checked against captures),
+   exits included (the graphs' entranceK). Next:
+   - traces of the dungeons generated unchecked (G1_6, G1_7, G1_8, G1_9, G1_11, G1_12, G1_13_2, G1_10; wave 79 lists
+     what each would verify), Ogham Manor's in-area stairs;
+   - capture the generated areas once (`poe2_walkmap.py --follow` running) and check them with `lg.ps1 poe2 level 1`.
 
    Also open: the exit click, the town gates not drawn, C→S `0x362`.
 6. **Combat** (waves 21–24 did the skills, the attack, hits, monster death, monster AI, the player's death and
    experience, waves 25–26 drops and the starting weapon): monster pathing (the chase glides through walls), PoE2's monster damage rule. Then items, gems and quests. PoE1's
    Gateway is the template; re-verify every id against PoE2.
-7. **The shop** (left out of wave 27): `0xaf`'s stock (its line list u16 n + n × u32 and its 0x38-byte tab elements,
-   reader `0x142175980`), NPCShop data, buy and sell transactions, SellItems ("Disenchant Items") and QuestReward
-   options. PoE1's `Program.Npcs.cs` and `NpcShops.cs` are the template.
+7. **The shop, selling** (wave 39 did the stock and buying, wave 44 the sale, statically on build 26744644): check
+   wave 39's list live first (`0xaf` with tabs, the PoE2 price, C→S `0xa9` / `0xad`), then wave 44's (the sale `0xd9`
+   beside the buy window, C→S `0xd3` / `0xd4` / `0xd7` / `0xd2`), then wave 71's stock per vendor, the gamble and the
+   disenchant's shards; QuestReward options of several items (TheOutcast's charms).
 
 ## Wave index
 
@@ -487,3 +599,31 @@ In rough order. Each is a wave of its own.
 | 34 | The 0.5.5f client's key layout | `a911858` |
 | 35 | 0.5.5f live: login `0x14`, the data; stops at the first `0x2f7` | `be2aecb` |
 | 36 | 0.5.5f in game: instance ids +3 from `0x2f1` (`Poe2WireIds`), `0x29` | the commit after `be2aecb` |
+| 39 | Item mods, Orbs of Transmutation and Augmentation (untested live) | not committed |
+| 40 | Equipping: equipment moves, the model, hands, skills, defences, saved equipment (untested live) | uncommitted |
+| 51 | Minions: monsters fight the Bone Crawlers, their level, life, limit and time from the Unearth gem, event-driven engagement (untested live) | uncommitted |
+| 64 | Minion skills beyond Unearth (Raise Zombie, the Skeletal gems, Infernal Hound, Raging Spirits), offerings, Detonate Dead, curses and marks, Spirit and persistent skills, heralds, warcries (untested live) | uncommitted |
+| 50 | Quest reward items: Una's Book of Specialisation given and used (`0x70`), its points granted (untested live) | uncommitted |
+| 44 | Selling to the camp vendors: the NPC sale `0xd9` / `0xda`, C→S `0xd2`–`0xd8` (untested live) | uncommitted |
+| 48 | Weapon set II and the weapon swap: C→S `0xfe`, S→C `0x1d5` / `0xff`, the saved set (untested live) | uncommitted |
+| 56 | The microtransaction shop: balance `0x14a`, purchases `0x140` / `0x141`, owned lists `0x227` / `0x229` / `0x228`, `/points`, equipping `0x22c` → `0x226`, saved per account and character (partly live) | uncommitted |
+| 60 | Guilds: create / rename / leave (`0x160`–`0x16e`, `0x168`), the guild stash (`0x98` kind 2, manager 2), guild points for guild purchases, saved per account; off unless `Game_POE2_GUILDS=1` (untested live) | uncommitted |
+| 61 | The skill engine: a behaviour per skill (registry), costs, cooldowns, area / projectile / damage-over-time helpers, buffs `0x1eb` / `0x1ec` (untested live) | uncommitted |
+| 62 | The player's spells (56 registered), elemental ailments: chill, freeze, shock, ignite (untested live) | uncommitted |
+| 63 | Attack skills from their gems' data: strikes, slams, projectiles, leaps, charges, crossbow ammo, stun (untested live) | uncommitted |
+| 65 | The Gateway generates the Act 1 levels itself (walk grid, objects, exits from the graphs' entranceK), captures win by default, the start-up self-check (untested live) | uncommitted |
+| 66 | Magic, rare and unique monsters by each area's WorldAreas numbers (least magic packs and rares, per-pack chances, affix counts), unique bosses, pack rows with leaders and additional members (untested live) | uncommitted |
+| 67 | Drops from the game data where it has them (Poe2Drops: DropLevel gates, uncut gem tiers, the monster rarity's quantity / rarity, Rarity.datc64's mod counts; the rest our estimates), one roll for kills and chests (untested live) | uncommitted |
+| 69 | The modifier pools 1:1: domains (equipment, flasks / charms, jewels), poe2db's weights per tag, the tags a mod adds, desecrated / corrupted / essence pools, tiers, jewel and flask affix limits, the roll API (untested live) | uncommitted |
+| 70 | Item bases and uniques: every class in item-types.json (runes, soul cores, jewels, waystones, tablets, relics), base properties (requirements, block, Spirit, rune sockets), local mods and quality in weapon damage and defences, sceptres' Spirit in the pool, sceptres / belts / runes sendable, 432 uniques (`uniques.json`, `Poe2Uniques`) created, saved and worn (untested live) | uncommitted |
+| 71 | Where items come from: Act 1 boss quest items, runes / soul cores / jewels / waystones by DropLevel, the unique pool hook, the vendors' stock per NPCShop (Renly, Una, Finn's gamble) at the client's prices, the disenchant's shards (untested live) | uncommitted |
+| 72 | Crafting: every orb and its Greater / Perfect tier, quality currencies, Artificer's and Jeweller's Orbs, Vaal, Chance, Fracturing, Mirror, essences, runes into augment sockets, omens; crafted state saved (untested live) | uncommitted |
+| 75 | The boss framework: bosses.json, boss varieties, placement at `mapboss`, scripts per variety with phases, weighted moves, telegraphed hits, dormant adds, the big life bar, kill flags, resets; off unless `Game_POE2_BOSSES=1` (untested live) | uncommitted |
+| 76 | The Act 1 bosses on the boss framework (17 scripts: Beira, the Devourer, the Miller, Geonor and the rest; phases from guides, untested live) | uncommitted |
+| 77 | The Act 2 and Act 3 bosses on the boss framework (25 scripts, data-driven; their areas are not served yet) | uncommitted |
+| 78 | The bosses from Act 4 on (interludes, trials, maps, pinnacles: 371 varieties from the data; the monster spell damage formula) | uncommitted |
+| 79 | The PoE2 `.dgr` dungeon layout: turned graphs and subgraphs; all 17 Act 1 areas generate, G1_3 matches its trace | uncommitted |
+
+- A click on the healing well does nothing (the stash opens since wave 47, the guild stash with guilds on since wave
+  60; `IsUsable` is NPCs, the waypoint, the checkpoints and the stashes). RenlyIntro is left out: its ControlZone
+  component is not supported.

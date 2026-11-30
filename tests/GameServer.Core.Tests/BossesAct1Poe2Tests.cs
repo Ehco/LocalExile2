@@ -1,0 +1,285 @@
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Core.Tests;
+
+/// <summary>The Act 1 boss scripts (PORTING-POE2.md, wave 76): every boss registered, its moves among its own variety's
+/// GrantedEffects (build 26744644), its phases in order, its quest flags, and the fights run on the framework (Beira's
+/// phase 2, Count Geonor's transformation into the Putrid Wolf).</summary>
+public class BossesAct1Poe2Tests
+{
+    // MonsterVarieties.GrantedEffects of each scripted variety, as GrantedEffects Ids (dat.py, build 26744644).
+    static readonly Dictionary<string, string[]> Effects = new()
+    {
+        ["Metadata/Monsters/SwollenMiller/SwollenMillerBoss"] = ["SwollenMillerEmptyActionEngage", "SwollenMillerChargeNear", "SwollenMillerMeleeTrampleCombo", "SwollenMillerMeleeCombo2", "SwollenMillerMeleeSlap", "SwollenMillerMeleeBackhand", "SwollenMillerSlam", "SwollenMillerSlamTriggerGA", "SwollenMillerComboTriggerGA", "SwollenMillerChargeMediumNear", "SwollenMillerChargeFar", "SwollenMillerChargeFootstep", "SwollenMillerChargeTrample", "SwollenMillerChargeEnd", "SwollenMillerBodySlamTriggerGA", "SSMMillerZombieHoardSpawn", "GTSwollenMillerZombieSummon", "TCSwollenMillerCharge", "TCSwollenMillerChargeEnraged"],
+        ["Metadata/Monsters/Hags/UrchinHagBoss"] = ["HagBossDetonateDead", "HagBossIceSpear", "HagBossIceShard", "HagBossIceSpearBarrage", "HagBossSummonWolves", "GAHagBossIcicleCleave", "MeleeAtAnimationSpeedUnique", "HagExpandingConeTest", "GSCarrionCroneIceNova", "SOCarrionCroneIceSpike", "GTCarrionCroneIceSpikeField", "GSCarrionCroneSpikeExplode", "SSMCarrionCroneRaiseWolves", "EGCarrionCroneRevive", "GTCarrionCroneWolfSummon", "EGCarrionCroneCorpseDetonate", "MDCarrionCroneWave", "GTCarrionCroneFrostWaves", "GSCarrionCroneWaveDamageShape", "GTCarrionCroneIceSpikeFieldEnemyTargeted", "EGCarrionCroneMinionKill"],
+        ["Metadata/Monsters/MudBurrower/MudBurrowerHeadBoss"] = ["MeleeMudBurrowerLeftCleave", "MeleeMudBurrowerRightCleave", "MeleeMudBurrowerBite", "MPAMudBurrowerBloodProj", "MudBurrowerBurrowSpam", "MudBurrowerEpicBurrowNoRetarget", "MudBurrowerGoopGT", "MPAMudBurrowerSprayProj", "GAMudBurrowerBloodProj", "MudBurrowerEpicBurrowTriggerGA", "MudBurrowerMaggotSummon", "MudBurrowerGoopTriggerEG", "MudBurrowerGoopTriggerKnockbackGA", "MPAMudBurrowerGoopSmallBall", "GAMudBurrowerGoopSmallImpact", "MPAMudBurrowerGoopBigBall", "MudBurrowerGoopExplode", "GAMudBurrowerSpraySmallImpact", "GAMudBurrowerDivePush", "GAMudBurrowerHeadSlam", "CGEMudBurrowerVomit", "MPAMudBurrowerVomitProj"],
+        ["Metadata/Monsters/MudBurrower/MudBurrowerTailBoss_"] = ["MudBurrowerTailSlamGA", "MudBurrowerTailSweepGA", "MudBurrowerTailSlamFarGA", "MudBurrowerTailSlamAcidGA", "MudBurrowerTailSweepAcidGA", "MudBurrowerTailSlamAcidFarGA", "MudBurrowerTailEmergeSlamTriggerGA", "MudBurrowerTailEmergeSlamTriggerAcidGA", "SSMMudBurrowerGrubs"],
+        ["Metadata/Monsters/CarnivorousPlantEater/OldForest/CarnivorousPlantEaterOldForest_"] = ["MeleeAtAnimationSpeedBoss", "GTAzmeriCarnivorousPlantVineCascade", "CarnivorousPlantOrbProjectile", "EASAzmeriCarnivorousPlantScreechVines", "EASCarnivorousPlantBossHammerSlam", "GTCarnivorousPlantBossVolatileTrees", "GAAzmeriCarnivorousPlantVineCascade", "SOCarnivorousPlantBossVolatileTrees", "EASOldForestPlantVolatiles"],
+        ["Metadata/Monsters/RustKing/TheRustKingBoss"] = ["RustKingMeleeClawSwipe", "RustKingMeleeWeaponSlash", "RustKingMeleeCombo", "RustKingMeleeComboTriggerGA", "RustKingClawCascadeGA", "RustKingClawCascadeEDS", "RustKingBossSummonSkeleton", "RustKingBossSummonSkeletonsGT", "RustKingHurricaneProjectile", "RustKingHurricaneEAS", "RustKingHurricaneTriggerGS", "RustKingSwordRainEAA", "RustKingSwordRainTriggerGS", "RustKingClawCascadeGTMedium", "RustKingClawCascadeGTFar", "RustKingComboGTNear", "RustKingComboGTMedium", "RustKingComboGTFar", "RustKingClawCascadeEDSMedium", "RustKingClawCascadeEDSFar", "RustKingComboEDSNear", "RustKingComboEDSMedium", "RustKingComboEDSFar", "RustKingComboEDSExtended", "RustKingClawCascadeEAA", "RustKingComboGTExtended", "TBRustKingBeam", "GSRustKingLightningNova"],
+        ["Metadata/Monsters/BeehiveBehemoth/FungusBehemoth"] = ["MeleeAtAnimationSpeedUnique", "MMSFungusBehemothProjectile", "EASFungusBehemothBarrage", "EASFungusBehemothBackup", "GPSFungusBehemothTreeTrunk", "FungusBehemothWarpEnemiesToSwamp", "EASFungusBehemothTeleport", "SSMFungusBehemothVine", "SOFungusBehemothSpawnPod", "GSFungusBehemothPodExplosion", "GSFungusBehemothRockSmash", "CGEFungusBehemothCentralGoop"],
+        ["Metadata/Monsters/BitterGuy/BitterGuyBoss"] = ["BitterGuyMelee", "BitterGuySlam", "BitterGuySweepMelee", "BitterGuySwipe", "BitterGuySlamBack", "BitterGuyEmptyActionChildSummon", "BitterGuySummonWife", "BitterGuySummonSwarm", "BitterGuyChildFirestormLeft", "BitterGuyChildFirestormRight", "BitterGuyStomp", "CGEBitterGuyColdGroundDegen", "GSBitterGuyStormUp", "GSBitterGuyStormDown", "BitterGuyBrutusSlam", "BitterGuySlamIntro"],
+        ["Metadata/Monsters/HusbandMonster/HusbandMonster"] = ["MeleeAtAnimationSpeedBoss", "MPSHusbandMonsterCleaveBalls", "HusbandMonsterBlazingLance", "EASHusbandMonsterConsumeSpirit", "EASHusbandMonsterSpiritExpire", "HusbandMonsterCleave", "HusbandMonsterComboAttack", "HusbandMonsterCleaveEmpowered", "GSHusbandPurge", "EASHusbandCallSpirits", "DTTHusbandDash", "GAHusbandCleaveDash", "GAHusbandDashTrigger"],
+        ["Metadata/Monsters/WifeMonster/WifeMonster"] = ["MeleeAtAnimationSpeedUnique", "GSWifeMonsterDelayedBlast", "GSWifeMonsterDelayedBlastLarge", "MMSWifeMonsterSpiritMortar", "WifeMonsterComboAttack", "GTWifeMonsterUnstableProj", "EASWifeMonsterBodySwap", "EASWifeMonsterDelayedBlast", "GSHusbandPurge", "CGEWifeGhostflameBurning", "EASWifeUnstableProjectiles", "EASWifeMonsterBoneWallStorm", "GSWifeMonsterBoneCone", "SSMWifeMonsterBoneWall", "GTWifeMonsterBoneWall", "GTWifeMonsterBoneWallStorm", "GSWifeMonsterBoneStorm", "EASWifeSummon90", "GSWifeBossSlow"],
+        ["Metadata/Monsters/CrowBell/CrowBellBoss_"] = ["CrowbellMeleeSwipe", "CrowbellMeleeSlash", "CrowbellMeleeCombo", "CrowbellDoubleSlamEAA", "CrowbellDoubleSlamTriggerGA1", "CrowbellDoubleSlamTriggerGA2", "CrowbellLeapSlam", "CrowbellLeapSlamTriggerGA", "CrowbellBellSlamEAA", "CrowbellBellSlamTriggerGA1", "CrowbellBellSlamTriggerGA2", "CrowbellBellCharge", "CrowbellBellChargeTriggerGA", "CrowbellGrabBellEAS", "CrowbellSmashGateEAS", "CrowbellMeleeBellSwipe", "CrowbellMeleeBellCombo", "CrowbellSmashDoor", "CrowbellSlamWave", "CrowbellSlamWaveEAA", "CrowbellDoubleSlamEAAEnraged", "CrowbellMeleeSwipeEnraged", "CrowbellMeleeSlashEnraged", "CrowbellMeleeComboEnraged", "CrowbellLeapSlamEnraged", "CrowbellDoubleSlamTriggerGA1Enraged", "CrowbellDoubleSlamTriggerGA2Enraged", "CrowbellBellWhirlEAA", "SwollenMillerChargeTrample", "CrowbellUltimateGA", "TCCrowbell", "GACrowbellLeapSlamImpact", "GACrowbellLeapSlamImpactEnraged", "DTTCrowbellLeapSlam", "DTTCrowbellLeapSlamEnraged"],
+        ["Metadata/Monsters/VoodooKing/VoodooKingBoss2"] = ["MeleeAtAnimationSpeedUnique", "MPSVoodooKing2SpellProjectile", "GTVoodooKingVineCascade", "GAVoodooKingVineSlam", "EASVoodooKingSummonEffigy", "EASVoodooKingHexNoMovementAllowed", "EASVoodooKingHexNoStandingAllowed", "VoodooKingTeleport", "VoodooKingTeleportFlee", "VoodooKingDashForward", "VoodooKingDashBackward", "VoodooKingDashLeft", "VoodooKingDashRight", "GSVoodooKingRitual", "EASVoodooKingMazePhase", "GAVoodooKingVineCascadeSmall", "GAVoodooKingVineCascadeBig", "VoodooKingPunishment", "EASVoodooKingBecomeATree", "EASVoodooKingReturnFromEdge", "CGEVoodooKing2CorrptedBloodDegen"],
+        ["Metadata/Monsters/VoodooKing/VoodooKingBoss3"] = ["MeleeAtAnimationSpeedUnique", "MPSVoodooKing3SpellProjectile", "GAVoodooKingVineSlam", "EASVoodooKingHexNoMovementAllowed", "EASVoodooKingHexNoStandingAllowed", "GPSVoodooKingBugBomb", "VoodooKingPunishment", "EASVoodooKingSummonDeathAuraEffigy", "GSVoodooKingBugBombImpact", "VoodooKingBugRend", "VoodooKingBugRendSingle", "GTVoodooKingSwarmPulse", "SOVoodooKingExplodingPod", "GSVoodooKingSporeExplode", "GTVoodooKingSpores", "CGEVoodooKing2CorrptedBloodDegen", "EASVoodooKingSummonEffigy"],
+        ["Metadata/Monsters/GuillotineExecutioner/GuillotineExecutioner"] = ["MAASExecutionerBoss", "MAASExecutionerBossShortRange", "MAASExecutionerBossTriggerSlam", "GAExecutionerMegaSlam", "GAExecutionerSlam", "GAExecutionerGuillitineDrop", "EASExecutionerChangeTo2h", "EAAExecutionerSummonTaunt", "GAExecutionerReverseSlam", "GAExecutioner2H", "EASExecutionerGuillotineDrop", "ExecutionerChannelledSlam", "EASExectionerReturnTo1h", "GAExecutionerSlamAxeImpact", "GAExecutionerSlamAxeMelee", "EAAExecutionerLeapSlam", "ExecutionerGATriggered1", "ExecutionerGATriggered2", "ExecutionerGATriggered3"],
+        ["Metadata/Monsters/Gargoyle/GargoyleBoss/ManorGargoyleBoss"] = ["MMSManorGargoyleCandleProjectile", "GTManorGargoyleTriggeredCandleProjectile1", "GAManorGargoyleLeapImpact", "GAManorGargoyleLeapImpactCascade", "DTTManorGargoyleLeapSlam", "GSManorGargoyleFlameBreath", "EASManorGargoyleFlameBreath", "GTManorGargoyleProjectileBarrage", "GTManorGargoyleTriggeredCandleProjectile2", "GTManorGargoyleTriggeredCandleProjectile3", "GTManorGargoyleTriggeredCandleProjectile4", "GTManorGargoyleTriggeredCandleProjectile5", "GSManorGargoyleFlameBreathSelfCircle", "GAManorGargoyleLacerate", "MAASManorGargoyleSweep", "MeleeAtAnimationSpeedFire", "MAASManorGargoyleCleave"],
+        ["Metadata/Monsters/Baron/BaronBossHumanForm"] = ["MeleeAtAnimationSpeedBoss", "TCBaronBossHumanImpale", "GABaronHumanEpicThrust", "EAABaronHumanLacerateSlam", "EASBaronBossHumanShapeshiftToWolf", "EASBaronBossHumanShapeshiftFromWolf", "EASBaronBossHumanTransformToCorruptWolf", "MPABaronHumanEpicThrustProj", "GABaronHumanLacerateSlamLeft", "GABaronHumanLacerateSlamRight", "GABaronHumanLacerateSlamSlam", "GTBaronHumanFrostWallL", "GTBaronHumanFrostWallR", "GSBaronBossHumanSwordExplosion", "GSBaronBossHumanSwordExplosionDebuff", "GABaronBossHumanSwordDangerRectangle", "MASBaronBossFrontalChargeCleave", "MASBaronBossBackwardsChargeCleave", "GABaronBossHumanImpalingSword", "CGEBaronBossHumanExpandingSwordZone", "BaronBossShapeShiftToWolf", "BaronBossShapeShiftFromWolf", "EASBaronWolfLeapMid", "EASBaronWolfLeapLong", "EASBaronWolfLeapLong2", "EAABaronWolfBloodBallDash", "EAABaronWolfBloodTeleSlam", "EASBaronWolfWerewolfSummon", "DTTBaronWolfBloodPortalIn", "DTTBaronWolfBloodPortalOut", "GABaronWolfBloodTeleSlam", "GABaronWolfDashDangerRectangle", "MDBaronWolfBloodBurst", "GABaronWolfBloodBurst", "EDABaronWolfBloodBurst"],
+        ["Metadata/Monsters/Baron/BaronBossCorruptedWolfForm"] = ["MAASBaronBossSword", "MAASBaronBossMouth", "MAASBaronBossHand", "MAASBaronBoss180Slash", "DTTBaronBossCorruptWolfJump", "GSBaronBossColdBreathChannel", "GTBaronBossIcicles", "EASBaronBossHowlFogFade", "EASBaronCorruptWolfMoonbeams", "EASBaronCorruptWolfMoonbeamsRed", "EAABaronCorruptWolfBloodTeleSlam", "EASBaronBossHowlJumpIn", "TCBaronBossHowlChargeOut", "GABaronBossFogDash", "SOBaronBossIcicles", "GABaronBossIciclesStab", "GSBaronBossIciclesActivate", "GABaronBossCorruptWolfJumpSlash", "GSBaronBossColdBreath", "GSBaronBossColdBreathGround", "GABaronCorruptWolfBloodTeleSlam", "GTBaronCorruptWolfMoonbeams", "GSBaronCorruptWolfMoonbeam", "GTBaronCorruptWolfMoonbeamsRed", "GSBaronCorruptWolfMoonbeamRed", "MPSBaronBossCorruptWolfIceBreath"],
+    };
+
+    static Dictionary<string, BossScriptPoe2> Scripts() =>
+        Act1BossScripts.All.SelectMany(s => s.Keys.Select(k => (k, s.Script))).ToDictionary(x => x.k, x => x.Script);
+
+    [Fact]
+    public void Every_Act_1_boss_of_WorldAreas_and_its_phase_forms_are_scripted()
+    {
+        // WorldAreas G1_* Bosses_MonsterVarietiesKeys, the King in the Mists (Freythorn) and the phase forms.
+        string[] bosses =
+        [
+            Act1BossScripts.Miller, Act1BossScripts.Beira, Act1BossScripts.Devourer, Act1BossScripts.Brambleghast,
+            Act1BossScripts.RustKing, Act1BossScripts.RottenDruid, Act1BossScripts.Lachlann, Act1BossScripts.Draven,
+            Act1BossScripts.Asinia, Act1BossScripts.Crowbell, Act1BossScripts.Executioner, Act1BossScripts.Candlemass,
+            Act1BossScripts.Geonor, Act1BossScripts.KingInTheMists, Act1BossScripts.KingInTheMistsTreant,
+            Act1BossScripts.PutridWolf, Act1BossScripts.DevourerTail,
+        ];
+        var scripts = Scripts();
+        foreach (string id in bosses) Assert.True(scripts.ContainsKey(id), id);
+    }
+
+    [Fact]
+    public void The_session_registry_holds_every_Act_1_script()
+    {
+        foreach (var (keys, script) in Act1BossScripts.All)
+            foreach (string key in keys) Assert.NotNull(InstanceSessionPoe2.BossScripts.Find(key));
+    }
+
+    [Fact]
+    public void Every_move_is_one_of_the_varietys_own_effects()
+    {
+        foreach (var (keys, script) in Act1BossScripts.All)
+        {
+            var own = Effects[keys[0]];
+            foreach (var phase in script.Phases)
+                foreach (var move in phase.Moves)
+                    Assert.True(own.Contains(move.Effect), $"{keys[0]} phase {phase.Name}: {move.Effect}");
+        }
+    }
+
+    [Fact]
+    public void Phases_start_at_full_life_and_go_down()
+    {
+        foreach (var (keys, script) in Act1BossScripts.All)
+        {
+            Assert.NotEmpty(script.Phases);
+            Assert.Equal(1.0, script.Phases[0].EnterBelow);
+            for (int i = 1; i < script.Phases.Count; i++)
+                Assert.True(script.Phases[i].EnterBelow < script.Phases[i - 1].EnterBelow, keys[0]);
+            Assert.NotEmpty(script.Phases[0].Moves);
+        }
+    }
+
+    [Theory]
+    [InlineData(Act1BossScripts.Beira, 0.8)]           // maxroll: phase 2 at about 80 %
+    [InlineData(Act1BossScripts.Devourer, 0.75)]       // the tail joins at about 75 %
+    [InlineData(Act1BossScripts.Draven, 0.75)]         // spirits at about 75 %
+    [InlineData(Act1BossScripts.Asinia, 0.75)]
+    [InlineData(Act1BossScripts.KingInTheMists, 0.25)] // the treant at 25 %
+    [InlineData(Act1BossScripts.Geonor, 0.33)]         // poe2wiki: the Putrid Wolf at 33 %
+    public void Phase_thresholds_follow_the_guides(string boss, double threshold) =>
+        Assert.Equal(threshold, Scripts()[boss].Phases[1].EnterBelow);
+
+    [Fact]
+    public void Summons_name_adds_the_Gateway_places_and_multi_form_fights_their_next_form()
+    {
+        foreach (var (keys, script) in Act1BossScripts.All)
+            foreach (var move in script.Phases.SelectMany(p => p.Moves).Where(m => m.Shape == BossShape.Summon))
+                Assert.True(script.Adds.Any(a => a.Variety == move.Variety), $"{keys[0]}: {move.Variety}");
+        var scripts = Scripts();
+        Assert.Equal(Act1BossScripts.PutridWolf, scripts[Act1BossScripts.Geonor].NextVariety);
+        Assert.Equal(Act1BossScripts.KingInTheMistsTreant, scripts[Act1BossScripts.KingInTheMists].NextVariety);
+    }
+
+    [Theory]
+    [InlineData(Act1BossScripts.Miller, "MillerDefeated")]
+    [InlineData(Act1BossScripts.Devourer, "MudBurrowerQuestDefeatedMudBurrower")]
+    [InlineData(Act1BossScripts.RustKing, "TreeOfSoulsRedValeBossSlain")]
+    [InlineData(Act1BossScripts.Lachlann, "BitterGuyDestroyed")]
+    [InlineData(Act1BossScripts.Draven, "BitterGuyHusbandDefeated")]
+    [InlineData(Act1BossScripts.Asinia, "BitterGuyWifeDefeated")]
+    [InlineData(Act1BossScripts.Crowbell, "EinharCrowbellSlain")]
+    [InlineData(Act1BossScripts.KingInTheMistsTreant, "CanopyQuestBossDefeated")]
+    [InlineData(Act1BossScripts.Executioner, "ExecutionerSlain")]
+    [InlineData(Act1BossScripts.PutridWolf, "IronCountKilled")]
+    public void The_quest_flags_the_NPCs_read_are_set_on_death(string boss, string flag) =>
+        Assert.Contains(flag, Scripts()[boss].KillFlags);
+
+    // ---- The fights on the framework ----------------------------------------------------------------------------------
+
+    static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+    static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
+    static readonly Poe2Monsters.LevelStats Level15 = new(15, 134, 30, 10, 0, 0, 0);
+
+    // Count Geonor and the Putrid Wolf as bosses.py writes them (their melee only), with their kill flags.
+    const string Json = """
+        {"bosses": [
+         {"id":"Metadata/Monsters/Baron/BaronBossHumanForm","row":1542,"name":"Count Geonor","areas":[{"area":"G1_15","level":15}],
+          "killFlag":null,"bar":true,"skills":[{"effect":1199,"id":"MeleeAtAnimationSpeedBoss","active":"melee","castMs":1000,"levels":[[1,500,600]]}]},
+         {"id":"Metadata/Monsters/Baron/BaronBossCorruptedWolfForm","row":1546,"name":"Geonor, the Putrid Wolf","areas":[],
+          "killFlag":"G1_15BaronBossKilled","bar":true,"skills":[{"effect":1301,"id":"MAASBaronBossSword","active":"melee","castMs":1000,"levels":[[1,510,610]]}]},
+         {"id":"Metadata/Monsters/Hags/UrchinHagBoss","row":237,"name":"Beira of the Rotten Pack","areas":[{"area":"G1_2","level":2}],
+          "killFlag":"G1_2UrchinHagBossKilled","bar":true,"skills":[{"effect":1198,"id":"MeleeAtAnimationSpeedUnique","active":"melee","castMs":1000,"levels":[[1,520,620]]}]}
+        ]}
+        """;
+
+    static readonly Poe2Bosses Table = Poe2Bosses.Parse(Json);
+
+    static Poe2Monster Monster(string id, ushort row, string[] states, int x, uint life, bool dormant = false)
+    {
+        var v = new Poe2Monsters.Variety(id, row, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: states,
+            AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 30, ObjectSize: 4, MaxAgroRange: 60, AttackEffect: 1,
+            AttackLevels: [[1, 500, 600]]);
+        var attack = Poe2Monsters.AttackOf(v, Level15);
+        var skills = Poe2Bosses.SkillsFor(Table.Find(id)!, 15, attack);
+        return new Poe2Monster(id, row, 15, new MonsterObjectPoe2(x, 200, life, v.Components, SharedStates: states, Skills: skills),
+            v, Level15, attack) { Dormant = dormant };
+    }
+
+    static List<byte[]> Run(InstanceSessionPoe2 s, double from, double to, double step = 0.05)
+    {
+        var sent = new List<byte[]>();
+        for (double t = from; t <= to + 1e-9; t += step) sent.AddRange(s.Tick(t));
+        return sent;
+    }
+
+    static IEnumerable<byte[]> Damage(InstanceSessionPoe2 s, int monster, int amount, double now) =>
+        ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("DamageMonsterQuietly",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(s, [monster, amount, now])!).ToList();
+
+    static readonly string[] BossBase = ["boss_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"];
+
+    [Fact]
+    public void Count_Geonor_turns_into_the_Putrid_Wolf_at_a_third_of_his_life_and_its_death_ends_the_fight()
+    {
+        string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(Act1BossScripts.Geonor, 1542, human, 205, 9000), Monster(Act1BossScripts.PutridWolf, 1546, [.. BossBase], 205, 12000, dormant: true)],
+            random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
+        session.OverrideBoss(Act1BossScripts.PutridWolf, Act1BossScripts.PutridWolfScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        Assert.Equal(1, session.BossStateValue(0, "sitting"));
+
+        Run(session, 0, 0.3);
+        Assert.True(session.BossFighting(0));
+        Assert.Equal(0, session.BossStateValue(0, "sitting"));
+        Assert.Equal(1, session.BossStateValue(0, "boss_life_bar"));
+
+        // A huge hit stops at 33 % (2970); at his next decision he transforms.
+        Damage(session, 0, 8000, 0.4);
+        Assert.Equal(2970, session.MonsterLife(0));
+        Run(session, 0.45, 4);
+        Assert.Equal(1, session.BossPhase(0));
+        Assert.Equal(1, session.BossStateValue(0, "removed"));
+        Assert.Equal(0, session.BossStateValue(0, "boss_life_bar"));
+        Assert.False(session.IsDormant(1));
+        Assert.Equal(12000, session.MonsterLife(1));
+        Damage(session, 0, 1000, 4.1);
+        Assert.Equal(2970, session.MonsterLife(0));                        // the hidden Count takes nothing
+
+        // The wolf's death: its MonsterVarieties kill flag and the quest's.
+        // The wolf's Blood Moon at half life (entered once its move in progress is over), then the kill.
+        Damage(session, 1, 9000, 4.2);
+        Assert.Equal(6000, session.MonsterLife(1));
+        Run(session, 4.25, 9);
+        Assert.Equal(1, session.BossPhase(1));
+        Damage(session, 1, 20000, 9.1);
+        Assert.Equal(0, session.MonsterLife(1));
+        Assert.Contains("G1_15BaronBossKilled", session.QuestFlags);
+        Assert.Contains("IronCountKilled", session.QuestFlags);
+    }
+
+    static InstanceSessionPoe2 BeiraWith(BossMovePoe2 move, int bossX)
+    {
+        string[] states = [.. BossBase, "generic1", "intro", "raising_wolves"];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(Act1BossScripts.Beira, 237, states, bossX, 1000)], random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Act1BossScripts.Beira, new BossScriptPoe2 { Phases = [new BossPhasePoe2("one") { Moves = [move] }] });
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        return session;
+    }
+
+    static int PlayerHits(List<byte[]> sent) => sent.Count(m => m[0] == 0x01 && m[1] == 0xcd);
+
+    [Theory]
+    [InlineData(10, 2)]   // the front passes the player: hit while within its band, several instances
+    [InlineData(29, 1)]   // at the edge of its reach: only its last instance
+    [InlineData(40, 0)]   // beyond it
+    public void Beiras_Swell_is_a_ring_crawling_outward_with_several_hits(int distance, int hits)
+    {
+        var nova = BossMovePoe2.Custom("GTCarrionCroneFrostWaves", (b, cast) => Act1BossScripts.CreepingNova(b, cast, chargeSeconds: 1.0,
+            fromCells: 3, toCells: 30, cellsPerSecond: 9, bandCells: 3, everySeconds: 0.35), cooldown: 60, maxCells: 40);
+        var session = BeiraWith(nova, 200 + distance);
+        var sent = Run(session, 0, 1.05);
+        Assert.Equal(0, PlayerHits(sent));                                   // the charge: nothing yet
+        sent.AddRange(Run(session, 1.1, 6));
+        Assert.Equal(hits, PlayerHits(sent));
+    }
+
+    [Fact]
+    public void Beiras_Rotten_runes_are_many_small_circles_and_a_player_in_a_gap_is_spared()
+    {
+        // Two runes only, far from the player (spread 0 round a cell 20 cells away): no hit; one on the player: a hit.
+        var away = BossMovePoe2.Custom("GTCarrionCroneIceSpikeField", (b, cast) => Act1BossScripts.ScatterCircles(b, cast, (180, 200),
+            count: 2, spreadCells: 0, radiusCells: 4, delaySeconds: 2.7, onTarget: false), cooldown: 60, maxCells: 40);
+        var spared = BeiraWith(away, 210);
+        Assert.Equal(0, PlayerHits(Run(spared, 0, 4)));
+
+        var on = BossMovePoe2.Custom("GTCarrionCroneIceSpikeFieldEnemyTargeted", (b, cast) => Act1BossScripts.ScatterCircles(b, cast,
+            b.PlayerCell(cast.Start), count: 9, spreadCells: 16, radiusCells: 4, delaySeconds: 2.7, onTarget: true), cooldown: 60, maxCells: 40);
+        var hit = BeiraWith(on, 210);
+        var early = Run(hit, 0, 2.5);
+        Assert.Equal(0, PlayerHits(early));                                  // the runes before they impale
+        Assert.InRange(PlayerHits(Run(hit, 2.55, 4)), 1, 9);
+    }
+
+    [Fact]
+    public void Boss_spells_take_the_monster_spell_formula_not_the_attack()
+    {
+        Assert.Equal(3.885209, Act1BossScripts.SpellBase(1), 6);
+        Assert.Equal((3.885209 + 0.3885 * 46) * Math.Pow(1.0175, 46), Act1BossScripts.SpellBase(47), 9);
+        // Beira's Ice Spear at level 2: 4.25 × 4.2737 × 1.0175 × 0.65 × the playability scale, 0.8–1.2 of it.
+        double hit = 4.25 * (3.885209 + 0.3885) * 1.0175 * 0.65 * Poe2Monsters.DamageScalePercent / 100.0;
+        Assert.Equal(((int)Math.Round(hit * 0.8), (int)Math.Round(hit * 1.2)), Act1BossScripts.SpellDamage(2, 4.25));
+        var spear = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpear");
+        Assert.Equal(BossShape.Nothing, spear.Shape);                        // resolved by its own Use, with the spell's damage
+        Assert.NotNull(spear.Use);
+    }
+
+    [Fact]
+    public void Beiras_Feed_raises_wolves_without_damage()
+    {
+        var feed = Act1BossScripts.BeiraScript.Phases[1].Moves.Single(m => m.Effect == "GTCarrionCroneWolfSummon");
+        Assert.Equal(BossShape.Summon, feed.Shape);
+        Assert.Null(feed.Use);
+    }
+
+    [Fact]
+    public void Beira_raises_her_wolves_from_80_percent()
+    {
+        string[] states = [.. BossBase, "generic1", "intro", "raising_wolves"];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(Act1BossScripts.Beira, 237, states, 205, 1000)], random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Act1BossScripts.Beira, Act1BossScripts.BeiraScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        Run(session, 0, 0.3);
+        Damage(session, 0, 500, 0.4);
+        Assert.Equal(800, session.MonsterLife(0));
+        Run(session, 0.45, 4);
+        Assert.Equal(1, session.BossPhase(0));
+        Assert.Equal(1, session.BossStateValue(0, "raising_wolves"));
+    }
+}

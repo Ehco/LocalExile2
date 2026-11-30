@@ -11,7 +11,7 @@ public sealed partial class InstanceSessionPoe2
     private Action<uint, uint>? _onProgress;
     private uint _experience;
     private int _level;
-    private int _maximumLife;
+    private int _maximumLife, _maximumEnergyShield;
     private int _maximumMana;
 
     /// <summary>The player's total experience (the server's).</summary>
@@ -24,7 +24,7 @@ public sealed partial class InstanceSessionPoe2
     {
         (_levelStarts, _onLevel, _experience) = (levelStarts ?? [], onLevel, _player.Experience);
         _level = Progression.LevelFor(_experience, _levelStarts);
-        (_maximumLife, _maximumMana) = ((int)_player.Life, (int)_player.Mana);
+        (_maximumLife, _maximumMana, _maximumEnergyShield) = ((int)_player.Life, (int)_player.Mana, (int)_player.EnergyShield);
     }
 
     // The experience and the gold go to the save together whenever either moves (wave 29).
@@ -48,8 +48,10 @@ public sealed partial class InstanceSessionPoe2
         _level = level;
         var sheet = CurrentSheet();
         (_maximumLife, _maximumMana, _playerLife, _playerMana) = (sheet.MaximumLife, sheet.MaximumMana, sheet.MaximumLife, sheet.MaximumMana);
-        yield return InstanceCombatPoe2.StatsUpdate(PlayerId, sheet.Stats);
+        (_maximumEnergyShield, _playerEnergyShield) = (sheet.MaximumEnergyShield, sheet.MaximumEnergyShield);
+        foreach (var statsMessage in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, sheet.Stats)) yield return statsMessage;
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _maximumLife);
+        if (_maximumEnergyShield > 0) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _maximumMana, InstanceCombatPoe2.ManaPool);
         yield return PassivesMessage();
         _onLevel?.Invoke(level);
