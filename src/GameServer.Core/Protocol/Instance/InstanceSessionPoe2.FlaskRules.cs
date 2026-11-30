@@ -39,6 +39,17 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<(byte X, byte Y), double> _charmActiveUntil = [];
     private readonly Dictionary<PlayerAilmentPoe2, double> _ailmentImmuneUntil = [];
     private double _flaskGenerationFrom = double.NaN;
+    // The resistance a running resistance charm gives (percent, its UtilityFlaskBuffs value: 25 for the Ruby Charm), by
+    // its buff (wave 92).
+    private readonly Dictionary<string, int> _charmResistance = [];
+
+    private static readonly Dictionary<Poe2DamageType, string> ResistanceCharmBuffs = new()
+    {
+        [Poe2DamageType.Fire] = "utility_charm_fire_resistance",
+        [Poe2DamageType.Cold] = "utility_charm_cold_resistance",
+        [Poe2DamageType.Lightning] = "utility_charm_lightning_resistance",
+        [Poe2DamageType.Chaos] = "utility_charm_chaos_resistance",
+    };
 
     /// <summary>How often the per-minute charge generation is added (seconds; ours).</summary>
     public const double GenerationStepSeconds = 1;
@@ -203,7 +214,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>A charm's immunity has just started while the player has <paramref name="ailment"/>: the ailments' code
-    /// (wave 92) takes it off and adds its messages to <paramref name="sent"/>. Unimplemented, it does nothing.</summary>
+    /// (wave 92, InstanceSessionPoe2.PlayerAilments.cs) takes it off and adds its messages to <paramref name="sent"/>.</summary>
     partial void CleansePlayerAilment(PlayerAilmentPoe2 ailment, double now, List<byte[]> sent);
 
     private IEnumerable<byte[]> PlayerAilmentNow(PlayerAilmentPoe2 ailment, double now) =>
@@ -232,7 +243,8 @@ public sealed partial class InstanceSessionPoe2
             _charmActiveUntil[cell] = now + use.CharmSeconds;
             foreach (var buff in flask.Buffs ?? [])
             {
-                sent.AddRange(ApplyBuff(PlayerId, buff.Id, use.CharmSeconds, now));
+                if (buff.Values.Length > 0) _charmResistance[buff.Id] = buff.Values[0];
+                sent.AddRange(ApplyBuff(PlayerId, buff.Id, use.CharmSeconds, now, values: buff.Values.Length > 0 ? buff.Values : null));
                 foreach (var immune in Poe2FlaskRules.ImmunitiesOf(buff.Id))
                 {
                     _ailmentImmuneUntil[immune] = Math.Max(_ailmentImmuneUntil.GetValueOrDefault(immune), now + use.CharmSeconds);
@@ -256,6 +268,11 @@ public sealed partial class InstanceSessionPoe2
         if (local.GetValueOrDefault("charm_grants_frenzy_charge_when_used") != 0) sent.AddRange(GainChargesWithStats(ChargeTypePoe2.Frenzy, 1, now, stats));
         return sent;
     }
+
+    /// <summary>The resistance (percent) a running resistance charm gives against <paramref name="type"/> at
+    /// <paramref name="now"/>; wave 92's typed monster hits take it off that part.</summary>
+    private int CharmResistance(Poe2DamageType type, double now) =>
+        ResistanceCharmBuffs.TryGetValue(type, out var buff) && HasBuff(PlayerId, buff, now) ? _charmResistance.GetValueOrDefault(buff) : 0;
 
     // Death ends the charms' effects (their buffs go with the death on the client).
     private void EndCharms()

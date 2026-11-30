@@ -68,7 +68,14 @@ public sealed partial class InstanceSessionPoe2
             a.ChillUntil = Math.Max(a.ChillUntil, now + ChillSeconds);
             sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, c.SkillId, values: [-(int)Math.Round(a.Slow * 100)]));
         }
-        if (cold > 0 && !SpellFlag(c, part, "never_freeze") && !SpellFlag(c, part, "never_freeze_or_chill") && now >= a.FrozenUntil)
+        // With the stun bar (wave 92) freeze and electrocute build up as the client's bars (InstanceSessionPoe2.StunBar.cs).
+        if (StunBar)
+        {
+            var (freezeMore, canElectrocute, electrocuteMore) = BarStats(c, part);
+            bool freezes = !SpellFlag(c, part, "never_freeze") && !SpellFlag(c, part, "never_freeze_or_chill");
+            sent.AddRange(BarColdLightning(i, freezes ? cold : 0, lightning, freezeMore, canElectrocute, electrocuteMore, c.SkillId, now));
+        }
+        else if (cold > 0 && !SpellFlag(c, part, "never_freeze") && !SpellFlag(c, part, "never_freeze_or_chill") && now >= a.FrozenUntil)
         {
             if (now - a.BuildupAt > FreezeBuildupSeconds) a.Buildup = 0;
             a.Buildup += cold * (1 + SpellStat(c, part, "active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0);

@@ -159,8 +159,8 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var target = MonsterCell(t, now);
                     Provoke(t, m.Id);
-                    yield return InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
-                        InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y));
+                    yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
+                        InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
                     foreach (var msg in MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
                 }
             }

@@ -441,7 +441,7 @@ public sealed partial class InstanceSessionPoe2
         {
             MinimumDamage = damage.Min, MaximumDamage = Math.Max(damage.Min, damage.Max),
         };
-        foreach (var m in DamagePlayer(Weakened(i, attack, now), now)) yield return m;
+        foreach (var m in DamagePlayer(Weakened(i, attack, now), now, i)) yield return m;
     }
 
     internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
