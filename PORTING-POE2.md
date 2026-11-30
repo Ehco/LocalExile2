@@ -6618,13 +6618,72 @@ Switch: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs` a
 - `then` chains (`Melee = A then B`), and the `speed` / `variation` / unknown modifiers on a timed key.
 - The live trace shows the zombies' clips about 3 % fast (rates 1.027–1.049, varying per monster): not explained by the
   data (the clip's length and no ACT modifier give 1.0); an action-speed stat or a per-object roll is suspected.
-- Player attacks and spells: the character ACT (`Metadata/Characters/Character.act`, 538 KB) is templated
-  (`Template::basic_attack` with min/max_duration bands, `*` stance wildcards, `then`, `timeline` .atl files with views
-  and inherited events); not ported, so the player keeps `ContactPoint` / `SpellReleasePoint` (Chaos Bolt measured: its
-  `contact` at clip 0.5 s fires 490–503 ms in, our hit 560–628 ms).
+- Player attacks and spells: see **The player** below (its own gaps are listed there).
 - Startup on this data: melee of 581 varieties, 126 timed by a contact event, 179 by a Circle sweep, 276 gaps (121
   Rectangle/Forward, 60 Cone/Left, 16 Cone/Right, 14 Cone both ways, 10 sweeps that miss a target straight ahead, 15
   without contact or pattern, the rest mixed shapes).
+
+**The player.** The player's attacks and spells land at the contact of the clip the client plays for them. Code:
+`Poe2PlayerClips` (Core World), `InstanceSessionPoe2.PlayerClock.cs` (used by `BeginAttack`, `UseAtGround`, the gem
+attacks of `BeginSkillAttack` and, one line, the spells' release in `Spells.cs`); data: **`data/poe2/player-clips.json`**
+from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unchanged); tests `Poe2PlayerClipsTests`.
+- *The ACT language* (`Metadata/Characters/Character.act`, each class's ACT is `parent` CharacterFemale/Character plus
+  `with_tag ClassSpecific replace "_strdex_" "_int_"`). Read by the statement parser `0x142937c90` (`with_tag`
+  `0x142938253`, `then` `0x142938650`), the value parser `0x142936380` (`timeline` `0x142936449`, `replace`
+  `0x142937152`) and the entry-modifier parser `0x142934d90` (`min_duration` `0x142935486`). `Template::x = value;`
+  defines, `Key = Template::x replace A "b" …;` copies with text replaced in the clip names and the timeline path,
+  `Key::variant` and `"@Key"` refer, `"delete"` removes, `value; then value;` chains (Melee's a/b swings), `tag`,
+  `timeline`; `stance Name ["wildcard"] { … }` nests (keys and wildcard inherited; `*` is the wildcard), and
+  `with_tag T timeline "p"` / `with_tag T::variant` (the Wand stance: `HasAlternating::alternating`, so Chaosbolt becomes
+  the a/b chain) change the tagged keys. The generator evaluates it as the files are written: 6 class ACTs × 85
+  stances, 4 328 distinct key chains, 15 968 clips (15 610 with a `contact`); 10 clips named by the ACT are missing from
+  their timeline (Blade Dance, Forge Hammer's 03–05).
+- *Timelines* (.atl JSON, reader `0x141d40e80`: `view` `0x141d40fc8`, `of` `0x141d41044`, `inherit_animation_events`
+  `0x141d41687`): an animation is a view `of` a clip of the timeline's rig .amd ("metadata", inherited through
+  "extends"; length from the .amd), inherits the events of the animations it lists in order, and its own events
+  replace an inherited one with the same `id` field by field (Chaos Bolt's `GP_chaos_bolt_base_02` moves `contact` to
+  0.4165 s). The hit is the `contact` StandardEventType (hash `0x9b8d`); every contact is kept (multi-contact clips).
+  The files allow trailing commas.
+- *The stance* (`0x141e61800`): main hand ItemStances Id (ItemClasses ItemStance), its +9 alternative row's Id when
+  there is an off hand (two-handers → OneHandSword), else "Unarmed" unless the off hand's row has +8 set (Shield,
+  SpiritShield, Buckler, ThrownShield: then that Id alone); the off hand's Id appended; "StaffSpiritShield" → "Staff",
+  "TalismanSceptre" → "Talisman" (strings `0x1434efbd0`, `0x1434efcf0`); "Town" appended in town; empty → "default".
+- *The key*: GrantedEffects Animation → Animation Id (Chaosbolt 426, Contagion 431, BoneCone 439 for Unearth); the row's
+  bool +0x1a sends it to the additive layer 0xa (`0x141a4853d` → `0x141e67890`), else the base layer (`0x141e66040`).
+- *The request* (the generic action's animation, `0x141a482a0`): row, seed = action sequence + use counter (+8,
+  `0x141a4831e`), layer, and from `0x141a48000` either a rate or a requested duration: duration = (vt+0x6f0 × `0x141a4e260`
+  + vt+0x730) × the action-speed factor for a timed action, else rate 1 / factor (and with stat 0x2dca a rate
+  1 / (vt+0x6f0 × factor)). The chooser `0x141e64d40` then picks the entry by `0x141e64460` (bands: skip when min_duration >
+  d or d ≥ max_duration; min/max_speed against length / d) and plays it at rate length / 1000 / d (`0x141e64eb9`).
+  Without a duration (`0x141e63e00`) the bands are tested against each entry's length / rate instead. The server takes
+  d = the action time it computes (cast time, attack time with the supports).
+- *Rate below 1*: the Actor clamps to natural speed when its resource's `slow_animations_go_to_idle` is set
+  (`0x141e66400`); Character.ot names none and the field's default is not read, so a clip that would play slower than
+  natural (d > length) is a gap.
+
+  | Skill (Witch, Wand stance) | d (s) | Clip, contact | Model (ms) | Measured contact (ms, session 1) | Our hit before (ms) |
+  |---|---|---|---|---|---|
+  | Contagion (0x114) | 1.0 | `contagion_wand_unarmed_01a`, 1000 ms, 425 | 425 | 394.8 (n = 1) | release at 667 |
+  | Unearth (0x112, BoneCone) | 0.95 | `bone_cone_wand_unarmed_01a`, 1000 ms, 425 | 403.75 | 392–403, mean 397.5 (n = 6) | release at 633 |
+  | Chaos Bolt (0x105), weapon-granted | 0.75 | `chaos_bolt_wand_unarmed_01a/b`, 1000 ms, 500 | 375 — **disagrees** | 489–503, mean 495 (n = 83) | 500 + flight |
+
+  Chaos Bolt's contact fires at clip 0.5 s about 495 ms in: the client asked for about 1.0 s, not its CastTime 0.75 s
+  (only clip 01 passes for d ≥ 0.75; rate 1000/1000). Where the 1.0 s comes from (`0x141a48000`'s base time vt+0x6f0 —
+  `0x14198cc70` reads stat 0x5859 as (v + 100) / 100 in one action vtable — or added time vt+0x730 `0x141a4e8e0`, for
+  a weapon-granted skill sent without stats) is **not decoded**, so the weapon-granted skill is a gap and keeps the
+  earlier release (0.5 / 0.75 of the cast, which is where the measurement is). The measured contacts run 0–30 ms ahead
+  of the model, about one client frame (~30 ms under the tracer): the frame lead the monsters show too.
+- *Coverage* (Witch; the player GrantedEffects with a cast time, in the Unarmed, Wand, OneHandSword, Staff, Bow and
+  TwoHandMace stances, at their base cast time): of 1 224 (effect, stance) pairs whose key the stance has, 835 are timed;
+  306 would play below natural speed, 41 carry an unmodelled ACT modifier, 38 have no contact event, 2 chains differ
+  between their `then` parts. Before: none (every player hit at 0.5 or 0.667 of the action). Default Attack / Punch:
+  Unarmed Punch (`attack_unarmed_01`, 833 ms, contact 508) at 0.606 s lands at 369.6 ms (not measured live yet).
+- *Gaps* (logged once per class, effect and stance, `[poe2] animation clock gap: player …`): the `then` chain's order (a
+  chain whose parts time alike is timed: Chaos Bolt's a/b, Melee's a/b mostly), more than one passing entry that time
+  differently (the client's use counter, action +0x398, is not the server's), the slow clamp, a gem's hit count against
+  the clip's contact count (the gem's hits keep the even shares then), and the weapon-granted skill above.
+- *The hit message*: unchanged. The player's melee 0x1cd already carries kind 0x11 with the player's 0x1c8 sequence
+  (0xffff); spell hits come after the release (projectile flight, delays) with kind 0x01.
 
 **The hit message.** With the clock the melee action hit (S→C 0x1cd) goes at the contact with kind 0x11 and the
 monster's action sequence 0xffff (apply now, matched to that action: PoE1's 0x1af kind 3); before it went with kind 0x01.
