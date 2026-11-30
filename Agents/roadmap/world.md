@@ -27,12 +27,15 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Do not infer a complete message size from a TCP read or attribute old disconnects without a trace.
 - **Done when:** every supported client request remains framed across split and coalesced reads.
 
-### PoE2: unhandled client messages (Steam build 26744644)
+### PoE2: the client messages left (Steam build 26744644)
 
-- **Known:** the PoE2 Gateway logs "not framed" for C→S `0x15b`, `0x354`, `0xec` (stash tab order), `0x2e8`,
-  `0x178` and `0x1aa`, which it drops.
-- **Start:** each message's builder and writer in the client (`scripts/re/poe2/pe2.py`), what it means, and whether
-  the client waits for an answer.
+- **Known:** every C→S id of the live logs is named and framed (PORTING-POE2.md wave 87,
+  [poe2-client-messages.md](../docs/poe2-client-messages.md)); Exit to Character Selection (`0x173`) closes the
+  connection, not seen live.
+- **Start:** whether Exit to Character Selection returns to the character list; read the leave message's report
+  (`0x355`, about 868 bytes); `0x62` modes 2 and 3 with a controller.
+  The passive tree's alternative Choose / Confirm ids are in [progression.md](progression.md).
+  Charms: they trigger on the player's own ailments, which no monster applies yet.
 - **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
 
 ## 2. The world
@@ -91,11 +94,29 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Known:** PoE2 checkpoints light up and are saved per character; areas the server generates or captures have
   their exits (PORTING-POE2.md waves 19, 65).
-  Travel from a lit checkpoint is not decoded.
-  Ogham Manor's four in-area stairs are left out, and what an "entrance1disabled" exit means is unknown.
-- **Start:** the checkpoint quick-travel request and answer (the CheckPointQuickTravel tutorial's code sends C→S
-  `0x354`); the stairs' transition objects and how the client moves the player within an area.
+  The current checkpoint (S→C `0x6b`) is decoded; travel by a click while standing at a lit checkpoint, Resurrect at
+  the current one and Ogham Manor's stairs (paired by their rooms' `uniqueXN` tags) are built (wave 86), none seen live.
+  C→S `0x354` is the tutorial hint panel, sent on every area entry, not a travel request.
+- **Start:** the client's own checkpoint-travel request (a map click or a checkpoint click; trace it live with
+  `Game_POE2_TRACE=1`, wave 86's "To check live" 3) and wire it to `TravelToCheckpoint`; the live check of `0x6b`
+  (`Game_POE2_CHECKPOINT_CURRENT=1`); Ogham Manor's boss elevator (client scripts).
 - **Done when:** a player travels between lit checkpoints and takes in-area stairs as in the official game.
+
+### PoE2: level generation past Act 1 (Steam build 26744644)
+
+- **Known:** `lg.ps1 poe2 census` runs the generator over the 436 WorldAreas rows with topologies; 299 generate, 94
+  of the 110 campaign rows (PORTING-POE2.md wave 88).
+  Only Act 1's four captured areas are checked, and `Poe2Areas` lists Act 1 only, so the Gateway serves no later area.
+  The Act 2 caravan town (`G2_town`) and Act 4's port (`G4_town`) place no AreaTransition object: their 26 and 16
+  connections are travelled another way.
+- **Start:** a seed-1 trace of each act's first areas (`Game_POE2_TOUR`, then `lg.ps1 poe2 diff`) and the client's
+  exit labels for multi-entrance rooms.
+  The PoE2 league feature rolls (`0x141e311a0`, decoded, not ported; every endgame map and Interlude 3), with a map
+  trace for what the features place.
+  Overlay `required=` (G2_8, G4_7) and `MatchAllTileKeys` overlays (G2_7, G2_12, G3_12, P2_3), dungeon edges of
+  several priorities (G2_10_1), G4_3_2's missing coral tile.
+  How the Act 2 and Act 4 towns' exits work; then `Poe2Areas` for the later acts.
+- **Done when:** every campaign area generates, matches a capture, and is served.
 
 ## 3. Gameplay
 

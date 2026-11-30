@@ -150,7 +150,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PoE2: the other 13 Act 1 areas generate at seed 1 and are served without a capture, but are not checked against a
   live trace; lit checkpoints and waypoints are saved per character (not seen live since the fix); chests and
   breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79.
+  Not seen live: the current checkpoint (S→C `0x6b`, behind `Game_POE2_CHECKPOINT_CURRENT=1`) is saved, a click on a
+  lit checkpoint while standing at another travels to it, Resurrect at Checkpoint uses the current one, checkpoints
+  block the walk estimate, and Ogham Manor's in-area stairs move the player within the area.
+  `lg.ps1 poe2 census` runs the generator over all 436 WorldAreas rows with topologies: 299 generate, 94 of the 110
+  campaign rows (Acts 1–4, interludes, world maps); only Act 1's four captured areas are checked, and the Gateway
+  serves Act 1 only.
+  Every C→S message of the live logs is named and framed; client error reports are logged, Exit to Character
+  Selection closes the connection, and flasks refill in town.
+  The catalogue is [poe2-client-messages.md](../docs/poe2-client-messages.md).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88.
 
 ## Not working yet
 

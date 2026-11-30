@@ -1205,9 +1205,16 @@ and can require explicit recipes.
   Cyclone's additional melee-range and stage modifiers remain partial.
   See protocol/11-skills.md.
 - PoE2: the skill engine with spells, attacks, minion skills, curses, buffs, warcries, elemental ailments and the
-  support gems' effects (waves 61–64, 46 follow-up) is unit-tested but not seen live; ground effects and the skill
-  bar's cooldowns are not sent.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
+  support gems' effects (waves 61–64, 46 follow-up) is unit-tested but not seen live.
+  Ground effects (burning, chilled, shocked, caustic and the other GroundEffectTypes) from Incinerate, Ice Nova,
+  Lightning Warp, Corpse Cloud and the bosses' ground skills hurt and ail what stands in them, server-side; they are
+  off unless `Game_POE2_GROUND_EFFECTS=1`, and the client object is behind `Game_POE2_GROUND_OBJECTS=1`.
+  Skill cooldowns and stored uses go in the skill record (its third u32 and `virtual_total_cooldown_count`) and are
+  kept on the server with recovery and refusal without cost; endurance, frenzy and power charges are consumed by
+  skills, but nothing grants them yet.
+  Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
+  key release (`0x1ad`) and a steady repeat rate.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84.
 
 ## Not working yet
 

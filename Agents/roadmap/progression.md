@@ -56,3 +56,14 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   See [Aristocrat](../docs/game/aristocrat.md).
 - **Done when:** quest rewards persist and the native Altar can choose an ordinary ascendancy, with real-client checks.
   Implementing all 19 Phrecia classes' special gameplay is separate from this selection lifecycle.
+
+### PoE2: the rest of the passive tree (Steam build 26744644)
+
+- **Known:** the PoE2 tree allocates, refunds server-side and saves (PORTING-POE2.md wave 28); the client does not let
+  a refund click through yet.
+  The alternative Choose / Confirm messages are likely one id higher on this build: the builder `0x1409a5390` sends
+  wire `0x364` / `0x365`, while the code expects `0x363` / `0x364` (`InstancePassivesPoe2.ChooseAltId` `0x360`,
+  `ConfirmAltId` `0x361`; wave 87).
+- **Start:** check the alternative ids live and move them if the client sends `0x364` / `0x365`; the screen's refund
+  click (HANDOFF-POE2.md, "Wave 28 follow-ups"); weapon set allocation, jewel sockets and ascendancies.
+- **Done when:** every PoE2 tree action the client offers is answered as in the official game.
