@@ -139,6 +139,18 @@ public static class Poe2Monsters
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>The later acts' varieties (wave 99: `POE2_LATER_ACTS=1 monster_varieties.py`, a superset of
+    /// <see cref="DefaultPath"/> written apart), read only with Game_POE2_LATER_ACTS=1.</summary>
+    public const string LaterPath = "data/poe2/monster-varieties-later.json";
+
+    /// <summary>Act 1's varieties with the later file's added; Act 1's row wins for an Id both have.</summary>
+    public static IReadOnlyDictionary<string, Variety> WithLater(IReadOnlyDictionary<string, Variety> act1, IReadOnlyDictionary<string, Variety> later)
+    {
+        var merged = new Dictionary<string, Variety>(act1, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, v) in later) merged.TryAdd(id, v);
+        return merged;
+    }
+
     /// <summary>The captured objects that are monster varieties the server can write, at <paramref name="level"/>, with
     /// their life from <paramref name="levels"/>; one note per monster left out.</summary>
     public static IReadOnlyList<Poe2Monster> InArea(IReadOnlyList<Poe2Areas.PlacedObject> objects,

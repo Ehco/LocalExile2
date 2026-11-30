@@ -40,7 +40,8 @@ partial class Program
     /// plain exits), so one exit goes to the area the caravan is parked by: the area the player came from when that is a
     /// stop's, else where the character's caravan was last parked, else the first stop.</summary>
     internal static IReadOnlyList<AreaTransitionObjectPoe2> Poe2CaravanExits(string remote, uint ticket, string character, ushort hash,
-        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<AreaTransitionObjectPoe2> exits)
+        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<AreaTransitionObjectPoe2> exits,
+        IReadOnlyCollection<string>? flags = null)
     {
         if (!Poe2Travel.Enabled || Poe2Travel.Current is not { } caravan || Poe2Areas.ByHash(hash) is not { } town || town.Id != caravan.Town)
             return exits;
@@ -52,13 +53,53 @@ partial class Program
         Poe2Travel.Parked[character] = stop.Index;
         // Coming back from an area of the stop's other areas, the way out leads back there.
         string? by = cameFrom is not null && (stop.Area == cameFrom || stop.Also?.Contains(cameFrom) == true) ? cameFrom : stop.Area;
-        if (Poe2Travel.CaravanExit(town, objects, by) is not { } exit)
+        if (Poe2Travel.CaravanExit(town, objects, by, flags) is not { } exit)
         {
             Console.WriteLine($"[gateway] {remote} {town.Id}: caravan at stop {stop.Index} ({stop.Area}), but no way out to {by}");
             return exits;
         }
         Console.WriteLine($"[gateway] {remote} {town.Id}: caravan at stop {stop.Index} ({stop.Area}); its way out ({exit.GridX}, {exit.GridY}) → {by}");
         return [.. exits, exit];
+    }
+
+    // Wave 99: the later acts' NPCs, vendors and other server objects (data/poe2/server-objects-later.json), their
+    // varieties and packs (monster-varieties-later.json, monster-packs-later.json), only with Game_POE2_LATER_ACTS=1; the
+    // Act 1 files stay as they are and win for what both list. Game_POE2_LATER_OBJECTS=live keeps only the later types
+    // whose blob layout an Act 1 type has (read live), =0 none of them.
+    internal static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Poe2LaterObjectTypes(
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> act1, string path = Poe2ServerObjects.LaterPath, bool? on = null)
+    {
+        string mode = Environment.GetEnvironmentVariable("Game_POE2_LATER_OBJECTS") ?? "all";
+        if (!(on ?? Poe2LaterActsOn) || mode == "0") return act1;
+        var later = Poe2ServerObjects.LoadLater(path);
+        if (later.Count == 0)
+        {
+            Console.WriteLine($"[gateway] Game_POE2_LATER_ACTS: no {path}: the later towns have no NPCs (scripts/re/poe2/server_objects.py with POE2_EXTRA_OBJECTS)");
+            return act1;
+        }
+        var notes = new List<string>();
+        var merged = Poe2ServerObjects.WithLater(act1, later, mode == "live", notes);
+        foreach (var note in notes) Console.WriteLine($"[gateway] later objects: {note}");
+        Poe2Shops.NpcShops = Poe2Shops.ShopsOf(merged.Values.Where(t => !act1.ContainsKey(t.Id)));
+        Console.WriteLine($"[gateway] Game_POE2_LATER_ACTS: {merged.Count - act1.Count} object types past Act 1 ({path}, " +
+                          $"Game_POE2_LATER_OBJECTS={mode}); {Poe2Shops.NpcShops.Count} vendors with their own shops");
+        return merged;
+    }
+
+    internal static IReadOnlyDictionary<string, Poe2Monsters.Variety> Poe2LaterVarieties(IReadOnlyDictionary<string, Poe2Monsters.Variety> act1)
+    {
+        if (!Poe2LaterActsOn) return act1;
+        var later = Poe2Monsters.Load(Poe2Monsters.LaterPath);
+        Console.WriteLine($"[gateway] Game_POE2_LATER_ACTS: {later.Count(v => !act1.ContainsKey(v.Key))} varieties past Act 1 from {Poe2Monsters.LaterPath}");
+        return Poe2Monsters.WithLater(act1, later);
+    }
+
+    internal static IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>> Poe2LaterPacks(IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>> act1)
+    {
+        if (!Poe2LaterActsOn) return act1;
+        var later = Poe2MonsterPacks.Load(Poe2MonsterPacks.LaterPath);
+        Console.WriteLine($"[gateway] Game_POE2_LATER_ACTS: packs for {later.Count(a => !act1.ContainsKey(a.Key))} areas past Act 1 from {Poe2MonsterPacks.LaterPath}");
+        return Poe2MonsterPacks.WithLater(act1, later);
     }
 
     // The generated level's "entranceK" points for Poe2Areas.Exits (wave 90), past Act 1 only: Act 1 keeps its rules.

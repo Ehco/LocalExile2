@@ -176,7 +176,7 @@ partial class Program
                 if (Poe2Bosses.Enabled) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
-                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits);   // wave 90
+                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable);
                 // Wave 105 (Game_POE2_ENDGAME=1): the character's Atlas, and the waystone run of the map it entered.
                 var mapRun = Poe2EndgameRun(remote, ticket.Character, ticket.Atlas, area, instance);
@@ -771,7 +771,7 @@ partial class Program
         return (exits, objects);
     }
 
-    static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Poe2Varieties = new(() => Poe2Monsters.Load());
+    static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Poe2Varieties = new(() => Poe2LaterVarieties(Poe2Monsters.Load()));
     static readonly Lazy<IReadOnlyList<Poe2Monsters.LevelStats>> Poe2MonsterLevels = new(() => Poe2Monsters.LoadLevels());
     // Without data/poe2/item-types.json (scripts/re/poe2/item_types.py) monsters drop nothing.
     static readonly Lazy<IReadOnlyDictionary<string, Poe2Items.ItemType>> Poe2ItemTypes = new(() =>
@@ -798,7 +798,7 @@ partial class Program
         return minion;
     }
 
-    static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>>> Poe2Packs = new(() => Poe2MonsterPacks.Load());
+    static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>>> Poe2Packs = new(() => Poe2LaterPacks(Poe2MonsterPacks.Load()));
 
     // The monsters the area's capture (or generation) places, and the packs the server spreads over its walk map (data/poe2/monster-packs.json),
     // of the varieties in data/poe2/monster-varieties.json.
@@ -848,7 +848,7 @@ partial class Program
         return monsters;
     }
 
-    static readonly Lazy<IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType>> Poe2ObjectTypes = new(() => Poe2ServerObjects.Load());
+    static readonly Lazy<IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType>> Poe2ObjectTypes = new(() => Poe2LaterObjectTypes(Poe2ServerObjects.Load()));
 
     // The NPCs, waypoint and other server objects the area's capture places, of the types in
     // data/poe2/server-objects.json (the session sets their states for the player's quest flags).

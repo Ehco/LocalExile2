@@ -50,6 +50,8 @@ CACHE = os.path.join(REPO, "Tools", "re", "out", "poe2")
 OUT = os.path.join(REPO, "data", "poe2", "monster-varieties.json")
 LEVELS_OUT = os.path.join(REPO, "data", "poe2", "default-monster-stats.json")
 PACKS_OUT = os.path.join(REPO, "data", "poe2", "monster-packs.json")
+LATER_OUT = os.path.join(REPO, "data", "poe2", "monster-varieties-later.json")
+LATER_PACKS_OUT = os.path.join(REPO, "data", "poe2", "monster-packs-later.json")
 # The minions the player's skills summon: Unearth's Bone Crawler (GrantedEffects UnearthPlayer, MinionType
 # SkeletalConstruct), and those of the other minion skills (Poe2MinionSkills.cs: Raise Zombie, the eight Skeletal
 # gems, Summon Infernal Hound, Raging Spirits).
@@ -292,7 +294,11 @@ def main():
     areas = sorted(set(ACT1) | {os.path.basename(f).rsplit("_seed", 1)[0] for f in captures})
     # POE2_LATER_ACTS=1 (wave 90, opt-in: the default output is unchanged) adds every campaign area past Act 1 the Gateway
     # serves with Game_POE2_LATER_ACTS=1 (Poe2Campaign.IsLaterCampaign), for their packs and bosses.
-    if os.environ.get("POE2_LATER_ACTS") == "1":
+    # Wave 99: the result then goes to monster-varieties-later.json and monster-packs-later.json (a superset of the Act 1
+    # files, read by the Gateway only with Game_POE2_LATER_ACTS=1), and default-monster-stats.json is not rewritten.
+    later = os.environ.get("POE2_LATER_ACTS") == "1"
+    out_path, packs_path = (LATER_OUT, LATER_PACKS_OUT) if later else (OUT, PACKS_OUT)
+    if later:
         areas = sorted(set(areas) | later_campaign_areas())
     area_packs = packs(areas)
     placed = sorted(placed | {variety for rows in area_packs.values() for r in rows for variety in members(r)}
@@ -395,14 +401,15 @@ def main():
         if (contact := contact_ms(columns[row])) is not None:
             rows[-1]["contactMs"] = contact
         print(f"{t} (row {row}, {base}): {len(rows[-1]['components'])} components", file=sys.stderr)
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")
-    print(f"{len(rows)} varieties -> {OUT}", file=sys.stderr)
-    levels = [{"level": i + 1, **{v: r[k] for k, v in LEVEL_FIELDS.items()}} for i, r in enumerate(dat.table("DefaultMonsterStats"))]
-    with open(LEVELS_OUT, "w", encoding="utf-8") as f:
-        f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in levels) + "\n]\n")
-    print(f"{len(levels)} levels -> {LEVELS_OUT}", file=sys.stderr)
+    print(f"{len(rows)} varieties -> {out_path}", file=sys.stderr)
+    if not later:
+        levels = [{"level": i + 1, **{v: r[k] for k, v in LEVEL_FIELDS.items()}} for i, r in enumerate(dat.table("DefaultMonsterStats"))]
+        with open(LEVELS_OUT, "w", encoding="utf-8") as f:
+            f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in levels) + "\n]\n")
+        print(f"{len(levels)} levels -> {LEVELS_OUT}", file=sys.stderr)
     written = {r["id"] for r in rows}
     for rows_of in area_packs.values():
         for r in rows_of:
@@ -417,9 +424,9 @@ def main():
     for v in left_out:
         print(f"{v}: left out of the packs (no written variety: see the lines above)", file=sys.stderr)
     area_packs = {a: [r for r in rs if r["entries"]] for a, rs in area_packs.items()}
-    with open(PACKS_OUT, "w", encoding="utf-8") as f:
+    with open(packs_path, "w", encoding="utf-8") as f:
         json.dump({a: rs for a, rs in area_packs.items() if rs}, f, indent=1)
-    print(f"{sum(len(rs) for rs in area_packs.values())} packs in {len(area_packs)} areas -> {PACKS_OUT}", file=sys.stderr)
+    print(f"{sum(len(rs) for rs in area_packs.values())} packs in {len(area_packs)} areas -> {packs_path}", file=sys.stderr)
     for area in areas:
         print(f"  {area}: {len(area_packs.get(area, []))} packs", file=sys.stderr)
 
