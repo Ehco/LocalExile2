@@ -146,13 +146,14 @@ public sealed partial class InstanceSessionPoe2
             && (SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))).ToList() : [];
         if (empty) _lookRows = [.. Poe2Equipment.Rows.Where(row => WornType(row) is not null)];
         // In an update (`empty`) the hands go out only with SendHandLooks (see above).
-        return
+        // Dressed in the worn cosmetics when they are drawn (wave 94, InstanceSessionPoe2.CosmeticLooks.cs).
+        return DressLooks(
         [
             .. emptied.Select(row => VisibleItem.Empty(Poe2Equipment.VisualSlot(row))),
             .. Poe2Equipment.Rows.Where(row => !empty || SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))
                 .Select(row => WornType(row) is { } type ? Poe2Equipment.Visible(type, row) : null)
                 .Where(v => v is not null).Select(v => v!),
-        ];
+        ], update: empty);
     }
 
     // The rows the client's model last showed an item in.

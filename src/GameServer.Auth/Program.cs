@@ -213,7 +213,9 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                 SteamAccount = poe2?.Account, SteamCharacter = poe2?.Character ?? "Exile",
                 Notice = text => Console.WriteLine($"[auth] {peer} {text}"),
                 // The character screen shows what each PoE2 character wears (data/poe2/item-types.json).
-                Poe2Preview = poe2 is null ? null : c => GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value),
+                // Wave 94: dressed in the worn cosmetics with Game_POE2_MTX_DRAW=1 (data/poe2/mtx-looks.json).
+                Poe2Preview = poe2 is null ? null : c => GameServer.Core.World.Poe2CosmeticLooks.DressPreview(
+                    GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value), c.Poe2Cosmetics),
             };
             link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer);
             byte[] rest = buf[used..have];
