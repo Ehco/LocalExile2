@@ -60,6 +60,7 @@ public sealed partial class InstanceSessionPoe2
             (LeavingTo, LeavingAtWaypoint) = (_quests.Waypoints[bit].Hash, true);
             yield return InstanceProtocolPoe2.ChangeArea(_quests.Waypoints[bit].Hash);
         }
+        foreach (var m in DeliverBenchTools(talk)) yield return m;   // wave 106: Renly takes the smithing tools back
     }
 
     // ForceInteractWithNPC(globals.una_injured): once the dialogue has ended, the named NPC's dialogue opens (0xa3), as

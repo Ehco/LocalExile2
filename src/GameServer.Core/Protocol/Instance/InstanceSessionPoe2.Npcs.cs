@@ -37,7 +37,7 @@ public sealed partial class InstanceSessionPoe2
     // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints and the stash (wave 47).
     private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i &&
         (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash
-            || _objects[i].IsGuildStash && GuildStashUsable);
+            || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed));
 
     private IReadOnlyList<byte[]> BeginTalk(uint id, UseSkillPoe2 use, double now)
     {
@@ -89,6 +89,11 @@ public sealed partial class InstanceSessionPoe2
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsGuildStash)
         {
             foreach (var m in OpenGuildStash(t.Npc)) yield return m;   // wave 60
+            yield break;
+        }
+        if (IsSalvageBench(ServerObjectIndex(t.Npc)!.Value))
+        {
+            if (OpenBench(t.Npc) is { } bench) yield return bench;   // wave 106
             yield break;
         }
         (_talkingTo, _inNpcTalk, _finishFlag) = (t.Npc, false, null);
