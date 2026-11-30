@@ -154,6 +154,7 @@ public sealed partial class InstanceSessionPoe2
         var main = def.Main!;
         double radius = SpellRadius(main.Radius > 0 ? main.Radius : def.First.Radius, c);
         var at = SpellClamp(from, c.Aim, Poe2Spells.DefaultRange);
+        SpellLeavesGround(c, from, at, now);   // wave 81: the ground it leaves (InstanceSessionPoe2.GroundEffects.cs)
         switch (def.Kind)
         {
             case SpellKind.Projectile:
