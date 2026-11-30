@@ -376,6 +376,16 @@ switched only by input code, from the input target selector's `+0xa8` (SetTarget
 `+0x168` `0x1401a55f0`); no server message sets the selector. A held skill's next target reaches the client as the
 next action's `0x1c8` object, which the hold already sends ("Held retarget", second pass).
 
+`0x1c8`'s from-cell (compact x, y at `+0x2c`) is a position, not a hint ("Held skill and a direction move" in
+PORTING-POE2.md). With sequence `0xffff` the Actor handler (case `0x14215949a`, `0x14215953e` on) builds the action and
+calls StartAction `0x141e4d4d0`, which stores the cell at Actor `+0x3bc` (`0x141e4dc1d`) and the action in the queued
+slot `+0x248`. When the queue promotes it (`0x141e50030`), a lockstep client (network mode 2) is put at that cell whenever
+it differs (`0x141e5008e`–`0x141e50144`, `0x141de8e70`); mode 1 only from 46 cells (`0x844` squared). A cell of
+`0x80000000` skips it, which only the Actor's creation blob uses (`0x142157e8a`); the same cell also becomes the action's
+`+0x180`, so this server does not send it. No flag of the message keeps the current position. A queued action older than
+`action_allowed_queue_time_override_ms` (400 ms when 0) is dropped (`0x141e4efc5`–`0x141e4f02a`). The sequence path
+(`>= 0` with a predicted actor) only corrects from 92 cells (`0x2110` squared) and starts nothing.
+
 The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats
 `life_` / `mana_` / `energy_shield_recovery_per_minute`, so mana is pool 1.

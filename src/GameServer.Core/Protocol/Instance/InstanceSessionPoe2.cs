@@ -203,6 +203,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var sprint = SprintInput(message, now);
             var answers = HandleLocked(message, now);
+            NotePlayerActions(answers, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
         }
     }
@@ -236,7 +237,7 @@ public sealed partial class InstanceSessionPoe2
         // continuation starts nothing anyway: it still names the hold's next target (the cursor moved onto a monster, or
         // its target died), which the hold takes up after the stun.
         if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stunnedUse)
-            return HeldContinuation(stunnedUse, now) ?? [];
+            return UseDuringStun(stunnedUse, now);
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
@@ -248,18 +249,30 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
-            // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos Bolt is
-            // cast while moving). Outside lockstep the client reports its own cell: start from it instead of the estimate.
-            CancelAttack(now, dropCasts: false);
+            // The player's own action in progress and a direction the client does not let cancel it (Actor 0x141e5e000,
+            // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it, and the walk waits for its end.
+            // Cutting it here started the held skill again at once: a second 0x1c8 within 1-32 ms of each move, whose
+            // cast restarted and whose cell put the player back (live 2026-11-30).
+            bool actionKept = MoveKeepsAction(move.Dx, move.Dy, now);
+            if (!actionKept)
+            {
+                // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos
+                // Bolt is cast while moving).
+                CancelAttack(now, dropCasts: false);
+                _approach = null;
+                if (now < Walk.PausedUntil) Walk.PauseUntil(now);   // the client cancelled its action and walks now
+            }
             CancelPickup(now);
             CancelTalk(now);
             CancelChestAction(now);
-            _approach = null;
             // A held spell goes on while the player walks (Chaos Bolt: can_perform_skill_while_moving; a WASD step ended
-            // the hold, live 2026-11-29); a held melee attack ends.
-            if (_held is { } walking && _player.Skills?.FirstOrDefault(sk => sk.Id == walking.SkillId) is { } heldSkill
+            // the hold, live 2026-11-29); a held melee attack ends, unless its swing goes on.
+            if (actionKept) { }
+            else if (_held is { } walking && _player.Skills?.FirstOrDefault(sk => sk.Id == walking.SkillId) is { } heldSkill
                 && (AttackPoe2.Of(heldSkill) is { Projectile: true } || HeldWhileMoving(walking.SkillId))) { }
             else _held = null;
+            // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
+            // the estimate.
             if (move.X != 0 || move.Y != 0) Walk.Place(move.X, move.Y, now);
             var (x, y) = Walk.Turn(move.Dx, move.Dy, now);
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];
@@ -737,6 +750,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(FlaskTick(now));
             sent.AddRange(SprintTick(now));
             if (ExitTick(now) is { } change) sent.Add(change);
+            NotePlayerActions(sent, now);
             return sent;
         }
     }
