@@ -115,6 +115,8 @@ dotnet test tests/GameServer.Data.Tests -c Debug
     types it used, the requirement, the verdict). Start it with `--follow` before the client; the client must not be
     started from an elevated PowerShell, or Frida cannot attach.
   - `scripts/dev/poe2_walk_compare.py`: compares the Gateway's echoes with that log.
+  - `scripts/re/frida/poe2-hit-timing.js` + `scripts/re/poe2/hit_timing_report.py`: when each attack's hit plays in
+    the client (its own animation event) against when our `0x1cd` plays, both directions (step 6 below).
 - **Reverse-engineering tools:**
   - `scripts/re/poe2/` (`pe2.py`, `fn.py`, `around.py`, `callers.py`, `bytepat.py`; added with this handoff;
     `msg_sigs.py` / `world_sigs.py` for the S→C readers and `cs_sigs.py` for the C→S builders, wave 30):
@@ -369,12 +371,37 @@ From the repo root, in separate terminals or background jobs. Logs go to `logs/`
    python scripts/dev/poe2_walk_compare.py logs/gateway.log logs/track.log
    ```
    Wave 14's run gave a median gap of 2 cells.
+6. **Optional, measure the hit timing.** It measures, in the client, when each attack's hit really plays against
+   when ours does, for monsters hitting the player and the player hitting monsters. The addresses and how they were
+   found are in PORTING-POE2.md, "Hit timing tool".
+   - Start the Gateway of step 2 with `Game_POE2_TRACE=1` (the monsters' names) and its output in `logs/gateway.log`:
+     `Game_CLIENT=poe2 Game_POE2_TRACE=1 dotnet run --project src/GameServer.Gateway -c Release --no-build > logs/gateway.log 2>&1`.
+     Its `=> 0x1c8 action` and `=> 0x1cd hit` lines carry the object and the skill, sequence or target.
+   - Delete `logs/hit-timing.log` first (`--log` appends). Start the tracer before step 4, in a second shell; it
+     refuses to start on another client build (it checks the bytes of every function it hooks).
+   ```bash
+   python scripts/re/frida/run.py PathOfExileSteam_le2.exe --follow --log logs/hit-timing.log scripts/re/frida/poe2-hit-timing.js
+   ```
+   - Fight: let monsters swing at the player, and attack them. `Game_POE2_ARRIVE=G1_2:1138,1306` starts next to the
+     Rotting Guards. Ctrl-C the tracer when done (it never stops the client).
+   ```bash
+   python scripts/re/poe2/hit_timing_report.py logs/hit-timing.log --gateway-log logs/gateway.log --csv logs/hit-timing.csv
+   ```
+   - The report prints, per direction, one row per (attacker type, skill, animation, started by our `0x1c8` or by the
+     client): the count, the client's contact (its first gameplay animation event while that action is current), our
+     hit (when the client plays our `0x1cd`), and hit − contact, in ms after the action began: mean [min..max]. With
+     the Gateway log it adds the server's own `0x1c8` → `0x1cd` time and the `0x1c8`'s transit. `--contact` chooses
+     the event names taken as the contact (default `contact`, then `melee_trail`, …); every event the action fired is
+     listed anyway. The CSV has the same rows; `logs/hit-timing-actions.csv` has one row per action.
+   - The Animation names come from `dat.py`'s cache (`Tools/re/out/poe2`); in a worktree pass
+     `--dat-cache <repo>/Tools/re/out/poe2`. Without it the rows show the Animation.datc64 row number.
+   - Self-check without the game: `python scripts/re/poe2/test_hit_timing_report.py`.
 
 **After each test:**
 - close the client;
 - delete `<install>\PathOfExileSteam_le2.exe`;
 - stop Auth and the Gateway (or the harness);
-- delete `logs/track.log`, and `logs/harness.log` if you used the harness.
+- delete `logs/track.log` and `logs/hit-timing.log`, and `logs/harness.log` if you used the harness.
 
 **Never commit or share the harness log.** Its raw dumps can carry the live Steam session ticket and machine ids.
 Auth redacts the ticket and the machine ids in its own log.

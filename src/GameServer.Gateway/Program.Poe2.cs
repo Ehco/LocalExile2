@@ -995,6 +995,9 @@ partial class Program
             $" object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x}",
         InstanceSkillsPoe2.ActionStartedId => $"0x1c8 action 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
             Convert.ToHexString(message, 13, message.Length - 13),
+        // The attacker and the hit's body (flags, kind, sequence, target): scripts/re/poe2/hit_timing_report.py.
+        InstanceSkillsPoe2.ActionHitId => $"0x1cd hit 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
+            Convert.ToHexString(message, 13, message.Length - 13),
         InstanceProtocolPoe2.RemoveObjectId => $"0x2fa remove object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x}",
         InstanceProgressionPoe2.ComponentUpdateId => $"0x2f9 component update ({message.Length} B) {Convert.ToHexString(message.AsSpan(13, Math.Min(message.Length - 13, 120)))}",
         InstanceNpcsPoe2.TalkId => $"0xa3 npc 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} mode 0x{message[13]:x2}",
