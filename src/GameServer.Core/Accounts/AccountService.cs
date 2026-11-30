@@ -22,8 +22,17 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     // The Twilight Strand: new characters wash up there and reach Lioneye's Watch once Hillock is dead (a1q1).
     public static string StartingArea => "1_1_1";
 
-    /// <summary>How many characters an account may have.</summary>
+    /// <summary>How many characters an account may have before it buys more slots.</summary>
     public int MaxCharacters => maxCharacters;
+
+    /// <summary>The most character slots an account can have: the login's 0x15 counts them in a byte, and the client's
+    /// BackendErrors row TooManyCharacterSlots reads "You can not have more than 255 character slots on a single account."</summary>
+    public const int CharacterSlotLimit = 255;
+
+    /// <summary>The account's character slots: <see cref="MaxCharacters"/> and the ones it bought
+    /// (<see cref="Account.Poe2CharacterSlots"/>), at most <see cref="CharacterSlotLimit"/>.</summary>
+    public int MaxCharactersOf(Guid accountId) =>
+        Math.Clamp(maxCharacters + Math.Max(0, store.GetAccount(accountId)?.Poe2CharacterSlots ?? 0), 0, CharacterSlotLimit);
 
     public Result<Account> Register(string name, string password)
     {
@@ -166,7 +175,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         lock (_gate)
         {
             if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
-            if (store.CharactersOf(accountId).Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
+            if (store.CharactersOf(accountId).Count >= MaxCharactersOf(accountId)) return Result<Character>.Fail(AuthError.LimitReached);
             if (store.FindCharacter(name) is not null) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             var now = _clock.GetUtcNow();
             var c = new Character(Guid.NewGuid(), accountId, name, cls, 1, inLeague ?? league, StartingArea, now, now);
@@ -263,6 +272,19 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
+    /// <summary>Sets a PoE2 character's active weapon set (0 or 1), found by name (wave 48).</summary>
+    public Result<Character> SetWeaponSet(string characterName, int weaponSet)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { WeaponSet = (byte)Math.Clamp(weaponSet, 0, 1) };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
     /// <summary>Replaces a PoE2 character's saved inventory, found by name (wave 31).</summary>
     public Result<Character> SetItems(string characterName, IReadOnlyList<SavedItem> items)
     {
@@ -272,6 +294,166 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
             var u = c with { Items = [.. items] };
             store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>Replaces a PoE2 character's saved inventory and its account's stash together, found by the character's
+    /// name (wave 47): an item moved between them is saved in one place, in one store write.</summary>
+    public Result<Character> SetItemsAndStash(string characterName, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { Items = [.. items] };
+            store.UpdateCharacterAndAccount(u, account with { Poe2Stash = [.. stash] });
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>Replaces the stash folders of a PoE2 character's account, found by the character's name (wave 53). The
+    /// stash's items are left as they are.</summary>
+    public Result<Account> SetStashFolders(string characterName, IReadOnlyList<SavedStashFolder> folders)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2StashFolders = [.. folders] };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
+    /// <summary>Replaces the bought stash tabs of a PoE2 character's account (wave 57), with its shop points when
+    /// <paramref name="points"/> is given (a purchase: the tabs and what they cost are saved in one write).</summary>
+    public Result<Account> SetStashTabs(string characterName, IReadOnlyList<SavedStashTab> tabs, uint? points)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2StashTabs = [.. tabs], Poe2ShopPoints = points ?? account.Poe2ShopPoints };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
+    /// <summary>Sets the shop points and owned microtransactions of a PoE2 character's account, found by the character's
+    /// name (wave 56). The points are the account's, as the shop's are, not the character's.</summary>
+    public Result<Account> SetShop(string characterName, uint points, IReadOnlyList<uint> microtransactions)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2ShopPoints = points, Poe2Microtransactions = [.. microtransactions.Distinct().Order()] };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
+    /// <summary>Sets the lit checkpoints of one area of a PoE2 character, found by name (the other areas' are kept).</summary>
+    public Result<Character> SetCheckpoints(string characterName, ushort area, IReadOnlyList<int> lit)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var others = (c.Poe2Checkpoints ?? []).Where(e => e.Area != area);
+            var u = c with { Poe2Checkpoints = [.. others, .. lit.Count > 0 ? [new SavedCheckpointsPoe2(area, [.. lit.Distinct()])] : Array.Empty<SavedCheckpointsPoe2>()] };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>Replaces a PoE2 character's worn cosmetics, found by name (wave 56): one per slot, the last one given wins.</summary>
+    public Result<Character> SetCosmetics(string characterName, IReadOnlyList<SavedCosmeticPoe2> cosmetics)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { Poe2Cosmetics = [.. cosmetics.GroupBy(w => w.Slot).Select(g => g.Last()).OrderBy(w => w.Slot)] };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>Sets the unopened mystery boxes of a PoE2 character's account, found by the character's name (wave 58):
+    /// one MtxTypes HASH32 per box, duplicates kept.</summary>
+    public Result<Account> SetMysteryBoxes(string characterName, IReadOnlyList<uint> boxes)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2MysteryBoxes = [.. boxes] };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
+    /// <summary>Sets the bought character slots and the shop points of a PoE2 character's account, found by the
+    /// character's name, in one write (wave 59: an Extra Character Slot is paid for and added together). The slots are
+    /// clamped so the account has at most <see cref="CharacterSlotLimit"/>.</summary>
+    public Result<Account> SetCharacterSlots(string characterName, int slots, uint points)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2CharacterSlots = Math.Clamp(slots, 0, Math.Max(0, CharacterSlotLimit - maxCharacters)), Poe2ShopPoints = points };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
+    /// <summary>Renames one of the account's characters (PoE2's rename at character select, login 0x3d; wave 59): the
+    /// new name follows <see cref="CreateCharacter"/>'s rules and is not another character's. A case-only change of its
+    /// own name is allowed.</summary>
+    public Result<Character> RenameCharacter(Guid accountId, string oldName, string newName)
+    {
+        if (!ValidName(newName, 3, 23)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
+        lock (_gate)
+        {
+            var c = store.CharactersOf(accountId).FirstOrDefault(x => string.Equals(x.Name, oldName, StringComparison.OrdinalIgnoreCase));
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            if (store.FindCharacter(newName) is { } other && other.Id != c.Id) return Result<Character>.Fail(AuthError.CharacterNameTaken);
+            var u = c with { Name = newName };
+            store.RenameCharacter(u, c.Name);
+            return Result<Character>.Success(u);
+        }
+    }
+
+    /// <summary>Sets (or, with null, removes) the guild of a PoE2 character's account, found by the character's name
+    /// (wave 60). The guild stash's items are left as they are.</summary>
+    public Result<Account> SetGuild(string characterName, SavedGuild? guild)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2Guild = guild };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
+    /// <summary>Replaces a PoE2 character's inventory and, in the same write, its account's guild stash (and with
+    /// <paramref name="stash"/> its personal stash too): an item moved between the inventory and the guild stash (wave 60).</summary>
+    public Result<Character> SetItemsAndGuildStash(string characterName, IReadOnlyList<SavedItem> items,
+        IReadOnlyList<SavedItem>? stash, IReadOnlyList<SavedItem> guildStash)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { Items = [.. items] };
+            var a = account with { Poe2GuildStash = [.. guildStash] };
+            if (stash is not null) a = a with { Poe2Stash = [.. stash] };
+            store.UpdateCharacterAndAccount(u, a);
             return Result<Character>.Success(u);
         }
     }

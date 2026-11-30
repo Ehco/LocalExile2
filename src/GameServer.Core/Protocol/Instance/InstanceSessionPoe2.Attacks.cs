@@ -1,0 +1,378 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// Player attack skills from their gems' data (K2; <see cref="AttacksPoe2"/>): strikes, slams, projectiles with pierce
+/// and chains, falling arrows, jumps, charges and escapes, the crossbow's ammo, and the stun their hits build up on the
+/// monsters. A gem without the attack data (an older gems.json: no "skillTypes") keeps the earlier paths (wave 30
+/// follow-up: <see cref="BeginAreaAttack"/>, the single hit of <see cref="BeginAttack"/>).
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    // The gem behind a skill id (FirstGemSkillId + slot), its level's combat values with its supports applied and the
+    // supports' values; null for the other skills.
+    private (Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, IReadOnlyList<Poe2Gems.Support> Supports)? GemAttackOf(uint skillId)
+    {
+        uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
+        if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g))
+            return null;
+        var supports = InstanceGemsPoe2.SupportValues(SupportsOf((byte)slot)).ToList();
+        return (g.Gem, InstanceGemsPoe2.Supported(g.Gem.At(g.Level)?.Combat, supports), supports);
+    }
+
+    /// <summary>Whether the server refuses a use of the skill: a gem attack whose weapon requirement the main hand does not
+    /// meet (Lightning Arrow without a bow, Rolling Slam without a mace). The client greys it; a use that still comes gets
+    /// no echo and costs nothing.</summary>
+    private bool AttackRefused(uint skillId)
+    {
+        if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
+        var skill = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
+        return !AttacksPoe2.WeaponAllows(g.Gem, skill is null ? 0 : AttackPoe2.WieldableOf(skill));
+    }
+
+    // A hit of an attack skill on its way: it lands at At, on the live monster Target when it is still within Reach cells
+    // of the player (a strike on a target), else on the monsters within Radius cells of Centre (the nearest one only when
+    // Single). Carry, when set, is where the action has taken the player by then.
+    private sealed record SkillHit(double At, (int X, int Y) Centre, int? Target, double Radius, bool Single, int Minimum,
+        int Maximum, int Stun, (int X, int Y)? Carry, double Reach);
+
+    private readonly List<SkillHit> _skillHits = [];
+
+    // A projectile of an attack (an arrow, a bolt, a thrown spear): it leaves (X, Y) at Release along (Ux, Uy), flies
+    // Length cells, strikes the live monsters it passes (each once), pierces PierceLeft more, then chains ChainsLeft
+    // times to the nearest monster not struck yet; a hit with a Radius also hits the monsters round the one struck.
+    private sealed class SkillProjectile
+    {
+        public double X, Y, Ux, Uy, Release, Flown, Length, Radius;
+        public int PierceLeft, ChainsLeft, Minimum, Maximum, Stun;
+        public bool FromPlayer = true;
+        public readonly HashSet<int> Struck = [];
+    }
+
+    private readonly List<SkillProjectile> _skillProjectiles = [];
+
+    // The crossbow's loaded bolts by ammo skill id (each gem loads its own), and when a load in progress ends.
+    private readonly Dictionary<uint, int> _bolts = [];
+    private readonly Dictionary<uint, double> _reloadedAt = [];
+
+    /// <summary>The bolts loaded for a crossbow ammo skill (0 before its first load).</summary>
+    public int LoadedBolts(uint skillId) { lock (_lock) return _bolts.GetValueOrDefault(skillId); }
+
+    /// <summary>A strike's area round its target when the data gives none (cells, ours): the bodies and the estimates' error.</summary>
+    public const double StrikeRadius = 1.5;
+
+    /// <summary>
+    /// Starts an attack skill of a gem: the use of <paramref name="skillId"/> with the main hand's <paramref
+    /// name="weapon"/>, on <paramref name="monster"/> or at <paramref name="aim"/> (relative to the player). False for a
+    /// skill this model does not take (not a gem attack, or a gem without the attack data): the caller's older path goes
+    /// on. A refused weapon is handled (true) and does nothing.
+    /// </summary>
+    private bool BeginSkillAttack(uint skillId, AttackPoe2 weapon, int? monster, (int X, int Y) aim, double now)
+    {
+        if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is not { } shape) return false;
+        if (AttackRefused(skillId)) return true;
+        var combat = g.Combat;
+        var from = Walk.Cell(now);
+        if (monster is int m)
+        {
+            var at = MonsterCell(m, now);
+            aim = (at.X - from.X, at.Y - from.Y);
+            Provoke(m);
+        }
+        if (shape == AttackShapePoe2.Ammo)
+        {
+            if (combat?.Shot is not { } shot) return true;
+            if (_reloadedAt.TryGetValue(skillId, out double ready) && now < ready) return true;    // still loading
+            if (_bolts.GetValueOrDefault(skillId) <= 0)
+            {
+                // Empty: the use loads (the load's time at the gem's speed), the next use fires.
+                double start = Math.Max(now, _attackFreeAt), load = Math.Max(1, shot.LoadMs) / 1000.0;
+                _reloadedAt[skillId] = start + load;
+                _bolts[skillId] = Math.Max(1, shot.Bolts);
+                _attackFreeAt = start + load;
+                return true;
+            }
+            _bolts[skillId]--;
+            combat = InstanceGemsPoe2.Supported(shot.Combat, g.Supports);
+            shape = AttackShapePoe2.Projectile;
+        }
+        IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
+        double seconds = AttacksPoe2.AttackMs(weapon.AttackMs, combat) / 1000.0;
+        double reach = weapon.Projectile ? 0 : (weapon.Range + Math.Max(0, combat?.AddedReach ?? 0)) / UnitsPerCell;
+        double swing = Math.Max(now, _attackFreeAt);
+        // A strike out of reach of its monster or aimed cell, or a slam at a monster: the client walks into reach first,
+        // the swing starts on arrival, from there.
+        if (!weapon.Projectile && (shape == AttackShapePoe2.Strike || shape == AttackShapePoe2.Slam && monster is not null))
+        {
+            var target = (from.X + aim.X, from.Y + aim.Y);
+            var (stop, arrive) = Approach(from, target, weapon with { Range = (int)Math.Round(reach * UnitsPerCell) }, now);
+            swing = Math.Max(arrive, _attackFreeAt);
+            (from, aim) = (stop, (target.Item1 - stop.X, target.Item2 - stop.Y));
+        }
+        double contact = swing + seconds * ContactPoint;
+        switch (shape)
+        {
+            case AttackShapePoe2.Strike:
+                for (int k = 0; k < hits.Count; k++)
+                {
+                    var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
+                    double radius = hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius;
+                    _skillHits.Add(new(swing + seconds * (k + 1) / (hits.Count + 1), Toward(from, aim, reach), monster, radius + AreaSlack,
+                        hits[k].Radius == 0, min, max, hits[k].Stun, null, reach + ReachSlack + AreaSlack));
+                }
+                break;
+            case AttackShapePoe2.Slam:
+            {
+                // As wave 30's: the first area at the weapon's reach, the later ones at the reach plus the gem's action
+                // distance plus a roll, where the player ends.
+                double weaponReach = weapon.Range / UnitsPerCell;
+                double far = (weapon.Range + (combat?.AddedReach ?? 0)) / UnitsPerCell + (hits.Count > 1 ? RollCells : 0);
+                for (int k = 0; k < hits.Count; k++)
+                {
+                    var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
+                    bool last = k == hits.Count - 1 && hits.Count > 1;
+                    double radius = (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack;
+                    _skillHits.Add(new(swing + seconds * (k + 1) / (hits.Count + 1), Toward(from, aim, k == 0 ? weaponReach : far), null,
+                        radius, false, min, max, hits[k].Stun, last ? Toward(from, aim, Math.Max(0, far - weaponReach)) : null, 0));
+                }
+                break;
+            }
+            case AttackShapePoe2.Projectile:
+                foreach (var hit in hits.Take(1))
+                {
+                    var (min, max) = AttacksPoe2.Damage(weapon, hit);
+                    foreach (var (ux, uy) in AttacksPoe2.Volley(aim, hit.Projectiles))
+                        _skillProjectiles.Add(new SkillProjectile
+                        {
+                            Ux = ux, Uy = uy, Release = contact, Length = AttackPoe2.RangedAttackRange,
+                            Radius = AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains,
+                            Minimum = min, Maximum = max, Stun = hit.Stun,
+                        });
+                }
+                break;
+            case AttackShapePoe2.Rain:
+            {
+                // The arrows go up at the contact and fall on the aimed area a moment later (ours).
+                var centre = Toward(from, aim, AttackPoe2.RangedAttackRange);
+                foreach (var hit in hits)
+                {
+                    var (min, max) = AttacksPoe2.Damage(weapon, hit);
+                    _skillHits.Add(new(contact + RainFallSeconds, centre, null, Math.Max(StrikeRadius, AreaCells(hit.Radius)) + AreaSlack,
+                        false, min, max, hit.Stun, null, 0));
+                }
+                break;
+            }
+            case AttackShapePoe2.Leap:
+            {
+                // The jump lands at the contact, where the slam hits.
+                var land = AttacksPoe2.MoveEnd(from, aim, AttacksPoe2.LeapCells, _walkable);
+                AddAreaHits(hits, weapon, contact, land, land);
+                break;
+            }
+            case AttackShapePoe2.Charge:
+            {
+                var end = AttacksPoe2.MoveEnd(from, aim, AttacksPoe2.ChargeCells, _walkable);
+                double arrive = swing + Distance(from, end) / AttacksPoe2.ChargeCellsPerSecond;
+                AddAreaHits(hits, weapon, arrive, end, end);
+                _attackFreeAt = Math.Max(arrive, swing + seconds * ContactPoint);
+                return true;
+            }
+            case AttackShapePoe2.Escape:
+            {
+                // The hit where the player stands (a melee one in front), then the jump back, away from the aim.
+                var centre = weapon.Projectile ? from : Toward(from, aim, reach);
+                var back = AttacksPoe2.MoveEnd(from, (-aim.X, -aim.Y), AttacksPoe2.EscapeCells, _walkable);
+                AddAreaHits(hits, weapon, contact, centre, back);
+                break;
+            }
+        }
+        _attackFreeAt = swing + seconds;
+        return true;
+    }
+
+    /// <summary>How long a rain's arrows take to fall after the contact (seconds, ours).</summary>
+    public const double RainFallSeconds = 0.3;
+
+    // Each of an attack's hits as an area at `centre` at time `at`, the player taken to `carry` by the first.
+    private void AddAreaHits(IReadOnlyList<Poe2Gems.Hit> hits, AttackPoe2 weapon, double at, (int X, int Y) centre, (int X, int Y)? carry)
+    {
+        for (int k = 0; k < hits.Count; k++)
+        {
+            var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
+            _skillHits.Add(new(at, centre, null, Math.Max(StrikeRadius, AreaCells(hits[k].Radius)) + AreaSlack, false, min, max,
+                hits[k].Stun, k == 0 ? carry : null, 0));
+        }
+    }
+
+    // A new use drops the hits of the last one not landed yet and the projectiles not released (the client drops that
+    // action); a move (dropCasts false) drops only the melee hits: projectile attacks are used while moving.
+    private void CancelSkillHits(double now, bool dropCasts)
+    {
+        int dropped = _skillHits.RemoveAll(h => h.At > now);
+        if (dropCasts) dropped += _skillProjectiles.RemoveAll(p => p.Release > now);
+        if (dropped > 0) _attackFreeAt = Math.Min(_attackFreeAt, now);
+    }
+
+    // The attack skills' hits and projectiles that land by now.
+    private IEnumerable<byte[]> SkillAttackTick(double now)
+    {
+        var landed = _skillHits.Where(h => h.At <= now).OrderBy(h => h.At).ToList();
+        if (landed.Count > 0) _skillHits.RemoveAll(h => h.At <= now);
+        foreach (var hit in landed)
+        {
+            if (hit.Carry is { } carry) Walk.Place(carry.X, carry.Y, now);
+            var player = Walk.Cell(now);
+            foreach (int i in Struck(hit, player, now))
+                foreach (var msg in HitMonster(i, hit.Minimum, hit.Maximum, hit.Stun, player, melee: true, now)) yield return msg;
+        }
+        foreach (var msg in ProjectilesTick(now)) yield return msg;
+    }
+
+    // The monsters a hit lands on.
+    private IEnumerable<int> Struck(SkillHit hit, (int X, int Y) player, double now)
+    {
+        var centre = hit.Centre;
+        if (hit.Target is int t)
+        {
+            if (_monsterLife[t] <= 0 || Distance(player, MonsterCell(t, now)) > hit.Reach) yield break;
+            centre = MonsterCell(t, now);
+            yield return t;
+            if (hit.Single) yield break;
+        }
+        if (hit.Single)
+        {
+            int? nearest = null;
+            double best = double.MaxValue;
+            for (int i = 0; i < _monsters.Count; i++)
+            {
+                double d = Distance(MonsterCell(i, now), centre);
+                if (_monsterLife[i] > 0 && d <= hit.Radius && d < best) (nearest, best) = (i, d);
+            }
+            if (nearest is int n) yield return n;
+            yield break;
+        }
+        for (int i = 0; i < _monsters.Count; i++)
+            if (i != hit.Target && _monsterLife[i] > 0 && Distance(MonsterCell(i, now), centre) <= hit.Radius) yield return i;
+    }
+
+    // One hit of an attack skill on the i-th monster: it turns on the player, the action hit (0x1cd; a melee one with the
+    // action's sequence, a projectile's applied at once) and the damage with its stun.
+    private IEnumerable<byte[]> HitMonster(int i, int minimum, int maximum, int stun, (int X, int Y) from, bool melee, double now)
+    {
+        if (_monsterLife[i] <= 0) yield break;
+        Provoke(i);
+        var to = MonsterCell(i, now);
+        byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+        yield return melee
+            ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
+            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null);
+        foreach (var m in DamageMonster(i, _random.Next(minimum, Math.Max(minimum, maximum) + 1), now, stun)) yield return m;
+    }
+
+    // The projectiles' flight since the last tick (as the monsters' shots: FlightStep cells at a time, stopped by walls).
+    private IEnumerable<byte[]> ProjectilesTick(double now)
+    {
+        for (int k = 0; k < _skillProjectiles.Count; k++)
+        {
+            var p = _skillProjectiles[k];
+            if (now < p.Release) continue;
+            if (p.FromPlayer)
+            {
+                // It leaves from where the player is at its release.
+                var origin = Walk.Cell(p.Release);
+                (p.X, p.Y, p.FromPlayer) = (origin.X, origin.Y, false);
+            }
+            double reach = Math.Min(p.Length, (now - p.Release) * ProjectileCellsPerSecond);
+            bool done = reach >= p.Length;
+            for (double along = p.Flown; along <= reach; along = along >= reach ? double.PositiveInfinity : Math.Min(reach, along + FlightStep))
+            {
+                double bx = p.X + p.Ux * along, by = p.Y + p.Uy * along;
+                if (along >= 1 && _walkable is { } walkable && !walkable((int)Math.Round(bx), (int)Math.Round(by))) { done = true; break; }
+                int? struck = null;
+                for (int i = 0; i < _monsters.Count && struck is null; i++)
+                {
+                    if (_monsterLife[i] <= 0 || p.Struck.Contains(i)) continue;
+                    var m = MonsterPosition(i, now);
+                    if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) struck = i;
+                }
+                if (struck is not int hit) continue;
+                // The impact (its area, the next chain) is at the monster struck.
+                var point = MonsterCell(hit, now);
+                p.Struck.Add(hit);
+                var source = ((int)Math.Round(p.X), (int)Math.Round(p.Y));
+                foreach (var msg in HitMonster(hit, p.Minimum, p.Maximum, p.Stun, source, melee: false, now)) yield return msg;
+                if (p.Radius > 0)
+                    for (int i = 0; i < _monsters.Count; i++)
+                    {
+                        if (i == hit || _monsterLife[i] <= 0 || p.Struck.Contains(i) || Distance(MonsterCell(i, now), point) > p.Radius + AreaSlack) continue;
+                        p.Struck.Add(i);
+                        foreach (var msg in HitMonster(i, p.Minimum, p.Maximum, p.Stun, point, melee: false, now)) yield return msg;
+                    }
+                if (p.PierceLeft > 0) { p.PierceLeft--; continue; }
+                if (p.ChainsLeft > 0 && ChainTarget(p, point, now) is int next)
+                {
+                    var to = MonsterCell(next, now);
+                    double dx = to.X - point.Item1, dy = to.Y - point.Item2, d = Math.Max(1e-9, Math.Sqrt(dx * dx + dy * dy));
+                    (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.Item1, point.Item2, dx / d, dy / d, now, 0, AttacksPoe2.ChainCells);
+                    p.ChainsLeft--;
+                    reach = -1;
+                    break;
+                }
+                done = true;
+                break;
+            }
+            if (reach >= 0) p.Flown = reach;
+            if (!done) continue;
+            _skillProjectiles.RemoveAt(k--);
+        }
+    }
+
+    // The nearest live monster within ChainCells of the point that the projectile has not struck.
+    private int? ChainTarget(SkillProjectile p, (int X, int Y) point, double now)
+    {
+        int? best = null;
+        double nearest = AttacksPoe2.ChainCells;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (_monsterLife[i] <= 0 || p.Struck.Contains(i)) continue;
+            double d = Distance(MonsterCell(i, now), point);
+            if (d <= nearest) (best, nearest) = (i, d);
+        }
+        return best;
+    }
+
+    // Each monster's stun: its build-up, the last hit and the end of a stun.
+    private double[] _stunBuildup = [], _stunLastHit = [], _stunnedUntil = [];
+
+    /// <summary>Whether the i-th monster is stunned at <paramref name="now"/> (light or heavy; <see cref="AttacksPoe2.HeavyStunSeconds"/>).</summary>
+    public bool MonsterStunned(int i, double now) { lock (_lock) return i < _stunnedUntil.Length && now < _stunnedUntil[i]; }
+
+    /// <summary>The i-th monster's stun build-up as a share of its threshold (its maximum life).</summary>
+    public double MonsterStunShare(int i) { lock (_lock) return i < _stunBuildup.Length ? _stunBuildup[i] / Math.Max(1, (int)_monsters[i].Object.Life) : 0; }
+
+    // A hit's stun on the i-th monster (AttacksPoe2's rules): a light stun interrupts its action, a heavy one holds it
+    // HeavyStunSeconds. Both stop its walk and drop the swing in progress; nothing is sent for the stun itself (the
+    // client's stun bar and animation are not mapped).
+    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
+    {
+        if (_stunBuildup.Length != _monsters.Count)
+            (_stunBuildup, _stunLastHit, _stunnedUntil) = (new double[_monsters.Count], new double[_monsters.Count], new double[_monsters.Count]);
+        if (_monsterLife[i] <= 0) yield break;
+        if (now - _stunLastHit[i] > AttacksPoe2.StunDecaySeconds) _stunBuildup[i] = 0;
+        _stunLastHit[i] = now;
+        double threshold = Math.Max(1, (int)_monsters[i].Object.Life), added = AttacksPoe2.StunBuildup(damage, stunPercent);
+        _stunBuildup[i] += added;
+        double until;
+        if (_stunBuildup[i] >= threshold) { until = now + AttacksPoe2.HeavyStunSeconds; _stunBuildup[i] = 0; }
+        else if (added >= threshold * AttacksPoe2.LightStunShare) until = now + AttacksPoe2.LightStunSeconds;
+        else yield break;
+        _stunnedUntil[i] = Math.Max(_stunnedUntil[i], until);
+        if (i >= _monsterStates.Length) yield break;
+        var s = _monsterStates[i];
+        s.Hit = null;
+        s.FreeAt = Math.Max(s.FreeAt, until);
+        s.NextDecision = Math.Max(s.NextDecision, until);
+        if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+    }
+}

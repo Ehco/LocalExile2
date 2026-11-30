@@ -47,7 +47,9 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>Called as each relaxation starts (the trace's "relax" graph snapshot).</summary>
     public Action? BeforeRelax;
 
-    const int GraphOrientation = 0;
+    /// <summary>The subgraph's orientation (the record's +0x97, PoE2 <c>0x1420d80a6</c>'s placement table read), which
+    /// the centring, snapping and pushing go by: the graph's turn (<see cref="TileGraph.Turn"/>).</summary>
+    int GraphOrientation => graph.GraphOrientation;
 
     EdgeType Type(GraphEdge e) => files.Edge(e.Type) ?? throw new FileNotFoundException(e.Type);
 
@@ -230,7 +232,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
 
     // The top-left corner of a w × h footprint centred on tile (tx, ty), odd sizes by the placement table (as
     // 0x1421203f0 and 0x1421239d0 centre a room).
-    static (int X, int Y) Centred(int tx, int ty, int w, int h)
+    (int X, int Y) Centred(int tx, int ty, int w, int h)
     {
         int t = Math.Min(GraphOrientation, 8) * 3;
         int[] odd = [1, 0, 1, 0];
@@ -242,7 +244,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary><c>0x142123310</c>: the push a room rectangle gives a point: inside, out through the side nearer the
     /// room's node (scaled by the rectangle's half size); outside, falling off over 138 positions from a side or a
     /// corner.</summary>
-    static (int X, int Y) Push((int X0, int Y0, int X1, int Y1, GraphNode Node) r, (int X, int Y) p)
+    (int X, int Y) Push((int X0, int Y0, int X1, int Y1, GraphNode Node) r, (int X, int Y) p)
     {
         int px = p.X, py = p.Y, x0 = r.X0, y0 = r.Y0, x1 = r.X1, y1 = r.Y1;
         const int F = 0x8a;
@@ -982,7 +984,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary><c>0x142121380</c>: before tilising, the footprint plus a margin for its edges (the align on the top and
     /// left, the edge type's size on the right and bottom) must be free and the corners must suit the map
     /// (<see cref="CornersFit"/>). Else a spiral (<c>0x142121210</c>: runs of 1, 1, 2, 2 … 9, 9 steps of the align,
-    /// turning up, right, down, left) looks for such a place from the margin's corner (<c>0x142132b80</c>), then for the
+    /// turning up, right, down, left, each turned by the subgraph's orientation) looks for such a place from the margin's corner (<c>0x142132b80</c>), then for the
     /// bare footprint from the room's position (<c>0x142132a50</c>). False when neither finds one.</summary>
     bool FindRoomForTiles(NodePlacement p)
     {
@@ -998,8 +1000,10 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
             for (int run = 1, dir = 0; run <= 9; run += dir & 1, dir = (dir + 1) & 3)
                 for (int i = 0; i < run; i++)
                 {
-                    x += p.Align * SideVectors[dir].X;
-                    y += p.Align * SideVectors[dir].Y;
+                    // PoE2 0x1420d8850: the direction turned by the subgraph's orientation (0x141f9b1a0).
+                    var v = SideVectors[Orientation.TurnSide(dir, GraphOrientation)];
+                    x += p.Align * v.X;
+                    y += p.Align * v.Y;
                     if (at(Math.Max(x, 0), Math.Max(y, 0))) return true;
                 }
             return false;

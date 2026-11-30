@@ -79,6 +79,11 @@ public sealed partial class Walkability
     /// scaled; triangles rasterised at 1/16 cell, <c>0x141d99da0</c>; circles as the cells within the radius).</summary>
     public void Stamp(DoodadHull hull, PlacedDoodad d)
     {
+        if (Poe2Collision)
+        {
+            StampPoe2(hull, d);
+            return;
+        }
         foreach (var (grid, shapes) in new[] { (0, 0), (0, 1), (1, 1) })
             foreach (var section in hull.Sections)
             {
@@ -140,6 +145,110 @@ public sealed partial class Walkability
             c2 += dx12 * 16;
             c3 += dx31 * 16;
         }
+    }
+
+    /// <summary>The PoE2 client's doodad collision (Steam build 26744644; Agents/docs/re/011-level-generation.md §6c).</summary>
+    public bool Poe2Collision { get; set; }
+
+    /// <summary>The PoE2 stamp <c>0x141d1d650</c>: each grid takes both layers' shapes (walk and projectile, grid 1 the
+    /// walk shapes too), turned and scaled as in PoE1 (<c>0x141d26270</c> triangles, <c>0x141d264f0</c> circles). The
+    /// falloff is no longer the blocked cells' Chebyshev ring but the shape's own distance, every write taking the lower
+    /// value (5 counts as above all):
+    /// <list type="bullet">
+    /// <item>A triangle (<c>0x141d1dd60</c>; skipped when two corners are equal): its cells (<c>0x141d2a3d0</c>, the
+    /// rasteriser of <see cref="Triangle"/>) become 0. Each corner's cell (the corner truncated) becomes 0, the cells
+    /// around it within 4 take round(distance) (the table at <c>0x1434d4d50</c>). Each side is pushed out by 4 cells,
+    /// away from the third corner, and the two triangles of that band (<c>0x141d25ee0</c>) take round(distance from the
+    /// side's line) (<c>0x141d1e1f0</c>; 0 blocks).</item>
+    /// <item>A circle: around its rounded centre, the cells with dx² + dy² &lt; round((r + 4)²) take
+    /// ceil(distance from the true centre − r) (<c>0x141d1e400</c>; ≤ 0 blocks).</item>
+    /// </list></summary>
+    void StampPoe2(DoodadHull hull, PlacedDoodad d)
+    {
+        float c = MathF.Cos(d.Angle) * d.Scale, s = MathF.Sin(d.Angle) * d.Scale;
+        float xx = d.Mirrored ? -c : c, yx = -s, xy = d.Mirrored ? -s : s, yy = c;
+        (float X, float Y) Turn(float x, float y) => (x * xx + y * yx, x * xy + y * yy);
+        int swap = d.Mirrored ? 1 : 0;
+        for (int grid = 0; grid < 2; grid++)
+            for (int shapes = 0; shapes < 2; shapes++)
+                foreach (var section in hull.Sections)
+                {
+                    foreach (var t in section.Triangles[shapes])
+                        TrianglePoe2(grid, d.X, d.Y, Turn(t[0], t[1]), Turn(t[2 + 2 * swap], t[3 + 2 * swap]), Turn(t[4 - 2 * swap], t[5 - 2 * swap]));
+                    foreach (var (cx, cy, r) in section.Circles[shapes])
+                    {
+                        var (px, py) = Turn(cx, cy);
+                        float radius = d.Scale * r, outer = radius + 5 - 1;
+                        int ox = (int)MathF.Floor(px + 0.5f), oy = (int)MathF.Floor(py + 0.5f);
+                        int extent = (int)MathF.Floor(outer + 0.5f), squared = (int)MathF.Floor(outer * outer + 0.5f);
+                        for (int dy = -extent; dy <= extent; dy++)
+                            for (int dx = -extent; dx <= extent; dx++)
+                            {
+                                if (dx * dx + dy * dy >= squared) continue;
+                                int x = ox + dx, y = oy + dy;
+                                float ex = x - px, ey = y - py;
+                                Lower(grid, d.X + x, d.Y + y, (int)MathF.Ceiling(MathF.Sqrt(ex * ex + ey * ey) - radius));
+                            }
+                    }
+                }
+    }
+
+    /// <summary><c>0x1434d4d50</c>: the cells within 4 of a triangle corner and their rounded distance.</summary>
+    static readonly (int Dx, int Dy, int Value)[] CornerRing = BuildCornerRing();
+
+    static (int, int, int)[] BuildCornerRing()
+    {
+        var ring = new List<(int, int, int)>();
+        for (int dx = -4; dx <= 4; dx++)
+            for (int dy = -4; dy <= 4; dy++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                float dist = MathF.Sqrt(dx * dx + dy * dy);
+                if (dist <= 4) ring.Add((dx, dy, (int)MathF.Floor(dist + 0.5f)));
+            }
+        return [.. ring];
+    }
+
+    void TrianglePoe2(int grid, int px, int py, (float X, float Y) a, (float X, float Y) b, (float X, float Y) e)
+    {
+        if (a == b || a == e || b == e) return;
+        Triangle(a, b, e, (x, y) => Lower(grid, px + x, py + y, 0));
+        (float X, float Y)[] v = [a, b, e];
+        for (int i = 0; i < 3; i++)
+        {
+            var p = v[i];
+            int vx = px + (int)p.X, vy = py + (int)p.Y;
+            Lower(grid, vx, vy, 0);
+            foreach (var (dx, dy, value) in CornerRing) Lower(grid, vx + dx, vy + dy, value);
+            var q = v[(i + 1) % 3];
+            var o = v[(i + 2) % 3];
+            float ex = q.X - p.X, ey = q.Y - p.Y, len = MathF.Sqrt(ex * ex + ey * ey);
+            float dirX = len > 0 ? ex * (1 / len) : 0, dirY = len > 0 ? ey * (1 / len) : 0;
+            float nx = -dirY * 4, ny = dirX * 4;
+            if (nx * (o.X - p.X) + ny * (o.Y - p.Y) >= 0) (nx, ny) = (-nx, -ny);
+            (float, float) p2 = (p.X + nx, p.Y + ny), q2 = (q.X + nx, q.Y + ny);
+            void Band(int x, int y)
+            {
+                float wx = x - p.X, wy = y - p.Y;
+                float t = dirX * wx + dirY * wy;
+                float rx = wx - dirX * t, ry = wy - dirY * t;
+                Lower(grid, px + x, py + y, (int)MathF.Floor(MathF.Sqrt(rx * rx + ry * ry) + 0.5f));
+            }
+            Triangle(p, p2, q, Band);
+            Triangle(p2, q2, q, Band);
+        }
+    }
+
+    /// <summary>The PoE2 write (<c>0x141d1e1f0</c> / <c>0x141d1e400</c>): value ≤ 0 blocks the cell, else the cell keeps
+    /// the lower of its value (5 above all) and this one.</summary>
+    void Lower(int grid, int x, int y, int value)
+    {
+        if (x < 0 || y < 0 || x >= Width || y >= Height) return;
+        var layer = grid == 0 ? Walk : Projectile;
+        int i = y * Width + x;
+        if (value <= 0) { layer[i] = 0; return; }
+        int current = layer[i] == 5 ? 0xff : layer[i];
+        if (value < current) layer[i] = (byte)Math.Min(value, 15);
     }
 
     /// <summary><c>0x141d87da0</c>: a cell of grid 0 (walk) or 1 (projectiles) that is not blocked yet becomes 0, and

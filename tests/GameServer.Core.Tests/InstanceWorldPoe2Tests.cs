@@ -11,6 +11,9 @@ public class InstanceWorldPoe2Tests
         // Decrypted C→S capture of 2026-11-03; the client logged "Tile hash: 892597717" and "Doodad hash: 979693953".
         var (tile, doodad) = InstanceProtocolPoe2.ReadAreaGenerated(Convert.FromHexString("009A003533F5D53A64F181"))!.Value;
         Assert.Equal((892597717u, 979693953u), (tile, doodad));
+        // Clearfell (G1_2) seed 1, from the Gateway logs of 2026-11-29; the client logged "Tile hash: 3857611019" and
+        // "Doodad hash: 1021479575" for it (the level generator's oracle, Agents/docs/re/011-level-generation.md §6).
+        Assert.Equal((3857611019u, 1021479575u), InstanceProtocolPoe2.ReadAreaGenerated(Convert.FromHexString("009A00E5EE790B3CE28A97"))!.Value);
     }
 
     [Fact]

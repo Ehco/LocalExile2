@@ -14,6 +14,12 @@
   camp: the area's RequiredFlags (MillerDefeated for the Act 1 areas) and, for a town, the FlagOnEntered of the act's
   first areas (those that connect to the town alone: Visited-G1_1). Live 2026-11-04 the World panel hid the camp's pin
   and the map's border without Visited-G1_1 (MapPins G1_town / G1_MapBorder_* QuestFlags1).
+- "passiveRewards": per QuestFlags Id, the passive skill points, weapon set passive skill points and permanent stats
+  the flag grants (QuestStaticRewards, see passive_rewards); the server adds the points to the level's in S->C 0x3a and
+  the stats to the character's.
+- "questItems": per quest item's BaseItemTypes Id, the flag held while carrying it and the flag using it sets (QuestItems,
+  see quest_items).
+- "rewardOffers": per QuestRewardOffers Id, the flag taking it sets and its items (QuestRewards, see reward_offers).
 
 Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2 (dat.py).
 """
@@ -52,13 +58,79 @@ def main():
             entered[r["Id"]] = {"entered": [flags[f] for f in r["FlagOnEntered"] or []], "granted": given}
     for r in areas:
         if r["IsTown"] and r["Id"] in entered: print(f'{r["Id"]}: granted {entered[r["Id"]]["granted"]}', file=sys.stderr)
+    rewards = passive_rewards(flags)
+    items = quest_items(flags)
+    offers = reward_offers(flags)
+
+    def section(name, d):
+        return (f',\n "{name}": {{\n' + ",\n".join(f"  {json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in d.items())
+                + "\n }")
+
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write('{\n "flags": ' + json.dumps(flags, separators=(",", ":")) + ',\n "waypoints": [\n'
-                + ",\n".join("  " + json.dumps(w, separators=(",", ":")) for w in waypoints) + '\n ],\n "areas": {\n'
-                + ",\n".join(f"  {json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in entered.items())
-                + "\n }\n}\n")
-    print(f"{len(flags)} flags, {len(waypoints)} waypoint areas, {len(entered)} areas with entry flags -> {OUT}", file=sys.stderr)
+                + ",\n".join("  " + json.dumps(w, separators=(",", ":")) for w in waypoints) + '\n ]'
+                + section("areas", entered) + section("passiveRewards", rewards) + section("questItems", items)
+                + section("rewardOffers", offers) + "\n}\n")
+    print(f"{len(flags)} flags, {len(waypoints)} waypoint areas, {len(entered)} areas with entry flags, "
+          f"{len(rewards)} passive point rewards ({sum(r['points'] for r in rewards.values())} points, "
+          f"{sum(r['weaponSet'] for r in rewards.values())} weapon set points), {len(items)} quest items, "
+          f"{len(offers)} reward offers -> {OUT}", file=sys.stderr)
+
+
+# QuestItems (Data/Balance; PORTING-POE2.md, wave 50): per quest item (its BaseItemTypes Id), the flag the character
+# has while holding it (column TriggeredQuestFlag: UnaSkillBookHeld) and the flag using it sets (the column the shared
+# schema calls QuestComplete: UnaSkillBookUsed, the QuestStaticRewards flag that grants the points), with the row's
+# Script ("skill_book" for the Books of Specialisation and Candlemass' Essence, "consume_quest_item_create_item" for the
+# Gembloom Skull). Items without a "used" flag (keys, lutes, the atlas books) are kept for their "held" flag.
+def quest_items(flags):
+    bases = dat.table("BaseItemTypes")
+    out = {}
+    for r in dat.table("QuestItems"):
+        if r["BaseItemType"] is None or r["TriggeredQuestFlag"] is None:
+            continue
+        used = r["QuestComplete"]
+        out[bases[r["BaseItemType"]]["Id"]] = {"held": flags[r["TriggeredQuestFlag"]],
+                                                "used": flags[used] if used is not None else None, "script": r["Script"] or ""}
+    return out
+
+
+# QuestRewardOffers and QuestRewards (wave 50): per offer Id (an NPCTalk QuestReward option's QuestRewardOffersKey,
+# server-objects.json "offer"), the flag taking the reward sets (the offer's QuestFlag: MillerRewardTaken; null for
+# UnaLute, whose option excludes UnaLuteQuestRewardTaken instead) and its rewards (BaseItemTypes Id, level, stack).
+# Offers whose column _6 is set (UnaLute, TreeOfSouls, FindTheSuicideNote ...) have a single quest item: "direct".
+def reward_offers(flags):
+    bases = dat.table("BaseItemTypes")
+    offers = dat.table("QuestRewardOffers")
+    out = {o["Id"]: {"taken": flags[o["QuestFlag"]] if o["QuestFlag"] is not None else None, "direct": bool(o["_6"]),
+                     "rewards": []} for o in offers}
+    for r in dat.table("QuestRewards"):
+        if r["RewardOffer"] is None or r["Reward"] is None:
+            continue
+        out[offers[r["RewardOffer"]]["Id"]]["rewards"].append(
+            {"item": bases[r["Reward"]]["Id"], "level": r["RewardLevel"], "stack": max(1, r["RewardStack"] or 1)})
+    return {k: v for k, v in out.items() if v["rewards"]}
+
+
+# QuestStaticRewards (Data/Balance, 131 rows on 0.5.5e): per quest flag, the passive skill points (column _1, the
+# row's +0x10) and the weapon set passive skill points (column _7, +0x5c) the flag grants. Read from the table's
+# values: the twelve "...SkillBookUsed" / "SacrificialHeartDestroyed" / "A4Tattoo4Used" rows give 2 and 2 (12 x 2 = 24,
+# PoE2's quest passive points), G5_6_7_FishCaught 1 and 0, LogbookQuestRune1Used 1 and 1, and the two test rows
+# SplitPointsTestFlag / SplitPassiveTestFlagOne only weapon set points (30, 6), which leaves _7 the weapon set column.
+# With them the row's permanent stats (RewardStats / RewardStatsValues: +20 life for ManorGargoyleUsed, +30 spirit for
+# the Spirit Draughts, +10 % resistances ...) as [Stats Id, client key (Stats row + 1), value], like passives.json's.
+# Rows granting nothing are left out, and the Split* test flags; the "_5" byte (2 on the four first rows) is not
+# understood.
+def passive_rewards(flags):
+    stats = [r["Id"] for r in dat.table("Stats")]
+    rewards = {}
+    for r in dat.table("QuestStaticRewards"):
+        points, weapon_set = r["_1"], r["_7"]
+        given = [[stats[s], s + 1, v] for s, v in zip(r["RewardStats"] or [], r["RewardStatsValues"] or [])]
+        if r["QuestFlag"] is None or flags[r["QuestFlag"]].startswith("Split") or not (points or weapon_set or given):
+            continue
+        rewards[flags[r["QuestFlag"]]] = {"points": points, "weaponSet": weapon_set, "stats": given}
+    return rewards
 
 
 if __name__ == "__main__":

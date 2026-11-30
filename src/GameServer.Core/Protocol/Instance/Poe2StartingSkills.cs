@@ -34,6 +34,12 @@ public static class Poe2StartingSkills
     /// granted beside Default Attack with the same weapon values (wave 28).</summary>
     public const uint WeaponAttackId = ActorSkillsPoe2.FirstSkillId + 2;
 
+    /// <summary>The skill the weapon grants by itself (a wand's Chaos Bolt), of weapon set I.</summary>
+    public const uint WeaponGrantedSkillId = ActorSkillsPoe2.FirstSkillId + 3;
+
+    /// <summary>How far a weapon's spell projectile reaches, in cells (ours: the data's range is per projectile type).</summary>
+    public const int SpellProjectileRange = 60;
+
     /// <summary>The skill record's source byte for a skill of weapon set I: bits 7-6 the set (1 = I, 2 = II), bits 5-0 the
     /// hand record. The client's weapon check (0x141e89b60 / 0x141d82bc0) takes the hand types of that record (the
     /// Actor's +0x2c8 + 0x28 × record); a skill of set 0 gets the Actor's defaults (+0x924: Unarmed, none), which is
@@ -69,7 +75,9 @@ public static class Poe2StartingSkills
             ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range), (MainHandWeaponType, weapon.Wieldable ?? 0)]
             : UnarmedStats(row);
 
-    static IReadOnlyList<(uint Key, int Value)> WeaponStats(int min, int max, int attackMs, int range)
+    /// <summary>An attack's final stats as a main hand's: damage, attack time (ms) and reach (cells). Monsters' attacks
+    /// carry them too.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> WeaponStats(int min, int max, int attackMs, int range)
     {
         int aps100 = 100_000 / attackMs, average100 = (min + max) * 50;
         return
@@ -94,5 +102,15 @@ public static class Poe2StartingSkills
         .. weapon is { Weapon: not null, Attack: { } attack }
             ? new GrantedSkillPoe2[] { new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow, MainHandStats(row, weapon), WeaponSetOneSource) }
             : [],
+        .. Granted(weapon) is { } granted ? new[] { granted } : [],
     ];
+
+    /// <summary>The skill a weapon grants by itself at level 1 (the Withered Wand's Chaos Bolt), of weapon set I, with
+    /// its spell damage and cast time for the server's hits; null for a weapon without one.</summary>
+    public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon) =>
+        weapon?.Grants is { Levels: [var first, ..] } g
+            ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2], Source: WeaponSetOneSource,
+                Spell: new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
+                    Projectile: true))
+            : null;
 }

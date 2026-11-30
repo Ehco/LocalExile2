@@ -52,6 +52,7 @@ public sealed class LoginServerSession(AccountService accounts)
         PlayPoe2 m => EnterGame(m.Pairs is [var first, ..] ? first.A : 0, () => CharacterListPoe2(_poe2RecordId), poe2: true),
         CharacterDetailRequestPoe2 m => CharacterDetail(m),
         CreateCharacterPoe2 m => CreatePoe2(m),
+        RenameCharacterPoe2 m => RenamePoe2(m),
         _ => [],
     };
 
@@ -107,6 +108,25 @@ public sealed class LoginServerSession(AccountService accounts)
             result => new CreateCharacterResultPoe2(result, false, m.RecordId), () => CharacterListPoe2(_poe2RecordId));
     }
 
+    /// <summary>PoE2's rename at character select (0x3d → 0x3e; wave 59): the character's new name in the account store,
+    /// checked as a new character's is. The client renames its own list's entry on 0, then sends Play itself when the
+    /// window came from Play; so no list goes with it.</summary>
+    private ILoginMessage[] RenamePoe2(RenameCharacterPoe2 m)
+    {
+        if (Session is null) return [];
+        string name = m.NewName.Trim();
+        ushort result = name.Length < 3 ? ResultCharacterNameTooShort : name.Length > 23 ? ResultCharacterNameTooLong
+            : accounts.RenameCharacter(Session.AccountId, m.OldName, name) switch
+            {
+                { Ok: true } => ResultOk,
+                { Error: AuthError.NotFound } => ResultCharacterDoesNotExist,
+                { Error: AuthError.CharacterNameTaken } => ResultCharacterNameTaken,
+                _ => ResultCharacterNameInvalid,
+            };
+        Notice?.Invoke(result == ResultOk ? $"renamed {m.OldName} to {name}" : $"rename of {m.OldName} to {name} refused: result {result}");
+        return [new RenameCharacterResultPoe2(result, m.Play, m.RecordId)];
+    }
+
     /// <summary>The PoE2 0x15 for login record <paramref name="recordId"/>. The class byte is the PoE2 Characters.datc64
     /// row (<see cref="Poe2ClassRow"/>); the blob is the selected character's preview, the pairs stay empty.</summary>
     private CharacterListPoe2 CharacterListPoe2(uint recordId)
@@ -116,7 +136,7 @@ public sealed class LoginServerSession(AccountService accounts)
         return new(recordId,
             [.. characters.Select(c => new CharacterEntryPoe2(c.Name, c.League,
                 0, 0, (byte)Math.Clamp(c.Level, 0, 255), 0, Poe2ClassRow(c.Class), 0, 0, 0, 0, 0, 0))],
-            selected, (byte)Math.Clamp(accounts.MaxCharacters, 0, 255), 0, 0,
+            selected, CharacterSlots(), 0, 0,
             selected < characters.Count ? Preview(characters[selected]) : [], [], 0, 0);
     }
 
@@ -231,7 +251,10 @@ public sealed class LoginServerSession(AccountService accounts)
     /// last played one here; verified live 2026-10-22) and B29, the character slots (login+0xe81 → character screen
     /// +0x281): its Create Character button is enabled only while the account has fewer characters than that
     /// (0x140d17cc0; 0 kept it greyed out, live 2026-10-18).</summary>
-    private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), (byte)Math.Clamp(accounts.MaxCharacters, 0, 255), []);
+    private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), CharacterSlots(), []);
+
+    /// <summary>0x15's B29: the account's character slots, the ones bought in the PoE2 shop included (wave 59).</summary>
+    private byte CharacterSlots() => (byte)Math.Clamp(Session is null ? accounts.MaxCharacters : accounts.MaxCharactersOf(Session.AccountId), 0, 255);
 
     /// <summary>The list index of the account's most recently played character (Play updates LastPlayedUtc), 0 for none.</summary>
     private byte LastPlayedIndex()

@@ -47,8 +47,13 @@ sealed class ExtraRoomPool
         static int Count(List<ExtraTerrainFeatures.Feature> l, string name) => l.Where(f => f.Name == name).Sum(f => f.Count);
     }
 
-    ExtraFeatureRow Row(int row) => new(Table.String(row, 0), Table.StringList(row, 8), Table.StringList(row, 0x18),
-        Table.I32List(row, 0x39), Table.Ref8(row, 0x49), Table.Ref(row, 0x51), Table.Bool(row, 0x61));
+    // PoE2's rows (0x65 bytes) lack PoE1's bool at +0x28, so every field after the tiles is one byte earlier.
+    ExtraFeatureRow Row(int row)
+    {
+        int d = Table.RowSize == 0x65 ? 1 : 0;
+        return new(Table.String(row, 0), Table.StringList(row, 8), Table.StringList(row, 0x18),
+            Table.I32List(row, 0x39 - d), Table.Ref8(row, 0x49 - d), Table.Ref(row, 0x51 - d), Table.Bool(row, 0x61 - d));
+    }
 
     /// <summary>AddExtraTerrainFeature by id: <see cref="Add(ExtraFeatureRow, int)"/> for the row named
     /// <paramref name="name"/>.</summary>

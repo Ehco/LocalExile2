@@ -6,11 +6,19 @@ namespace GameServer.Core.Protocol.Instance;
 /// GrantedEffectStatSetsPerLevel (0xb9-byte rows) indices.</summary>
 /// <param name="AdditionalStatSetRows">The GESSPL rows of the effect's AdditionalStatSets at the gem level (a slam's
 /// first and second slam, wave 30): one more stat-set reference and one more (empty) stats list each.</param>
+/// <param name="Spell">The server's numbers for a spell that hits (a weapon's Chaos Bolt): not sent, the client
+/// works out its own.</param>
 /// <param name="Minion">The granted effect has a MinionType (Unearth): its record carries a list of minion entries, which
 /// the client reads even when it is empty (without it: "Buffer Underflow").</param>
+/// <param name="Supports">The support gems socketed in the skill's gem (wave 46): each one's GEPL reference in the
+/// record's supports list.</param>
 public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint StatSetsPerLevelRow,
     IReadOnlyList<(uint Key, int Value)>? Stats = null, byte Source = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null,
-    bool Minion = false);
+    bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null);
+
+/// <summary>A support of an Actor skill: the support gem level's GrantedEffectsPerLevel row and its
+/// GrantedEffectStatSetsPerLevel rows (the effect's StatSet first, then its AdditionalStatSets, as for the skill).</summary>
+public sealed record SkillSupportPoe2(uint EffectsPerLevelRow, IReadOnlyList<uint> StatSetRows);
 
 /// <summary>
 /// The Actor's skill list (PORTING-POE2.md wave 21). The Actor body (0x142147300) reads it on create through
@@ -41,7 +49,10 @@ public static class ActorSkillsPoe2
     /// GEPL reference (0x142684090): u8, u32 GEPL row, stat-set reference (0x142683db0: u8 a, [u8 if a], u32 GESSPL
     ///     row), one more stat-set reference per GrantedEffects AdditionalStatSets entry (GE +0xb8)
     /// u8  flags: bit0 → u32 parent object id, u32; bit4 → the stats come from the parent skill
-    /// u8  n supports × (GEPL reference, u32)
+    /// u8  n supports × (GEPL reference, u32)             (build 26744644, reader 0x1421991a0: each a 0x78-byte element of
+    ///     the skill's +0x158 list, read by the same GEPL reference reader 0x142696040 as the skill's, so a support
+    ///     with additional stat sets sends one more stat-set reference each; the u32 lands at the element's +0x58,
+    ///     meaning unknown, 0 sent)
     /// u32, u32, u32, u8                                  (PoE1: +0xc0, +0xc4, cooldown ms, +0xcc)
     /// compact stats list (count × (compact key, compact value)): the skill's own stats
     /// one stats list per additional stat set
@@ -55,8 +66,14 @@ public static class ActorSkillsPoe2
          .U8(0).U32(s.StatSetsPerLevelRow);
         foreach (uint row in s.AdditionalStatSetRows ?? []) w.U8(0).U32(row);
         w.U8(0)              // flags
-         .U8(0)              // supports
-         .U32(0).U32(0).U32(0).U8(0)
+         .U8(checked((byte)(s.Supports?.Count ?? 0)));
+        foreach (var support in s.Supports ?? [])
+        {
+            w.U8(0).U32(support.EffectsPerLevelRow);
+            foreach (uint row in support.StatSetRows) w.U8(0).U32(row);
+            w.U32(0);
+        }
+        w.U32(0).U32(0).U32(0).U8(0)
          .Stats(s.Stats);
         foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
         if (s.Minion) w.U8(0);   // no minion entries: the server summons none

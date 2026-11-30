@@ -212,6 +212,8 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                 Assign = s => directory.AssignStart(s, link!, poe2 is null ? null : Poe2Login.StartArea),
                 SteamAccount = poe2?.Account, SteamCharacter = poe2?.Character ?? "Exile",
                 Notice = text => Console.WriteLine($"[auth] {peer} {text}"),
+                // The character screen shows what each PoE2 character wears (data/poe2/item-types.json).
+                Poe2Preview = poe2 is null ? null : c => GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value),
             };
             link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer);
             byte[] rest = buf[used..have];
@@ -320,4 +322,11 @@ sealed record Poe2Login(string Account, string Character)
             ? new(Environment.GetEnvironmentVariable("Game_POE2_ACCOUNT") ?? "steam",
                 Environment.GetEnvironmentVariable("Game_POE2_CHARACTER") ?? "Exile")
             : null;
+}
+
+// The PoE2 item types by hash, for the character screen's preview (data/poe2/item-types.json).
+static class Poe2ItemTypeCache
+{
+    public static readonly Lazy<IReadOnlyDictionary<uint, GameServer.Core.World.Poe2Items.ItemType>> ByHash = new(() =>
+        GameServer.Core.World.Poe2Items.Load().Values.GroupBy(t => t.Hash).ToDictionary(g => g.Key, g => g.First()));
 }

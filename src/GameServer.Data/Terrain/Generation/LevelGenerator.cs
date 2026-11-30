@@ -1,8 +1,11 @@
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A topology an area can use (Topologies.dat): the graph file, its allowed orientations (+0x1c) and its
-/// variant (+0x2c; 60 = default).</summary>
-public sealed record TopologyInfo(string Graph, IReadOnlyList<int> Orientations, int Variant = 60);
+/// variant (+0x2c; 60 = default). PoE2 (<see cref="AreaInfo.LoadPoe2"/>) moves them to +0x2c / +0x40 (57 = default) and
+/// adds <see cref="Directions"/> (+0x1c): the compass codes of the graph's connections (0 S, 1 E, 2 N, 3 W, 8 any, the
+/// letters of the graph's name), which the PoE2 client's topology filter matches (not ported,
+/// Agents/docs/re/011-level-generation.md §3).</summary>
+public sealed record TopologyInfo(string Graph, IReadOnlyList<int> Orientations, int Variant = 60, IReadOnlyList<int>? Directions = null);
 
 /// <summary>What the generator needs to know about the area, read at the client's offsets of its WorldAreas row
 /// (Agents/docs/re/011-level-generation.md §1): +0x14 town, +0x2a HASH16, +0x68 topologies, +0xe4 map area, +0x14e
@@ -12,13 +15,61 @@ public sealed record TopologyInfo(string Graph, IReadOnlyList<int> Orientations,
 /// is that Hideouts row's claim subarea (+0x2a, a WorldAreas id), <see cref="SubArea"/> the topologies of a WorldAreas
 /// row by id (a graph node's "subarea=…"), <see cref="SubAreaRow"/> by row index (an extra terrain feature's world
 /// area). +0x171 marks a Labyrinth area, +0x1bb a Labyrinth boss area. +0x192 is the
-/// area's TSI override (<see cref="Master"/>: the EndGame Labyrinth's master_endgame.tsi, the Delve biomes').</summary>
+/// area's TSI override (<see cref="Master"/>: the EndGame Labyrinth's master_endgame.tsi, the Delve biomes').
+/// <see cref="Poe2"/> marks a PoE2 area (<see cref="LoadPoe2"/>): the generator then follows the PoE2 client where it
+/// differs (topology variants, extra terrain features, Agents/docs/re/011-level-generation.md §2–§3b).</summary>
 public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo> Topologies, bool RandomnessDisabled = false,
     ushort Hash16 = 0, bool IsMapArea = false, int AreaType = 0, int Level = 1, Func<int, int>? LeagueChance = null,
     (bool Enabled, int Chance)? DiscoverableHideout = null, Func<int, (int Max, bool NeedsChance, bool Skip)>? League = null,
     string? HideoutClaim = null, Func<string, IReadOnlyList<TopologyInfo>?>? SubArea = null, bool IsLabyrinth = false,
-    bool IsLabyrinthBoss = false, string? Master = null, Func<int, IReadOnlyList<TopologyInfo>?>? SubAreaRow = null)
+    bool IsLabyrinthBoss = false, string? Master = null, Func<int, IReadOnlyList<TopologyInfo>?>? SubAreaRow = null,
+    bool Poe2 = false)
 {
+    /// <summary>The default topology variant (world +0xd0 and the first fallback of <c>0x142027a20</c>): 60 in PoE1
+    /// 3.29.3b; PoE2 tables use 57 instead (<see cref="Poe2Data"/>).</summary>
+    public int DefaultVariant { get; init; } = 60;
+
+    /// <summary>The PoE2 client's default topology variant (Topologies +0x40; <c>0x141feebb0</c> falls back to 0x39,
+    /// PoE1's <c>0x142027a20</c> to 60).</summary>
+    public const int Poe2DefaultVariant = 57;
+
+    /// <summary>PoE2: the area's WorldAreas row (−1 unknown), for the world-map pre-pass (<see cref="Poe2WorldMap"/>).</summary>
+    public int Row { get; init; } = -1;
+
+    /// <summary>PoE2: the area's act (WorldAreas +0x10), whose world map the pre-pass lays out.</summary>
+    public int Act { get; init; }
+
+    /// <summary>PoE2: the world-map seed (generation params +0; the client's area-generation trace records 0 for every
+    /// Act 1 load, Agents/docs/re/011-level-generation.md §3). The area seed (params +4) seeds the MT.</summary>
+    public uint WorldMapSeed { get; init; }
+
+    /// <summary>The area's row from the PoE2 tables (Data/Balance/*.datc64, PoE2 Steam build 26744644), read at the
+    /// offsets the PoE2 client reads (the in-memory row is the file's row, as in PoE1): WorldAreas +0x14 town, +0x2a
+    /// HASH16, +0x60 topologies, +0xdc map area, +0x12a hideout (turns randomness off, <c>0x141faad90</c>'s flag, with
+    /// area type 0x29), +0x1b4 area type, +0x20e WorldAreaLeagueChances row; Topologies +8 graph, +0x1c directions,
+    /// +0x2c orientations, +0x40 variant. Sub-areas, hideouts and leagues are not read (not mapped for PoE2).</summary>
+    public static AreaInfo LoadPoe2(Func<string, byte[]?> read, string areaId, int level)
+    {
+        RawDat Dat(string name) => new(read($"Data/Balance/{name}.datc64") ?? throw new FileNotFoundException($"Data/Balance/{name}.datc64"));
+        var areas = Dat("WorldAreas");
+        var topologies = Dat("Topologies");
+        int row = areas.Find(r => areas.String(r, 0) == areaId);
+        if (row < 0) throw new ArgumentException($"no WorldAreas row {areaId}");
+        var tops = areas.RefList(row, 0x60).Select(t => new TopologyInfo(topologies.String(t, 8), topologies.I32List(t, 0x2c),
+            topologies.I32(t, 0x40), topologies.I32List(t, 0x1c))).ToList();
+        int type = areas.I32(row, 0x1b4);
+        int chancesRow = areas.Ref(row, 0x20e);
+        Func<int, int>? chance = null;
+        if (chancesRow >= 0)
+        {
+            var chances = Dat("WorldAreaLeagueChances");
+            chance = at => chances.I32(chancesRow, at);
+        }
+        return new AreaInfo(areaId, areas.Bool(row, 0x14), tops, areas.Bool(row, 0x12a) || type == 0x29, areas.U16(row, 0x2a),
+            areas.Bool(row, 0xdc), type, level, chance, Poe2: true)
+        { Row = row, Act = areas.I32(row, 0x10) };
+    }
+
     /// <summary>The area's row and the rows it points to, from the game's tables.</summary>
     public static AreaInfo Load(Func<string, byte[]?> read, string areaId, int level)
     {
@@ -84,8 +135,12 @@ public static class LevelGenerator
     /// <summary>Generates the area. Pass <paramref name="rng"/> (seeded, with the area's randomness flag) to keep its draw
     /// log when generation stops at a part that is not ported, <paramref name="notes"/> to keep its notes and
     /// <paramref name="onStage"/> to see a tile graph at the stage boundaries the client trace records.</summary>
-    public static GenerationResult Generate(TerrainCache files, AreaInfo area, uint seed, int topologyVariant = 60, LevelRandom? rng = null,
-        List<string>? notes = null, Action<string, TileGraph>? onStage = null)
+    public static GenerationResult Generate(TerrainCache files, AreaInfo area, uint seed, int? topologyVariant = null, LevelRandom? rng = null,
+        List<string>? notes = null, Action<string, TileGraph>? onStage = null) =>
+        GenerateCore(files, area, seed, topologyVariant ?? area.DefaultVariant, rng, notes, onStage);
+
+    static GenerationResult GenerateCore(TerrainCache files, AreaInfo area, uint seed, int topologyVariant, LevelRandom? rng,
+        List<string>? notes, Action<string, TileGraph>? onStage)
     {
         rng ??= new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
         notes ??= [];
@@ -93,11 +148,38 @@ public static class LevelGenerator
         if (features.Count > 0) notes.Add("extra terrain features: " + string.Join(", ", features.Select(f => $"{f.Name} x{f.Count}")));
 
         // 0x142046c60 → 0x142027a20: the area's topologies of this variant, else those of 60, else of 1.
-        var choices = Choices(area.Topologies, topologyVariant, area.Id);
-        // 0x142046a70: the index, then the orientation from the picked topology's list (same LCG seed).
-        var (index, orientation) = rng.PickIndexAndOrientation(choices.Count, i => LevelRandom.OrientationMask(choices[i].Orientations));
-        var topology = choices[index];
-        notes.Add($"topology {topology.Graph} (#{index} of {choices.Count}), orientation {orientation}");
+        var choices = Choices(area, topologyVariant);
+        // 0x142046a70: the index, then the orientation from the picked topology's list (same LCG seed). PoE2
+        // (0x142007e70): area type 0x21 seeds the LCG with the area seed instead of a draw.
+        uint? lcgSeed = area.Poe2 && area.AreaType == 0x21 ? seed : null;
+        // PoE2 0x142008000: for towns and area type 2, the world-map pre-pass (0x14200d670 → 0x141fb4670, before the
+        // seeding, with its own RNG) and 0x141fb4ca0 give the area its connection codes (params +0x70); 0x141fb51b0 lists
+        // the (topology, orientation) pairs that fit them, and with any the LCG (seeded with Next(0xffffffff), or the
+        // area seed for area type 0x21) picks one, its orientation used as is. Without, PoE1's pick (0x142007e70).
+        List<(TopologyInfo Topology, int Orientation)> pairs = [];
+        if (area.Poe2 && area.Row >= 0 && (area.IsTown || area.AreaType == 2)
+            && Poe2WorldMap.Build(files, area.Act, area.WorldMapSeed, topologyVariant) is { } worldMap)
+        {
+            if (rng.Log is { } log) log.InsertRange(0, worldMap.Draws);
+            var slots = worldMap.AreaSlots(area.Row, topologyVariant);
+            pairs = worldMap.Pairs(area.Row, slots, topologyVariant, 8);
+            notes.Add($"PoE2 world map {Path.GetFileName(worldMap.Graph)} (seed {area.WorldMapSeed}): slots [{string.Join(", ", slots)}], " +
+                $"{pairs.Count} fitting pairs, LCG picks {string.Join(" ", worldMap.Picks.Select(p => $"{p.Arg}:{p.Result}"))}");
+        }
+        TopologyInfo topology;
+        int index, orientation;
+        if (pairs.Count > 0)
+        {
+            index = rng.LcgIndex(lcgSeed ?? rng.Next(uint.MaxValue), pairs.Count);
+            (topology, orientation) = pairs[index];
+            notes.Add($"topology {topology.Graph} (pair #{index} of {pairs.Count}), orientation {orientation}");
+        }
+        else
+        {
+            (index, orientation) = rng.PickIndexAndOrientation(choices.Count, i => LevelRandom.OrientationMask(choices[i].Orientations), lcgSeed);
+            topology = choices[index];
+            notes.Add($"topology {topology.Graph} (#{index} of {choices.Count}), orientation {orientation}");
+        }
 
         // 0x14204a570's adds: the rolled features' rows wait in the extra room pool (generator +0x40).
         var pool = ExtraRoomPool.Create(files.Raw, features);
@@ -113,7 +195,7 @@ public static class LevelGenerator
             var tiler = new DungeonTiler(files, rng, notes, pool)
             {
                 Hideout = hideout, Labyrinth = labyrinth, Secondaries = secondaries, Master = area.Master, Town = area.IsTown,
-                VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
+                Poe2 = area.Poe2, VaalSideArea = features.Any(f => f.Name == ExtraTerrainFeatures.VaalSideArea),
             };
             grid = tiler.Generate(topology.Graph, orientation);
             records = tiler.Records;
@@ -128,10 +210,16 @@ public static class LevelGenerator
         return new GenerationResult(grid, rng, topology, notes, records);
     }
 
-    static List<TopologyInfo> Choices(IReadOnlyList<TopologyInfo> topologies, int variant, string areaId)
+    /// <summary>The topologies the pick draws among: those of the world's variant, else of the default (PoE1 60,
+    /// <c>0x142027a20</c>; PoE2 57, <c>0x141feebb0</c>), else of 1. PoE2's Act 1 areas list their plain graphs as
+    /// variant 1 and their league graphs as 54 (Clearfell: 18 and 15).</summary>
+    public static List<TopologyInfo> Choices(AreaInfo area, int variant) =>
+        Choices(area.Topologies, variant, area.Id, area.Poe2 ? AreaInfo.Poe2DefaultVariant : 60);
+
+    static List<TopologyInfo> Choices(IReadOnlyList<TopologyInfo> topologies, int variant, string areaId, int fallback = 60)
     {
         var choices = topologies.Where(t => t.Variant == variant).ToList();
-        if (choices.Count == 0) choices = topologies.Where(t => t.Variant == 60).ToList();
+        if (choices.Count == 0) choices = topologies.Where(t => t.Variant == fallback).ToList();
         if (choices.Count == 0) choices = topologies.Where(t => t.Variant == 1).ToList();
         if (choices.Count == 0) throw new InvalidOperationException($"no topologies for {areaId}");
         return choices;
@@ -197,6 +285,10 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary>The area is a town (WorldAreas IsTown): the walkability pass lets an area transition tile be enclosed.</summary>
     public bool Town { get; init; }
 
+    /// <summary>A PoE2 area: the record's orientation turns a .dgr graph before its preparation (<c>0x141fff370</c>
+    /// calls the dungeon graph's vtable slot 0, <c>0x141d220b0</c>, with record +0x97).</summary>
+    public bool Poe2 { get; init; }
+
     /// <summary>The Labyrinth's graph pass, for a Labyrinth area.</summary>
     public LabyrinthPass? Labyrinth { get; init; }
 
@@ -215,6 +307,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     readonly List<(int X, int Y, string? Ground, short Height)> _pendingFills = [];
     int _overlap;
     bool _multi;
+    bool _interiorFixes;
 
     /// <summary>A slot on a room's shared border (RoomOverlap, <c>0x1420eeec0</c>'s 0x80-byte entries at +0x90, by
     /// position): the key (merged when a second room reaches it), height (+0x58), the sides the rooms cover and the
@@ -254,7 +347,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 
     /// <summary>The master's OuterBufferSize (<c>0x142a06390</c>): up to four numbers, top (+0x170), right (+0x171, else
     /// top), bottom (+0x172, else top), left (+0x173, else right): the subgraph's margins.</summary>
-    static (int Top, int Right, int Bottom, int Left) Margins(Dictionary<string, string> master)
+    internal static (int Top, int Right, int Bottom, int Left) Margins(Dictionary<string, string> master)
     {
         var n = master.GetValueOrDefault("OuterBufferSize", "0").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList();
         int top = n.Count > 0 ? n[0] : 0, right = n.Count > 1 ? n[1] : top, bottom = n.Count > 2 ? n[2] : top, left = n.Count > 3 ? n[3] : right;
@@ -264,7 +357,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// <summary><c>0x1420457f0</c>: the record of the graph at (x, y): a .tgr's size is its graph's (+0x40 / +0x48), a
     /// .dgr's its graph's in room units. Anchoring by the orientation's corner is ported for orientation 0 only (no
     /// offset).</summary>
-    Subgraph Record(string graphPath, int x, int y, int orientation, int parent, List<Subgraph>? records = null)
+    Subgraph Record(string graphPath, int x, int y, int orientation, int parent, List<Subgraph>? records = null, (int W, int H)? entry = null)
     {
         // The game's file lookup takes backslashes too (the Escher hideout's graph nodes name "Metadata\Terrain\...").
         graphPath = graphPath.Replace('\\', '/');
@@ -287,8 +380,14 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (graphPath.EndsWith(".tgr", StringComparison.OrdinalIgnoreCase)) (w, h) = (graph.Width, graph.Height);
         if ((orientation & 1) != 0 && orientation < 8) (w, h) = (h, w);
         var m = Margins(master);
-        if (parent >= 0 && orientation != 0) throw new NotSupportedException($"{graphPath}: subgraphs turned by orientation {orientation} (0x1420457f0's anchor) are not ported");
-        return new Subgraph(graphPath, x, y, w + m.Left + m.Right, h + m.Top + m.Bottom, masterPath, master, m, orientation, parent);
+        int rw = w + m.Left + m.Right, rh = h + m.Top + m.Bottom;
+        if (parent >= 0 && orientation != 0)
+        {
+            if (!Poe2 || entry is not var (ew, eh))
+                throw new NotSupportedException($"{graphPath}: subgraphs turned by orientation {orientation} (0x1420457f0's anchor) are not ported");
+            (x, y) = Orientation.SubgraphCorner(orientation, x, y, ew, eh, rw, rh);
+        }
+        return new Subgraph(graphPath, x, y, rw, rh, masterPath, master, m, orientation, parent);
     }
 
     /// <summary><c>0x14204bfa0</c> (each subgraph whose parent is the first, before its share of the pool rows, and the
@@ -390,7 +489,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             }
             else
             {
-                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Town = Town, _records = records, _areaMaster = _areaMaster, _fixHeights = _fixHeights };
+                var t = i == 0 ? this : new DungeonTiler(files, rng, notes, pool) { Hideout = Hideout, Labyrinth = Labyrinth, Town = Town, Poe2 = Poe2, _records = records, _areaMaster = _areaMaster, _fixHeights = _fixHeights };
                 t.Tilise(r, grid, records, i);
                 store = t._store;
                 roomsOf.Add(t._placed);
@@ -489,6 +588,9 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         _multi = true;
         _unit = unit;
         _doorTiles = _store.HasTag("door") && master.GetValueOrDefault("DisableDoors", "0") == "0";
+        // PoE2 master +0x162 (AllowInteriorOverlapFixes, the .tsi parser 0x14293b160 → 0x141fa2f40): 0x1420ae640 then
+        // moves a side's point without the shared-slot test. PoE1's reader of +0x162 was not found; kept to PoE2.
+        _interiorFixes = Poe2 && master.GetValueOrDefault("AllowInteriorOverlapFixes", "0").Trim() is not ("0" or "");
         _doorwayOf = new int[_grid.Width * _grid.Height];
         if (master.TryGetValue("EdgeCombination", out var ecf))
             _combiner = EdgeCombiner.Parse(files.Text(TerrainText.Resolve(masterPath, ecf)) ?? "", masterPath);
@@ -552,7 +654,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (grid.RaisedPlacements != raised) _fixHeights.Value = true;
         foreach (var p in map.Rooms)
             if (p.Room is null && p.Descriptions.Count != 0)
-                records.Add(Record(p.Descriptions[0], _ox + step * p.X, _oy + step * p.Y, r.Orientation, index, records));
+                records.Add(Record(p.Descriptions[0], _ox + step * p.X, _oy + step * p.Y, r.Orientation, index, records,
+                    (step * p.Width + map.Overlap, step * p.Height + map.Overlap)));
     }
 
     /// <summary><c>0x142044f30</c> for a .tgr subgraph on the shared map: its outer ground (<c>0x14201db80</c>, a tile
@@ -610,6 +713,13 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         {
             (graph.Width, graph.Height) = (6, 4);
             graph.Nodes = [new GraphNode { Tag = land, Descriptions = ["default"] }, new GraphNode { X = 4 * 23, Y = 2 * 23, Tag = land }];
+        }
+        // PoE2 0x141fff370: the record's orientation turns the graph right after loading it (0x141d220b0: the tile graph's
+        // turn without its x / y lock swap), so the nodes sit at their turned cells.
+        if (Poe2 && graphOrientation is >= 1 and <= 7)
+        {
+            graph.Turn(graphOrientation, t => files.Edge(t) ?? throw new FileNotFoundException(t), tileGraph: false);
+            notes.Add($"dungeon graph {graphPath}: turned by orientation {graphOrientation} to {graph.Width} x {graph.Height}");
         }
         // 0x142031d10: the Vaal side area pick, as on tile graphs; the first graph that keeps an entrance clears it.
         if (TileGraphGenerator.Prepare(graph, rng, VaalSideArea, Hideout, primary, pool, Labyrinth)) VaalSideArea = false;
@@ -1244,9 +1354,10 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
 
     static readonly int[] SideX = [0, 1, 0, -1], SideY = [-1, 0, 1, 0];
 
-    /// <summary><c>0x140df93f0</c>: the edge point a cell's side takes, from its view position (side 1 and 2 as the
-    /// neighbour's side 3 and 0, mirrored).</summary>
-    static byte WigglePoint(int x, int y, int side, int size)
+    /// <summary><c>0x140df93f0</c> (PoE2 <c>0x1421a6f80</c>, the same code): the edge point a cell's side takes, from
+    /// its position (side 1 and 2 as the neighbour's side 3 and 0, mirrored). The edge tiling (<see cref="EdgeTiling"/>)
+    /// uses it too, for the cells of a wiggling edge type.</summary>
+    internal static byte WigglePoint(int x, int y, int side, int size)
     {
         uint u;
         switch (side)
@@ -1817,7 +1928,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             {
                 if (files.Edge(key.Edges[i]) is not { } et || et.Virtual || et.N2 || key.PointA[i] == middle[i & 1]) continue;
                 var (nx, ny) = Beyond(key, i, x, y, et.Size);
-                if ((nx, ny) == (x, y) || !_borders.ContainsKey((nx, ny))) continue;
+                if ((nx, ny) == (x, y) || (!_interiorFixes && !_borders.ContainsKey((nx, ny)))) continue;
                 movable.Add(i);
             }
             bool canMove = movable.Count != 0 && !adjacent;

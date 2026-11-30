@@ -43,11 +43,21 @@ def fetch(paths):
             raise SystemExit(f"steamdump failed ({r.returncode}): {r.stdout[-2000:]}{r.stderr[-2000:]}")
 
 
+# Columns whose type the shared schema has wrong for PoE2, by table: {column name: type}.
+# Mods: each StatNValue is a min/max pair, not an i32 (rows are 693 bytes, the schema's 661 + 8 × 4). The client's stat
+# key offsets confirm it: the mod reader's stat lookup 0x1426b6fb0 takes Stat1..Stat4 at +0x1e/+0x2e/+0x3e/+0x4e and
+# Stat5/6/7/8 at +0x12e/+0x196/+0x1df/+0x1ef, which only fit with 8-byte values (PORTING-POE2.md, wave 39).
+OVERRIDES = {
+    "Mods": {f"Stat{i}Value": "interval" for i in range(1, 9)},
+}
+
+
 def columns(name):
     schema = json.load(open(SCHEMA, encoding="utf-8"))
     for t in schema["tables"]:
         if t["name"] == name and t.get("validFor", 3) & 2:
-            return t["columns"]
+            fix = OVERRIDES.get(name, {})
+            return [dict(c, type=fix[c.get("name")]) if c.get("name") in fix else c for c in t["columns"]]
     raise SystemExit(f"{name}: no PoE2 table in {SCHEMA}")
 
 

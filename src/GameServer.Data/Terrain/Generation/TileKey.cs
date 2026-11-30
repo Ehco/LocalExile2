@@ -110,6 +110,21 @@ public static class Orientation
     /// <summary>The size of a w × h block turned by a code.</summary>
     public static (int W, int H) Size(int code, int w, int h) => (code & 1) != 0 && code < 8 ? (h, w) : (w, h);
 
+    /// <summary>PoE2: the corner of a turned subgraph record whose graph node's rectangle (<paramref name="entryW"/> ×
+    /// <paramref name="entryH"/> tiles, turned) has its corner at (<paramref name="x"/>, <paramref name="y"/>).
+    /// <c>0x14200f1d0</c> hands <c>0x142007ce0</c> the node rectangle's corner that the code puts first (the anchor
+    /// table, 0x142f16228 = <see cref="Table"/>, over the sizes turned back); <c>0x142007090</c> takes the same corner
+    /// of the record's rectangle (<paramref name="recordW"/> × <paramref name="recordH"/>, margins included) off it.
+    /// Code 0 leaves (x, y).</summary>
+    public static (int X, int Y) SubgraphCorner(int code, int x, int y, int entryW, int entryH, int recordW, int recordH)
+    {
+        var (ew, eh) = Size(code, entryW, entryH);
+        var (rw, rh) = Size(code, recordW, recordH);
+        var (ex, ey) = Map(code, 0, 0, ew, eh);
+        var (rx, ry) = Map(code, 0, 0, rw, rh);
+        return (x + ex - rx, y + ey - ry);
+    }
+
     /// <summary>A graph node's rotation word (I, R90, R180, R270, F…) as a code.</summary>
     public static int Parse(string word) => word switch
     {
@@ -123,6 +138,18 @@ public static class Orientation
     static readonly byte[] Mirror = [4, 6, 7, 5, 6, 4, 5, 7, 0, 2, 3, 1, 2, 0, 1, 3, 8, 8];
 
     public static int MirrorAcross(int o, int direction) => Mirror[Math.Min(o, 8) * 2 + (~direction & 1)];
+
+    // PoE2 0x141f9b1a0: [code * 9 + side], a side (0 up, 1 right, 2 down, 3 left) turned by an orientation code.
+    static readonly byte[] SideTurn =
+    [
+        0, 1, 2, 3, 4, 5, 6, 7, 8,  1, 2, 3, 0, 5, 6, 7, 4, 8,  2, 3, 0, 1, 6, 7, 4, 5, 8,
+        3, 0, 1, 2, 7, 4, 5, 6, 8,  0, 3, 2, 1, 5, 4, 7, 6, 8,  1, 0, 3, 2, 6, 5, 4, 7, 8,
+        2, 1, 0, 3, 7, 6, 5, 4, 8,  3, 2, 1, 0, 4, 7, 6, 5, 8,  0, 1, 2, 3, 4, 5, 6, 7, 8,
+    ];
+
+    /// <summary>A side (0 up, 1 right, 2 down, 3 left) turned by an orientation code (<c>0x141f9b1a0</c>): a quarter
+    /// turn clockwise per step for 0..3, mirrored left / right first for 4..7; 8 or more leaves it.</summary>
+    public static int TurnSide(int side, int code) => SideTurn[Math.Min(code, 8) * 9 + Math.Min(side, 8)];
 
     /// <summary>Neighbour directions as the seam passes walk them: up, right, down, left.</summary>
     public static readonly (int X, int Y)[] Directions = [(0, -1), (1, 0), (0, 1), (-1, 0)];

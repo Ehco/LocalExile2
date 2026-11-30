@@ -205,7 +205,7 @@ static class Gate
 
     static Result TryArea(string areaId, uint seed, int level)
     {
-        LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed);
+        LevelGenerator.Generate(Shared.Files(), Shared.Area(areaId, level), seed);
         return new Result("ok");
     }
 
@@ -214,7 +214,7 @@ static class Gate
     static Result SurveyArea(string areaId, int level)
     {
         var files = Shared.Files();
-        var area = AreaInfo.Load(Shared.Read, areaId, level);
+        var area = Shared.Area(areaId, level);
         var rng = new LevelRandom(1, area.RandomnessDisabled);
         var result = LevelGenerator.Generate(files, area, 1, rng: rng);
         var walk = Walkability.Build(result.Grid, tile => files.Walk(tile.Path));
@@ -323,7 +323,7 @@ static class Gate
     {
         try
         {
-            LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed);
+            LevelGenerator.Generate(Shared.Files(), Shared.Area(areaId, level), seed);
             return new Result($"generated (the client: {message})");
         }
         catch (NotSupportedException e) { return new Result("stop: " + Reason(e)); }
@@ -341,7 +341,7 @@ static class Gate
         bool traced = File.Exists(stem + ".gen.json");
         try
         {
-            var result = LevelGenerator.Generate(Shared.Files(), AreaInfo.Load(Shared.Read, areaId, level), seed);
+            var result = LevelGenerator.Generate(Shared.Files(), Shared.Area(areaId, level), seed);
             if (result.Grid.Hash() == hash) return new Result("match");
             if (!traced) return new Result("mismatch");
         }
@@ -358,7 +358,7 @@ static class Gate
         var t = trace.RootElement;
         int level = t.TryGetProperty("level", out var l) ? l.GetInt32() : 1;
         uint clientHash = loggedHash ?? t.GetProperty("tileHash").GetUInt32();
-        var area = AreaInfo.Load(Shared.Read, areaId, level);
+        var area = Shared.Area(areaId, level);
         var rng = new LevelRandom(seed, area.RandomnessDisabled) { Log = [] };
         GenerationResult? result = null;
         string hash;

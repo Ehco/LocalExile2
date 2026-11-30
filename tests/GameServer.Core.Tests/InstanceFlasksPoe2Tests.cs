@@ -56,6 +56,20 @@ public class InstanceFlasksPoe2Tests
         Assert.Equal(48, session.PlayerMana);
     }
 
+    // Build 26744644 names the flask bar slot (C→S 0x8c), live 2026-11-29: key 1 sent 008C 00 00000000.
+    [Fact]
+    public void The_flask_key_names_the_bar_slot()
+    {
+        var session = InWorld();
+        session.Tick(0);
+        session.Tick(1);
+        var inSlot0 = session.Flasks.Single(f => f.X == 0);
+
+        Assert.Equal(["00DE"], Ids(session.Handle(Convert.FromHexString("008C0000000000"), 1)));
+        Assert.True(session.Flasks.Single(f => f.X == 0).Item.Charges < inSlot0.Item.Charges);
+        Assert.Empty(session.Handle(Convert.FromHexString("008C0000000009"), 1));   // an empty slot
+    }
+
     [Fact]
     public void A_flask_use_spends_charges_and_recovers_life_over_its_time()
     {
@@ -115,6 +129,7 @@ public class InstanceFlasksPoe2Tests
         session.Handle(Use(FlaskBar, session.Flasks[0].Id), 0);
 
         session.Handle(PunchZombie, 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         var kill = session.Tick(1);
 
         Assert.Equal(51, session.Flasks.Single(f => f.Item.TypeHash == LifeFlask.Hash).Item.Charges);

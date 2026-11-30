@@ -41,6 +41,25 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
     public void AddCharacter(Character c) => Upsert(c);
     public void UpdateCharacter(Character c) => Upsert(c, onlyIfThere: true);
 
+    /// <summary>Both rows in one transaction: a PoE2 item moved between a character and its account's stash is saved in
+    /// one of them, never in both or neither.</summary>
+    public void UpdateCharacterAndAccount(Character c, Account a) => db.Atomically(() =>
+    {
+        Upsert(c, onlyIfThere: true);
+        Upsert(a, onlyIfThere: true);
+    });
+
+    /// <summary>The record under its new name and the Gateway's save of that character (the characters table, keyed by
+    /// name) moved to it, in one transaction. A save left under the new name (a character of that name that no longer
+    /// exists) is set aside first, as a deleted character's is.</summary>
+    public void RenameCharacter(Character renamed, string oldName) => db.Atomically(() =>
+    {
+        Upsert(renamed, onlyIfThere: true);
+        if (!string.Equals(renamed.Name, oldName, StringComparison.OrdinalIgnoreCase)) db.SetAside(renamed.Name);
+        using var c = db.Command("UPDATE characters SET name = $new WHERE name = $old", ("$new", renamed.Name), ("$old", oldName));
+        c.ExecuteNonQuery();
+    });
+
     /// <summary>Removes the character and sets its save aside (<see cref="SaveDatabase.SetAside"/>), together: a crash can't
     /// leave a deleted character's save for a new one of its name, nor a character without its save.</summary>
     public void DeleteCharacter(Guid id) => db.Atomically(() =>

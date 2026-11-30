@@ -27,6 +27,14 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Do not infer a complete message size from a TCP read or attribute old disconnects without a trace.
 - **Done when:** every supported client request remains framed across split and coalesced reads.
 
+### PoE2: unhandled client messages (Steam build 26744644)
+
+- **Known:** the PoE2 Gateway logs "not framed" for C→S `0x15b`, `0x354`, `0xec` (stash tab order), `0x2e8`,
+  `0x178` and `0x1aa`, which it drops.
+- **Start:** each message's builder and writer in the client (`scripts/re/poe2/pe2.py`), what it means, and whether
+  the client waits for an answer.
+- **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
+
 ## 2. The world
 
 ### Every area's layout at seed 1
@@ -78,6 +86,16 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start:** reproduce the client's level generator (the atlas already parses graphs, rooms and tiles), or ship
   captures for fixed seeds.
 - **Done when:** a new seed gets its area transitions without Frida.
+
+### PoE2: checkpoint travel and in-area transitions (Steam build 26744644)
+
+- **Known:** PoE2 checkpoints light up and are saved per character; areas the server generates or captures have
+  their exits (PORTING-POE2.md waves 19, 65).
+  Travel from a lit checkpoint is not decoded.
+  Ogham Manor's four in-area stairs are left out, and what an "entrance1disabled" exit means is unknown.
+- **Start:** the checkpoint quick-travel request and answer (the CheckPointQuickTravel tutorial's code sends C→S
+  `0x354`); the stairs' transition objects and how the client moves the player within an area.
+- **Done when:** a player travels between lit checkpoints and takes in-area stairs as in the official game.
 
 ## 3. Gameplay
 
