@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -142,6 +143,86 @@ public sealed partial class InstanceSessionPoe2
             var at = ApproachCell(now);
             Approach(at, (at.X + aim.X, at.Y + aim.Y), attack, now);
         }
+        return [];
+    }
+
+    // ---- The player's own action and the walk (held skill + WASD, live 2026-11-30) ----
+
+    /// <summary>Stats keys (Stats.datc64 row + 1) the client's "may this action go on while walking" test reads
+    /// (action vtable +0x50 = 0x14197b260): can_perform_skill_while_moving and not cannot_perform_skills_while_moving.</summary>
+    public const uint CanPerformSkillWhileMovingKey = 0x473f, CannotPerformSkillsWhileMovingKey = 0x4b3d;
+
+    // The direction the player's action in progress faces (its 0x1c8 aim minus its from-cell), while it plays.
+    private (int X, int Y) _actionFacing;
+
+    // Whether the client walks during an action of this skill: only when the skill record we sent carries
+    // can_perform_skill_while_moving (the client reads the action's stats, 0x141980e30, from the record). None does yet:
+    // live, a held Chaos Bolt (empty record stats) kept the player still with a direction key held (18:14:34.711-35.445,
+    // 0.73 s, no cell moved; 18:16:01.477-02.257; 17:08:41.368-41.725), where the flag would have walked it at -70 %.
+    private bool ClientWalksDuring(uint skillId) =>
+        _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.Stats is { } stats
+        && stats.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0)
+        && !stats.Any(st => st.Key == CannotPerformSkillsWhileMovingKey && st.Value != 0);
+
+    // Each 0x1c8 the server starts for the player: in lockstep the client plays it from its from-cell (StartAction
+    // 0x141e4d4d0 stores the cell at Actor +0x3bc; when the action is promoted, 0x141e50030 puts the player there whenever
+    // it differs, 0x141e5008e-0x141e50144, mode 2) and, for an action it cannot perform while moving, holds the direction
+    // walk until the action ends (0x141e5e000). The walk estimate does the same, so the next action's from-cell is where
+    // the player stands instead of where a free walk would have taken it (before: a forward jump at each held repeat,
+    // then a jump back when the next 0x63 reported the real cell, gateway-stun-session.log 17:09:03.075 / 03.295 and
+    // 17:14:45.851 / 45.892).
+    private void NotePlayerActions(IReadOnlyList<byte[]> sent, double now)
+    {
+        Span<int> v = stackalloc int[4];
+        foreach (var m in sent)
+        {
+            if (m.Length < 17 || BinaryPrimitives.ReadUInt16BigEndian(m) != InstanceSkillsPoe2.ActionStartedId
+                || BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) != PlayerId) continue;
+            int at = 13;
+            ushort flags = BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(at));
+            at += 2 + ((flags & 0x80) != 0 ? 4 : 0);
+            bool ok = true;
+            for (int i = 0; i < 4 && ok; i++) ok = InstanceMovementPoe2.TryReadCompactInt(m, ref at, out v[i]);
+            if (!ok || at + 4 > m.Length) continue;
+            uint skillId = BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at));
+            if (_player.Skills?.Any(s => s.Id == skillId) != true) continue;
+            // The client stands where the action starts; other per-frame work may have walked the estimate past the
+            // last action's end before the next one was dated back to it (HeldStartTime).
+            Walk.SetCell(v[0], v[1], now);
+            if (ClientWalksDuring(skillId) || _attackFreeAt <= now) continue;
+            _actionFacing = (v[2] - v[0], v[3] - v[1]);
+            Walk.PauseUntil(_attackFreeAt);
+        }
+    }
+
+    // A direction move while the player's action plays: whether the client keeps the action (0x141e5e000 on the 0x64
+    // echo). An action it cannot perform while moving (action vtable +0x50 false) stays unless the skill has
+    // active_skill_enable_movement_cancelling (0x4e2e, never in our records) or the move points away from the facing
+    // (dot product below 0, 0x141e5e33c-0x141e5e356); then it is cancelled when its own gates allow (0x141e5e379-
+    // 0x141e5e40d) and the player walks. A stop (0, 0) cancels nothing. A melee attack still walking into reach is left
+    // to the older rule (the move ends it where the approach had got).
+    private bool MoveKeepsAction(int dx, int dy, double now) =>
+        now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Stop != a.From && now < a.Arrive)
+        && (long)dx * _actionFacing.X + (long)dy * _actionFacing.Y >= 0;
+
+    // A use while a heavy stun or a freeze holds the player. The client still sends its input (live 2026-11-30
+    // gateway.log 18:32:16.453: a fresh press of Chaos Bolt on 0x1086 during the stun of 15.252-17.264, held until the
+    // release at 18.464) and in lockstep waits for the server's 0x1c8. A continuation names the hold's next target; a
+    // press of a skill the hold can repeat becomes the hold, so its first action starts when the stun ends (HeldTick)
+    // and the next ones while the button stays held. Sent at once, the 0x1c8 would wait in the Actor's queued slot
+    // (+0x248, StartAction 0x141e4db61-0x141e4dc00) behind the stun, where a queued action older than
+    // action_allowed_queue_time_override_ms (0x448f, 400 ms when 0, 0x141e4efc5-0x141e4f02a) is dropped.
+    private IReadOnlyList<byte[]> UseDuringStun(UseSkillPoe2 use, double now)
+    {
+        if (HeldContinuation(use, now) is { } continued) return continued;
+        if ((use.Flags & InstanceHeldPoe2.PressFlag) == 0 || InstanceHeldPoe2.IsContinuation(use)) return [];
+        if (_player.Skills?.FirstOrDefault(s => s.Id == use.SkillId) is not { } skill) return [];
+        if (AttackPoe2.Of(skill) is null && BehaviourOf(use.SkillId) is null) return [];
+        int? monster = use.TargetId is uint t ? MonsterIndex(t) : null;
+        if (use.TargetId is not null && monster is null) return [];
+        var from = Walk.Cell(now);
+        var aim = use.TargetId is null ? (use.X, use.Y) : (use.X - from.X, use.Y - from.Y);
+        _held = new(use.SkillId, use.Flags, monster is not null ? use.TargetId : null, aim);
         return [];
     }
 }

@@ -327,6 +327,115 @@ public class HeldSkillsPoe2Tests
         Assert.Equal("00001001", Convert.ToHexString(next, 15, 4));
     }
 
+    [Fact]
+    public void A_fresh_press_during_a_stun_becomes_the_hold_and_starts_when_the_stun_ends()
+    {
+        // Live (gateway.log 18:32:15.252-18.464): heavy-stunned at 15.252, the button let go at 16.192, a fresh press
+        // on another monster at 16.453 during the stun, held until 18.464; the stun ended at 17.264 and no 0x1c8 ever
+        // answered the press.
+        var session = StunnedWarrior();
+        session.Tick(0);
+        session.Handle(PressAt(Punch, -3, 0), 0);
+        for (int frame = 1; frame * 0.033 < 1.4; frame++) session.Tick(frame * 0.033);
+        Assert.True(session.PlayerHeavyStunned(1.4));
+        session.Handle(Release, 1.4);
+        Assert.Null(session.HeldSkillId);
+
+        Assert.Empty(session.Handle(Convert.FromHexString("01A500" + "00000102" + "0400FF08" + "00001001" + "000000CD" + "000000C8"), 1.5));
+        Assert.Equal((Punch, Zombie), (session.HeldSkillId, session.HeldTarget));
+
+        var starts = new List<(double T, byte[] M)>();
+        for (int frame = 46; frame * 0.033 < 4.5; frame++)
+            starts.AddRange(Starts(session.Tick(frame * 0.033)).Select(m => (frame * 0.033, m)));
+        Assert.DoesNotContain(starts, s => s.T < 3.0);                     // nothing while stunned
+        Assert.InRange(starts[0].T, 3.0, 3.1);                             // the press's action as the stun ends
+        Assert.Equal("00001001", Convert.ToHexString(starts[0].M, 15, 4));
+        Assert.Equal(Punch, session.HeldSkillId);                          // the hold goes on while the button is held
+    }
+
+    [Fact]
+    public void A_fresh_press_during_a_stun_let_go_before_its_end_starts_nothing()
+    {
+        var session = StunnedWarrior();
+        session.Tick(0);
+        session.Handle(PressAt(Punch, -3, 0), 0);
+        for (int frame = 1; frame * 0.033 < 1.4; frame++) session.Tick(frame * 0.033);
+        session.Handle(Release, 1.4);
+        session.Handle(PressAt(Punch, 3, 0), 1.5);
+        session.Handle(Release, 1.6);
+
+        Assert.Empty(Enumerable.Range(46, 60).SelectMany(f => Starts(session.Tick(f * 0.033))));
+    }
+
+    // ---- a direction move during the hold (live 2026-11-30) ----
+
+    // A lockstep 0x63 (no cell): direction dx, dy.
+    static byte[] Move(int dx, int dy)
+    {
+        var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
+        GameServer.Core.Protocol.Instance.InstanceProtocol.CompactInt(w, dx);
+        GameServer.Core.Protocol.Instance.InstanceProtocol.CompactInt(w, dy);
+        GameServer.Core.Protocol.Instance.InstanceProtocol.CompactInt(w, 0);
+        GameServer.Core.Protocol.Instance.InstanceProtocol.CompactInt(w, 0);
+        return w.U8(0).ToArray();
+    }
+
+    // The from-cell of a player's 0x1c8 at the ground (no target): two compact ints after the u16 flags.
+    static (int X, int Y) FromCell(byte[] start)
+    {
+        int at = 15;
+        InstanceMovementPoe2.TryReadCompactInt(start, ref at, out int x);
+        InstanceMovementPoe2.TryReadCompactInt(start, ref at, out int y);
+        return (x, y);
+    }
+
+    [Fact]
+    public void A_move_towards_the_aim_during_a_held_swing_neither_cuts_it_nor_moves_the_next_ones_start()
+    {
+        // Live (gateway.log 18:16:03.597-03.768, gateway-stun-session.log 17:08:41.368): each 0x63 during a hold was
+        // answered by a new 0x1c8 1-32 ms later (the action cut and started again), and the walk estimate walked on while
+        // the client stood casting, so the next repeat's from-cell put the player forward, the next 0x63 back.
+        var session = Warrior();
+        session.Handle(PressAt(Punch, -2, 0), 0);                          // west of the player
+        var moved = session.Handle(Move(-127, 127), 0.1);                  // south-west: within 90° of the facing
+        Assert.Empty(Starts(moved));
+
+        var starts = new List<(double T, byte[] M)>();
+        for (int frame = 4; frame * 0.033 < 2.0; frame++)
+            starts.AddRange(Starts(session.Tick(frame * 0.033)).Select(m => (frame * 0.033, m)));
+        Assert.InRange(starts[0].T, 0.606, 0.64);                          // the swing played to its end
+        Assert.All(starts, s => Assert.Equal((200, 200), FromCell(s.M)));  // and the player stood through the hold
+        Assert.Equal(Punch, session.HeldSkillId);
+
+        // Let go: the last swing ends, then the stored direction walks (the client's per-frame retry).
+        session.Handle(Release, 2.0);
+        double end = starts[^1].T - 0.034 + 0.606;                        // its start was dated back up to a frame
+        Assert.Equal((200, 200), session.Walk.Cell(end));
+        var after = session.Walk.Cell(end + 0.5);
+        Assert.True(after.X < 195 && after.Y > 205, $"no walk after the swing: {after}");
+    }
+
+    [Fact]
+    public void A_move_away_from_the_aim_cancels_the_action_and_walks_at_once()
+    {
+        // Against the facing (dot product below 0) the client cancels the action and walks (0x141e5e33c-0x141e5e40d).
+        var session = Warrior();
+        session.Handle(PressAt(Punch, -2, 0), 0);
+        session.Handle(Move(180, 0), 0.1);                                 // east, away from the west aim
+        Assert.True(session.Walk.Cell(0.4).X > 205);
+    }
+
+    [Fact]
+    public void A_stop_during_a_held_swing_keeps_it()
+    {
+        var session = Warrior();
+        session.Handle(PressAt(Punch, -2, 0), 0);
+        session.Handle(Move(-180, 0), 0.1);
+        Assert.Empty(Starts(session.Handle(Move(0, 0), 0.3)));
+        Assert.Empty(Enumerable.Range(10, 8).SelectMany(f => Starts(session.Tick(f * 0.033))));   // to 0.56 s
+        Assert.Equal((200, 200), session.Walk.Cell(0.6));
+    }
+
     // ---- a skill of the engine ----
 
     // A Spark-like gem of 700 ms cast and 5 mana, its behaviour counting its uses.

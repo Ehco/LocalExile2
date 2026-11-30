@@ -6203,6 +6203,82 @@ reads nor sets them.
 3. Let A die while holding with the cursor on B: the outline should move to B (the sticky rule ends with the target's
    life) and the client sends a `0x1B` continuation naming B; the next bolt must name B.
 
+## Held skill and a direction move — the player put forward and back (2026-11-30)
+
+Static RE of Steam build 26744644 and the live logs (`gateway.log` 18:13 on, `gateway-stun-session.log`,
+`gateway-hitsync-session.log`, `gateway-hitfix-session.log`); unit tests, not tried live. Code: `NotePlayerActions`,
+`MoveKeepsAction`, `UseDuringStun` in `InstanceSessionPoe2.HeldSkills.cs`, the `0x63` branch and the stun gate in
+`InstanceSessionPoe2.cs`, `DirectionWalk.PauseUntil` / `SetCell`. Tests: six more in `HeldSkillsPoe2Tests`.
+
+**The bug.** Holding Chaos Bolt and a WASD key at once, the player was put forward and then back.
+
+**What the logs show** (the `0x63` cells are the client's own: the position patch is on).
+- *Each `0x63` during a hold started the held skill again within 1–32 ms*: 18:16:03.597 → 03.603, 03.668, 03.768 (four
+  `0x1c8` in 171 ms); stun session 17:08:41.286 → 41.383 (97 ms apart) → 41.745; 18:14:39.256 → 39.288; 18:16:01.477 →
+  01.491; 18:17:29.934 → 29.964; 18:18:02.332 → 02.336. The `0x63` branch's `CancelAttack(dropCasts: false)` still
+  dropped a wand bolt not yet released (`_attack`, projectile) and set `_attackFreeAt` to now, so `HeldTick` sent the
+  next action at once. Each one restarted the cast in the client (no bolt left while steering).
+- *The client stands while its cast plays, the key held*: 18:14:34.711–35.445 (one ground cast, no cut, 0.73 s, cell
+  1241,532 unchanged), 18:16:01.477–02.257, 18:14:39.256–39.997, stun session 17:08:41.368–41.725, 17:15:00.432–00.951.
+  The walk estimate walked meanwhile (37 or 73 cells/s).
+- *So the next repeat put the player forward, and the next report back*: stun session 17:09:03.075 `0x1c8` from 643,548
+  while the client reported 624,525 at 03.286, and the `0x1c8` at 03.295 from 624,525; 17:14:45.851 from 1311,560, the
+  client at 1292,545 at 45.872, the `0x1c8` at 45.892 from 1292,545; 18:17:23.545 from 1166,645, 84 cells from the
+  client's last report.
+
+**The client.**
+- *The from-cell is applied.* StartAction `0x141e4d4d0` keeps the `0x1c8` cell at Actor `+0x3bc` (`0x141e4dc1d`); when
+  the queued action (`+0x248`) is promoted, `0x141e50030` puts a lockstep client (mode 2) there whenever it differs
+  (`0x141e5008e`–`0x141e50144`); mode 1 only from 46 cells. No flag keeps the position; `0x80000000` would skip it but
+  also becomes the action's `+0x180` (only the creation blob uses it, `0x142157e8a`). The server's cell must be the
+  client's.
+- *A direction move during an action* (`0x64` → Actor `+0x400`, `0x141e5e000`): with an action in progress (`+0x2a0`
+  bit 1), its vtable `+0x50` (`0x14197b260`: `can_perform_skill_while_moving` 0x473f and not
+  `cannot_perform_skills_while_moving` 0x4b3d, Stats.datc64 row + 1) lets the walk go on beside it. Otherwise: if the
+  skill has `active_skill_enable_movement_cancelling` (0x4e2e), or the direction points away from the facing (dot
+  product < 0, `0x141e5e302`–`0x141e5e373`), the action is cancelled when its gates allow (`+0x420`, vtable `+0x290`,
+  `0x141e5e379`–`0x141e5e40d`) and the player walks; else nothing happens. The direction stays, and each frame
+  without a movement action the Actor tries it again (`0x141e516f8`–`0x141e5171b`): the walk starts when the action
+  ends.
+- *Walking beside an action is slowed*: the action's vtable `+0xe0` (`0x14198a400`) = 1 + `movement_speed_+%_final_
+  while_performing_action` / 100 × (1 + `virtual_movement_speed_penalty_%_while_performing_action` / 100) into Actor
+  `+0x440` → Positioned `+0x55c`; `+0xe8` (`0x14198a4d0`) the ramp per second; after `movement_speed_while_performing_
+  action_locked_duration_%` of the action (`0x141e5249f` → `0x141e50570`) it ramps back to 1. Chaos Bolt's set: −70,
+  160, 50. Not used yet (below).
+- *Why the client stands with Chaos Bolt*: the wand's Chaos Bolt record (`Poe2StartingSkills.Granted`) carries no stats,
+  and the action's stats come from the record (`0x141980e30`), so `+0x50` is false. The live stand-stills fit: forward
+  moves wait; 18:17:29.934 (against the facing) walked at full speed through four `0x1c8`.
+
+**Built.**
+- Each player `0x1c8` the server sends (`NotePlayerActions`, on every answer and frame): the walk estimate takes its
+  from-cell, keeping the direction (`DirectionWalk.SetCell`), and, for a skill whose record lacks
+  `can_perform_skill_while_moving`, pauses until the action ends (`PauseUntil(_attackFreeAt)`); the facing is the
+  `0x1c8` aim minus the from-cell.
+- A `0x63` during such an action, not against its facing (or a stop): the action and the hold go on, nothing is sent
+  but the `0x64`; the estimate stands until the action ends, then walks the stored direction. The next repeat's
+  from-cell is the standing cell. Against the facing: as before (the action dropped, a melee hold ended), and the walk
+  goes now. A melee attack still walking into reach keeps the older rule.
+- *A press during a heavy stun or a freeze* (live `gateway.log` 18:32:16.453: Chaos Bolt on `0x1086` pressed during the
+  stun of 15.252–17.264, held to 18.464, never answered): it becomes the hold (`UseDuringStun`), so its first action
+  starts when the stun ends and the next ones while the button is held; a release before then starts nothing. Sent at
+  once, the `0x1c8` would wait in the queued slot behind the stun, where an action older than
+  `action_allowed_queue_time_override_ms` (400 ms when 0, `0x141e4efc5`–`0x141e4f02a`) is dropped.
+
+**Not settled.**
+- Whether the Actor's stats include the GrantedEffectStatSets flags from the data as well as the record: the stand-
+  stills say no for the wand's Chaos Bolt. Sending `can_perform_skill_while_moving` in the record would let the player
+  walk while casting, as PoE2 does, and then the estimate must walk at the action's factor (above); not done.
+- The backward cancel's gates (`+0x420`, vtable `+0x290`/`+0x300`): 17:08:41.368 and 18:16:01.477 pointed away from the
+  facing and did not move, both against walls.
+- What the client's input does with a press during the stun beyond sending it (the server never answered one).
+
+**To check live** (`Game_POE2_TRACE=1`, the position patch on):
+1. Hold Chaos Bolt on a monster and hold a key towards it: one `0x1c8` per cast (none right after a `0x63`), each from the
+   cell of the last `0x63`; the player stands until the release, then walks; no jump.
+2. The same with a key away from the monster: note whether the player walks (and whether bolts leave).
+3. Get heavy-stunned, then press Chaos Bolt on a monster and keep holding: a `0x1c8` within a frame of the stun's end
+   (the lone `0x1d3`), then one per cast.
+
 ## Hit timing tool — the client's own hit frame against our `0x1cd` (2026-11-30)
 
 A measuring tool, static work on Steam build 26744644; not yet run live. The server's hit times so far were taken
