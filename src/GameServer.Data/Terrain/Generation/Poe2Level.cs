@@ -27,6 +27,8 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <summary>The placed rooms' "uniqueXN" graph tags (room path → "A1" …, <see cref="Poe2InAreaTransitions"/>): Ogham
     /// Manor's stairs rooms pair by letter into in-area ways (PORTING-POE2.md wave 86).</summary>
     public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
+    /// <summary>Every placed room's "entranceK" descriptions, several per room included (<see cref="Poe2Exits"/>).</summary>
+    public IReadOnlyDictionary<string, Poe2EntranceSet> EntranceSets { get; init; } = new Dictionary<string, Poe2EntranceSet>();
 
     /// <summary>PoE2's topology variant of a plain load (PoE1's 60): the variant of most Topologies rows.</summary>
     public const int DefaultVariant = AreaInfo.Poe2DefaultVariant;
@@ -71,7 +73,8 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         }
         return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, Poe2Objects.Of(files, result), AreaObjects.Rooms(result),
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
-        { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result) };
+        { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
+          EntranceSets = Poe2Exits.Sets(result) };
     }
 
     /// <summary>The generated level against a capture (its walk grid of <paramref name="width"/> × <paramref name="height"/>

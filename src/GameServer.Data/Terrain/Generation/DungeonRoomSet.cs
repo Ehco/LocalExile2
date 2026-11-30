@@ -199,7 +199,7 @@ sealed class DungeonRoomSet
         var tokens = lines.SelectMany((l, i) => l.Select(t => (Token: t, Line: i))).ToList();
         int at = 0;
         TerrainText.Token Next() => at < tokens.Count ? tokens[at++].Token : throw new InvalidDataException($"{path}: room ends early");
-        int Int() => Next().Int;
+        int Int() => Next() is var t && t.IsNumber ? t.Int : throw new InvalidDataException($"{path}: a number expected, \"{t.Text}\" found");
         if (Next().Text != "version") throw new InvalidDataException($"{path}: Bad start of file");
         int version = Int();
         var dict = new List<string>();
@@ -210,7 +210,17 @@ sealed class DungeonRoomSet
         if (version > 0x15) Int();
         int w = Int(), h = Int();
         string tag = Next().Text;
-        if (tag.StartsWith("specialchance", StringComparison.Ordinal)) Int();
+        // PoE2's Abyss hub Intro rooms (version 36) have no number after "specialchance10": the header goes on with the
+        // uniqueness (and the monster flag) and the key line. PoE2 reads the number only when the tokens before the key
+        // line leave room for it.
+        bool chanceNumber = tag.StartsWith("specialchance", StringComparison.Ordinal);
+        if (chanceNumber && files.Poe2)
+        {
+            int before = 0;
+            while (at + before < tokens.Count && tokens[at + before].Token.Text is not ("k" or "n" or "s" or "f" or "o")) before++;
+            chanceNumber = before > 1 + (version > 0xf ? 1 : 0);
+        }
+        if (chanceNumber) Int();
         bool unique = Int() != 0;
         if (version > 0xf) Int();
         // The room's own key: one slot line (0x142a0e2a0 reads any slot: "k", or "s" in shrine_1_1.arm).

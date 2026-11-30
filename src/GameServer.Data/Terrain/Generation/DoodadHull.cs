@@ -19,6 +19,10 @@ public sealed class DoodadHull
 {
     public List<HullSection> Sections { get; } = [new("")];
 
+    /// <summary>PoE2 <c>disable_rotation = true</c> (hull +0x88): the stamps (<c>0x141d26270</c> triangles,
+    /// <c>0x141d264f0</c> circles) take cos 1, sin 0 instead of the doodad's angle; scale and mirror still apply.</summary>
+    public bool DisableRotation { get; private set; }
+
     public bool IsEmpty => Sections.All(s => s.Triangles.All(l => l.Count == 0) && s.Circles.All(l => l.Count == 0));
 
     /// <summary>The Hull of an .ao, following <c>extends</c> while a file has none; null without one.</summary>
@@ -53,16 +57,20 @@ public sealed class DoodadHull
             if (eq < 0) continue;
             string key = line[..eq].Trim();
             string value = line[(eq + 1)..].Trim().Trim('"');
+            var section = hull.Sections[^1];
+            if (key == "section") { hull.Sections.Add(new HullSection(value)); continue; }
+            // PoE2 (Steam build 26744644): "disable_rotation = true" (0x141d7bb00 sets the hull's +0x88) and
+            // "material_section = <.mat>" (0x141d7ae80, no collision). Other keys are not shapes either.
+            if (key == "disable_rotation") { hull.DisableRotation = value == "true" || value == "1"; continue; }
+            if (key is not ("walk_tri" or "proj_tri" or "walk_circle" or "proj_circle")) continue;
             float[] n = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .Select(v => float.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture)).ToArray();
-            var section = hull.Sections[^1];
             switch (key)
             {
                 case "walk_tri" when n.Length >= 6: section.Triangles[0].Add(n[..6]); break;
                 case "proj_tri" when n.Length >= 6: section.Triangles[1].Add(n[..6]); break;
                 case "walk_circle" when n.Length >= 3: section.Circles[0].Add((n[0], n[1], n[2])); break;
                 case "proj_circle" when n.Length >= 3: section.Circles[1].Add((n[0], n[1], n[2])); break;
-                case "section": hull.Sections.Add(new HullSection(value)); break;
             }
         }
         return hull;
@@ -165,7 +173,8 @@ public sealed partial class Walkability
     /// </list></summary>
     void StampPoe2(DoodadHull hull, PlacedDoodad d)
     {
-        float c = MathF.Cos(d.Angle) * d.Scale, s = MathF.Sin(d.Angle) * d.Scale;
+        float angle = hull.DisableRotation ? 0 : d.Angle;
+        float c = MathF.Cos(angle) * d.Scale, s = MathF.Sin(angle) * d.Scale;
         float xx = d.Mirrored ? -c : c, yx = -s, xy = d.Mirrored ? -s : s, yy = c;
         (float X, float Y) Turn(float x, float y) => (x * xx + y * yx, x * xy + y * yy);
         int swap = d.Mirrored ? 1 : 0;

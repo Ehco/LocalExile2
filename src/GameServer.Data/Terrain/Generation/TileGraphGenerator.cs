@@ -446,7 +446,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         {
             if (!n.Tag.Contains(',')) continue;
             var parts = n.Tag.Split(',');
-            if (parts.Length > 1) n.Tag = parts[(int)rng.Next((uint)parts.Length)];
+            // PoE2's world maps write the list with spaces ("Gates_N, Gates_FN", act2_ew_01.dgr): the tag is trimmed.
+            if (parts.Length > 1) n.Tag = parts[(int)rng.Next((uint)parts.Length)].Trim();
         }
         bool? sideArea = SideAreas(graph, rng, vaalSideArea);
         // Without side area nodes the rolled Vaal side area becomes the VaalSideArea extra terrain feature (its room
