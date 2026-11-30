@@ -57,14 +57,15 @@ public sealed partial class InstanceSessionPoe2
         else if (ReadReleaseSkill(message) is uint released && released == Poe2StartingSkills.DodgeRollId)
         {
             _rollHeldSince = null;
-            sent.AddRange(EndSprint(now));
+            // The option "sprint continues with move input" (C→S 0x2e8, wave 87) keeps a sprint while the player walks.
+            if (!SprintKeepsOnRelease) sent.AddRange(EndSprint(now));
         }
         // 0x1ac (a held use let go) also follows a plain click (live 2026-11-29), so it ends a sprint under way but does
         // not take back a roll's hold before the sprint starts.
         else if (_sprinting && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId)
         {
             _rollHeldSince = null;
-            sent.AddRange(EndSprint(now));
+            if (!SprintKeepsOnRelease) sent.AddRange(EndSprint(now));
         }
         else if (InstanceMovementPoe2.ReadDirectionMove(message, out _) is { IsStop: true })
         {

@@ -30,7 +30,7 @@ public sealed partial class InstanceSessionPoe2
     // the split, as the stream has no length prefix.
     static readonly Dictionary<ushort, int> FixedLengths = new()
     {
-        [0x1c] = 7, [0x5c] = 8, [0x62] = 4, [InstanceCombatPoe2.ResurrectId] = 4, [InstanceProtocolPoe2.AreaGeneratedId] = 11, [0xbc] = 5, [0x13d] = 3,
+        [0x1c] = 7, [0x5c] = 8, [InstanceCombatPoe2.ResurrectId] = 4, [InstanceProtocolPoe2.AreaGeneratedId] = 11, [0xbc] = 5, [0x13d] = 3,
         [InstanceNpcsPoe2.ChooseTalkId] = 4, [InstanceNpcsPoe2.CloseTalkId] = 3, [InstanceWaypointsPoe2.TravelId] = InstanceWaypointsPoe2.TravelLength,
         [InstancePassivesPoe2.AllocateId] = InstancePassivesPoe2.AllocateLength, [InstancePassivesPoe2.RefundId] = InstancePassivesPoe2.RefundLength,
         [InstancePassivesPoe2.RefundAllId] = InstancePassivesPoe2.RefundAllLength, [InstancePassivesPoe2.ChooseId] = InstancePassivesPoe2.ChooseLength,
@@ -198,6 +198,7 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            if (AbsoluteAimAsRelative(message, now) is { } relative) message = relative;   // wave 87: 0x1a9 as its 0x1a8
             var sprint = SprintInput(message, now);
             var answers = HandleLocked(message, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
@@ -225,6 +226,8 @@ public sealed partial class InstanceSessionPoe2
             PauseMonsters(pause, now);
             return [InstanceProtocolPoe2.PauseState(pause)];
         }
+        // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): re-aims at objects, error reports, exit.
+        if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && _playerLife <= 0 && InstanceCombatPoe2.IsResurrect(message)) return Resurrect(now);
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
@@ -825,7 +828,7 @@ public sealed partial class InstanceSessionPoe2
         FixedLengths.ContainsKey(id) || id == InstanceMovementPoe2.DirectionMoveId || id == InstanceSkillsPoe2.UseSkillId
         || id == InstanceNpcsPoe2.BuyId || id == InstanceStashPoe2.QuickDepositAffinityId
         || id == InstanceShopPoe2.PurchaseId || id == InstanceShopPoe2.ChatId || id == InstanceStashTabsPoe2.RenameTabId
-        || InstanceGuildPoe2.IsFramed(id);
+        || InstanceGuildPoe2.IsFramed(id) || Poe2ClientMessages.CanFrame(id);
 
     /// <summary>
     /// Splits decrypted client bytes into messages: the fixed-length ids above and 0x63. Stops at the first other id
@@ -859,6 +862,8 @@ public sealed partial class InstanceSessionPoe2
             else if (id == InstanceShopPoe2.ChatId) length = InstanceShopPoe2.ChatLength(tail) ?? 0;
             else if (InstanceGuildPoe2.IsFramed(id)) length = InstanceGuildPoe2.Length(tail) ?? 0;   // wave 60
             else if (id == InstanceStashTabsPoe2.RenameTabId) length = InstanceStashTabsPoe2.RenameTabLength(tail) ?? 0;
+            // The messages wave 87 decoded (Poe2ClientMessages): framed so the split goes on past them.
+            else if (Poe2ClientMessages.Length(tail) is int known) length = known <= tail.Length ? known : 0;
             else length = 0;
             if (length == 0) break;
             messages.Add(tail[..length].ToArray());
