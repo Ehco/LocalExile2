@@ -2688,7 +2688,9 @@ session.
 - *Hit timing.* PoE2 rigs carry no "contact" event; the swing is the `.ao`'s MeleeTrailEventType (time, end_time).
   `monster_varieties.py` writes `contactMs`, the middle of the Melee clips' trails (`.act` Melee pool) averaged:
   Rotting Guard 604 ms (axe), 538 ms (unarmed), of a 2.5 s attack. The hit lands then, not at half the attack time
-  (1.25 s, about 0.65 s late live). Rerun `monster_varieties.py`.
+  (1.25 s, about 0.65 s late live). Rerun `monster_varieties.py`. Superseded by the animation clock ("Hit timing from
+  animation data"): the hit is the clip's contact event or its damage pattern's sweep, not the trail's middle; the
+  averaged `contactMs` remains only for the clock's gaps.
 - *Test aid.* `Game_POE2_ARRIVE=G1_2:1138,1306` puts every entry into that area at that cell (here 20 cells from the
   Rotting Guards). A stat for movement speed (`base_movement_velocity_+%`, key `0xad`, +100) did not change the
   client's 36 cells/s.
@@ -6415,6 +6417,89 @@ P3_5 (group "Upper"), MapRockpools.
 waygate tile; `G2_7 1` or `G3_12 1` for MatchAllTileKeys; `G2_1 1` / `G3_2_1 1` for the trimmed world-map pre-pass.
 (Wave 100 ports item 5's priority order and corrects item 1: generator +0xb gates rows 0, 2 and 0xb, not 2, 9 and
 0xb.)
+
+## Hit timing from animation data (2026-11-30)
+
+Monster, kit, boss and minion hits land when the clip the client plays reaches its contact, at the client's clip rate.
+Static work on Steam build 26744644 (PathOfExileSteam.exe), checked against the live Frida measurements of
+`scripts/re/frida/poe2-hit-timing.js` (logs/hit-timing-session1, 2026-11-30); not yet seen live with the clock on.
+Code: `src/GameServer.Core/World/Poe2AnimationClock.cs` (the client's rules), `Poe2AnimationClips.cs` (the data and the
+resolver), `InstanceSessionPoe2.AnimationClock.cs` (the session); data: `data/poe2/animation-clips.json` from
+`scripts/re/poe2/animation_clips.py`; tests: `tests/GameServer.Core.Tests/Poe2AnimationClockTests.cs`.
+Switch: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs` and the half-way contact).
+
+**Which clip plays.**
+- The variety's MonsterVarieties ACTFiles give each Animation key (an Animation.dat Id: `Melee`, `Snipe`, a skill's
+  GrantedEffects Animation) a pool of clips; its AOFiles give the rig. The Animated component's `Model`, when the server
+  sends one, names the .ao; without it the resolver requires every AOFile to give the same timing (else a gap).
+- The ACT parser `0x142934d90` reads the modifiers `weight`, `speed`, `attack_time`, `min_speed`, `max_speed`,
+  `min_duration`, `max_duration`, `max_slow_time`, `variation`, `item_animation_slot`, `item_animation_name`,
+  `visual_variants`.
+- The selector (`0x141e64460` with a requested duration, `0x141e63e00` without) seeds the generator with the animation
+  request's +8: the action's sequence (`action+0x122`, written from the 0x1c8 packet's u16 by the Actor handler at
+  `0x142159684`) plus the action's use counter (`action+0x398`, `0x141994d71`); 0 falls back to the Actor's counter
+  `+0x2b2`. It walks the pool in ACT order, skips an entry by min/max_duration (pool entry flags 4/8, +0x20/+0x24) and
+  min/max_speed (flags 1/2, +0x18/+0x1c; speed = clip length / duration) and a weight of 0, and keeps the reservoir
+  choice: total += weight, taken when Uniform(total) < weight.
+- The generator: seed `0x1421b71f0`, raw word `0x1404eeb30`, bounded draw `0x1404eec00`; instruction for instruction
+  PoE1's `0x141e9fa80` family (the same test vectors pass).
+- The server's monster 0x1c8 carries the sequence 0xffff, so a monster always plays the same entry of a pool (seed
+  0xffff picks entry 0 of a pair: WerewolfProwler1's attack_01, contact 697 ms, measured 689–694 ms). Varying it would
+  restore the client's variety of swings; untested live, not done.
+
+**The clip's rate.**
+- Monster.ot's Stats set `action_attack_or_cast_time_uses_animation_length = 1` for every variety served (645 of 645):
+  a monster's attack or cast lasts its clip, not MonsterVarieties AttackSpeed. Measured: UrchinHag1 contact 697 ms at
+  697–698 ms, SlingUrchin1 Snipe 896 ms at 885–903 ms (rate 0.99–1.01).
+- The Actor's setup `0x141e66040` plays a clip at length / requested duration (`0x141e64d40`: length ms / 1000 /
+  duration); below 1 it clamps to natural speed (`actor+0x8f1`) when the Actor resource's `slow_animations_go_to_idle`
+  (+0x102, registered by `0x141e4ab50`) is set and the Animation row's second bool (+9) is not, and always for TakeHit
+  (row 5) and TakeHitForward..Right (0x92..0x95) (`0x141e66400`). Monster.ot sets the flag false.
+- The SlowAnimationHandler `0x141b8d9b0` (events found by `0x141b8d600`, ids 0xe252 / 0xb230 = slow_begin / slow_end)
+  keeps PoE1's rule: budget B (ACT attack_time, else the length), span S, E = B·S/L; T ≤ B is linear; else the span
+  takes P = min(max_slow_time or 8·E, T − B + E) (8.0 at `0x143623304`) and the rest (L − S) / (T − P), 1 when clamped.
+  Two of the cached .ao files carry slow events.
+- The action speed multiplies the clip's progress apart from the request (PoE1's body +0x1f8): `ActionClock` settles the
+  elapsed time at each change of the monster's action speed (Temporal Chains, chill) and stops while it is frozen; the
+  plain melee and throw are retimed mid-swing, kit, boss and minion moves take the speed at their start.
+
+**Which event is the hit.**
+- A clip's StandardEventType `contact` (from the .amd unless `exclude_metadata_events`, plus the .ao chain's
+  AnimationController list, child first). The live trace fires it as the swing's gameplay event.
+- Without one, a melee clip's damage pattern (the .ao's `Melee` section, parser `0x141d47f60`; shapes Cone, Rectangle,
+  Circle, Hourglass, Crescent at `0x1434dcee0`; directions Forward, Left, Right at `0x1434dcf30`). The swing driver
+  `0x141a1ade0` (slot +8 of the interface vtable `0x1431e9648`) hands each pattern a progress range: shape 2 Circle →
+  `0x141a1c290` → PushSwingCircle `0x141a2eaa0`; 0/3 Cone/Hourglass → `0x141a1b490` → `0x141a1b5d0` (geometry
+  `0x141a19ad0`); 1 Rectangle → `0x141a1bbb0`; 4 Crescent → `0x141a1c350`. Ported: Circle Left/Right. Angles are
+  π − atan2(dx, dy) of the facing (`0x142c54b08` atan2f); the arc's centre angle is rotation + that; its centre the actor's
+  cell plus trunc(0.092 × (R(facing)·offset + R(centre)·local_offset) × scale) per axis (0.092 at `0x143622a04`, sin
+  `0x140225680`, cos `0x140225670`); a Left sweep covers [centre − angle/2, centre − angle/2 + angle·p], a Right one
+  [centre + angle/2 − angle·p, centre + angle/2]; mirrored actors (+0x1e4 & 0x10) flip both (the server's are not). The
+  hit is the progress p at which the target's bearing from the arc centre is covered, turned into clip time through the
+  pattern's key_frames [[clip fraction, progress], ...] (their times reach 1.0 at most: fractions of the clip).
+- Rotting Guard (CourtGuardZombieAxe, attack_01, a target 6 cells ahead): p 0.5033, clip fraction 0.2337, 584 ms of 2500
+  (its melee trail 521–611 ms; the averaged `contactMs` was 604).
+
+**Not known (gaps, logged once per variety and key, counted at startup).**
+- The key-frame interpolation is taken as linear: the caller that turns clip time into progress (the interface slot +8)
+  was not located; the data (fractions, monotone progress) is all that says so.
+- Cone (its half-angle comes from `0x140b28fa0` over the cone's built geometry, `0x141a19ad0`), Rectangle, Forward
+  circles (radial growth), Hourglass and Crescent patterns, and the patterns' radial bands. With them the Act 1 fungal
+  zombies and rattlers (Cone) and the Bone Construct (Rectangle) stay gaps.
+- `then` chains (`Melee = A then B`), and the `speed` / `variation` / unknown modifiers on a timed key.
+- The live trace shows the zombies' clips about 3 % fast (rates 1.027–1.049, varying per monster): not explained by the
+  data (the clip's length and no ACT modifier give 1.0); an action-speed stat or a per-object roll is suspected.
+- Player attacks and spells: the character ACT (`Metadata/Characters/Character.act`, 538 KB) is templated
+  (`Template::basic_attack` with min/max_duration bands, `*` stance wildcards, `then`, `timeline` .atl files with views
+  and inherited events); not ported, so the player keeps `ContactPoint` / `SpellReleasePoint` (Chaos Bolt measured: its
+  `contact` at clip 0.5 s fires 490–503 ms in, our hit 560–628 ms).
+- Startup on this data: melee of 581 varieties, 126 timed by a contact event, 179 by a Circle sweep, 276 gaps (121
+  Rectangle/Forward, 60 Cone/Left, 16 Cone/Right, 14 Cone both ways, 10 sweeps that miss a target straight ahead, 15
+  without contact or pattern, the rest mixed shapes).
+
+**The hit message.** With the clock the melee action hit (S→C 0x1cd) goes at the contact with kind 0x11 and the
+monster's action sequence 0xffff (apply now, matched to that action: PoE1's 0x1af kind 3); before it went with kind 0x01.
+Projectile and area hits keep kind 0x01 (their action may be over).
 
 ## Wave 100 — the level generator's stops: edge priorities, quoted FileGroups, EndgameMaps, generator +0xb (2026-11-30)
 

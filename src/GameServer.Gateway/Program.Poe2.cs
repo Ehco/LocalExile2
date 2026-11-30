@@ -777,7 +777,31 @@ partial class Program
         return (exits, objects);
     }
 
-    static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Poe2Varieties = new(() => Poe2LaterVarieties(Poe2Monsters.Load()));
+    static readonly Lazy<IReadOnlyDictionary<string, Poe2Monsters.Variety>> Poe2Varieties = new(() =>
+    {
+        Poe2AnimationClockReport();
+        return Poe2LaterVarieties(Poe2Monsters.Load());
+    });
+
+    // The animation clock's data (data/poe2/animation-clips.json, scripts/re/poe2/animation_clips.py) and its startup line:
+    // how many varieties' melee swings it times by their contact event or sweep, and the gaps by reason. Each gap met in
+    // play is logged once (PORTING-POE2.md, "Hit timing from animation data").
+    static void Poe2AnimationClockReport()
+    {
+        Poe2AnimationClips.Log = line => Console.WriteLine($"[gateway] {line}");
+        if (!Poe2AnimationClips.Enabled) { Console.WriteLine("[gateway] PoE2 animation clock: off (Game_POE2_ANIMATION_CLOCK=0)"); return; }
+        var clips = Poe2AnimationClips.Shared;
+        if (clips.VarietyCount == 0)
+        {
+            Console.WriteLine($"[gateway] PoE2 animation clock: no {Poe2AnimationClips.DefaultPath} (scripts/re/poe2/animation_clips.py): " +
+                              "every hit keeps the earlier timing (a gap)");
+            return;
+        }
+        var (n, sweep, contact, gaps) = clips.MeleeCoverage();
+        Console.WriteLine($"[gateway] PoE2 animation clock: {clips.VarietyCount} varieties; melee of {n}: {contact} by contact event, " +
+                          $"{sweep} by sweep, {n - contact - sweep} gaps (" +
+                          string.Join("; ", gaps.OrderByDescending(g => g.Value).Select(g => $"{g.Value} {g.Key}")) + ")");
+    }
     static readonly Lazy<IReadOnlyList<Poe2Monsters.LevelStats>> Poe2MonsterLevels = new(() => Poe2Monsters.LoadLevels());
     // Without data/poe2/item-types.json (scripts/re/poe2/item_types.py) monsters drop nothing.
     static readonly Lazy<IReadOnlyDictionary<string, Poe2Items.ItemType>> Poe2ItemTypes = new(() =>

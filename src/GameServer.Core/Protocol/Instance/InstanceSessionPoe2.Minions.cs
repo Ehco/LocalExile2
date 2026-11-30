@@ -228,9 +228,14 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
                 // Pain Offering's attack and cast speed shortens the attack (InstanceSessionPoe2.MinionSkills.cs).
-                double seconds = attack.AttackMs / 1000.0 / MinionSpeedMore(m, now);
-                m.Hit = now + (attack.ContactMs > 0 ? attack.ContactMs / 1000.0 / MinionSpeedMore(m, now) : seconds * ContactPoint)
-                    + (m.Ranged ? Distance(at, c) / MinionShotCellsPerSecond : 0);
+                double more = MinionSpeedMore(m, now), seconds = attack.AttackMs / 1000.0 / more;
+                double contact = attack.ContactMs > 0 ? attack.ContactMs / 1000.0 / more : seconds * ContactPoint;
+                // The animation clock: the minion's clip (its variety's melee or shot key) lands at its contact.
+                if (m.Monster.Variety is { } mv && ClockedAction(m.Monster,
+                        AnimationKeyOf(m.Monster, m.Ranged && mv.Ranged is { } r ? r.Effect : mv.AttackEffect), at, c, attack.AttackMs,
+                        melee: !m.Ranged) is { } clocked)
+                    (contact, seconds) = (clocked.Contact / more, clocked.Duration / more);
+                m.Hit = now + contact + (m.Ranged ? Distance(at, c) / MinionShotCellsPerSecond : 0);
                 m.HitTarget = best;
                 m.FreeAt = now + seconds;
                 yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId,
