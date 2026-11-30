@@ -252,6 +252,14 @@ public sealed partial class InstanceSessionPoe2
             BossAim.Ahead => BossToward(at, player, move.RadiusCells),
             _ => player,
         };
+        // A move without a telegraph read from its clips by hand: the animation clock of its skill's clip (its contact,
+        // its melee sweep), which also gives its length when the move has none.
+        if (move.DelaySeconds is not > 0 && skill?.Animation is { } key
+            && ClockedAction(_monsters[i], key, at, aim, (int)Math.Round(seconds * slow * 1000), move.Shape == BossShape.Melee) is { } clocked)
+        {
+            if (move.ActionSeconds is null) seconds = clocked.Duration / slow;
+            delay = Math.Min(clocked.Contact / slow, seconds);
+        }
         uint skillId = SkillIdOf(b, move.Effect);
         var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move));
         b.Current = cast;

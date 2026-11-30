@@ -34,6 +34,10 @@ public sealed partial class InstanceSessionPoe2
         // The action in progress is a throw (its ranged attack) aimed at AimAt, not a swing.
         public bool Throw;
         public (int X, int Y) AimAt;
+        // The swing on the animation clock (InstanceSessionPoe2.AnimationClock.cs): its clip's contact and length in
+        // action time; Hit and FreeAt follow the clock's rate.
+        public ActionClock? Clock;
+        public double ClockContact, ClockDuration;
     }
 
     /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
@@ -134,6 +138,7 @@ public sealed partial class InstanceSessionPoe2
             s.Walk.Shift(d);
             (s.NextDecision, s.FreeAt) = (s.NextDecision + d, s.FreeAt + d);
             if (s.Hit is double hit) s.Hit = hit + d;
+            s.Clock?.Shift(d);
         }
         foreach (var shot in _monsterShots) shot.Release += d;
         ShiftMinions(d);
@@ -169,6 +174,7 @@ public sealed partial class InstanceSessionPoe2
             var (attack, ranged) = (monster.Attack, kit is null ? monster.Ranged : null);
             if (attack is null && ranged is null && kit is null) continue;
             var s = _monsterStates[i];
+            RetimeSwing(i, now);
             // Frozen (InstanceSessionPoe2.SpellAilments.cs): it stands until it thaws.
             if (IsMonsterFrozen(i, now))
             {
@@ -220,8 +226,20 @@ public sealed partial class InstanceSessionPoe2
                 // At the swing's contact (its melee trail; live 2026-11-29 the half-way point was ~0.6 s late), else half-way.
                 // Temporal Chains slows its actions (InstanceSessionPoe2.Curses.cs).
                 double slow = MonsterActionSpeed(i, now);
-                s.Hit = now + (attack.ContactMs > 0 ? attack.ContactMs / 1000.0 : attack.AttackMs / 1000.0 * ContactPoint) / slow;
-                s.FreeAt = s.NextDecision = now + attack.AttackMs / 1000.0 / slow;
+                if (ClockedAction(monster, AnimationKeyOf(monster, variety.AttackEffect), at, foe, attack.AttackMs, melee: true) is { } clocked)
+                {
+                    // The clip the client plays: its contact and its length, at the monster's action speed.
+                    (s.Clock, s.ClockContact, s.ClockDuration) = (new ActionClock(now, slow), clocked.Contact, clocked.Duration);
+                    s.Hit = s.Clock.Deadline(clocked.Contact);
+                    s.FreeAt = s.NextDecision = s.Clock.Deadline(clocked.Duration);
+                }
+                else
+                {
+                    // A gap of the clock (logged once): the averaged contactMs of monster_varieties.py, else half-way.
+                    s.Clock = null;
+                    s.Hit = now + (attack.ContactMs > 0 ? attack.ContactMs / 1000.0 : attack.AttackMs / 1000.0 * ContactPoint) / slow;
+                    s.FreeAt = s.NextDecision = now + attack.AttackMs / 1000.0 / slow;
+                }
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
                     attack.SkillId, MonsterActionFlags, s.Target ?? PlayerId);
                 if (s.Target is null && SwingHitOnPlayer(i, at, player) is { } synced) yield return synced;
@@ -237,8 +255,19 @@ public sealed partial class InstanceSessionPoe2
                 (s.SwingFrom, s.AimAt, s.Throw) = (at, player, true);
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
-                s.Hit = now + (ranged.ContactMs > 0 ? ranged.ContactMs / 1000.0 : ranged.AttackMs / 1000.0 * ContactPoint) / slowThrow;
-                s.FreeAt = s.NextDecision = now + ranged.AttackMs / 1000.0 / slowThrow;
+                if (variety.Ranged is { } shot
+                    && ClockedAction(monster, AnimationKeyOf(monster, shot.Effect), at, player, ranged.AttackMs, melee: false) is { } clocked)
+                {
+                    (s.Clock, s.ClockContact, s.ClockDuration) = (new ActionClock(now, slowThrow), clocked.Contact, clocked.Duration);
+                    s.Hit = s.Clock.Deadline(clocked.Contact);
+                    s.FreeAt = s.NextDecision = s.Clock.Deadline(clocked.Duration);
+                }
+                else
+                {
+                    s.Clock = null;
+                    s.Hit = now + (ranged.ContactMs > 0 ? ranged.ContactMs / 1000.0 : ranged.AttackMs / 1000.0 * ContactPoint) / slowThrow;
+                    s.FreeAt = s.NextDecision = now + ranged.AttackMs / 1000.0 / slowThrow;
+                }
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, player.X, player.Y,
                     ranged.SkillId, MonsterActionFlags, RangedTargetsPlayer ? PlayerId : null);
                 continue;
@@ -322,7 +351,7 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _monsters.Count; i++)
         {
             var s = _monsterStates[i];
-            (s.Aggro, s.Hit, s.FreeAt, s.Throw, s.Target, s.SwingTarget, s.Grudge) = (false, null, now, false, null, null, null);
+            (s.Aggro, s.Hit, s.FreeAt, s.Throw, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, now, false, null, null, null, null);
             if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
             s.NextDecision = now + ArrivalSeconds + Stagger(i);
             int full = (int)_monsters[i].Object.Life;
@@ -368,7 +397,7 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterHitEvent && !MonsterHitSync && sent.Count > 0)
         {
             sent.Insert(0, InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
-                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: null));
+                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: MeleeHitSequence));
         }
         return sent;
     }

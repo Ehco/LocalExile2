@@ -48,7 +48,9 @@ public class MonsterAiPoe2Tests
 
     // The zombie's melee hit on the player at (205, 200): its action hit, applied at once (no sequence).
     static readonly byte[] ZombieHit = InstanceSkillsPoe2.ActionHit(Zombie, InstanceSessionPoe2.DefaultPlayerId,
-        InstanceSkillsPoe2.MeleeHitFlags, InstanceSkillsPoe2.HitAngle(-5, 0), sequence: null);
+        InstanceSkillsPoe2.MeleeHitFlags, InstanceSkillsPoe2.HitAngle(-5, 0),
+        // With the animation clock the melee hit carries the monster's action sequence (kind 0x11, PoE1's 0x1af kind 3).
+        sequence: Poe2AnimationClips.Enabled ? InstanceSessionPoe2.MonsterActionSequence : null);
 
     [Fact]
     public void A_melee_hit_on_the_player_sends_its_action_hit_before_the_damage()
