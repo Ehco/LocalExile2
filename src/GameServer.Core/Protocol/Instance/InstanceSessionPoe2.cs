@@ -229,6 +229,8 @@ public sealed partial class InstanceSessionPoe2
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
             InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
+        // A stunned player does not act until the stun ends (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN).
+        if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null) return [];
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
@@ -647,11 +649,12 @@ public sealed partial class InstanceSessionPoe2
         int overkill = damage - _monsterLife[i];
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
         if (_monsterLife[i] == 0 && overkill < damage) OnMonsterKilled(i, overkill, now);
-        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
             yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]);
         yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i]);
+        // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
+        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         if (_monsterLife[i] == 0)
             foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(FlaskChargesOnKill())) yield return m;
         foreach (var m in BossAfterDamage(i, now)) yield return m;
@@ -703,6 +706,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));
             sent.AddRange(MonsterTick(now));
+            sent.AddRange(StunTick(now));
             sent.AddRange(FlaskTick(now));
             sent.AddRange(SprintTick(now));
             if (ExitTick(now) is { } change) sent.Add(change);

@@ -423,7 +423,12 @@ public sealed partial class InstanceSessionPoe2
         if (damage == shield) yield break;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
-        if (_playerLife > 0) yield break;
+        if (_playerLife > 0)
+        {
+            // A big hit stuns the player (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN).
+            foreach (var m in StunPlayer(damage, attack, now)) yield return m;
+            yield break;
+        }
         _attack = null;
         yield return InstanceCombatPoe2.DeathScreen();
     }
