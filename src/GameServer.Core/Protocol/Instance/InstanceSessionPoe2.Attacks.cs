@@ -111,7 +111,10 @@ public sealed partial class InstanceSessionPoe2
             swing = Math.Max(arrive, _attackFreeAt);
             (from, aim) = (stop, (target.Item1 - stop.X, target.Item2 - stop.Y));
         }
-        double contact = swing + seconds * ContactPoint;
+        // The contacts of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier shares.
+        string effectId = g.Gem.Effect.Id;
+        var contacts = PlayerContacts(effectId, skillId, seconds);
+        double contact = swing + (contacts is [var first, ..] ? first : seconds * ContactPoint);
         switch (shape)
         {
             case AttackShapePoe2.Strike:
@@ -119,7 +122,7 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
                     double radius = hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius;
-                    _skillHits.Add(new(swing + seconds * (k + 1) / (hits.Count + 1), Toward(from, aim, reach), monster, radius + AreaSlack,
+                    _skillHits.Add(new(HitTime(contacts, k, hits.Count, swing, seconds, effectId), Toward(from, aim, reach), monster, radius + AreaSlack,
                         hits[k].Radius == 0, min, max, hits[k].Stun, null, reach + ReachSlack + AreaSlack));
                 }
                 break;
@@ -134,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
                     var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
                     bool last = k == hits.Count - 1 && hits.Count > 1;
                     double radius = (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack;
-                    _skillHits.Add(new(swing + seconds * (k + 1) / (hits.Count + 1), Toward(from, aim, k == 0 ? weaponReach : far), null,
+                    _skillHits.Add(new(HitTime(contacts, k, hits.Count, swing, seconds, effectId), Toward(from, aim, k == 0 ? weaponReach : far), null,
                         radius, false, min, max, hits[k].Stun, last ? Toward(from, aim, Math.Max(0, far - weaponReach)) : null, 0));
                 }
                 break;
@@ -176,7 +179,7 @@ public sealed partial class InstanceSessionPoe2
                 var end = AttacksPoe2.MoveEnd(from, aim, AttacksPoe2.ChargeCells, _walkable);
                 double arrive = swing + Distance(from, end) / AttacksPoe2.ChargeCellsPerSecond;
                 AddAreaHits(hits, weapon, arrive, end, end);
-                _attackFreeAt = Math.Max(arrive, swing + seconds * ContactPoint);
+                _attackFreeAt = Math.Max(arrive, contact);
                 return true;
             }
             case AttackShapePoe2.Escape:
