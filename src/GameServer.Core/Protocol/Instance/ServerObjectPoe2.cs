@@ -135,8 +135,17 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
             int i = StateDefaults.ToList().FindIndex(s => s.Name == state);
             if (i >= 0 && questFlags.Contains(flag)) values[i] = value;
         }
-        return this with { SharedStates = values };
+        return TransitionFlag is { } transition
+            ? this with { SharedStates = values, TransitionState = (byte)(questFlags.Contains(transition) ? 2 : 1) }
+            : this with { SharedStates = values };
     }
+
+    /// <summary>The quest flag that creates the object transitioned (Transitionable 2; without it 1), or null to keep
+    /// <see cref="TransitionState"/> (Poe2QuestTriggers.TransitionFlags: Renly at the forge with Met-Renly; wave 97).</summary>
+    public string? TransitionFlag { get; init; }
+
+    /// <summary>Whether quest flags can change the object (a state rule or a transition flag).</summary>
+    public bool FollowsQuestFlags => StateRules.Count > 0 || TransitionFlag is not null;
 
     public byte[] Blob()
     {

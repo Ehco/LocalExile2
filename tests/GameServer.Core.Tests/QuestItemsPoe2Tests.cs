@@ -147,15 +147,16 @@ public class QuestItemsPoe2Tests
     }
 
     [Fact]
-    public void An_offer_of_several_items_gives_none_and_stays_open()
+    public void An_offer_of_several_items_gives_the_first_until_the_reward_window_is_known()
     {
         var session = Session(offer: "TheOutcast");
 
         var sent = TakeReward(session);
 
-        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Book.Hash);
-        Assert.DoesNotContain("OminousAltarsQuestRewardTaken", session.QuestFlags);
-        Assert.DoesNotContain(sent, m => m[1] == 0xde);
+        // Wave 97: the first in RewardOrder (the choice window's PoE2 message is not found yet).
+        Assert.Single(session.MainInventory, e => e.Item.TypeHash == Book.Hash);
+        Assert.Contains("OminousAltarsQuestRewardTaken", session.QuestFlags);
+        Assert.Contains(sent, m => m[1] == 0xde);
         // The talk still plays.
         Assert.Contains(InstanceNpcsPoe2.Talk(0x1001, 17), sent);
     }

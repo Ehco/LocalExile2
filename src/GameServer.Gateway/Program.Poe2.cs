@@ -253,6 +253,8 @@ partial class Program
                     // The boss framework (wave 75): only with Game_POE2_BOSSES=1; the kills are kept per area instance.
                     BossTable = Poe2Bosses.Enabled ? Poe2BossTable.Value : Poe2Bosses.Empty,
                     OnBossKilled = variety => Poe2BossDied(remote, Poe2ChestKey(area, instance), variety),
+                    // Wave 97: the Hooded One's "Travel East" (AreaTransitionTo G2_1) sends the player to Act 2.
+                    QuestTravel = Environment.GetEnvironmentVariable("Game_POE2_QUEST_TRAVEL") == "1",
                 };
                 // The monsters' estimate for scripts/re/poe2/track_monsters.py: the spawns, then each move sent, with the
                 // wall clock (Unix ms) to line them up with the client's positions; Game_POE2_MONSTER_SPEED (percent)

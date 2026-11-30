@@ -140,12 +140,16 @@ public sealed partial class InstanceSessionPoe2
         {
             sent.AddRange(EndDialogue());
             if (talk.Finish is { } finish) sent.AddRange(SetQuestFlags([finish]));
+            sent.AddRange(RunTalkScript(talk));     // wave 97: EnableWaypoint, AreaTransitionTo
+            sent.AddRange(ForceInteract(talk));     // wave 97: ForceInteractWithNPC
+            return sent;
         }
         else
         {
             (_inNpcTalk, _finishFlag) = (true, talk.Finish);
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
         }
+        sent.AddRange(RunTalkScript(talk));
         return sent;
     }
 
@@ -168,10 +172,14 @@ public sealed partial class InstanceSessionPoe2
     // inventory, 0xda); the NPC talked to is then created again if its states changed meanwhile.
     private IEnumerable<byte[]> EndDialogue()
     {
+        uint npc = _talkingTo;
         (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags) = (0, false, null, []);
         CloseShop();
         foreach (var m in CloseSale()) yield return m;
         yield return InstanceNpcsPoe2.Talk(0);
+        // The NPC's "met" flag once its dialogue is closed (wave 97): Renly's moves him to the forge, so it waits for
+        // the window to be gone.
+        foreach (var m in MetNpc(npc)) yield return m;
         foreach (var m in RefreshStaleObjects()) yield return m;
     }
 }

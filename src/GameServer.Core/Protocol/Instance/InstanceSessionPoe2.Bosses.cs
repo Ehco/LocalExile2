@@ -186,6 +186,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (b.Script.ShowBar) foreach (var m in ctx.SetState("boss_life_bar", 1)) yield return m;
         foreach (var m in ctx.SetState("first_aggro", 1)) yield return m;
+        foreach (var m in BossSeenFlags(b.Data?.KillFlag is { } k ? [k, .. b.Script.KillFlags] : b.Script.KillFlags)) yield return m;   // wave 97
         if (b.Script.Arena is { DoorType: > 0 } arena) foreach (var m in ctx.SetState("door_type", arena.DoorType)) yield return m;
         if (b.Script.OnAggro is { } onAggro) foreach (var m in onAggro(ctx, now)) yield return m;
         if (b.Phase == 0 && b.Script.Phases.Count > 0)
