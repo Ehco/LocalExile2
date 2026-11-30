@@ -284,6 +284,7 @@ public sealed partial class InstanceSessionPoe2
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Damage is { } change) damage = change(cast, monster, damage);
+        damage = PassiveDamage(cast, damage);   // wave 101, Game_POE2_PASSIVE_DAMAGE
         BeforeSkillHit(cast, monster, ref damage);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);

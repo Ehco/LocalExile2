@@ -286,11 +286,13 @@ public sealed partial class InstanceSessionPoe2
     {
         if (set >= Poe2Equipment.WeaponSets || set == _weaponSet)
             return [InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, _weaponSet), InstanceEquipmentPoe2.WeaponSetAnswered()];
+        NoteWeaponSetPassives();   // wave 101
         _weaponSet = set;
         _player = _player with { WeaponSet = set };
         _onWeaponSet?.Invoke(set);
         var messages = new List<byte[]> { InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, set) };
         messages.AddRange(EquipmentChanged());
+        messages.AddRange(WeaponSetPassiveStats());
         WeaponModsChanged();
         messages.Add(InstanceEquipmentPoe2.WeaponSetAnswered());
         return messages;

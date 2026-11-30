@@ -36,6 +36,7 @@ public sealed partial class InstanceSessionPoe2
         [InstancePassivesPoe2.RefundAllId] = InstancePassivesPoe2.RefundAllLength, [InstancePassivesPoe2.ChooseId] = InstancePassivesPoe2.ChooseLength,
         [InstancePassivesPoe2.ChooseAltId] = InstancePassivesPoe2.ChooseLength, [InstancePassivesPoe2.ConfirmId] = InstancePassivesPoe2.ConfirmLength,
         [InstancePassivesPoe2.ConfirmAltId] = InstancePassivesPoe2.ConfirmLength, [0x137] = 4,
+        [InstancePassivesPoe2.AscendancyChoiceId] = InstancePassivesPoe2.AscendancyChoiceLength,
         [InstanceGemsPoe2.CutGemId] = InstanceGemsPoe2.CutGemLength, [InstanceGemsPoe2.CutGemIntoSlotId] = InstanceGemsPoe2.CutGemIntoSlotLength,
         [InstanceItemsPoe2.PickUpId] = InstanceItemsPoe2.PickUpLength, [InstanceItemsPoe2.PlaceId] = InstanceItemsPoe2.PlaceLength,
         [InstanceItemsPoe2.UseOnId] = InstanceItemsPoe2.UseOnLength,
@@ -278,6 +279,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstancePassivesPoe2.ReadAllocate(message) is { } allocate) return AllocatePassive(allocate);
         if (InWorld && InstancePassivesPoe2.ReadRefund(message) is { } refund) return RefundPassive(refund.Node);
         if (InWorld && InstancePassivesPoe2.IsRefundAll(message)) return RefundAllPassives();
+        if (InWorld && HandlePassiveExtras(message) is { } passiveExtra) return passiveExtra;   // wave 101
         if (InWorld && InstanceGemsPoe2.ReadCutGem(message) is { } cut) return CutGem(cut);
         if (InWorld && InstanceGemsPoe2.ReadSocketClick(message) is { } click && IsGemSocket(click)) return SocketGem(click);
         if (InWorld && InstanceItemsPoe2.ReadPickUp(message) is { } pickUp) return PickUpItem(pickUp);
