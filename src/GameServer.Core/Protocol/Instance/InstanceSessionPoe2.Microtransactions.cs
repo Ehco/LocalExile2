@@ -117,6 +117,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> CosmeticMessages()
     {
         if (SendOwnedLists && WornEntries().Count > 0) yield return WornMessage();
+        // Drawn on the model, as stats and as pets (wave 94, InstanceSessionPoe2.CosmeticLooks.cs; off without a table).
+        if (SendOwnedLists) foreach (var m in CosmeticDrawMessages(null)) yield return m;
     }
 
     // The Equip / Unequip of a cosmetic (0x22c): record 0 empties the slot; any other must be an owned microtransaction's
@@ -147,7 +149,8 @@ public sealed partial class InstanceSessionPoe2
             return SendOwnedLists ? [WornMessage()] : [];
         }
         if (changed) _onWorn?.Invoke(SavedWorn());
-        return SendOwnedLists ? [WornMessage()] : [];
+        // The pick drawn (wave 94): the dressed look, the stats and, for a Pet slot, the pets.
+        return SendOwnedLists ? [WornMessage(), .. changed ? CosmeticDrawMessages(slot) : []] : [];
     }
 
     private IReadOnlyList<InstanceMicrotransactions.Record> OwnedRecords() =>

@@ -700,6 +700,7 @@ public sealed partial class InstanceSessionPoe2
             var sent = HeldTick(now).ToList();
             sent.AddRange(ManaTick(now));
             sent.AddRange(MinionTick(now));
+            sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
             sent.AddRange(AttackTick(now));
