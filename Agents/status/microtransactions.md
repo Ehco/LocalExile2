@@ -32,6 +32,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`AnswerMtxRequest`, `PickCosmetic`, `Looks`, `CosmeticStats`), `CharacterSaves.Cosmetics`, `PetObject`,
   `SpawnPets`, `RunPetFollow`, `SkillSlots`.
   Docs: [23](../docs/protocol/23-microtransactions.md).
+- PoE2: the shop's balance, `/points` and buying a cosmetic seen live on Steam build 26744644.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) wave 56.
 
 ## Partly working
 
@@ -44,6 +46,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   primary/totem slots, and preservation of Righteous Fire's saved art input.
   The reported native picker mismatch still needs user verification; packet tests do not establish a UI fix.
   Protocol evidence, limits and client acceptance steps: [23](../docs/protocol/23-microtransactions.md) §4.
+- PoE2: the owned lists and equipping (`0x229`, `0x227`, `0x226`), bundles, mystery boxes, bought stash tabs and
+  Extra Character Slots are built but not seen live; a worn pet spawns no object yet.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 56–59.
 
 ## Not working yet
 

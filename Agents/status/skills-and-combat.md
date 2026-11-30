@@ -607,6 +607,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   every class's from its rig .amd), with the server duration adjusted once for cast speed.
   Code: `AnimationContacts.cs`, `scripts/re/anim_contacts.py`.
   Docs: [11](../docs/protocol/11-skills.md) §9.
+- PoE2: held casts (Chaos Bolt's projectile at its release point), the action hit and its sound, Unearth's Bone
+  Crawlers, sprinting, live life / mana / energy shield maximums on equipment changes (the weapon-set stat lists),
+  and the attribute requirement stats (`virtual_*_for_requirements`) all seen live on Steam build 26744644.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 43, 48, 51, 61.
 
 ## Partly working
 
@@ -1200,6 +1204,10 @@ and can require explicit recipes.
   its conditional path now also receives aggregate area (0xd7) and radius percentage (0x1591).
   Cyclone's additional melee-range and stage modifiers remain partial.
   See protocol/11-skills.md.
+- PoE2: the skill engine with spells, attacks, minion skills, curses, buffs, warcries, elemental ailments and the
+  support gems' effects (waves 61–64, 46 follow-up) is unit-tested but not seen live; ground effects and the skill
+  bar's cooldowns are not sent.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
 
 ## Not working yet
 

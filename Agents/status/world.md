@@ -74,6 +74,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Every-split and coalesced tick/chat regressions pass; integrated native transfers preserve subsequent commands.
   Unknown message layouts and existing 0x0099 handling remain unchanged.
   Docs: [instance framing](../docs/protocol/02-instance-connection.md#fixed-message-boundaries-across-tcp-reads).
+- PoE2 (Steam build 26744644): the server's port of the client's level generator rebuilds the camp, Clearfell, the
+  Mud Burrow and the Grelwood at seed 1 tile for tile, with the same tile hash, walk grid and objects as the live
+  client's traces and captures; exits set into cliffs are taken from the nearest walkable cell.
+  The generation recorder (`poe2_walkmap.py` with `poe2-gentrace.js`) traced them live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 79 and Agents/docs/re/011-level-generation.md.
 
 ## Partly working
 
@@ -142,6 +147,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Labyrinth's boss ends use the layout the client builds with seed 0; the server sends no daily layout.
   Code: `GameServer.Data/Terrain/Generation`, `scripts/re/levelgen`.
   Docs: [re/011](../docs/re/011-level-generation.md).
+- PoE2: the other 13 Act 1 areas generate at seed 1 and are served without a capture, but are not checked against a
+  live trace; lit checkpoints and waypoints are saved per character (not seen live since the fix); chests and
+  breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79.
 
 ## Not working yet
 
