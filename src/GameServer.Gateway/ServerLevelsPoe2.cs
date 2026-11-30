@@ -87,7 +87,7 @@ sealed class ServerLevelsPoe2
         var oodle = new NodeOodleDecoder("node", Path.GetFullPath(Path.Combine("Tools", "ooz", "ooz_worker.mjs")));
         var fs = GameFileSystem.OpenBundles(Bundles, oodle);
         byte[]? Read(string path) => fs.TryReadFile(path, out var d) ? d : null;
-        return (new TerrainCache(Read), Read);
+        return (new TerrainCache(Read) { Poe2 = true }, Read);
     });
 
     static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);

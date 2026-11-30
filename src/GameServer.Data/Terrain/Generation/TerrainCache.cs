@@ -125,6 +125,10 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
 {
     readonly Dictionary<string, object?> _cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>PoE2's game files (Steam build 26744644): the readers follow the PoE2 client where its formats differ
+    /// (<see cref="TileWalk.Parse"/>'s base-tile fields).</summary>
+    public bool Poe2 { get; init; }
+
     T? Get<T>(string kind, string path, Func<byte[], T?> parse) where T : class
     {
         string key = kind + ":" + path;
@@ -191,7 +195,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     /// <summary>A tile's walkability data (<see cref="TileWalk.Parse"/>); a tile over a base tile without a hull of its
     /// own has the base tile's.</summary>
     public TileWalk? Walk(string path) => Get("walk", path, d =>
-        TileWalk.Parse(d) ?? (TileWalk.FlagsAt(d, out var b, out _) > 0 && b is not null ? Walk(b) : null));
+        TileWalk.Parse(d, Poe2) ?? (TileWalk.FlagsAt(d, out var b, out _) > 0 && b is not null ? Walk(b) : null));
 
     readonly Dictionary<string, int> _tileFlags = new(StringComparer.OrdinalIgnoreCase);
 
