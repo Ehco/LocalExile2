@@ -72,6 +72,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is not { } shape) return false;
         if (AttackRefused(skillId)) return true;
+        _attackSkillInFlight = skillId;   // wave 95: its hits' kills and stuns give that skill's charges
         var combat = g.Combat;
         var from = Walk.Cell(now);
         if (monster is int m)
@@ -261,6 +262,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> HitMonster(int i, int minimum, int maximum, int stun, (int X, int Y) from, bool melee, double now)
     {
         if (_monsterLife[i] <= 0) yield break;
+        NoteHitSkill(i, _attackSkillInFlight);   // wave 95
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);

@@ -17,7 +17,8 @@ public static class InstanceFlasksPoe2
 
     public static uint FlaskInventoryId => InstanceInventoriesPoe2.InventoryId(FlaskRow);
 
-    /// <summary>Charges every flask gains on a kill: our own number (PoE2's comes from the flask's stats).</summary>
+    /// <summary>Wave 32's charges per kill, our own number. Since wave 95 a kill gives what the monster's Power and rarity
+    /// give (<see cref="World.Poe2FlaskRules.FlaskChargesOnKill"/>); kept for older callers.</summary>
     public const int ChargesPerKill = 1;
 
     /// <summary>C→S 0x70 (11 bytes; built by 0x142110150 from the flask bar 0x14047775d with the bar's inventory id

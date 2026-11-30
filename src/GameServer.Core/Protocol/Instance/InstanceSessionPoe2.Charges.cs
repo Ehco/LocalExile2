@@ -6,7 +6,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// in its stacks and the time left; a use of a skill that consumes a type (<see cref="SkillChargesPoe2.ConsumedBy"/>)
 /// takes them in K0's engine before the behaviour runs, which reads how many with <see cref="ConsumedCharges"/>; the buff
 /// goes (0x1ec) or is shown again with the rest. All end together when the type's timer runs out (the buff's own end).
-/// No skill or item grants charges yet: <see cref="GainCharges"/> is the entry for them (and for tests).
+/// The sources (kills, heavy stuns, skills, supports, passives, charms) are wave 95's (InstanceSessionPoe2.ChargeSources.cs);
+/// <see cref="GainCharges"/> is the entry for them (and for tests).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -27,12 +28,8 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return [.. GainChargesNow(type, amount, now)];
     }
 
-    internal IEnumerable<byte[]> GainChargesNow(ChargeTypePoe2 type, int amount, double now)
-    {
-        if (_playerLife <= 0) return [];
-        int count = _charges.Gain(type, amount, now);
-        return count > 0 ? ApplyBuff(PlayerId, SkillChargesPoe2.BuffId(type), _charges.Ends(type) - now, now, stacks: count) : [];
-    }
+    // Wave 95: the maximum, the duration and the gain modifiers come from the player's stats (ChargeSources.cs).
+    internal IEnumerable<byte[]> GainChargesNow(ChargeTypePoe2 type, int amount, double now) => GainChargesWithStats(type, amount, now, null);
 
     // Takes up to `most` charges of a type: the buff goes, or comes back with the rest and its time left.
     internal IEnumerable<byte[]> ConsumeCharges(ChargeTypePoe2 type, int most, double now, out int taken)
