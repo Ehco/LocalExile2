@@ -332,12 +332,8 @@ public sealed partial class InstanceSessionPoe2
             var p = Walk.Cell(t);
             if (Distance(p, centre) > radius + AreaSlack) return [];
             var from = MonsterCell(i, t);
-            var sent = new List<byte[]>
-            {
-                InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, InstanceSkillsPoe2.HitAngle(p.X - from.X, p.Y - from.Y), sequence: null),
-            };
-            sent.AddRange(DamagePlayer(Weakened(i, KitAttack(i, damage), t), t));
-            return sent;
+            return HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, InstanceSkillsPoe2.HitAngle(p.X - from.X, p.Y - from.Y), sequence: null),
+                DamagePlayer(Weakened(i, KitAttack(i, damage), t), t));
         });
     }
 

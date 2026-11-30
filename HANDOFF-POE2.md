@@ -421,7 +421,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_EMERGE_CELLS` | 24 | the distance (cells) at which a waiting monster rises | 80 |
 | `Game_POE2_GROUND_EFFECTS` | off | `1` turns the server-side ground effects on (damage, ailments, buffs) | 81 |
 | `Game_POE2_GROUND_OBJECTS` | off | `1` also sends the `VisibleServerGroundEffect` object to the client | 81 |
-| `Game_POE2_STUN` | off | `1` sends the stuns (`0x1fc`, `is_heavy_stunned`) and lets monster hits stun the player; monsters are stunned either way | 82 |
+| `Game_POE2_STUN` | off | `1` sends the monsters' stuns (`0x1fc`, `is_heavy_stunned`) and lets monster hits light-stun the player, carried in their `0x1cd` (flag `0x400`, 500 ms: the client's own flinch; a player is immune to heavy stun); monsters are stunned either way | 82 |
 | `Game_POE2_COOLDOWN_BAR` | on | `0` leaves the cooldown out of the skill records (no sweep on the bar) | 83 |
 | `Game_POE2_HELD_QUEUE` | on | `0` answers a held continuation as a new use, as before | 84 |
 | `Game_POE2_HELD_RETARGET` | off | `1` answers a held re-aim onto another monster during the action (`0x1aa` / `0x1a7`) with S→C `0x1cb`, the new monster's cell: the action drops its old target object without starting again; not tried live, and not shown to move the target highlight | held retarget |
@@ -482,8 +482,9 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   first chase after an emerge moves them; the aggro sounds.
 - Wave 81 (`Game_POE2_GROUND_EFFECTS=1 Game_POE2_GROUND_OBJECTS=1`): Ice Nova's chilled ground draws with no
   "Buffer Underflow" and fades after 8 s; whether the time is seconds; a boss's ground hurts while standing in it.
-- Wave 82 (`Game_POE2_STUN=1`): the heavy stun animation for 2 s; the stun bar's "stunned" state; the player stunned
-  by several zombies without a desync.
+- Wave 82 (`Game_POE2_STUN=1`): the heavy stun animation for 2 s; the stun bar's "stunned" state; the player light-stunned
+  by several zombies: its directional flinch for 0.5 s, no Client.txt "doesn't have the animation" line, no desync
+  (`scripts/re/frida/poe2-trace-stun.js`).
 - Wave 83: a cooldown skill greys and sweeps; the uses counter (Frost Wall, Blink) and whether uses come back one at
   a time; recovery from supports and passives; Hourglass.
 - Wave 84: a held Chaos Bolt swept over a monster (no cut cast); a held Punch going on after a kill; Flameblast's

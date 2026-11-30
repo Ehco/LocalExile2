@@ -121,6 +121,28 @@ public class RangedMonstersPoe2Tests
     }
 
     [Fact]
+    public void A_shot_that_stuns_carries_the_light_stun_in_its_action_hit()
+    {
+        // Game_POE2_STUN: the damage is dealt first, then the shot's action hit goes out with the stun on it (flag 0x400 and
+        // 500 ms), before the life update (InstanceSessionPoe2.Stun.cs).
+        var imp = new Poe2Monster(SlingImp.Id, SlingImp.Row, 1, new MonsterObjectPoe2(220, 200, 20, MonsterObjectPoe2.BaseComponents),
+            SlingImp, Level1, Poe2Monsters.AttackOf(SlingImp, Level1), Poe2Monsters.RangedOf(SlingImp, Level1));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 12, Skills: WarriorSkills),
+            monsters: [imp], random: new Random(1)) { StunMessages = true };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        session.Tick(0.95);
+        var hit = session.Tick(1.0);
+
+        // 4 damage: 8 stun (physical, not melee) against 12 life: 67 %; the stun roll's first draw (seed 82) is 0.57.
+        Assert.Equal(8, session.PlayerLife);
+        Assert.True(session.PlayerStunned(1.0));
+        byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
+        var plain = InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle, sequence: null);
+        Assert.Equal([StunPoe2.WithLightStun(plain, 500), InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 8)], hit);
+    }
+
+    [Fact]
     public void A_player_who_walks_off_the_line_is_missed()
     {
         var session = InWorld(220);

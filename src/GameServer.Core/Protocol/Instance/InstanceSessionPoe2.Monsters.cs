@@ -393,11 +393,12 @@ public sealed partial class InstanceSessionPoe2
     // unless it went with the swing's start (MonsterHitSync).
     private IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage)
     {
-        var sent = damage.ToList();
+        var sent = DamageCarryingStun(damage);
         if (MonsterHitEvent && !MonsterHitSync && sent.Count > 0)
         {
-            sent.Insert(0, InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
-                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: MeleeHitSequence));
+            // The hit carries the stun the damage put on the player (InstanceSessionPoe2.Stun.cs).
+            sent.InsertRange(0, CarryPlayerStun(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
+                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: MeleeHitSequence)));
         }
         return sent;
     }
@@ -470,8 +471,8 @@ public sealed partial class InstanceSessionPoe2
             _monsterShots.RemoveAt(k--);
             if (!struck) continue;
             byte angle = InstanceSkillsPoe2.HitAngle((int)Math.Round(player.X - shot.X), (int)Math.Round(player.Y - shot.Y));
-            yield return InstanceSkillsPoe2.ActionHit(MonsterId(shot.Monster), PlayerId, MonsterShotHitFlags, angle, sequence: null);
-            foreach (var m in DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster)) yield return m;
+            foreach (var m in HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(shot.Monster), PlayerId, MonsterShotHitFlags, angle, sequence: null),
+                DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster))) yield return m;
             if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
         }
     }

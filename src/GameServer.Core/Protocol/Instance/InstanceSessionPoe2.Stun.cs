@@ -8,10 +8,13 @@ namespace GameServer.Core.Protocol.Instance;
 /// <list type="bullet">
 /// <item>Monsters hit by the player (or its minions): every hit builds up stun on the monster; a stunned monster drops its
 /// swing in progress, stops walking and decides nothing until the stun ends (always on, as since wave 63).</item>
-/// <item>With <see cref="StunMessages"/> (env Game_POE2_STUN=1) the client is told: S→C 0x1fc with the TakeHit or
-/// HeavyStun animation for the stun's duration, and for a heavy stun the stat is_heavy_stunned 1 (0 at its end). And the
-/// player is stunned by monster hits the same way: a stunned player's skill uses are dropped, a heavy stun stops its
-/// attack in progress and its walk. Off by default: 0x1fc is decoded from the client, not seen live.</item>
+/// <item>With <see cref="StunMessages"/> (env Game_POE2_STUN=1) the client is told: for a monster, S→C 0x1fc with the
+/// TakeHit or HeavyStun animation for the stun's duration, and for a heavy stun the stat is_heavy_stunned 1 (0 at its
+/// end). And monster hits stun the player, by the client's own rules: the stun rides on the monster's action hit (0x1cd),
+/// which the client plays itself (<see cref="StunPoe2.WithLightStun"/>: the directional flinch for
+/// stun_base_duration_override_ms; <see cref="StunPoe2.WithHeavyStun"/>). A player is inherently immune to heavy stun
+/// (<see cref="StunPoe2.PlayerHeavyStunnable"/>), so only light stuns land unless its stats lift the immunity. 0x1fc does
+/// nothing on the player (live 2026-11-30: the client logs that IntFour has no animation 231 or 5).</item>
 /// </list>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -26,8 +29,19 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The light stun chance's rolls (its own stream, so that the damage rolls do not move).</summary>
     public Random StunRandom { get; set; } = new(82);
 
+    /// <summary>Whether the player can be heavy-stunned: null (the default) follows the client's rule from the player's
+    /// stats (<see cref="StunPoe2.PlayerHeavyStunnable"/>: immune unless a stat lifts it); true or false overrides it.</summary>
+    public bool? PlayerHeavyStunnableOverride { get; set; }
+
     private StunPoe2.Poise[] _monsterPoise = [];
-    private readonly StunPoe2.Poise _playerPoise = new();
+    private readonly StunPoe2.Poise _playerPoise = new()
+    {
+        DecayDelay = StunPoe2.PlayerDecayDelaySeconds, DecayShare = StunPoe2.PlayerDecaySharePerSecond,
+    };
+    // When the player was last stunned (Character.ot: each stun in the past 4 s raises its light stun threshold 50 %).
+    private readonly List<double> _playerStunTimes = [];
+    // The stun the hit being dealt put on the player, for that hit's action hit (0x1cd) to carry (CarryPlayerStun).
+    private StunPoe2.Outcome _playerHitStun;
     // Objects shown heavy-stunned (is_heavy_stunned 1) and when to take it off.
     private readonly Dictionary<uint, double> _heavyStunShown = [];
     // The hit in progress is a melee hit (set by HitMonster around its damage).
@@ -105,27 +119,81 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in ShowStun(MonsterId(i), outcome, until - now, now)) yield return m;
     }
 
-    // A monster's hit of `damage` on the player (alive after it): physical, melee unless it is a projectile.
+    /// <summary>Whether the player can be heavy-stunned now (<see cref="PlayerHeavyStunnableOverride"/>, else the client's
+    /// rule on the player's stats).</summary>
+    public bool PlayerHeavyStunnable => PlayerHeavyStunnableOverride ?? StunPoe2.PlayerHeavyStunnable(_player.Stats ?? []);
+
+    // A monster's hit of `damage` on the player (alive after it): physical, melee unless it is a projectile. The stun is
+    // kept for the hit's action hit (CarryPlayerStun); here only the server's side of it.
     private IEnumerable<byte[]> StunPlayer(int damage, Poe2Monsters.Attack attack, double now)
     {
         if (!StunMessages || _playerLife <= 0) yield break;
         if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
         double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
-        var outcome = _playerPoise.Hit(stunDamage, Math.Max(1, _maximumLife), MonsterRarity.Normal, 0, StunRandom.NextDouble, now);
+        double threshold = Math.Max(1, _maximumLife);
+        _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
+        var outcome = _playerPoise.Hit(stunDamage, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
+            canHeavyStun: PlayerHeavyStunnable, heavySeconds: StunPoe2.PlayerHeavyStunSeconds,
+            lightSeconds: StunPoe2.PlayerLightStunSeconds,
+            lightThreshold: threshold * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));
         if (outcome == StunPoe2.Outcome.None) yield break;
-        if (outcome == StunPoe2.Outcome.Heavy)
-        {
-            // The attack in progress is lost and the player stands where it is. A held skill's button is still held (the
-            // client goes on re-aiming it, live 2026-11-30, and sends no new press after the stun), so the hold stays and
-            // goes on when the stun ends (HeldTick); ended here, a held cast stopped for good.
-            _attack = null;
-            var at = Walk.Cell(now);
-            Walk.Place(at.X, at.Y, now);
-        }
-        foreach (var m in ShowStun(PlayerId, outcome, _playerPoise.StunnedUntil - now, now)) yield return m;
+        _playerStunTimes.Add(now);
+        _playerHitStun = outcome;
+        // Both stuns go through the client's InterruptActionsForDuration (0x141e601a0): the queued actions are dropped and
+        // the current one cancelled, and no action starts until the stun ends. So the attack in progress is lost and the
+        // player stands where it is. A held skill's button is still held (the client goes on re-aiming it, live
+        // 2026-11-30, and sends no new press after the stun), so the hold stays and goes on when the stun ends (HeldTick);
+        // ended here, a held cast stopped for good.
+        _attack = null;
+        var at = Walk.Cell(now);
+        Walk.Place(at.X, at.Y, now);
+        if (outcome != StunPoe2.Outcome.Heavy) yield break;
+        // is_heavy_stunned on the player for the stun (its stun bar and buff); off at its end (StunTick).
+        if (!_heavyStunShown.ContainsKey(PlayerId))
+            foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.IsHeavyStunnedKey, 1)])) yield return m;
+        _heavyStunShown[PlayerId] = _playerPoise.StunnedUntil;
     }
 
-    // The client's side of a stun: the animation for its time, and is_heavy_stunned for a heavy one.
+    // The monster's action hit on the player (S→C 0x1cd) with the stun its damage just put on the player (StunPlayer): a
+    // light stun as flag 0x400 and its milliseconds, a heavy one as the full heavy stun byte, after the player's
+    // base_heavy_stun_duration_ms so that the client plays it for as long as the server holds it (the client reads the
+    // stat from the target when the hit lands, 0x141e5842e, and takes 1000 ms without it).
+    private IEnumerable<byte[]> CarryPlayerStun(byte[] hit)
+    {
+        var stun = _playerHitStun;
+        _playerHitStun = StunPoe2.Outcome.None;
+        switch (stun)
+        {
+            case StunPoe2.Outcome.Light:
+                yield return StunPoe2.WithLightStun(hit, (ushort)(StunPoe2.PlayerLightStunSeconds * 1000));
+                break;
+            case StunPoe2.Outcome.Heavy:
+                foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId,
+                    [(StunPoe2.BaseHeavyStunDurationKey, (int)(StunPoe2.PlayerHeavyStunSeconds * 1000))])) yield return m;
+                yield return StunPoe2.WithHeavyStun(hit);
+                break;
+            default:
+                yield return hit;
+                break;
+        }
+    }
+
+    // A monster's hit on the player: the damage first (it decides the stun), then the action hit carrying the stun, then
+    // the damage's messages, the order the client gets them in.
+    private List<byte[]> HitOnPlayer(byte[] hit, IEnumerable<byte[]> damage)
+    {
+        var dealt = DamageCarryingStun(damage);
+        return [.. CarryPlayerStun(hit), .. dealt];
+    }
+
+    // A monster's damage on the player, dealt now: its stun is kept for the hit's action hit (CarryPlayerStun).
+    private List<byte[]> DamageCarryingStun(IEnumerable<byte[]> damage)
+    {
+        _playerHitStun = StunPoe2.Outcome.None;
+        return damage.ToList();
+    }
+
+    // The client's side of a monster's stun: the animation for its time, and is_heavy_stunned for a heavy one.
     private IEnumerable<byte[]> ShowStun(uint id, StunPoe2.Outcome outcome, double seconds, double now)
     {
         bool heavy = outcome == StunPoe2.Outcome.Heavy;
@@ -138,6 +206,9 @@ public sealed partial class InstanceSessionPoe2
     // The heavy stuns that ended: is_heavy_stunned back to 0 (a dead monster keeps it; its bar is hidden).
     private IEnumerable<byte[]> StunTick(double now)
     {
+        // A stun no action hit carried this frame (a melee hit sent with its swing, Game_POE2_MONSTER_HIT_SYNC) is not
+        // shown, and must not ride on a later hit.
+        _playerHitStun = StunPoe2.Outcome.None;
         if (_pausedAt is not null) yield break;
         // The electrocutions (wave 92) and the player's ailments (InstanceSessionPoe2.PlayerAilments.cs).
         foreach (var m in StunBarTick(now).Concat(PlayerAilmentTick(now))) yield return m;
@@ -146,7 +217,9 @@ public sealed partial class InstanceSessionPoe2
         {
             if (now < until) continue;
             _heavyStunShown.Remove(id);
-            yield return InstanceCombatPoe2.StatsUpdate(id, [(StunPoe2.IsHeavyStunnedKey, 0)]);
+            if (id == PlayerId)
+                foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(id, [(StunPoe2.IsHeavyStunnedKey, 0)])) yield return m;
+            else yield return InstanceCombatPoe2.StatsUpdate(id, [(StunPoe2.IsHeavyStunnedKey, 0)]);
         }
     }
 }
