@@ -66,7 +66,7 @@ public sealed partial class InstanceSessionPoe2
     // the client would open it on a click (the injured Hooded One hands over to Una and back while he wakes).
     private IEnumerable<byte[]> ForceInteract(NpcTalk talk)
     {
-        if (Poe2QuestTriggers.ForcedNpc(talk.Script) is not { } name) yield break;
+        if ((Poe2QuestTriggers.ForcedNpc(talk.Script) ?? LaterForcedNpc(talk.Script)) is not { } name) yield break;   // wave 103: Act 3's
         int i = Array.FindIndex(_objects, o => o.IsNpc && o.TypePath.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase));
         if (i < 0) yield break;
         (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags) = (ServerObjectId(i), false, null, []);
