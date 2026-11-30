@@ -4529,6 +4529,92 @@ support). 4. Finn's and Una's Renly gossip. 5. The lute leaves on delivery and U
 "Kill the Devourer" when the fight starts. 7. "Travel East" lights the Vastiri Outskirts pin; with
 `Game_POE2_QUEST_TRAVEL=1 Game_POE2_LATER_ACTS=1` it travels there.
 
+## Wave 103 — the Act 2 and Act 3 quest audit: boss flags, hand-overs, forced dialogues, caravan stops (2026-11-30)
+
+Static work on Steam build 26744644; nothing tried live. Sources: the Quest rows 16–25 and 98 (Act 2), 26–30 and 60
+(Act 3), QuestStates 114–310, 679–684 and 887–892, QuestRewardOffers / QuestRewards, QuestItems, NPCs (met flags),
+NPCTalk (every Act 2/3 option), CaravanStops, WorldAreas, QuestFlags and MonsterVarieties through `dat.py`; the `.ot`
+scripts of AlvaSanctum, DoryaniPast, OswaldZigguratEncampment, MarakethMatriarchWalk, HoodedMentorReveal and
+AlvaTownFollow; poe2db's quest page, whose every Act 2/3 reward matches the offers item for item (poe2wiki is behind a
+bot block). Code: `Poe2LaterQuests` (Core/World, new), `InstanceSessionPoe2.LaterQuests.cs` (new) with one-line hooks
+in `.Bosses.cs` (the fight's start, the death), `.Loot.cs` (the drop), `.Quests.cs` (implied flags, hand-overs, the
+granted filter) and `.QuestScripts.cs` (ForceInteract), `Poe2QuestTriggers` (transition flags of
+OswaldZigguratEncampment and MarakethMatriarchWalk, `ForcedGlobal`), `Poe2Travel` and `.Travel.cs`. Tests:
+`Act2And3QuestsPoe2Tests` (7); every flag, variety and item name checked against QuestFlags, MonsterVarieties (each
+with a registered boss script) and `item-types.json`. No data file regenerated: the filters run at run time.
+
+**Decoded.**
+1. *The tracker's boss flags are not the varieties' kill flags.* MonsterVarieties sets G2_1RathbreakerBossKilled,
+   G2_4_3ForsakenSonKilled and the like, which no QuestStates row reads; the tracker and the NPCs read RathbreakerSeen /
+   RathbreakerDefeated, ForsakenSonSeen / Killed, FlameRubyBossSeen / TitanQuestBossKilled and so on, which nothing in
+   the tables sets (server-side arena triggers). Without them Act 2 stops at its first step (Zarka's "Earning Passage"
+   needs RathbreakerDefeated).
+2. *DesertSandstormSeen* is set by nothing in the data, yet the middle of Act 2 needs it (Zarka #1 "Dispelling the
+   Sandstorm", Asala #11 "The Horn of the Vastiri", Zarka #23 the Trail of Corruption reward, Zarka #17 the Sekhemas
+   trial). It is set here with Jamanra's death at the Halani Gates (an inference: he flees into the sandstorm).
+3. *Items handed over by a flag that is not their "used" flag.* Zarka #4–#6 set ZarkaA2RubyReceived / TusksReceived /
+   EssenceReceived, while QuestStates 138 "Take the Horn of the Vastiri" needs the QuestItems used flags
+   (EyeOfTheTitanUsed, EssenceOfTheWaterGodUsed, MastodonTusksUnavailable), which nothing else sets. Shambrin #14 sets
+   SuicideNoteDelivered (the used flag is SuicideNoteUnavailable); Oswald #11 TreasureVaultHamerDelivered (the Hammer
+   has no used flag); Servi #7 CrazySnakeLadyPotionDelivered.
+4. *"Held before" flags.* Zarka #17 needs SanctumKeyHeldBefore and the Trials of Chaos tracker UltimatumKeyHeldBefore;
+   no setter exists. They are the "has ever held" flags of Balbala's Barya (held flag SanctumIntroNewHaveQuestTexts) and
+   the Inscribed Ultimatum (UltimatumQuestKeyHeld).
+5. *CaravanStops QuestFlag (+0x28) is where the caravan stands, not a condition.* Rows 3 and 8 have InSandstormTown and
+   InQuarry; QuestStates 136 reads "You have returned to the Sandstorm. Use the Horn of the Vastiri"; stop 3 has the
+   script `globals.clearsandstorm.CallOnClient( ClearTheSand )` and the terrain `master_Sandstorm.tsi`. Nothing sets
+   either flag, so wave 90's reading (the flag required) made stops 3 and 8 unreachable. **The travel now sets the
+   stop's flag instead of requiring it** (wave 90's test is updated).
+6. *Act 3's forced dialogues.* DoryaniPast #0 / #1 call `ForceInteractWithNPC( globals.alva_chamber )` and AlvaSanctum
+   #0 `ForceInteractWithNPC( globals.doryani_chamber )`; the `.ot` `on_construction_complete` handlers set those
+   globals to AlvaSanctum and DoryaniPast.
+7. *Transition flags.* OswaldZigguratEncampment's create_untransitioned hides him (as Renly's does); his introduction
+   (#0, OswaldG3IntroSeen) runs DirtyTransition(). MarakethMatriarchWalk's create_transitioned hides her and its
+   on_transition walks her to the council; #1, the Earning Passage reward, runs DirtyTransition().
+8. *Granted flags.* G2_11 and G3_15 require NEVER_SET, so entering them granted NEVER_SET; the caravan granted
+   Visited-G2_11, Visited-G2_13 and Visited-ExpeditionSubArea_Kalguur_Act2 (quests.py's "first area" rule, meant for
+   Visited-G1_1), and Visited-G2_13 alone made Ascent to Power's "Find a Relic Altar" show on boarding.
+9. *Script calls.* Already handled: EnableWaypoint and AreaTransitionTo for G3_1 (Asala #21) and G4_town (Alva #16;
+   travel needs `Game_POE2_QUEST_TRAVEL=1`), SetQuestFlag, FinishNPCChat, IdentifyItems, SendOpenScreen. Not handled:
+   `globals.X.SetStateTo` / `.TriggerInteraction` (the Hooded One's reveal chain, Risu's matriarch_gate, Balbala's
+   relic altar), ForEachInRangeOfType / ForEachOfType (the Water Goddess' fires, the Sunken City entrance), CallOnBoth,
+   Call, Delay, RevealAtlasNode. The met flags (Met-Zarka … Met-Doryani) are covered by wave 97's `npcMetFlags`.
+
+**Built.** With `Game_POE2_LATER_ACTS=1` (and `Game_POE2_BOSSES=1` for every fight):
+- the seen and kill flags of 18 quest bosses and their campaign copies (Rathbreaker, Jamanra at the Gates, Azarian,
+  Ekbab, Iktab, Zalmarath, Tor Gul, Rudja, Jamanra the Abomination; Xyclucian, Zicoatl, Ignagduk, Mektul, the Queen of
+  Filth, Ketzuli, Napuatzi, Doryani and his mech), set at the fight's start and the death;
+- the boss quest items (the Flame Ruby, the Tusks, Balbala's Barya, the Large Soul Core, Ignagduk's spear, the Hammer,
+  the Temple Door Idol, the books of Kabala and Silverfist);
+- implied flags (Zarka's Received flags → the used flags; SuicideNoteDelivered → SuicideNoteUnavailable; held →
+  held-before) and the hand-overs of the Hammer and the Corpse-snake Venom;
+- Act 3's forced dialogues (`ForcedNpcTypes`), Oswald's and the Matriarch's transitions, the caravan stops' flags.
+
+Always on: NEVER_SET is never granted, and an Act 2/3 town does not grant the visit of a connection that needs flags
+(Act 1's result is unchanged; a test checks it).
+
+**The audit** (works / fixed here / partly / missing; every NPC step also needs the later NPCs, wave 99). Act 2: the
+bosses' steps, the item hand-overs, "Take the Horn", "Return to the Sandstorm" (stop 3), the Matriarch's walk, Ascent
+to Power's Barya and Zarka's trial step are **fixed**; the Halani gate mechanisms, LockedGateSeen (proximity), the
+Water Goddess' intro, fires and Essence drop, the Titan seals and Rite of Flame altar, the relic altar and relics
+(Ancient Vows), the suicide note's corpse and the Trial of the Sekhemas (the Sanctum is not served) are **missing**;
+the Hooded One's reveal re-opens only on another click. Act 3: the bosses, Oswald's introduction, the Temple Door Idol
+and the Hammer are **fixed**; the Waterways and Machinarium altars, generators and summons, the water level, the
+elevator and time portal, the past/present state (G3InThePast is never cleared, DoryaniGoToZigguratPresentSeen has no
+setter), the venom's corpse and the Trial of Chaos are **missing**; Doryani is a monster in the Black Chambers, so
+only Alva's side of their forced dialogue is served. Rewards with a choice (the Venom Draughts, the charms, the belts)
+give the first. Not mapped (sources unknown): SpiritDraught2, the GemcrustSkull, the BurningHeart, the
+SoulCoreConsumable, QuadrillaBossDrop. FinalLetterSkillBook, SerpentClanCasterBossDrop and QuadrillaSkillBook give 2 +
+2 points once used.
+
+**To check live** (`Game_POE2_LATER_ACTS=1 Game_POE2_BOSSES=1`, with the later NPCs). Kill Rathbreaker in G2_1: the
+tracker goes to "Speak to Zarka" and his "Earning Passage" appears. Kill Jamanra at the Halani Gates: "Dispelling the
+Sandstorm" appears (and whether the real game sets DesertSandstormSeen elsewhere). Give Zarka the Flame Ruby: it leaves,
+and after all three items "Take the Horn of the Vastiri" shows. Pick the Sandstorm on the caravan's World panel (`0x143`
+stop 3): the travel is accepted and the tracker shows "Use the Horn". Oswald hidden before his introduction and at his
+spot after. Boarding the caravan no longer shows "Find a Relic Altar" (and the Trial of the Sekhemas pin still shows).
+In the Black Chambers Doryani's dialogue opens Alva's.
+
 ## Wave 48 — weapon set II and the weapon swap (2026-11-29)
 
 Written without a live test; decoded statically on Steam build 26744644. Code: `Poe2Equipment` (rows, `MainRow` /
@@ -4590,6 +4676,93 @@ To check live (`Game_POE2_TRACE=1`, a second weapon from a drop or a vendor):
 
 Not done: the third set, the weapon-set passive points (`0x3c`'s weapon set byte is not decoded), dual wielding, a skill
 bound to one set (PoE2's per-set skills) and the client's own auto-swap for it.
+
+## Wave 101 — the passive tree's rules: weapon set nodes, point counts, connections, respec, ascendancy (2026-11-30)
+
+Static work on Steam build 26744644; nothing tried live. poe2wiki and poe2db are behind a bot block; maxroll's guide
+and a Steam thread (19 + 2 + 2 points at level 21) agree with the client code below. Code:
+`scripts/re/poe2/passive_tree.py` (new) → **`data/poe2/passive-tree.json`** (178 KB: the class roots, each node's
+neighbours and flags — asc, ascStart, weaponPoints, points, free, option, multipleChoice, jewel, attribute —, the 37
+Ascendancy rows and the ascendancy point flags; `passives.json` and `quests.json` are unchanged), `Poe2PassiveTree`
+(Core/World: `Spend`, `Unconnected`, `AscendancyOf`, `AscendancyAt`, `AscendancyPoints`), `Poe2Passives` (save
+records, `Split`, `IsRecord`, `ModifiersOf(saved, activeSet)`; the Gateway's entering sheet uses `ModifiersOf`),
+`InstancePassivesPoe2` (`CharacterPassives(..., ascendancyPoints, weaponSets)`, the parameter that was `refundPoints`;
+`ClassByte`; `Allocate.WeaponSet`; `ReadChoose` / `ReadConfirm`; `ReadAscendancyChoice`),
+`InstanceSessionPoe2.Passives.cs`. Tests: `PassiveRulesPoe2Tests` (17; also against the real `passive-tree.json`: the
+Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
+
+**Decoded.**
+1. *C→S `0x3c`, the bytes that were unknown* (wave 28). The apply loop `0x1409a5390` (mode 0) builds it from the pending
+   entry (32 bytes: +0 node handle, +8 chosen option, +0x18 u8, +0x19 allocate / refund): byte 5 = `[entry+0x18]` =
+   **the weapon set** (0 the main tree, 1 / 2 set I / II); byte 8 = `[handle+0x1c] != -1`, an **override** node (its id
+   then from `0x1426af7c0`, a 0x51-byte row table: jewels or tattoos, not followed). `0x3e`'s last byte is the same
+   flag; a refund has no weapon set byte.
+2. *`0x46` / `0x47` and wire `0x364` / `0x365`* (code `0x361` / `0x362`). The same loop switches on the screen's mode
+   `[+0x2f0]`: mode 1 sends `0x46` / `0x47` to the `[+0x1b0]` connection (route `+0x3a54`), mode 2 sends wire `0x364` /
+   `0x365` to the instance (route `+0x181`). Choose = u8 route, u16 BE node, u16 BE chosen option or 0; Confirm = u8
+   route, u16 BE node. The character tree is mode 0, so both come from another tree screen; which one is mode 1 or 2
+   (the Atlas, a league tree) is open (callers `0x14099a820` ← `0x1404c4390`, `0x1409967f0`, `0x140996dc0` ←
+   `0x140d068b0`, the AscendancySelectorWindow, not followed to the end).
+3. *`0x3a` +0xaa is the ascendancy points*, not refund points: `0x141eac700` compares the ascendancy nodes (`+0x2dc` −
+   `+0x2e8` − `+0x2e4`) with `+0x2d8`, which `0x3a`'s second u16 fills. PoE2 has no refund points.
+4. *The class byte* of `0x3a` (+0xae → tree +0x2b8): the Characters row in bits 0–4 (capped at 11), the Ascendancy
+   ClassNo in bits 5–7 (capped at 6); `0x141eafea0` / `0x141eb5d30` → `0x142611000(row, classNo)` look the Ascendancy
+   row up. An ascendancy start node is a root when its ascendancy is the character's.
+5. *The client's point counts.* The PassiveSkills record in memory is the `.datc64` row (+0x30 graph id, +0x66
+   Ascendancy, +0x76 IsAscendancyStartingNode, +0x87 SkillPointsGranted, +0x8c IsMultipleChoiceOption, +0x151
+   WeaponPointsGranted, +0x155 IsFree). Passive available = (level − 1) + quest points (+0x2c8) + Σ SkillPointsGranted
+   (`0x141eaf940`); spent = allocated − weapon set nodes + the larger set's count − ascendancy nodes − options outside
+   an ascendancy (+ a u16 list at +0x1c0, not mapped) (`0x141eafb80`). So **a weapon set node costs a regular point,
+   and sets I and II share them** (the larger count). Weapon set: available = quest weapon set points (+0x2cc) + Σ
+   WeaponPointsGranted, spent = the larger set's count (`0x141eaf9d0`). Ascendancy: spent = ascendancy nodes − the
+   IsFree ones − the options among them, against +0x2d8. The per-node adds are in `0x141eaf090`. Weapon Master
+   (Witchhunter, graph 8272) grants 100 weapon set points.
+6. *C→S `0x41` = the ascendancy choice* (4 bytes; sender `0x140d0bfd0`, by the string "AscendancyChoiceResponse"; class
+   `0x14339fd58`): u8 route, u8 the Ascendancy row (row pointer / 165). A row with a BaseAscendancy (the Abyssal Lich)
+   goes another way (`0x1421221a0`, not followed).
+7. *Ascendancy points come from quest flags:* QuestStaticRewards column `_5` = 2 for `AscendancyPoints1..4` (8 in
+   all). Related flags: `CanRespecAscendancy`, `ChangedAscendancy`, `AscendancyDevice2Used..4Used`,
+   `AscendancyDevices1And2Used`, `SekhemaPillarUsed`, `TrialmasterDefeatedInCombat`, `UtlimatumTrialComplete`.
+8. *The `.psg`:* version 3; roots of 8 bytes (u32 node, u32); connections are (u32 node, i32 curve) pairs. The 6 roots
+   are the class starts (PassiveSkills Characters [0, 6] 47175 the Warrior's …), each ascendancy's start node next to
+   its class's; 5152 graph nodes. Wave 28's live allocations fit (Melee Damage 3936 next to the Warrior start).
+9. *C→S `0x2ef`* (`0x140d02e90`, to the `[+0x1b0]` connection): a string, a u32 and two u16 row indices (75- and
+   31-byte rows); it looks like the build planner. Not handled.
+
+**Built** (behind the switches; off, the tree works as in wave 28).
+- **`Game_POE2_PASSIVE_RULES=1`.** The weapon set byte is kept, echoed in `0x3a` and saved. The passive, weapon set and
+  ascendancy pools are checked as the client counts them (a pool already overdrawn stays; a node is refused only when it
+  raises the overdraft); a node the connection check would drop is refused (main nodes connect through main nodes, set
+  nodes through main nodes and their own set's, ascendancy nodes from their start and only for the character's
+  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`); one that would cut other nodes off is
+  refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats
+  count only while its set is in use: a weapon swap sends the passive stats again, a stat that went away as 0.
+- **`Game_POE2_ASCENDANCY=1`.** `0x41`, or the chat test aid **`/ascendancy [name | 1-3]`** (no server message opens the
+  selector window), sets the ascendancy; a change drops the old ascendancy's nodes; `0x3a` carries the class byte with
+  the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
+  For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
+- **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports:
+  damage_+%, attack_damage_+% and physical_damage_+% for attacks, spell_damage_+% for spells, melee_, projectile_ and
+  area_damage_+% (with attack_area_ / spell_area_) by type; conditional and weapon-kind stats are not counted.
+- The other trees' Choose / Confirm and refused choices are logged ("passives: ..."). `0x41` is framed at 4 bytes (it
+  was unframed and stopped the split).
+- **Save records** in the same int list (Auth sorts and dedupes and has no new field; graph ids start at 4): `set | node
+  << 16` (set 1–3) records a node on a weapon set, `classNo << 16` the ascendancy. They are written only with a switch
+  on. A Gateway older than this wave reading such a save would list fake nodes 0–3 in `0x3a` (the client drops them)
+  and count a weapon set node's stats twice.
+- Not done: jewel sockets (jewel items, the socket inventory and the override path of `0x3c` byte 8; a socket node
+  allocates like any node); keystones (they send their raw stats; the stat engine implements none). Attributes, life,
+  mana and ES were already in the sheet (wave 28).
+
+**To check live.** With `Game_POE2_PASSIVE_RULES=1` and a Book of Specialisation used (or `Game_POE2_QUEST_FLAGS` with
+a skill book flag and `Game_POE2_PASSIVE_POINTS`): a node on set I and set II (`0x3c` byte 5 = 1 / 2 in
+`Game_POE2_TRACE`), still on its set after Apply and after re-entering; "Weapon Set" points drop by the larger set's
+count; the sheet follows a weapon swap. A path of several nodes in one Apply logs no "not connected" (the client's
+order is assumed to be path order). Refund, once the click goes through (wave 28): a leaf against a middle node. With
+`Game_POE2_ASCENDANCY=1` and `AscendancyPoints1`: `/ascendancy Titan` shows Titan's subtree with 2 points, an
+ascendancy node allocates, and whether the character panel or portrait needs the Player component's class byte (still
+the plain row). Whether anything sends `0x41` or wire `0x364` / `0x365` ("passives: other tree" in the log), and from
+which screen.
 
 ## Wave 47 — the camp stash (2026-11-29)
 
@@ -5599,6 +5772,62 @@ bosses use their variety's types, not each move's; the player's hits taken carry
 fed); `poise_threshold_+%_final_from_rarity` is not in the client-side byte (the client applies it); the chill does not
 slow the walk estimate.
 
+## Wave 104 — the player's offence and defence to PoE2's rules (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; nothing tried live. Every rule change is behind
+**`Game_POE2_COMBAT_RULES=1`** (off by default); two small data fixes are always on: the energy shield recharge starts
+4 s after the last damage (was 2 s), and leech counts at most 40000 damage. Code: `Poe2CombatRules` (Core/World: the
+constants and pure formulas), `InstanceSessionPoe2.CombatRules.cs` (the switch; its own RNG `CombatRandom`, seed 104, so
+the damage rolls do not move; the per-Id stat sum of passives, quest rewards and worn items' global stats, cached for
+0.25 s and dropped on a tree or equipment change; `PlayerArmour`, `PlayerEvasion`, `PlayerResistance`,
+`PlayerBlockChance`, `PlayerAccuracy`, `PlayerAttackCriticalChance` / `Bonus`, `PlayerPenetration`, `AvoidHit`,
+`MitigatePart`, `PlayerAttackRoll`, `RulesTakenMore`, `LifeRegenTick`, `LeechTick`), with hooks in `DamagePlayer`,
+`PlayerHitTaken`, the ailment DoTs on the player, `HitMonster` and `Land`, `MonsterTakenMore`, the spell ailments, the
+supports' leech, `EnergyShieldTick`, `ManaTick` and `Tick`. Tests: `CombatRulesPoe2Tests` (26 cases).
+
+**Sources.** `Metadata/Characters/Character.ot` (energy_shield_recharge_rate_per_minute_% 750,
+character_inherent_mana_regeneration_rate_per_minute_% 240, base_maximum_all_resistances_% 75,
+maximum_physical_damage_reduction_% 90, the 50 % block cap, base_evasion_rating 7, accuracy_rating_per_level 6,
+unarmed_base_critical_strike_chance 500, base_critical_hit_damage_bonus 100,
+accuracy_rating_+%_final_at_max_distance_scaled −90, can_evade_spells 1); `Metadata/Monsters/Monster.ot` (physical
+reduction cap 75, resistances cap 75, crit bonus 30); GameConstants (BaseShieldRegenCooldownTimeMs 4000,
+DefaultMaxEvadeChancePercent 95, BasePercentDamageDeflected 40, EffectiveMaxDamageForLeech 40000,
+ShockChanceMultiplier 25, IgniteChanceMultiplier 20, ChillEffectMultiplier 100, ChillMaxEffect 50, the DoT rates and
+durations, the chill and shock durations); ResistancePenaltyPerAreaLevel (0 to level 15, then −10, −20, −30, −40, −50,
+−60 from 16, 33, 45, 54, 60, 65; HideoutResistPenalties has the same steps per act); ClientStrings
+`DexterityDescription` "1 Dexterity = +8 Accuracy"; Path of Building PoE2 for the formulas. Tables dumped with
+`dat.py` (`dat.CACHE` set to the main checkout's `Tools/re/out/poe2`), the `.ot` files with `dat.fetch`.
+
+**Built (gated).**
+- Player attacks: critical strikes (the weapon's chance, 5 % unarmed, × (1 + increased) × more, at most 100 %; +100 %
+  damage); the hit chance 1.25 · acc / (acc + 0.3 · eva), 5–100 %, with entropy, accuracy = 6 a level + 8 a dexterity +
+  flat, × increased, −90 % at 90 units (a miss sends no `0x1cd`; spell bolts skip the roll); monster armour A / (A + 10
+  · D), at most 75 %; a curse lowers the resistance (`1 − (res − 23)`) instead of multiplying; penetration lowers a
+  positive resistance to 0 at most (`base_reduce_enemy_*_resistance_%`).
+- Spell ailments on monsters: shock chance × 25 % and ignite × 20 % of the hit's share (about 4× and 5× fewer), chill
+  100 × share, at most 50 %; ignite, bleed and poison from the hit before mitigation, resisted as damage over time.
+- The player's defences: evasion (the same formula, entropy, spells evadable), block (the shield's Block × (1 +
+  block_chance_+%), at most 50 + additional_maximum_block_%), armour against hits (at most 90 %), resistances from the
+  stats and an active charm with the area penalty on fire, cold and lightning, capped at 75 + the max stats, floor −200.
+- Recovery: life regeneration (0 base; the percent, flat and increased stats), mana regeneration × (1 +
+  mana_regeneration_rate_+%), the ES recharge's rate and delay stats, leech over time (2 % of the pool a second).
+- Harder overall later on (the act penalties, monster armour, misses against high-evasion monsters, fewer spell
+  ailments, leech over time); easier against monster hits. Early game is nearly unchanged (a level 1 monster's accuracy
+  32 against the base evasion 7, and the player's against monster evasion 24, both hit 100 %).
+
+**Not done.** The passives' and items' added, increased and more damage on attacks (wave 101's
+`Game_POE2_PASSIVE_DAMAGE` covers the passives' increased damage), conversion and gain as per type (the hit is one
+number), spell crits, monster crits (+30 %), deflection (no deflection rating summed), armour against elemental damage
+(`armour_%_applies_to_*`), the monster ailment threshold from DefaultMonsterStats instead of maximum life, the ailment
+durations on monsters (the data says chill and shock 8 s against non-players, the server keeps 2 s and 4 s, the wiki
+says 4), accuracy, evasion and armour multipliers per variety, and the 50 % monster damage scale
+(`Game_POE2_MONSTER_DAMAGE`; consider 100 once the rules are live).
+
+**To check live.** A missed attack: whether the client wants a miss flag in `0x1cd` or nothing (what is sent), and an
+evade text on an evaded monster hit. Whether the character panel's resistances include the area penalty (no resist stat
+is sent). ES recharging 4 s after damage on the HUD. The monster ailment durations. Dexterity's +8 accuracy against the
+panel.
+
 ## Wave 83 — skill cooldowns, stored uses and charges (2026-11-30)
 
 Static work and unit tests on Steam build 26744644; not tried live. Code: `SkillCooldownsPoe2.cs`,
@@ -6045,6 +6274,84 @@ P3_5 (group "Upper"), MapRockpools.
 **To check live** (traces, `Game_POE2_TOUR`, then `lg.ps1 poe2 diff`). `MapCrypt 1` for the shrine roll (one
 `Next(100)` at `0x142011ff6` right after the topology pick) and its placement; `P3_1 1` for the Incursion row and the
 waygate tile; `G2_7 1` or `G3_12 1` for MatchAllTileKeys; `G2_1 1` / `G3_2_1 1` for the trimmed world-map pre-pass.
+(Wave 100 ports item 5's priority order and corrects item 1: generator +0xb gates rows 0, 2 and 0xb, not 2, 9 and
+0xb.)
+
+## Wave 100 — the level generator's stops: edge priorities, quoted FileGroups, EndgameMaps, generator +0xb (2026-11-30)
+
+Static work in the level generator on Steam build 26744644 (`fn.py` over the unpatched exe); nothing is client-visible
+(the Gateway serves no area this changes by default, and every Act 1 area is unchanged). Code: `DungeonLayout.Run`
+(edge groups of several priorities run in ascending order, PoE2 only; PoE1 still throws), `DungeonTiler.FileGroups`
+(quoted file paths, PoE2 only), `Poe2LeagueFeatures` (`EndgameRow`, `GeneratorFlagB` and the row gating below). Tests:
+`Poe2LevelGenStopsTests` (Data, 3; made-up EndgameMaps and WorldAreas). Switches: none.
+
+**The census** (seed 1, 436 rows): 411 → **417** generate (380 with exits, 29 partial, 8 none), 25 → 19 stop (16
+invalid-op, 3 layout). New: G2_10_1, MapSeepage, MapWaywardIsle (edge priorities), P3_5, MapAlpineRidge,
+MapAzmerianRanges (FileGroups). No area that generated before stops. MapUberBoss_CopperCitadel and
+MapUberBoss_JadeCitadel change: their EndgameMaps row has +0xf0 set, so they skip the shrine roll. `lg.ps1 poe2 all`
+keeps G1_town, G1_2, G1_3 and G1_4 exact. Left (19): 5 "No walkable area" (G_login, G6_WorldMap, Sanctum_1/3/4), 4
+"Could not fix heights" (P3_6, MapRavine, MapMesa, MapUniqueInitialTower), 2 "Failed to find room that fits"
+(MapRiverside, MapUniqueMegalith), 2 overlap tiles (MapFlotsam, ExpeditionLogBook_Reef), 2 `map_boss`
+(IncursionTemple, IncursionTemplePresent), HideoutPietyArena ("empty"), G3_WorldMap (outer buffer), G4_3_2 and
+MapRockpools (coral_abyss tiles).
+
+**Decoded.**
+1. *Dungeon edge groups of several priorities.* Functor `0x143501aa8` → `0x141fb7b60`, a loop at `0x1420bba30` in the
+   layout `0x1420bb9d0`, fills the edge vector. Void edges (+0x61) go to the layout's +0/+8 list, which `0x141fb77a0`
+   stable-sorts. The others are placed by `0x141fb7f30`, a flat map: a lower_bound with a *signed* byte compare on the
+   priority (`0x141fb7f9a`) and an insert there (`0x141fba890`), so the group vector ascends by priority. The shuffle
+   `0x141fb78d0` and the runner `0x1420b2260` walk it in order (slots +8, +0x18, +0x28, each map in key order; the
+   three slot functors `0x143501a48`, `0x1435018c0`, `0x1435019f8` share +0x10 = `0x141fcee60`). The port's
+   `SortedDictionary<sbyte>` order is therefore the client's, and the throw is lifted for PoE2.
+2. *Quoted FileGroups paths.* PoE2 `.fgp` files quote the file names too (`filegroups_graphs.fgp` of P3_5,
+   AlpineRidge, AzmerianRanges: `"Upper"` then `"Metadata/…/_Upper_….dgr"`; Act 3's `3_1` lists groups back to back).
+   A quoted line with a '/' is now a file of the open group. This is a rule that reads every shipped file right, not
+   the client's parser, which was not found (the group lookup `0x141f9b060` is reached from `0x14200c640`, the "No
+   files listed for group" error).
+3. *The world-area lookup in the league rolls* (`0x14200b981`). `0x140b29e50` opens `Data/Balance/EndgameMaps.dat`
+   (string `0x1430eacd8`) and `0x142422bf0` finds the area's row by the table's index on WorldAreas (+0). With a row,
+   the town, hideout, type and tag checks are skipped and the row's +0xf0 (the last bool of a 0xf1-byte row) alone
+   blocks the rolls. 174 rows; +0xf0 is set on G_Endgame_Town, the unique, merchant and Hilda maps, claimable
+   hideouts, the Jade and Copper Citadels, the Expedition logbooks, Delirium and Chayula areas, Reactors 01–04 and
+   others.
+4. *Generator +0xb* (constructor `0x141ffe7a0` at `0x141ffea23`): set for a town (+0x14), a hideout (+0x12a), area
+   types 0xf/0x1f/0x20/0x21/0x23, or a HASH16 (+0x2a) of 0xb5be, 0x3064, 0x5074, 0xde57, 0x91b9, 0x9d57 or 0xcb44. In
+   `0x14200b950` it skips shrines (`0x14200bb42`), Breach (`0x14200bc47`) and Incursion (`0x14200be51`); StoneCircles
+   roll regardless, only their feature is kept out for type 0x27 (`0x14200be06`), and type 0x27 also skips Breach and
+   Incursion. **This corrects wave 91**, which had +0xb gate rows 2, 9 and 0xb: it gates rows 0, 2 and 0xb.
+5. *The objects at world +0xd0 are TerrainPlugins.* The world-area handle +0x1cc (WorldAreas `TerrainPlugins`, a
+   0xe-byte row: Id, +8 hash, +0xc, +0xd) is made an object by `0x141e861b0`, from the constructor at `0x141ffeaf4` and
+   from the server's world+0x58 list through `0x141e85fc0`; rows with +0xd set (CaravanTravel, ZigguratTown, PortTown)
+   are skipped in the client. The factories come from the registry `0x141d11d30`, keyed by a u16 hash of the name
+   (registrations at `0x141d119b6`, `0x1416844e6`); every object sets +0xa = 1.
+
+   | Plugin | Factory | Areas | Hooks the generator uses |
+   |---|---|---|---|
+   | UltimatumPlugin | `0x141d23f70` | G3_10 | +0x20, +0x30 |
+   | SanctumPlugin | `0x141d240b0` | Sanctum_1–4 | +0x20, +0x30 |
+   | TreasureVaultPlugin | `0x141d24230` | G3_15 | +0x60 |
+   | PairedRoomLayoutPlugin | `0x141d24320` | P3_5, MapAlpineRidge, MapKarst | +0x40 (`0x141f0ff40`) |
+   | ShipPlugin | `0x141d24420` | G4_1_1, G4_2_1, G4_3_1, G4_7, G4_9_, G4_11_1a/b, G4_13, G4_14 | +0x20 (`0x141f12470`) |
+   | IncursionTemplePlugin | `0x141d244b0` (vt `0x1434f8880`) | IncursionTemple, IncursionTemplePresent | +0x20, +0x30, +0x48 |
+
+   Call sites: +0x10 at `0x14200dae3` (before the rolls), +0x18 at `0x14200ba94` (in the rolls), +0x20 at
+   `0x142008b3f` (the sub-area stage `0x142008af0`), +0x30 at `0x141fff565` (after the dungeon graph loads), +0x40 at
+   `0x141fffa7f` (after the room layout), +0x48 at `0x14200dd04`, +0x58 at `0x14200deba`, +0x60 at `0x14200df04`, +0x68
+   at `0x14200e07b`. Every plugin's +0x10 and +0x18 is the no-op `0x14010c9b0`, so the "league-object loop before the
+   rolls" changes nothing. ShipPlugin +0x20 adds WorldAreas `G4_ship` as a sub-area (`0x1420086e0`): the client's Act 4
+   areas above get it, the port's do not. The Incursion hook reads plugin state (+0x298) the server supplies. **Not
+   ported.**
+6. *map_boss.* `0x141ff92e0` is the SwapOutMapBossNodes lambda (thunk `0x141ffd3f0`, vtable `0x143502998`), used in
+   `0x141fff370` at `0x141fff5e4` only when generator +0xd ≠ 0 and the master has a room set: it renames map_boss /
+   map_boss1–3 to no_boss / no_boss1–3 when the room set has that tag. +0xd is 0 from the constructor and
+   `0x142005ff0`; where it becomes 1 was not found.
+7. *G4_3_2* (open): the slot wants H[0,1,0,0] with grounds [abyss,-,-,abyss]; no orientation of
+   `AbyssLedge/St_Ledge_01.tdt` gives it (best [0,0,1,1]), and the mismatch is at a corner with a ground.
+
+**To check live** (traces, then `lg.ps1 poe2 diff`). `G2_10_1 1` or `MapSeepage 1` for the priority order and the
+shuffle draws; `P3_5 1` or `MapAlpineRidge 1` for the FileGroups pick (their PairedRoomLayoutPlugin +0x40 is not
+ported, so their upper and lower room pairs will differ); `MapUberBoss_CopperCitadel 1` (no shrine draw) against
+`MapCrypt 1` (one `Next(100)`); `G4_1_1 1` for ShipPlugin's sub-area.
 
 ## Wave 90 — Acts 2–4 and the interludes served by the Gateway (2026-11-30)
 
@@ -6116,6 +6423,158 @@ answers `0x2f1` at once; the real server probably lets the 5 s travel play and s
 index of 0 right there, and are a later town's exits read with an index at all? The Act 3 camp's three exits; Act 4's
 boat. The Act 2–4 NPCs after regenerating `server-objects.json` with `POE2_EXTRA_OBJECTS` (a wrong component list can
 crash the client). None of the later layouts is checked against a capture (wave 88).
+(Wave 99 maps the 26 ExitTransition objects to the connections and serves the later NPCs; wave 103 makes the `0x143`
+travel set the stop's quest flag instead of requiring it.)
+
+## Wave 99 — the later acts populated: NPCs, vendors, monster packs, the caravan's exits (2026-11-30)
+
+Static work on Steam build 26744644; nothing tried live. Everything is behind `Game_POE2_LATER_ACTS=1` (wave 90, off by
+default); the Act 1 files are unchanged. Code: `Poe2ServerObjects` (`LaterPath`, `LoadLater`, `Layout`, `WithLater`:
+Act 1 wins), `ServerObjectPoe2.AllowControlZone`, `Poe2Monsters` and `Poe2MonsterPacks` (`LaterPath`, `WithLater`),
+`Poe2Shops` (`NpcShops`, `ShopRow(npcType)`, `VendorOfShop`, `ShopsOf`; the session keys vendor stock by NPCShop row),
+`Poe2Travel.CaravanDoors` / `CaravanExit` (the exit index is now the connection's), the Gateway's
+`Poe2LaterObjectTypes`, `Poe2LaterVarieties` and `Poe2LaterPacks` hooked into the three lazy tables (the caravan exit
+gets the character's quest flags), `LEVELGEN_OBJECTS_OF=<regex>` for `lg.ps1 poe2 objects`, and the scripts below.
+Tests: Core `LaterActsPopulatePoe2Tests` (5), Gateway `LaterObjectsPoe2Tests`. At the integration the Core later-act
+and endgame tests (wave 105) were put in one xUnit collection, since both change `Poe2Areas`' static later-act table.
+
+**Data** (opt-in script inputs; the default outputs are unchanged, so no manifest bump):
+- `POE2_EXTRA_OBJECTS=<types file> python scripts/re/poe2/server_objects.py` now writes
+  **`data/poe2/server-objects-later.json`** (`POE2_OBJECTS_OUT` overrides) with `shop`, `shopRow` and `talkFrom`; the
+  types file is `lg.ps1 poe2 objects` run over the generated later areas. Here: 186 types (161 new) from every object
+  type of the 74 generated later areas (seed 1).
+- `POE2_LATER_ACTS=1 python scripts/re/poe2/monster_varieties.py` now writes **`monster-varieties-later.json`** (645
+  varieties, a superset of the 204 of Act 1) and **`monster-packs-later.json`** (540 packs in 85 areas), and no longer
+  rewrites `default-monster-stats.json`.
+- `scripts/re/poe2/object_types_check.py` (new) checks a later types file against the Act 1 one.
+
+**Decoded.**
+1. *Vendor shops come from the data:* NPCs `ShopSet` → **NPCShops** (Id, _1, Shop) → the NPCShop row the buy window
+   (`0xaf`) names. Act 1 resolves to wave 71's constants (Renly 12, Una 13, Finn 14). Act 2: Shambrin
+   (MarakethTrader) G2_Weapons 15, Zarka (MarakethMystic, …Swamp, …VastiriOutskirts) G2_Magic 16, Risu (Caravan,
+   Council) G2_Gamble 17. Act 3: Oswald G3_Weapons 18, Servi G3_Magic 19, Alva (all variants) G3_Gamble 20. Act 4:
+   Dannig G4_Weapons 21, Rog G4_Magic 22, Tujen G4_Gamble 23. Each interlude's three vendors (P1 Renly, Una, Finn; P2
+   Asala, Zarka, Risu; P3 Delwyn, Doryani, Hilda) use G6_Weapons, G6_Magic and G6_Gamble (27–29). Others: Kaimana
+   KaimanaJewellery 53, Ruhaki A4KaruiWeaponVendor 48, Marius A4TwilightCasterVendor 47, Torbik
+   InterludeCasterVendor 46, the Ferryman RuneVendor 45. A variant with no NPCTalk rows of its own takes its base
+   NPC's options from NPCs column `_10` (RisuCaravan → RisuCouncil), a case Act 1's prefix rule misses.
+2. *The component lists of the 161 new types.* Build 26744644 has no `.otc` files (the Steam index lists none). Every
+   type the server sends in Act 1 (NPC.ot, Stash, Waypoint, CheckpointBase, HealingWell) is `BaseEvents server_only =
+   true`; DogTrader_Entrance, which crashed the client, is `client_only` and `no_serialise`. `object_types_check.py`:
+   none bad (every chain resolves, every type is server_only, the merge matches, no Transitionable is no_serialise);
+   55 have a component list identical to an Act 1 type; 16 the same blob layout (the components that carry data, in
+   the same order; BaseEvents, Pathfinding, Functions, ControlZone and HideoutDoodad write nothing); 82 a new layout
+   that only drops or reorders components seen live (mostly Positioned, Animated, InteractionAction, NPC, MinimapIcon
+   without StateMachine); 8 cannot be written (Preload, Buffs/Life/Actor, TriggerableBlockage, AreaTransition) and are
+   left out. Act 1's 25 types pass the same checks.
+3. *The caravan's 26 ExitTransition objects* (wave 90 left them open). Only `town_Worship.arm` places them, and the
+   generator keeps the room's order (`LEVELGEN_OBJECTS_OF=ExitTransition lg.ps1 poe2 objects G2_town`): 7 at the
+   council ramp (563, 297), 5 more there, 13 at the side ramp (386, 344/349), then 1 at the council ramp. G2_town's 26
+   connections are its 13 destinations twice. Reading the k-th object as the exit to connection k gives the council
+   ramp connections 0–11 and 25 and the side ramp 12–24: **each ramp has exactly one exit to each destination**. The
+   room's points agree (entrance1 (236, 237) is the way in from G2_1, entrance2–26 at (386, 328) by the side ramp).
+   The ramps are client-only doodads (`globals.ramp1` the side ramp, `ramp2` the council ramp). CaravanBlocker2 at the
+   side ramp has `unblock_quest_flag = "A2PerennialKingSlain"`, so the side ramp opens after that quest. The other
+   2_town rooms are backdrops with no exits.
+
+**Built.** With `Game_POE2_LATER_ACTS=1` the Gateway loads the three `*-later.json` files: the later towns' NPCs,
+vendors, stashes and other objects, the later varieties and packs (new varieties take the default skill and emerge
+tables, which cover Act 1 only). Each later vendor sells from its own NPCShop row. The caravan's way out is the
+ExitTransition of the connection back, at the side ramp once `A2PerennialKingSlain` is set and at the council ramp
+before, with the connection's index. **`Game_POE2_LATER_OBJECTS`** picks the later types: `live` (the default since the
+integration, `398e7ed`) keeps only the 71 of 161 whose blob layout an Act 1 type showed live (most vendors fall
+outside it); `all` sends every type that can be written; `0` none. The wave itself defaulted to `all`.
+
+**`lg.ps1 poe2 all`:** G1_town, G1_2, G1_3 and G1_4 exact. The four later areas that did not generate are wave 100's.
+
+**To check live** (`Game_POE2_LATER_ACTS=1`). Enter G2_town, G3_town, G4_town and the P1–P3 towns: the NPCs appear with
+no crash (then `Game_POE2_LATER_OBJECTS=all`, and note any type that crashes). Talk to the Act 2–4 and interlude
+vendors: each buy window opens on its own shop (the `0xaf` row) and tab kind (Rog is G4_Magic). The caravan: the door at
+the council ramp before the Perennial King is slain and at the side ramp after (both inferences), with the
+connection's exit index instead of 0. The Act 2–4 packs' skills and emerges.
+
+## Wave 105 — the endgame: the hub, the map device, waystones and an Atlas (2026-11-30)
+
+Static work on Steam build 26744644 and its tables; nothing tried live. Everything is behind **`Game_POE2_ENDGAME=1`**
+(off by default; it needs the game files as the generator does); `Game_POE2_ENDGAME_OPEN=1` opens the hub to any
+character (a test aid). Code: Core `Poe2Atlas`, `Poe2Waystones`, `Poe2Endgame`, `InstanceSessionPoe2.Endgame.cs`; Data
+`Poe2EndgameData` (`Load` / `Build` from the tables, offsets in its doc) and `Poe2Areas.ServeEndgame` (a third table
+after Act 1 and the later acts); Gateway `Program.Poe2Endgame.cs` with small hooks in `Program.Poe2.cs` and
+`Poe2Rarity.cs`; the save's `Character.Poe2Atlas`; `lg.ps1 poe2 atlas [seed]` (the hub, the biomes' maps and weights,
+the tiers, a layout's first rings). Tests: Core `EndgamePoe2Tests` (7), Data `Poe2EndgameDataTests` (2), Gateway
+`EndgamePoe2Tests` (1).
+
+**Decoded.**
+1. *The hub.* WorldAreas row 428 `G_Endgame_Town` "The Ziggurat Refuge": HASH16 6510, level 65, IsTown, act 10,
+   topology 1272 `ZigguratTown_Present` (`Hideouts/Ziggurat_present/Graphs/ziggurat_town.dgr`, one room `town.arm`).
+   RequiredFlags = QuestFlags 4845 `DoryaniGoToZigguratEndgameSeen`, FlagOnEntered = 3808 `Visited-G_Endgame_Town`;
+   also 59 `EndGameAvailable`, 60 `EndGameEnabled`, 514 `InterludesComplete3`, 347 `DoryaniGoToZigguratPresentSeen`. No
+   WorldAreas row lists the hub as a connection: it is reached by travel. EndgameMaps row 0 is the hub (the Atlas's
+   start node); WorldMapQuickTravelButtons row 0 ("Current Town") has EndgameArea = 428, so in the endgame the World
+   panel's town button leads there. TN_WorldMap (row 110, "Atlas", `maps_test_01.dgr`) is the Atlas's world-map area.
+   The generator makes the hub (1288 × 1426, `lg.ps1 poe2 objects G_Endgame_Town`): Doryani, Alva, Dannig, Farrow, the
+   BloodPriestFemale, VaalTimeScientist, the Hooded One, the stash and guild stash, 3 crafting benches, a healing well,
+   the waypoint and **6 TownPortal** objects.
+2. *The device's portals.* `town.arm` places the 6 `Metadata/MiscellaneousObjects/TownPortal` at (632, 382), (595,
+   394), (597, 434), (615, 444), (588, 416), (612, 381), a ring of about 30–34 cells round the waypoint (621, 414). No
+   map device object is in the room (MapDevices rows are hideout and league devices). Read: the town's device opens 6
+   portals, as in PoE1. Which object is the device (the waypoint, or an NPC: RequestMapDeviceTalk takes an NPC) is a
+   live question.
+3. *The Atlas panel's C→S* (RTTI lambdas → `_Func_impl` vtables → code). `WorldScreen::RequestMapDeviceTalk(NPC&,
+   int, optional<Location>)`, lambda `0x140bf7310`: **`0xa0`** {u8 route, u8, u32 device object id} through the builder
+   `0x1421233f0` (writer `2 1 1 4`), then pans the Atlas (`0x140b99f50`); also built at `0x140bb1190`.
+   `WorldMapEndgamePage::SelectEndGamePin(EndgameMapPin*, bool)` `0x140b96790` (the pin's Location is pin+0x320, two
+   i32) has three modes by page bytes: `+0x61f` collects pins into `+0x648` and, when enough (stat 0x670d + 5), sends
+   **`0x18d`** with the Location list; `+0x620` sends **code `0x365` / wire `0x368`** {u8 route, i32 x, i32 y} on the
+   instance connection; `+0x621` sends **`0x2f0`** {route, i32 x, i32 y} on another connection (route byte `+0x3a54`).
+   Which UI action sets each mode is not decoded (UpdateDeliriumSelection, UpdateRitualSelection and
+   UpdateArchonOfCorruptionSelection exist). `CreateBlockUIElements` lambda_10 `0x140bf9340`: **code `0x35b` / wire
+   `0x35e`** {route, u64 0, u8 index} (into a 0x18-byte list, 0x10 without one), likely a block's region action button
+   (EndgameRegionActionButtons). The client **generates the Atlas itself** (`Endgame::MapCellBlockKey` /
+   `MapCellBlock`, `StartProcessingBlock`, `Terrain::Endgame::Generation::BiomeEdgesCache`, EndgameMapConstants:
+   CityRadius 4, TowerMinRadius 10, HiddenMapChance 5000, MaxExtraContentPerBlock 2 …), and per-location state lives on
+   `ClientInstanceAccountSession` (handlers such as `EndgameMapBreachCityRevealedHandler(session, Location)`). **The
+   S→C endgame state (nodes revealed and completed) and the "activate the device" message were not found.**
+4. *Waystones.* Maps.datc64 (16 rows): BaseItemType 801–816 → tier 1–16 (`item-types.json` `waystoneTier`); MapTiers:
+   tier N → area level 64 + N (65–80). Waystone mods are Mods domain 6 "Map…" rows (spawn tags
+   `map_key_low/medium/high/highest`), each with its effect and reward stats
+   (`map_map_item_drop_chance_+%_final_from_map`, `map_item_drop_rarity_+%_final_from_map`,
+   `map_pack_size_+%_final_from_map`, `map_monster_potency_+%_final_from_map`, the magic and rare pack stats).
+   `mods.json` has no domain-6 rows, so dropped waystones carry no mods yet.
+5. *Atlas data.* EndgameMaps: 174 rows, one per area (125 with WorldAreas bosses). EndgameMapLocations: Map → biomes
+   with i32 weights (0 = never: the citadels, quest maps). EndgameMapBiomes: Water, Mountain, Grass, Forest, Swamp,
+   Desert, the Ezomyte / Faridun / Vaal / Breach cities (BossWorldArea = the citadels, the Hive Colony), Ocean, Island,
+   Oriath. EndgameMapObjectives: row 0 MapBoss "Defeat the Map Boss", row 3 RareMonsters "Defeat all Rare Monsters".
+
+**Built.**
+- `Poe2Atlas`: the rules (hub, land biomes, maps with biome weights, bosses), `Generate(rules, seed)` (ours, not the
+  client's: a hex grid of 10 rings round the hub, 1 cell in 8 empty but never the hub's ring, biomes grown from seeds,
+  maps drawn by weight, links to grid neighbours; 284 nodes at seed 1) and `State` (completed nodes; revealed = linked
+  to a completed node; `Complete` returns the newly revealed ones).
+- `Poe2Waystones.Run(tier, stats, tiers)` → `MapRun` (area level; item quantity, rarity, pack size, magic / rare pack
+  share, waystone chance, potency), `Adjust(AreaRules)`, `PackCells`, `StatsOf(mods, table)`.
+- `Poe2Endgame`: the switch, the unlock flags (DoryaniGoToZigguratEndgameSeen, EndGameAvailable, EndGameEnabled,
+  Visited-G_Endgame_Town), the per-character Atlas state, the open map (node, run, seed, instance, 6 portals,
+  completed) with `Activate` / `TakePortal` / `Entered` / `Complete`.
+- The session: `/atlas` (the Atlas), `/atlas hub` (travel to the hub once unlocked), `/atlas run N` (in the hub: the
+  first waystone of the main inventory opens node N's map, one portal taken), `/atlas enter` (back into the open map
+  while it has portals); a C→S `0x5b` with the hub's hash travels there when unlocked. On a map the objective is the
+  boss when one is placed, else the rares, else none (logged); the last objective kill completes the node, with chat
+  lines and the `OnAtlas` save. Drops in a map get the run's quantity and rarity.
+- The Gateway: the monster level from the tier, pack cells scaled by pack size, the rarity rules adjusted, the transfer
+  with the map's seed (a new instance) or its instance on re-entry (`TransferPoe2(instance:)`), the rescue to the hub
+  when a map does not generate. The map run's monsters go through wave 107's `Poe2InstanceMonstersFor` (the merge
+  resolved `Program.Poe2.cs` that way), so with `Game_POE2_PROGRESSION_RULES=1` a re-entered map keeps its kills.
+- Save: `Character.Poe2Atlas` (`SavedAtlasPoe2(Seed, Completed)`, null for old saves), the control field `Atlas`, Auth's
+  op `set_atlas`, returned by `resolve`.
+
+**To check live.** `/atlas hub`: the hub loads (its NPCs need `server-objects-later.json`, wave 99). What a click on
+the hub's device or waypoint sends (`0xa0`? `0x5b`?) and what the World panel's endgame town button sends; the client's
+Atlas panel stays empty or shows its own: capture the S→C endgame state and the activate message. `/atlas run N` with a
+waystone: the map loads at the tier's level, a boss or rare kill completes it, `/atlas enter` re-enters the same
+instance, a map that does not generate returns to the hub. Maps have no packs yet (`monster_varieties.py` does not
+write EndgameMaps' MonsterPacks): a map without one gets only its boss (with `Game_POE2_BOSSES=1`) and may have no
+objective.
 
 ## Wave 86 — the current checkpoint, checkpoint travel, Resurrect at it, and in-area stairs (2026-11-30)
 
@@ -6178,6 +6637,55 @@ in `scripts/re/poe2` still carry the older addresses.
 5. Walking past Clearfell's first checkpoint (1037, 534) no longer puts the estimate inside it.
 6. Ogham Manor (G1_15, generated): the four stairs drawn; walking into one puts the player at its partner, and the
    client does not try an area change.
+
+## Wave 107 — the progression rules checked 1:1: experience, death, resurrect, instance memory (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; nothing tried live. Everything that changes play is behind
+**`Game_POE2_PROGRESSION_RULES=1`** (off by default); the one change always on is that Resurrect now sends the refilled
+mana (`0x1cf` pool 1, a message seen live many times). Code: `Poe2ProgressionRules` (`Enabled`, `DeathPenaltyApplies`,
+`DeathExperienceLoss`, `HighLevelFactor` / `WithHighLevelFactor`), `Poe2InstanceMonsters` (per-instance monster
+memory), `InstanceSessionPoe2.Experience.cs` (`ProgressionRules`, `DeathExperiencePenalty()`: `0x2f9` with the new
+total, then the save; the 95+ factor in `GainExperience`), `.ChargeSources.cs` (the death watch's first tick takes the
+penalty), `.Monsters.cs` (Resurrect sends the mana), the Gateway's `Program.Poe2Progression.cs`
+(`Poe2InstanceMonstersFor`) and four lines in `Program.Poe2.cs`. Tests: `ProgressionRulesPoe2Tests` (10).
+
+**The audit.**
+
+| Rule | Before | Correct (source) | Now |
+|---|---|---|---|
+| Experience curve | `data/tables/ExperienceLevels.json`, 100 rows | this build's `ExperienceLevels.datc64` equals it row for row (`dat.table`) | already right |
+| Monster experience | DefaultMonsterStats Experience × the variety's ExperienceMultiplier; rarity through `monster_slain_experience_+%` folded into the multiplier (wave 49) | same (PoB2, poe2db) | already right (the shared `Progression.RarityMultiplier` is PoE1's, unused here) |
+| Level penalty | `3 + level/16`, `((L+5)/(L+5+d^2.5))^1.5`, at least 1 % | the same in every PoE2 source found | already right |
+| Level 95+ | none | PoE1's × 1/(1 + 0.1 (L − 94)); PoE2 players report the same drop, no official number | added, gated (PoE1's curve assumed) |
+| Death experience penalty | none | none in the campaign (WorldAreas acts 1–4, 6 = the interludes); in the endgame (act 10, not towns) 10 % of the current level's span, never below the level's start, none at 100 (game8, gamerblurb, Steam threads; ClientStrings 2601 "Revive at Checkpoint … no experience penalty" confirms one exists) | added, gated |
+| Life / mana per level | 16 + 12 L + 2 Str; 30 + 4 L + 2 Int; no attributes per level | `Character.ot` life_per_level 12, mana_per_level 4, attributes per level 0; Characters BaseMaxLife 16, BaseMaxMana 30 for every class | already right (accuracy_rating_per_level 6 is not sent: its key is not mapped) |
+| Refill on level-up; cleared on death; flasks refilled on resurrect; monsters healed when the player dies | done | same | already right |
+| Mana on resurrect | refilled on the server, **not sent** | the client must be told | fixed, always on (only when it changed) |
+| Instance lifetime | Auth's InstanceRegistry: 6 min after the last player leaves | about 5–8 min | kept |
+| Re-entering keeps killed monsters | no: monsters rolled anew on every entry | killed monsters stay dead | fixed, gated (`Poe2InstanceMonsters`: rolled once, the killed ones left out on re-entry, forgotten 6 min after the last player leaves) |
+| Resurrect options; town portals | "Resurrect at Checkpoint" only; no portals | the client also has "Resurrect in Town" (ClientStrings 757), "in Hideout" (758), "Revive at Checkpoint" with revive coins (2600); `BasicTownPortal`, the HUD portal button (7348, 7453), Portal objects 1086 / 1087 | not built |
+
+**Decoded.** The `0x6d` reader on this build is `0x142163fe0` (wave 93), wave 23's layout (u8 `+0x10`; flags bit 0
+`+0x1a`, bit 1 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). The death panel's click handler `0x1403b42f0`:
+the button at `+0x340` calls `0x14212edb0(game+0x1a8, 1)`, `+0x348` the `0x6c` sender `0x142122300`, `+0x350` / `+0x358`
+are gated on `+0x3b1` (likely the revive-coin purchase). `0x6c` is u16 id, **u8 = the game object's `+0x181`**, u8 0:
+the "route" byte is state set before the click, not the button's own; which `0x6d` flags show "Resurrect in Town" is not
+mapped. WorldAreas Act: 1–4 the acts, 6 the interludes, 10 the endgame (191 map areas, G_Endgame_Town, the Expedition
+sub-areas). The level-up has no server message (none known in PoE1 either): the client derives the level from the
+`0x2f9` experience.
+
+**Integration.** Wave 105's map run passes through `Poe2InstanceMonstersFor` (the conflict in `Program.Poe2.cs` was
+resolved that way), so a map instance keeps its kills with the rules on.
+
+**Risks.** The death penalty and the 95+ factor come from third-party sources (poe2wiki is behind bot protection).
+Survivors come back at full life at their spawn point, not where they were left (PoE1's `SavedMonster` keeps both). The
+memory is per Gateway process: an Auth restart reuses instance ids, so a stale entry younger than 6 min could match.
+
+**To check live.** With the switch: kill some monsters in Clearfell, go to the camp and come back within 6 minutes: the
+killed ones are gone and the Gateway logs "instance …: N monsters left, K killed before"; after 6+ minutes away the
+area is fresh. Die with mana spent and resurrect: the mana globe is full. Level up: whether the client plays the
+level-up effect and the passive point hint on the `0x2f9` alone. The death penalty in an endgame area (wave 105): the
+bar drops 10 % of the level. Chests and bosses (already kept) agree with the monster memory after re-entry.
 
 ## Wave 67 — drops from the game data where it has them (2026-11-29)
 
@@ -6647,6 +7155,87 @@ Not done: Hinekora's Lock (the foreseen result needs its window), catalysts (the
 bit 9, not written), the salvage bench, shards turning into orbs at a full stack (CurrencyItems FullStack_BaseItemType),
 Vaal Orbs on gems, the rune / soul core / omen item data, Chance's unique table (`UniqueRoller`), the Abyss /
 desecration omens and currencies, the Incursion and other league currencies.
+
+## Wave 106 — the camp's crafting stations: the Salvage Bench and the Reforging Bench (2026-11-30)
+
+Static work on Steam build 26744644; nothing tried live. Everything is behind **`Game_POE2_BENCHES=1`** (off by
+default). Code: `Poe2Benches` (Core/World: the switch, the 3 bench types with a `swap` rule on the tools flag, `With`
+and `WithTransitions`, the league flag ids and `LeagueBits`, the rule in `Salvage` and `QualityCurrency`),
+`InstanceBenchesPoe2` (ids, readers, `OpenSalvageBench`), `InstanceSessionPoe2.Benches.cs`,
+`PlayerObjectPoe2.LeagueQuestFlags` (the Player's second flag set, empty by default so the bytes do not change), and 3
+lines in the Gateway's `Program.Poe2.cs` (with the switch the bench types join the object types, `WithTransitions` is
+applied and `session.Benches` set). Tests: `BenchesPoe2Tests` (13).
+
+**Decoded.**
+1. *The camp's stations.* `G1_town_seed1.objects.json` has always placed them; the server dropped them because
+   `server-objects.json` has no type for them. `.../1_town_ExileEncampment/Objects/CraftingBenchEzomyte` is the
+   **Salvage Bench** (text "CraftingBench", model `CraftingBench_Ezomyte01.ao`; HideoutDoodads row 1130 uses the same
+   `.ao`, inherits `TransmutationBench` and maps to the "Default" row of HideoutSalvageBenchInterfaceVisuals); its
+   server-side InteractionAction, client-side Targetable, Transitionable and MinimapIcon all use
+   `required_league_quest_flag` / `per_player_league_quest_flag` = `CraftingBenchToolsUsed`.
+   `CraftingBench_DisableRendering` × 8 and `CraftingBench_EnableRendering` × 8 are the forge's doodads (shared state
+   `swap`, `per_player_league_flag_state_swap_1 = CraftingBenchToolsUsed`). `CraftingBenchVaalHammerAct1Act2` is the
+   **Reforging Bench** (text "CraftingBenchThreeToOne", league flag `CraftingBenchVaalHammerUsed`, earned in Act 3).
+   Renly's forge is the Salvage Bench: his option 24 (needs `CraftingBenchToolsHeld`; script
+   `globals.craftingbench.DirtyTransition(); globals.enabledisable.DirtyStateMachine();`) is the tools hand-in wave 97
+   left open. The components (`ot_components.merge`): the Salvage Bench Positioned, BaseEvents, Animated,
+   InteractionAction, StateMachine (no states), Transitionable, MinimapIcon; the helpers Positioned, BaseEvents,
+   Animated (no `.ao`), StateMachine (`swap` 0); the Reforging Bench Positioned, BaseEvents, Animated,
+   InteractionAction, MinimapIcon, Transitionable. `ServerObjectPoe2` writes all of them.
+2. *League quest flags* are not QuestFlags rows: the client has a built-in sorted list of 2146 {UTF-16 name, length,
+   u32 id} at `0x142f5dad0` (lookup `0x1425ac260`; an unknown name gives `0x12e7`). Ids start at 1;
+   `CraftingBenchToolsUsed` = `0xfba`, `CraftingBenchVaalHammerUsed` = `0xfef`; PoE1's ids match (UnlockedHideouts 3,
+   HaveHideout 200, UnlockedMapDevice 350). **Assumed from PoE1:** the Player's second flag set is the league set, and
+   the client tests bit `id − 1`.
+3. *The Salvage Bench window.* Opened by S→C **`0x98` kind `0x47`** (dispatcher `0x142120660`, case `0x142121b61`): the
+   listeners at local player `+0x3b50` get {first u32, first u32 ≠ 0}; the window (game UI `+0x960`, built by
+   `0x141006540` → `0x140ddfdf0`, player hook `0x140de0da0`, shown by `0x140de1240`) plays "FourSalvageBench", loads
+   HideoutSalvageBenchDoodads / Visuals (`0x140de1a00`) and puts the cursor in mode `0xd` (`0x140de12a0` →
+   `0x1417685b0`). A click on an item grid in that mode (`0x14043cc80`, at `0x14043f747`) sends C→S **`0x7a`** (11
+   bytes, class `0x1434fb8a0`, writer `0x141f473a0`): u8 route, u32 BE inventory (the grid's `+0x6f0`), u32 BE item;
+   first the client checks (`0x141f36ca0`) that the item is in the main or expanded inventory (row 0 or 0x61), of an
+   ItemClasses row whose byte `+0x94` allows salvage, with quality or a socket (else its own error, `0x1ff8` …), then
+   plays "FourSalvage" and marks the grid busy (`+0x348 = 4`). Closing sends **wire `0x371`** (code `0x36e`, 4 bytes:
+   u8 route, u8 the kind `0x47`; from `0x140de114b`, writer `0x1415ecae0`).
+4. *The Reforging Bench (ThreeToOne)* (game UI `+0x7a0`, built by `0x1410029f0` → `0x140510600`, grid child `+0x2f8`).
+   Opened by S→C **`0x98` kind `0x3e`** (case `0x1421217c3`, listeners `+0x4fd0`; `0x140ffde10` → `0x140ffde60` shows
+   it and calls `0x140510050(first u32, second u32 ≠ 0)`; kind `0x3a` opens the `+0x798` Expedition panel the same
+   way). Its inventories are Inventories rows 91 ThreeToOneInput and 89 ThreeToOneOutput. Ctrl + click sends C→S
+   **`0x10a`** (class `0x1434fbb30`, built in `0x140476f80`): u8 route, u8 from-output, u8 from-main, u32 BE item (0,1
+   from the main inventory, 0,0 from the input, 1,0 from the output). **The confirm button's message was not found**
+   (the panel family's direct sends `0x258`–`0x25a` belong to other panels), so the reforge is not served. Its rules
+   (maxroll, the wiki): three of a base and rarity give one unidentified item of them at the lowest item level, three
+   copies of a unique reroll it, waystones go up a tier, essences / catalysts / soul cores give a random one of their
+   kind, runes go Lesser → normal → Greater, distilled emotions up a tier; `ThreeToOneRecipes` (176 rows) holds the
+   upgrade lines (an empty output means "random of the kind"; column `_3` is 300 on every row, unknown).
+5. *Salvage rules* (poe2wiki and the web, not the client): one quality currency per 5 % quality, plus a chance of one
+   more for the rest (remainder / 5, ours); one Artificer's Shard per socket; socketed runes are lost; the currency by
+   kind: martial weapon Whetstone, wand / staff / sceptre Etcher, armour Scrap, flask or charm Bauble; gems are not
+   salvaged.
+
+**Built** (with the switch). The bench and its 16 helpers are in the camp, created transitioned with the tools flag.
+A click on the bench (usable only with `CraftingBenchToolsUsed`) walks up and sends `0x98` kind `0x47`; `0x7a` with the
+window open removes the main inventory item and puts the currency stacks into the main inventory (nothing without
+room, or for an item that gives nothing); the close message clears the window. Renly's option with
+`craftingbench.DirtyTransition` takes the tools, removes `CraftingBenchToolsHeld`, sets `CraftingBenchToolsUsed` (kept
+with the quest flags and saved by Id; `FlagRows` keeps it out of the client's quest set) and creates the bench
+(transitioned) and its helpers (`swap` 1) again. The Player's second flag set carries the league bits.
+
+**Open at the integration: the framing.** `0x7a` and the close message are in neither
+`InstanceSessionPoe2.FixedLengths` nor `Poe2ClientMessages`, so the live split stops at them and drops the rest of the
+read; and `InstanceBenchesPoe2.CloseUiId` is `0x371`, the wire id, while the session compares code ids (the split turns
+wire `0x371` into code `0x36e`). The unit tests feed the session code-numbered messages directly, so they pass. Frame
+`0x7a` (11) and code `0x36e` (4) and move `CloseUiId` to `0x36e` before the live check.
+
+**To check live** (`Game_POE2_BENCHES=1`). Enter the camp: the bench and its 16 helpers with no client error (a
+"Buffer Underflow" or crash points at the components). With `Game_POE2_QUEST_FLAGS=CraftingBenchToolsUsed`, or after
+handing the tools to Renly and entering again (the league flag reaches the client only on the next entry: the league
+set's update bit, 0x08 in PoE1, is not checked on PoE2): the tools drawn on the bench, the forge doodads swapped, the
+bench targetable with its minimap icon (if not, the league set or bit `id − 1` is wrong: try bit `id` or another set).
+Click it: the trace shows `0098 00 47 <bench>`, the window opens and the cursor turns into a hammer. Click an armour
+with quality and a socket: `007A 00 <inv> <item>`, the item goes, Scraps and an Artificer's Shard appear (a grid that
+stays busy wants another answer). Close: `0371 00 47`. Once a character has the Act 3 flag, `0x98` kind `0x3e` on the
+Reforging Bench should open the ThreeToOne panel: capture its confirm button's message.
 
 ## Wave 75 — the boss framework (2026-11-29)
 

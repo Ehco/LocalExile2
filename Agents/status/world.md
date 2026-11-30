@@ -153,19 +153,26 @@ Part of [Status](../Status.md); what to build next in this area is in
   Not seen live: the current checkpoint (S→C `0x6b`, behind `Game_POE2_CHECKPOINT_CURRENT=1`) is saved, a click on a
   lit checkpoint while standing at another travels to it, Resurrect at Checkpoint uses the current one, checkpoints
   block the walk estimate, and Ogham Manor's in-area stairs move the player within the area.
-  `lg.ps1 poe2 census` runs the generator over all 436 WorldAreas rows with topologies: 411 generate, 104 of the 110
-  campaign rows (Acts 1–4, interludes, world maps), with the league feature rolls, `MatchAllTileKeys` and `required=`
-  ported; only Act 1's four captured areas are checked.
+  `lg.ps1 poe2 census` runs the generator over all 436 WorldAreas rows with topologies: 417 generate (Acts 1–4,
+  interludes, world maps, endgame maps, hideouts), with the league feature rolls, `MatchAllTileKeys`, `required=`,
+  dungeon edges of several priorities, quoted FileGroups and the EndgameMaps check ported; only Act 1's four captured
+  areas are checked.
   Acts 2–4 and the interludes are served behind `Game_POE2_LATER_ACTS=1` (not seen live): 88 areas from WorldAreas,
   84 of them generating at seed 1; exits by entrance sets and "entranceK" points, arrivals without an exit back, the
   Act 2 caravan's stop travel (C→S `0x143`) and way out, travel from a town to its connections (`0x5b`), and an area
   that does not generate sends the player to a town.
+  With the same switch the later towns get their NPCs, vendors and objects from `server-objects-later.json`
+  (`Game_POE2_LATER_OBJECTS`, default `live`), the later areas their varieties and packs, the caravan's 26
+  ExitTransition objects are mapped to its connections, and a stop's travel sets the stop's quest flag.
+  The endgame is served behind `Game_POE2_ENDGAME=1` (not seen live): The Ziggurat Refuge, a server-side Atlas with
+  saved progress, waystone runs (area level, quantity, rarity, pack size, magic and rare packs) with 6 portals, and
+  completion by the map boss or the rares.
   Every C→S message of the live logs is named and framed; client error reports are logged, Exit to Character
   Selection closes the connection, and flasks refill in town.
   Every S→C message the server builds matches its client reader; the passive tree's alternative Choose / Confirm are
   framed at their real ids, and the "Buffer Underflow" reports of 2026-11-29 were a misrouted `0x2f9`, fixed since.
   The catalogue is [poe2-client-messages.md](../docs/poe2-client-messages.md).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93, 99, 100, 103, 105.
 
 ## Not working yet
 

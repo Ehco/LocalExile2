@@ -72,12 +72,12 @@ nothing.
 | `0x35` | `0x35` | - | writer: `2 1 1 4 4 4 4` | `0x140449810` (+3) |  | Not handled (catalogued, not seen live) |
 | `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 x, u32 y, 4 × u8 | `0x1421231c0` (+1) |  | Handled (wave 31) |
 | `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32, 3 × u8 | `0x1421230c0` (+1) |  | Handled (wave 31) |
-| `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2 | - | 2 | Handled (wave 28) |
-| `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2 | - |  | Handled (wave 28) |
+| `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2; byte 5 the weapon set (0 the main tree, 1 / 2 set I / II), byte 8 an override node (wave 101) | `0x1409a5390` | 2 | Handled (wave 28; the weapon set with `Game_POE2_PASSIVE_RULES=1`, wave 101) |
+| `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2; the last byte is the override flag, no weapon set byte (wave 101) | `0x1409a5390` |  | Handled (wave 28) |
 | `0x40` | `0x40` | - | writer: `2 1 1` | `0x1421221a0` |  | Not handled (catalogued, not seen live) |
-| `0x41` | `0x41` | - | writer: `2 1 1` | `0x140d0bfd0` |  | Not handled (catalogued, not seen live) |
-| `0x46` | `0x46` | ChoosePassive | see InstancePassivesPoe2 | `0x1409a5390` (+1) |  | Handled |
-| `0x47` | `0x47` | ConfirmPassive | see InstancePassivesPoe2 | `0x1409a5390` (+1) |  | Handled |
+| `0x41` | `0x41` | AscendancyChoice | u8 route, u8 the Ascendancy row (row pointer / 165; by the string "AscendancyChoiceResponse", class `0x14339fd58`); a row with a BaseAscendancy goes another way (`0x1421221a0`) | `0x140d0bfd0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` (wave 101, not seen live) |
+| `0x46` | `0x46` | ChoosePassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, sent to the `[+0x1b0]` connection (route `+0x3a54`), not the character tree (wave 101) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
+| `0x47` | `0x47` | ConfirmPassive | u8 route, u16 BE node; mode 1 as `0x46` (wave 101) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
 | `0x48` | `0x48` | RefundAllPassives | u8 route | `0x1409d3ac0` |  | Handled (wave 28) |
 | `0x4b` | `0x4b` | - | writer: `2 1 2` | `0x140c4a350` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x4c` | `0x4c` | - | writer: `2 1 1` | `0x140c16150` (+2) |  | Not handled (catalogued, not seen live) |
@@ -95,7 +95,7 @@ nothing.
 | `0x63` | `0x63` | DirectionMove | u8 route, compact ints, u8 | `0x142122f4d` | 4941 | Handled (wave 12) |
 | `0x67` | `0x67` | - | writer: `2 1 4 1 1` | `0x1421225c0` (+3) |  | Not handled (catalogued, not seen live) |
 | `0x68` | `0x68` | - | writer: `2 1` | `0x1402dfcd0` |  | Not handled (catalogued, not seen live) |
-| `0x6c` | `0x6c` | Resurrect | u8 route, u8 | `0x142122300` | 16 | Handled (wave 23) |
+| `0x6c` | `0x6c` | Resurrect | u8 = the game object's `+0x181` (set before the click, not by the button), u8 0; the death panel `0x1403b42f0`'s button `+0x348` (wave 107) | `0x142122300` | 16 | Handled (wave 23) |
 | `0x70` | `0x70` | UseItem | u8 route, u32 inventory, u32 item | `0x14211f5f0` |  | Handled (flasks wave 32, quest items wave 50) |
 | `0x71` | `0x71` | - | writer: `2 1 4 2 2 4 1 1` | `0x1421251d0` |  | Not handled (catalogued, not seen live) |
 | `0x72` | `0x72` | - | writer: `2 1 4 2 2 4 1 1 4` | `0x142125250` |  | Not handled (catalogued, not seen live) |
@@ -105,7 +105,7 @@ nothing.
 | `0x77` | `0x77` | - | writer: `2 1 4` | `0x1409206d5` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x78` | `0x78` | - | writer: `2 1 1` | `0x1402261b0` |  | Not handled (catalogued, not seen live) |
 | `0x79` | `0x79` | - | writer: `2 1 1` | `0x14017abfa` |  | Not handled (catalogued, not seen live) |
-| `0x7a` | `0x7a` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x7a` | `0x7a` | Salvage | u8 route, u32 BE inventory (the grid's `+0x6f0`), u32 BE item; sent by a grid click while the Salvage Bench's cursor mode `0xd` is on (class `0x1434fb8a0`, writer `0x141f473a0`) | `0x14043cc80` (+1) |  | Read with `Game_POE2_BENCHES=1` (wave 106), **not framed yet** |
 | `0x7b` | `0x7b` | - | writer: `2 1 4 1 4 1` | `0x140ea1a10` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x7c` | `0x7c` | - | writer: `2 1 4 4 1` | `0x140ea2200` |  | Not handled (catalogued, not seen live) |
 | `0x7d` | `0x7d` | - | writer: `2 1 4 4` | `0x140ea2320` |  | Not handled (catalogued, not seen live) |
@@ -181,6 +181,7 @@ nothing.
 | `0x106` | `0x106` | QuickWithdraw | see InstanceStashPoe2 | `0x142124250` | 2 | Handled (wave 52) |
 | `0x107` | `0x107` | CtrlClickMapDevice | u8 route, u32, 4 × u8, u32 | `0x142123b30` |  | Not handled (no map device) |
 | `0x108` | `0x108` | - | writer: `2 1 4 1 1` | `0x142123c30` |  | Not handled (catalogued, not seen live) |
+| `0x10a` | `0x10a` | CtrlClickThreeToOne | u8 route, u8 from-output, u8 from-main, u32 BE item (0,1 from the main inventory, 0,0 from the input, 1,0 from the output; class `0x1434fbb30`), with the Reforging Bench open | `0x140476f80` |  | Not handled (wave 106) |
 | `0x10b` | `0x10b` | CtrlClickDivinationTrade | u8 route, u32, u8, u8 | `0x140476f80` |  | Not handled |
 | `0x112` | `0x112` | - | writer: `2 1 4 1 1` | `0x142123c90` |  | Not handled (catalogued, not seen live) |
 | `0x114` | `0x114` | - | writer: `2 1 4 1 1 1 4` | `0x1404aa8c0` |  | Not handled (catalogued, not seen live) |
@@ -310,7 +311,7 @@ nothing.
 | `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172ab9` | 16 | Ignored |
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2` | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
+| `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2`: a string, a u32 and two u16 row indices (75- and 31-byte rows), to the `[+0x1b0]` connection; likely the build planner (wave 101) | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
 | `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`, sent on another connection) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x2f1` | `0x2f1` | - | writer: `2 1 4` | `0x140d02b20` |  | Not handled (catalogued, not seen live) |
 | `0x2fe` | `0x301` | - | writer: `2 1 c141d08330 1 1` | `0x14211cc30` |  | Not handled (catalogued, not seen live) |
@@ -337,12 +338,12 @@ nothing.
 | `0x35b` | `0x35e` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9362` (+3) |  | Not handled (wave 105) |
 | `0x35f` | `0x362` | ShopAnalytics | u8 route, u32, u8, u8 (MTXOpen / MTXClose / "Buying pack") | `0x1406f57b0` | 8 | Not handled (not seen: the "0x362" in the logs is the 0x358 report) |
 | `0x360` | `0x363` | - | no C→S builder on this build (wave 93) | - |  | Not framed |
-| `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16, u16 (class `0x1434fc540`, as `0x46`) | `0x1409a5390` |  | Framed (wave 93), not handled |
-| `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 (class `0x1434fb5e8`, as `0x47`) | `0x1409a5390` |  | Framed (wave 93), not handled |
+| `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x36e` | `0x371` | - | writer: `2 1 1` | `0x140de114b` |  | Not handled (catalogued, not seen live) |
+| `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench; writer `0x1415ecae0`) | `0x140de114b` |  | Read with `Game_POE2_BENCHES=1` (wave 106) under the wire id `0x371` (`CloseUiId`), **not framed yet** |
 
 The builder list's ids `0x0`–`0x1b` that are missing here belong to the login connection's dialect, or to builders
 whose id the catalogue could not read.
@@ -373,6 +374,21 @@ m = byte & 31, (1 + m/32) × 2^(e−7), or m × 2^−11 for e = 0; `0xff` full),
 (wave 92). The server sends them with `Game_POE2_STUN_BAR=1` and zeros otherwise, as before; no other message sets
 the stun bar.
 
+`0x3a` (the passive tree, wave 101): its second u16 (+0xaa) is the **ascendancy points**, not refund points
+(`0x141eac700` compares the ascendancy nodes with `+0x2d8`, which it fills); its class byte (+0xae → tree +0x2b8) holds
+the Characters row in bits 0–4 and the Ascendancy ClassNo in bits 5–7 (`0x141eafea0` / `0x141eb5d30` →
+`0x142611000`). The server sends the ascendancy bits and points with `Game_POE2_ASCENDANCY=1`.
+
+`0x98` (open a panel; dispatcher `0x142120660`) kinds decoded in wave 106: **`0x47`** the Salvage Bench window (case
+`0x142121b61`, listeners at local player `+0x3b50`, {first u32, first u32 ≠ 0}; sent with the bench object, behind
+`Game_POE2_BENCHES=1`), **`0x3e`** the Reforging Bench (ThreeToOne) panel (case `0x1421217c3`, listeners `+0x4fd0`;
+not sent), `0x3a` the Expedition panel (`+0x798`).
+
+`0x6d` (the death panel, wave 107): reader `0x142163fe0`, wave 23's layout (u8 `+0x10`; flags bit 0 `+0x1a`, bit 1
+`+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). Which flags show "Resurrect in Town" (ClientStrings 757) and "in
+Hideout" (758) is not mapped; the panel's buttons `+0x350` / `+0x358` (gated on `+0x3b1`) are likely the revive-coin
+purchase.
+
 The five "Buffer Underflow" reports (`0x31e`) in the logs all come from 2026-11-29 16:09–16:23, after an equipment
 change. That was the Actor's and the look's `0x2f9` going to the component one below their own (7 = PlayerClass,
 fixed then to Inventories 8 / Actor 9). No report followed in the later logs (about 1,500 `0x324`, 270 `0x2f9`,
@@ -386,12 +402,21 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
     byte `+0x181`.
   - They are code `0x361` / `0x362` (`InstancePassivesPoe2.ChooseAltId` / `ConfirmAltId`), now framed at 7 and 5
     bytes. Wire `0x363` has no C→S builder.
-  - Still to see live: which tree action sends them (the loop's mode `[+0x2f0]` = 2), and what the two u16 carry.
+  - Wave 101: the two u16 are the node and its chosen option (or 0), as in `0x46`. Still to see live: which tree
+    screen is mode 2, and mode 1 (`0x46` / `0x47` on the `[+0x1b0]` connection); the ascendancy selector's opening
+    message for `0x41`.
 - **The leave report (`0x355`).** Its 868 bytes are not read. Read them to learn what the report carries; its size
   suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind
   `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
   caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
   plain `0x5b` from the pin is also to see.
+- **The Salvage Bench's `0x7a` and close (wave 106).** Neither is in the split's lengths, so live the split would stop
+  at them and drop the rest of the read; and `InstanceBenchesPoe2.CloseUiId` is `0x371`, the wire id, while the session
+  sees code ids (`0x36e`). The unit tests feed code-numbered messages directly. Frame `0x7a` (11) and `0x36e` (4) and
+  move `CloseUiId` to `0x36e` before the live check.
+- **The Atlas panel (wave 105).** `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded statically and not
+  framed; which UI action sets each of SelectEndGamePin's modes, the S→C endgame state and the device's activation
+  message are not found.
 - **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping
   the order needs a field in the account's stash save.

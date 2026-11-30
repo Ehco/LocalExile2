@@ -37,6 +37,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The passive tree's alternative Choose / Confirm are in [progression.md](progression.md).
   The Act 2 caravan's stop travel (C→S `0x143`, wave 90): what the client expects back (the server answers `0x2f1`
   at once; the real server likely plays the 5 s travel first).
+  The Salvage Bench's salvage (`0x7a`, 11 bytes) and window close (wire `0x371` = code `0x36e`, 4 bytes) are not
+  framed, and `InstanceBenchesPoe2.CloseUiId` holds the wire id (wave 106): frame both before its live check.
+  The build planner's `0x2ef` (wave 101) and the death panel's other buttons (wave 107) are not handled.
 - **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
 
 ## 2. The world
@@ -105,25 +108,38 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### PoE2: level generation past Act 1 (Steam build 26744644)
 
-- **Known:** `lg.ps1 poe2 census` runs the generator over the 436 WorldAreas rows with topologies; 411 generate, 104
-  of the 110 campaign rows (PORTING-POE2.md waves 88, 91).
+- **Known:** `lg.ps1 poe2 census` runs the generator over the 436 WorldAreas rows with topologies; 417 generate
+  (PORTING-POE2.md waves 88, 91, 100: edge priorities, quoted FileGroups, the EndgameMaps check, generator +0xb).
   Only Act 1's four captured areas are checked.
-  The 88 later campaign areas are served behind `Game_POE2_LATER_ACTS=1` (wave 90), not seen live; 84 generate at
-  seed 1, and the other four send the player to a town.
-  The Act 2 caravan's way out is one exit to the parked stop; Act 4's port places no exit (the World panel covers it).
+  The 88 later campaign areas are served behind `Game_POE2_LATER_ACTS=1` (wave 90), not seen live; G4_3_2 and P3_6
+  still send the player to a town.
+  The later towns' NPCs, vendors, varieties and packs are generated (wave 99, `*-later.json`); the caravan's 26
+  ExitTransition objects are mapped to its connections, one exit to each destination at each ramp.
+  Act 4's port places no exit (the World panel covers it).
 - **Start:** a seed-1 trace of each act's first areas (`Game_POE2_TOUR`, then `lg.ps1 poe2 diff`), of `MapCrypt 1`
-  and `P3_1 1` for the league rolls, and of `G2_7 1` or `G3_12 1` for `MatchAllTileKeys`; the client's exit labels for
-  multi-entrance rooms.
-  The four later areas that do not generate: G2_10_1 (dungeon edges of several priorities; the shuffle `0x141fb78d0`
-  is decoded, the order of the group vector by priority is not; also MapSeepage, MapWaywardIsle), G4_3_2 (no tile for
-  `Ledges_8_01.arm` slot (5, 2); the client's tile store lookup needs reading), P3_5 (no files for group "Upper") and
-  P3_6 ("Could not fix heights", also three maps).
-  The Act 2–4 town NPCs and packs: regenerate `server-objects.json` with `POE2_EXTRA_OBJECTS` and
-  `monster-varieties.json` with `POE2_LATER_ACTS=1`, then check them live (a wrong component list can crash the
-  client); the later towns' waypoint types (Act 3's `WaypointTimePresent`).
-  Which of the caravan's 26 ExitTransition objects goes where; Act 4's boat travel (its UI and message).
+  and `P3_1 1` for the league rolls, of `G2_7 1` or `G3_12 1` for `MatchAllTileKeys`, of `G2_10_1 1` and `P3_5 1` for
+  wave 100's priorities and FileGroups; the client's exit labels for multi-entrance rooms.
+  The TerrainPlugins hooks (wave 100): ShipPlugin's `G4_ship` sub-area in the Act 4 areas, PairedRoomLayout +0x40
+  (P3_5, MapAlpineRidge, MapKarst), Sanctum, Ultimatum, TreasureVault, IncursionTemple (it needs server state); where
+  generator +0xd (the map_boss swap) becomes 1.
+  The 19 areas that stop, among them G4_3_2 (no tile for `Ledges_8_01.arm` slot (5, 2); the client's tile store
+  lookup needs reading) and P3_6 ("Could not fix heights", also three maps).
+  The live check of the later NPCs (`Game_POE2_LATER_OBJECTS`, then `all`); which caravan ramp the real server opens
+  and the exit index; the later acts' monster skill and emerge tables; the later towns' waypoint types (Act 3's
+  `WaypointTimePresent`); Act 4's boat travel (its UI and message).
   Then `Game_POE2_LATER_ACTS` on by default.
 - **Done when:** every campaign area generates, matches a capture, and is served.
+
+### PoE2: the endgame and the Atlas panel (Steam build 26744644)
+
+- **Known:** behind `Game_POE2_ENDGAME=1` the hub, a server-side Atlas (ours, not the client's generation), waystone
+  runs, 6 portals and map completion are built and saved (PORTING-POE2.md wave 105), not seen live.
+  The Atlas panel's C→S `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded and not handled.
+- **Start:** the S→C endgame state (nodes revealed and completed) and the device's activation message; the client's
+  own Atlas generator (`MapCellBlock`) and mapping our nodes to its Locations; packs for endgame maps
+  (`monster_varieties.py` from EndgameMaps' MonsterPacks); waystone mods in `mods.json` (domain 6) and on drops; deaths
+  consuming portals; tablets and towers (EndgameMapTablets, EndgameMapAtlasTowers) and map content.
+- **Done when:** the Atlas panel shows the character's progress and maps run from the device as in the official game.
 
 ## 3. Gameplay
 

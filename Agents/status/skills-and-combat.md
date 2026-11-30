@@ -1217,7 +1217,10 @@ and can require explicit recipes.
   key release (`0x1ad`) and a steady repeat rate.
   Monster hits on the player are split by their variety's damage types and apply chill, freeze, shock, ignite, poison
   and bleed against GameConstants' numbers, behind `Game_POE2_PLAYER_AILMENTS=1`.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95.
+  PoE2's hit and defence rules (armour, evasion with entropy, block, resistances with the act penalties, attack crits,
+  accuracy with falloff, penetration, regeneration, leech over time) are unit-tested behind
+  `Game_POE2_COMBAT_RULES=1`, not seen live; the energy shield recharges 4 s after damage.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95, 104.
 
 ## Not working yet
 

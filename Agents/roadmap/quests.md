@@ -24,9 +24,29 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start:** the reward choice window (PoE1's `0x87` analog, not found on this build; TheOutcast's three charms give
   the first today).
   The quest objects not served: the Lutebox, the Grelwood's rune spikes, the Red Vale's obelisks, the ritual altars,
-  the memorial gate and the crafting bench.
+  the memorial gate (the crafting bench and Renly's tools hand-in are wave 106's).
   The out-of-town quest NPCs: Leitis in Ogham Village (so the camp's Leitis shows), Lachlann, Una in the Grim Tangle,
   the Hooded One's talks in the tree.
   The proximity "Nearby" / "Seen" flags (the tree, the Mausoleum, ManorSeenCountBelow), the Riverbank (G1_1) prologue,
   and TheIronCount's reward offer, which no Act 1 NPCTalk row references.
 - **Done when:** Act 1 can be played through with every quest step, object and reward of the official game.
+
+### PoE2: the rest of Act 2's and Act 3's quests (Steam build 26744644)
+
+- **Known:** the Act 2 and Act 3 quests are audited (PORTING-POE2.md wave 103): boss flags and drops, hand-overs,
+  held-before flags, forced dialogues, transitions and the caravan stops' flags are built behind
+  `Game_POE2_LATER_ACTS=1`, not seen live; the later NPCs are served since wave 99.
+- **Start:** the quest objects: the Halani gate mechanisms, the Titan seals and the Rite of Flame altar, the Water
+  Goddess' fires and the Essence drop, the relic altar and the relics, the Waterways and Machinarium altars and
+  generators, the elevator and the time portal, the Sunken City entrance, and the corpse and glyph objects (the
+  suicide note, the venom, the Kuam glyph).
+  The proximity "Seen" flags with no setter (LockedGateSeen, A2FoundryEntranceSeen, G3_Town_Water_Seen,
+  AggoratEntranceSeen, G3_2_2EntranceSeenNoCrystal, TimePortalSeen) and the summon-ally flags (Alva's, Oswald's).
+  Act 3's past and present (G3InThePast is never cleared; DoryaniGoToZigguratPresentSeen has no setter).
+  The `globals.X.TriggerInteraction` / `SetStateTo` script calls (the Hooded One's reveal chain, the matriarch gate,
+  the relic altar); the reward choice window (the Venom Draughts, the charms, the belts give the first).
+  The sources of the Clan Relics, Spirit Draught 2, the Gemcrust Skull, the Burning Heart and the Soul Core
+  consumable; the Trial of the Sekhemas and the Trial of Chaos.
+  `quests.py`: its first-area rule should skip areas with RequiredFlags and never write NEVER_SET (the server filters
+  both at run time; fixing the generator means regenerating `quests.json`).
+- **Done when:** Acts 2 and 3 can be played through with every quest step, object and reward of the official game.

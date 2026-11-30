@@ -216,6 +216,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated configuration tests cover valid live edits and retaining the last valid snapshot after invalid input.
   Native passive alternatives and the compounding level formula have automated coverage.
   See [league modes](../docs/game/league-modes.md).
+- PoE2: the passive tree allocates, refunds server-side and saves, and its stats reach the sheet (live since wave 28).
+  Not seen live: weapon set nodes, the client's point counts and its connection check on allocation and refund
+  (`Game_POE2_PASSIVE_RULES=1`); the ascendancy choice (`0x41`, `/ascendancy`), its points and nodes
+  (`Game_POE2_ASCENDANCY=1`); the passives' increased damage on hits (`Game_POE2_PASSIVE_DAMAGE=1`).
+  The experience curve, monster experience, the level penalty and life and mana per level match build 26744644;
+  Resurrect sends the refilled mana.
+  With `Game_POE2_PROGRESSION_RULES=1` (not seen live): the endgame's 10 % death penalty, the level 95+ penalty, and an
+  instance that keeps its killed monsters for 6 minutes.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 24, 28, 101, 107.
 
 ## Not working yet
 
