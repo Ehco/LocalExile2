@@ -187,6 +187,7 @@ public sealed partial class InstanceSessionPoe2
         if (b.Script.ShowBar) foreach (var m in ctx.SetState("boss_life_bar", 1)) yield return m;
         foreach (var m in ctx.SetState("first_aggro", 1)) yield return m;
         foreach (var m in BossSeenFlags(b.Data?.KillFlag is { } k ? [k, .. b.Script.KillFlags] : b.Script.KillFlags)) yield return m;   // wave 97
+        if (LaterBossSeenFlags(i).ToList() is { Count: > 0 } laterSeen) foreach (var m in SetQuestFlags(laterSeen)) yield return m;   // wave 103
         if (b.Script.Arena is { DoorType: > 0 } arena) foreach (var m in ctx.SetState("door_type", arena.DoorType)) yield return m;
         if (b.Script.OnAggro is { } onAggro) foreach (var m in onAggro(ctx, now)) yield return m;
         if (b.Phase == 0 && b.Script.Phases.Count > 0)
@@ -352,6 +353,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in ctx.SetState("dead", 1)) yield return m;
         var flags = new List<string>(b.Script.KillFlags);
         if (b.Data?.KillFlag is { } kill) flags.Insert(0, kill);
+        flags.AddRange(LaterBossKillFlags(i));   // wave 103: the Act 2/3 quests' kill flags
         if (flags.Count > 0) foreach (var m in SetQuestFlags(flags)) yield return m;
         OnBossKilled?.Invoke(_monsters[i].VarietyId);
         if (b.Script.OnDeath is { } onDeath) foreach (var m in onDeath(ctx, now)) yield return m;
