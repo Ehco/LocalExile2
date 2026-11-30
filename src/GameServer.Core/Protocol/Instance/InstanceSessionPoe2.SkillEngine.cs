@@ -285,6 +285,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Damage is { } change) damage = change(cast, monster, damage);
         BeforeSkillHit(cast, monster, ref damage);
+        NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);
         var to = MonsterCell(monster, now);

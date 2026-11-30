@@ -93,18 +93,17 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> UseFlask(InstanceFlasksPoe2.UseFlask use, double now)
     {
         if (use.InventoryId != _flasks.InventoryId || _flasks.Find(use.ItemId) is not { } entry || _playerLife <= 0) return [];
-        if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges < flask.PerCharge) return [];
-        if (_flasks.Replace(entry.Id, entry.Item with { Charges = entry.Item.Charges - flask.PerCharge }) is not { } change) return [];
-        double seconds = flask.RecoveryTenths / 10.0;
-        if (flask.LifePerUse > 0) _recoveries.Add(new(InstanceCombatPoe2.LifePool, flask.LifePerUse, now, seconds));
-        if (flask.ManaPerUse > 0) _recoveries.Add(new(InstanceCombatPoe2.ManaPool, flask.ManaPerUse, now, seconds));
-        return [change];
+        if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { Flask: { } flask } type) return [];
+        // Wave 95: with the flask's mods and the player's stats (InstanceSessionPoe2.FlaskRules.cs).
+        return UseFlaskWithRules(entry, type, flask, now);
     }
 
     // The recoveries' due amounts since the last tick go into the pools (capped at the maximums): a life update (0x1cf)
     // per pool that moved.
     private IEnumerable<byte[]> FlaskTick(double now)
     {
+        // Wave 95: charge generation, the death and stun watch (charges, charms).
+        foreach (var m in FlaskRulesTick(now)) yield return m;
         if (_recoveries.Count == 0) yield break;
         bool life = false, mana = false;
         foreach (var r in _recoveries)
@@ -119,19 +118,9 @@ public sealed partial class InstanceSessionPoe2
                 (_playerMana, mana) = (Math.Min(_maximumMana, _playerMana + give), true);
         }
         _recoveries.RemoveAll(r => r.Applied >= r.Amount || _playerLife <= 0);
+        EndFullRecoveries();   // wave 95: at full life (mana) the flask's effect ends
         if (life) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (mana) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
-    }
-
-    // A kill gives every flask ChargesPerKill charges up to its maximum (0xde per flask that gained).
-    private IEnumerable<byte[]> FlaskChargesOnKill()
-    {
-        foreach (var entry in _flasks.Items.ToList())
-        {
-            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges >= flask.MaxCharges) continue;
-            int charges = Math.Min(flask.MaxCharges, entry.Item.Charges + InstanceFlasksPoe2.ChargesPerKill);
-            if (_flasks.Replace(entry.Id, entry.Item with { Charges = charges }) is { } change) yield return change;
-        }
     }
 
     // Resurrecting refills the flasks and the mana, as a town visit does.
@@ -147,8 +136,10 @@ public sealed partial class InstanceSessionPoe2
     {
         foreach (var entry in _flasks.Items.ToList())
         {
-            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges >= flask.MaxCharges) continue;
-            if (_flasks.Replace(entry.Id, entry.Item with { Charges = flask.MaxCharges }) is { } change) yield return change;
+            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { Flask: { } flask } type) continue;
+            int max = FlaskMaxCharges(entry, type, flask);   // with its mods (wave 95)
+            if (entry.Item.Charges >= max) continue;
+            if (_flasks.Replace(entry.Id, entry.Item with { Charges = max }) is { } change) yield return change;
         }
     }
 }
