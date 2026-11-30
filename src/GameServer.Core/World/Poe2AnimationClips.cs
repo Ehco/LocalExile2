@@ -1,0 +1,223 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GameServer.Core.World;
+
+/// <summary>
+/// The monsters' animation clips (data/poe2/animation-clips.json, scripts/re/poe2/animation_clips.py) and the swing timing
+/// the client plays from them (<see cref="Swing"/>; PORTING-POE2.md, "Hit timing from animation data"). A swing the data
+/// cannot time is a gap: <see cref="Swing"/> says why, and <see cref="NoteGap"/> logs it once per variety and key and
+/// counts it.
+/// </summary>
+public sealed class Poe2AnimationClips
+{
+    public const string DefaultPath = "data/poe2/animation-clips.json";
+
+    /// <summary>Whether hits follow the animation clock (env <c>Game_POE2_ANIMATION_CLOCK=0</c> turns it off: the
+    /// averaged contactMs and the half-way contact of before).</summary>
+    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ANIMATION_CLOCK") != "0";
+
+    public sealed record Pattern(string? Shape, string? Direction, double Rotation, double Angle, double Length, double Width,
+        double XScale, double[] Offset, double[] LocalOffset, double[][] Keys, bool Stage = false);
+
+    public sealed record Clip(int Length, Dictionary<string, int[]>? Events = null, int[]? Trail = null, int[]? Slow = null,
+        Pattern[]? Patterns = null);
+
+    public sealed record Rig(string? Amd, Dictionary<string, Clip> Clips);
+
+    public sealed record Entry(string Clip, double? Weight = null, double? Speed = null,
+        [property: JsonPropertyName("attack_time")] double? AttackTime = null,
+        [property: JsonPropertyName("min_speed")] double? MinSpeed = null,
+        [property: JsonPropertyName("max_speed")] double? MaxSpeed = null,
+        [property: JsonPropertyName("min_duration")] double? MinDuration = null,
+        [property: JsonPropertyName("max_duration")] double? MaxDuration = null,
+        [property: JsonPropertyName("max_slow_time")] double? MaxSlowTime = null,
+        double? Variation = null, string[]? Other = null);
+
+    public sealed record Key(Entry[]? Pool = null, Entry[][]? Then = null, string? Ref = null);
+
+    public sealed record Variety(string[] Aos, bool? SlowToIdle, bool UsesAnimationLength, Dictionary<string, Key> Acts,
+        Dictionary<string, string>? Skills = null);
+
+    /// <summary>The ACT key a variety's GrantedEffects row plays (its Animation row's Id), or null.</summary>
+    public string? KeyOf(string varietyId, int effect) =>
+        _varieties.TryGetValue(varietyId, out var v) && v.Skills?.GetValueOrDefault(effect.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } k ? k : null;
+
+    sealed record FileData(string? Build, Dictionary<string, JsonElement>? Animations, Dictionary<string, Rig>? Rigs,
+        Dictionary<string, Variety>? Varieties);
+
+    readonly Dictionary<string, Variety> _varieties;
+    readonly Dictionary<string, Rig> _rigs;
+    readonly Dictionary<string, (int Row, bool Second)> _animations;
+
+    public Poe2AnimationClips(Dictionary<string, Variety> varieties, Dictionary<string, Rig> rigs,
+        Dictionary<string, (int Row, bool Second)> animations)
+    {
+        _varieties = new(varieties, StringComparer.OrdinalIgnoreCase);
+        _rigs = new(rigs, StringComparer.OrdinalIgnoreCase);
+        _animations = new(animations, StringComparer.Ordinal);
+    }
+
+    public static readonly Poe2AnimationClips Empty = new([], [], []);
+
+    public int VarietyCount => _varieties.Count;
+
+    static Poe2AnimationClips? _shared;
+
+    /// <summary>The file at <see cref="DefaultPath"/>, loaded once (empty without it).</summary>
+    public static Poe2AnimationClips Shared => _shared ??= Load();
+
+    static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    public static Poe2AnimationClips Load(string path = DefaultPath) => File.Exists(path) ? Parse(File.ReadAllText(path)) : Empty;
+
+    public static Poe2AnimationClips Parse(string json)
+    {
+        var f = JsonSerializer.Deserialize<FileData>(json, JsonOptions);
+        var animations = new Dictionary<string, (int, bool)>();
+        foreach (var (id, v) in f?.Animations ?? [])
+            if (v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 2)
+                animations[id] = (v[0].GetInt32(), v[1].GetBoolean());
+        return new(f?.Varieties ?? [], f?.Rigs ?? [], animations);
+    }
+
+    public Variety? VarietyOf(string id) => _varieties.GetValueOrDefault(id);
+
+    public Clip? ClipOf(string ao, string clip) => _rigs.TryGetValue(ao, out var r) ? r.Clips.GetValueOrDefault(clip) : null;
+
+    /// <summary>A swing as the client plays it: the clip, its length, when its hit lands and how long it lasts (seconds
+    /// after the action starts, before the action-speed factor, which <see cref="ActionClock"/> applies), and the event
+    /// that gave the hit ("sweep" for a damage pattern, else the event's name).</summary>
+    public sealed record SwingTiming(string Ao, string Clip, int LengthMs, double ContactSeconds, double DurationSeconds, string Source);
+
+    /// <summary>
+    /// The timing of a monster's action <paramref name="key"/> (an ACT key: Melee, Snipe, a skill's Animation), or the
+    /// gap that stops it. <paramref name="sequence"/> is the action sequence its 0x1c8 carries (the selector's seed).
+    /// <paramref name="model"/> the .ao the monster object names (Animated), when the server set one; without it every
+    /// AOFile of the variety must agree. <paramref name="facing"/> and <paramref name="target"/> (cells, from the
+    /// monster) place a damage pattern's sweep. <paramref name="attackSeconds"/> is the requested duration for a variety
+    /// that does not time its actions by the clip (action_attack_or_cast_time_uses_animation_length unset).
+    /// </summary>
+    public (SwingTiming? Timing, string? Gap) Swing(string varietyId, string key, ushort sequence, string? model,
+        (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee)
+    {
+        if (!_varieties.TryGetValue(varietyId, out var v)) return (null, "no clips for the variety");
+        if (!v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return (null, $"no ACT key {key}");
+        if (k.Then is { Length: > 0 }) return (null, $"{key} is a 'then' chain (its order of play is not known)");
+        if (pool.FirstOrDefault(e => e.Other is { Length: > 0 } || e.Speed is not null || e.Variation is not null) is { } odd)
+            return (null, $"{key}: ACT modifier not modelled on {odd.Clip}");
+        var aos = model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos;
+        if (aos.Length == 0) return (null, "no AOFiles");
+        SwingTiming? first = null;
+        foreach (var ao in aos)
+        {
+            var (t, gap) = SwingOn(v, ao, key, pool, sequence, facing, target, attackSeconds, melee);
+            if (t is null) return (null, gap);
+            if (first is null) first = t;
+            else if (Math.Abs(first.ContactSeconds - t.ContactSeconds) > 1e-6 || Math.Abs(first.DurationSeconds - t.DurationSeconds) > 1e-6)
+                return (null, $"{key}: its AOFiles time it differently and the object names none");
+        }
+        return (first, null);
+    }
+
+    (SwingTiming?, string?) SwingOn(Variety v, string ao, string key, Entry[] pool, ushort sequence, (double X, double Y) facing,
+        (double X, double Y) target, double attackSeconds, bool melee)
+    {
+        var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
+        if (clips.Any(c => c is null)) return (null, $"{key}: clip missing in {ao}");
+        // The requested duration: the clip's own length when the actor times its actions by the animation (Monster.ot's
+        // action_attack_or_cast_time_uses_animation_length), else the attack time.
+        var allowed = new (uint, bool)[pool.Length];
+        for (int n = 0; n < pool.Length; n++)
+        {
+            var e = pool[n];
+            double length = clips[n]!.Length / 1000.0, duration = v.UsesAnimationLength ? length : attackSeconds;
+            double speed = duration > 0 ? length / duration : 1;
+            bool ok = !(e.MinDuration is { } a && a > duration) && !(e.MaxDuration is { } b && duration >= b)
+                && !(e.MinSpeed is { } c && c > speed) && !(e.MaxSpeed is { } d && speed >= d);
+            allowed[n] = ((uint)Math.Max(0, Math.Round(e.Weight ?? 1)), ok);
+        }
+        int pick = Poe2AnimationClock.Select(sequence, allowed);
+        if (pick < 0) return (null, $"{key}: no pool entry passes");
+        var entry = pool[pick];
+        var clip = clips[pick]!;
+        double period = v.UsesAnimationLength ? clip.Length / 1000.0 : attackSeconds;
+        int? contactMs = null;
+        string source;
+        // The clip's "contact" event first: the strike frame the animator set, which the client fires as the swing's
+        // gameplay event (live 2026-11-30, scripts/re/frida/poe2-hit-timing.js: UrchinHag1's attack_01 contact at 697 ms,
+        // fired 697-698 ms into the action). Without one, a melee clip's Circle sweep reaching the target.
+        if (clip.Events?.GetValueOrDefault("contact") is { Length: > 0 } contacts)
+        {
+            contactMs = contacts[0];
+            source = "contact";
+        }
+        else if (melee && clip.Patterns is { Length: > 0 } patterns)
+        {
+            double? best = null;
+            foreach (var p in patterns)
+                if (Poe2AnimationClock.SweepProgress(p, facing, target) is { } progress
+                    && Poe2AnimationClock.FractionAt(p.Keys, progress) is { } fraction)
+                    best = Math.Min(best ?? double.MaxValue, fraction);
+            if (best is null)
+                return (null, patterns.Any(p => p.Shape == "Circle" && p.Direction is "Left" or "Right")
+                    ? $"{key}: {entry.Clip}'s sweep does not cover the target's bearing"
+                    : $"{key}: {entry.Clip}'s damage pattern ({string.Join(", ", patterns.Select(p => $"{p.Shape}/{p.Direction}").Distinct())}) is not ported");
+            contactMs = (int)Math.Round(best.Value * clip.Length);
+            source = "sweep";
+        }
+        else return (null, $"{key}: {entry.Clip} has no contact event{(melee ? " and no damage pattern" : "")}");
+        bool clamped = _animations.TryGetValue(key, out var row)
+            ? v.SlowToIdle == true && !row.Second || Poe2AnimationClock.AlwaysClamped(row.Row)
+            : v.SlowToIdle == true;
+        int? slowBegin = clip.Slow is { Length: 2 } s ? s[0] : null, slowEnd = clip.Slow is { Length: 2 } s2 ? s2[1] : null;
+        if (Poe2AnimationClock.EventSeconds(clip.Length, contactMs.Value, period, clamped, slowBegin, slowEnd, entry.AttackTime,
+                entry.MaxSlowTime) is not { } contact)
+            return (null, $"{key}: {entry.Clip} cannot be timed");
+        double busy = clamped && period < clip.Length / 1000.0 ? clip.Length / 1000.0 : period;
+        return (new SwingTiming(ao, entry.Clip, clip.Length, contact, Math.Max(busy, period), source), null);
+    }
+
+    /// <summary>
+    /// The startup report: for every variety with a Melee key, whether its swing (sequence 0xffff, as the server sends
+    /// its 0x1c8, a target <paramref name="targetCells"/> straight ahead) is timed by its sweep, its contact event, or is a
+    /// gap, and the gaps counted by reason (the reason's text before the clip name).
+    /// </summary>
+    public (int Varieties, int Sweep, int Contact, Dictionary<string, int> Gaps) MeleeCoverage(double targetCells = 6)
+    {
+        int n = 0, sweep = 0, contact = 0;
+        var gaps = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (id, v) in _varieties)
+        {
+            if (!v.Acts.ContainsKey("Melee")) continue;
+            n++;
+            var (t, gap) = Swing(id, "Melee", 0xffff, null, (0, targetCells), (0, targetCells), 1, melee: true);
+            if (t?.Source == "sweep") sweep++;
+            else if (t is not null) contact++;
+            else
+            {
+                string reason = gap!.Contains(": ") ? gap[(gap.IndexOf(": ", StringComparison.Ordinal) + 2)..] : gap;
+                reason = System.Text.RegularExpressions.Regex.Replace(reason, @"^\S+('s)? ", "");
+                gaps[reason] = gaps.GetValueOrDefault(reason) + 1;
+            }
+        }
+        return (n, sweep, contact, gaps);
+    }
+
+    // ---- Gaps ---------------------------------------------------------------------------------------------------------
+
+    static readonly ConcurrentDictionary<string, string> Gaps = new(StringComparer.Ordinal);
+
+    /// <summary>Where gap lines go (the Gateway's console; null: nowhere).</summary>
+    public static Action<string>? Log { get; set; }
+
+    /// <summary>Records a gap once per <paramref name="what"/> (variety and key); the first time it is logged.</summary>
+    public static void NoteGap(string what, string reason)
+    {
+        if (Gaps.TryAdd(what, reason)) Log?.Invoke($"[poe2] animation clock gap: {what}: {reason}");
+    }
+
+    /// <summary>The gaps met so far, by variety and key.</summary>
+    public static IReadOnlyDictionary<string, string> GapsSeen => Gaps;
+}
