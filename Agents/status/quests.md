@@ -53,7 +53,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   See [opening encounter](../docs/protocol/12-quests.md#opening-encounter-2026-10-25).
 - PoE2: the Act 1 bosses drop their quest items once (wave 71), and boss kills set their quest flags (wave 76); the
   bosses are behind `Game_POE2_BOSSES=1` and not seen live.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
+  The Act 1 quests are audited step by step (not seen live): the NPCs' "met" flags are set, Renly moves from the gate
+  to the forge, the boss "seen" flags are set at a fight's start, quest items handed over in a dialogue leave the
+  inventory, gem rewards come at their reward level with the offer's gold, and the act's end lights G2_1's waypoint
+  (and travels there with `Game_POE2_QUEST_TRAVEL=1`).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 71, 76, 97.
 
 ## Not working yet
 

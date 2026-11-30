@@ -34,8 +34,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   connection, not seen live.
 - **Start:** whether Exit to Character Selection returns to the character list; read the leave message's report
   (`0x355`, about 868 bytes); `0x62` modes 2 and 3 with a controller.
-  The passive tree's alternative Choose / Confirm ids are in [progression.md](progression.md).
-  Charms: they trigger on the player's own ailments, which no monster applies yet.
+  The passive tree's alternative Choose / Confirm are in [progression.md](progression.md).
+  The Act 2 caravan's stop travel (C→S `0x143`, wave 90): what the client expects back (the server answers `0x2f1`
+  at once; the real server likely plays the 5 s travel first).
 - **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
 
 ## 2. The world
@@ -104,18 +105,24 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### PoE2: level generation past Act 1 (Steam build 26744644)
 
-- **Known:** `lg.ps1 poe2 census` runs the generator over the 436 WorldAreas rows with topologies; 299 generate, 94
-  of the 110 campaign rows (PORTING-POE2.md wave 88).
-  Only Act 1's four captured areas are checked, and `Poe2Areas` lists Act 1 only, so the Gateway serves no later area.
-  The Act 2 caravan town (`G2_town`) and Act 4's port (`G4_town`) place no AreaTransition object: their 26 and 16
-  connections are travelled another way.
-- **Start:** a seed-1 trace of each act's first areas (`Game_POE2_TOUR`, then `lg.ps1 poe2 diff`) and the client's
-  exit labels for multi-entrance rooms.
-  The PoE2 league feature rolls (`0x141e311a0`, decoded, not ported; every endgame map and Interlude 3), with a map
-  trace for what the features place.
-  Overlay `required=` (G2_8, G4_7) and `MatchAllTileKeys` overlays (G2_7, G2_12, G3_12, P2_3), dungeon edges of
-  several priorities (G2_10_1), G4_3_2's missing coral tile.
-  How the Act 2 and Act 4 towns' exits work; then `Poe2Areas` for the later acts.
+- **Known:** `lg.ps1 poe2 census` runs the generator over the 436 WorldAreas rows with topologies; 411 generate, 104
+  of the 110 campaign rows (PORTING-POE2.md waves 88, 91).
+  Only Act 1's four captured areas are checked.
+  The 88 later campaign areas are served behind `Game_POE2_LATER_ACTS=1` (wave 90), not seen live; 84 generate at
+  seed 1, and the other four send the player to a town.
+  The Act 2 caravan's way out is one exit to the parked stop; Act 4's port places no exit (the World panel covers it).
+- **Start:** a seed-1 trace of each act's first areas (`Game_POE2_TOUR`, then `lg.ps1 poe2 diff`), of `MapCrypt 1`
+  and `P3_1 1` for the league rolls, and of `G2_7 1` or `G3_12 1` for `MatchAllTileKeys`; the client's exit labels for
+  multi-entrance rooms.
+  The four later areas that do not generate: G2_10_1 (dungeon edges of several priorities; the shuffle `0x141fb78d0`
+  is decoded, the order of the group vector by priority is not; also MapSeepage, MapWaywardIsle), G4_3_2 (no tile for
+  `Ledges_8_01.arm` slot (5, 2); the client's tile store lookup needs reading), P3_5 (no files for group "Upper") and
+  P3_6 ("Could not fix heights", also three maps).
+  The Act 2–4 town NPCs and packs: regenerate `server-objects.json` with `POE2_EXTRA_OBJECTS` and
+  `monster-varieties.json` with `POE2_LATER_ACTS=1`, then check them live (a wrong component list can crash the
+  client); the later towns' waypoint types (Act 3's `WaypointTimePresent`).
+  Which of the caravan's 26 ExitTransition objects goes where; Act 4's boat travel (its UI and message).
+  Then `Game_POE2_LATER_ACTS` on by default.
 - **Done when:** every campaign area generates, matches a capture, and is served.
 
 ## 3. Gameplay

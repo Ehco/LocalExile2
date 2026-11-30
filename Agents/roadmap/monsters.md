@@ -36,18 +36,30 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   A basic action is `0x1c8` with skill id `HASH16 & 0x3fff` (statically; waves 80, 89): emerge monsters rise and
   bosses play their stances behind `Game_POE2_BOSS_BASIC_ACTIONS=1`, none seen live.
   Stun follows the game data and the actor animation `0x1fc` is decoded (wave 82, behind `Game_POE2_STUN=1`).
-  The stun bar's fill is the Actor's poise state (`+0x4e8`), read only in the creation blob: no update message for it
-  was found.
-- **Start:** the live checks of waves 80, 82 and 89 (does the client accept the basic action ids?).
-  The stun bar's value message (Frida on `0x142156c70` against a real stun); freeze and electrocute bars.
+  The stun bar fills from `0x1cd`'s four build-up bytes, with freeze and electrocute (wave 92, behind
+  `Game_POE2_STUN_BAR=1`); monster hits on the player carry their variety's types and ailments (wave 92); regular
+  monsters use their whole skill set (wave 96, behind `Game_POE2_MONSTER_SKILLS=1`); monster mods act, auras, grounds
+  and the glow behind `Game_POE2_MONSTER_MODS=1` (wave 98).
+  None of these is seen live.
+- **Start:** the live checks of waves 80, 82, 89, 92, 96 and 98 (does the client accept the basic action ids, a
+  regular monster's full Actor skill list, the build-up bytes, the glow buff?).
+  "Primed for stun": the client primes at 10 / 30 / 40 / 50 % build-up for normal / magic / rare / unique
+  (`0x141e5829c`, wave 92), the code at poe2db's 40 / 50 / 60 / 70 % (`StunPoe2.PrimedShare`); settle it live.
+  Freeze and electrocute from attacks (attack damage is not split by type yet), pin (byte 3 is never sent), the
+  player's own poise bytes on monster hits.
+  Monster Power per variety (poe2db: 0.5 to 3; wave 95 uses 1, which sets the flask charges per kill).
   The action end S→C `0x1ca` (its layout), so an emerge or stance ends cleanly.
   Bosses burrowing and emerging through the framework (the Devourer's Emerge3 / Submerge).
-  Boss hits on the player with their damage type and ailments (wave 89 records them in the audit's `--json`), and the
-  ground damage over time of the vomit and breath moves; the six `UNSURE` moves of `boss_skill_audit.py`; PoB floors
-  the monster damage table before the multiplier, we do not.
+  Boss hits on the player with each move's own damage type and ailments (wave 92 uses the variety's; wave 89 records
+  them in the audit's `--json`), and the ground damage over time of the vomit and breath moves; the six `UNSURE` moves
+  of `boss_skill_audit.py`; PoB floors the monster damage table before the multiplier, we do not.
+  Regular monster skills: multi-projectile spreads, cones and lasers (circles today), curses on the player, the Vile
+  Hag's revive, the ranged larva's `multistage` 2 (mobile after emerging?).
+  Monster mods: monster energy shield, the enemy auras and the other daemon mods (beacons, volatile plants, mana
+  siphon, healing nova …), the grounds' client build-up art.
   Strongboxes with their monster waves (wave 68 leaves them out).
-- **Done when:** bosses burrow and emerge, the stun bar fills, boss hits carry their ailments, and strongboxes spawn
-  their waves as in the official game.
+- **Done when:** bosses burrow and emerge, the stun bar fills, boss hits carry their ailments, monsters use their
+  skills and mods, and strongboxes spawn their waves as in the official game.
 
 ## 4. Server design
 

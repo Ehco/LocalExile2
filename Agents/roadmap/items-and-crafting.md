@@ -114,6 +114,17 @@ features.
 - **Done when:** runes and soul cores drop, socket and show their stats, omens and catalysts work, and Jeweller's
   Orbs change a socketed gem's sockets.
 
+### PoE2: flasks and charms live (Steam build 26744644)
+
+- **Known:** flasks follow the data's rules and charms trigger on their implicit behind `Game_POE2_CHARMS=1`
+  (PORTING-POE2.md waves 92, 95); none of it is seen live.
+  Monster Power per variety is 1 (see [monsters.md](monsters.md)).
+- **Start:** the live checks of wave 95 (charges per kill, a Golden Charm on a rare kill, `Game_POE2_FLASK_BUFF=1`)
+  and wave 92's flask bar move; guard (charm and flask prefixes), the minion flask heal, the Golden Charm's rarity on
+  drops, the slow and curse charms, charm resistances on the player's defences; whether PoE2 refreshes an active
+  flask effect instead of stacking recoveries.
+- **Done when:** flasks and charms behave as in the official game, with their charges, buffs and immunities shown.
+
 ## 4. Server design
 
 - **Editable game data and limits:** the SQLite overlay, snapshot/reload foundation, mod roll ranges and item limits are

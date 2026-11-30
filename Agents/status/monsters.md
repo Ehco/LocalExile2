@@ -129,7 +129,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Game_POE2_STUN=1`.
   Monster bodies, routing round them, a drift bound, a resync and body-edge melee reach are written and off by default
   (`Game_POE2_MONSTER_CROWD=1`, `Game_POE2_MONSTER_BODY_REACH=1`, `Game_POE2_MONSTER_RESYNC`).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78, 80, 82, 85, 89.
+  The stun bar fills from the four build-up bytes at the end of `0x1cd` (heavy stun, freeze, electrocute, pin), with
+  the client's threshold, freeze and electrocution from spells, behind `Game_POE2_STUN_BAR=1`.
+  Regular monsters fight with their whole skill set from `data/poe2/monster-skills.json` (cooldowns, casts,
+  projectiles, mortars, slams, leaps, teleports, summons, Detonate Dead, curses; immobile monsters stay put, ranged
+  ones keep their range and step back; on-death explosions), behind `Game_POE2_MONSTER_SKILLS=1`.
+  Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
+  `Game_POE2_MONSTER_MODS=1` the allied auras, grounds on death and trails roll and act, and the magic and rare glow
+  and a rare's size are sent.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78, 80, 82, 85, 89, 92, 96, 98.
 
 ## Not working yet
 

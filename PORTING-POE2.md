@@ -2899,12 +2899,58 @@ settings. Charms have no use message: they trigger on the player's own ailments,
 
 **Found, not fixed.** The passive tree's alternative Choose / Confirm are likely one id higher on this build: the
 builder `0x1409a5390` sends wire `0x364` (7 bytes) and `0x365` (5), while the code expects wire `0x363` / `0x364`
-(`InstancePassivesPoe2.ChooseAltId` `0x360`, `ConfirmAltId` `0x361`). Check live before moving them.
+(`InstancePassivesPoe2.ChooseAltId` `0x360`, `ConfirmAltId` `0x361`). Wave 93 confirmed it statically and moved them
+to `0x361` / `0x362`.
 
 **To check live.** Esc → Exit to Character Selection (the character list, or the login screen?); after entering, no
 "not framed" lines for `0x0354` or `0x02e8`, and the tutorial-done `0x23d` arrives; the option "Sprint continues with
 move input"; a flask used in town gets its charges back; any "client error report" line (find the S→C message before
 it); `0x62` modes 2 and 3 with a controller.
+
+## Wave 93 — a protocol audit: every S→C builder against its reader, the C→S ids against their builders (2026-11-30)
+
+Static work on Steam build 26744644, checked against every live log in `logs/`; nothing tried live. Code:
+`InstancePassivesPoe2.ChooseAltId` `0x360` → **`0x361`**, `ConfirmAltId` `0x361` → **`0x362`**. Tests:
+`ProtocolAuditPoe2Tests` (10). The tables are in [Agents/docs/poe2-client-messages.md](Agents/docs/poe2-client-messages.md)
+("The S→C side" and the passive rows). Scratch tools (not committed): `sigs93.py` dumped every reader of the main
+factory `0x142180510` (table `0x14218320c`) and the world factory `0x142197070`; `cscheck.py` compared the session's
+C→S `FixedLengths` with wave 87's builder list.
+
+**The "Buffer Underflow" (C→S `0x31e`).** The five reports in the logs (2026-11-29 16:09–16:23: gateway-equipcrash,
+-unequip, -armourok, -es, -wandoff) each come 0.8–1.1 s after an equipment change, after `0xde` ×2, `0x324`, one to
+three `0x2f9` and `0x1d3`. `0x324` (wire `0x327`, reader `0x141f79f90`: header, u8, 3 × (u8, u8, wstr)) and `0x1d3`
+(`0x141f7ca50`) match their builders byte for byte. What remains is the `0x2f9` component updates: the look and the
+Actor's skill change went to component 7 (PlayerClass, no data), fixed that day to Inventories 8 / Actor 9
+(`InstanceEquipmentPoe2.InventoriesComponent`). No report came after it (logs from 16:24 on: about 1,466 `0x324`, 270
+`0x2f9`, 184 `0x1d3`). **Verdict:** the underflow was the misrouted `0x2f9`, already fixed; no current message is short.
+
+**S→C.** Common reads: the object header `0x141f5a300` (u32, u32, u8, u16), compact u32 `0x1408746f0`, compact i32
+`0x141d09160` (sign bit 0x40 / 0x20 / 0x10 / 0x08 by length; the server's `CompactInt` ranges fit), wstr `0x141d08540`.
+Every builder the server has matches its reader, among them `0x1cf` (hdr, flags, u8, [ci32], [u32], [u32], [u16]),
+`0x1d3` (hdr, u8, cu32, n × (cu32, ci32)), `0x1e0` (hdr 4 4 4 4 1 1 1), `0x1eb` (flag order 0, 1, 7, 2, 3, 4, 5,
+extras, count), `0x1ec` (hdr 2), `0x1fc` (hdr 4 2) and the guild's `0x168`–`0x16c` (details `0x141f44b60`: 3 wstr,
+u64, u16). Never seen live, so only statically right: `0x6b`, `0xff`, `0x1d5`, `0x1e0`, `0x1eb` / `0x1ec`, `0x1fc`,
+`0x169`–`0x16c`.
+
+**The Life pools.** `0x1cf`'s handler `0x141d9c120` (jump table `0x141d9c354`): 0 → `+0x1a8`, 1 → `+0x200`, 2 →
+`+0x240` (with the energy shield's recharge flag), 3 → `+0x298`, 4 → `+0x2e0`, 5 → `+0x330`; the constructor
+`0x141d93aa0` ties the first three to `life_` / `mana_` / `energy_shield_recovery_per_minute` (stats 0x584–0x586). So
+mana is pool 1, as the code has (`ManaPool = 1`); wave 32's "4" was the older reading.
+
+**C→S.** Every `FixedLengths` entry was resolved against its writers. One mismatch, fixed: the tree's apply loop
+`0x1409a5390` switches on `[+0x2f0]` (mode 0: `0x3c` / `0x3e`; mode 1: `0x46` / `0x47` through `[+0x1b0]`; mode 2: the
+immediates wire **`0x364`** at `0x1409a5477`, vtable `0x1434fc540`, the class of `0x46`, u8 route, u16, u16 = 7 bytes,
+and wire **`0x365`** at `0x1409a5716`, vtable `0x1434fb5e8`, the class of `0x47`, u8 route, u16 = 5 bytes, to the
+instance with the route byte `+0x181`). The ids are raw wire ids (the same loop's `0x3c` is seen live as `003C`), so
+code `0x361` / `0x362`. With the old ids a `0x364` was split as a 5-byte Confirm and a `0x365` stopped the split. Wire
+`0x363` has no C→S builder. Both are framed only (no handler, as before). Left as they are: `0x2a` frames at 14 bytes
+against a writer sum of 11 (every live `0x2a` is 14: a nested field the signature misses), and `0x355` at 3 against 8
+(live, `0358 00` and the ~868-byte report of wave 87).
+
+**Switches.** None.
+
+**To check live.** Which tree action sends wire `0x364` / `0x365` (mode 2), and what the two u16 carry
+(`Game_POE2_TRACE=1`, no "not framed" line after it).
 
 ## Wave 39 — item mods, the Orbs of Transmutation and Augmentation (2026-11-29)
 
@@ -3384,6 +3430,63 @@ of `_47`, what `_14`, `_58`, `_76` / `_77` (one or two foreign rows with percent
 4. Where the level generation places Beira of the Rotten Pack: orange name plate and the boss bar, about 29 × the life
    of a normal one of its level (no "Buffer Underflow" on the rarity-3 blob with no mods).
 
+## Wave 98 — magic and rare monster modifiers: effects and visuals (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; not tried live. Code: `Poe2MonsterModEffects.cs` (auras, grounds,
+resistances, slow and curse shares, the stun factor), `InstanceSessionPoe2.MonsterMods.cs` (the glow, the aura tick,
+trails, grounds on death), `Poe2MonsterRarity.cs` (`ModsOn`, `CanRoll(mod, full)`, `ClientStats`, the new fields),
+one-line hooks in `InstanceSessionPoe2.cs`, `.Curses.cs`, `.SpellAilments.cs`, `.Stun.cs`, `.Buffs.cs`;
+`scripts/re/poe2/monster_mods.py` now also writes each affix's `monster` (Mods MonsterMetadata) and `aura`
+(`{buff, radius, allies}` from its BuffTemplate), additively (an older file still loads). Tests: `MonsterModsPoe2Tests`
+(17). **Data:** `data/poe2/monster-mods.json` was regenerated with this script at the merge.
+
+**Before this wave** (waves 49, 66, 67): only plain-stat mods rolled (31 suffixes; every prefix is a buff or a daemon);
+the name is Words lists 3 / 4 by the variety's tags (PoE1's scheme; MonsterVarieties has no name columns); the blob is
+ObjectMagicProperties (`0x141dd5850`), read through by the client many times live (gateway-prev10, -looktrace5,
+-bigmerge, 2026-11-29). The rarity's own mods were rechecked against `Mods.datc64`: all match.
+`monster_rarity_damage_+%_final` is 0 for magic and rare, −35 for unique.
+
+**Decoded.**
+- *The nameplate* lists the explicit mods' stats through the stat descriptions, as PoE1. PoE2's
+  `monster_stat_descriptions.csd` has 33 entries (`hexproof` "[Hexproof]", "Burns Ground on Death", "Chills Ground on
+  Death", `monster_slow_potency_+%_final`, the nova and aura texts); the rarity's own mods have no list to go in (PoE2's
+  bit 11 is a u32) and are not sent.
+- *The prefixes are daemons and buffs.* Grounds on death (MonsterBurning/Chilled/ShockedGroundOnDeath1) name
+  `GroundOnDeath/*DaemonParent` (server-only; the client's `*GroundOnDeathParent.ot` holds only the build-up effect);
+  their numbers are in GenerationType 3 mods (MonsterGroundFireOnDeath1, row 6969: 3750 %/min of max damage, radius 16,
+  6000 ms; MonsterGroundIceOnDeath1, 7087: radius 16, 6000 ms). Trails (`Monster*GroundTrail1`) name the Archnemesis
+  walker daemons; no row gives their numbers. Allied auras: MonsterPhysicalDamageAura1 / IncreasedSpeedAura1 /
+  EnergyShieldAura1 / ResistanceAura1 → BuffDefinitions 102 / 104 / 107 / 106, AuraRadius 50. Enemy auras (Temporal,
+  Hinder, PreventRecovery, FlaskRemoval → 1885, 1407, 110, 1881). Beacons, volatile plants, mana siphon, healing nova
+  and the rest are each a `MonsterMods/*` daemon.
+- *Visuals.* BuffDefinitions 82 `monster_magic_effect_buff` and 83 `monster_rare_effect_buff` exist as in PoE1, where
+  the server adds them. The rare's size is MonsterRare9 `base_actor_scale_+%` 10; the client stat `actor_scale_+%` is
+  key `0x77a` (Stats row 1913 + 1).
+
+**Built.**
+- *Always on (server only):* resistances on the player's and minions' hits (`MonsterTakenMore` × the mean over the
+  hit's types of 1 − resistance, cap 75 + `base_maximum_*`); the rarity's `curse_effect_on_self_+%_final_from_rarity`
+  (magic 0.85, rare 0.7, unique 0.5) on the curses, `hexproof` keeps them off; `slow_potency_+%_final_from_rarity` ×
+  "of Freedom" on chill and Temporal Chains; the stun threshold × (1 + `stun_threshold_+%`) × (1 +
+  `poise_threshold_+%_final_from_rarity`) (Stone Skin 3.5, rare 2.25; `MonsterStunThresholdFactor`, also with wave
+  92's bar).
+- *Behind `Game_POE2_MONSTER_MODS=1` (off by default):* the pool adds the allied auras, the grounds on death and the
+  trails; the glow (`0x1eb` row 82 / 83, infinite, right after creation); a rare's `actor_scale_+%` 10 in its creation
+  Stats; the auras every 0.5 s over the allies within AuraRadius (`0x1eb` on entering, `0x1ec` on leaving; physical
+  damage, speed, resistances; the ES aura only shows); with `Game_POE2_GROUND_EFFECTS=1` too, the ground at the corpse
+  and a trail patch every 0.5 s after 4 cells walked (r 8, 4 s, at most 8, the fire trail 1000 %/min: ours), hurting the
+  player through wave 81's grounds.
+
+**To check live** (`Game_POE2_MONSTER_MODS=1`). A magic pack glows blue and a rare gold (if the area load stops, the
+buff is the suspect); a rare is 10 % larger; an aura rare's nameplate and the aura on its pack, and the drift of allies
+under the speed aura (`track_monsters.py compare`: no stat is sent for it); whether a "Heated" / "of Flames" monster's
+nameplate shows a line for a mod with no stats; a fire-resistant rare takes less from fire spells.
+
+**Not done.** Monster energy shield, armour / evasion, accuracy, crits, armour break, leech, projectiles, chains, area
+(shown, not applied); the enemy auras and every daemon mod but the grounds; the daemon objects (the grounds' client
+build-up art). The ailments on hit against the player came with wave 92's `Game_POE2_PLAYER_AILMENTS` (the
+variety's own stats; the mods' `global_poison_on_hit`, `always_ignite` … are not read there).
+
 ## Wave 80 — monsters that wait hidden emerge near the player (2026-11-30)
 
 Static work and unit tests on Steam build 26744644; not tried live. The live symptom: in the Mud Burrow (G1_3) the
@@ -3441,7 +3544,8 @@ Code: `World/Poe2MonsterEmerge.cs`, `InstanceSessionPoe2.Emerge.cs`, two calls i
 **To check live.**
 1. The Mud Burrow's larvae drop from the ceiling with the fade-in effect when the player comes near, and only then.
 2. The ranged larvae come out of their burrows (multistage 1) and spit. They are `immobile` until multistage 2 in the
-   `.ot`, while the server's AI still chases with them, so the estimate may drift.
+   `.ot`, while the server's AI still chases with them, so the estimate may drift. (With `Game_POE2_MONSTER_SKILLS=1`
+   they stay put: wave 96's kit reads the `immobile` flag.)
 3. No action end is sent after the clip (the `0x1ca` layout is not decoded). Check that the first chase (`0x64`)
    moves the larva after its emerge.
 4. Clearfell's Lumbering Drowned and Quill Crabs play their aggro sound (a 1 in 2 roll).
@@ -3506,6 +3610,69 @@ Rotting Guard packs):
 2. `Game_POE2_MONSTER_BODY_REACH=1`: guards walk up to the player before they swing, and the swing connects.
 3. `Game_POE2_MONSTER_RESYNC=2`: the teleports before a swing look acceptable, with no client complaint about `0x1dd`.
 4. The Gateway's CPU with 20+ chasing monsters.
+
+## Wave 96 — regular monsters with their whole skill set and AI hints (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; not tried live. Code: `scripts/re/poe2/monster_skills.py` →
+`data/poe2/monster-skills.json` (123 monsters, 303 skills; it reads `monster-varieties.json` and `bosses.json`),
+`Poe2MonsterSkills.cs` (the table, the kit, the move rules), `InstanceSessionPoe2.MonsterSkills.cs` (the AI), hooks in
+`.Monsters.cs` (the kit decides before the generic melee and chase; a kit monster's generic ranged is off),
+`InstanceSessionPoe2.cs` (`DamageMonster`: on-death skills), `MonsterObjectPoe2.cs` (`Poe2Monster.Kit`), the Gateway's
+`Program.Poe2MonsterSkills.cs`. Tests: `MonsterSkillsPoe2Tests` (10).
+
+**Decoded.**
+- *What the data lacks.* MonsterVarieties names an `AISFile` (`HuhuGrubLarvae.ais` …), but no `.ais` is in the Steam
+  bundles (steamdump `--list "\.ais$"`: 0), which confirms wave 45; no MonsterSkillsShape or monster AI table exists;
+  `SummonedSpecificMonstersOnDeath` has 0 rows. Use rates, kiting and fleeing are not game data. What is: the
+  GrantedEffects with their ActiveSkills kinds, CastTime and Animation key; GEPL cooldowns; the stat sets' constant
+  stats (ranges, radii, `alternate_minion`, `number_of_monsters_to_summon`, teleport distance, the ground art); GESSPL
+  BaseMultiplier and the float spell damage; the Tags (ranged, caster, monster_barely_moves,
+  monster_has_on_death_mechanic, monster_summons_adds, raises_dead); the `.ot`'s `Pathfinding { immobile = true }`
+  (HuhuGrubLarvaeRanged1 only, freed by `SetImmobile( false )` at `multistage` 2, which the server never sets).
+- *Parts.* An effect with no Animation key that is not a melee, charge, dash or curse is fired by another skill (the
+  Porcupine Crab's `QuillCrabSpikeBurstEmptyAction` → `QuillCrabSpikeBurst`; the Scarecrow's `DTTScarecrowLeap` →
+  `GAScarecrowLeapSlam`); each part goes to the move whose Id shares the most words with it, as wave 89's audit does.
+- *On death:* by Id only (`FungusZombieExplodeOnDeath*`, `FungusZombieCausticOnDeath*`), and the Blood Carrier's and
+  Blood Cretin's unattached parts through `monster_has_on_death_mechanic`.
+- *Summons:* `alternate_minion` is a SummonedSpecificMonsters Id (the Dread Servant's skill 1050 summons
+  GraveSkeletonUnarmedStance2 ×3).
+- *Monster spell damage:* wave 78's formula with each stat set's effectiveness matches poe2db exactly (the Flesh Larva
+  at level 55, HuhuGrubLarvaeMortar: 126.9–190.4, 1.3 s cast, 2.5 s cooldown).
+
+**Built** (behind **`Game_POE2_MONSTER_SKILLS=1`**, off by default).
+- *The kit* (`Poe2MonsterSkills.Build`): every skill with level rows goes in the Actor list as id 0x102 + k, as the
+  bosses' records; the variety's melee and projectile keep their numbers and their `SkillId` moves with them (the Vile
+  Imp has 3 records instead of 2, its melee at 0x103). A move per self-started skill: melee, projectile, mortar (40),
+  area (a slam at reach, a spell area at 30 × (1 + %), rains at shot range), dash (10–40 cells), teleport (player
+  within 15), summon (40, needs a dormant child), Detonate Dead (a corpse within 10 of the target), curse (30, 8 s
+  minimum), action (howls and buffs). Not used: revives, raise-dead, spawn_object, stances, walk_emerge. An attack hits
+  for the monster's hit × (1 + BaseMultiplier); a spell by the formula × `Game_POE2_MONSTER_DAMAGE` × the rarity's
+  share. The action time is the CastTime unless it is the default 1000 ms (always for a spell); a hit lands at 60 %.
+- *The AI*, at each free decision once aggroed: a ready cooldown move (cooldowns start at a random point of their
+  first half, so packs do not fire together); else an everyday ranged move when out of melee reach; in reach, an even
+  roll between the swing and an alternative; an immobile monster stands; a ranged or caster monster steps 10 cells back
+  from a player within max(reach + 4, 35 % of its range), at most every 3 s, and walks to 80 % of its range; a melee
+  monster chases as before. Projectiles join wave 45's shots; areas, mortars, detonations and leap landings hit a
+  circle (`0x1cd`, then the damage); a leap moves the estimate; a teleport sends `0x1dd`; a summon wakes the nearest
+  dormant children; a ground skill lays wave 81's ground (with `Game_POE2_GROUND_EFFECTS=1`); on death each on-death
+  skill hits round the corpse after 0.4 s.
+- *Gateway:* non-boss monsters with an entry get the kit; each summoner gets count × 2 dormant children (60 per area
+  at most).
+- **`Game_POE2_MONSTER_DEATH_ACTIONS=1`** (off) also sends the dead monster's `0x1c8` with its death skill (a corpse's
+  action is unproven).
+
+No new S→C message: `0x1c8`, `0x1cd`, `0x1cf`, `0x1dd`, `0x2f7`, `0x64`.
+
+**To check live.** 1. The main risk: does the client accept a regular monster's full Actor list on entering
+Clearfell, and play the melee at its moved id? 2. The Mud Burrow's ranged larvae stay in their burrow and their mortar
+(`0x1c8` 0x103) plays and lands. 3. Whether the client plays the triggered parts itself (the crab's spike burst, the
+Arbalest's multishot, the Witch's teleport with and without our `0x1dd`, the Dread Servant's skeletons). 4. The Fungal
+Zombie's explosion (`0x1cd` from a corpse), also with `Game_POE2_MONSTER_DEATH_ACTIONS=1`. 5. The kiting distance and
+step-back rate (ours).
+
+**Not done; ours.** Use rates, the kite rule, the default radius (12 units), the summon, dash and teleport ranges and
+the on-death delay are ours. Not modelled: multi-projectile spreads, cones and lasers (circles), curses on the player
+(the action only), the Vile Hag's revive, the larva's `multistage` 2.
 
 ## Wave 77 — the Act 2 and Act 3 bosses, scripted on the boss framework (2026-11-29)
 
@@ -4289,6 +4456,79 @@ MudBurrower, PoE1's `0x87` analog not looked for on this build); the Crowbell's 
 areas we do not serve); the Gembloom Skull's "create item" part of its script; the held flag on picking a quest item
 up from the ground.
 
+## Wave 97 — the Act 1 quest audit: quests, NPC dialogue, rewards (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; not tried live. Code: `Poe2QuestTriggers` (transition flags per
+NPC type, boss "seen" flags, the script parsers), `ServerObjectPoe2.TransitionFlag`, `InstanceSessionPoe2.QuestScripts.cs`,
+`GiveQuestReward`, a line in `StartFight`; `quests.py` (offers' `gold` and RewardOrder, `npcMetFlags`, the side-area
+rule for `granted`). Tests: `Act1QuestsPoe2Tests` (9), the several-items test of `QuestItemsPoe2Tests`. **Data:**
+`data/poe2/quests.json` was regenerated (G1_10 no longer grants IronCountKilled, the Act 1 Kalguur sub-area no longer
+grants its catacomb flag, offers carry `gold`, `npcMetFlags` for 249 NPCs).
+
+**Sources.** Quest (rows 0–11 Act 1), QuestStates (0–113), QuestRewardOffers / QuestRewards, NPCs (`QuestFlags`: the
+"met" flag), NPCTalk, WorldAreas; the `.ot` scripts of Renly, RenlyIntro, Una, UnaAfterHealHoodedMentor and the Hooded
+One; poe2db's quest pages for the rewards. The client builds the quest tracker from the flags itself (the QuestStates
+row); no tracker message is needed. The only flag request in the live logs is `0x23d` (codes 2, 7, 12, 16, all known).
+
+**Decoded.**
+- *"Talk to the Blacksmith" with no blacksmith:* Renly.ot's `create_untransitioned` hides him (DisableRendering,
+  HideMinimapIcon, DisableTargetable), and the server created every NPC untransitioned, so the forge Renly was never
+  seen; RenlyIntro at the gate was the only Renly. Both key on `Met-Renly`: Renly's `create_transitioned` shows him at
+  the forge, RenlyIntro's hides RenlyIntro.
+- *Met flags* (NPCs `QuestFlags`: Met-Renly rows 275–278, Met-Una, Met-Finn, Met-HoodedOne, Met-Leitis) were never set,
+  so the gossip options that need them never showed.
+- *Rewards:* QuestRewardOffers `_14` is the offer's gold (MudBurrower 100, CaravanRescue 200, the Act 2 offers 400). The
+  untiered `SkillGemUncut` / `SupportGemUncut` rewards carry a RewardLevel that poe2db shows as the item level (iLv4;
+  the Executioner's iLv15 is "Uncut Skill Gem Level 5", as the DropLevel curve says); they were given at tier 0.
+- *Quest items handed over:* the QuestItems "used" flag is often set by a dialogue (UnaLuteQuestDeliveredLute,
+  TreeOfSoulsRedValeRunesForged, RingOfTheCountUsed); the item stayed in the inventory.
+- *Script calls in Act 1's NPCTalk:* the Hooded One's options 7 (`EnableWaypoint(G2_1)`) and 8 (the same,
+  `AreaTransitionTo(G2_1, false, 0.1)`, `FinishNPCChat()`); `ForceInteractWithNPC(globals.una_injured /
+  hooded_one_injured)`; DirtyTransition, SendOpenScreen, IdentifyItems.
+- *Granted flags:* Root Hollow (G1_10, level 15, off the level 4 Grelwood) required IronCountKilled, so walking in
+  completed The Mad Wolf of Ogham early.
+
+**Built.**
+- The met flag is set at the end of a dialogue; NPCs with a transition flag (Renly and RenlyIntro: Met-Renly; Una and
+  UnaAfterHealHoodedMentor: UnaLuteQuestDeliveredLute; HoodedMentorOldForestInTree: TreeOfSoulsMentorReleased) are
+  created transitioned (2) or not (1), again when it changes; Renly moves to the forge once the window is gone.
+- Quest items whose used flag is set leave the inventory with their held flags; the forced dialogues open.
+- `EnableWaypoint` activates the waypoint (G2_1), so the World panel can travel there. **`Game_POE2_QUEST_TRAVEL=1`**
+  (off by default) also runs `AreaTransitionTo`; G2_1 is only served with wave 90's `Game_POE2_LATER_ACTS=1`.
+- The boss "seen" flags are set at a fight's start (needs `Game_POE2_BOSSES=1`, as every kill flag does).
+- `GiveQuestReward`: an untiered uncut gem becomes `Poe2Drops.UncutFor(kind, RewardLevel)` at that item level; the
+  offer's gold is paid (`0x2db`); charms are made as flasks; an offer of several items gives the first in RewardOrder
+  (the choice window's message is not found).
+- `quests.py`: an area more than 5 levels above its lowest non-town connection grants nothing.
+
+**Audit, by quest** (QuestStates steps; "bosses" means `Game_POE2_BOSSES=1`).
+- *Reaching Clearfell:* works from the camp (G1_1, the Riverbank, is not served; the camp grants MillerDefeated);
+  Renly's reward is fixed (Uncut Skill Gem, Level 1).
+- *Treacherous Ground:* works; "Kill the Devourer" fixed (bosses); the reward is an Uncut Support Gem at iLv4 + 100 gold.
+- *Secrets in the Dark:* the tree's ProximityTrigger is client-side (no server trigger); the Red Vale's obelisks are
+  missing; the runes leave the inventory at Renly; the Grelwood rune spike objects are missing (the Spikes' right-click
+  sets TreeOfSoulsMentorReleased, wave 50's shortcut); HoodedMentorOldForest has no talks in the table.
+- *The Mysterious Shade:* the Grim Tangle's roots and Una's summon object are not served; the revival's forced
+  dialogues work and the ring is taken.
+- *Finding the Forge:* Renly 24 sets nothing and the crafting bench is not served.
+- *The Lost Lute:* the Lutebox quest chest is not served (the lute needs `Game_POE2_QUEST_FLAGS`); the delivery takes
+  the lute and Una holds it; the 2 respec points are not modelled.
+- *Sorrow Among Stones:* the seen flags are fixed (bosses); the "Nearby" proximity flags and the memorial gate are
+  missing; Lachlann's NPC and his reward option are not in `server-objects.json` (no G1_7 capture).
+- *Ominous Altars:* the ritual altars are missing; the King in the Mists' seen flag is fixed; TheOutcast gives its
+  first charm (Ruby).
+- *The Trail of Corruption:* works with bosses; Leitis in Ogham Village is not served, so the camp's Leitis stays
+  hidden and her reward (now Uncut Skill Gem Level 5 at iLv15) is unreachable.
+- *The Mad Wolf of Ogham:* ManorSeenCountBelow (proximity) is missing; the kill works with bosses; "Travel East" lights
+  G2_1; no Act 1 NPCTalk row offers TheIronCount's reward.
+
+**To check live.** 1. A new character: RenlyIntro at the gate; after his dialogue closes he goes and Renly stands at
+the forge; watch for a script error from `globals.renly_intro` on a later entry. 2. Re-entry with Met-Renly: Renly at
+the forge, nobody at the gate. 3. The Miller's and Treacherous Ground's rewards (the gem, +100 gold, the gem cuts a
+support). 4. Finn's and Una's Renly gossip. 5. The lute leaves on delivery and Una idles with it. 6. With bosses on,
+"Kill the Devourer" when the fight starts. 7. "Travel East" lights the Vastiri Outskirts pin; with
+`Game_POE2_QUEST_TRAVEL=1 Game_POE2_LATER_ACTS=1` it travels there.
+
 ## Wave 48 — weapon set II and the weapon swap (2026-11-29)
 
 Written without a live test; decoded statically on Steam build 26744644. Code: `Poe2Equipment` (rows, `MainRow` /
@@ -4642,6 +4882,69 @@ contents are only in the web catalogue), mystery boxes, and `0x15b` / `0x145`.
    cosmetic slot 18 wears BanditOtterPet`, `=> 0x226 worn cosmetics: 1 records`, `1 worn cosmetics saved`; the
    button turns to Unequip. Change area or relog: the `0x226` comes with the area. No otter appears (no pet object yet).
    Unequip: `022C 00 12 00000000 00` and slot 18 emptied.
+
+## Wave 94 — worn cosmetics drawn: skins, weapon effects, attachments, pets, stats (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; not tried live. **Off by default:** `Game_POE2_MTX_DRAW=1` turns it
+on; set it for the Gateway and for Auth (Auth draws the character screen). Code: `Poe2CosmeticLooks` (Core/World: the
+data and the dressing), `InstanceSessionPoe2.CosmeticLooks.cs`, `PetObjectPoe2`, Auth's `Poe2Preview` through
+`Poe2CosmeticLooks.DressPreview`; `scripts/re/poe2/mtx_looks.py` → `data/poe2/mtx-looks.json` (60 slots, 5273 looks,
+490 pets; `ElderDarkseer` has no .ot; run after `mtx.py`, 13 s). Tests: `CosmeticLooksPoe2Tests` (15).
+
+**Why nothing was drawn.** The worn table `0x226` (wave 56) only fills the client's 0x3d-slot table, from which the
+client draws cursors and flask skins itself. Everything worn on the character comes from the player object's
+**Inventories** records, which the character screen reads too and which the server sent without a cosmetic. PoE1 does
+the same (protocol/23 §3, `Program.Equipment.cs` `Looks`); the PoE2 record is PoE1's with the slot byte first.
+
+**Decoded.**
+- *The record's two cosmetic references* (record reader `0x1426d6940`, type u8, 0 = empty): `0x1426d6520` → `+0x18`,
+  a u16 ItemVisualIdentity row (getter `0x140788e40`) then the u32 MTXTypeGameSpecific HASH32 and a u8 (skin,
+  attachment, character effect); `0x1426d66f0` → `+0x40`, a u16 ItemVisualEffect row (getter `0x14175bf20`), the same
+  u32 and u8 (weapon effect). Then the stance, the item's own ItemVisualIdentity and three u8s. The worn hash is the
+  MtxTypes HASH32 (`mtx.py` keeps only rows whose hash is also MTXTypeGameSpecific's).
+- *The visual slots* (the update's per-slot setter `0x141d92070` takes any slot below 0x1f; a sorted list at component
+  `+0x120`, 0x88 bytes a slot): `MicrotransactionSlot._7`. The item slots 0–5 hands, 6 body, 8 helmet, 9 gloves, 10
+  boots, 14–15 rings, 16 belt, 17 amulet (Inventories row byte 23); cosmetic-only 7 back, 18 character effect, 19
+  footprints, 20–21 helmet attachments, 22 hip, 26 character skin; 31 is "none" (pets, portal, HUD, cursor, flasks,
+  charms, portrait, social frame, Weapon Added Effect, skill gem effects, shapeshift skins). `_11` is the slot's group,
+  `ItemisedVisualEffect._8` the groups a cosmetic fits.
+- *ItemisedVisualEffect* (4783 rows of 283 bytes): `Mtx`, `VisualIdentity` (the art of every wearable group),
+  `VisualEffect` (all 240 weapon effects), `Stats` + `_7` (footprints `footstep_effect_variation`, apparitions
+  `imp_variation`), `_8` the groups.
+- *Pets:* `Pet.dat` (491 rows) gives each pet's MTXTypeGameSpecific row and object type; `Metadata/Pet/Pet.ot` has
+  Positioned, Stats, Pathfinding, Buffs, Life, Animated, Actor, PetAi, Functions (436 of the 490 shop pets exactly).
+  PetAi (reader `0x141ddc120`, from the type vtable `0x1434e8a80`; writer `0x141ddc0c0`): u32 owner object → `+0x34`,
+  then a u32 → `+0x70` (PoE1's was the owner alone).
+- The character screen reads the same record (`0x1426c41a0` → `0x1426c3d80` / `0x1426c3f50`). No PoE2 portal object
+  exists on the server yet.
+
+**Built** (with `Game_POE2_MTX_DRAW=1`).
+- *Dressing* (`Poe2CosmeticLooks.Dress`): a skin or attachment in the item record's first reference (only with an item
+  in the slot), a weapon effect in the second, a cosmetic-only slot as its own record (type 1, the art as both, no
+  stance); a cosmetic whose groups miss its slot's group, or an unknown hash, draws nothing.
+- *Session:* every look the session sends (`WornLooks`) is dressed, so an equipment change keeps the skins. On entering,
+  after the worn table: the dressed look (`0x2f9` to Inventories, component 8; the hands with `Game_POE2_HAND_LOOK`),
+  the cosmetics' stats (`0x1d3`, all three lists; slot 55's skill gem effect stats are left out) and the pets; again
+  after a pick (`0x22c`) that changed something. An emptied cosmetic-only slot gets an empty record, a dropped stat 0.
+- *Pets:* one object per worn Pet slot (18 right, 19 left, 6 cells out), `0x2f7` under the Pet.dat type, team 0, PetAi
+  naming the player, Animated u8 0; a pick removes the old pets (`0x2fa`) first; `PetTick` walks a pet more than 14
+  cells away back to its spot with `0x64` on `GridPath`, at the faster of 37 and the player's speed × 1.15. A type the
+  blob cannot write (Brackets, StatTracking, NPC, shared timers) is logged and not spawned.
+- `Game_POE2_MTX_LISTS=0` still turns off the worn table and the drawing with it; `Game_POE2_EQUIP_LOOK=0` turns off the
+  look updates (the stats and pets still go). Logs: `cosmetics: look: …`, `… stats: …`, `… pet 0x… <type> …`.
+
+**To check live** (Gateway and Auth with `Game_POE2_MTX_DRAW=1 Game_POE2_TRACE=1`, after `mtx_looks.py`). 1. A body
+armour skin while wearing body armour (`cosmetics: look: slot 6 skin …`, the model changes; a "Buffer Underflow" is
+unlikely, the record keeps its size). 2. A weapon skin and a weapon effect on the main hand. 3. Back and helmet
+attachments (visual slots 7, 20), and gone on unequip. 4. A pet (the Bandit Otter, slot 18): it appears and follows,
+no life bar, does not block; gone on unequip; if the create stops the client, try a plain pet (the Kiwi). 5. Footprints
+and apparitions. 6. The character screen after logging out. 7. Armour off and on with a skin worn.
+
+**Not done.** The pets' idle-relaxed animation and talking-pet audio (PoE1's `pet_slot1` / `pet_slot2`), their second
+PetAi u32 (sent 0), Positioned's "not blocking" flag, the pause; the portrait (the Player component's u16 is not decoded
+on PoE2), the social frame, HUD, charm and flask skins, Weapon Added Effect, shapeshift skins, skill gem effects
+(`skill_art_variation`), the footprints' VisualEffect; a level-up's stats update may drop a footprint stat until the
+next pick or area.
 
 ## Wave 57 — stash tabs bought in the shop, renamed and recoloured (2026-11-29)
 
@@ -5179,7 +5482,8 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
   `0x141e68e90`, and **decayed by the client** each frame (`0x141e50ec0`). The current values come in through the Actor
   state reader `0x142156c70` (per entry a u8 of flags: bit 0 i32 current, bit 1 f32 fraction, bit 2 f32 timer), which
   is the Actor component's state on creation, **not an update message**: no handler writing `+0x4e8` was found. So the
-  stun bar's value has no known update message.
+  stun bar's value has no known update message. (Wave 92: the bar fills from the four build-up bytes at the end of
+  each `0x1cd`.)
 - **Stat keys:** `is_light_stunned` `0x4683`, `is_heavy_stunned` `0x4684`, `is_electrocuted` `0x4685`, `is_dazed`
   `0x4bdf`, `poise_threshold` `0x43df`, `base_heavy_stun_duration_ms` `0x432a`, `cannot_be_heavy_stunned` `0x48b6`.
 - **Game data** (`Monster.ot`): `base_heavy_stun_duration_ms = 2000`, `stun_base_duration_override_ms = 500`,
@@ -5209,8 +5513,91 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
 3. Several zombies on a low-level character: it gets stunned, cannot use skills, and the client does not desync.
 4. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
 
-**Not done.** The stun bar's fill; freeze and electrocute bars; daze, pin, knockback; stun timers are not shifted by a
-pause.
+**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback; stun timers are
+not shifted by a pause.
+
+## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; not tried live. Code: `HitBuildupPoe2` (the byte codec, `Add` on
+an action hit's last four bytes), `Poe2AilmentConstants`, `Poe2HitTypes` (World; the loader of
+`data/poe2/monster-hit-types.json`), `InstanceSessionPoe2.StunBar.cs`, `InstanceSessionPoe2.PlayerAilments.cs`, the
+flask bar as a move target in `.Flasks.cs`; `scripts/re/poe2/monster_hit_types.py` (new; needs dat.py's cache and
+`monster-varieties.json`). Tests: `HitBuildupPoe2Tests` (17).
+
+**Decoded.**
+- *No message writes Actor `+0x4e8`.* The Actor update (`0x2f9` → vtable `+0xb0` = `0x142158e70` → `0x142158e80`;
+  ClientActor vtable `0x14351fde0`) reads u8 flags with parts 8 skill list, 0x10 `+0xb90`, 2 u8 → `+0x1c8`, 0x20 u16 →
+  `+0x460`, 1 `+0x2a1` bit 3, 4 `+0x8fa`: no poise. The only writers of `+0x4e8` / `+0x504` / `+0x520` / `+0x53c` (a
+  disp32 scan of `.text`) are the creation reader `0x142156c70`, the decay `0x141e50ec0`, the constructor and reset,
+  and four lambdas, `0x141e58090` (heavy stun), `0x141e58480` (freeze), `0x141e587d0` (electrocute), `0x141e58c30`
+  (pin), called only from `0x141e575c0`, which the Actor's ProcessDamagePackageInternal (vtable `+0x318` =
+  `0x141e58fa0`) calls for S→C `0x1cd`.
+- **The four bytes at the end of `0x1cd`** (reader `0x1419a3de0`, hit `+0x89..+0x8c`, read unless a miss) are the
+  build-ups, in the order heavy stun, freeze, electrocute, pin (the lambdas' stats confirm it: `0x4b7b` / `0x519b`
+  freeze, `0x47ed` electrocute, `0x47ee` pin). The code had called them "four ailment bytes" and sent `U32(0)`.
+- *The byte is a small float* (`0x141e47240`): e = byte >> 5, m = byte & 31; e ≥ 1 gives (1 + m/32) × 2^(e−7), e = 0
+  gives m × 2^−11; 0 is nothing, `0xff` is "full" (`0x14019fc40`); the largest finite value, `0xfe`, is 1.9375.
+- *The scale* (`0x141e57f50`): gain = value × DamageScale × `intermediary_poise_threshold` (`0x48bb`) / max(0.01, the
+  threshold's flat and % modifiers and the Actor's `+0x4c0` entries), rounded, added, clamped to the threshold
+  (`+0x4e4`). DamageScale is from GameConstants.datc64 (filled by name in `0x14265e150`): HeavyStunDamageScale 0.58
+  (player 0.65), FreezeDamageScale 2.1 (2.0), ElectrocuteDamageScale 1.7, PinDamageScale 4.2; FreezeDuration 4 s
+  (player 2), ElectrocuteDuration 5 s (2), PinDuration 3 s. So the byte is the hit's damage for that bar as a share of
+  the target's base threshold; the client applies the modifiers and the decay itself.
+- *A full heavy-stun bar on the client* (`0x141e5837e`) resets the bar, pushes a temporary threshold bonus to
+  `+0x4c0`, and sets the hit's `+0x50` to `base_heavy_stun_duration_ms`: the client plays the heavy stun by itself.
+- *The client's monster threshold* (`0x1423c65e0`): DefaultMonsterStats.PoiseThreshold (row `+0x34`) at the level ×
+  (1 + `monster_base_relative_poise_threshold_+%_final`) + `base_poise_threshold` (40 at level 2, where the life is 20).
+  MonsterVarieties' new PoiseThreshold column (100 for most) is read as that percentage (ours).
+- **Primed for stun on the client** (`0x141e5829c`, `0x141e57b40`): build-up ≥ 10 % normal, 30 % magic, 40 % rare,
+  50 % unique (ObjectMagicProperties `+0x144`). Wave 82's code uses poe2db's 40/50/60/70; left unchanged, for a live look.
+- *GameConstants for the ailments* (monsters and player): ShockChanceMultiplier 25, IgniteChanceMultiplier 20,
+  MiscAilmentChanceMultiplier 25, BaseShockMagnitude 20, ChillEffectMultiplier 100, ChillMaxEffect 50; bleeding 900,
+  ignite and poison 1200 % a minute; durations bleed 5 s, chill 8 (player 2), shock 8 (player 4), poison 2, ignite 4;
+  PlayerAilmentThresholdLifeFactor 0.5.
+- *The monsters' hit types* (`monster_hit_types.py`): a melee's `active_skill_base_physical_damage_%_to_convert_to_*`
+  (MeleeAtAnimationSpeedFire 40 % fire), a spell projectile's `spell_*_base_*_damage`, and the ailment stats of the
+  effect and the variety's mods; 204 varieties, 61 typed hits (GraveSkeletonCasterFire, RustedSoldierBow 70 %
+  lightning, the Burned lumberjacks, UrchinHagBoss cold, the Quill Crab poison variants).
+- *The flask bar* is Inventories row 11 "Flask1", 5 × 2: flasks at x 0 and 1, charms from x 2; it was not a move
+  target, so a charm could not be put there.
+
+**Built.**
+- **`Game_POE2_STUN_BAR=1`** (off by default): the player's, its skills' and minions' action hits on a monster carry
+  the build-up bytes (`TrackHit` at the 4 call sites). The heavy stun share is byte 0; with the bar on, the server's
+  threshold is the client's (DMS PoiseThreshold × variety %, else the maximum life) × wave 98's
+  `MonsterStunThresholdFactor`, and its own build-up is the stun damage × 0.58. Spell cold damage builds freeze
+  (byte 1, the server bar × 2.1, frozen 4 s, replacing wave 62's freeze while on); spell lightning of a skill with
+  `base_lightning_damage_can_electrocute` or `active_skill_electrocutes_as_though_dealt_damage_+%_final` builds
+  electrocute (byte 2, × 1.7, 5 s: held as by a heavy stun, `is_electrocuted` `0x4685`, ElectrocuteForward row 262 via
+  `0x1fc` with `Game_POE2_STUN=1`). Both bars decay as the client's (8 s, then 5 %/s).
+- **`Game_POE2_PLAYER_AILMENTS=1`** (off by default): monster and boss hits on the player (`DamagePlayer` takes the
+  attacker) are split by the variety's types; a shock raises the hit; the ailments go against 0.5 × maximum life: chill
+  (100 × share, 5–50 %, 2 s, `chilled` and the slow), freeze (cold × 2.0, 2 s held, skill uses dropped, `frozen`),
+  shock (share × 25 % × the stats; 20 % more taken, 4 s), ignite (share × 20 %; 20 %/s of the fire, 4 s), poison
+  (20 %/s of physical + chaos, 2 s, stacking), bleed (15 %/s of physical, 5 s); damage over time through
+  `GroundDamagePlayer` every 0.25 s; own `AilmentRandom`; cleared on resurrect.
+- *The flask bar* takes moves (`FlaskBarOf`, `FlaskBarAccepts`: a life flask at x 0, a mana flask at x 1, charms in the
+  open cells, `local_charm_slots` / `num_charm_slots` of the worn items, a worn belt one at least, ours; row 0 only).
+
+**Merged with wave 95** (`d279770`): wave 95's charm system is the only one. This wave's `InstanceSessionPoe2.Charms.cs`
+and its kill line are gone; charms fire only with **`Game_POE2_CHARMS=1`**, not with the ailments alone. The ailments
+call wave 95's hooks: `OnPlayerAilment` (freeze, shock, ignite, poison, bleed), `OnPlayerDamageTaken` (a typed hit's
+fire, cold, lightning, chaos), `PlayerAilmentImmune` first (and in `StunPlayer`); `CleansePlayerAilment` is
+implemented in `PlayerAilments.cs`. The Stone Charm on a stun is wave 95's stun watch only. The resistance charms are
+folded into wave 95 (`CharmResistance` in `FlaskRules.cs`; the buff now carries its UtilityFlaskBuffs value).
+
+**To check live.** 1. `Game_POE2_STUN_BAR=1`, Heavy Strike / Boneshatter on a Clearfell monster: the bar fills by the
+hit's share, decays after 8 s, the heavy stun plays at full (if it plays twice, ours and the client's, turn
+`Game_POE2_STUN` off; a disconnect on `0x1cd` means the bytes are wrong). 2. Ice Nova / Frostbolt: the freeze part;
+Spark with an electrocuting support: the electrocute part. 3. Whether the client's 10/30/40/50 % is "primed for stun".
+4. `Game_POE2_PLAYER_AILMENTS=1` against Grave Skeleton casters, Rusted Soldier archers and Burned lumberjacks: the
+ailment buffs on the HUD, the client's own chill slow (the walk estimate does not slow), a frozen character.
+5. A charm put into the flask bar with a belt worn: the client accepts the move.
+
+**Not done.** Attacks build no freeze or electrocute (attack damage is not split by type); pin (byte 3) is never sent;
+bosses use their variety's types, not each move's; the player's hits taken carry no build-up bytes (its poise bar is not
+fed); `poise_threshold_+%_final_from_rarity` is not in the client-side byte (the client applies it); the chill does not
+slow the walk estimate.
 
 ## Wave 83 — skill cooldowns, stored uses and charges (2026-11-30)
 
@@ -5258,7 +5645,7 @@ Tests: `SkillCooldownsPoe2Tests` (16).
   numbers ours, from the wiki), shown as the BuffDefinitions `endurance_charge` (31), `frenzy_charge` (30) and
   `power_charge` (32) with the count in the stacks. A skill consumes them by its stat names (our reading): Falling
   Thunder, Flicker Strike, Rain of Arrows, Barrage, Spiral Volley, Pinnacle of Power, Ancestral Cry. `GainCharges` is the
-  entry point; **no source of charges is wired yet**.
+  entry point; **no source of charges is wired yet** (wave 95 wires them).
 
 **To check live.**
 1. Frost Bomb or Flameblast: the icon greys and sweeps; a press during the cooldown sends nothing or gets no echo.
@@ -5268,6 +5655,72 @@ Tests: `SkillCooldownsPoe2Tests` (16).
    `base_cooldown_speed_+%` itself, the server allows uses earlier than the client.
 5. Hourglass on a skill without a cooldown.
 6. Charges, with a Gateway hook calling `GainCharges`: the count shows.
+
+## Wave 95 — flasks, charms and charge generation (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; not tried live. Code: `Poe2FlaskRules.cs` (kill charges, a use with
+its mods, charm triggers and immunities, `PlayerAilmentPoe2`), `InstanceSessionPoe2.FlaskRules.cs` (a use with mods,
+kill and per-minute charges, the end of a recovery at full, the charms, the hooks `OnPlayerAilment`,
+`OnPlayerDamageTaken`, `PlayerAilmentImmune` and `partial void CleansePlayerAilment`),
+`InstanceSessionPoe2.ChargeSources.cs` (stat bags, charge gains with the data's limits, kill / heavy-stun / stun /
+armour-break sources, the death watch); small edits in `SkillChargesPoe2.cs`, `.Charges.cs`, `.Flasks.cs` (the old one
+charge per kill is gone), `InstanceSessionPoe2.cs` (`KillRewards`), the hit sites that note the skill, `.Stun.cs`.
+Tests: `FlaskRulesPoe2Tests` (23), the kill test of `InstanceFlasksPoe2Tests` by rarity.
+
+**Decoded** (game data).
+- `Character.ot`: `max_endurance_charges`, `max_frenzy_charges`, `max_power_charges` = 3, no charge duration;
+  `character_inherent_mana_regeneration_rate_per_minute_%` 240 (the server's 4 %/s). `Monster.ot`:
+  `monster_base_flask_charges_percent_of_monster_power` 50; the rarity mods add 50 (MonsterMagic6), 150 (MonsterRare6,
+  MonsterUnique6). A kill gives every flask (50 + rarity %) of the monster's Power, as poe2db's "Flasks" says.
+- *Monster Power* (poe2db): normal 1, magic 2, rare 5 × a per-variety base (0.5 to 3, in no table we read: 1 here), a
+  unique 20. Flask charges per kill: 0.5, 2, 10, 40; charms get half the Power: 0.5, 1, 2.5, 10.
+- *Flask and charm bases* (Flasks + ComponentCharges): amounts, recovery time, max and per-use charges; a charm's
+  `recoveryTenths` is its duration. *Charm triggers* are the implicits: `local_flask_use_on_affected_by_freeze` (Thawing),
+  `…_bleed`, `…_poison`, `…_ignite`, `…_shock`, `local_flask_use_on_stunned` (Stone), `…_slow` (Silver),
+  `local_flask_use_on_{fire,cold,lightning,chaos}_damage_taken` (Ruby, Sapphire, Topaz, Amethyst),
+  `local_flask_use_on_killing_rare_or_unique_enemy` (Golden), `local_charm_trigger_when_cursed` (Cleansing); the effects
+  are BuffDefinitions `utility_charm_*` (rows 56–70).
+- *The flask mod pool* (domain 2) and the global flask and charm stats (charges gained, used, kept, per minute;
+  recovery amount and rate; instant at low life; charm duration …) are read; minion-heal and guard prefixes have no
+  effect yet.
+- *Charge sources:* Killing Palm (power, 1 / 2 / 3 by rarity), Cull the Weak (frenzy), Enduring Impact I/II (endurance on
+  heavy stun), Wing Blast (power on stun), Break Endurance and Armour Break II/III (endurance on armour break), the
+  passives' and buffs' on-kill and "one more" chances, the supports' `skill_cannot_generate_X_charges`, the unique
+  charms' `charm_grants_{power,frenzy}_charge_when_used`. Warcries consume endurance charges in PoE2, they grant none.
+  The duration is 15 s (the wiki, 0.2.0) × the duration stats.
+- `flask_effect_life` (BuffDefinitions 5) and `flask_effect_mana` (12) are invisible buffs with one value, the recovery
+  per minute.
+
+**Built.**
+- *Kills:* every flask and charm in the flask bar gains its kill charges × its "gained" modifiers; fractions are kept per
+  flask bar cell; a flask's chance of one more rolls on `ChargeRandom`. A minion's or a burn's kill counts for the
+  flasks, not for a skill's charges. Generation per minute, added once a second.
+- *A use* (`Poe2FlaskRules.UseOf`): charges per use and max with the modifiers, the chance to keep them, the instant
+  share at once and the rest over the time, the "costs" prefixes, low life / mana at 35 %. A life recovery ends at full
+  life and a mana one at full mana, unless a stat keeps it. `0x8c` on a charm's slot does nothing.
+- *Charms* (behind **`Game_POE2_CHARMS=1`**, off by default; kill charges for charms work without it): a trigger uses
+  every charm whose implicit names it, if it has the charges and its effect is not on; a use spends the charges (`0xde`),
+  applies its buffs for the duration, records the immunities, calls `CleansePlayerAilment`, runs its on-use mods. The
+  triggers: `OnPlayerAilment` and `OnPlayerDamageTaken` (from wave 92's ailments), a new player stun (watched each
+  tick), a rare or unique kill. Death ends the charms' effects.
+- *Charges:* the maximum is Character.ot's 3 plus the stats, the duration 15 s × the increases; the killing or stunning
+  skill is the last player skill that hit the monster (K2 attacks: the last one started); heavy stuns and stuns are
+  caught by watching the monsters' poise; `OnMonsterArmourBroken` waits for armour break. Death takes every charge (no
+  `0x1ec`: CancelOnDeath is assumed).
+- **`Game_POE2_FLASK_BUFF=1`** (off by default): a life or mana flask use also sends `flask_effect_life` /
+  `flask_effect_mana` with the recovery per minute.
+
+**To check live.** 1. Kills with a used flask: a charge every second normal kill, 2 for a magic one, 10 for a rare.
+2. Dense / Seething / Simmering flasks: the time and the instant part. 3. A life flask near full life: the client's
+flask animation against the server's recovery that ends at full. 4. `Game_POE2_FLASK_BUFF=1`: does the bar show the
+effect, and does the client then predict recovery too? 5. `Game_POE2_CHARMS=1`, a Golden Charm on a rare kill (the
+`0xde`, the buff and its icon); a Stone Charm with `Game_POE2_STUN=1`. 6. Charges with Killing Palm, Cull the Weak or
+Enduring Impact: the orbs, the 15 s, and whether the client drops them on death.
+
+**Not done.** Monster Power per variety (1 here; poe2db: 0.5 to 3); `Poe2SkillKinds.Power` (warcries, wave 64) gives a
+unique 10 where the data says 20, left alone. Guard, minion flask heal, the Golden Charm's rarity on drops, charm
+resistances on the player's defences, parry, block, perfect timing, combo and crit charges. Whether PoE2 refreshes an
+active flask effect instead of stacking recoveries.
 
 ## Wave 84 — held, channelled and repeating skills (2026-11-30)
 
@@ -5529,7 +5982,140 @@ alternatives (not checked against a trace).
 rooms (G2_1's two Trading Town exits) need the client's exit labels. Not ported: overlay `required=`,
 `MatchAllTileKeys`, dungeon edges of several priorities (G2_10_1), the league feature rolls (all maps, P3_*), G4_3_2's
 missing coral tile, the Act 2 and Act 4 towns' travel. `Poe2Areas` (Core) still lists Act 1 only, so the Gateway serves
-none of these areas yet.
+none of these areas yet. (Wave 91 ports `required=`, `MatchAllTileKeys` and the league rolls; wave 90 serves the later
+acts behind `Game_POE2_LATER_ACTS=1`.)
+
+## Wave 91 — the level generator parts wave 88 left: league rolls, overlays, the world-map change (2026-11-30)
+
+Static work in the level generator on Steam build 26744644 (`fn.py`, capstone over the unpatched exe); nothing is
+client-visible (every Act 1 area has league chance 0, no `MatchAllTileKeys` overlay and no `required=`). Code:
+`Poe2LeagueFeatures` (new; `ExtraTerrainFeatures.RollPoe2` uses it when `AreaInfo.LoadPoe2` gives the area its
+tables), `ExtraRoomPool` (`Tiles` / `AddTile` / `Store` / `Candidates`: the pool's tile store, which the mission-room
+tiler and `Fill.PoolCandidates` fall back to; PoE2's ExtraTerrainFeatures path `Data/Balance/`), `Overlays`
+(`required=` and `MatchAllTileKeys`, PoE2 only; PoE1 still throws), `lg.ps1 poe2 tiles <.tst> [regex]`. Tests:
+`Poe2LeagueFeatureTests`. Switches: none.
+
+**The census** (seed 1, 436 rows): 299 → **411** generate (376 with exits, 27 partial, 8 none); campaign 94 → **104**
+of 110, maps 45 → 143 of 154. No area that generated before stops or changed (tile hash, walkable cells, doodads);
+`lg.ps1 poe2 all` keeps G1_town, G1_2, G1_3 and G1_4 exact. Newly generating: the endgame maps that stopped only on the
+league rolls, P3_1–P3_4, G2_7, G2_8, G2_12, G3_12, G4_7, P2_3, the Expedition logbooks, MapOrnateChambers, the Copper
+Citadel; none checked against a trace. Left (25): 5 "No walkable area" (G_login, G6_WorldMap, Sanctum_1/3/4), 4 "Could
+not fix heights" (P3_6, MapRavine, MapMesa, MapUniqueInitialTower), 3 edge priorities (G2_10_1, MapSeepage,
+MapWaywardIsle), 2 "Failed to find room that fits", 2 index out of range (MapAlpineRidge, MapAzmerianRanges), 2 overlap
+tiles (MapFlotsam, ExpeditionLogBook_Reef), 2 `map_boss` (IncursionTemple*), HideoutPietyArena, G3_WorldMap, G4_3_2,
+P3_5 (group "Upper"), MapRockpools.
+
+**Decoded.**
+1. *League feature rolls* (`0x14200b950`, called by the generator `0x14200d7c0` at `0x14200dcac`). Nothing rolls in a
+   town (+0x14), a hideout (+0x12a), area types 0xf, 0x13, 0x20, 0x21, 0x23, 0x27, an area tagged (+0x133/+0x13b) with
+   the Tags row of hash 0x939d55cf, or with area stats 0x562f, 0x24c4, 0x2436. Four CoreLeagues rows (0xfe bytes a row,
+   `0x14266b540`) roll in order: 0 Shrines → generator +0x188/+0x189 (the pool's shrine count); 2 Breach → that many
+   `BrequelExpandingEncounter` (stat 0x60c6: one `BrequelHiveEncounter`); 9 StoneCircles → one `StoneCircle`; 0xb
+   Incursion → that many `IncursionEncounter`, then the area's `Incursion2EncounterTilePerArea` tile (else SpecialTiles
+   row 3 `DefaultIncursion`, `0x14163cd40`) into the pool's tile store (generator +0xd0 = pool +0x90; `.tdt` by
+   `0x141d16bb0`, `.tst` by `0x141d16620`). Rows 2, 9, 0xb only while generator +0xb is 0 and the type is not 0x27.
+   `0x141e30a10` (jump table `0x141e30fbc`): chance = WorldAreaLeagueChances[+off] × (100 + stat 0x3b30) / 100 + stat
+   0x3b3f (row 0: +0x24, repeat +0x28; 2: +0x40; 9: +0x64; 0xb: +0x68). `0x141e30790` zeroes it on a stat block, a
+   needed chance ≤ 0, +0xa0 equal to the caller's flag or a most (+0x8a) of 0, and clamps (+0xb1 rows only below).
+   `0x141e311a0`: count = base; a chance over 100 adds chance / 100 and rolls the rest; repeats while they succeed and
+   count < most; one extra roll; the roll functor (+0x10 = `0x142011fe0`) is `Next(100) < chance` between 0 and 100.
+   Every endgame map has shrines 12 (19, 33 on some): one `Next(100)`; Interlude 3 has Incursion 100: no draw.
+2. *Overlay `required=`* is stored at the room record +9 (`0x141faf06d`), and nothing reads it: the PoE2 overlay placer
+   `0x141fb1150` (pass runner `0x141fb0910`; draws: spot `0x141fb120c`, group `0x141fb1402`, room `0x141fb16d3`,
+   orientation `Next(840)` `0x141fb173f`) reads the limit (+8), mask (+0xa), +0xb, +0xc, tag requirements (+0x10) and
+   weight (+0x28), and no code in `0x141fa0000`–`0x141fd0000` reads a +9 byte of these records. The port keeps it
+   (`OverlayRoom.Required`) and it changes nothing.
+3. *MatchAllTileKeys* (group flag 0x40, `0x141fb1559`): for each orientation o of the room's mask, `0x141fb24f0` checks
+   that every keyed slot (room data +0x168, 0x78 bytes) finds at its cell turned by o (with DungeonTiler's SlotShift;
+   turn table `0x142f16228`) the origin of a tile with the slot's tag and a key, turned by the tile's orientation, equal
+   to the slot's key turned by o (0x4e-byte compare). Each matching orientation adds the room once at its weight; the
+   orientation drawn later (`Next(840)`) is still any of the mask's.
+4. *Wave 88's five changed Act 2/3 layouts* (G2_1, G2_3, G2_4_2, G2_9_2, G3_2_1) are the closer ones: the
+   tag-alternatives pass `0x141ffd460` splits at ',' with `0x14032dc90`, which trims each part with `iswspace`
+   (`0x142c33304`), then draws `Next(count)` (`0x141ffd538`); the world-map pre-pass runs the same preparation.
+5. *Dungeon edges of several priorities* (not ported): the PoE2 shuffle `0x141fb78d0` (from the layout `0x1420bb9d0`
+   at `0x1420bbde5`) shuffles each list of the layout's group vector (+0x18, 0x38-byte groups) with `0x141fcee60`
+   functors (`Next(count)` then a uniform shuffle; the trace's `0x141fcee7f` / `0x141fceee9`), and `0x1420b2260` runs
+   them. How the vector is ordered by priority was not found.
+6. *G4_3_2* (not fixed): `Ledges_8_01.arm` slot (5, 2) wants E[coral_abyss, coral_ledge, coral_abyss, -]
+   G[coral_abyss, -, -, coral_abyss] H[0,1,0,0]; the nearest tile is `AbyssLedge/St_Ledge_01.tdt` (turned: the same
+   edges and grounds, H[0,0,1,1]); zeroing heights at ground-less corners does not find it; the client's store lookup
+   needs reading.
+
+**To check live** (traces, `Game_POE2_TOUR`, then `lg.ps1 poe2 diff`). `MapCrypt 1` for the shrine roll (one
+`Next(100)` at `0x142011ff6` right after the topology pick) and its placement; `P3_1 1` for the Incursion row and the
+waygate tile; `G2_7 1` or `G3_12 1` for MatchAllTileKeys; `G2_1 1` / `G3_2_1 1` for the trimmed world-map pre-pass.
+
+## Wave 90 — Acts 2–4 and the interludes served by the Gateway (2026-11-30)
+
+Static work on Steam build 26744644 and the generator; nothing tried live. Everything is behind
+**`Game_POE2_LATER_ACTS=1`** (off by default); off, the Gateway serves Act 1 exactly as before. It needs the game files
+(`Game_POE2_BUNDLES`, Node and `Tools/ooz`) as the generator does; without them the Gateway logs it and serves Act 1.
+Code: `Poe2Campaign` (Data: WorldAreas → the 88 later campaign areas `G2_…`–`G4_…` and `P…_` with topologies, no world
+maps, maps or hideouts; CaravanStops; QuestFlags Ids; `EntrancePoints`), `Poe2Areas` (`ServeLaterActs`: Act 1's table
+wins for its ids and hashes; `Area.Act`; `Exits` takes the room destinations and entrance points), `Poe2Travel` (the
+caravan, `CaravanDestination`, `TownConnection`, `CaravanExit`, `FallbackArrival`), `InstanceSessionPoe2.Travel.cs`,
+the Gateway's `Program.Poe2LaterActs.cs` with hooks in `Program.Poe2.cs` and `ServerLevelsPoe2.cs`; `lg.ps1 poe2
+objects <area> [seed]` and `lg.ps1 poe2 serve [seed] [area…]` (`LEVELGEN_SERVE_POINTS=1` lists the entrance points).
+Tests: Core `LaterActsPoe2Tests` (8), Data `Poe2CampaignTests` (4), Gateway `LaterActsPoe2Tests` (6).
+
+**Decoded.**
+1. *WorldAreas columns for serving* (0.5.5e schema, as `quests.py` reads it): Id +0, Name +8, Act +0x10, IsTown +0x14,
+   HasWaypoint +0x15, Connections +0x16, AreaLevel +0x26, HASH16 +0x2a, Topologies +0x60, IsMapArea +0xdc, IsHideout
+   +0x12a. The AreaTransition reader reads an exit's index when `[[object+8]+0x78]+0x98` byte +0x14 is set (wave 19):
+   +0x14 is IsTown, so a later town's exits carry an index as the camp's do (an inference).
+2. *The Act 2 caravan's travel* (`CaravanTravelClientPlugin`, ruleset `ClientCaravan`; G2_town has WorldAreas Ruleset
+   72). The World panel's pin click handler `0x140bb5730` finds the CaravanStops row (0xa8 bytes) whose map pin (+0x48)
+   is the clicked pin, and the area's client plugin `"CaravanTravel"` (`0x1430f0548`, hash `0xc58f1a7b`). With it, it
+   calls **StopCaravanTown** `0x1415ed500(plugin, &stop, player, 1)`, which moves the client's caravan (the stop's
+   timings +0x1c/+0x20/+0x24 = 1000/750/5000 ms) and, for the local player, sends **C→S `0x143` {u8 route, u8
+   CaravanStops row}** (`0x1415edea6`–`0x1415edf28`). Without it, or for a pin with no stop, the handler sends
+   **`0x5b`** with the area's HASH16 (`0x140bb5a0f`), as a waypoint pin. `0x1418ee1a0` is the GEAL binding
+   `StopCaravanTown(n)` (1-based).
+   - **CaravanStops** (12 rows): Area +0, the stop's town terrain +0x10 (`2_town/master_N_intro.tsi`), QuestFlag +0x28
+     (rows 3 `InSandstormTown`, 8 `InQuarry`), map pin +0x48, the stop's other areas +0x68. Stops: 0 G2_1, 1 G2_2, 2
+     G2_3a, 3 G2_3s, 4 G2_4_1, 5 G2_5_1, 6 G2_6, 7 G2_8, 8 G2_10_1, 9 G2_12, 10 G2_13, 11 the Act 2 Expedition area.
+   - The caravan's way out: `town_Worship.arm` places 26
+     `Metadata/Terrain/Gallows/Act2/2_town/Objects/ExitTransition` objects (AreaTransition_Animate, `disable_auto`, a
+     Transitionable shown on "transition"), 13 by the council ramp (563, 297) and 13 by the side ramp (386, 349): the
+     town's 13 connections twice (rooms `entrance1`–`entrance26`); which goes where is **not decoded**. `MapTable.ot`
+     (server-only, "AsalaMapTableName") is the travel table.
+3. *Multi-exit town rooms by their "entranceK" points:* a room with several ways out names one point per entrance near
+   its exit. Checked on the camp's live-checked rules (entrance1 (143, 369) 28 cells from the lumbermill exit → G1_1;
+   entrance2–4 by the gates → G1_2; entrance5 G2_1, no exit); the same rule names the Act 3 camp's exits ((255, 803) →
+   G3_1, (507, 996) → G3_3, the past town's (2357, 263) → G3_14).
+4. *Act 4's port* places no exit and no boat travel object (NPCs `LilyRothsCrew/BoatCaptainFemale`,
+   `KaruiWarshipCaptain`, `RowBoatEnd`); no "Sail" message was found (only `PilotRowBoat`); the World panel's `0x5b`
+   covers it here.
+
+**Built.**
+- The later areas are served from WorldAreas (monster level, town flag, the quests' entry flags), with exits from wave
+  88's entrance sets after the rules and the single index, and else the nearest "entranceK" point of the exit's room
+  within 40 cells; every generated area gets a fallback arrival (marker, waypoint, first exit, first NPC) for arrivals
+  without an exit back.
+- C→S **`0x143`** (framed, 4 bytes) travels to the stop's area (the stop exists, its flag is set, the player is in the
+  caravan town); a **`0x5b`** without the destination's waypoint travels from a town to one of its own connections
+  (G1_town → G2_1, the port → its islands, the caravan's stops). Both send the usual `0x2f1` (`LaterActsTravel`).
+- The caravan's way out (`Poe2CaravanExits`): one plain AreaTransition at the first ExitTransition object, to the area
+  the player came from when it is a stop's, else the parked stop, else stop 0.
+- An area that does not generate sends the player to a town at once (`Poe2LaterRescue`: its connection that is a town,
+  else its act's town).
+- Opt-in script inputs (default output unchanged, so no manifest bump): `POE2_LATER_ACTS=1 monster_varieties.py` adds
+  the later areas' packs (471 MonsterPacks rows in 70 areas); `POE2_EXTRA_OBJECTS=<file> server_objects.py` adds object
+  types (e.g. `lg.ps1 poe2 objects` output) for the Act 2–4 NPCs and waypoints. Without them the later towns have no
+  NPCs and the levels' unknown monsters are left out.
+
+**`lg.ps1 poe2 serve 1`.** Wave 90 alone: 74 of 88 generate. After the merge with wave 91 (checked at the integration):
+**84 of 88**; the four that send the player to a town are G2_10_1 (edge priorities), G4_3_2 (the ledge tile), P3_5 (group
+"Upper") and P3_6 ("Could not fix heights"). The Act 3 camp has 3 exits, the caravan one way out, Act 2's areas lead
+back to it by their entrance sets.
+
+**To check live.** Enter G2_1 by the World panel from the camp, walk into the caravan; the arrival spots. In the
+caravan: does a pin click send `0x143` (the plugin) or `0x5b`? What does the client expect after `0x143` (the server
+answers `0x2f1` at once; the real server probably lets the 5 s travel play and shows one ExitTransition)? Is an exit
+index of 0 right there, and are a later town's exits read with an index at all? The Act 3 camp's three exits; Act 4's
+boat. The Act 2–4 NPCs after regenerating `server-objects.json` with `POE2_EXTRA_OBJECTS` (a wrong component list can
+crash the client). None of the later layouts is checked against a capture (wave 88).
 
 ## Wave 86 — the current checkpoint, checkpoint travel, Resurrect at it, and in-area stairs (2026-11-30)
 
