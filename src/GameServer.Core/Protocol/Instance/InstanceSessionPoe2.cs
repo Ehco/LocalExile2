@@ -713,6 +713,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(ChestTick(now));
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));
+        sent.AddRange(MonsterModsTick(now));
             sent.AddRange(FlaskTick(now));
             sent.AddRange(SprintTick(now));
             if (ExitTick(now) is { } change) sent.Add(change);
@@ -813,6 +814,7 @@ public sealed partial class InstanceSessionPoe2
             // client builds no action for the monster's swings (0x141e97870 refuses an unusable skill; live 2026-11-29).
             if (_monsters[i].Object.Skills is { Count: > 0 })
                 yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(i), InstanceSkillsPoe2.UnarmedType);
+            foreach (var m in MonsterModCreated(i)) yield return m;     // the rarity's glow (wave 98)
         }
     }
 
