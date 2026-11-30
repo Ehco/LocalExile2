@@ -296,7 +296,7 @@ public class BossesPoe2Tests
             monsters: [Monster(BeiraVariety, 205, 200, 100)], random: new Random(1));
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Assert.False(session.IsBoss(0));
-        var swing = session.Tick(0).Single();
+        var swing = MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0));
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(BossId, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
             InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), swing);
     }

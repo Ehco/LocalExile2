@@ -392,6 +392,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_STUN` | off | `1` sends the stuns (`0x1fc`, `is_heavy_stunned`) and lets monster hits stun the player; monsters are stunned either way | 82 |
 | `Game_POE2_COOLDOWN_BAR` | on | `0` leaves the cooldown out of the skill records (no sweep on the bar) | 83 |
 | `Game_POE2_HELD_QUEUE` | on | `0` answers a held continuation as a new use, as before | 84 |
+| `Game_POE2_HELD_RETARGET` | off | `1` answers a held re-aim onto another monster during the action (`0x1aa` / `0x1a7`) with S→C `0x1cb`, the new monster's cell: the action drops its old target object without starting again; not tried live, and not shown to move the target highlight | held retarget |
 | `Game_POE2_MONSTER_CROWD` | off | `1` turns on the routing round bodies and the separation of the estimates | 85 |
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
 | `Game_POE2_MONSTER_RESYNC` | 0 | the drift (cells) from which a stopping monster is hard-set with `0x1dd`; 0 never | 85 |

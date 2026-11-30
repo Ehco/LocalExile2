@@ -238,7 +238,7 @@ nothing.
 | `0x1a6` | `0x1a6` | UseSkillAt | u8 route, 3 × u32 | `0x140184cc0` (+1) |  | Not handled (not seen live) |
 | `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use) |
 | `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
-| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster) |
+| `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
 | `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
 | `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
 | `0x1b4` | `0x1b4` | - | writer: `2 1` | `0x1406363f0` |  | Not handled (catalogued, not seen live) |
@@ -363,6 +363,15 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches |
 | `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
 | `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
+
+`0x1cb` (a new aim for the action in progress, "held retarget" in PORTING-POE2.md): reader `0x141f789d0` (vtable
+`0x1434fe530`): object header, u16 action sequence, i32 x, i32 y (absolute cell), big-endian. The Actor handler's case
+`0x142159d80` needs a negative sequence (or an actor that is not predicted), a re-aimable action (`0x141e69620`) and the
+action's `+0x122` equal to the sequence (the `0x1c8` u16, `0xffff` from this server). It then calls the Actor's vtable
+`+0x128` (`0x141e69710`), which the client's own re-aim outside lockstep also reaches (Player `+0x110`, `0x141de1cd0`).
+The action drops its target object (`0x141988680` with null, unless its `+0x240`) and gets the cell. The message carries
+no object. The server sends it after a held `0x1aa` / `0x1a7` onto another monster, behind `Game_POE2_HELD_RETARGET=1`
+(off by default; whether it moves the target highlight is not settled).
 
 The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats

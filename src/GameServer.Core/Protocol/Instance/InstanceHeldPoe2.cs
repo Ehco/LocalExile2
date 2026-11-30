@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -42,6 +43,25 @@ public static class InstanceHeldPoe2
         m.Length == AimObjectLength && BinaryPrimitives.ReadUInt16BigEndian(m) is AimObjectId or HeldTargetId
             ? (BinaryPrimitives.ReadUInt32BigEndian(m[7..]), BinaryPrimitives.ReadUInt32BigEndian(m[3..]))
             : null;
+
+    public const ushort ActionTargetId = 0x1cb;
+
+    /// <summary>The action sequence of every 0x1c8 the server starts for the player (<see cref="InstanceSkillsPoe2.ActionStarted"/>'s
+    /// default), which 0x1cb must name.</summary>
+    public const ushort ServerSequence = 0xffff;
+
+    /// <summary>
+    /// S→C 0x1cb (world group; class vtable 0x1434fe530, reader 0x141f789d0): a new aim for the action in progress, without
+    /// starting it again. The object header (u32 object id, u32, u8, u16), u16 action sequence (+0x20), i32 x, i32 y
+    /// (+0x24, an absolute cell), big-endian. The Actor handler (0x142159130, case 0x142159d80) takes it when the sequence
+    /// is negative (or the actor is not a predicted one), the current action may be re-aimed (0x141e69620) and its +0x122
+    /// (the 0x1c8 sequence) is the same; it then calls the Actor's vtable +0x128 (0x141e69710), the function the client's
+    /// own re-aim reaches outside lockstep (Player vtable +0x110, 0x141de1cd0): the action drops its target object
+    /// (0x141988680 with null, unless its +0x240) and gets the cell (its vtable +0x128). PoE1's 0x1ad. It carries no
+    /// object: only a new 0x1c8 names one (wave "held retarget").
+    /// </summary>
+    public static byte[] ActionTarget(uint objectId, int x, int y, ushort sequence = ServerSequence) =>
+        new LoginWriter().U16(ActionTargetId).U32(objectId).U32(0).U8(0).U16(0).U16(sequence).U32((uint)x).U32((uint)y).ToArray();
 
     /// <summary>A re-aim at an absolute cell (0x1a9, or 0x1a6): the skill id and the cell; null for any other message.</summary>
     public static (uint SkillId, int X, int Y)? ReadAimAbsolute(ReadOnlySpan<byte> m) =>

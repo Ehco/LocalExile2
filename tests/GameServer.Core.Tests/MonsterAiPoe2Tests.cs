@@ -34,13 +34,31 @@ public class MonsterAiPoe2Tests
 
         var hit = session.Tick(1);
 
-        Assert.Equal([InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 0, InstanceCombatPoe2.EnergyShieldPool),
+        Assert.Equal([ZombieHit, InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 0, InstanceCombatPoe2.EnergyShieldPool),
             InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 54)], hit);
         Assert.Equal((0, 54), (session.PlayerEnergyShield, session.PlayerLife));
     }
 
     static byte[] Swing(int x) => InstanceSkillsPoe2.ActionStarted(Zombie, x, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
         InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId);
+
+    /// <summary>A melee swing at the player: its action (0x1c8) alone (the action hit goes with the damage unless
+    /// InstanceSessionPoe2.MonsterHitSync); the action returned.</summary>
+    internal static byte[] SwingAtPlayer(IReadOnlyList<byte[]> sent) => sent.Single();
+
+    // The zombie's melee hit on the player at (205, 200): its action hit, applied at once (no sequence).
+    static readonly byte[] ZombieHit = InstanceSkillsPoe2.ActionHit(Zombie, InstanceSessionPoe2.DefaultPlayerId,
+        InstanceSkillsPoe2.MeleeHitFlags, InstanceSkillsPoe2.HitAngle(-5, 0), sequence: null);
+
+    [Fact]
+    public void A_melee_hit_on_the_player_sends_its_action_hit_before_the_damage()
+    {
+        var session = InWorld(205);
+        session.Tick(0);
+
+        // The action hit plays the hit's sound and flinch on the player (live 2026-11-30: without it, none).
+        Assert.Equal([ZombieHit, InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 48)], session.Tick(1));
+    }
 
     [Fact]
     public void A_monster_out_of_its_aggro_range_stays_put()
@@ -91,12 +109,12 @@ public class MonsterAiPoe2Tests
     {
         var session = InWorld(205);
 
-        Assert.Equal(Swing(205), session.Tick(0).Single());
+        Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(0)));
         Assert.Empty(session.Tick(0.9));
-        Assert.Equal(InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 48), session.Tick(1).Single());
+        Assert.Equal([ZombieHit, InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 48)], session.Tick(1));
         Assert.Equal(48, session.PlayerLife);
         Assert.Empty(session.Tick(1.9));   // the swing lasts 2 s
-        Assert.Equal(Swing(205), session.Tick(2).Single());
+        Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(2)));
     }
 
     [Fact]
@@ -108,8 +126,8 @@ public class MonsterAiPoe2Tests
         var killed = session.Tick(1);
         var walk = session.Handle(Convert.FromHexString("0063000000000000"), 1.5);
 
-        Assert.Equal([InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 0), InstanceCombatPoe2.DeathScreen()], killed);
-        Assert.Equal("006D0000", Convert.ToHexString(killed[1]));
+        Assert.Equal([ZombieHit, InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 0), InstanceCombatPoe2.DeathScreen()], killed);
+        Assert.Equal("006D0000", Convert.ToHexString(killed[2]));
         Assert.Equal(0, session.PlayerLife);
         Assert.Empty(walk);
         Assert.Empty(session.Tick(5));
@@ -132,7 +150,7 @@ public class MonsterAiPoe2Tests
             Convert.ToHexString(revive[2]));
         Assert.Equal(58, session.PlayerLife);
         Assert.Empty(session.Tick(4));                        // calm for the arrival time
-        Assert.Equal(Swing(205), session.Tick(5).Single());
+        Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(5)));
     }
 
     [Fact]
@@ -145,7 +163,7 @@ public class MonsterAiPoe2Tests
         Assert.Empty(session.Tick(5));
         session.Handle(Convert.FromHexString("01FF0000"), 5);     // resume
 
-        Assert.Equal(Swing(205), session.Tick(5).Single());
+        Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(5)));
     }
 
     [Fact]

@@ -139,7 +139,7 @@ public class RangedMonstersPoe2Tests
         var session = InWorld(205);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), session.Tick(0).Single());
+            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0)));
     }
 
     [Fact]

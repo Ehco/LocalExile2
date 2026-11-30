@@ -36,6 +36,19 @@ public sealed partial class InstanceSessionPoe2
         m.Length >= ReleaseSkillLength && BinaryPrimitives.ReadUInt16BigEndian(m) == ReleaseSkillId
             ? BinaryPrimitives.ReadUInt32BigEndian(m[3..]) : null;
 
+    /// <summary>The sprint tutorial's QuestFlagComplete (Tutorial.datc64 row 98, <see cref="TutorialFlags"/> 99).</summary>
+    public const string SprintTutorialFlag = "CompletedSprintTutorial";
+
+    /// <summary>C→S 0x2e6 (4 bytes: u16 id, u16 state): the dodge roll's key, 1 when pressed (just before the roll's
+    /// 0x1a5) and 0 when let go (just after its 0x1ac), live 2026-11-30. Build 26744644 sends no 0x1ad for the roll, and
+    /// its 0x1ac also follows plain clicks, so without this a tap shorter than the sprint's start left the roll "held":
+    /// the next walk started a sprint nothing ended, and the client ran towards the cursor.</summary>
+    public const ushort RollKeyId = 0x2e6;
+
+    /// <summary>Reads a 0x2e6: whether the roll's key is down, else null.</summary>
+    public static bool? ReadRollKey(ReadOnlySpan<byte> m) =>
+        m.Length >= 4 && BinaryPrimitives.ReadUInt16BigEndian(m) == RollKeyId ? BinaryPrimitives.ReadUInt16BigEndian(m[2..]) != 0 : null;
+
     // When the dodge roll whose key is still held was used (null: let go, or no roll), and whether the player sprints.
     private double? _rollHeldSince;
     private bool _sprinting;
@@ -54,7 +67,8 @@ public sealed partial class InstanceSessionPoe2
             if (use.SkillId == Poe2StartingSkills.DodgeRollId && _playerLife > 0) _rollHeldSince = now;
             else { _rollHeldSince = null; sent.AddRange(EndSprint(now)); }
         }
-        else if (ReadReleaseSkill(message) is uint released && released == Poe2StartingSkills.DodgeRollId)
+        else if (ReadReleaseSkill(message) is uint released && released == Poe2StartingSkills.DodgeRollId
+                 || ReadRollKey(message) == false)
         {
             _rollHeldSince = null;
             // The option "sprint continues with move input" (C→S 0x2e8, wave 87) keeps a sprint while the player walks.
@@ -86,7 +100,10 @@ public sealed partial class InstanceSessionPoe2
         if (_sprinting || _rollHeldSince is not double since || now < since + SprintStartDelay || !Walk.Walking) return [];
         _sprinting = true;
         Walk.SetSpeed(SprintSpeed(), now);
-        return [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(true))];
+        // The sprint tutorial is done once the player sprints: the client never sent its 0x23d 0x63 (live 2026-11-30), so
+        // without its flag the hint came back on every load and after each sprint.
+        return [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(true)),
+            .. _questFlags.Contains(SprintTutorialFlag) ? [] : SetQuestFlags([SprintTutorialFlag])];
     }
 
     private IEnumerable<byte[]> EndSprint(double now)

@@ -85,6 +85,22 @@ public class SprintPoe2Tests
     }
 
     [Fact]
+    public void A_tap_let_go_by_the_roll_key_message_does_not_sprint_on_the_next_walk()
+    {
+        // Live 2026-11-30: a tap sends 0x2e6 1, the roll, 0x1ac and 0x2e6 0, and no 0x1ad; a walk after the sprint's
+        // start then sprinted, and the client ran towards the cursor without end.
+        var session = InWorld();
+        session.Handle(Convert.FromHexString("02E60001"), 0);
+        session.Handle(DodgeUse, 0);
+        session.Handle(Convert.FromHexString("01AC00"), 0.15);
+        session.Handle(Convert.FromHexString("02E60000"), 0.15);
+        session.Handle(East, 1);
+
+        Assert.DoesNotContain("01D3", session.Tick(1.5).Select(m => Convert.ToHexString(m, 0, 2)));
+        Assert.False(session.Sprinting);
+    }
+
+    [Fact]
     public void A_plain_release_ends_a_sprint_but_not_the_hold_before_it()
     {
         var session = InWorld();

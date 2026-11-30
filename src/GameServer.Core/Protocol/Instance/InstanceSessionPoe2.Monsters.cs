@@ -224,6 +224,7 @@ public sealed partial class InstanceSessionPoe2
                 s.FreeAt = s.NextDecision = now + attack.AttackMs / 1000.0 / slow;
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
                     attack.SkillId, MonsterActionFlags, s.Target ?? PlayerId);
+                if (s.Target is null && SwingHitOnPlayer(i, at, player) is { } synced) yield return synced;
                 if (s.Target is null) foreach (var m in AlertMinions(i, now)) yield return m;
                 continue;
             }
@@ -336,7 +337,40 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player, double now)
     {
         if (_playerLife <= 0 || Distance(_monsterStates[i].SwingFrom, player) > MonsterReach(i) + DodgeSlack) return [];
-        return DamagePlayer(Weakened(i, attack, now), now, i);
+        return MeleeHitOnPlayer(i, _monsterStates[i].SwingFrom, player, DamagePlayer(Weakened(i, attack, now), now, i));
+    }
+
+    /// <summary>Whether a monster's melee hit on the player also sends the action hit (S→C 0x1cd from the monster), which
+    /// plays the hit's sound and flinch on the player, as the monsters' shots do (env Game_POE2_MONSTER_HIT_EVENT=0 turns
+    /// it off). Without it only the life update (0x1cf) told the client.</summary>
+    public static bool MonsterHitEvent { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_EVENT") != "0";
+
+    /// <summary>Whether the melee hit's action hit goes with the swing's start, matched to the monster's action (0x1cd with
+    /// the sequence 0xffff, as the player's own attacks send it), so the client plays the hit's sound and flinch at the
+    /// swing's own contact frame instead of when the server applies the damage (live 2026-11-30: some hits sounded late,
+    /// where the contact time is a guess). The damage still lands at the server's contact time, in reach; a swing walked
+    /// out of may then sound without damage. Off by default: live 2026-11-30 the matched hit played at once (too early),
+    /// so the action's sequence does not hold it to the contact frame. Env Game_POE2_MONSTER_HIT_SYNC=1 turns it on.</summary>
+    public static bool MonsterHitSync { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_SYNC") == "1";
+
+    // The swing's action hit on the player, sent with its 0x1c8 (MonsterHitSync); null when it goes with the damage.
+    private byte[]? SwingHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player) =>
+        MonsterHitEvent && MonsterHitSync
+            ? InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
+                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y))
+            : null;
+
+    // The action hit before the damage, when the hit landed (not evaded or blocked: DamagePlayer then sends nothing),
+    // unless it went with the swing's start (MonsterHitSync).
+    private IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage)
+    {
+        var sent = damage.ToList();
+        if (MonsterHitEvent && !MonsterHitSync && sent.Count > 0)
+        {
+            sent.Insert(0, InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
+                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: null));
+        }
+        return sent;
     }
 
     /// <summary>A ranged monster out of its range walks until the player is this share of its range away.</summary>

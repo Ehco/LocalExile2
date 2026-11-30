@@ -83,17 +83,38 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         var cell = MonsterCell(monster, now);
         var aim = (cell.X - from.X, cell.Y - from.Y);
+        var retarget = HeldRetarget(skillId, objectId, cell, now);
         if (_held is { } held && held.SkillId == skillId) _held = held with { Target = objectId, Aim = aim };
         if (BehaviourOf(skillId) is { } found)
         {
             if (found.Behaviour.ReAim is { } reAim && _heldCast is { } cast && cast.SkillId == skillId)
             {
                 _heldCast = cast with { Aim = aim, From = from, Now = now, Target = objectId, Monster = monster };
-                return [.. reAim(this, _heldCast)];
+                return [.. retarget, .. reAim(this, _heldCast)];
             }
-            return [];
+            return retarget;
         }
-        return SteerApproach(skillId, aim, now);
+        return [.. retarget, .. SteerApproach(skillId, aim, now)];
+    }
+
+    /// <summary>Whether a re-aim onto another monster during the held skill's action answers with S→C 0x1cb (env
+    /// <c>Game_POE2_HELD_RETARGET</c>; off unless "1"). Off by default: the client code shows the message is handled
+    /// safely (it reaches the same Actor function as the client's own re-aim outside lockstep), but not that it moves the
+    /// target highlight; see PORTING-POE2.md, wave "held retarget".</summary>
+    public static bool RetargetHeldActions { get; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_RETARGET") == "1";
+
+    /// <summary>This session's <see cref="RetargetHeldActions"/> (tests turn it on for one session).</summary>
+    public bool RetargetHeld { get; set; } = RetargetHeldActions;
+
+    // The action in progress is of the held skill and was aimed at another object: 0x1cb with the new monster's cell
+    // makes it drop the old target object and re-aim there, as the client itself does outside lockstep (the next 0x1c8
+    // of the hold names the new monster). Nothing for the same monster moving (the client re-sends 0x1aa each cell).
+    private IReadOnlyList<byte[]> HeldRetarget(uint skillId, uint objectId, (int X, int Y) cell, double now)
+    {
+        if (!RetargetHeld || now >= _attackFreeAt) return [];
+        uint? before = _held is { } held && held.SkillId == skillId ? held.Target
+            : _heldCast is { } cast && cast.SkillId == skillId ? cast.Target : objectId;
+        return before == objectId ? [] : [InstanceHeldPoe2.ActionTarget(PlayerId, cell.X, cell.Y)];
     }
 
     // A re-aim (0x1a8, 0x1a9, 0x1a6) of the skill held: its behaviour's ReAim, else the hold's aim at the ground and the
