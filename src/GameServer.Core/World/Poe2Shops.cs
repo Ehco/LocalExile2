@@ -37,6 +37,7 @@ public static class Poe2Shops
     /// post-quest variants RenlyAfterIronCount, UnaHoodedOneInjured, FinnHoodedMentorInjured ... sell the same).</summary>
     public static Vendor VendorOf(string npcType)
     {
+        if (NpcShops.TryGetValue(npcType, out var shop)) return shop.Vendor;
         string last = npcType[(npcType.LastIndexOf('/') + 1)..];
         return last.StartsWith("Renly", StringComparison.OrdinalIgnoreCase) ? Vendor.Weapons
             : last.StartsWith("Una", StringComparison.OrdinalIgnoreCase) ? Vendor.Magic
@@ -53,6 +54,37 @@ public static class Poe2Shops
         Vendor.Gamble => 14,
         _ => 0,
     };
+
+    /// <summary>The NPCShop row an NPC's buy window names: its own shop when <see cref="NpcShops"/> has it (the later
+    /// acts, wave 99), else its vendor's Act 1 row (<see cref="ShopRow(Vendor)"/>).</summary>
+    public static ushort ShopRow(string npcType) =>
+        NpcShops.TryGetValue(npcType, out var shop) ? shop.Row : ShopRow(VendorOf(npcType));
+
+    /// <summary>
+    /// The shops of NPCs past Act 1 (wave 99; empty unless the Gateway serves the later acts): NPC type → what it sells
+    /// and its NPCShop row. The client data links them: NPCs +ShopSet → NPCShops (Id, Shop) → NPCShop, the row the
+    /// buy window names. Act 1's three resolve to wave 71's constants (Renly → G1_weapons → 12, Una → G1_Magic → 13,
+    /// Finn → G1_Gamble → 14); Act 2: Shambrin (MarakethTrader) G2_Weapons 15, Zarka (MarakethMystic) G2_Magic 16, Risu
+    /// G2_Gamble 17; Act 3: Oswald G3_Weapons 18, Servi G3_Magic 19, Alva G3_Gamble 20; Act 4: Dannig G4_Weapons 21, Rog
+    /// G4_Magic 22, Tujen G4_Gamble 23; each interlude's three G6_Weapons / G6_Magic / G6_Gamble 27–29.
+    /// </summary>
+    public static IReadOnlyDictionary<string, (Vendor Vendor, ushort Row)> NpcShops { get; set; } =
+        new Dictionary<string, (Vendor, ushort)>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a shop sells by its NPCShops Id: "…_Weapons" / "…Weapon…" Renly's lines, "…_Magic" / "…Caster…"
+    /// Una's, "…_Gamble" Finn's gamble (not a rune gamble), anything else (runes, jewellery, maps) the supplies, whose
+    /// stock the client data does not name either.</summary>
+    public static Vendor VendorOfShop(string shopId) =>
+        shopId.EndsWith("_Gamble", StringComparison.OrdinalIgnoreCase) && !shopId.Contains("Rune", StringComparison.OrdinalIgnoreCase) ? Vendor.Gamble
+        : shopId.Contains("Weapon", StringComparison.OrdinalIgnoreCase) ? Vendor.Weapons
+        : shopId.EndsWith("_Magic", StringComparison.OrdinalIgnoreCase) || shopId.Contains("Caster", StringComparison.OrdinalIgnoreCase) ? Vendor.Magic
+        : Vendor.Supplies;
+
+    /// <summary>The <see cref="NpcShops"/> of object types that name a shop (server-objects-later.json "shop" /
+    /// "shopRow") and offer BuyItems (a glyph's ShopSet is not a shop).</summary>
+    public static Dictionary<string, (Vendor Vendor, ushort Row)> ShopsOf(IEnumerable<Poe2ServerObjects.ObjectType> types) =>
+        types.Where(t => t.Shop is not null && t.ShopRow is >= 0 and <= ushort.MaxValue && (t.Talk ?? []).Any(o => o.Category == "BuyItems"))
+            .ToDictionary(t => t.Id, t => (VendorOfShop(t.Shop!), (ushort)t.ShopRow!.Value), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The item classes Renly sells (poe2wiki: "martial weapons and armours": weapons, body armours, helmets,
     /// gloves, boots, shields, quivers and belts), weapons and quivers in his first tab, the rest in the second.</summary>

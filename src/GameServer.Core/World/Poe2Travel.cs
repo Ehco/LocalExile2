@@ -13,8 +13,8 @@ namespace GameServer.Core.World;
 /// and sends C→S 0x143 {u8 route, u8 CaravanStops row} (writer at 0x1415edea6). Without the plugin, or for a pin that is
 /// no stop, the click sends 0x5b with the area's HASH16 as for a waypoint. The town's 26 ExitTransition objects
 /// (Metadata/Terrain/Gallows/Act2/2_town/Objects/ExitTransition: AreaTransition_Animate with disable_auto and a
-/// Transitionable component that shows them) stand for its 13 connections twice; which one goes where is not
-/// decoded, so the server serves one plain exit at the first of them, to the stop the caravan is parked at.</item>
+/// Transitionable component that shows them) stand for its 13 connections twice, the k-th in room order the exit to
+/// connection k (wave 99, <see cref="CaravanDoors"/>); the server serves one plain exit at the parked stop's.</item>
 /// <item><b>Town travel</b>: from a town, a 0x5b to one of the town's own WorldAreas connections travels there even
 /// without that area's waypoint (Act 1's camp to Act 2's Vastiri Outskirts, the Act 4 port's islands, the caravan's
 /// stops). The real server's rules (quest flags, the boat's sailing) are not decoded.</item>
@@ -83,14 +83,61 @@ public static class Poe2Travel
     /// <summary>The caravan town's exit objects (one per connection and side).</summary>
     public const string CaravanExitType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/ExitTransition";
 
-    /// <summary>The caravan's way out on foot: one exit at its first ExitTransition object, to the area the caravan is
-    /// parked by (<paramref name="parkedBy"/>); null without such an object or a served destination. The exit's index is
-    /// 0 (a town's exits carry one, AreaTransitionObjectPoe2.Index; which index the client expects here is not known).</summary>
-    public static AreaTransitionObjectPoe2? CaravanExit(Poe2Areas.Area town, IReadOnlyList<Poe2Areas.PlacedObject> objects, string? parkedBy)
+    /// <summary>The caravan's two ramps (client-only doodads, `globals.ramp1` / `globals.ramp2` in their .ot): the side
+    /// ramp at (386, 348) and the council ramp at (563, 305) of town_Worship.arm.</summary>
+    public const string SideRampType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/CartRampSide",
+        CouncilRampType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/CartRampCouncil";
+
+    /// <summary>The quest flag that opens the side ramp: CaravanBlocker2 (at the side ramp, (386, 351)) blocks it with
+    /// `unblock_quest_flag = "A2PerennialKingSlain"`.</summary>
+    public const string SideRampFlag = "A2PerennialKingSlain";
+
+    /// <summary>One of the caravan's ExitTransition objects: its connection index, the object, and whether it stands at
+    /// the side ramp (else the council ramp).</summary>
+    public sealed record CaravanDoor(int Index, string Destination, Poe2Areas.PlacedObject Door, bool Side);
+
+    /// <summary>
+    /// The caravan town's 26 ExitTransition objects, decoded (wave 99): the k-th of them in the room's order
+    /// (town_Worship.arm; the generator keeps it) is the exit to the town's k-th WorldAreas connection. G2_town lists its
+    /// 13 destinations twice (G2_1, G2_2, G2_4_1, G2_5_1, G2_6, G2_8, G2_10_1, G2_11, G2_12, G2_13, G2_3a, G3_1, the Act 2
+    /// Expedition area, then again); in room order the objects stand 7 + 5 at the council ramp (563, 297), 12 + 1 at the
+    /// side ramp (386, 349), then 1 at the council ramp, so the council ramp gets connections 0–11 and 25 and the side
+    /// ramp 12–24: each ramp has exactly one exit to each of the 13 destinations. The room's 26 "entranceK" points agree: entrance1 (236, 237) where a player walks in from G2_1,
+    /// entrance2–26 at (386, 328) by the side ramp. A ramp is told by the nearer ramp doodad, else by the first object's
+    /// spot (the council ramp's). Empty outside the caravan town.
+    /// </summary>
+    public static IReadOnlyList<CaravanDoor> CaravanDoors(Poe2Areas.Area town, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    {
+        var doors = objects.Where(o => o.Type == CaravanExitType).ToList();
+        if (doors.Count == 0) return [];
+        var side = objects.FirstOrDefault(o => o.Type == SideRampType);
+        var council = objects.FirstOrDefault(o => o.Type == CouncilRampType);
+        bool IsSide(Poe2Areas.PlacedObject d) => side is not null && council is not null
+            ? Distance(d, side) < Distance(d, council)
+            : Distance(d, doors[0]) > 40;
+        var connections = town.Connections.ToList();
+        return [.. doors.Take(connections.Count).Select((d, k) => new CaravanDoor(k, connections[k], d, IsSide(d)))];
+    }
+
+    static long Distance(Poe2Areas.PlacedObject a, Poe2Areas.PlacedObject b) =>
+        (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y);
+
+    /// <summary>The caravan's way out on foot to the area it is parked by (<paramref name="parkedBy"/>): the ExitTransition
+    /// object of that connection (<see cref="CaravanDoors"/>) at the side ramp once it is open (<see cref="SideRampFlag"/>
+    /// in <paramref name="flags"/>), else at the council ramp; its index is the connection's. Without decoded doors (no
+    /// connection to the area), the first ExitTransition object with index 0 (wave 90). Null without such an object or a
+    /// served destination. Which ramp the real server shows, and the index the client expects, need the live check.</summary>
+    public static AreaTransitionObjectPoe2? CaravanExit(Poe2Areas.Area town, IReadOnlyList<Poe2Areas.PlacedObject> objects, string? parkedBy,
+        IReadOnlyCollection<string>? flags = null)
     {
         if (parkedBy is null || Poe2Areas.ById(parkedBy) is not { } to) return null;
-        if (objects.FirstOrDefault(o => o.Type == CaravanExitType) is not { } door) return null;
-        return new AreaTransitionObjectPoe2(door.X, door.Y, to.Hash, Index: town.Town ? 0 : null, Rotation: door.Rotation, Model: door.Model);
+        bool sideOpen = flags?.Contains(SideRampFlag) == true;
+        var doors = CaravanDoors(town, objects).Where(d => d.Destination == parkedBy).ToList();
+        if ((doors.FirstOrDefault(d => d.Side == sideOpen) ?? doors.FirstOrDefault()) is { } door)
+            return new AreaTransitionObjectPoe2(door.Door.X, door.Door.Y, to.Hash, Index: town.Town ? door.Index : null,
+                Rotation: door.Door.Rotation, Model: door.Door.Model);
+        if (objects.FirstOrDefault(o => o.Type == CaravanExitType) is not { } first) return null;
+        return new AreaTransitionObjectPoe2(first.X, first.Y, to.Hash, Index: town.Town ? 0 : null, Rotation: first.Rotation, Model: first.Model);
     }
 
     /// <summary>Where a player appears when Act 1's rules find no place (no exit back, wave 90): an arrival marker on

@@ -40,6 +40,7 @@ import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402  (fetch and load of .ot chains from the Steam bundles)
 
 OUT = os.path.join(REPO, "data", "poe2", "server-objects.json")
+LATER_OUT = os.path.join(REPO, "data", "poe2", "server-objects-later.json")
 PREFIXES = ("Metadata/NPC/", "Metadata/MiscellaneousObjects/")
 # Written elsewhere: the exits and their arrival markers.
 SKIP = ("Metadata/MiscellaneousObjects/AreaTransition",)
@@ -51,15 +52,21 @@ def main():
                      if o["type"].startswith(PREFIXES) and not o["type"].startswith(SKIP)})
     # POE2_EXTRA_OBJECTS=<file> (wave 90, opt-in: the default output is unchanged): more types, one "Metadata/…" token per
     # line, as `lg.ps1 poe2 objects <area>` prints them for the generated areas past Act 1 (their NPCs and waypoints).
-    if os.environ.get("POE2_EXTRA_OBJECTS"):
+    # Wave 99: the result then goes to data/poe2/server-objects-later.json (POE2_OBJECTS_OUT overrides), which the
+    # Gateway reads only with Game_POE2_LATER_ACTS=1, so server-objects.json (Act 1, live-checked) stays as it is.
+    later = bool(os.environ.get("POE2_EXTRA_OBJECTS"))
+    out = os.environ.get("POE2_OBJECTS_OUT") or (LATER_OUT if later else OUT)
+    if later:
         extra = {w for line in open(os.environ["POE2_EXTRA_OBJECTS"], encoding="utf-8") for w in line.split()
                  if w.startswith(PREFIXES) and not w.startswith(SKIP)}
         placed = sorted(set(placed) | extra)
     files = monster_varieties.load(placed)
-    npc_rows = {r["Id"]: i for i, r in enumerate(dat.table("NPCs"))}
+    npcs = dat.table("NPCs")
+    npc_rows = {r["Id"]: i for i, r in enumerate(npcs)}
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
+    shops = npc_shops() if later else []
 
     def flags(v):
         return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
@@ -89,11 +96,36 @@ def main():
         rows.append({"id": t, "components": m["components"][:m["read"]], "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
                      "talk": talk.get(npc_rows.get(t), []), "npcRow": npc_rows.get(t)})
+        if later and t in npc_rows:
+            rows[-1].update(later_fields(npcs, npc_rows[t], talk, shops))
         print(f"{t}: {', '.join(rows[-1]['components'])}", file=sys.stderr)
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")
-    print(f"{len(rows)} types -> {OUT}", file=sys.stderr)
+    print(f"{len(rows)} types -> {out}", file=sys.stderr)
+
+
+def npc_shops():
+    """NPCs ShopSet row -> (NPCShops Id, NPCShop row): NPCs +ShopSet -> NPCShops (Id, _1, Shop) -> NPCShop, the row the
+    buy window names (0xaf). Renly ShopSet 10 -> NPCShops G1_weapons -> NPCShop 12 G1_Weapons, as wave 71's constant;
+    Shambrin 13 -> G2_Weapons 15, Zarka 14 -> G2_Magic 16, Risu 15 -> G2_Gamble 17, Oswald / Servi / Alva -> G3_*
+    18-20, Act 4's Rog 19 -> G4_Magic 22, Dannig 20 -> G4_Weapons 21, Tujen 21 -> G4_Gamble 23, the interludes' three
+    28-30 -> G6_Weapons / G6_Magic / G6_Gamble 27-29 (wave 99)."""
+    return [(r["Id"], r["Shop"]) for r in dat.table("NPCShops")]
+
+
+def later_fields(npcs, row, talk, shops):
+    """Wave 99, the later-act file only: the NPC's shop ({"shop": NPCShops Id, "shopRow": NPCShop row}) and, for a
+    variant without NPCTalk rows of its own, its base NPC's options ("talkFrom": the base's Id). The base is the NPCs
+    row's column _10 (RisuCaravan -> RisuCouncil, RenlyIntro -> Renly, AlvaZigguratEncampmentPast has none): Act 1's
+    prefix rule (Poe2ServerObjects.WithBaseTalks) does not find RisuCouncil for RisuCaravan."""
+    r, fields = npcs[row], {}
+    if r["ShopSet"] is not None and 0 <= r["ShopSet"] < len(shops):
+        fields["shop"], fields["shopRow"] = shops[r["ShopSet"]]
+    base = r["_10"]
+    if not talk.get(row) and base is not None and talk.get(base):
+        fields["talk"], fields["talkFrom"] = talk[base], npcs[base]["Id"]
+    return fields
 
 
 if __name__ == "__main__":

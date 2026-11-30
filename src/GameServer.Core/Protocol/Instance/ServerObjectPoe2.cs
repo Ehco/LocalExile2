@@ -48,7 +48,14 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>Whether <see cref="Blob"/> can write this type: <see cref="CanSerialize(IReadOnlyList{string})"/>, and a
     /// ControlZone for the <see cref="ControlZoneTypes"/>.</summary>
     public static bool CanSerialize(string typePath, IReadOnlyList<string> components) => components.Count > 0 &&
-        components[0] == "Positioned" && components.All(c => Supported.Contains(c) || c == "ControlZone" && ControlZoneTypes.Contains(typePath));
+        components[0] == "Positioned" && components.All(c => Supported.Contains(c) || c == "ControlZone"
+            && (ControlZoneTypes.Contains(typePath) || LaterControlZoneTypes.ContainsKey(typePath)));
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> LaterControlZoneTypes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Lets a later-act type's ControlZone be written (wave 99, Poe2ServerObjects.WithLater, only with
+    /// Game_POE2_LATER_ACTS=1): its .ot merge lists it, and it carries no data.</summary>
+    public static void AllowControlZone(string typePath) => LaterControlZoneTypes[typePath] = 0;
 
     /// <summary>Whether the type talks (has the NPC component).</summary>
     public bool IsNpc => Components.Contains("NPC");

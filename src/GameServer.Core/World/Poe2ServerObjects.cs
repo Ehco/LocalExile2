@@ -18,8 +18,11 @@ public static class Poe2ServerObjects
     /// <param name="SharedStates">Its StateMachine's shared states and .ot defaults, in .ot order.</param>
     /// <param name="QuestFlagStates">[state, value, quest flag] rules, in .ot order.</param>
     /// <param name="Talk">The NPC's dialogue options (the NPCTalk rows of the NPCs row with the type's Id).</param>
+    /// <param name="Shop">Past Act 1 (wave 99): the NPC's NPCShops Id (G2_Weapons ...), <paramref name="ShopRow"/> its
+    /// NPCShop row; <paramref name="TalkFrom"/> the base NPC whose options a variant offers (NPCs column _10).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
-        JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null)
+        JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
+        int? ShopRow = null, string? TalkFrom = null)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -33,6 +36,10 @@ public static class Poe2ServerObjects
 
     public const string DefaultPath = "data/poe2/server-objects.json";
 
+    /// <summary>The later acts' types (wave 99; `POE2_EXTRA_OBJECTS=… server_objects.py`), read only with
+    /// Game_POE2_LATER_ACTS=1.</summary>
+    public const string LaterPath = "data/poe2/server-objects-later.json";
+
     /// <summary>The types by Id, or an empty table without the file.</summary>
     public static IReadOnlyDictionary<string, ObjectType> Load(string path = DefaultPath)
     {
@@ -40,6 +47,45 @@ public static class Poe2ServerObjects
         var rows = JsonSerializer.Deserialize<ObjectType[]>(File.ReadAllText(path), JsonOptions) ?? [];
         return WithBaseTalks(rows).ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>The components whose 0x2f7 data is empty (<see cref="ServerObjectPoe2.Blob"/>): where they stand in the
+    /// list does not move a byte.</summary>
+    static readonly HashSet<string> NoData = ["BaseEvents", "Pathfinding", "Functions", "ControlZone", "HideoutDoodad"];
+
+    /// <summary>A component list's blob layout: its data-carrying components in order. Two lists with the same layout
+    /// give blobs of the same shape (scripts/re/poe2/object_types_check.py, wave 99).</summary>
+    public static string Layout(IReadOnlyList<string> components) => string.Join(",", components.Where(c => !NoData.Contains(c)));
+
+    /// <summary>
+    /// Act 1's types with the later acts' added (wave 99): Act 1 wins for an Id both have. Each later type passed
+    /// object_types_check.py (its .ot chain resolves, BaseEvents server_only and not client_only / no_serialise, the
+    /// list is the merge's; build 26744644 has no .otc). With <paramref name="liveLayoutsOnly"/> a later type is kept
+    /// only when an Act 1 type, whose blobs the client read live, has its <see cref="Layout"/> (55 + 16 of 161; the
+    /// rest only reorder or drop live components). A later type with a ControlZone gets it written
+    /// (<see cref="ServerObjectPoe2.AllowControlZone"/>: no data, its readers are `ret 0`). One note per type left out.
+    /// </summary>
+    public static IReadOnlyDictionary<string, ObjectType> WithLater(IReadOnlyDictionary<string, ObjectType> act1,
+        IReadOnlyList<ObjectType> later, bool liveLayoutsOnly, List<string> notes)
+    {
+        var merged = new Dictionary<string, ObjectType>(act1, StringComparer.OrdinalIgnoreCase);
+        var live = act1.Values.Select(t => Layout(t.Components)).ToHashSet();
+        foreach (var t in WithBaseTalks(later))
+        {
+            if (merged.ContainsKey(t.Id)) continue;
+            if (liveLayoutsOnly && !live.Contains(Layout(t.Components)))
+            {
+                notes.Add($"{t.Id}: layout {Layout(t.Components)} not seen live (Game_POE2_LATER_OBJECTS=live)");
+                continue;
+            }
+            if (t.Components.Contains("ControlZone")) ServerObjectPoe2.AllowControlZone(t.Id);
+            merged[t.Id] = t;
+        }
+        return merged;
+    }
+
+    /// <summary>The later file's types (empty without it).</summary>
+    public static IReadOnlyList<ObjectType> LoadLater(string path = LaterPath) =>
+        File.Exists(path) ? JsonSerializer.Deserialize<ObjectType[]>(File.ReadAllText(path), JsonOptions) ?? [] : [];
 
     // An NPC's variants (RenlyIntro, RenlyAfterIronCount, UnaAfterIronCount, ...) have NPCs rows of their own with no
     // NPCTalk rows: the client offers the base NPC's options (the longest type id that prefixes the variant's, with
