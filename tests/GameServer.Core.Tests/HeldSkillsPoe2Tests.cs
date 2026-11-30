@@ -38,7 +38,9 @@ public class HeldSkillsPoe2Tests
     static byte[] HeldAt(uint skill, int x, int y) =>
         Convert.FromHexString("01A500" + skill.ToString("X8") + "0000FF13" + x.ToString("X8") + y.ToString("X8"));
 
-    static IEnumerable<byte[]> Starts(IEnumerable<byte[]> sent) => sent.Where(m => m[0] == 0x01 && m[1] == 0xc8);
+    // The player's 0x1c8 (a monster's swing starts with its own id).
+    static IEnumerable<byte[]> Starts(IEnumerable<byte[]> sent) => sent.Where(m => m[0] == 0x01 && m[1] == 0xc8
+        && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == InstanceSessionPoe2.DefaultPlayerId);
 
     // ---- the messages ----
 
@@ -268,6 +270,61 @@ public class HeldSkillsPoe2Tests
         Assert.InRange(starts.Count, 7, 8);
         Assert.All(starts, s => Assert.Equal("00001001", Convert.ToHexString(s, 15, 4)));
         Assert.True(sent.Count(m => m[0] == 0x01 && m[1] == 0xcd) >= starts.Count, "a swing without its hit");
+    }
+
+    // ---- a stun during the hold ----
+
+    // A Warrior (life 150) at (200, 200) and a zombie at (205, 200) swinging every 2 s, hitting at 1 s for 60: 160 stun
+    // damage against 150, a heavy stun of the player from 1 s to 3 s (Game_POE2_STUN on for this session).
+    static InstanceSessionPoe2 StunnedWarrior()
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
+        var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(205, 200, 1000, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(60, 60, 2000, 7, 21391, 26777));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 150, Skills: WarriorSkills),
+            monsters: [zombie], random: new Random(1)) { StunMessages = true };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        return session;
+    }
+
+    [Fact]
+    public void A_heavy_stun_pauses_the_hold_and_it_goes_on_when_the_stun_ends()
+    {
+        // Live (gateway-retarget-session.log 17:47:04.902, gateway-stun-session.log 17:09:50.650, gateway-hitfix-session.log
+        // 17:26:16.734): a monster's hit heavy-stunned the player during a held Chaos Bolt; the client went on re-aiming
+        // (0x1a8 until the release, 2.3 s later) and sent no new press, and no bolt followed: the stun had ended the hold.
+        var session = StunnedWarrior();
+        session.Tick(0);
+        session.Handle(PressAt(Punch, -3, 0), 0);                          // held punches at the ground, away from it
+        var starts = new List<double>();
+        for (int frame = 1; frame * 0.033 < 3.6; frame++)
+        {
+            double t = frame * 0.033;
+            if (Starts(session.Tick(t)).Any()) starts.Add(t);
+            if (t is > 1.2 and < 1.25) Assert.True(session.PlayerHeavyStunned(t), "no heavy stun");
+        }
+
+        Assert.Equal(Punch, session.HeldSkillId);                          // the button is still held
+        Assert.DoesNotContain(starts, t => t > 1.05 && t < 3.0);           // nothing while stunned
+        Assert.Contains(starts, t => t >= 3.0 && t < 3.1);                 // the next punch as the stun ends
+    }
+
+    [Fact]
+    public void A_continuation_during_a_stun_names_the_holds_next_target()
+    {
+        // The client's re-send while stunned (the cursor onto a monster) is not a use to drop: the hold takes it up after.
+        var session = StunnedWarrior();
+        session.Tick(0);
+        session.Handle(PressAt(Punch, -3, 0), 0);
+        for (int frame = 1; frame * 0.033 < 1.5; frame++) session.Tick(frame * 0.033);
+        Assert.True(session.PlayerHeavyStunned(1.5));
+
+        Assert.Empty(session.Handle(HeldOn(Punch, Zombie, 205, 200), 1.5));
+
+        Assert.Equal(Zombie, session.HeldTarget);
+        var next = Enumerable.Range(46, 10).SelectMany(f => Starts(session.Tick(f * 0.066))).First();   // from 3.0 s
+        Assert.Equal("00001001", Convert.ToHexString(next, 15, 4));
     }
 
     // ---- a skill of the engine ----

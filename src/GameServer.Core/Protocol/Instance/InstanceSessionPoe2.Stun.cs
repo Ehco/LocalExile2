@@ -115,8 +115,10 @@ public sealed partial class InstanceSessionPoe2
         if (outcome == StunPoe2.Outcome.None) yield break;
         if (outcome == StunPoe2.Outcome.Heavy)
         {
-            // The attack in progress is lost and the player stands where it is.
-            (_attack, _held) = (null, null);
+            // The attack in progress is lost and the player stands where it is. A held skill's button is still held (the
+            // client goes on re-aiming it, live 2026-11-30, and sends no new press after the stun), so the hold stays and
+            // goes on when the stun ends (HeldTick); ended here, a held cast stopped for good.
+            _attack = null;
             var at = Walk.Cell(now);
             Walk.Place(at.X, at.Y, now);
         }

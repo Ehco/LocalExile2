@@ -232,8 +232,11 @@ public sealed partial class InstanceSessionPoe2
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
             InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
-        // A stunned player does not act until the stun ends (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN).
-        if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null) return [];
+        // A stunned player does not act until the stun ends (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN). A held skill's
+        // continuation starts nothing anyway: it still names the hold's next target (the cursor moved onto a monster, or
+        // its target died), which the hold takes up after the stun.
+        if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stunnedUse)
+            return HeldContinuation(stunnedUse, now) ?? [];
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
@@ -408,7 +411,8 @@ public sealed partial class InstanceSessionPoe2
     // The next swing of a held use, once the last one has ended.
     private IEnumerable<byte[]> HeldTick(double now)
     {
-        if (_held is not { } held || now < _attackFreeAt) yield break;
+        // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now)) yield break;
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {

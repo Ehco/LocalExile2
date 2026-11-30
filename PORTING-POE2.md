@@ -6087,9 +6087,10 @@ action's `+0x211` bit 0.
 
 ## Held retarget — a held re-aim onto another monster (2026-11-30)
 
-Static RE of Steam build 26744644 (capstone with `scripts/re/poe2/pe2.py`; no decompiled client), and unit tests; not
-tried live. Code: `InstanceHeldPoe2.ActionTarget`, `HeldRetarget` in `InstanceSessionPoe2.HeldSkills.cs`. Tests: five
-more in `HeldSkillsPoe2Tests`.
+Static RE of Steam build 26744644 (capstone with `scripts/re/poe2/pe2.py`; no decompiled client), and unit tests; the
+first pass was tried live on 2026-11-30, and the second pass (below) follows from those logs. Code:
+`InstanceHeldPoe2.ActionTarget`, `HeldRetarget` in `InstanceSessionPoe2.HeldSkills.cs`; the stun fix in
+`InstanceSessionPoe2.Stun.cs`, `.PlayerAilments.cs` and `HeldTick`. Tests: seven more in `HeldSkillsPoe2Tests`.
 
 **The bug.** While a skill is held, the cursor moves onto another monster: the client sends `0x1aa` (or `0x1a7`), the
 hold takes the monster for its next action, and nothing is sent back. The target highlight stays on the first monster;
@@ -6124,28 +6125,81 @@ with clicks, each `0x1c8` names the target and the highlight follows.
   when it has `+0x144` bit 4, the same skill and the same `+0x120`. It then takes the new cell and clears its target
   object. Otherwise the action starts again: the cut that wave 84 removed. The `0x1c8` case sets a new action's
   object with `0x141988680` (`0x14215970c`).
-- *The highlight.* The input's target selector (`[[+0x1d0]+0x3f0]`, target at `+0xa8`, SetTarget `0x1401a3510`)
-  follows the cursor. `0x14018d4c0` builds `0x1aa` from it, so it already holds the new monster when `0x1aa` is sent.
-  What draws the highlight was not found. The observation (it follows each `0x1c8`, not the cursor during a hold) points
-  to the action's target object (`+0x148`, whose change `0x141988680` reports to the action's listeners at
-  `+0x2e8` through their vtable `+0x98`). That is an inference, not read from renderer code.
+- *The highlight* (second pass, below): drawn from the input target selector, not from the action's `+0x148`.
 
-**Built.** With `Game_POE2_HELD_RETARGET=1`, a re-aim onto a live monster other than the hold's target, while an action
-of the held skill plays (`_attackFreeAt`), is answered with `0x1cb`. It carries the player, sequence `0xffff` and the
-monster's cell. The client should then drop the old target object from the action in progress without starting it
-again, as the official client does itself outside lockstep. The hold's next `0x1c8` names the new monster, as before.
-The same monster moving (the client sends `0x1aa` again at each cell), another skill, or no action in progress sends
-nothing.
+**Built (first pass).** With `Game_POE2_HELD_RETARGET=1`, a re-aim onto a live monster other than the hold's target,
+while an action of the held skill plays (`_attackFreeAt`), is answered with `0x1cb`. It carries the player, sequence
+`0xffff` and the monster's cell. The same monster moving (the client sends `0x1aa` again at each cell), another skill,
+or no action in progress sends nothing. **Switch:** off by default.
 
-**Switch:** off by default. The code shows the message is handled safely: it is guarded by the sequence and re-aim
-checks, and it reaches the same Actor function as the client's own re-aim. It does not show that the highlight moves.
-At best, `0x1cb` clears the old target object; the new monster only becomes the action's object with the next `0x1c8`.
+**Live, 2026-11-30, and the second pass.** Logs: `gateway-retarget-session.log` (with the switch),
+`gateway-hitsync-session.log`, `gateway-stun-session.log`, `gateway-hitfix-session.log` (without). Reported: with the
+switch the target never switched, and after the first target died held casting stopped altogether.
 
-**To check live** (`Game_POE2_HELD_RETARGET=1`, `Game_POE2_TRACE=1`): hold Chaos Bolt or Punch on a monster and move
-onto a second one mid-action. Check whether the highlight leaves the first monster at the `0x1cb`, or only moves at
-the next `0x1c8`. Check that the swing or cast is not cut, and that no "client error report" line follows. If the
-highlight follows, turn the switch on by default. If it only clears, the highlight is drawn from the action's
-`+0x148`. Then the official answer is likely the next action's `0x1c8`, which the hold already sends.
+- *Why held casting stopped: a heavy stun of the player, with or without the switch.* In every log, a held Chaos Bolt
+  (`0x105`) that stopped while the button stayed held stopped at a monster's hit that heavy-stunned the player: `0x1cd`,
+  `0x1cf`, `0x1fc` (HeavyStun) and `0x1d3` (`is_heavy_stunned` 1) in one tick, `0x1d3` alone 2 s later. Retarget session:
+  the first target `0x1015` died at 17:47:03.768, the client re-sent the use at the ground (options `0x10`), two bolts
+  went at the ground (03.976, 04.735), the stun came at 04.902 and no bolt followed; the client went on sending `0x1a8`
+  until its release at 07.203, past the stun's end (06.880), and sent no new press. Also 17:09:50.650
+  (stun session) and 17:26:16.734 (hitfix session). `StunPlayer` (`InstanceSessionPoe2.Stun.cs`) set `_held` to null on
+  a heavy stun, as `FreezePlayer` did on a freeze; the target's death was a coincidence (its death path, the hold going
+  on at the ground, worked: 03.976, 04.735).
+- *The switch did nothing in that session.* The retarget log has no `0x1aa` and no `0x1cb`: the cursor never came onto a
+  monster while an action played (all 38 re-aims are `0x1a8` at 20 to 40 cells; the monsters stood 5 to 13 cells away).
+  The "never switches" there is the stopped hold.
+- *The aim already follows.* When the cursor comes onto another monster mid-hold, the client re-sends the use with it
+  (options `0x1B`), and the hold's next `0x1c8` names it: hitsync 17:38:05.796 → 05.996 (`0x106B` → `0x105F`),
+  09.037 → 09.230 (`0x1060` → `0x106C`); stun session 17:08:39.088 → 39.768 (ground → `0x1018`, then every swing on it).
+  The `0x1c8` case sets the new action's object (SetTargetEntity `0x141988680`, from `0x14215970c`), so each repeat aims
+  at, and is the action of, the new monster. A continuation via StartAction's `+0x144` bit 4 path is not needed: each
+  repeat is a new action from the server.
+- *The highlight is the client's input target selector, which no server message sets.* Targetable component (getter
+  `0x140195c20`, key "Targetable" `0x1433cfb18`): `0x1417e96e0` turns the outline on (`+0x6b` = 1, `+0x6c` = same team,
+  render flag 4 at `+0x38c`, the colour in `0x1417e9890`), `0x1417e9b00` turns it off. Their only callers are
+  `0x1401a55f0` and `0x1401762a0`, both input code. `0x1401a55f0` is the target selector's vtable `+0x168` (vtable
+  `0x142f99148`, slot at `0x142f992b0`): SetTarget `0x1401a3510` calls it with the old target after changing `+0xa8`;
+  it switches the outline off the old target and on the new one. SetTarget's 27 callers are all input or UI code
+  (`0x14016e8f0`…`0x1401ac6a0`, `0x140238570`, `0x140e4dd20`…`0x140e5d100`, `0x141013670`), none in the Actor or the
+  message handlers. The selector's per-frame update `0x1401a4530` picks the target (vtable `+0xe0` `0x1401a6ea0`,
+  `+0x110` `0x1401a8160`) and applies it (`+0x138` `0x1401a9f30`: `+0xa8` through SetTarget, `+0xb0` and `+0xc0`
+  beside it). `0x1401a6ea0` sets a flag in the candidate (`+0xd`) when the selector option `+0x1dc` is on, the input's
+  current skill (`[[selector +0xd8] +0x3e8] +0x168`) is not of skill types `0x30` / `0x22` (`0x141e955b0`), the current
+  target is alive (`+0x1e0` > 0) and within the selector's radius (vtable `+0x178`); `0x1401a8160` sets or clears the
+  same flag. It reads as a sticky target while a skill is used, released when the target dies; what the flag does in
+  the picker was not followed to the end. The use builder `0x1401863a0` names the selector's `+0xa8`, `+0xb0` or `+0xc0`
+  depending on the input action's `+0x210` bits, so a continuation can name the hovered monster while `+0xa8` (the
+  outline) stays sticky. The action listeners (`+0x2e8`) are not involved: the four types the Actor's factories add
+  (`0x14142b180` → vtable `0x1431df970`, `0x14142b3f0` → `0x1431dfde8`, `0x1419efd70` → `0x14346acc0`, `0x1419eff90`
+  → `0x14346a478`) all have the no-op `0x14010c9b0` at `+0x98`. The first pass's inference (the highlight follows the
+  action's `+0x148`) is wrong.
+
+**Built (second pass).**
+- A heavy stun or a freeze of the player no longer ends the hold: the attack in progress is lost, `HeldTick` starts
+  nothing while `PlayerStunBlocks`, and the next action of the hold starts when the stun ends (from its end, not from
+  the last action's). A continuation the client sends during the stun (the cursor onto a monster, the target dead) is
+  no longer dropped with the other uses: it names the hold's next target. The hold still ends on `0x1ac`, the held
+  skill's `0x1ad`, a melee hold's move, death, too little mana for a gem, or an area change.
+- `0x1cb` stays behind `Game_POE2_HELD_RETARGET=1`, off: it can only move the action in progress (drop its object,
+  re-aim its cell), which the next `0x1c8` already does for the next repeat; it cannot move the highlight. Whether the
+  official server sends it in lockstep is not known (no capture of the official server).
+- Tests: `HeldSkillsPoe2Tests` (two more: the hold through a heavy stun, a continuation during the stun).
+
+**Not settled.** Which selector slot a held left-click's continuation names (the input action's `+0x210` bits), and
+whether the selector option `+0x1dc` (the sticky target) is on by default. Both are client-local: the server neither
+reads nor sets them.
+
+**To check live** (`Game_POE2_STUN=1`, `Game_POE2_TRACE=1`, switch off):
+1. Hold Chaos Bolt on a monster next to a zombie pack until a hit heavy-stuns you (the HeavyStun animation; `0x1fc` then
+   `0x1d3` in the log). Keep holding: a `0x1c8 action 0x1000` must follow within one frame of the stun's end (`0x1d3`
+   alone, about 2 s later), and the bolts must go on until the release.
+2. Hold Chaos Bolt on monster A, then move the cursor onto monster B (A alive, B near). Note in the log whether the
+   client sends `01A5…0000FF1B<B>` and whether the next `0x1c8 action 0x1000` names B; note on screen whether the outline
+   stays on A. If the outline stays on A while the bolts go to B, the selector is sticky (`+0x1dc`) and the continuation
+   names the hover slot (`+0xb0`/`+0xc0`): the client's own behaviour, the same with the official server. If the client
+   sends no `0x1B` continuation at all while A lives, the bolts staying on A is also the client's choice.
+3. Let A die while holding with the cursor on B: the outline should move to B (the sticky rule ends with the target's
+   life) and the client sends a `0x1B` continuation naming B; the next bolt must name B.
 
 ## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
 

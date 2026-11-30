@@ -15,7 +15,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>the re-aims onto an object (0x1aa, 0x1a7) and at an absolute cell (0x1a9, 0x1a6) steer the hold as 0x1a8 does;</item>
 /// <item>a held skill's key let go (0x1ad with its id) ends the hold as 0x1ac does;</item>
 /// <item>each repeat starts when the last action ended, not at the next frame after it, so a held skill keeps its rate
-/// (a frame of 33 ms late on every repeat made a 0.75 s Chaos Bolt about 4 % slower).</item>
+/// (a frame of 33 ms late on every repeat made a 0.75 s Chaos Bolt about 4 % slower);</item>
+/// <item>a heavy stun or a freeze of the player pauses the hold instead of ending it: the client still holds the button
+/// (it goes on re-aiming and sends no new press), so the next action starts when the stun ends, at the target a
+/// continuation named meanwhile (before, a monster's heavy-stunning hit stopped a held cast for good, live
+/// 2026-11-30).</item>
 /// </list>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -98,17 +102,21 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>Whether a re-aim onto another monster during the held skill's action answers with S→C 0x1cb (env
-    /// <c>Game_POE2_HELD_RETARGET</c>; off unless "1"). Off by default: the client code shows the message is handled
-    /// safely (it reaches the same Actor function as the client's own re-aim outside lockstep), but not that it moves the
-    /// target highlight; see PORTING-POE2.md, wave "held retarget".</summary>
+    /// <c>Game_POE2_HELD_RETARGET</c>; off unless "1"). Off by default: the message reaches the same Actor function as the
+    /// client's own re-aim outside lockstep, and changes only the action in progress (its target object dropped, its
+    /// cell moved). It cannot move the target highlight: the outline is drawn from the client's input target selector
+    /// (<c>[[+0x1d0]+0x3f0]+0xa8</c>, SetTarget 0x1401a3510 → its vtable +0x168 0x1401a55f0 → Targetable 0x1417e96e0 /
+    /// 0x1417e9b00), which no server message sets. Not seen to fire live (gateway-retarget-session.log has no 0x1aa);
+    /// see PORTING-POE2.md, "Held retarget".</summary>
     public static bool RetargetHeldActions { get; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_RETARGET") == "1";
 
     /// <summary>This session's <see cref="RetargetHeldActions"/> (tests turn it on for one session).</summary>
     public bool RetargetHeld { get; set; } = RetargetHeldActions;
 
     // The action in progress is of the held skill and was aimed at another object: 0x1cb with the new monster's cell
-    // makes it drop the old target object and re-aim there, as the client itself does outside lockstep (the next 0x1c8
-    // of the hold names the new monster). Nothing for the same monster moving (the client re-sends 0x1aa each cell).
+    // makes it drop the old target object and re-aim there, as the client itself does outside lockstep. The next 0x1c8
+    // of the hold names the new monster either way (StartAction 0x141e4d4d0 → SetTargetEntity 0x141988680 on the new
+    // action). Nothing for the same monster moving (the client re-sends 0x1aa each cell).
     private IReadOnlyList<byte[]> HeldRetarget(uint skillId, uint objectId, (int X, int Y) cell, double now)
     {
         if (!RetargetHeld || now >= _attackFreeAt) return [];

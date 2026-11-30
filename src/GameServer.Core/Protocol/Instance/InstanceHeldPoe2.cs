@@ -58,7 +58,8 @@ public static class InstanceHeldPoe2
     /// (the 0x1c8 sequence) is the same; it then calls the Actor's vtable +0x128 (0x141e69710), the function the client's
     /// own re-aim reaches outside lockstep (Player vtable +0x110, 0x141de1cd0): the action drops its target object
     /// (0x141988680 with null, unless its +0x240) and gets the cell (its vtable +0x128). PoE1's 0x1ad. It carries no
-    /// object: only a new 0x1c8 names one (wave "held retarget").
+    /// object: only a new 0x1c8 names one. Neither touches the target highlight, which follows the client's input target
+    /// selector (PORTING-POE2.md, "Held retarget").
     /// </summary>
     public static byte[] ActionTarget(uint objectId, int x, int y, ushort sequence = ServerSequence) =>
         new LoginWriter().U16(ActionTargetId).U32(objectId).U32(0).U8(0).U16(0).U16(sequence).U32((uint)x).U32((uint)y).ToArray();
