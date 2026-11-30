@@ -299,6 +299,7 @@ public sealed partial class InstanceSessionPoe2
         };
         if (_maximumEnergyShield > 0) sent.Insert(2, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
         sent.AddRange(RefillFlasks());
+        ClearPlayerAilments();
         _monsterShots.Clear();
         // The bosses' fights start again (back to their spawn, the bar hidden: InstanceSessionPoe2.Bosses.cs).
         sent.AddRange(ResetBosses(now));
@@ -320,7 +321,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player, double now)
     {
         if (_playerLife <= 0 || Distance(_monsterStates[i].SwingFrom, player) > MonsterReach(i) + DodgeSlack) return [];
-        return DamagePlayer(Weakened(i, attack, now), now);
+        return DamagePlayer(Weakened(i, attack, now), now, i);
     }
 
     /// <summary>A ranged monster out of its range walks until the player is this share of its range away.</summary>
@@ -392,7 +393,7 @@ public sealed partial class InstanceSessionPoe2
             if (!struck) continue;
             byte angle = InstanceSkillsPoe2.HitAngle((int)Math.Round(player.X - shot.X), (int)Math.Round(player.Y - shot.Y));
             yield return InstanceSkillsPoe2.ActionHit(MonsterId(shot.Monster), PlayerId, MonsterShotHitFlags, angle, sequence: null);
-            foreach (var m in DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now)) yield return m;
+            foreach (var m in DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster)) yield return m;
             if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
         }
     }
@@ -409,24 +410,31 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A monster's hit on the player: the damage roll off the energy shield, then life (S→C 0x1cf on the player), and the
-    // death screen at 0.
-    private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now)
+    // death screen at 0. With the i-th monster as the attacker (`monster`), the hit has its types and ailments
+    // (InstanceSessionPoe2.PlayerAilments.cs, Game_POE2_PLAYER_AILMENTS).
+    private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1)
     {
         // The energy shield takes the hit first, the rest goes to life.
-        int damage = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), shield = Math.Min(damage, _playerEnergyShield);
+        int damage = PlayerHitTaken(monster, attack, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now);
+        int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         if (shield > 0)
         {
             _playerEnergyShield -= shield;
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         }
-        if (damage == shield) yield break;
+        if (damage == shield)
+        {
+            foreach (var m in AilmentsOnPlayer(now)) yield return m;
+            yield break;
+        }
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)
         {
-            // A big hit stuns the player (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN).
+            // A big hit stuns the player (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN), its types inflict their ailments.
             foreach (var m in StunPlayer(damage, attack, now)) yield return m;
+            foreach (var m in AilmentsOnPlayer(now)) yield return m;
             yield break;
         }
         _attack = null;

@@ -55,7 +55,8 @@ public static class InstanceSkillsPoe2
     /// 0x141e56ae0 → the attacker's ProcessDamagePackageInternal, vtable +0x318 = 0x141e58fa0): the client plays the hit
     /// on the target (its flinch, and the hit's effects). Object header (the attacker), u16 flags, u8 kind (bit 0: apply
     /// now, else it waits for an action of that sequence; 0x10: a u16 action sequence follows; 0x02: a miss byte, left
-    /// out), the target as a compact uint, then u16 0, u8 hit angle (0..255 a full turn) and four ailment bytes. With a
+    /// out), the target as a compact uint, then u16 0, u8 hit angle (0..255 a full turn) and the four build-up bytes
+    /// (heavy stun, freeze, electrocute, pin: <see cref="HitBuildupPoe2"/>, wave 92; sent 0, filled in place). With a
     /// sequence the hit is matched to the attacker's current action (0xffff, as the server's 0x1c8 sends), which runs the
     /// action's own hit events. Decoded statically on Steam build 26744644 (2026-11-29); 0x1fb, noted as the hit before,
     /// is "clone detached action".

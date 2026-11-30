@@ -44,7 +44,8 @@ public sealed partial class InstanceSessionPoe2
         return _monsterPoise[i];
     }
 
-    private double MonsterStunThreshold(int i) => Math.Max(1, (int)_monsters[i].Object.Life);
+    // Maximum life (wave 82), or with the stun bar the client's poise threshold (wave 92, InstanceSessionPoe2.StunBar.cs).
+    private double MonsterStunThreshold(int i) => StunBar ? MonsterBarThreshold(i) : Math.Max(1, (int)_monsters[i].Object.Life);
 
     /// <summary>Whether the i-th monster is stunned at <paramref name="now"/> (light or heavy).</summary>
     public bool MonsterStunned(int i, double now) { lock (_lock) return i < _monsterPoise.Length && _monsterPoise[i].Stunned(now); }
@@ -70,7 +71,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's heavy stun build-up as a share of its threshold (its maximum life).</summary>
     public double PlayerStunShare { get { lock (_lock) return _playerPoise.Buildup / Math.Max(1, _maximumLife); } }
 
-    private bool PlayerStunBlocks(double now) => StunMessages && _playerPoise.Stunned(now);
+    // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player.
+    private bool PlayerStunBlocks(double now) => StunMessages && _playerPoise.Stunned(now) || PlayerFrozen(now);
 
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
@@ -80,8 +82,12 @@ public sealed partial class InstanceSessionPoe2
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true);
         var poise = PoiseOf(i);
-        var outcome = poise.Hit(stunDamage, MonsterStunThreshold(i), _monsters[i].Object.Rarity, stunPercent, StunRandom.NextDouble, now,
-            canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique);
+        double threshold = MonsterStunThreshold(i);
+        // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's threshold.
+        if (!poise.HeavyStunned(now)) StampBuildup(i, HitBuildupPoe2.HeavyStun, stunDamage / threshold, now);
+        var outcome = poise.Hit(stunDamage, threshold, _monsters[i].Object.Rarity, stunPercent, StunRandom.NextDouble, now,
+            canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
+            buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1);
         if (outcome == StunPoe2.Outcome.None) yield break;
         double until = poise.StunnedUntil;
         if (i < _monsterStates.Length)
@@ -100,9 +106,12 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> StunPlayer(int damage, Poe2Monsters.Attack attack, double now)
     {
         if (!StunMessages || _playerLife <= 0) yield break;
+        // A Stone Charm's stun immunity (wave 92, InstanceSessionPoe2.Charms.cs).
+        if (CharmImmune(CharmTrigger.Stunned, now)) yield break;
         double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
         var outcome = _playerPoise.Hit(stunDamage, Math.Max(1, _maximumLife), MonsterRarity.Normal, 0, StunRandom.NextDouble, now);
         if (outcome == StunPoe2.Outcome.None) yield break;
+        foreach (var m in TriggerCharms(CharmTrigger.Stunned, now)) yield return m;
         if (outcome == StunPoe2.Outcome.Heavy)
         {
             // The attack in progress is lost and the player stands where it is.
@@ -126,7 +135,10 @@ public sealed partial class InstanceSessionPoe2
     // The heavy stuns that ended: is_heavy_stunned back to 0 (a dead monster keeps it; its bar is hidden).
     private IEnumerable<byte[]> StunTick(double now)
     {
-        if (_heavyStunShown.Count == 0 || _pausedAt is not null) yield break;
+        if (_pausedAt is not null) yield break;
+        // The electrocutions (wave 92) and the player's ailments (InstanceSessionPoe2.PlayerAilments.cs).
+        foreach (var m in StunBarTick(now).Concat(PlayerAilmentTick(now))) yield return m;
+        if (_heavyStunShown.Count == 0) yield break;
         foreach (var (id, until) in _heavyStunShown.ToList())
         {
             if (now < until) continue;
