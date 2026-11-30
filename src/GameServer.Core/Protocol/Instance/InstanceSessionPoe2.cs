@@ -235,6 +235,8 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
+        // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (0x371).
+        if (InWorld && HandleBench(message) is { } bench) return bench;
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
@@ -771,7 +773,7 @@ public sealed partial class InstanceSessionPoe2
     public IReadOnlyList<byte[]> EnterWorld() =>
     [
         InstanceProtocolPoe2.SetLocalPlayer(PlayerId),
-        InstanceProtocolPoe2.CreateObject(PlayerId, InstanceEntities.ObjectTypeHash(_objectType), _player.Blob()),
+        InstanceProtocolPoe2.CreateObject(PlayerId, InstanceEntities.ObjectTypeHash(_objectType), PlayerBlob()),
         [.. InstanceInventoriesPoe2.PlayerDefaults.SelectMany(slot =>
             InstanceInventoriesPoe2.AddInventory(InstanceInventoriesPoe2.InventoryId(slot.Row), slot)), .. StashInventories().SelectMany(m => m)],
         .. EquipmentMessages(),
