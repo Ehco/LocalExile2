@@ -14,17 +14,41 @@ public sealed partial class InstanceSessionPoe2
     // reward window, a choice, is not done), an item that is not a quest item, or a full inventory (the option stays).
     private IEnumerable<byte[]> GiveQuestReward(NpcTalk talk)
     {
-        if (_quests.Offer(talk.Offer) is not { Rewards: [var reward] } offer) yield break;
-        if (!_itemTypes.TryGetValue(reward.Item, out var type)) yield break;
+        // Wave 97: an offer of several items (TheOutcast's Ruby, Sapphire and Topaz Charms) is a choice in the game's
+        // reward window, whose PoE2 message is not found yet: the first in RewardOrder is given rather than nothing.
+        if (_quests.Offer(talk.Offer) is not { Rewards: [var reward, ..] } offer) yield break;
+        if (RewardItem(reward) is not var (type, item)) yield break;
         // A quest item (Una's book) sets its held flag too; any other reward (the Miller's Uncut Skill Gem, the
         // MudBurrower's Uncut Support Gem) is a plain item: live 2026-11-29 the Miller's reward gave nothing.
-        var quest = _quests.QuestItemOf(reward.Item);
-        if (_mainInventory.Add(Poe2Items.Create(type, reward.Stack), type.Width, type.Height, type.MaxStack) is not { } added) yield break;
+        var quest = _quests.QuestItemOf(type.Id);
+        if (_mainInventory.Add(item, type.Width, type.Height, type.MaxStack) is not { } added) yield break;
         yield return added;
         ItemsChanged();
+        // The offer's gold (QuestRewardOffers _14: Treacherous Ground's 100, poe2db "100 Gold, Uncut Support Gem").
+        if (offer.Gold > 0)
+        {
+            _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)offer.Gold);
+            yield return GoldMessage();
+            ProgressChanged();
+        }
         string[] taken = offer.Taken is { } flag ? [flag]
             : [.. (talk.Excludes ?? []).Where(f => f.EndsWith("RewardTaken", StringComparison.Ordinal))];
         foreach (var m in SetQuestFlags(quest is null ? taken : [.. taken, quest.Held])) yield return m;
+    }
+
+    // The item a QuestRewards row gives. The untiered "Uncut Skill Gem" / "Uncut Support Gem" with a RewardLevel is the
+    // tiered uncut gem that item level reaches (wave 97; Poe2Drops.UncutFor, as a drop): poe2db lists Treacherous
+    // Ground's as "Uncut Support Gem (iLv4)" and The Trail of Corruption's as "Uncut Skill Gem Level 5 (iLv15)". The
+    // untiered item cut nothing (its tier 0 is below every gem's). Other items: the type at its stack and item level.
+    private (Poe2Items.ItemType Type, Item Item)? RewardItem((string Item, int Level, int Stack) reward)
+    {
+        if (!_itemTypes.TryGetValue(reward.Item, out var type)) return null;
+        if (_gemTable.UncutGems.FirstOrDefault(u => u.Id == reward.Item) is { Tier: 0 } untiered
+            && Poe2Drops.UncutFor(new Poe2DropTables(_itemTypes, _gemTable), untiered.Kind, Math.Max(1, reward.Level)) is { } tiered
+            && _itemTypes.TryGetValue(tiered.Id, out var tieredType))
+            type = tieredType;
+        var item = type.Flask is not null ? Poe2Items.CreateFlask(type) : Poe2Items.Create(type, reward.Stack);   // a charm too
+        return (type, reward.Level > 1 ? item with { ItemLevel = (byte)Math.Clamp(reward.Level, 1, 100) } : item);
     }
 
     // C→S 0x70 from the main inventory (the inventory panel's right-click, 0x140479ffd → 0x14211f5f0): a quest item with a

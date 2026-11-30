@@ -71,7 +71,11 @@ public sealed partial class InstanceSessionPoe2
     {
         var added = flags.Where(_questFlags.Add).ToList();
         if (added.Count == 0) yield break;
+        // A quest item handed over (wave 97: Una's lute for UnaLuteQuestDeliveredLute, the Runed Artifacts to Renly)
+        // leaves the inventory with its held flag; using one from the inventory removed it already.
+        var delivered = DeliverQuestItems(added);
         _onQuestFlags?.Invoke([.. _questFlags]);
+        foreach (var m in delivered) yield return m;
         if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
         // A flag with a QuestStaticRewards row (a skill book used, a Spirit Draught ...): the tree again with the new
         // point totals, and the player's stats again with the reward's stats.
@@ -80,14 +84,19 @@ public sealed partial class InstanceSessionPoe2
         if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
         for (int i = 0; i < _objects.Length; i++)
         {
-            // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value.
-            if (_objects[i].StateRules.Count == 0) continue;
+            // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value. A
+            // transition flag (wave 97: Renly to the forge with Met-Renly) creates the object again too.
+            if (!_objects[i].FollowsQuestFlags) continue;
             var updated = _objects[i].ForFlags(_questFlags);
-            if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? [])) continue;
+            if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? []) && updated.TransitionState == _objects[i].TransitionState) continue;
             _objects[i] = updated;
             // The NPC whose dialogue is open keeps its object until the dialogue ends.
             if (ServerObjectId(i) == _talkingTo) _staleObjects.Add(i);
-            else foreach (var m in ObjectAgain(i)) yield return m;
+            else
+            {
+                _staleObjects.Remove(i);
+                foreach (var m in ObjectAgain(i)) yield return m;
+            }
         }
     }
 
