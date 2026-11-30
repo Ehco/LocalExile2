@@ -19,7 +19,10 @@
   the stats to the character's.
 - "questItems": per quest item's BaseItemTypes Id, the flag held while carrying it and the flag using it sets (QuestItems,
   see quest_items).
-- "rewardOffers": per QuestRewardOffers Id, the flag taking it sets and its items (QuestRewards, see reward_offers).
+- "rewardOffers": per QuestRewardOffers Id, the flag taking it sets, its gold and its items in RewardOrder (QuestRewards,
+  see reward_offers).
+- "npcMetFlags": per NPCs row, the flag a dialogue with that NPC sets (NPCs QuestFlags: Met-Renly; see met_flags).
+- "areas" "granted" leaves out side areas far above their connections' level (see granted; wave 97).
 
 Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2 (dat.py).
 """
@@ -36,6 +39,8 @@ OUT = os.path.join(REPO, "data", "poe2", "quests.json")
 # WorldAreas +0x1b4 (column _45 of the 0.5.5e schema) values the bitset takes, and its size (0x141f68930: 0xaf entries).
 WAYPOINT_KINDS = (1, 2, 31)
 MAX_WAYPOINTS = 175
+# How far above its nearest non-town connection an area's level may be and still grant its RequiredFlags on entry.
+SIDE_AREA_LEVEL_GAP = 5
 
 
 def main():
@@ -44,6 +49,12 @@ def main():
     waypoints = [{"id": r["Id"], "hash": r["HASH16"], "act": r["Act"], "town": bool(r["IsTown"])}
                  for r in areas if r["HasWaypoint"] and r["_45"] in WAYPOINT_KINDS][:MAX_WAYPOINTS]
     def granted(row, r):
+        # A side area reached long before its level (Root Hollow: level 15 off the level 4 Grelwood, RequiredFlags
+        # IronCountKilled) grants nothing: walking in early completed The Mad Wolf of Ogham and hid the camp's NPCs
+        # (wave 97). The main path's areas still grant their gate flags, since the server does not close those gates.
+        levels = [areas[c]["AreaLevel"] for c in r["Connections"] or [] if not areas[c]["IsTown"]]
+        if not r["IsTown"] and levels and r["AreaLevel"] > min(levels) + SIDE_AREA_LEVEL_GAP:
+            return []
         given = [flags[f] for f in r["RequiredFlags"] or []]
         if r["IsTown"]:
             for first in areas:
@@ -61,6 +72,7 @@ def main():
     rewards = passive_rewards(flags)
     items = quest_items(flags)
     offers = reward_offers(flags)
+    met = met_flags(flags)
 
     def section(name, d):
         return (f',\n "{name}": {{\n' + ",\n".join(f"  {json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in d.items())
@@ -71,7 +83,7 @@ def main():
         f.write('{\n "flags": ' + json.dumps(flags, separators=(",", ":")) + ',\n "waypoints": [\n'
                 + ",\n".join("  " + json.dumps(w, separators=(",", ":")) for w in waypoints) + '\n ]'
                 + section("areas", entered) + section("passiveRewards", rewards) + section("questItems", items)
-                + section("rewardOffers", offers) + "\n}\n")
+                + section("rewardOffers", offers) + section("npcMetFlags", met) + "\n}\n")
     print(f"{len(flags)} flags, {len(waypoints)} waypoint areas, {len(entered)} areas with entry flags, "
           f"{len(rewards)} passive point rewards ({sum(r['points'] for r in rewards.values())} points, "
           f"{sum(r['weaponSet'] for r in rewards.values())} weapon set points), {len(items)} quest items, "
@@ -102,14 +114,28 @@ def quest_items(flags):
 def reward_offers(flags):
     bases = dat.table("BaseItemTypes")
     offers = dat.table("QuestRewardOffers")
+    # Column _14 is the offer's gold (MudBurrower 100, CaravanRescue 200, the Act 2 offers 400; poe2db lists
+    # Treacherous Ground's reward as "100 Gold, Uncut Support Gem (iLv4)"; wave 97).
     out = {o["Id"]: {"taken": flags[o["QuestFlag"]] if o["QuestFlag"] is not None else None, "direct": bool(o["_6"]),
-                     "rewards": []} for o in offers}
+                     "gold": o["_14"] or 0, "rewards": []} for o in offers}
     for r in dat.table("QuestRewards"):
         if r["RewardOffer"] is None or r["Reward"] is None:
             continue
         out[offers[r["RewardOffer"]]["Id"]]["rewards"].append(
-            {"item": bases[r["Reward"]]["Id"], "level": r["RewardLevel"], "stack": max(1, r["RewardStack"] or 1)})
-    return {k: v for k, v in out.items() if v["rewards"]}
+            {"item": bases[r["Reward"]]["Id"], "level": r["RewardLevel"], "stack": max(1, r["RewardStack"] or 1),
+             "order": r["RewardOrder"] or 0})
+    for v in out.values():
+        v["rewards"].sort(key=lambda r: r["order"])
+        for r in v["rewards"]:
+            del r["order"]
+    return {k: v for k, v in out.items() if v["rewards"] or v["gold"]}
+
+
+# NPCs (wave 97): per NPCs row, the "met" flag its QuestFlags column names (Renly's Met-Renly, the Hooded One's
+# Met-HoodedOne). The server sets it when a dialogue with the NPC ends; gossip options need it (Finn's "Met-Renly"), and
+# Renly's .ot moves him from the camp gate (RenlyIntro) to the forge with it.
+def met_flags(flags):
+    return {str(i): flags[r["QuestFlags"]] for i, r in enumerate(dat.table("NPCs")) if r["QuestFlags"] is not None}
 
 
 # QuestStaticRewards (Data/Balance, 131 rows on 0.5.5e): per quest flag, the passive skill points (column _1, the
