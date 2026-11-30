@@ -53,6 +53,16 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>Positioned's object_size (Chest.ot 1): the reach of a click is measured from its edge.</summary>
     public int ObjectSize { get; init; } = 1;
 
+    /// <summary>A quest chest's item (wave 102, Poe2QuestObjects: Una's Lute Box gives the Lute, its Chests row's
+    /// BaseItemTypesKey), dropped once on opening unless the character has had it; null for none.</summary>
+    public string? QuestDrop { get; init; }
+
+    /// <summary>The quest flags opening it sets (the Lute Box: UnaLuteSeenLute).</summary>
+    public IReadOnlyList<string> QuestFlags { get; init; } = [];
+
+    /// <summary>No rolled loot (QuestChest.ot's drop_slots = 0): only <see cref="QuestDrop"/>.</summary>
+    public bool NoLoot { get; init; }
+
     /// <summary>The StateMachine's shared states and their values, in .ot order.</summary>
     public IReadOnlyList<(string Name, int Value)> States { get; init; } = [];
 

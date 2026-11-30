@@ -36,6 +36,23 @@ public static class AreaObjects
         "Metadata/QuestObjects/WaterCave/GlyphWall", "Metadata/Chests/TutorialSupportGemChest",
     };
 
+    /// <summary>PoE2 Act 1 quest objects a tile's .tmd places (wave 102), which no capture recorded (the server sends
+    /// them for the character's quest state only): Leitis in Ogham Village's execution arena
+    /// (<c>Woods/Village/Huts/villagearena_02.tmd</c>) and the Tree of Souls' three rune stakes
+    /// (<c>Woods/GrimTangle/areatransitions/grimtangletransitiondown_02.tmd</c>). Kept apart from the level's objects
+    /// (<see cref="Poe2Level.QuestTiles"/>), so the generation's comparison with the captures is unchanged.</summary>
+    public static readonly IReadOnlySet<string> Poe2QuestTileTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC",
+        "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake1",
+        "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake2",
+        "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake3",
+    };
+
+    /// <summary>The <see cref="Poe2QuestTileTypes"/> objects of a generated grid, placed as <see cref="Transitions"/>.</summary>
+    public static List<PlacedTileObject> Poe2QuestTiles(TerrainCache files, GenerationResult result) =>
+        Place(files, result, Poe2QuestTileTypes.Contains, _ => false);
+
     /// <summary>The .arm rooms of a generated grid, in the order the doodad stage visits them (each record's rooms),
     /// once each: what the recorder writes to &lt;area&gt;_seed&lt;seed&gt;.rooms.json.</summary>
     public static List<PlacedArmRoom> Rooms(GenerationResult result)

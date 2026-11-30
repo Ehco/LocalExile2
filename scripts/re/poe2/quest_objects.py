@@ -1,0 +1,116 @@
+"""Writes data/poe2/quest-objects.json: the Act 1 quest objects the server can create (wave 102), with the components
+the client deserializes for them, in the same row shape as data/poe2/server-objects.json (scripts/re/poe2/server_objects.py).
+
+    python scripts/re/poe2/quest_objects.py ["C:/Program Files (x86)/Steam/steamapps/common/Path of Exile 2/Bundles2"]
+
+- The types: TYPES below. Where the level puts each one (build 26744644):
+  - CraftingBenchEzomyte: a room line of the camp's town_1.arm (the camp capture has it). Its row is written but not
+    served from here: the Gateway's Poe2QuestObjects.Merge leaves it out, and Poe2Benches (wave 106, Game_POE2_BENCHES=1)
+    serves the bench;
+  - QuestChestBase (the Red Vale's rust obelisks): room lines of 1_5's encounter_N.arm rooms;
+  - TreeOfSoulsNailStake1-3 (the rune stakes): Woods/GrimTangle/areatransitions/grimtangletransitiondown_02.tmd, a tile's
+    objects (GameServer.Data AreaObjects.Poe2QuestTiles);
+  - ExecutionerFemaleNPC (Leitis in Ogham Village): Woods/Village/Huts/villagearena_02.tmd, a tile's objects;
+  - 1_6 SummonAlly (the Grim Tangle's summon point): a room line;
+  - Metadata/Monsters/NPC/UnaGrimTangleSummon: no level line; the server summons her at the SummonAlly;
+  The quest chests (Una/Lutebox and 1_13_2 BlacksmithChest: named points of 1_13_1's Road/feature_una_quest_01.arm and
+  1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
+  data/poe2/chests.json with their models; the Gateway takes them from there.
+- The components: ot_components.py's merge of the .ot chain, as server_objects.py, up to the client's "read" count. Preload
+  is left out: its .ot type's builder (slot 19) is `ret 0` on build 26744644, so the client builds no Preload component and
+  it has no place in the creation data or in the component indexes (MonsterObjectPoe2, wave 75).
+- "talk": an NPC's NPCTalk rows, by the NPCs row whose Id or Metadata is the type (UnaGrimTangleSummon's row Id is
+  Metadata/NPC/Four_Act1/UnaGrimTangleSummon, its Metadata the Monsters/NPC type).
+
+Left out, with the reason printed: the ritual altars (Buffs and Life components, which no server object writes), Lachlann
+(Monsters/NPC/BitterGuy: a monster with NPC, Transitionable, SectorEvents and a shared timer) and the memorial gate
+(1_7 GraveyardArenaDoor: no room line, point or tile object of build 26744644 places it).
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+BUNDLES = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("POE2_BUNDLES")
+sys.argv = sys.argv[:1] + ([BUNDLES] if BUNDLES else [])
+import dat  # noqa: E402
+import ot_components  # noqa: E402
+import monster_varieties  # noqa: E402
+
+OUT = os.path.join(REPO, "data", "poe2", "quest-objects.json")
+TYPES = [
+    "Metadata/Terrain/Gallows/Act1/1_town_ExileEncampment/Objects/CraftingBenchEzomyte",
+    "Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase",
+    "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake1",
+    "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake2",
+    "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake3",
+    "Metadata/Terrain/Gallows/Act1/1_6/Objects/SummonAlly",
+    "Metadata/Monsters/NPC/UnaGrimTangleSummon",
+    "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC",
+]
+LEFT_OUT = {
+    "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyRitualAltar": "Buffs and Life components",
+    "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyBossRitualAltar": "Buffs and Life components",
+    "Metadata/Terrain/Gallows/Act1/1_11/Objects/HuntingGroundsRitualAltar": "Buffs and Life components",
+    "Metadata/Monsters/NPC/BitterGuy": "a monster (Actor, Monster, Inventories, SectorEvents) with a shared timer",
+    "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoor": "nothing in build 26744644 places it",
+}
+WRITABLE = {"Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Pathfinding",
+            "Transitionable", "StateMachine", "Functions", "ControlZone"}
+
+
+def main():
+    files = monster_varieties.load(TYPES + list(LEFT_OUT))
+    npcs = dat.table("NPCs")
+    npc_rows = {}
+    for i, r in enumerate(npcs):
+        for key in (r["Id"], r.get("Metadata")):
+            if key:
+                npc_rows.setdefault(key, i)
+    categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
+    flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
+    offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
+
+    def flags(v):
+        return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
+
+    talk = {}
+    for r in dat.table("NPCTalk"):
+        if r["NPCKey"] is not None and r["Category"] is not None:
+            finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
+            option = {
+                "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
+                "excludes": flags(r["_4"]), "start": flags(r["QuestFlags1"]),
+                "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
+            if r["QuestRewardOffersKey"] is not None:
+                option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
+            talk.setdefault(r["NPCKey"], []).append(option)
+    for t, why in LEFT_OUT.items():
+        print(f"{t}: left out ({why})", file=sys.stderr)
+    rows = []
+    for t in TYPES:
+        m = ot_components.merge(t, files, {})
+        if m["missing"]:
+            print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
+            continue
+        components = [c for c in m["components"][:m["read"]] if c != "Preload"]
+        unknown = [c for c in components if c not in WRITABLE]
+        if unknown or m["shared_timers"]:
+            print(f"{t}: left out (components {unknown}, shared timers {m['shared_timers']})", file=sys.stderr)
+            continue
+        row = npc_rows.get(t)
+        rows.append({"id": t, "components": components, "model": m["animated_object"],
+                     "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
+                     "talk": talk.get(row, []) if "NPC" in components else [], "npcRow": row if "NPC" in components else None})
+        print(f"{t}: {', '.join(components)}", file=sys.stderr)
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")
+    print(f"{len(rows)} types -> {OUT}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

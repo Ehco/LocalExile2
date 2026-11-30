@@ -1,3 +1,5 @@
+using GameServer.Core.World;
+
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>The area's NPCs and other server objects (PORTING-POE2.md, wave 27): a click on an NPC walks the player
@@ -37,7 +39,8 @@ public sealed partial class InstanceSessionPoe2
     // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints and the stash (wave 47).
     private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i &&
         (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash
-            || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed));
+            || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed)
+            || Poe2QuestObjects.IsUseObject(_objects[i].TypePath));
 
     private IReadOnlyList<byte[]> BeginTalk(uint id, UseSkillPoe2 use, double now)
     {
@@ -96,6 +99,11 @@ public sealed partial class InstanceSessionPoe2
             if (OpenBench(t.Npc) is { } bench) yield return bench;   // wave 106
             yield break;
         }
+        if (Poe2QuestObjects.IsUseObject(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath))
+        {
+            foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value)) yield return m;   // wave 102
+            yield break;
+        }
         (_talkingTo, _inNpcTalk, _finishFlag) = (t.Npc, false, null);
         yield return InstanceNpcsPoe2.Talk(t.Npc);
     }
@@ -121,10 +129,18 @@ public sealed partial class InstanceSessionPoe2
         }
         if (!talk.Available(_questFlags)) return [];
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
-        if (talk.Category == "QuestReward") sent.AddRange(GiveQuestReward(talk));
+        // Wave 102: an offer of several items opens the reward window (RewardWindow) instead.
+        var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
+        if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk));
         bool quest = talk.Category == "Quests" && !talk.FinishesChat;
         _acceptFlags = quest ? [.. talk.StartFlags] : [];
         if (!quest) sent.AddRange(SetQuestFlags(talk.StartFlags));
+        if (rewardWindow is not null)
+        {
+            (_inNpcTalk, _finishFlag) = (false, null);
+            sent.AddRange(rewardWindow);
+            return sent;
+        }
         if (talk.Category == "BuyItems")
         {
             // "Buy or Sell items": PoE2's one vendor window. The NPC sale (0xd9) with it showed the Disenchant panel over
@@ -147,6 +163,7 @@ public sealed partial class InstanceSessionPoe2
             if (talk.Finish is { } finish) sent.AddRange(SetQuestFlags([finish]));
             sent.AddRange(RunTalkScript(talk));     // wave 97: EnableWaypoint, AreaTransitionTo
             sent.AddRange(ForceInteract(talk));     // wave 97: ForceInteractWithNPC
+            sent.AddRange(OpenScreen(talk));        // wave 102: SendOpenScreen
             return sent;
         }
         else
@@ -180,6 +197,7 @@ public sealed partial class InstanceSessionPoe2
         uint npc = _talkingTo;
         (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags) = (0, false, null, []);
         CloseShop();
+        CloseRewardWindow();
         foreach (var m in CloseSale()) yield return m;
         yield return InstanceNpcsPoe2.Talk(0);
         // The NPC's "met" flag once its dialogue is closed (wave 97): Renly's moves him to the forge, so it waits for

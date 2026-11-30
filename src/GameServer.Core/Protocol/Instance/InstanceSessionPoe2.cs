@@ -61,6 +61,8 @@ public sealed partial class InstanceSessionPoe2
         [InstanceNpcsPoe2.TradeAnswerId] = InstanceNpcsPoe2.TradeAnswerLength, [InstanceNpcsPoe2.TradeOfferId] = InstanceNpcsPoe2.TradeOfferLength,
         [InstanceNpcsPoe2.TradeMoveId] = InstanceNpcsPoe2.TradeMoveLength, [InstanceNpcsPoe2.TradeMoveAllId] = InstanceNpcsPoe2.TradeMoveLength,
         [InstanceNpcsPoe2.TradeAcceptId] = InstanceNpcsPoe2.TradeAcceptLength, [InstanceNpcsPoe2.TradeUnacceptId] = InstanceNpcsPoe2.TradeUnacceptLength,
+        // The Salvage Bench (wave 106): salvage 0x7a and the window closed, code 0x36e (wire 0x371).
+        [InstanceBenchesPoe2.SalvageId] = InstanceBenchesPoe2.SalvageLength, [InstanceBenchesPoe2.CloseUiId] = InstanceBenchesPoe2.CloseUiLength,
     };
 
     /// <summary>How near (in cells) the walk estimate must come to an exit to take it. The client's click on an exit
@@ -236,7 +238,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
-        // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (0x371).
+        // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (code 0x36e, wire 0x371).
         if (InWorld && HandleBench(message) is { } bench) return bench;
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
@@ -262,8 +264,8 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk();
-        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
-        if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return CtrlClickWithVendor(ctrlClick);
+        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
+        if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return ClaimReward(ctrlClick) ?? CtrlClickWithVendor(ctrlClick);
         // Guilds (wave 60): the Guild panel, /myguild, and the guild stash's Ctrl + clicks (before the personal stash's).
         if (InWorld && HandleGuild(message) is { } guild) return guild;
         // Ctrl + click with the stash open (wave 52): into the tab shown or the affinity tab, or out of a tab.
@@ -724,6 +726,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(WaypointTick(now));
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));
+            sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));
         sent.AddRange(MonsterModsTick(now));

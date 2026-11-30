@@ -12,7 +12,17 @@ public class BenchesPoe2Tests
     static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
     static byte[] SalvageMessage(uint inventory, uint item) => Convert.FromHexString("007A00" + inventory.ToString("X8") + item.ToString("X8"));
-    static readonly byte[] CloseSalvage = Convert.FromHexString("03710047");
+    // The window closed as the session sees it: code 0x36e (the client sends wire 0x371, Poe2WireIds.Client055f).
+    static readonly byte[] CloseSalvage = Convert.FromHexString("036E0047");
+    static readonly byte[] CloseSalvageWire = Convert.FromHexString("03710047");
+
+    // Wire bytes through the real splitter (the client's numbering of build 26744644), each message then handled.
+    static List<byte[]> HandleWire(InstanceSessionPoe2 session, byte[] wire, double now)
+    {
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client055f);
+        Assert.Equal(wire.Length, rest);
+        return [.. messages.SelectMany(m => session.Handle(m, now))];
+    }
 
     const string Body = "Metadata/Items/Armours/BodyArmours/FourBodyStr1", Wand = "Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand1",
         Sword = "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1", Flask = "Metadata/Items/Flasks/FourFlaskLife1",
@@ -128,6 +138,39 @@ public class BenchesPoe2Tests
         Assert.Null(InstanceBenchesPoe2.ReadSalvage(Convert.FromHexString("007B000000000100000022")));
         Assert.Equal((byte)0x47, InstanceBenchesPoe2.ReadCloseUi(CloseSalvage));
         Assert.Equal(Convert.FromHexString("0098004700001001" + "000000000000000000000000"), InstanceBenchesPoe2.OpenSalvageBench(0x1001));
+        Assert.Null(InstanceBenchesPoe2.ReadCloseUi(CloseSalvageWire));   // the wire id is not the code's
+    }
+
+    [Fact]
+    public void The_split_frames_salvage_and_the_wire_close_and_goes_on_past_them()
+    {
+        Assert.True(InstanceSessionPoe2.CanFrame(InstanceBenchesPoe2.SalvageId));
+        Assert.True(InstanceSessionPoe2.CanFrame(InstanceBenchesPoe2.CloseUiId));
+        // Salvage, the close under its wire id 0x371, then a hint panel (wire 0x354, code 0x351): all three come out.
+        byte[] wire = [.. SalvageMessage(1, 0x22), .. CloseSalvageWire, .. Convert.FromHexString("035400")];
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client055f);
+        Assert.Equal(wire.Length, rest);
+        Assert.Equal(["007A00" + "00000001" + "00000022", "036E0047", "035100"], messages.Select(Convert.ToHexString));
+        Assert.Equal((byte)0x47, InstanceBenchesPoe2.ReadCloseUi(messages[1]));
+        // Cut off: the split waits for the rest.
+        InstanceSessionPoe2.Split(wire.AsSpan(0, 8), out rest, Poe2WireIds.Client055f);
+        Assert.Equal(0, rest);
+    }
+
+    [Fact]
+    public void Salvaging_and_closing_with_the_clients_wire_bytes()
+    {
+        var body = new SavedItem(Main, 0, 0, Types[Body].Hash, 1, Craft: new SavedCraft(Quality: 10, Sockets: [0]));
+        var session = Session([Poe2Benches.ToolsUsed], [body]);
+        uint id = Assert.Single(session.MainInventory).Id;
+        ClickBench(session);
+        Assert.True(session.SalvageBenchOpen);
+
+        var sent = HandleWire(session, [.. SalvageMessage(Main, id), .. CloseSalvageWire], 2);
+
+        Assert.Equal(3, sent.Count);                                   // the item gone, two currency stacks
+        Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Types[Body].Hash);
+        Assert.False(session.SalvageBenchOpen);                         // the wire 0x371 closed it
     }
 
     static readonly uint Main = InstanceInventoriesPoe2.InventoryId(0);
@@ -223,6 +266,50 @@ public class BenchesPoe2Tests
         Assert.Equal(2, session.ServerObjects[0].TransitionState);              // the bench, tools on it
         Assert.Equal([1], session.ServerObjects[1].SharedStates);              // the forge's doodads swapped
         Assert.Contains(InstanceProtocolPoe2.RemoveObject(0x1001), sent);
+    }
+
+    [Fact]
+    public void With_only_the_quest_objects_renly_takes_the_tools_once_and_the_bench_stays_unserved()
+    {
+        // Wave 102's Blacksmith's Chest gives the tools (Game_POE2_QUEST_OBJECTS=1); wave 106's hand-in takes them even
+        // with the benches off, and sets the flag once.
+        var tools = new SavedItem(Main, 0, 0, Types[InstanceSessionPoe2.CraftingBenchTools].Hash, 1);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            levelStarts: [0, 1, 2], itemTypes: Types, items: [tools],
+            serverObjects: [Poe2ServerObjects.Of(Renly, 210, 200)],
+            questFlags: ["CraftingBenchToolsHeld"], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"))
+        { Benches = false, QuestObjectsOn = true };
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+
+        session.Handle(Option(24), 2);
+
+        Assert.Contains(Poe2Benches.ToolsUsed, session.QuestFlags);
+        Assert.DoesNotContain("CraftingBenchToolsHeld", session.QuestFlags);
+        Assert.Empty(session.MainInventory);
+        Assert.Single(session.QuestFlags, f => f == Poe2Benches.ToolsUsed);
+    }
+
+    [Fact]
+    public void The_quest_objects_leave_the_bench_to_the_benches_so_one_type_and_one_transition_serve_it()
+    {
+        var questRow = Poe2Benches.Types[0] with { Model = "quest-objects.json's model" };
+        var obelisk = new Poe2ServerObjects.ObjectType(Poe2QuestObjects.Obelisk, ["Positioned"], null);
+        var quest = new Dictionary<string, Poe2ServerObjects.ObjectType> { [questRow.Id] = questRow, [obelisk.Id] = obelisk };
+
+        var questOnly = Poe2QuestObjects.Merge(new Dictionary<string, Poe2ServerObjects.ObjectType>(), quest);
+        Assert.DoesNotContain(Poe2Benches.SalvageBenchPath, questOnly.Keys);   // Game_POE2_QUEST_OBJECTS alone: no bench
+        Assert.Contains(Poe2QuestObjects.Obelisk, questOnly.Keys);
+
+        var both = Poe2Benches.With(questOnly);                                  // the Gateway's order with both switches
+        Assert.Same(Poe2Benches.Types[0], both[Poe2Benches.SalvageBenchPath]);
+        Assert.False(Poe2QuestTriggers.TransitionFlags.ContainsKey(Poe2Benches.SalvageBenchPath));
+
+        var placed = Poe2ServerObjects.InArea([new Poe2Areas.PlacedObject(Poe2Benches.SalvageBenchPath, null, null, 5, 6, 0)], both, []);
+        var bench = Assert.Single(Poe2Benches.WithTransitions(placed));
+        Assert.Equal(Poe2Benches.ToolsUsed, bench.TransitionFlag);
     }
 
     [Fact]

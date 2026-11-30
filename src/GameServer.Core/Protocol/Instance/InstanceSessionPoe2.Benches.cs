@@ -18,7 +18,7 @@ public sealed partial class InstanceSessionPoe2
     public Random SalvageRandom { get; set; } = new(106);
 
     /// <summary>The smithing tools Renly takes back (Finding the Forge).</summary>
-    public const string CraftingBenchTools = "Metadata/Items/QuestItems/Gallows/Act1/CraftingBenchTools";
+    public const string CraftingBenchTools = Poe2QuestObjects.BenchTools;
 
     const string ToolsHeld = "CraftingBenchToolsHeld";
 
@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
         return InstanceBenchesPoe2.OpenSalvageBench(id);
     }
 
-    // C→S 0x7a (salvage an item) and 0x371 (a window closed); null for any other message.
+    // C→S 0x7a (salvage an item) and code 0x36e (wire 0x371: a window closed); null for any other message.
     private IReadOnlyList<byte[]>? HandleBench(ReadOnlySpan<byte> message)
     {
         if (!Benches) return null;
@@ -81,10 +81,12 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Renly's hand-in of the smithing tools (NPCTalk Script globals.craftingbench.DirtyTransition()): the tools leave the
-    // inventory with their held flag, and the league flag goes on (the bench and its doodads are created again).
+    // inventory with their held flag, and the league flag goes on (the bench and its doodads are created again). With the
+    // benches or with the quest objects on (wave 102: the Blacksmith's Chest gives the tools); the bench itself, its
+    // transition and its window stay the benches' (Game_POE2_BENCHES=1).
     private IEnumerable<byte[]> DeliverBenchTools(NpcTalk talk)
     {
-        if (!Benches || !(talk.Script ?? "").Contains("craftingbench.DirtyTransition", StringComparison.Ordinal)
+        if (!(Benches || QuestObjectsOn) || !(talk.Script ?? "").Contains("craftingbench.DirtyTransition", StringComparison.Ordinal)
             || _questFlags.Contains(Poe2Benches.ToolsUsed)) yield break;
         if (_itemTypes.TryGetValue(CraftingBenchTools, out var tools))
             foreach (var e in _mainInventory.Items.Where(e => e.Item.TypeHash == tools.Hash).ToList())

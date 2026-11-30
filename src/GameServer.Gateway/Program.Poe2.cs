@@ -173,7 +173,7 @@ partial class Program
                 if (AreaLayouts.Recording || tour is not null) Poe2Announce(area, seed);
                 var layout = await areaData;
                 // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
-                if (Poe2Bosses.Enabled) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);
+                if (Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
@@ -186,13 +186,15 @@ partial class Program
                     ? Poe2InstanceMonstersFor(remote, Poe2ChestKey(area, instance), () =>
                         Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance), mapRun))
                     : ([], null);
-                var serverObjects = Poe2AreaServerObjects(remote, area, objects);
+                var questFlagSet = new HashSet<string>(ticket.QuestFlags, StringComparer.Ordinal);
+                var serverObjects = Poe2AreaServerObjects(remote, area, Poe2WithQuestObjects(remote, area, objects, layout, questFlagSet));   // wave 102
                 // Chests and breakables (wave 68), only with Game_POE2_CHESTS=1: the level's (a capture's or a generated
                 // level's placed objects) and the area's pool scattered.
                 var chests = tour is null
                     ? Poe2AreaChests(remote, area, seed, instance, objects, walkable, [spawn, .. exits.Select(e => (e.GridX, e.GridY))],
                         [.. monsters.Select(m => (m.Object.GridX, m.Object.GridY)), .. serverObjects.Select(o => (o.GridX, o.GridY))])
                     : [];
+                if (tour is null) chests = [.. chests, .. Poe2QuestChests(remote, area, layout, questFlagSet)];   // wave 102
                 // The quest tables (data/poe2/quests.json): without them the flags are kept but never reach the client,
                 // and the World panel knows no waypoint.
                 if (Poe2QuestTables.Value.FlagCount == 0)
@@ -270,6 +272,9 @@ partial class Program
                     // Wave 97: the Hooded One's "Travel East" (AreaTransitionTo G2_1) sends the player to Act 2.
                     QuestTravel = Environment.GetEnvironmentVariable("Game_POE2_QUEST_TRAVEL") == "1",
                     Benches = Poe2Benches.Enabled,   // wave 106: the Salvage Bench, Game_POE2_BENCHES=1
+                    // Wave 102: the quest objects' triggers, the reward window, SendOpenScreen.
+                    QuestObjectsOn = Poe2QuestObjectsOn, QuestTriggers = Poe2QuestTriggers(remote, area, objects, layout),
+                    RewardWindow = Poe2RewardWindowOn, OpenScreens = Poe2OpenScreensOn,
                 };
                 leaveInstance = () => Poe2LeaveInstance(monsterVisit, session);   // wave 107
                 // The monsters' estimate for scripts/re/poe2/track_monsters.py: the spawns, then each move sent, with the
@@ -857,8 +862,13 @@ partial class Program
     {
         string id = Poe2AreaId(hash);
         IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types;
-        // Wave 106: the camp's crafting stations, only with Game_POE2_BENCHES=1 (Poe2Benches).
-        try { types = Poe2Benches.Enabled ? Poe2Benches.With(Poe2ObjectTypes.Value) : Poe2ObjectTypes.Value; }
+        // Wave 102: the Act 1 quest objects, only with Game_POE2_QUEST_OBJECTS=1 (Poe2QuestObjects; the Merge leaves out
+        // the camp's bench, which Poe2Benches owns). Wave 106: the camp's crafting stations, only with Game_POE2_BENCHES=1.
+        try
+        {
+            types = Poe2QuestObjectsOn ? Poe2QuestObjects.Merge(Poe2ObjectTypes.Value, Poe2QuestObjectTypes.Value) : Poe2ObjectTypes.Value;
+            if (Poe2Benches.Enabled) types = Poe2Benches.With(types);
+        }
         catch (System.Text.Json.JsonException e)
         {
             // An older file (wave 27 changed its talk entries): the area goes without NPCs rather than without a player.

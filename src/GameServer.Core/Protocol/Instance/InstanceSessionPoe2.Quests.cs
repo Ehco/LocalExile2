@@ -51,7 +51,8 @@ public sealed partial class InstanceSessionPoe2
             if (entered > 0) _onQuestFlags?.Invoke([.. _questFlags]);
             if (area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
         }
-        _objects = [.. (objects ?? []).Select(o => o.ForFlags(_questFlags))];
+        // Wave 102: the obelisks the character has activated are created open.
+        _objects = Poe2QuestObjects.Prepare([.. (objects ?? []).Select(o => o.ForFlags(_questFlags))], _questFlags);
         _waypointObject = Array.FindIndex(_objects, o => o.IsWaypoint);
     }
 
