@@ -6555,7 +6555,8 @@ Static work on Steam build 26744644 (PathOfExileSteam.exe), checked against the 
 Code: `src/GameServer.Core/World/Poe2AnimationClock.cs` (the client's rules), `Poe2AnimationClips.cs` (the data and the
 resolver), `InstanceSessionPoe2.AnimationClock.cs` (the session); data: `data/poe2/animation-clips.json` from
 `scripts/re/poe2/animation_clips.py`; tests: `tests/GameServer.Core.Tests/Poe2AnimationClockTests.cs`.
-Switch: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs` and the half-way contact).
+Switches: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs` and the half-way contact),
+`Game_POE2_ACTION_SEQUENCES` (on; `0` sends every monster action with sequence 0xffff, below).
 
 **Which clip plays.**
 - The variety's MonsterVarieties ACTFiles give each Animation key (an Animation.dat Id: `Melee`, `Snipe`, a skill's
@@ -6566,15 +6567,25 @@ Switch: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs` a
   `visual_variants`.
 - The selector (`0x141e64460` with a requested duration, `0x141e63e00` without) seeds the generator with the animation
   request's +8: the action's sequence (`action+0x122`, written from the 0x1c8 packet's u16 by the Actor handler at
-  `0x142159684`) plus the action's use counter (`action+0x398`, `0x141994d71`); 0 falls back to the Actor's counter
-  `+0x2b2`. It walks the pool in ACT order, skips an entry by min/max_duration (pool entry flags 4/8, +0x20/+0x24) and
-  min/max_speed (flags 1/2, +0x18/+0x1c; speed = clip length / duration) and a weight of 0, and keeps the reservoir
-  choice: total += weight, taken when Uniform(total) < weight.
+  `0x142159684`) plus an addend; 0 falls back to the Actor's counter `+0x2b2`. The addend first cited here
+  (`action+0x398`, `0x141994d71`) belongs to another action class (`0x141994bd0`, whose duration is 0.3 s over the mine
+  throwing speed), so the monster melee's addend is not located; the live trace shows it constant (each of the 27
+  measured 0xffff swings of 15 monsters with a two-clip pool played entry 0: its trail or contact time is entry 0's), as
+  PoE1's request builder `0x141ba3104` adds the intrinsic
+  `attack_repeat_count`, 0 for an ordinary attack (Agents/docs/protocol/11-skills.md). The server seeds with the
+  sequence alone. It walks the pool in ACT order, skips an entry by min/max_duration (pool entry flags 4/8,
+  +0x20/+0x24) and min/max_speed (flags 1/2, +0x18/+0x1c; speed = clip length / duration) and a weight of 0, and keeps
+  the reservoir choice: total += weight, taken when Uniform(total) < weight.
 - The generator: seed `0x1421b71f0`, raw word `0x1404eeb30`, bounded draw `0x1404eec00`; instruction for instruction
   PoE1's `0x141e9fa80` family (the same test vectors pass).
-- The server's monster 0x1c8 carries the sequence 0xffff, so a monster always plays the same entry of a pool (seed
-  0xffff picks entry 0 of a pair: WerewolfProwler1's attack_01, contact 697 ms, measured 689–694 ms). Varying it would
-  restore the client's variety of swings; untested live, not done.
+- **Action sequences.** GGG's servers number a monster's actions (PoE1 live 2026-10-30, a Sand Spitter's spits 0x80bc,
+  0x80bd, …, each hit carrying its spit's sequence: Agents/docs/dev/ranged-monster-actions-port.md). The server's
+  monster, kit, boss and minion actions now do the same (`NextActionSequence`: per object, 0x8001 to 0xfffe and round
+  again; GGG's start value is not known and changes nothing but which entry plays), so the client plays the whole
+  variety of a pool, and the server times the entry the same seed picks (`Poe2AnimationClips.Swing`). Before, every
+  0x1c8 carried 0xffff and a monster always played one entry (WerewolfProwler1's attack_01, contact 697 ms, measured
+  689–694 ms). Emerge, death and boss basic actions keep 0xffff. Switch: `Game_POE2_ACTION_SEQUENCES=0` (all 0xffff).
+  Untested live.
 
 **The clip's rate.**
 - Monster.ot's Stats set `action_attack_or_cast_time_uses_animation_length = 1` for every variety served (645 of 645):
@@ -6596,39 +6607,114 @@ Switch: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs` a
 - A clip's StandardEventType `contact` (from the .amd unless `exclude_metadata_events`, plus the .ao chain's
   AnimationController list, child first). The live trace fires it as the swing's gameplay event.
 - Without one, a melee clip's damage pattern (the .ao's `Melee` section, parser `0x141d47f60`; shapes Cone, Rectangle,
-  Circle, Hourglass, Crescent at `0x1434dcee0`; directions Forward, Left, Right at `0x1434dcf30`). The swing driver
-  `0x141a1ade0` (slot +8 of the interface vtable `0x1431e9648`) hands each pattern a progress range: shape 2 Circle →
-  `0x141a1c290` → PushSwingCircle `0x141a2eaa0`; 0/3 Cone/Hourglass → `0x141a1b490` → `0x141a1b5d0` (geometry
-  `0x141a19ad0`); 1 Rectangle → `0x141a1bbb0`; 4 Crescent → `0x141a1c350`. Ported: Circle Left/Right. Angles are
-  π − atan2(dx, dy) of the facing (`0x142c54b08` atan2f); the arc's centre angle is rotation + that; its centre the actor's
-  cell plus trunc(0.092 × (R(facing)·offset + R(centre)·local_offset) × scale) per axis (0.092 at `0x143622a04`, sin
-  `0x140225680`, cos `0x140225670`); a Left sweep covers [centre − angle/2, centre − angle/2 + angle·p], a Right one
-  [centre + angle/2 − angle·p, centre + angle/2]; mirrored actors (+0x1e4 & 0x10) flip both (the server's are not). The
-  hit is the progress p at which the target's bearing from the arc centre is covered, turned into clip time through the
-  pattern's key_frames [[clip fraction, progress], ...] (their times reach 1.0 at most: fractions of the clip).
+  Circle, Hourglass, Crescent at `0x1434dcee0`; directions Forward, Left, Right at `0x1434dcf30`). The pattern as the
+  parser stores it: shape +0, key_frames +8 (a vector of [time, progress] floats), width +0x20, length +0x24, angle
+  +0x28, x_axis_scale +0x2c, direction +0xb0, local_offset +0xb4, offset +0xbc, rotation +0xc4,
+  increment_damage_stage +0x9b, defer_damage_prediction +0x9c. The swing driver `0x141a1ade0` (slot +8 of the interface
+  vtable `0x1431e9648`, an action's +0x418, registered on the actor's Melee component's listener list +0xb8 by
+  `0x141a18cfc`) hands each pattern the progress range of the call (p0, p1 in xmm2/xmm3): shape 2 Circle → `0x141a1c290`
+  → PushSwingCircle `0x141a2eaa0`; 0/3 Cone/Hourglass → `0x141a1b490` → `0x141a1b5d0` (geometry `0x141a19ad0`; for an
+  Hourglass again with the opposite pattern `0x141d47c70`); 1 Rectangle → `0x141a1bbb0`; 4 Crescent → `0x141a1c350`.
+- **Circle and Cone, Left and Right (ported, `Poe2AnimationClock.SweepProgress`).** Angles are π − atan2(dx, dy)
+  (`0x142c54b08` atan2f) of the facing, the swing state's +0x18/+0x1c; the centre angle c = rotation + facing angle b (a
+  mirrored actor, +0x1e4 & 0x10, uses 2π − rotation). A call sweeps [c − h + 2h·p0, c − h + 2h·p1] Left and
+  [c + h − 2h·p1, c + h − 2h·p0] Right, h = angle/2 (`0x141a2ed64`/`0x141a2eda2` circle, `0x141a1b7ba`/`0x141a1b7fa`
+  cone; mirrored, the directions swap). The hit test (`0x141a33ca0` for the arc, `0x141a3d470` for the x_axis_scale
+  ellipse, the radial check `0x141a313a0`) keeps an entity whose integer offset d from the centre has
+  min(d·n1, d·n2) ≥ 0 (max for an arc over π, `0x141a33dcc`), n1, n2 the edge normals at mid ∓ (w/2 − π/2): a bearing
+  test, the ranges only gating (|d| ≤ R + the entity's radius byte +0x1fa, `0x141a399c7`). The centres:
+  - Circle: the actor's cell + trunc(0.092 × (R(c)·offset + R(b)·local_offset) × scale) per axis (`0x141a2ede0`).
+    **This corrects the first port**, which turned the offset by b and the local_offset by c.
+  - Cone: the apex P = the actor's cell + R(c)·(0.092·scale·offset) + R(b)·(0.092·scale·local_offset)
+    + R(c + π)·(0, R − R') (`0x141a19ad0`), the test's centre floor(P + 0.5) per axis (`0x1405258b0`, `0x141a1b953`).
+    R' = R / (1 − m / (R·sin h)), m = min(width·0.092, R·sin h − 1) (`0x1401528a0` is min): with width 0, R' = R and
+    the apex is the offsets' point (R·sin h ≥ 1 cell: every cone in the data).
+  The scale is the action's +0x588 (`0x141a18e21`: the Melee type's float, else the actor's scale); the server takes 1.
+  The hit is the progress p at which the target's bearing enters the swept arc, turned into clip time through the
+  pattern's key_frames [[clip fraction, progress], ...] (their times reach 1.0 at most: fractions of the clip). Every
+  pattern of the clip must be timed (the first hit is the earliest pattern's), else the swing is a gap.
 - Rotting Guard (CourtGuardZombieAxe, attack_01, a target 6 cells ahead): p 0.5033, clip fraction 0.2337, 584 ms of 2500
-  (its melee trail 521–611 ms; the averaged `contactMs` was 604).
+  (its melee trail 521–611 ms; the averaged `contactMs` was 604). Fungal zombies (attack_01, Cone Left, rotation −27°,
+  142°): the target straight ahead at p 0.690, 0.5837 of the clip, 797 ms (trail 716–824 ms); attack_02 (Right) 814 ms.
+  Fungal rattlers: sword(_shield)_01 787 ms, _02 698 ms.
+- **The range R** (`0x141a18e60`, the action's vtable +0x800), which the Forward shapes and a cone's width need: with
+  `use_melee_pattern_range` (client stat key 0x2355 = Stats row 9044 + 1) length / 10.87 + `virtual_main_hand` (0x2360)
+  or `off_hand_total_attack_distance_+` (0x2361); else vtable +0x808 (`0x141a18c20`): `main_hand`/`off_hand_maximum_
+  attack_distance` (0x4cd / 0x4ce) + `melee_strike_bonus_attack_distance` (0x26fc); then × the area modifier / 100
+  (`0x14197cec0`) unless `melee_swing_not_scaled_by_area_modifiers` (0x4356), and the actor scale with
+  `scale_melee_range_to_actor_scale` (0x2356, `0x141a19100`). Monster melee skills (MeleeAtAnimationSpeed) do not set
+  `use_melee_pattern_range`, so R is the actor's attack distance stats, which the server does not model.
+- **Forward and Rectangle (not ported).** A Forward Cone covers its whole sector from its first call (`0x141a1b6db`); a
+  Forward Circle tests the ring [lerp(width', R, p0), R·p1] (`0x141a2f018`, width' = scaled width / 10.87); a Rectangle
+  (`0x141a1bbb0`, world units: L = R × 10.87 along f = R(c)·(0, −1)) is a segment from origin + S + f·L·p0 to
+  origin + S + f·L·p1 with the pattern's width (Forward), or a lateral line from −w/2 + w·p0 to −w/2 + w·p1 across the
+  middle of the box (Left; Right mirrored) of thickness 1, S = R(c)·offset·scale + R(b)·local_offset·scale, all handed to
+  `0x141a2e480` (not read).
 
 **Not known (gaps, logged once per variety and key, counted at startup).**
-- The key-frame interpolation is taken as linear: the caller that turns clip time into progress (the interface slot +8)
-  was not located; the data (fractions, monotone progress) is all that says so.
-- Cone (its half-angle comes from `0x140b28fa0` over the cone's built geometry, `0x141a19ad0`), Rectangle, Forward
-  circles (radial growth), Hourglass and Crescent patterns, and the patterns' radial bands. With them the Act 1 fungal
-  zombies and rattlers (Cone) and the Bone Construct (Rectangle) stay gaps.
+- The key-frame interpolation is taken as linear: the caller that turns clip time into progress (it calls the listener's
+  slot +8 with p0, p1) was not located; searched: every `call [reg+8]` with xmm2 and xmm3 set before it, the Melee
+  component's functions (name getter `0x141d61c60`, vtables `0x1434dbb60`, `0x1435bd950`), the listener vector
+  readers. The data (fractions, monotone progress) is all that says linear. Nor is it known whether a pattern's first
+  call comes at its first key frame, which a Forward cone (its whole sector at once) would need.
+- Forward patterns of every shape and a cone's width need the range R (above): Rectangle/Forward alone is 166 of the
+  581 melee varieties (the Bone Construct, many skeletons). Rectangle Left/Right need `0x141a2e480`'s segment test.
+  Hourglass and Crescent do not occur in the data. The ranges' gating (a target beyond R or inside a ring's inner
+  radius is never hit) is left to the server's reach.
 - `then` chains (`Melee = A then B`), and the `speed` / `variation` / unknown modifiers on a timed key.
-- The live trace shows the zombies' clips about 3 % fast (rates 1.027–1.049, varying per monster): not explained by the
-  data (the clip's length and no ACT modifier give 1.0); an action-speed stat or a per-object roll is suspected.
+- **The clip rate on live.** Two effects (log analysis of hit-timing-session1, PlayAnimation `0x141e66040`):
+  - Every actor's events fire up to one client frame early (30–37 ms frames under Frida): the first animation update
+    after PlayAnimation advances the clip in the same frame (the player's `start_target_update`, clip 7.4 ms, fires
+    0.1–0.3 ms after PlayAnimation in 47 of 47 actions). Mean leads: player contact 4.9 ms (−2.9…10.3, n 35),
+    SlingUrchin 5.4 ms, Fungalmancer spellcast 8.8 ms, UrchinHag −0.4 ms, werewolf 2–7 ms. Frame jitter, not a rate;
+    the server does not model it.
+  - Monster Melee clips with no `contact` event play faster than the data says, constant per variety: fungus zombies
+    about 1.024 (trail at 715.8 ms leads by 19.5–26 ms in all 15 swings, every object alike, the frame period at the
+    start 29–135 ms), rattlers about 1.033, the Bone Construct about 1.13 (16 footsteps, lead 46 → 90 ms). Clips with a
+    contact play at 1.0 (UrchinHag, werewolf), and the Fungalmancer's own spellcast too, so it is not the object's
+    action speed. Ruled out: a duration in our 0x1c8 (it has none), ACT modifiers (none on these pools), the varieties'
+    mods, rarity, MonsterVarieties AttackSpeed (1650 ms for the zombies: rate 0.83, not 1.024), the per-object rolls
+    `0x141da9640` copies from MonsterVarieties (`_75/_76` the visual scale `actor+0x230`, rolled `0x141e4cbe3`;
+    `_92/_93` the idle play's speed `0x141e5fc90`; `_99/_100` no reader found). Where it applies: PlayAnimation's
+    request +0x4c (f32) with kind +0x50 (1: a duration, `0x141e64d40` rate = length / duration; 0: the speed itself;
+    2: none) goes to `actor+0x3c8` (`0x141e663f6`), so the Melee action asks for a duration or speed of its own; its
+    request builder was not found. A gap: the server times these clips at rate 1, about 2–4 % (15–25 ms) late on the
+    zombies' sweep. To settle it, log the request's +0x4c/+0x50 and `actor+0x3c8` at `0x141e66040` and follow the
+    caller.
 - Player attacks and spells: the character ACT (`Metadata/Characters/Character.act`, 538 KB) is templated
   (`Template::basic_attack` with min/max_duration bands, `*` stance wildcards, `then`, `timeline` .atl files with views
   and inherited events); not ported, so the player keeps `ContactPoint` / `SpellReleasePoint` (Chaos Bolt measured: its
   `contact` at clip 0.5 s fires 490–503 ms in, our hit 560–628 ms).
-- Startup on this data: melee of 581 varieties, 126 timed by a contact event, 179 by a Circle sweep, 276 gaps (121
-  Rectangle/Forward, 60 Cone/Left, 16 Cone/Right, 14 Cone both ways, 10 sweeps that miss a target straight ahead, 15
-  without contact or pattern, the rest mixed shapes).
+- Startup on this data (`MeleeCoverage`, a target 6 cells ahead). Before the cone port, with only the entry seed 0xffff
+  picks: 581 melee varieties, 126 by a contact event, 179 by a Circle sweep, 276 gaps. Now every entry of a pool must
+  be timed (with real sequences any entry plays), and a clip with an unported pattern beside a ported one is a gap:
+  116 by contact events, 216 by sweeps, 249 gaps: 166 Rectangle/Forward, 34 Cone with a width, 19 without contact or
+  pattern, 14 Circle/Forward, 10 Rectangle Left/Right, 1 Cone/Forward, 2 sweeps that miss a target straight ahead, 2
+  AOFiles that disagree, 1 ACT modifier.
 
 **The hit message.** With the clock the melee action hit (S→C 0x1cd) goes at the contact with kind 0x11 and the
-monster's action sequence 0xffff (apply now, matched to that action: PoE1's 0x1af kind 3); before it went with kind 0x01.
-Projectile and area hits keep kind 0x01 (their action may be over).
+sequence of the monster's swing (apply now, matched to that action: PoE1's 0x1af kind 3, which GGG's server sends with
+the action's own sequence); before it went with kind 0x01. Projectile and area hits keep kind 0x01 (their action may be
+over).
+
+**Validation** (live hit-timing-session1, monsters' 0x1c8 at sequence 0xffff; ms after the action began; the measured
+event is the first contact-like event the client fired):
+
+| Attacker | Key | Model | Measured | Note |
+|---|---|---|---|---|
+| UrchinHag1 | Melee | 697 (contact) | 697–698 (n 2) | |
+| WerewolfProwler1 | Melee | 697 (attack_01 contact) | 689–694 (n 3) | frame lead |
+| SlingUrchin1 | Snipe | 896 (contact) | 885–903 (n 40) | frame lead |
+| FungusZombieFungalmancer | SpellAreaOfEffect | 766 (contact) | 752–767 (n 24) | frame lead |
+| UrchinHag1 | SpellAreaOfEffect | 0 (contact) | 0.05–0.36 (n 18) | |
+| FungusZombie Large/Medium/Fungalmancer | Melee | 797 (attack_01 sweep, straight ahead) | trail start 690–697 at clip 716 (n 20) | the sweep has no event; rate ~1.024 unexplained |
+| FungalZombieOneHandSword(Shield) | Melee | 787 (_01 sweep) | trail start 686–700 at clip 719–724 (n 4) | rate ~1.033 unexplained |
+| WerewolfProwler1 | OffMelee | 397 (approach_attack_01 sweep) | no event fired | |
+| BoneConstructPlayerSummoned | Melee | gap (Rectangle/Forward) | footsteps only, rate ~1.13 | |
+| Werewolf Prowler/Pack | Frenzy | gap (clip missing in the rig) | no event fired | |
+
+A sweep's hit fires no animation event, so the swept monsters' hits are checked only against their trails here; a
+second session with the Frida hit tool and real sequences would also show both clips of each pool playing.
 
 ## Wave 100 — the level generator's stops: edge priorities, quoted FileGroups, EndgameMaps, generator +0xb (2026-11-30)
 

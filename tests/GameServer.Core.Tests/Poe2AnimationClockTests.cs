@@ -23,7 +23,9 @@ public class Poe2AnimationClockTests
         "attack_02":{"length":1366,"trail":[711,806],"patterns":[{"shape":"Cone","direction":"Right","rotation":0.471,"angle":2.217,"length":0,"width":0,"xScale":1,"offset":[0,0],"localOffset":[0,0],"keys":[[0.536,0],[0.62,1]]}]}}},
       "Metadata/Monsters/Zombies/CourtGuards/CourtGuardZombie01.ao":{"amd":"x","clips":{
         "attack_01":{"length":2500,"trail":[521,611],"patterns":[{"shape":"Circle","direction":"Left","rotation":-0.17453299462795258,"angle":2.862339973449707,"length":98.266,"width":0,"xScale":0.771,"offset":[0,0],"localOffset":[13,0],"keys":[[0.2185789942741394,0],[0.2349729984998703,0.5471699833869934],[0.2677600085735321,1]]}]},
-        "attack_02":{"length":2500,"trail":[583,700],"patterns":[{"shape":"Circle","direction":"Right","rotation":-0.26179900765419006,"angle":3.036870002746582,"length":92,"width":0,"xScale":0.87,"offset":[0,0],"localOffset":[-14,0],"keys":[[0.22950799763202667,0],[0.2677600085735321,1]]}]}}}},
+        "attack_02":{"length":2500,"trail":[583,700],"patterns":[{"shape":"Circle","direction":"Right","rotation":-0.26179900765419006,"angle":3.036870002746582,"length":92,"width":0,"xScale":0.87,"offset":[0,0],"localOffset":[-14,0],"keys":[[0.22950799763202667,0],[0.2677600085735321,1]]}]}}},
+      "Metadata/Monsters/PitifulFabrications/PlayerSummoned/BoneConstructPlayerSummoned.ao":{"amd":"x","clips":{
+        "attack_01":{"length":1166,"patterns":[{"shape":"Rectangle","direction":"Forward","rotation":0,"angle":0,"length":138,"width":46.243,"xScale":1,"offset":[0,-15],"localOffset":[0,0],"keys":[[0.5698,0],[0.5946,1]]}]}}}},
      "varieties":{
       "Metadata/Monsters/Hags/UrchinHag1":{"aos":["Metadata/Monsters/Hags/Hag1.ao"],"slowToIdle":false,"usesAnimationLength":true,
         "acts":{"Melee":{"pool":[{"clip":"attack_01"}]},"SpellAreaOfEffect":{"pool":[{"clip":"spellcast_01"}]}}},
@@ -34,7 +36,9 @@ public class Poe2AnimationClockTests
       "Metadata/Monsters/FungusZombie/FungusZombieLarge":{"aos":["Metadata/Monsters/FungusZombie/FungusZombieMassPhysics.ao"],"slowToIdle":false,"usesAnimationLength":true,
         "acts":{"Melee":{"pool":[{"clip":"attack_01"},{"clip":"attack_02"}]}}},
       "Metadata/Monsters/Zombies/CourtGuardZombieAxe":{"aos":["Metadata/Monsters/Zombies/CourtGuards/CourtGuardZombie01.ao"],"slowToIdle":false,"usesAnimationLength":true,
-        "acts":{"Melee":{"pool":[{"clip":"attack_01"},{"clip":"attack_02"}]}}}}}
+        "acts":{"Melee":{"pool":[{"clip":"attack_01"},{"clip":"attack_02"}]}}},
+      "Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned":{"aos":["Metadata/Monsters/PitifulFabrications/PlayerSummoned/BoneConstructPlayerSummoned.ao"],"slowToIdle":false,"usesAnimationLength":true,
+        "acts":{"Melee":{"pool":[{"clip":"attack_01"}]}}}}}
     """;
 
     static readonly Poe2AnimationClips Clips = Poe2AnimationClips.Parse(Json);
@@ -124,19 +128,73 @@ public class Poe2AnimationClockTests
     }
 
     [Fact]
+    public void A_cone_sweep_times_a_fungal_zombie()
+    {
+        // attack_01 (Cone Left, rotation −27°, 142°): the arc starts 98° left of the target straight ahead, which it
+        // reaches at 0.690 of the sweep, 0.5837 of the clip: 797 ms (its melee trail 716..824 ms).
+        var zombie = Clips.Swing("Metadata/Monsters/FungusZombie/FungusZombieLarge", "Melee", 0xffff, null, (0, 6), (0, 6), 1, true);
+        Assert.True(zombie.Timing is not null, zombie.Gap);
+        Assert.Equal(("attack_01", "sweep"), (zombie.Timing!.Clip, zombie.Timing.Source));
+        Assert.Equal(0.797, zombie.Timing.ContactSeconds, 3);
+        var left = Clips.ClipOf("Metadata/Monsters/FungusZombie/FungusZombieMassPhysics.ao", "attack_01")!.Patterns![0];
+        Assert.Equal((0.471 + 2.478 / 2) / 2.478, Poe2AnimationClock.SweepProgress(left, (0, 6), (0, 6))!.Value, 9);
+        // attack_02 (Right, rotation +27°, 127°) starts at c + h, 27° + 63.5° from straight ahead: (63.5° + 27°) / 127°.
+        var right = Clips.ClipOf("Metadata/Monsters/FungusZombie/FungusZombieMassPhysics.ao", "attack_02")!.Patterns![0];
+        Assert.Equal((2.217 / 2 + 0.471) / 2.217, Poe2AnimationClock.SweepProgress(right, (0, 6), (0, 6))!.Value, 9);
+    }
+
+    [Fact]
+    public void The_offset_turns_with_the_arc_and_the_local_offset_with_the_facing()
+    {
+        // 0x141a2ede0 / 0x141a19ad0: offset (+0xbc) by the centre angle c = rotation + facing, local_offset (+0xb4) by the
+        // facing b. Rotation 90°, a half turn of arc, facing (0, 6): c = 270°, b = 180°.
+        static Poe2AnimationClips.Pattern P(string shape, double[] offset, double[] local) =>
+            new(shape, "Left", Math.PI / 2, Math.PI, 100, 0, 1, offset, local, [[0, 0], [1, 1]]);
+        // The offset (100, 0) turned by c is (0, −100): 9 cells behind (trunc for the circle, floor(x + 0.5) for the cone),
+        // so the target straight ahead lies at the arc's start (its bearing 180° = c − 90°).
+        Assert.Equal(0, Poe2AnimationClock.SweepProgress(P("Circle", [100, 0], [0, 0]), (0, 6), (0, 6)));
+        Assert.Equal(0, Poe2AnimationClock.SweepProgress(P("Cone", [100, 0], [0, 0]), (0, 6), (0, 6)));
+        // The local_offset (100, 0) turned by b is (−100, 0): the centre 9 cells aside, the target off the arc.
+        Assert.Null(Poe2AnimationClock.SweepProgress(P("Circle", [0, 0], [100, 0]), (0, 6), (0, 6)));
+        Assert.Null(Poe2AnimationClock.SweepProgress(P("Cone", [0, 0], [100, 0]), (0, 6), (0, 6)));
+    }
+
+    [Fact]
     public void Unported_patterns_are_gaps()
     {
-        var (timing, gap) = Clips.Swing("Metadata/Monsters/FungusZombie/FungusZombieLarge", "Melee", 0xffff, null, (0, 6), (0, 6), 1, true);
+        var (timing, gap) = Clips.Swing("Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned", "Melee", 0xffff, null,
+            (0, 6), (0, 6), 1, true);
         Assert.Null(timing);
-        Assert.Contains("Cone/Left", gap);
+        Assert.Contains("Rectangle/Forward", gap);
         Assert.Null(Clips.Swing("Metadata/Monsters/Nobody", "Melee", 0xffff, null, (0, 6), (0, 6), 1, true).Timing);
+        // A cone with a width moves its apex back by the range: a gap too.
+        var wide = new Poe2AnimationClips.Pattern("Cone", "Left", 0, 1, 100, 20, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        Assert.Contains("width", Poe2AnimationClock.Unported(wide));
+        Assert.Null(Poe2AnimationClock.SweepProgress(wide, (0, 6), (0, 6)));
+    }
+
+    [Fact]
+    public void The_action_sequence_picks_the_clip()
+    {
+        // The client seeds its clip choice with the 0x1c8's sequence (0x141e64460): GGG-style sequences 0x8001, 0x8002, …
+        // play both of the werewolf's swings, each timed by its own contact.
+        var clips = Enumerable.Range(1, 16).Select(n => Clips.Swing("Metadata/Monsters/Werewolves/WerewolfProwler1", "Melee",
+            (ushort)(0x8000 | n), null, (0, 6), (0, 6), 1, true).Timing!).ToList();
+        Assert.Equal(["attack_01", "attack_02"], clips.Select(c => c.Clip).Distinct().Order());
+        foreach (var c in clips)
+            Assert.Equal(c.Clip == "attack_01" ? 0.697 : 0.758, c.ContactSeconds, 9);
+        for (int n = 1; n <= 16; n++)
+            Assert.Equal(Poe2AnimationClock.Select((uint)(0x8000 | n), [(1, true), (1, true)]) == 0 ? "attack_01" : "attack_02",
+                clips[n - 1].Clip);
     }
 
     [Fact]
     public void Coverage_counts_the_gaps()
     {
+        // Every entry of a pool counts (any can play): the zombie and the guard by their sweeps, the hag and the
+        // werewolf by contacts, the bone construct's Rectangle/Forward a gap.
         var (n, sweep, contact, gaps) = Clips.MeleeCoverage();
-        Assert.Equal((4, 1, 2), (n, sweep, contact));
+        Assert.Equal((5, 2, 2), (n, sweep, contact));
         Assert.Equal(1, gaps.Values.Sum());
     }
 
