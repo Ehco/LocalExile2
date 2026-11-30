@@ -242,6 +242,7 @@ public sealed partial class InstanceSessionPoe2
     // A monster died of a hit that went `overkill` past its life: Herald of Ash's burning round it.
     private void OnMonsterKilled(int i, int overkill, double now)
     {
+        MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)
         if (overkill <= 0 || !PersistentOn("HeraldOfAshPlayer")) return;
         var slot = _activePersistent.First(a => SkillKind(a.Value.SkillId)?.Gem.Effect.Id == "HeraldOfAshPlayer");
         if (SkillKind(slot.Value.SkillId) is not { } k) return;

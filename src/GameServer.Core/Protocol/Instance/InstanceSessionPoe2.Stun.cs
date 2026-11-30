@@ -44,7 +44,7 @@ public sealed partial class InstanceSessionPoe2
         return _monsterPoise[i];
     }
 
-    private double MonsterStunThreshold(int i) => Math.Max(1, (int)_monsters[i].Object.Life);
+    private double MonsterStunThreshold(int i) => Math.Max(1, (int)_monsters[i].Object.Life) * MonsterStunThresholdFactor(i);
 
     /// <summary>Whether the i-th monster is stunned at <paramref name="now"/> (light or heavy).</summary>
     public bool MonsterStunned(int i, double now) { lock (_lock) return i < _monsterPoise.Length && _monsterPoise[i].Stunned(now); }

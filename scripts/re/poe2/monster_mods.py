@@ -11,6 +11,9 @@ Words.datc64 and MonsterVarieties.datc64:
   (HASH16, what ObjectMagicProperties names), name, kind, level, families, stats ([Stats Id, min, max], to the first
   empty one, as mods.py), spawnWeights ([Tags Id, weight]; the first tag the monster has decides), and whether it needs
   a system beyond its stats: buff (a BuffTemplate: an aura), skill (GrantedEffectsPerLevel), onDeath (MonsterOnDeath);
+  since wave 98 also monster (MonsterMetadata: the daemon the official server spawns for it, the grounds on death and
+  trails, beacons, volatile plants ...) and aura ({buff: BuffDefinitions Id, radius: AuraRadius, allies}, from the
+  BuffTemplate, or null);
 - words: the rare monster name parts, Words lists 3 (prefix) and 4 (suffix): [HASH32, text, spawnWeights];
 - tags: per variety in monster-varieties.json its MonsterVarieties Tags (Tags Ids);
 - areas: per WorldAreas row the fields that set its monsters' rarity (PORTING-POE2.md, wave 66; the columns are
@@ -57,6 +60,18 @@ def main():
             rows.append({"id": m["Id"], "hash": m["HASH16"], "stats": [[s, lo] for s, lo, _ in stats_of(m, stats)]})
             i += 1
         innate[rarity] = rows
+    templates = dat.table("BuffTemplates")
+    buffs = [r["Id"] for r in dat.table("BuffDefinitions")]
+
+    def aura_of(m):
+        # Wave 98: BuffTemplates' BuffDefinition, AuraRadius (game units) and _4, read as the side it affects
+        # ([1, 2]: allies, [3] / [3, 5]: enemies, PORTING-POE2.md wave 98).
+        t = m["BuffTemplate"]
+        if t is None or templates[t]["BuffDefinition"] is None or not templates[t]["AuraRadius"]:
+            return None
+        r = templates[t]
+        return {"buff": buffs[r["BuffDefinition"]], "radius": r["AuraRadius"], "allies": 3 not in (r["_4"] or [])}
+
     affixes = []
     for m in mods:
         if m["Domain"] != MONSTER_DOMAIN or m["GenerationType"] not in KINDS:
@@ -68,7 +83,8 @@ def main():
                         "level": m["Level"], "families": [families[f] for f in m["Families"]],
                         "stats": stats_of(m, stats), "spawnWeights": weights,
                         "buff": m["BuffTemplate"] is not None or bool(m["BuffTemplate2"]),
-                        "skill": bool(m["GrantedEffectsPerLevel"]), "onDeath": bool(m["MonsterOnDeath"])})
+                        "skill": bool(m["GrantedEffectsPerLevel"]), "onDeath": bool(m["MonsterOnDeath"]),
+                        "monster": m["MonsterMetadata"] or None, "aura": aura_of(m)})
     words = {"prefix": [], "suffix": []}
     for w in dat.table("Words"):
         kind = {3: "prefix", 4: "suffix"}.get(w["Wordlist"])
