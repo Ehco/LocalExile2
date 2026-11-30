@@ -14,9 +14,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Monsters route round the bodies near them and a walking estimate is pushed out of another body. On by
-    /// default; env Game_POE2_MONSTER_CROWD=0 turns it off (the estimates then walk through each other as before).</summary>
-    public bool MonsterCrowdEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CROWD") != "0";
+    /// <summary>Monsters route round the bodies near them and a walking estimate is pushed out of another body. Off by
+    /// default until seen live (the body radii are not the client's own body test); env Game_POE2_MONSTER_CROWD=1 turns
+    /// it on.</summary>
+    public bool MonsterCrowdEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CROWD") == "1";
 
     /// <summary>A monster's melee reach is its MaximumAttackDistance in world units between the two bodies' edges
     /// (<see cref="MonsterCrowd.MeleeReach"/>), not that number in cells from centre to centre plus

@@ -22,7 +22,7 @@ public class MonsterSyncPoe2Tests
         var monsters = at.Select(c => new Poe2Monster(variety.Id, 1736, 2,
             new MonsterObjectPoe2(c.X, c.Y, 20, MonsterObjectPoe2.BaseComponents), variety, null, attack)).ToArray();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5800, Skills: WarriorSkills),
-            walkable: (_, _) => true, monsters: monsters, random: new Random(1));
+            walkable: (_, _) => true, monsters: monsters, random: new Random(1)) { MonsterCrowdEnabled = true };
         setup?.Invoke(session);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
