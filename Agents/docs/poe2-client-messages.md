@@ -127,7 +127,7 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x9a` | `0x9a` | AreaGenerated | u8 route, u32 tile hash, u32 doodad hash | `0x1421303e0` | 143 | Handled (enters the world) |
 | `0x9d` | `0x9d` | - | writer: `2 1 c141d08330 1 1` | `0x142104630` |  | Not handled (catalogued, not seen live) |
 | `0x9f` | `0x9f` | - | writer: `2 1 c141d08330` | `0x140d4a5c0` |  | Not handled (catalogued, not seen live) |
-| `0xa0` | `0xa0` | - | writer: `2 1 1 4` | `0x1421233f0` |  | Not handled (catalogued, not seen live) |
+| `0xa0` | `0xa0` | MapDeviceTalk | u8 route, u8, u32 device object (WorldScreen::RequestMapDeviceTalk lambda `0x140bf7310`; also `0x140bb1190`) | `0x1421233f0` |  | Not handled (wave 105: decoded statically, not framed) |
 | `0xa1` | `0xa1` | ChooseTalk | u8 route, u8 option | `0x1405f74a0` (+1) | 20 | Handled (wave 27) |
 | `0xa4` | `0xa4` | CloseTalk | u8 route | - | 21 | Handled (wave 27) |
 | `0xa9` | `0xa9` | Buy | u8 route, u32 item, u32 inventory, u8 x, u8 y, u8, u8, compact uint | - | 2 | Handled (waves 41, 71) |
@@ -224,7 +224,7 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x17e` | `0x17e` | - | writer: `2 1` | `0x1404fc3d0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x188` | `0x188` | - | writer: `2 1` | `0x14051d590` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x18a` | `0x18a` | - | writer: `2 1` | `0x14051e130` |  | Not handled (catalogued, not seen live) |
-| `0x18d` | `0x18d` | - | writer: `2 1 c1408752b0 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
+| `0x18d` | `0x18d` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x190` | `0x190` | - | writer: `2 1` | `0x140e6a520` |  | Not handled (catalogued, not seen live) |
 | `0x194` | `0x194` | - | writer: `2 1` | `0x14062dd25` |  | Not handled (catalogued, not seen live) |
 | `0x198` | `0x198` | - | writer: `2 1 c141d08330 4 1` | `0x142125070` |  | Not handled (catalogued, not seen live) |
@@ -309,7 +309,7 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2` | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
-| `0x2f0` | `0x2f0` | - | writer: `2 1 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
+| `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`, sent on another connection) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x2f1` | `0x2f1` | - | writer: `2 1 4` | `0x140d02b20` |  | Not handled (catalogued, not seen live) |
 | `0x2fe` | `0x301` | - | writer: `2 1 c141d08330 1 1` | `0x14211cc30` |  | Not handled (catalogued, not seen live) |
 | `0x303` | `0x306` | - | writer: `2 1 1 1 4` | `0x142108110` |  | Not handled (catalogued, not seen live) |
@@ -332,13 +332,13 @@ either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live 
 | `0x357` | `0x35a` | AreaReady | u8 route | `0x140ba82e0` | 143 | Ignored (on entering) |
 | `0x359` | `0x35c` | - | writer: `2 1 4 4 1 1` | `0x1421082c0` |  | Not handled (catalogued, not seen live) |
 | `0x35a` | `0x35d` | - | writer: `2 1 4 4` | `0x14025d830` |  | Not handled (catalogued, not seen live) |
-| `0x35b` | `0x35e` | - | writer: `2 1 4 4 1` | `0x140bf9362` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x35b` | `0x35e` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9362` (+3) |  | Not handled (wave 105) |
 | `0x35f` | `0x362` | ShopAnalytics | u8 route, u32, u8, u8 (MTXOpen / MTXClose / "Buying pack") | `0x1406f57b0` | 8 | Not handled (not seen: the "0x362" in the logs is the 0x358 report) |
 | `0x360` | `0x363` | - | no C→S builder on this build (wave 93) | - |  | Not framed |
 | `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16, u16 (class `0x1434fc540`, as `0x46`) | `0x1409a5390` |  | Framed (wave 93), not handled |
 | `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 (class `0x1434fb5e8`, as `0x47`) | `0x1409a5390` |  | Framed (wave 93), not handled |
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x365` | `0x368` | - | writer: `2 1 4 4` | `0x140b96790` |  | Not handled (catalogued, not seen live) |
+| `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x36e` | `0x371` | - | writer: `2 1 1` | `0x140de114b` |  | Not handled (catalogued, not seen live) |
 

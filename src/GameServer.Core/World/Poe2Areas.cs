@@ -37,8 +37,27 @@ public static class Poe2Areas
         new("G1_15", 0xc351, 15, ["G1_14"]),
     ];
 
-    public static Area? ByHash(ushort hash) => Act1.FirstOrDefault(a => a.Hash == hash) ?? Later.GetValueOrDefault(hash);
-    public static Area? ById(string id) => Act1.FirstOrDefault(a => a.Id == id) ?? LaterById.GetValueOrDefault(id);
+    public static Area? ByHash(ushort hash) => Act1.FirstOrDefault(a => a.Hash == hash) ?? Later.GetValueOrDefault(hash) ?? Endgame.GetValueOrDefault(hash);
+    public static Area? ById(string id) => Act1.FirstOrDefault(a => a.Id == id) ?? LaterById.GetValueOrDefault(id) ?? EndgameById.GetValueOrDefault(id);
+
+    // The endgame's hub and maps (wave 105, Game_POE2_ENDGAME=1), after Act 1's and the later acts'.
+    static Dictionary<ushort, Area> Endgame = [];
+    static Dictionary<string, Area> EndgameById = [];
+
+    /// <summary>The endgame areas served (empty unless <see cref="ServeEndgame"/> was called).</summary>
+    public static IReadOnlyCollection<Area> EndgameAreas => EndgameById.Values;
+
+    /// <summary>Serves the endgame's hub and maps too (wave 105), after Act 1's and the later acts' tables (which win for
+    /// their own ids and hashes). Replaces any earlier set; an empty set serves none.</summary>
+    public static void ServeEndgame(IEnumerable<Area> areas)
+    {
+        var byHash = new Dictionary<ushort, Area>();
+        var byId = new Dictionary<string, Area>(StringComparer.Ordinal);
+        foreach (var a in areas)
+            if (Act1.All(b => b.Id != a.Id && b.Hash != a.Hash) && !byHash.ContainsKey(a.Hash) && !byId.ContainsKey(a.Id))
+                (byHash[a.Hash], byId[a.Id]) = (a, a);
+        (Endgame, EndgameById) = (byHash, byId);
+    }
 
     // The areas past Act 1 (wave 90, Game_POE2_LATER_ACTS=1): built from the game's WorldAreas by the Gateway
     // (Poe2Campaign.LaterActs) and served beside Act 1's table, which wins for its own ids.

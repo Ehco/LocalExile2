@@ -178,6 +178,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     CharacterSlots = shopOwner?.Poe2CharacterSlots ?? 0, CharacterSlotBase = accounts?.MaxCharacters ?? 0,
                     Guild = shopOwner?.Poe2Guild,
                     GuildStash = [.. shopOwner?.Poe2GuildStash ?? []],
+                    Atlas = character?.Poe2Atlas,
                 };
             }
             case "list":
@@ -322,6 +323,15 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 var r = accounts.SetCheckpoints(info.Character, req.Area, req.Values ?? []);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
+            }
+            case "set_atlas":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                if (req.Atlas is not { } atlas) return new ControlResponse { Ok = false, Error = "no atlas" };
+                var r = accounts.SetAtlas(info.Character, atlas);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: atlas seed {atlas.Seed}, {atlas.Completed.Count} nodes completed");
+                return new ControlResponse { Ok = true, Character = info.Character, Atlas = r.Value!.Poe2Atlas };
             }
             case "set_cosmetics":
             {
