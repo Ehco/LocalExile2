@@ -64,12 +64,13 @@ partial class Program
 
     // Wave 99: the later acts' NPCs, vendors and other server objects (data/poe2/server-objects-later.json), their
     // varieties and packs (monster-varieties-later.json, monster-packs-later.json), only with Game_POE2_LATER_ACTS=1; the
-    // Act 1 files stay as they are and win for what both list. Game_POE2_LATER_OBJECTS=live keeps only the later types
-    // whose blob layout an Act 1 type has (read live), =0 none of them.
+    // Act 1 files stay as they are and win for what both list. Game_POE2_LATER_OBJECTS: "live" (the default until the
+    // new layouts are seen live) keeps only the later types whose blob layout an Act 1 type has (read live), "all" every
+    // one, "0" none of them.
     internal static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Poe2LaterObjectTypes(
-        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> act1, string path = Poe2ServerObjects.LaterPath, bool? on = null)
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> act1, string path = Poe2ServerObjects.LaterPath, bool? on = null, string? mode = null)
     {
-        string mode = Environment.GetEnvironmentVariable("Game_POE2_LATER_OBJECTS") ?? "all";
+        mode ??= Environment.GetEnvironmentVariable("Game_POE2_LATER_OBJECTS") ?? "live";
         if (!(on ?? Poe2LaterActsOn) || mode == "0") return act1;
         var later = Poe2ServerObjects.LoadLater(path);
         if (later.Count == 0)

@@ -41,7 +41,7 @@ public class LaterObjectsPoe2Tests : IDisposable
         Assert.Same(Act1, Program.Poe2LaterObjectTypes(Act1, _path, on: false));
         Assert.Empty(Poe2Shops.NpcShops);
 
-        var types = Program.Poe2LaterObjectTypes(Act1, _path, on: true);
+        var types = Program.Poe2LaterObjectTypes(Act1, _path, on: true, mode: "all");
         Assert.Equal(3, types.Count);
         Assert.Equal(8, types["Metadata/NPC/Four_Act1/Renly"].Components.Length);   // Act 1's row wins
         Assert.Equal("Metadata/NPC/Four_Act3/AlvaZigguratEncampment", types["Metadata/NPC/Four_Act3/AlvaZigguratEncampmentNearTimePortal"].TalkFrom);
