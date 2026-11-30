@@ -457,9 +457,9 @@ public sealed partial class InstanceSessionPoe2
     public double MonsterSpellDot(int i) { lock (_lock) return _spellDots.Where(d => d.Monster == i).Sum(d => d.PerSecond); }
 
     // A damage over time on a monster: one of a key at a time (PoE: the same skill's debuff does not stack), the stronger
-    // kept, the duration refreshed; its buff when it has one (ignited, contagion).
+    // kept, the duration refreshed; its buff when it has one (contagion), with the buff's implementation data.
     private IEnumerable<byte[]> SpellAddDot(int monster, string key, double perSecond, double until, double now, string? buff = null,
-        SpellCast? spreads = null)
+        SpellCast? spreads = null, IReadOnlyList<uint>? data = null)
     {
         var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
         if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key });
@@ -467,7 +467,7 @@ public sealed partial class InstanceSessionPoe2
         dot.Until = Math.Max(dot.Until, until);
         dot.Spreads ??= spreads;
         SpellWakeTick(now);
-        return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0);
+        return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0, data: data);
     }
 
     // Contagion: every monster in the area gets its chaos damage over time; a monster that dies with it passes it on to
@@ -489,10 +489,34 @@ public sealed partial class InstanceSessionPoe2
     {
         int ms = part.DurationMs > 0 ? part.DurationMs : c.Def.First.DurationMs;
         var sent = new List<byte[]>();
+        var data = ContagionDebuffVisual ? ContagionDebuffData(c) : null;
         foreach (var (type, perSecond) in part.Dot)
-            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c));
+            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c, data));
         return sent;
     }
+
+    /// <summary>Sends the contagion debuff (BuffDefinitions 499, Implementation ContagionDebuff) to the client with its
+    /// implementation data (<see cref="ContagionDebuffData"/>). Off (the default) the debuff is the server's only and the
+    /// client shows none (Game_POE2_CONTAGION_DEBUFF=1; PORTING-POE2.md "Contagion crash", to check live).</summary>
+    public bool ContagionDebuffVisual { get; set; }
+
+    /// <summary>MiscAnimated ContagionSpread (row 716, contagion_sml.ao): its HASH32 on build 26744644, the key the
+    /// ContagionDebuff object looks its death effect up by (0x1418af930 → 0x1423f5da0).</summary>
+    public const uint ContagionSpreadHash = 4263802907;
+
+    /// <summary>
+    /// The 8 u32s ContagionDebuff's object reads from 0x1eb's trailing list (buff +0xa0; scripts/re/poe2/buff_impls.py):
+    /// [0] the distance (grid cells round the dead monster) of the client's own spread query (0x142019890 →
+    /// 0x14201a770): the skill's area radius; [2] kept at +0x1c (no reader found): 0; [4] kept at +0x18: when not 0 the
+    /// object also listens to the Actor (+0x648) and 0x1420197d0 fires it under that value: 0, so only the death fires
+    /// it (the Life listener 0x142019780); [5] the MiscAnimated HASH32 spawned on the corpse (0x141f20470):
+    /// ContagionSpread; [7] a MiscEffectPacks row, read only when [5] is InvisibleMiscAnimated: 0. [1], [3] and [6]
+    /// are not read.
+    /// </summary>
+    internal static uint[] ContagionDebuffData(int radiusUnits, double area) =>
+        [(uint)Math.Max(0, Math.Round(radiusUnits * area)), 0, 0, 0, 0, ContagionSpreadHash, 0, 0];
+
+    private static uint[] ContagionDebuffData(SpellCast c) => ContagionDebuffData(c.Def.First.Radius, c.Area);
 
     // The bombs (Living Bomb) and the periodic work: damage over time and ground effects every DotTickSeconds, while any
     // is there (a scheduled entry of the engine; no tick of its own).

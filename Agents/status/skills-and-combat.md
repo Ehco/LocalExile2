@@ -1222,7 +1222,11 @@ and can require explicit recipes.
   PoE2's hit and defence rules (armour, evasion with entropy, block, resistances with the act penalties, attack crits,
   accuracy with falloff, penetration, regeneration, leech over time) are unit-tested behind
   `Game_POE2_COMBAT_RULES=1`, not seen live; the energy shield recharges 4 s after damage.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95, 104.
+  Buff messages: a buff whose client implementation object reads `0x1eb`'s trailing list (buffs.json `list`) is sent
+  only with that list; Contagion crashed the client twice live with the empty list and now keeps its debuff
+  server-side unless `Game_POE2_CONTAGION_DEBUFF=1` (its 8 values, not seen live). A removal goes only for a buff
+  that was sent, and an object's buffs are dropped when it leaves the world.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95, 104, "Contagion crash".
 
 ## Not working yet
 

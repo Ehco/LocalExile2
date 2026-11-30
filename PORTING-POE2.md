@@ -4395,7 +4395,8 @@ Static work and unit tests, not tried live. Code: `SkillEnginePoe2.cs` (`SkillCa
   skill association: header, u16 instance, u16 BuffDefinitions row, u32 source, u16 source skill, u16 flags (bit 0
   compact u32 u8 u16; bit 1 f32 duration; bit 7 f32 rate; bit 2 u16 stacks; bit 3 u16 u32 u8; bit 4 u16 visual; bit 5
   u8), a u16 when the row's bool at +0xfe is set, a u32 per GrantedStats entry when its +0x7c bool is set, a u32-counted
-  u32 list. `0x1ec` (header, u16 instance) is taken for the removal by its place. `buffs.py` writes what each row needs.
+  u32 list: the row's Implementation data, which some implementations index at once ("Contagion crash" below).
+  `0x1ec` (header, u16 instance) is the Buffs component's removal (traced there). `buffs.py` writes what each row needs.
 - **gems.json** gains, per effect, the cast time, ActiveSkillTypes, weapon requirement and stat sets (flags and
   constant stats), and per level the cooldown, stored uses, spirit, attack speed and each stat set's level stats,
   resolved base damage by element, damage over time and BaseMultiplier. Rerun `gems.py` and `buffs.py`.
@@ -6353,6 +6354,118 @@ clip time over the ms since PlayAnimation), and with the Gateway log the server'
   `contact`), and whether the layer `0xa` listener repeats an event of the main one.
 - Whether the first PlayAnimation after a StartAction is the action's own.
 - The tracer's cost: every Actor message and every gameplay animation event goes through JavaScript.
+
+## Contagion crash — the buff implementation list, the crash catcher and the skill audit (2026-11-30)
+
+Static work on Steam build 26744644 against two live crashes. Code: `InstanceBuffsPoe2.AddBuff` (`data`),
+`Poe2Buffs.Buff` (`Implementation`, `List`, `Sendable`), `InstanceSessionPoe2.ApplyBuff` / `RemoveBuffNow` /
+`ForgetBuffs` / `RemoveWorldObject` (SkillEngine.cs), `SpellInfect` / `ContagionDebuffData` (Spells.cs), the corpse
+and minion removals (Minions.cs, MinionSkills.cs); `scripts/re/poe2/buff_impls.py` (new), `buffs.py` (two fields);
+`scripts/re/frida/poe2-crash.js` (new). Tests: `BuffMessagesPoe2Tests` (7). **Data:** `data/poe2/buffs.json` was
+regenerated: every row gains `implementation` and `list`; the other fields are unchanged (3218 rows compared). A
+buffs.json without `list` sends no buff at all (the Gateway says so at start): rerun `buffs.py` with `POE2_EXE` set.
+
+**The crashes.** Both times the client stopped sending right after the server's first `0x1eb` for Contagion, and the
+connection dropped some 9 s later (the crash dump):
+- `logs\gateway-stun-session.log`: the cast `01A5 … 0114 …` at 17:06:24.298, the client's ticks (`0x1c`) every 100 ms
+  up to 24.926, two `0x1eb` at 24.981 (the two monsters in the area), then nothing from the client; the disconnect at
+  33.515.
+- `logs\gateway-contagion-crash2.log`: the cast at 18:18:04.792, its release, the client's last tick at 05.469, fourteen
+  `0x1eb` at 05.478 (fourteen monsters), nothing from the client after; the burst of `0x1ec` at 18:18:10.488 is the
+  server ending those buffs 5 s later for a client already gone; the disconnect at 18:18:16.153.
+- `logs\hit-timing-session1.log` (the same session): the last event is a monster hit at `now` 1796080685448, which on
+  the Gateway's clock (monster-trace 1796076383062 = 17:06:23.062) is 18:18:05.448, 30 ms before the `0x1eb` burst;
+  then `{"detached": …, "reason": "process-terminated"}`.
+
+**The cause, in the client.**
+1. The world handler `0x142143b00` sends `0x1eb`–`0x1ed` to the Buffs component (jump table at `0x14214544e`, case
+   `0x1421454c1`: getter `0x1401553e0` "Buffs", handler `0x141dc2990`). A new instance goes `0x141d806f0` (the
+   message's fields into a buff description; the trailing list from the message's `+0x90` to `+0x80`), `0x141dd0ca0`
+   → `0x141d7f180` (the buff object, 0x1d8 bytes; the list to its `+0xa0`) and `0x141dc3180` (the add).
+2. `0x141dc3180` hashes the row's Implementation string (BuffDefinitions `+0x74`, FNV-1a over the UTF-16 bytes), looks
+   it up in the registry `0x141d7f070` and calls the entry's `+0x30` factory with the buff. ContagionDebuff
+   (row 499) is registered at `0x1416625e0` with the factory `0x1416675e0` → `0x14166be30`.
+3. `0x14166be30` reads `mov ecx, [rax + 8]` (`0x14166beb0`) and `mov ecx, [rax + 0x10]` (`0x14166bebd`) with
+   `rax` = the buff's `+0xa0`: elements 2 and 4 of the list, no bound check. The server sent the list empty (count 0),
+   so `rax` is the empty vector's null begin: a read of address 8, the client dies inside the `0x1eb` it was reading.
+   Nothing else in the candidate list explains a crash at the first `0x1eb`: the layout matches the reader (row 499
+   has no `+0xfe` u16 and `IsRecovery` false, so no values), the instance ids are new, the monsters exist and have
+   Buffs. The removal path is safe as well: `0x141dc3430` (`0x1ec`) searches the instance and returns when it has
+   none, and the world handler drops a message for an object it does not have (`0x141e80670` finds none).
+
+**What ContagionDebuff reads** (the object `0x14166be30`, vtables `0x1433dffd8` and `0x1433e0390`; 8 u32s):
+- [0]: the distance of its spread query on the dead monster (`0x142019890`: a square of that many grid cells round the
+  monster's cell, plus a world value, walked by `0x14201a770`), passed by the Life listener (`0x142019780`, added to
+  the Life component's `+0x50` list by the constructor; with its flag set, so the corpse effect below plays) and the
+  Actor listener (`0x1420197a0`, flag clear) to `0x1418af930`. That the Life event is the death is inferred.
+- [2] → `+0x1c` (no reader found); [4] → `+0x18`: when not 0 the object also registers on the Actor's `+0x648` event
+  list and `0x1420197d0` fires it when a value computed from the buff's skill (`0x1419a7c20`, `0x1404ff0d0`) is under it.
+- [5]: a MiscAnimated HASH32 (`0x1423f5da0`, the table's hash map; MiscAnimated is loaded through `0x1401d59d0`), the
+  effect `0x141f20470` spawns on the corpse with a random rotation; when that row is InvisibleMiscAnimated, [7] is a
+  MiscEffectPacks row (`0x140bd12f0`, rows of 0x36 bytes) played on the monster instead.
+- [1], [3], [6] are not read. MiscAnimated has the default art's spread effect as `ContagionSpread` (row 716,
+  `contagion_sml.ao`, HASH32 4263802907) and each microtransaction's own (`ContagionSpreadArcane` …).
+
+**Every implementation.** `buff_impls.py` lists the client's 198 registrations (`0x141d84680`, with the three helpers
+that take the name in `rcx`, e.g. `0x141661570`) and, per factory, the list elements read by it, its callees (3 deep)
+and the vtables it stores (a vtable ends where another referenced one begins: this client has no RTTI locators
+between them). 416 Implementation strings are in BuffDefinitions; 195 are registered (the rest: no object, the list is
+not read; three of the unregistered names are strings in the binary for something else). 44 implementations read the
+list, used by 65 rows: ContagionDebuff 8, EntangleVine 5, RecordSkillUseLocations 5, ParriedDebuff 4,
+SupportStaticCharge 3, PlagueBearerBuff 3, BloodSandArmour 3 … (FrostWallSegmentEffects' 20 is an unaligned read the
+heuristic counts; the row is withheld either way). The reads found are a lower bound (deeper callees are not followed).
+CurseDebuff, Chill and FreezeBuff read none.
+
+**The fix.**
+- `0x1eb` carries the list (`AddBuff`'s `data`). `ApplyBuff` sends a row only when `Sendable`: its `list` is known and
+  the data given covers it. Otherwise the buff is kept on the server (its effects, its end) and counted in
+  `BuffsWithheld`; no `0x1eb`, and so no `0x1ec` later.
+- Contagion: by default its debuff is withheld (the damage over time and the spread on death are the server's, as
+  before). With **`Game_POE2_CONTAGION_DEBUFF=1`** it is sent with [radius, 0, 0, 0, 0, ContagionSpread, 0, 0]: the
+  skill's area radius in its stat's units times the supports' area factor, the default art's spread effect, and the
+  values that keep the Actor trigger off. The radius' unit (the query is in grid cells) and [2] are not settled.
+- A buff's record knows whether its `0x1eb` went out: a refresh or removal sends `0x1ec` only then. An object the
+  server takes out of the world (a corpse raised or exploded, a minion's corpse, a timed removal) loses its buff records
+  without a message (`RemoveWorldObject`).
+
+**To check live** (with the crash catcher, HANDOFF-POE2.md step 7):
+1. Default: cast Contagion on a pack (the Riverbank's or Clearfell's zombies). The client keeps running; the Gateway's
+   trace shows no `0x1eb`; the monsters lose life over 5 s, one dying passes it to its neighbours. No debuff icon.
+2. `Game_POE2_CONTAGION_DEBUFF=1`: the same. The client keeps running; the monsters show the Contagion debuff
+   (BuffVisuals 520) for 5 s; on a death the green spread burst plays on the corpse. In the crash log's `lastTaken`,
+   each `0x1eb` row reads `contagion` with `list.length` 8 and `first` [17, 0, 0, 0, 0, 4263802907, 0, 0] at level 1.
+   Then whether the client draws its own spread to monsters within [0] cells (compare a few radii) and whether a
+   neighbour shows a second debuff when the server's spread `0x1eb` arrives.
+3. If it crashes: the `crash` line's `at` and `backtrace` say where; send them with `lastTaken`.
+
+**The skill audit.** Every player skill kind of the skill engine against the client's readers and handlers. "Verified":
+the layout and the preconditions are the reader's and the handler's (statically), or seen live; "fixed": changed
+here; "unverified": the reason given. All `0x1eb` rows below were checked against `buffs.json`'s implementation and
+list; the hits (`0x1cd`), damage (`0x1cf`) and actions (`0x1c8`) are live-tested message shapes (Chaos Bolt, the
+Rotting Guards, Unearth) and are not repeated per row.
+
+| Skill or kind | Code | Messages | Status | Reason |
+|---|---|---|---|---|
+| Contagion | Spells.cs `SpellContagion`, `SpellInfect` | `0x1eb` contagion (ContagionDebuff, list 8), `0x1cf` dot | fixed | withheld by default; with the switch the 8 values; [0]'s unit and the client's own spread not seen live |
+| Essence Drain, Incinerate's burn, the dot parts of projectiles | Spells.cs `SpellAddDot` | `0x1cd`, `0x1cf` | verified | no buff sent (the dot's buff argument is null) |
+| Ignite (spells) | SpellAilments.cs | `0x1eb` ignited (Implementation "Ignite" not registered: no object), `0x1cf` | verified | row 0: no values, no extra; Herald of Ash's burn (Buffs.cs `BurnTick`) sends hits only |
+| Chill, freeze, shock (spells; the stun bar's freeze) | SpellAilments.cs, StunBar.cs | `0x1eb` chilled (Chill, list 0, 1 value + u16), frozen (FreezeBuff, list 0, u16), shocked (no implementation, 1 value + u16) | verified | the values are the magnitudes the rows' stats name |
+| Curses (Vulnerability, Enfeeble, Despair, Temporal Chains, the elemental curses) | Curses.cs | `0x1eb` curse_* (CurseDebuff, list 0, 1 value, 2 for Temporal Chains, + u16) | unverified | layout verified; the values are sent as 0 (the curse's GrantedStats values are not in buffs.json), so the client's own numbers for the debuff are 0 |
+| Marks (Sniper's, Freezing, Voltaic, Bloodhound's) | Curses.cs | `0x1eb` snipers_mark / freezing_mark / voltaic_mark (no implementation; 1, 1, 3 values + u16), mark_tracker (MarkTrackerBuff not registered) | unverified | layout verified; values sent as 0, as the curses |
+| Heralds, Archmage, Blink, Ghost Dance | Buffs.cs `Activate` | `0x1eb` herald_* / archmage_reservation / blink_reservation (no implementation), ghost_dance ("GhostDance" not registered); `0x1d3` spirit | verified | no values, no extra, no duration (until removed); the spirit stats (`0x3ee1`, `0x3ef3`) not seen live |
+| Warcries (Infernal, Seismic, Fortifying, Ancestral) | Buffs.cs `Warcry` | `0x1eb` infernal_cry (no implementation), Seismic's hits | verified | the others show no buff |
+| Offerings (Bone, Pain, Soul) | MinionSkills.cs | `0x1eb` offering_defensive, pain_offering_buff (no values), soul_offering (1 value + u16, sent 0) on the player and the minions (MonsterObjectPoe2 has Buffs) | unverified | Soul Offering's value is 0 |
+| Minions (Raise Zombie, the Skeletons, the Hound, Raging Spirits), Unearth | Minions.cs, MinionSkills.cs | `0x2f7` the monster blob, `0x324` hands, `0x2fa` | verified | Unearth's raise live (2026-11-29); the others share the blob; the corpse taken now drops its buffs (fixed) |
+| Detonate Dead, corpse explosions | MinionSkills.cs `UseCorpse` | `0x2fa`, area hits | fixed | the corpse's buff records go with it (a later `0x1ec` named a removed object; harmless to the client, wrong on the wire) |
+| Projectiles (Spark, Fireball, Frostbolt, Firebolt, Freezing Shards, Lightning Bolt, Bone Blast …), Ball Lightning | Spells.cs `SpellLaunch`, `SpellFly` | `0x1cd`, `0x1cf` | verified | no projectile object is sent; the client draws its own from `0x1c8` (Chaos Bolt live); the element bits of `0x1cd` other than chaos are inferred |
+| Areas, novas, chains, storms, orbs, Living Bomb, Lightning Warp | Spells.cs | `0x1cd`, `0x1cf` | verified | as above; Lightning Warp does not move the player |
+| Channels (Incinerate, Flameblast) | Spells.cs `SpellUse` | the first use's `0x1c8`, no echo after | unverified | the action's shape is the live one; a hold of a channel not seen live |
+| Flame Wall, Profane Ritual, Tornado, the spells' grounds | Spells.cs `SpellWall`, GroundEffects.cs | none (server burn), or `0x2f7` VisibleServerGroundEffect with `Game_POE2_GROUND_OBJECTS=1` | unverified | the ground object's blob is wave 81's static reading, not live |
+| Charges (Killing Palm …), flasks, charms | Charges.cs, ChargeSources.cs, FlaskRules.cs | `0x1eb` power/frenzy/endurance_charge (no implementation, stacks), flask_effect_* (1 value), charm rows | verified | charm rows go through the same gate (none of the flask or charm rows needs a list) |
+| Ground buffs on the player, monster auras and glows | GroundEffects.cs, MonsterMods.cs | `0x1eb` of 57 ground rows and the aura rows | verified | none needs a list (checked against buffs.json) |
+
+Not covered: the attacks (`Attacks.cs`, `HeldSkills.cs`; another agent's), whose `0x1eb` uses go through the same
+`ApplyBuff` gate.
 
 ## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
 
