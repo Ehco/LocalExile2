@@ -183,6 +183,10 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(ResyncIfDrifted(i, now));
         double slow = MonsterActionSpeed(i, now);
         double seconds = move.ActionSeconds / slow, delay = move.DelaySeconds / slow;
+        // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length.
+        if (ClockedAction(_monsters[i], move.Animation, at, move.FromReach ? foe : player, (int)Math.Round(move.ActionSeconds * 1000),
+                move.Kind == MonsterMoveKind.Melee) is { } clocked)
+            (seconds, delay) = (clocked.Duration / slow, Math.Min(clocked.Contact, clocked.Duration) / slow);
         if (move.CooldownSeconds > 0) k.Ready[move] = now + move.CooldownSeconds;
         (s.SwingFrom, s.Throw, s.Hit) = (at, false, null);
         s.FreeAt = s.NextDecision = now + seconds;
