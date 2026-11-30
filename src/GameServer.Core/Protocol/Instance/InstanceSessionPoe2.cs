@@ -636,11 +636,15 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+        int damage = _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1);
+        // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour.
+        bool attack = !a.Attack.Projectile || a.Attack.Ranged;
+        if (CombatRules && attack && !PlayerAttackRoll(a.Monster, a.SkillId, from, now, ref damage)) yield break;
         yield return TrackHit(a.Attack.Projectile
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster),
                 a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags, angle, sequence: null)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
-        foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1), now)) yield return m;
+        foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now)) yield return m;
     }
 
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
@@ -701,6 +705,7 @@ public sealed partial class InstanceSessionPoe2
             ApproachTick(now);
             var sent = HeldTick(now).ToList();
             sent.AddRange(ManaTick(now));
+            sent.AddRange(CombatRulesTick(now));   // wave 104: life regeneration, leech (Game_POE2_COMBAT_RULES)
             sent.AddRange(MinionTick(now));
             sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));

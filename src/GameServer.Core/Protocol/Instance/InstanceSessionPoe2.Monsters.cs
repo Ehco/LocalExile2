@@ -75,18 +75,22 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's current energy shield (the server's).</summary>
     public int PlayerEnergyShield { get { lock (_lock) return _playerEnergyShield; } }
 
-    /// <summary>The energy shield's recharge: it starts this long after the last hit, then gains this share of the
-    /// maximum per second (PoE's base values, with no recharge stats; not checked against the client).</summary>
-    public const double EnergyShieldRechargeDelay = 2, EnergyShieldRechargePerSecond = 0.125;
+    /// <summary>The energy shield's recharge: it starts this long after the last damage, then gains this share of the
+    /// maximum per second: GameConstants BaseShieldRegenCooldownTimeMs 4000 and Character.ot
+    /// energy_shield_recharge_rate_per_minute_% 750 (wave 104; the delay was 2 s, PoE1's). With Game_POE2_COMBAT_RULES
+    /// energy_shield_delay_-% and energy_shield_recharge_rate_+% apply.</summary>
+    public const double EnergyShieldRechargeDelay = Poe2CombatRules.EnergyShieldRechargeDelaySeconds,
+        EnergyShieldRechargePerSecond = Poe2CombatRules.EnergyShieldRechargePerSecond;
 
     private double _lastHitAt = double.NegativeInfinity, _rechargeFrom;
 
     // The energy shield's recharge since the last tick: S→C 0x1cf on the shield pool, in whole points.
     private IEnumerable<byte[]> EnergyShieldTick(double now)
     {
-        double start = _lastHitAt + EnergyShieldRechargeDelay;
+        double start = _lastHitAt + RechargeDelay(now);
         if (_playerLife <= 0 || _playerEnergyShield >= _maximumEnergyShield || now < start) { _rechargeFrom = now; yield break; }
-        double from = Math.Max(_rechargeFrom, start), rate = _maximumEnergyShield * EnergyShieldRechargePerSecond;
+        double from = Math.Max(_rechargeFrom, start), rate = _maximumEnergyShield * EnergyShieldRechargePerSecond * RechargeFactor(now);
+        if (rate <= 0) yield break;
         int gain = (int)((now - from) * rate);
         if (gain <= 0) yield break;
         _rechargeFrom = from + gain / rate;
@@ -425,8 +429,12 @@ public sealed partial class InstanceSessionPoe2
     // (InstanceSessionPoe2.PlayerAilments.cs, Game_POE2_PLAYER_AILMENTS).
     private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now, int monster = -1)
     {
+        int rolled = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1);
+        // Wave 104 (Game_POE2_COMBAT_RULES): an evaded or blocked hit deals nothing.
+        LastDefence = CombatRules ? AvoidHit(monster, now) : DefenceOutcome.Hit;
+        if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.
-        int damage = PlayerHitTaken(monster, attack, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now);
+        int damage = PlayerHitTaken(monster, attack, rolled, now);
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         if (shield > 0)

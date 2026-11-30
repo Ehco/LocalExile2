@@ -53,6 +53,8 @@ public sealed partial class InstanceSessionPoe2
     private double _playerDotFrom = double.NegativeInfinity, _playerDotDue;
     // The last hit's parts by type, after mitigation (for its ailments).
     private IReadOnlyList<(Poe2DamageType Type, int Amount)> _playerHitParts = [];
+    // The same before its mitigation (wave 104: the damaging ailments' base under the combat rules).
+    private IReadOnlyList<(Poe2DamageType Type, int Amount)> _playerHitRaw = [];
     private Poe2HitTypes.Hit _playerHitKind = Poe2HitTypes.Physical;
 
     /// <summary>Whether the player is frozen at <paramref name="now"/>.</summary>
@@ -75,14 +77,18 @@ public sealed partial class InstanceSessionPoe2
     // taken and an active resistance charm. The damage that lands.
     private int PlayerHitTaken(int monster, Poe2Monsters.Attack attack, int damage, double now)
     {
-        _playerHitParts = [];
-        if (!PlayerAilments || monster < 0 || monster >= _monsters.Count) return damage;
+        (_playerHitParts, _playerHitRaw) = ([], []);
+        if (!PlayerAilments && !CombatRules || monster < 0 || monster >= _monsters.Count) return damage;
         _playerHitKind = HitTypes.HitOf(_monsters[monster].VarietyId, attack.Projectile is not null);
         if (now < _playerShockUntil) damage = (int)Math.Round(damage * (1 + _playerShock), MidpointRounding.AwayFromZero);
-        var parts = _playerHitKind.Split(damage)
-            .Select(p => (p.Type, Amount: (int)Math.Round(p.Amount * (1 - CharmResistance(p.Type, now) / 100.0), MidpointRounding.AwayFromZero)))
+        var raw = _playerHitKind.Split(damage);
+        // Wave 104 (Game_POE2_COMBAT_RULES): armour on the physical part, the resistances (a charm's among them) on the
+        // others; without the rules only an active resistance charm.
+        var parts = raw
+            .Select(p => (p.Type, Amount: CombatRules ? MitigatePart(p.Type, p.Amount, now)
+                : (int)Math.Round(p.Amount * (1 - CharmResistance(p.Type, now) / 100.0), MidpointRounding.AwayFromZero)))
             .Where(p => p.Amount > 0).ToList();
-        _playerHitParts = parts;
+        (_playerHitParts, _playerHitRaw) = (parts, raw);
         return parts.Sum(p => p.Amount);
     }
 
@@ -129,24 +135,34 @@ public sealed partial class InstanceSessionPoe2
             && Rolled(fire / threshold * Poe2AilmentConstants.IgniteChanceMultiplier / 100.0
                 * (1 + hit.Stat("ignite_chance_+%") / 100.0) * (1 + hit.Stat("active_skill_ignite_chance_+%_final") / 100.0)))
         {
-            sent.AddRange(AddPlayerDot("ignite", fire * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0, Poe2AilmentConstants.IgniteSeconds,
+            sent.AddRange(AddPlayerDot("ignite", DotBase(Poe2DamageType.Fire, fire, now) * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0, Poe2AilmentConstants.IgniteSeconds,
                 stacks: false, "ignited", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Ignite, now));
         }
         if (physical + chaos > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Poison, now) && Rolled(PoisonChance(hit)))
         {
-            sent.AddRange(AddPlayerDot("poison", (physical + chaos) * Poe2AilmentConstants.PoisonPercentPerMinute / 6000.0,
+            sent.AddRange(AddPlayerDot("poison", PoisonBase(physical + chaos, now) * Poe2AilmentConstants.PoisonPercentPerMinute / 6000.0,
                 Poe2AilmentConstants.PoisonSeconds, stacks: true, "poison", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Poison, now));
         }
         if (physical > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Bleed, now) && Rolled(BleedChance(hit)))
         {
-            sent.AddRange(AddPlayerDot("bleeding", physical * Poe2AilmentConstants.BleedingPercentPerMinute / 6000.0,
+            sent.AddRange(AddPlayerDot("bleeding", DotBase(Poe2DamageType.Physical, physical, now) * Poe2AilmentConstants.BleedingPercentPerMinute / 6000.0,
                 Poe2AilmentConstants.BleedingSeconds, stacks: false, "bleeding", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Bleed, now));
         }
         foreach (var m in sent) yield return m;
     }
+
+    // A damaging ailment's base from the hit's part of a type: the part that landed, or under the combat rules (wave
+    // 104) the part before mitigation with the type's resistance on the damage over time (none on a bleed).
+    private double DotBase(Poe2DamageType type, int landed, double now) =>
+        !CombatRules ? landed : DotTaken(type, _playerHitRaw.Where(p => p.Type == type).Sum(p => p.Amount), now);
+
+    // Poison: the physical and chaos before mitigation, as chaos damage over time (chaos resistance).
+    private double PoisonBase(int landed, double now) =>
+        !CombatRules ? landed : DotTaken(Poe2DamageType.Chaos,
+            _playerHitRaw.Where(p => p.Type is Poe2DamageType.Physical or Poe2DamageType.Chaos).Sum(p => p.Amount), now);
 
     /// <summary>A hit's chance (0–1) to poison: always with global_poison_on_hit, else base_chance_to_poison_on_hit_%.</summary>
     public static double PoisonChance(Poe2HitTypes.Hit hit) =>

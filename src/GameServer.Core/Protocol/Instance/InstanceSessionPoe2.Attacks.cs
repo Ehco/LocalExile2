@@ -266,10 +266,12 @@ public sealed partial class InstanceSessionPoe2
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+        int damage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
+        // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing), a crit, its armour.
+        if (CombatRules && !PlayerAttackRoll(i, _attackSkillInFlight, from, now, ref damage)) yield break;
         yield return TrackHit(melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
-        int damage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun)) yield return m; }
         finally { _stunHitMelee = false; }
