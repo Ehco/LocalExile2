@@ -144,8 +144,6 @@ public sealed partial class InstanceSessionPoe2
     private static double Distance((int X, int Y) a, (int X, int Y) b) =>
         Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
-    private int MonsterReach(int i) => (_monsters[i].Attack?.Reach ?? 1) + ReachSlack;
-
     /// <summary>A hit on the monster wakes it up (whatever its aggro range) and turns it on the hitter (the player, or the
     /// minion <paramref name="by"/>) for a while (<see cref="GrudgeSeconds"/>; the time is taken at its next decision).</summary>
     private void Provoke(int i, uint? by = null) =>
@@ -155,6 +153,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_pausedAt is not null) yield break;
         var player = Walk.Cell(now);
+        var crowd = SeparateMonsters(now);     // InstanceSessionPoe2.MonsterSync.cs
         foreach (var m in MonsterShotsTick(player, now)) yield return m;
         for (int i = 0; i < _monsters.Count; i++)
         {
@@ -176,7 +175,11 @@ public sealed partial class InstanceSessionPoe2
                     foreach (var m in s.SwingTarget is uint minion ? MonsterHitMinion(i, attack, minion, now) : MonsterHit(i, attack, player, now))
                         yield return m;
             }
-            if (s.Walk.Tick(now) is { } arrived) yield return SendWalk(MonsterId(i), s.Walk, arrived, now);
+            if (s.Walk.Tick(now) is { } arrived)
+            {
+                yield return SendWalk(MonsterId(i), s.Walk, arrived, now);
+                foreach (var m in ResyncIfDrifted(i, now)) yield return m;
+            }
             if (now < s.NextDecision || _playerLife <= 0) continue;
             s.NextDecision = now + DecisionSeconds;
             // A boss decides by its script (InstanceSessionPoe2.Bosses.cs, wave 75).
@@ -194,9 +197,10 @@ public sealed partial class InstanceSessionPoe2
             if (!s.Aggro) foreach (var m in AlertMinions(i, now)) yield return m;
             s.Aggro = true;
             if (now < s.FreeAt) continue;                       // mid-swing
-            if (attack is not null && d <= MonsterReach(i))
+            if (attack is not null && DistanceFrom(i, foe, now) <= MonsterReach(i, s.Target))
             {
                 if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+                foreach (var m in ResyncIfDrifted(i, now)) yield return m;
                 (s.SwingFrom, s.Throw) = (at, false);
                 s.SwingTarget = s.Target;
                 // At the swing's contact (its melee trail; live 2026-11-29 the half-way point was ~0.6 s late), else half-way.
@@ -214,6 +218,7 @@ public sealed partial class InstanceSessionPoe2
             if (ranged is not null && toPlayer <= ranged.Reach && ShotLineClear(at, player))
             {
                 if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+                foreach (var m in ResyncIfDrifted(i, now)) yield return m;
                 (s.SwingFrom, s.AimAt, s.Throw) = (at, player, true);
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
@@ -228,13 +233,13 @@ public sealed partial class InstanceSessionPoe2
             // is moved round the player off the other monsters' (the client keeps bodies apart). A ranged monster out of
             // range walks only into it (ShotApproach of its range); in range with the line blocked, on towards the player.
             bool intoRange = ranged is not null && toPlayer > ranged.Reach;
-            double stopAt = intoRange ? ranged!.Reach * ShotApproach : attack is null ? 1 : MonsterReach(i) - 1;
+            double stopAt = intoRange ? ranged!.Reach * ShotApproach : attack is null ? 1 : MonsterReach(i, s.Target) - 1;
             var chased = intoRange ? player : foe;
             var goal = intoRange ? player : ChaseGoal(i, at, foe, now);
             double dc = Distance(at, chased);
             (int X, int Y) target;
             if (_walkable is { } walkable)
-                target = GridPath.Next(walkable, at, goal, goal == chased ? stopAt : 0, body: BodyRadius(variety));
+                target = ChaseStep(i, walkable, at, goal, goal == chased ? stopAt : 0, intoRange ? null : s.Target, crowd, now);
             else
             {
                 double share = goal == chased ? (dc - stopAt) / dc : 1;
@@ -242,7 +247,7 @@ public sealed partial class InstanceSessionPoe2
             }
             // Chill (K1) and Temporal Chains (K3) both slow the walk.
             s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
+            if (s.Walk.Go(target, now, CorrectionFor(i)) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
     }
 

@@ -1,0 +1,176 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// Keeping the server's monster estimates on what the client animates (PORTING-POE2.md, wave 85). The client walks a
+/// monster told a direction (S→C 0x64) with its Move action and pathfinder, round the bodies in its way, so the server
+/// routes round the same bodies (<see cref="MonsterCrowd.Walkable"/>), pushes a walking estimate that ended inside one
+/// back to its edge (<see cref="MonsterCrowd.Separate"/>) and sends that monster's move again at once from where it now
+/// is. Each estimate keeps a bound on how far the client may have drifted (<see cref="MonsterWalk.Drift"/>); with
+/// <see cref="MonsterResyncCells"/> set, a monster that stops (to swing, or at its leg's end) with more drift than that
+/// is hard set on the estimate with a teleport (S→C 0x1dd). Melee reach can be measured between the bodies' edges
+/// (<see cref="MonsterBodyReach"/>).
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    /// <summary>Monsters route round the bodies near them and a walking estimate is pushed out of another body. On by
+    /// default; env Game_POE2_MONSTER_CROWD=0 turns it off (the estimates then walk through each other as before).</summary>
+    public bool MonsterCrowdEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CROWD") != "0";
+
+    /// <summary>A monster's melee reach is its MaximumAttackDistance in world units between the two bodies' edges
+    /// (<see cref="MonsterCrowd.MeleeReach"/>), not that number in cells from centre to centre plus
+    /// <see cref="ReachSlack"/>: a Rotting Guard (size 3, distance 7) swings from 4.6 cells instead of 9. Off by default
+    /// until seen live (the unit is the player's weapon range's, which the client takes from the same stat, but the
+    /// client's own body test is not mapped on PoE2); env Game_POE2_MONSTER_BODY_REACH=1 turns it on.</summary>
+    public bool MonsterBodyReach { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_BODY_REACH") == "1";
+
+    /// <summary>Cells added to a body-edge reach for the estimates' error (<see cref="MonsterBodyReach"/>).</summary>
+    public const double BodyReachSlack = 1;
+
+    /// <summary>A monster that stops with at least this much <see cref="MonsterWalk.Drift"/> (cells) is teleported onto
+    /// the estimate (S→C 0x1dd), a visible jump. 0 (the default) never does; env Game_POE2_MONSTER_RESYNC sets it.</summary>
+    public double MonsterResyncCells { get; set; } =
+        double.TryParse(Environment.GetEnvironmentVariable("Game_POE2_MONSTER_RESYNC"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out double cells) && cells > 0 ? cells : 0;
+
+    /// <summary>The most A* expansions of a route round the bodies (a ring of bodies round the player can leave no way
+    /// in, and the search then explores everything it may).</summary>
+    public const int CrowdRouteNodes = 4000;
+
+    /// <summary>The crowd's key of the player's body; minion k's is <see cref="MinionKeyBase"/> − k.</summary>
+    public const int PlayerBodyKey = -1, MinionKeyBase = -2;
+
+    // The monsters displaced this tick: their next move goes out at once.
+    private readonly HashSet<int> _displaced = [];
+
+    /// <summary>The server's estimate of how far the i-th monster's client object may be from it (cells).</summary>
+    public double MonsterDrift(int i) { lock (_lock) return _monsterStates[i].Walk.Drift; }
+
+    // The i-th monster's body radius (cells).
+    private double MonsterRadius(int i) => MonsterCrowd.RadiusOf(_monsters[i].Variety?.ObjectSize ?? 0);
+
+    // The body radius of what a monster goes for: a minion's, else the player's.
+    private double TargetRadius(uint? target) =>
+        target is uint id && FindMinion(id) is { } m ? MonsterCrowd.RadiusOf(m.Monster.Variety?.ObjectSize ?? 0) : MonsterCrowd.PlayerRadius;
+
+    /// <summary>The i-th monster's melee reach (cells, centre to centre) against <paramref name="target"/> (a minion's
+    /// id, null for the player): MaximumAttackDistance + <see cref="ReachSlack"/> as cells, or with
+    /// <see cref="MonsterBodyReach"/> the bodies' edges apart by the distance in world units.</summary>
+    private double MonsterReach(int i, uint? target = null)
+    {
+        int reach = _monsters[i].Attack?.Reach ?? 1;
+        return MonsterBodyReach
+            ? MonsterCrowd.MeleeReach(MonsterRadius(i), TargetRadius(target), reach, BodyReachSlack, UnitsPerCell)
+            : reach + ReachSlack;
+    }
+
+    // The living bodies as the estimates have them at `now`: the monsters (a walking one that is not a boss may be pushed),
+    // the player and the minions.
+    private MonsterCrowd CrowdAt(double now)
+    {
+        var bodies = new List<MonsterCrowd.Body>(_monsters.Count + _minions.Count + 1);
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (_monsterLife[i] <= 0) continue;
+            var (x, y) = MonsterPosition(i, now);
+            bodies.Add(new(i, x, y, MonsterRadius(i), _monsterStates[i].Walk.Walking && !_bosses.ContainsKey(i)));
+        }
+        if (_playerLife > 0)
+        {
+            var (px, py) = Walk.Cell(now);
+            bodies.Add(new(PlayerBodyKey, px, py, MonsterCrowd.PlayerRadius));
+        }
+        for (int k = 0; k < _minions.Count; k++)
+        {
+            var (x, y) = _minions[k].Walk.Position(now);
+            bodies.Add(new(MinionKeyBase - k, x, y, MonsterCrowd.RadiusOf(_minions[k].Monster.Variety?.ObjectSize ?? 0)));
+        }
+        return new MonsterCrowd(bodies);
+    }
+
+    // The crowd's key of what a monster goes for.
+    private int TargetKey(uint? target)
+    {
+        if (target is not uint id) return PlayerBodyKey;
+        int k = _minions.FindIndex(m => m.Id == id);
+        return k < 0 ? PlayerBodyKey : MinionKeyBase - k;
+    }
+
+    // Before the monsters decide: every walking estimate (not a boss's) that ends up inside another body is pushed out to
+    // its edge, as the client's walk never enters one, and decides again now. Returns the crowd as it is after the pushes.
+    private MonsterCrowd? SeparateMonsters(double now)
+    {
+        _displaced.Clear();
+        if (!MonsterCrowdEnabled || _monsters.Count == 0) return null;
+        var crowd = CrowdAt(now);
+        foreach (var b in crowd.Bodies)
+        {
+            if (!b.Movable || b.Key < 0) continue;
+            if (crowd.Separate(b.Key, b.X, b.Y, b.Radius, _walkable) is not { } to) continue;
+            var s = _monsterStates[b.Key];
+            s.Walk.Displace(to, now);
+            MonsterTrace?.Invoke(FormattableString.Invariant(
+                $"push {MonsterId(b.Key)} pos {to.X:0.##},{to.Y:0.##} to {s.Walk.To.X},{s.Walk.To.Y} in {Math.Max(0, s.Walk.Arrive - now):0.###}"));
+            s.NextDecision = Math.Min(s.NextDecision, now);
+            _displaced.Add(b.Key);
+        }
+        return _displaced.Count == 0 ? crowd : CrowdAt(now);
+    }
+
+    // The next leg of a chase on the walk map: round the walls (keeping the body clear of them) and, with the crowd, round
+    // the bodies near it other than the one it goes for.
+    private (int X, int Y) ChaseStep(int i, Func<int, int, bool> walkable, (int X, int Y) at, (int X, int Y) goal, double stop,
+        uint? target, MonsterCrowd? crowd, double now)
+    {
+        double body = BodyRadius(_monsters[i].Variety);
+        if (crowd is null) return GridPath.Next(walkable, at, goal, stop, body: body);
+        var (x, y) = MonsterPosition(i, now);
+        var around = crowd.Walkable(walkable, i, x, y, MonsterRadius(i), TargetKey(target));
+        if (ReferenceEquals(around, walkable)) return GridPath.Next(walkable, at, goal, stop, body: body);
+        var next = GridPath.Next(around, at, goal, stop, maxNodes: CrowdRouteNodes, body: body);
+        // Hemmed in (no step round the bodies): straight on as before, and the separation keeps it at their edge.
+        return next == at ? GridPath.Next(walkable, at, goal, stop, body: body) : next;
+    }
+
+    // The correction interval for the i-th monster's next move: at once after a push.
+    private double CorrectionFor(int i) => _displaced.Contains(i) ? 0 : MonsterCorrectionSeconds;
+
+    // A monster that has stopped: the teleport that puts the client's object on the estimate when its drift has reached
+    // MonsterResyncCells.
+    private IEnumerable<byte[]> ResyncIfDrifted(int i, double now)
+    {
+        if (MonsterResyncCells <= 0 || _monsterStates[i].Walk is not { Walking: false } walk || walk.Drift < MonsterResyncCells)
+            yield break;
+        var cell = walk.Cell(now);
+        walk.Synced(now);
+        MonsterTrace?.Invoke(FormattableString.Invariant($"resync {MonsterId(i)} at {cell.X},{cell.Y}"));
+        yield return InstanceMovementPoe2.Teleport(MonsterId(i), cell.X, cell.Y);
+    }
+
+    /// <summary>On demand: teleports every living monster that stands with at least <paramref name="minimumDrift"/> cells
+    /// of drift onto the server's estimate (S→C 0x1dd) and clears its drift; a walking one is left to its corrections.</summary>
+    public IReadOnlyList<byte[]> ResyncMonsters(double now, double minimumDrift = 0)
+    {
+        lock (_lock)
+        {
+            var sent = new List<byte[]>();
+            for (int i = 0; i < _monsters.Count; i++)
+            {
+                var walk = _monsterStates[i].Walk;
+                if (_monsterLife[i] <= 0 || walk.Walking || walk.Drift < minimumDrift) continue;
+                var cell = walk.Cell(now);
+                walk.Synced(now);
+                sent.Add(InstanceMovementPoe2.Teleport(MonsterId(i), cell.X, cell.Y));
+            }
+            return sent;
+        }
+    }
+
+    // Centre distance from the i-th monster's estimate (fractional) to a cell.
+    private double DistanceFrom(int i, (int X, int Y) to, double now)
+    {
+        var (x, y) = MonsterPosition(i, now);
+        return Math.Sqrt((x - to.X) * (x - to.X) + (y - to.Y) * (y - to.Y));
+    }
+}

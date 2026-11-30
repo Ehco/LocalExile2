@@ -2,7 +2,9 @@ namespace GameServer.Core.World;
 
 /// <summary>
 /// The server's estimate of a monster (or minion) the client walks from direction moves (S→C 0x64), and the moves that
-/// keep the client on it (PORTING-POE2.md, "Monster positions"). The client walks the object straight along the last
+/// keep the client on it (PORTING-POE2.md, "Monster positions"). The client walks the object (wave 85: as a Move action
+/// to a point 16.6 cells ahead, which its pathfinder routes round other bodies and starts again from where it got to,
+/// 0x141e5e000) along the last
 /// direction at its own speed until a stop; a 0x64 whose cell is under 46 cells from where the client has the object
 /// does not put it there but turns it towards a point 180 units (16.6 cells) ahead of that cell on the sent direction
 /// (world handler 0x142159271 on Steam build 26744644, with patch_position.py), so a move sent again with the server's
@@ -65,10 +67,52 @@ public sealed class MonsterWalk
     /// <summary>Moves the timers on by <paramref name="seconds"/> (the client was paused).</summary>
     public void Shift(double seconds) => (Start, Arrive, _lastSent) = (Start + seconds, Arrive + seconds, _lastSent + seconds);
 
+    // Where Drift was last brought up to date.
+    private (double X, double Y)? _driftAt;
+
+    /// <summary>How far (cells) the client's object may be from the estimate, as far as the server can tell (wave 85):
+    /// a share of every cell walked since the last hard set (<see cref="MonsterCrowd.SpeedTolerance"/>: a correction
+    /// bends the client back onto the line but does not fix a lag along it) and every push of the estimate
+    /// (<see cref="Displace"/>). <see cref="Synced"/> clears it.</summary>
+    public double Drift { get; private set; }
+
+    // Adds the walk since the last update to Drift.
+    private void TrackDrift(double now)
+    {
+        var p = Position(now);
+        if (_driftAt is { } last)
+            Drift += Math.Sqrt((p.X - last.X) * (p.X - last.X) + (p.Y - last.Y) * (p.Y - last.Y)) * MonsterCrowd.SpeedTolerance;
+        _driftAt = p;
+    }
+
+    /// <summary>The client was put on the estimate (a teleport, a create): no drift.</summary>
+    public void Synced(double now) => (Drift, _driftAt) = (0, Position(now));
+
+    /// <summary>Puts the estimate at <paramref name="position"/> at <paramref name="now"/> without a message (the client's
+    /// own collision put the object there), still walking on to the leg's end at the same speed; the push adds to
+    /// <see cref="Drift"/>.</summary>
+    public void Displace((double X, double Y) position, double now)
+    {
+        TrackDrift(now);
+        var (x, y) = Position(now);
+        Drift += Math.Sqrt((position.X - x) * (position.X - x) + (position.Y - y) * (position.Y - y));
+        _driftAt = position;
+        if (!Walking || now >= Arrive)
+        {
+            var cell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
+            (_fromX, _fromY, To, Start, Arrive) = (position.X, position.Y, cell, now, now);
+            return;
+        }
+        double dx = To.X - position.X, dy = To.Y - position.Y;
+        (_fromX, _fromY, Start, Arrive) = (position.X, position.Y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
+    }
+
     /// <summary>Puts the estimate on <paramref name="cell"/> at once, walking nowhere (no message; the caller sends any).</summary>
     public void Place((int X, int Y) cell, double now)
     {
+        TrackDrift(now);
         (_fromX, _fromY, To, Start, Arrive, Walking) = (cell.X, cell.Y, cell, now, now, false);
+        _driftAt = (cell.X, cell.Y);
     }
 
     /// <summary>Stands where the estimate is at <paramref name="now"/>; the stop to send when it was walking.</summary>
@@ -84,6 +128,7 @@ public sealed class MonsterWalk
     public Order? Tick(double now)
     {
         if (!Walking || now < Arrive) return null;
+        TrackDrift(now);
         Walking = false;
         return new Order(0, 0, To.X, To.Y);
     }
@@ -93,6 +138,7 @@ public sealed class MonsterWalk
     /// <paramref name="correction"/> seconds (infinity: only on a turn).</summary>
     public Order? Go((int X, int Y) target, double now, double correction = CorrectionSeconds)
     {
+        TrackDrift(now);
         var (x, y) = Position(now);
         var at = ((int)Math.Round(x), (int)Math.Round(y));
         double dx = target.X - x, dy = target.Y - y, length = Math.Sqrt(dx * dx + dy * dy);
