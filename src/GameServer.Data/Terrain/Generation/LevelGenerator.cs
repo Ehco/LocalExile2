@@ -43,6 +43,10 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// Act 1 load, Agents/docs/re/011-level-generation.md §3). The area seed (params +4) seeds the MT.</summary>
     public uint WorldMapSeed { get; init; }
 
+    /// <summary>PoE2: the game's files (<see cref="LoadPoe2"/>), for the league feature rolls' tables (CoreLeagues, Tags,
+    /// Incursion2EncounterTilePerArea, SpecialTiles; <see cref="Poe2LeagueFeatures"/>).</summary>
+    public Func<string, byte[]?>? Read { get; init; }
+
     /// <summary>The area's row from the PoE2 tables (Data/Balance/*.datc64, PoE2 Steam build 26744644), read at the
     /// offsets the PoE2 client reads (the in-memory row is the file's row, as in PoE1): WorldAreas +0x14 town, +0x2a
     /// HASH16, +0x60 topologies, +0xdc map area, +0x12a hideout (turns randomness off, <c>0x141faad90</c>'s flag, with
@@ -67,7 +71,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         }
         return new AreaInfo(areaId, areas.Bool(row, 0x14), tops, areas.Bool(row, 0x12a) || type == 0x29, areas.U16(row, 0x2a),
             areas.Bool(row, 0xdc), type, level, chance, Poe2: true)
-        { Row = row, Act = areas.I32(row, 0x10) };
+        { Row = row, Act = areas.I32(row, 0x10), Read = read };
     }
 
     /// <summary>The area's row and the rows it points to, from the game's tables.</summary>
@@ -896,7 +900,9 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
                     }
                 }
                 var list = _store.Candidates(slot.Tag, key);
-                if (list.Count == 0) throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile (mission tiles and the pool's tiles are not ported here)");
+                // The pool's own tiles (+0x90; PoE2's Incursion waygate tile) when the tile set has none.
+                if (list.Count == 0) list = pool.Candidates(files, slot.Tag, key);
+                if (list.Count == 0) throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile (mission tiles are not ported here)");
                 if (_grid[tx, ty] is not null) continue;
                 for (int tries = 0; ; tries++)
                 {
@@ -1693,7 +1699,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         if (!master.TryGetValue("FillTiles", out var gft)) return [];
         var (vx, vy, vx1, vy1) = _view;
         var fill = new Fill(files, rng, _grid, vx, vy, vx1 - vx, vy1 - vy, _store,
-            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles };
+            files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles, PoolCandidates = (t, k) => pool.Candidates(files, t, k) };
         UniqueRooms(master, masterPath, fill, primary);
         Shrines(master, masterPath, fill);
         if (_edgeRecords.Count != 0)
