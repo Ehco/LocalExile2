@@ -111,14 +111,16 @@ public static class StunPoe2
         /// primed target, heavy-stuns and starts it again; else the light stun chance (rolled with <paramref name="roll"/>,
         /// called only for a chance strictly between 0 and 1) interrupts. A stun never shortens one in progress.</summary>
         public Outcome Hit(double stunDamage, double threshold, MonsterRarity rarity, int stunPercent, Func<double> roll, double now,
-            bool canLightStun = true)
+            bool canLightStun = true, double buildupScale = 1)
         {
             if (threshold <= 0 || stunDamage <= 0) return Outcome.None;
             Decay(threshold, now);
             LastHit = now;
             if (HeavyStunned(now)) return Outcome.None;
             bool primed = Primed(threshold, rarity);
-            Buildup += stunDamage;
+            // The heavy stun bar gains the stun damage × buildupScale (wave 92: GameConstants HeavyStunDamageScale with
+            // the client's bar); the light stun chance takes the stun damage itself.
+            Buildup += stunDamage * buildupScale;
             if (Buildup >= threshold || primed && stunPercent >= CrushingStunPercent)
             {
                 Buildup = 0;

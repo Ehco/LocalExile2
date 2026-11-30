@@ -289,8 +289,8 @@ public sealed partial class InstanceSessionPoe2
         Provoke(monster);
         var from = Walk.Cell(now);
         var to = MonsterCell(monster, now);
-        sent.Add(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast),
-            InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y), withAction ? (ushort)0xffff : null));
+        sent.Add(TrackHit(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast),
+            InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y), withAction ? (ushort)0xffff : null), monster, now));
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));

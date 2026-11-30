@@ -142,4 +142,45 @@ public sealed partial class InstanceSessionPoe2
             if (_flasks.Replace(entry.Id, entry.Item with { Charges = max }) is { } change) yield return change;
         }
     }
+
+    /// <summary>The flask bar's first charm cell (Inventories row 11 "Flask1": the life flask at x 0, the mana flask at
+    /// x 1, charms from x 2).</summary>
+    public const int FirstCharmSlot = 2;
+
+    // ---- The flask bar as a move target (wave 92) --------------------------------------------------------------------
+
+    // The flask bar as an inventory the player moves items into and out of.
+    private Poe2Inventory? FlaskBarOf(uint id) => id == _flasks.InventoryId ? _flasks : null;
+
+    /// <summary>The charm cells the worn items open (local_charm_slots on the belt, num_charm_slots), at most three; a
+    /// worn belt opens one at least (ours: not every belt base has the implicit).</summary>
+    private int CharmSlots()
+    {
+        int slots = 0;
+        bool belt = false;
+        foreach (byte row in ActiveRows)
+            foreach (var worn in Equipment[row].Items)
+                if (_itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } t)
+                {
+                    belt |= t.ClassName == "Belt";
+                    var stats = Poe2ItemProperties.Stats(worn.Item, t, _modTable, Poe2Uniques.Current).ToList();
+                    if (stats.Count == 0)
+                        stats = [.. (t.Implicits ?? []).SelectMany(m => m.Stats.Select(s => (s.Id, s.Max)))];
+                    slots += stats.Where(s => s.Id is "local_charm_slots" or "num_charm_slots").Sum(s => s.Value);
+                }
+        return Math.Clamp(Math.Max(slots, belt ? 1 : 0), 0, 3);
+    }
+
+    // What the flask bar takes at a cell: a life flask at x 0, a mana flask at x 1, a charm at the open charm cells; row 0.
+    private bool FlaskBarAccepts(Poe2Items.ItemType? type, uint x, uint y)
+    {
+        if (type?.Flask is not { } f || y != 0) return false;
+        return f.Type switch
+        {
+            1 => x == 0,
+            2 => x == 1,
+            Poe2Items.CharmFlaskType => x >= FirstCharmSlot && x < FirstCharmSlot + CharmSlots(),
+            _ => false,
+        };
+    }
 }
