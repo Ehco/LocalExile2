@@ -129,6 +129,83 @@ public class HeldSkillsPoe2Tests
         Assert.Equal((10, 0), session.HeldAim);
     }
 
+    // ---- held retarget: S→C 0x1cb (Game_POE2_HELD_RETARGET) ----
+
+    static IEnumerable<byte[]> Retargets(IEnumerable<byte[]> sent) => sent.Where(m => m[0] == 0x01 && m[1] == 0xcb);
+
+    static byte[] AimObject(uint skill, uint target) => Convert.FromHexString("01AA00" + target.ToString("X8") + skill.ToString("X8"));
+
+    // A Warrior session with Game_POE2_HELD_RETARGET on for it alone.
+    static InstanceSessionPoe2 Retargeting(InstanceSessionPoe2 session)
+    {
+        session.RetargetHeld = true;
+        return session;
+    }
+
+    [Fact]
+    public void The_action_target_message_is_the_reader_s_layout()
+    {
+        // Reader 0x141f789d0: the object header (u32, u32, u8, u16), u16 sequence, i32 x, i32 y, big-endian.
+        Assert.Equal("01CB" + "00001000" + "00000000" + "00" + "0000" + "FFFF" + "000000D2" + "000000C8",
+            Convert.ToHexString(InstanceHeldPoe2.ActionTarget(0x1000, 210, 200)));
+        // The sequence it names is the one every server 0x1c8 gives the action (+0x122).
+        Assert.Equal(new byte[] { 0xff, 0xff }, InstanceSkillsPoe2.ActionStarted(0x1000, 0, 0, 0, 0, Punch, 0)[^3..^1]);
+    }
+
+    [Fact]
+    public void Without_the_switch_a_re_aim_onto_a_monster_sends_nothing()
+    {
+        var session = Warrior();
+        Assert.Equal(InstanceSessionPoe2.RetargetHeldActions, session.RetargetHeld);
+        session.RetargetHeld = false;
+        session.Handle(PressAt(Punch, 2, 0), 0);
+        Assert.Empty(session.Handle(AimObject(Punch, Zombie), 0.1));
+    }
+
+    [Fact]
+    public void With_the_switch_a_re_aim_onto_another_monster_during_the_action_sends_its_cell_once()
+    {
+        var session = Retargeting(Warrior());
+        session.Handle(PressAt(Punch, 2, 0), 0);                          // a swing at the ground, until 0.606
+
+        var sent = Retargets(session.Handle(AimObject(Punch, Zombie), 0.1)).Single();
+        Assert.Equal(InstanceHeldPoe2.ActionTarget(InstanceSessionPoe2.DefaultPlayerId, 210, 200), sent);
+        Assert.Equal(Zombie, session.HeldTarget);
+        Assert.Empty(Retargets(session.Handle(AimObject(Punch, Zombie), 0.2)));   // the same monster: no second message
+    }
+
+    [Fact]
+    public void With_the_switch_a_re_aim_from_one_monster_onto_another_sends_the_new_cell()
+    {
+        var zombie = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
+            new MonsterObjectPoe2(203, 200, 1000, MonsterObjectPoe2.BaseComponents));
+        var other = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
+            new MonsterObjectPoe2(200, 203, 1000, MonsterObjectPoe2.BaseComponents));
+        var session = Retargeting(new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
+            monsters: [zombie, other], random: new Random(1)));
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Convert.FromHexString("01A500" + "00000102" + "0400FF08" + "00001001" + "000000CB" + "000000C8"), 0);
+        Assert.Equal(Zombie, session.HeldTarget);
+        double t = 0;                                                     // the swing on the first zombie (after any approach)
+        while (!Starts(session.Tick(t += 0.033)).Any()) Assert.True(t < 1, "no swing");
+
+        var sent = session.Handle(AimObject(Punch, 0x1002), t + 0.1);
+
+        Assert.Equal(InstanceHeldPoe2.ActionTarget(InstanceSessionPoe2.DefaultPlayerId, 200, 203), Retargets(sent).Single());
+        Assert.Equal(0x1002u, session.HeldTarget);
+    }
+
+    [Fact]
+    public void With_the_switch_nothing_is_sent_between_actions_or_for_another_skill()
+    {
+        var session = Retargeting(Warrior());
+        session.Handle(PressAt(Punch, 2, 0), 0);
+
+        Assert.Empty(Retargets(session.Handle(AimObject(0x105, Zombie), 0.1)));    // not the held skill
+        session.Handle(Release, 0.15);
+        Assert.Empty(Retargets(session.Handle(AimObject(Punch, Zombie), 1.0)));    // the swing ended at 0.606
+    }
+
     [Fact]
     public void An_absolute_re_aim_is_made_relative_to_the_player()
     {

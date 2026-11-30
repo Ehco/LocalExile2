@@ -199,7 +199,9 @@ public sealed partial class InstanceSessionPoe2
                 {
                     if (!MonsterAlive(i) || IsMonsterFrozen(i, t) || _playerLife <= 0) return [];
                     if (swingTarget is uint minion) return MonsterHitMinion(i, KitAttack(i, damage), minion, t);
-                    return Distance(at, Walk.Cell(t)) <= reach + DodgeSlack ? DamagePlayer(Weakened(i, KitAttack(i, damage), t), t) : [];
+                    var p = Walk.Cell(t);
+                    return Distance(at, p) <= reach + DodgeSlack
+                        ? MeleeHitOnPlayer(i, at, p, DamagePlayer(Weakened(i, KitAttack(i, damage), t), t)) : [];
                 });
                 break;
             }
@@ -290,6 +292,7 @@ public sealed partial class InstanceSessionPoe2
                 Schedule(now + delay, t => MonsterAlive(i) ? AddGround(spec, t) : []);
         }
         sent.Add(InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, move.SkillId, MonsterActionFlags, target));
+        if (move.Kind == MonsterMoveKind.Melee && target == PlayerId && SwingHitOnPlayer(i, at, player) is { } synced) sent.Add(synced);
         return sent;
     }
 

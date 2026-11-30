@@ -78,6 +78,14 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The checkpoint Resurrect at Checkpoint revives at (a position among the area's checkpoints), or -1.</summary>
     public int LastCheckpoint { get { lock (_lock) return _lastCheckpoint; } }
 
+    /// <summary>Whether the checkpoints lit before (saved) are created unlit and lit by a StateMachine update once the area
+    /// is entered, as an activation is (env Game_POE2_CHECKPOINT_RELIGHT=0 creates them lit). Live 2026-11-30: created
+    /// lit, they showed unlit after a server restart, while the activation's update shows them lit.</summary>
+    public static bool RelightCheckpoints { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_RELIGHT") != "0";
+
+    // The saved lit checkpoints still to light by an update on entering (RelightCheckpoints).
+    private readonly List<int> _relight = [];
+
     private void InitCheckpoints(IEnumerable<int>? activated, Action<IReadOnlyList<int>>? onCheckpoints)
     {
         _onCheckpoints = onCheckpoints;
@@ -86,7 +94,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (k < 0 || k >= _checkpoints.Length || _activatedCheckpoints.Contains(k)) continue;
             _activatedCheckpoints.Add(k);
-            _objects[_checkpoints[k]] = Lit(_objects[_checkpoints[k]]);
+            if (RelightCheckpoints) _relight.Add(k);
+            else _objects[_checkpoints[k]] = Lit(_objects[_checkpoints[k]]);
             _lastCheckpoint = k;
         }
     }
@@ -110,6 +119,15 @@ public sealed partial class InstanceSessionPoe2
     // Entering: the current checkpoint, after the objects (the client also sets it on an object created later).
     private IEnumerable<byte[]> CheckpointMessages()
     {
+        // The saved lit ones, created unlit (RelightCheckpoints): lit now, as an activation shows it.
+        foreach (int k in _relight)
+        {
+            int i = _checkpoints[k];
+            _objects[i] = Lit(_objects[i]);
+            if (_objects[i].ComponentIndex("StateMachine") is int component and >= 0)
+                yield return InstanceProgressionPoe2.ComponentUpdate(ServerObjectId(i), (byte)component, _objects[i].StateMachineData());
+        }
+        _relight.Clear();
         if (SendCurrentCheckpoint && _lastCheckpoint >= 0)
             yield return InstanceCheckpointsPoe2.CurrentCheckpoint(ServerObjectId(_checkpoints[_lastCheckpoint]));
     }

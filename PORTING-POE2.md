@@ -6085,6 +6085,68 @@ a key-bound skill held then let go (`0x1ac` or `0x1ad`); whether `0x1a9` appears
 than Flameblast (Whirling Slash, Tempest Bell); the client's own crossbow ammo state; options bits 0–1 and the input
 action's `+0x211` bit 0.
 
+## Held retarget — a held re-aim onto another monster (2026-11-30)
+
+Static RE of Steam build 26744644 (capstone with `scripts/re/poe2/pe2.py`; no decompiled client), and unit tests; not
+tried live. Code: `InstanceHeldPoe2.ActionTarget`, `HeldRetarget` in `InstanceSessionPoe2.HeldSkills.cs`. Tests: five
+more in `HeldSkillsPoe2Tests`.
+
+**The bug.** While a skill is held, the cursor moves onto another monster: the client sends `0x1aa` (or `0x1a7`), the
+hold takes the monster for its next action, and nothing is sent back. The target highlight stays on the first monster;
+with clicks, each `0x1c8` names the target and the highlight follows.
+
+**What the client does on a re-aim.**
+- *In lockstep, nothing by itself.* The re-aim builder `0x14211f1b0` sends `0x1a8` / `0x1a9` / `0x1aa`, then calls the
+  local Player component's vtable `+0x110` only when the network mode (`[+0x1a0]+0x669`) is not 2 (`0x14211f318`). This
+  client runs in mode 2 (lockstep, "A later client"). The press builder `0x14211ef20` skips its own `+0x108` call the
+  same way.
+- *Outside lockstep, what the official client does itself.* Player component (vtable `0x1433b9330` / `0x1434e8770`; its
+  name getter `0x1416dff80` → "Player") `+0x110` = `0x141de1cd0` (this, skill, &cell, object):
+  - it keeps the cell and object for the held skill's next use (`+0x214` skill, `+0x218` object, `+0x21c` cell);
+  - it hands the object to the action in progress only when that action's vtable `+0x150` says yes, through `+0x158`.
+    Of the 1,213 action vtables (those with `0x14197b260` at `+0x50`), 1,211 return false at `+0x150`
+    (`0x140108d20`, `xor al, al`). So an ordinary attack or spell never takes a new target object mid-action;
+  - it sets the object on the queued next action (Actor `+0x248`, same skill) with SetTargetEntity `0x141988680`;
+  - then it calls the Actor's vtable `+0x128` = `0x141e69710` with the cell. That function checks the action may be
+    re-aimed (`0x141e69620`). Unless the action's `+0x240` is set, it then **clears the action's target object**
+    (`0x141988680` with null) and calls the action's vtable `+0x128` with the cell. That slot is a no-op in 1,171 of
+    the 1,213 vtables; steered actions have their own.
+- *The server's way into the same function:* S→C **`0x1cb`** (world group, vtable `0x1434fe530`, reader
+  `0x141f789d0`). It carries the object header (u32, u32, u8, u16), a u16 action sequence, and an i32 x and i32 y
+  absolute cell, all big-endian. Actor handler `0x142159130`, case `0x142159d80`:
+  - a negative sequence, or an actor that is not predicted (`+0x250`), passes;
+  - `0x141e69620` must allow the re-aim;
+  - the current action's `+0x122` must equal the sequence. The `0x1c8` case sets `+0x122` from its u16 (`+0x38`), and
+    the server sends `0xffff` there;
+  - it then calls Actor `+0x128` with skill 0. This is PoE1's `0x1ad`. There is no S→C message that hands an object
+    to the action in progress.
+- *A new `0x1c8` mid-action.* StartAction `0x141e4d4d0` (`0x141e4da2a`–`0x141e4db43`) keeps the current action only
+  when it has `+0x144` bit 4, the same skill and the same `+0x120`. It then takes the new cell and clears its target
+  object. Otherwise the action starts again: the cut that wave 84 removed. The `0x1c8` case sets a new action's
+  object with `0x141988680` (`0x14215970c`).
+- *The highlight.* The input's target selector (`[[+0x1d0]+0x3f0]`, target at `+0xa8`, SetTarget `0x1401a3510`)
+  follows the cursor. `0x14018d4c0` builds `0x1aa` from it, so it already holds the new monster when `0x1aa` is sent.
+  What draws the highlight was not found. The observation (it follows each `0x1c8`, not the cursor during a hold) points
+  to the action's target object (`+0x148`, whose change `0x141988680` reports to the action's listeners at
+  `+0x2e8` through their vtable `+0x98`). That is an inference, not read from renderer code.
+
+**Built.** With `Game_POE2_HELD_RETARGET=1`, a re-aim onto a live monster other than the hold's target, while an action
+of the held skill plays (`_attackFreeAt`), is answered with `0x1cb`. It carries the player, sequence `0xffff` and the
+monster's cell. The client should then drop the old target object from the action in progress without starting it
+again, as the official client does itself outside lockstep. The hold's next `0x1c8` names the new monster, as before.
+The same monster moving (the client sends `0x1aa` again at each cell), another skill, or no action in progress sends
+nothing.
+
+**Switch:** off by default. The code shows the message is handled safely: it is guarded by the sequence and re-aim
+checks, and it reaches the same Actor function as the client's own re-aim. It does not show that the highlight moves.
+At best, `0x1cb` clears the old target object; the new monster only becomes the action's object with the next `0x1c8`.
+
+**To check live** (`Game_POE2_HELD_RETARGET=1`, `Game_POE2_TRACE=1`): hold Chaos Bolt or Punch on a monster and move
+onto a second one mid-action. Check whether the highlight leaves the first monster at the `0x1cb`, or only moves at
+the next `0x1c8`. Check that the swing or cast is not cut, and that no "client error report" line follows. If the
+highlight follows, turn the switch on by default. If it only clears, the highlight is drawn from the action's
+`+0x148`. Then the official answer is likely the next action's `0x1c8`, which the hold already sends.
+
 ## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
 
 Static, on build 26744644 (the generated levels are not played live yet). Code: `ServerLevelsPoe2` (Gateway: policy,

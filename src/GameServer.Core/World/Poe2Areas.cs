@@ -230,9 +230,11 @@ public static class Poe2Areas
     const string WaypointType = "Metadata/MiscellaneousObjects/Waypoint";
 
     /// <summary>Where a player travelling by waypoint appears: a walkable cell 8 to 20 cells from the area's waypoint
-    /// object (<see cref="Near"/>); null when the capture places none.</summary>
+    /// object (<see cref="Near"/>); null when the capture places none. Any waypoint type counts: the Grelwood's is
+    /// Waypoint_LongActivationRadius (live 2026-11-30: matching only Waypoint put the player at the camp's spawn cell).</summary>
     public static (int X, int Y)? WaypointArrival(IReadOnlyList<PlacedObject> objects, Func<int, int, bool>? walkable) =>
-        objects.FirstOrDefault(o => o.Type == WaypointType) is { } w ? Near(w.X, w.Y, walkable) : null;
+        objects.FirstOrDefault(o => o.Type == WaypointType || o.Type.StartsWith(WaypointType + "_", StringComparison.Ordinal)) is { } w
+            ? Near(w.X, w.Y, walkable) : null;
 
     /// <summary>How a transfer's ticket left its area: <paramref name="From"/> (its HASH16) by an exit, or
     /// <paramref name="ByWaypoint"/> from the World panel (wave 27): the new connection arrives by the exit back, or by
