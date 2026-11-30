@@ -115,25 +115,57 @@ public static class Poe2AnimationClock
     public const double CellsPerUnit = 0.092;
 
     /// <summary>
-    /// The sweep progress (0..1) at which a Circle damage pattern swinging Left or Right reaches a target, or null when its
-    /// sweep never covers the target's bearing (or the pattern is of another kind). The client's PushSwingCircle
-    /// (0x141a2eaa0, from the swing driver 0x141a1ade0) measures angles as π − atan2(dx, dy) (0x142c54b08 is atan2f) of
-    /// the actor's facing (dx, dy); the arc's centre angle is rotation + that; its centre is the actor's cell plus
-    /// trunc(0.092 × (R(facing angle)·offset + R(centre angle)·local_offset) × the actor's scale) per axis, R the rotation
-    /// x' = x cos − y sin, y' = x sin + y cos (0x140225680 sin, 0x140225670 cos). A Left sweep covers
-    /// [centre − angle/2, centre − angle/2 + angle·p], a Right one [centre + angle/2 − angle·p, centre + angle/2]; the
-    /// target is covered once its bearing from the arc's centre lies in it. A mirrored actor (+0x1e4 &amp; 0x10) negates the
-    /// rotation and swaps the directions; the server's monsters are not mirrored.
+    /// Why the server cannot time a damage pattern, or null when <see cref="SweepProgress"/> ports it. The swing driver
+    /// 0x141a1ade0 dispatches on the pattern's shape (+0): 2 Circle → 0x141a1c290 → PushSwingCircle 0x141a2eaa0, 0 Cone and
+    /// 3 Hourglass → 0x141a1b490 → 0x141a1b5d0 (geometry 0x141a19ad0), 1 Rectangle → 0x141a1bbb0, 4 Crescent → 0x141a1c350;
+    /// the direction is pattern +0xb0 (1 Left, 2 Right, else Forward).
+    /// </summary>
+    public static string? Unported(Poe2AnimationClips.Pattern p) => p switch
+    {
+        { Angle: <= 0, Shape: "Circle" or "Cone" } => $"{p.Shape} with no angle",
+        { Shape: "Circle", Direction: "Left" or "Right" } => null,
+        { Shape: "Cone", Direction: "Left" or "Right", Width: 0 } => null,
+        // 0x141a19ad0: m = min(width·0.092, R·sin(angle/2) − 1), R' = R / (1 − m / (R·sin(angle/2))), the apex moved back by
+        // R' − R: it needs the range R.
+        { Shape: "Cone", Direction: "Left" or "Right" } =>
+            "Cone with a width (its apex moves back by the melee range R, 0x141a19ad0; R is 0x141a18e60, not ported)",
+        // Forward: a Cone covers its whole sector from its first call (0x141a1b6db), a Circle grows its ring to R·p
+        // (0x141a2f018), a Rectangle its segment to R·p forward (0x141a1bd28): all need the range R (0x141a18e60).
+        { Direction: "Forward" } => $"{p.Shape}/Forward (it reaches by the melee range R, 0x141a18e60: not ported)",
+        { Shape: "Rectangle" } => $"Rectangle/{p.Direction} (its segment test 0x141a2e480 is not read)",
+        _ => $"{p.Shape}/{p.Direction} is not ported",
+    };
+
+    /// <summary>
+    /// The sweep progress (0..1) at which a Circle or Cone damage pattern swinging Left or Right reaches a target, or null
+    /// when its sweep never covers the target's bearing or the pattern is <see cref="Unported"/>. Both measure angles as
+    /// π − atan2(dx, dy) (0x142c54b08 is atan2f) of the actor's facing (the swing state's +0x18/+0x1c); the centre angle is
+    /// c = rotation (+0xc4) + that facing angle b. Each call sweeps [c − h + 2h·p0, c − h + 2h·p1] Left and
+    /// [c + h − 2h·p1, c + h − 2h·p0] Right, h = angle (+0x28) / 2 (0x141a2ed64 / 0x141a2eda2, 0x141a1b7ba / 0x141a1b7fa),
+    /// so the target is reached at the progress p where its bearing enters the swept arc. The hit test (0x141a33ca0 for
+    /// the plain arc, 0x141a3d470 for the x_axis_scale ellipse) keeps an entity whose integer offset d from the centre has
+    /// min(d·n1, d·n2) ≥ 0, n1, n2 the arc's edge normals (max for an arc over π): a bearing test, the radius only gating.
+    /// The centre (R(θ) the rotation x' = x cos θ − y sin θ, y' = x sin θ + y cos θ, 0x140225680 sin, 0x140225670 cos):
+    /// - Circle (0x141a2eaa0): the actor's cell + trunc(0.092 × (R(c)·offset + R(b)·local_offset) × scale) per axis
+    ///   (0x141a2ede0: offset +0xbc rotated by c, local_offset +0xb4 by b, 0.092 at 0x143622a04).
+    /// - Cone (0x141a19ad0, width 0): the apex P = the actor's cell + R(c)·(0.092·scale·offset) + R(b)·(0.092·scale·
+    ///   local_offset), rounded per axis as floor(x + 0.5) (0x1405258b0) for the test's centre (0x141a1b953).
+    /// A mirrored actor (+0x1e4 &amp; 0x10) uses 2π − rotation, negates the offsets' x and swaps the directions; the
+    /// server's monsters are not mirrored. The scale is the action's +0x588 (0x141a18e21).
     /// </summary>
     public static double? SweepProgress(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target,
         double scale = 1)
     {
-        if (p.Shape != "Circle" || p.Direction is not ("Left" or "Right") || p.Angle <= 0) return null;
+        if (Unported(p) is not null) return null;
         if (facing.X == 0 && facing.Y == 0) facing = target;
         double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), centre = p.Rotation + baseAngle;
-        var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, baseAngle);
-        var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, centre);
-        double cx = Math.Truncate((ox + lx) * CellsPerUnit), cy = Math.Truncate((oy + ly) * CellsPerUnit);
+        var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
+        var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
+        double cx, cy;
+        if (p.Shape == "Circle")
+            (cx, cy) = (Math.Truncate((ox + lx) * CellsPerUnit), Math.Truncate((oy + ly) * CellsPerUnit));
+        else
+            (cx, cy) = (Math.Floor((ox + lx) * CellsPerUnit + 0.5), Math.Floor((oy + ly) * CellsPerUnit + 0.5));
         double tx = target.X - cx, ty = target.Y - cy;
         if (tx == 0 && ty == 0) return 0;
         double bearing = Math.PI - Math.Atan2(tx, ty), half = p.Angle / 2;

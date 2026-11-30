@@ -32,8 +32,9 @@ public class RangedMonstersPoe2Tests
         return session;
     }
 
-    static byte[] Throw(int x, int y = 200) => InstanceSkillsPoe2.ActionStarted(Imp, x, y, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
-        InstanceSessionPoe2.MonsterActionFlags);
+    // The imp's n-th action, a throw (each action carries its own sequence).
+    static byte[] Throw(int x, int y = 200, int n = 1) => InstanceSkillsPoe2.ActionStarted(Imp, x, y, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
+        InstanceSessionPoe2.MonsterActionFlags, sequence: InstanceSessionPoe2.ActionSequence(n));
 
     static bool IsPlayerLife(byte[] m) => m[0] == 0x01 && m[1] == 0xcf;
 
@@ -117,7 +118,7 @@ public class RangedMonstersPoe2Tests
             InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, session.PlayerLife)], hit);
         Assert.True(session.PlayerLife < 58);
         Assert.Empty(session.Tick(1.31));                                 // the throw lasts 1.32 s
-        Assert.Equal(Throw(220), session.Tick(1.32).Single());
+        Assert.Equal(Throw(220, n: 2), session.Tick(1.32).Single());
     }
 
     [Fact]
@@ -139,7 +140,8 @@ public class RangedMonstersPoe2Tests
         var session = InWorld(205);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0)));
+            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+            MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0)));
     }
 
     [Fact]
@@ -178,7 +180,8 @@ public class RangedMonstersPoe2Tests
         try
         {
             Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 220, 200, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
-                InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), session.Tick(0).Single());
+                InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+                session.Tick(0).Single());
         }
         finally { InstanceSessionPoe2.RangedTargetsPlayer = false; }
     }

@@ -38,6 +38,8 @@ public sealed partial class InstanceSessionPoe2
         // action time; Hit and FreeAt follow the clock's rate.
         public ActionClock? Clock;
         public double ClockContact, ClockDuration;
+        // The action sequence of the swing or throw in progress (its 0x1c8's; its melee hit 0x1cd carries it).
+        public ushort SwingSequence = NoActionSequence;
     }
 
     /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
@@ -226,7 +228,9 @@ public sealed partial class InstanceSessionPoe2
                 // At the swing's contact (its melee trail; live 2026-11-29 the half-way point was ~0.6 s late), else half-way.
                 // Temporal Chains slows its actions (InstanceSessionPoe2.Curses.cs).
                 double slow = MonsterActionSpeed(i, now);
-                if (ClockedAction(monster, AnimationKeyOf(monster, variety.AttackEffect), at, foe, attack.AttackMs, melee: true) is { } clocked)
+                s.SwingSequence = NextActionSequence(MonsterId(i));
+                if (ClockedAction(monster, AnimationKeyOf(monster, variety.AttackEffect), at, foe, attack.AttackMs, melee: true,
+                        s.SwingSequence) is { } clocked)
                 {
                     // The clip the client plays: its contact and its length, at the monster's action speed.
                     (s.Clock, s.ClockContact, s.ClockDuration) = (new ActionClock(now, slow), clocked.Contact, clocked.Duration);
@@ -241,7 +245,7 @@ public sealed partial class InstanceSessionPoe2
                     s.FreeAt = s.NextDecision = now + attack.AttackMs / 1000.0 / slow;
                 }
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
-                    attack.SkillId, MonsterActionFlags, s.Target ?? PlayerId);
+                    attack.SkillId, MonsterActionFlags, s.Target ?? PlayerId, s.SwingSequence);
                 if (s.Target is null && SwingHitOnPlayer(i, at, player) is { } synced) yield return synced;
                 if (s.Target is null) foreach (var m in AlertMinions(i, now)) yield return m;
                 continue;
@@ -255,8 +259,10 @@ public sealed partial class InstanceSessionPoe2
                 (s.SwingFrom, s.AimAt, s.Throw) = (at, player, true);
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
+                s.SwingSequence = NextActionSequence(MonsterId(i));
                 if (variety.Ranged is { } shot
-                    && ClockedAction(monster, AnimationKeyOf(monster, shot.Effect), at, player, ranged.AttackMs, melee: false) is { } clocked)
+                    && ClockedAction(monster, AnimationKeyOf(monster, shot.Effect), at, player, ranged.AttackMs, melee: false,
+                        s.SwingSequence) is { } clocked)
                 {
                     (s.Clock, s.ClockContact, s.ClockDuration) = (new ActionClock(now, slowThrow), clocked.Contact, clocked.Duration);
                     s.Hit = s.Clock.Deadline(clocked.Contact);
@@ -269,7 +275,7 @@ public sealed partial class InstanceSessionPoe2
                     s.FreeAt = s.NextDecision = now + ranged.AttackMs / 1000.0 / slowThrow;
                 }
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, player.X, player.Y,
-                    ranged.SkillId, MonsterActionFlags, RangedTargetsPlayer ? PlayerId : null);
+                    ranged.SkillId, MonsterActionFlags, RangedTargetsPlayer ? PlayerId : null, s.SwingSequence);
                 continue;
             }
             // Chase: with the walk map, the next leg of a route round the walls (GridPath, keeping the body clear of them),
@@ -397,7 +403,7 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterHitEvent && !MonsterHitSync && sent.Count > 0)
         {
             sent.Insert(0, InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
-                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: MeleeHitSequence));
+                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: MeleeHitSequence(i)));
         }
         return sent;
     }

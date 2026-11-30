@@ -39,8 +39,9 @@ public class MonsterAiPoe2Tests
         Assert.Equal((0, 54), (session.PlayerEnergyShield, session.PlayerLife));
     }
 
-    static byte[] Swing(int x) => InstanceSkillsPoe2.ActionStarted(Zombie, x, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-        InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId);
+    // The zombie's n-th action: each carries its own sequence (InstanceSessionPoe2.ActionSequence).
+    static byte[] Swing(int x, int n = 1) => InstanceSkillsPoe2.ActionStarted(Zombie, x, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
+        InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(n));
 
     /// <summary>A melee swing at the player: its action (0x1c8) alone (the action hit goes with the damage unless
     /// InstanceSessionPoe2.MonsterHitSync); the action returned.</summary>
@@ -49,8 +50,9 @@ public class MonsterAiPoe2Tests
     // The zombie's melee hit on the player at (205, 200): its action hit, applied at once (no sequence).
     static readonly byte[] ZombieHit = InstanceSkillsPoe2.ActionHit(Zombie, InstanceSessionPoe2.DefaultPlayerId,
         InstanceSkillsPoe2.MeleeHitFlags, InstanceSkillsPoe2.HitAngle(-5, 0),
-        // With the animation clock the melee hit carries the monster's action sequence (kind 0x11, PoE1's 0x1af kind 3).
-        sequence: Poe2AnimationClips.Enabled ? InstanceSessionPoe2.MonsterActionSequence : null);
+        // With the animation clock the melee hit carries its swing's action sequence (kind 0x11, PoE1's 0x1af kind 3): the
+        // zombie's first action.
+        sequence: Poe2AnimationClips.Enabled ? InstanceSessionPoe2.ActionSequence(1) : null);
 
     [Fact]
     public void A_melee_hit_on_the_player_sends_its_action_hit_before_the_damage()
@@ -116,7 +118,7 @@ public class MonsterAiPoe2Tests
         Assert.Equal([ZombieHit, InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 48)], session.Tick(1));
         Assert.Equal(48, session.PlayerLife);
         Assert.Empty(session.Tick(1.9));   // the swing lasts 2 s
-        Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(2)));
+        Assert.Equal(Swing(205, 2), SwingAtPlayer(session.Tick(2)));
     }
 
     [Fact]
@@ -152,7 +154,7 @@ public class MonsterAiPoe2Tests
             Convert.ToHexString(revive[2]));
         Assert.Equal(58, session.PlayerLife);
         Assert.Empty(session.Tick(4));                        // calm for the arrival time
-        Assert.Equal(Swing(205), SwingAtPlayer(session.Tick(5)));
+        Assert.Equal(Swing(205, 2), SwingAtPlayer(session.Tick(5)));
     }
 
     [Fact]

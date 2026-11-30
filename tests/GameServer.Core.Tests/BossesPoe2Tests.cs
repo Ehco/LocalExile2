@@ -190,7 +190,7 @@ public class BossesPoe2Tests
 
         var start = Run(session, 0, 0.3);
         var action = InstanceSkillsPoe2.ActionStarted(BossId, 230, 200, 200, 200, 0x103, InstanceSessionPoe2.MonsterActionFlags,
-            InstanceSessionPoe2.DefaultPlayerId);
+            InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1));
         Assert.Contains(start, m => m.SequenceEqual(action));
         Assert.Equal(5000, session.PlayerLife);
         var hit = Run(session, 0.35, 1.3);
@@ -298,6 +298,6 @@ public class BossesPoe2Tests
         Assert.False(session.IsBoss(0));
         var swing = MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0));
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(BossId, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), swing);
+            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)), swing);
     }
 }
