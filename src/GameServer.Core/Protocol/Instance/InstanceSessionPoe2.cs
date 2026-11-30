@@ -664,6 +664,7 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] == 0)
             foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now))) yield return m;   // wave 95
         foreach (var m in BossAfterDamage(i, now)) yield return m;
+        foreach (var m in KitAfterDamage(i, now)) yield return m;   // wave 96: on-death skills
     }
 
     // Skill bar: slot → skill id, as the client set it (C→S 0x5c), saved with the character: each change of area is a
