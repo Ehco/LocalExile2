@@ -395,7 +395,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   recovery ending at full; the flask bar takes flasks and charms in its open cells; charms trigger on their implicit
   (ailments, damage taken, stun, a rare kill) with their buffs and immunities behind `Game_POE2_CHARMS=1`.
   None of this is seen live.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95.
+  The camp's Salvage Bench, its window and salvaging into quality currencies and shards, Renly's tools hand-in and the
+  league quest flags in the Player are built behind `Game_POE2_BENCHES=1`, not seen live; its two client messages are
+  not framed yet.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95, 106.
 
 ## Not working yet
 

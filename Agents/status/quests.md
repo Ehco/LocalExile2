@@ -57,7 +57,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   to the forge, the boss "seen" flags are set at a fight's start, quest items handed over in a dialogue leave the
   inventory, gem rewards come at their reward level with the offer's gold, and the act's end lights G2_1's waypoint
   (and travels there with `Game_POE2_QUEST_TRAVEL=1`).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 71, 76, 97.
+  Acts 2 and 3 are audited too (not seen live, behind `Game_POE2_LATER_ACTS=1`): the bosses' seen and kill flags and
+  quest item drops, the item hand-overs to Zarka, Shambrin, Oswald and Servi, the held-before flags, Act 3's forced
+  dialogues, Oswald's and the Matriarch's transitions and the caravan stops' flags; NEVER_SET and flag-gated visits
+  are no longer granted.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 71, 76, 97, 103.
 
 ## Not working yet
 

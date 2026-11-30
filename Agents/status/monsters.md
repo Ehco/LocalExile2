@@ -137,7 +137,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
   `Game_POE2_MONSTER_MODS=1` the allied auras, grounds on death and trails roll and act, and the magic and rare glow
   and a rare's size are sent.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78, 80, 82, 85, 89, 92, 96, 98.
+  The later acts' varieties and packs (645 varieties, 540 packs in 85 areas) are served behind
+  `Game_POE2_LATER_ACTS=1`; their skill and emerge tables still cover Act 1's varieties only.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78, 80, 82, 85, 89, 92, 96, 98, 99.
 
 ## Not working yet
 
