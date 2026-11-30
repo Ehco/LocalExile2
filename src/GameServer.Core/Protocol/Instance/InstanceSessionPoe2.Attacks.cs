@@ -264,9 +264,9 @@ public sealed partial class InstanceSessionPoe2
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        yield return melee
+        yield return TrackHit(melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
-            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null);
+            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
         int damage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun)) yield return m; }

@@ -635,10 +635,10 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        yield return a.Attack.Projectile
+        yield return TrackHit(a.Attack.Projectile
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster),
                 a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags, angle, sequence: null)
-            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle);
+            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
         foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1), now)) yield return m;
     }
 
@@ -662,7 +662,7 @@ public sealed partial class InstanceSessionPoe2
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
         foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         if (_monsterLife[i] == 0)
-            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(FlaskChargesOnKill())) yield return m;
+            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(FlaskChargesOnKill()).Concat(KillCharms(i, now))) yield return m;
         foreach (var m in BossAfterDamage(i, now)) yield return m;
     }
 

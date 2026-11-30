@@ -68,10 +68,10 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>The inventories a click may name: the main inventory, the cursor, the equipment and the open sell window's
-    /// "Your Offer" (the flasks and the skill slots are not moved yet).</summary>
+    /// "Your Offer", the flask bar (wave 92, its cells checked by FlaskBarAccepts; the skill slots are not moved yet).</summary>
     private Poe2Inventory? InventoryOf(uint id) =>
         id == _mainInventory.InventoryId ? _mainInventory : id == _cursor.InventoryId ? _cursor
-        : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? StashTabOf(id) ?? GuildTabOf(id);
+        : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? StashTabOf(id) ?? GuildTabOf(id) ?? FlaskBarOf(id);
 
     // C→S 0x39: the item leaves its inventory for the cursor (0xde to each). Nothing goes out for an unknown inventory
     // or item, or with a hand already full: the client then keeps what it has. The cursor's room is checked before the
@@ -104,6 +104,8 @@ public sealed partial class InstanceSessionPoe2
         if (wornRow is byte row && (_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } wear || !CanWear(wear, row)))
             return [];
         if (worn) place = place with { X = 0, Y = 0, One = false };
+        // The flask bar (wave 92): a life flask at x 0, a mana flask at x 1, charms in the open charm cells.
+        if (into == _flasks && !FlaskBarAccepts(_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash), place.X, place.Y)) return [];
         if (StashPlacement(into, held, place.X, place.Y) is not { } cell) return [];   // a Currency tab's slots (wave 57)
         place = place with { X = cell.X, Y = cell.Y };
         if (place.X > byte.MaxValue || place.Y > byte.MaxValue
