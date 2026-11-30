@@ -82,7 +82,9 @@ public class CheckpointsPoe2Tests
         var lit = session.Tick(1.9);                          // at 219
 
         // 0x2f9 on the checkpoint's StateMachine (component 4): both states 1, flags 02.
-        Assert.Equal([InstanceProgressionPoe2.ComponentUpdate(0x1001, 4, Convert.FromHexString("0200" + "0102" + "0102"))], lit);
+        // Then it is the current checkpoint: S→C 0x6b names it (wave 86).
+        Assert.Equal([InstanceProgressionPoe2.ComponentUpdate(0x1001, 4, Convert.FromHexString("0200" + "0102" + "0102")),
+            InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001)], lit);
         Assert.Equal("02F9" + "00001001" + "00000000" + "00" + "0000" + "07" + "04" + "020001020102", Convert.ToHexString(lit[0]));
         Assert.Equal([0], saved.Checkpoints);
         Assert.Equal(1, session.ServerObject(0).State(InstanceSessionPoe2.CheckpointState));
@@ -98,7 +100,8 @@ public class CheckpointsPoe2Tests
         var again = Checkpoint(205, 200).WithState("checkpoint_state", 1).WithState("reveal_minimap", 1);
 
         Assert.Equal([InstanceProtocolPoe2.RemoveObject(0x1001),
-            InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath), again.Blob())], lit);
+            InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath), again.Blob()),
+            InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001)], lit);
     }
 
     [Fact]
