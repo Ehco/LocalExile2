@@ -266,6 +266,9 @@ partial class Program
                     BonusSpirit = int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_SPIRIT"), out int bonusSpirit) ? bonusSpirit : 0,
                     // The buff definitions the skill engine's buff messages need (data/poe2/buffs.json, scripts/re/poe2/buffs.py).
                     Buffs = Poe2BuffTable.Value,
+                    // Contagion's debuff with its implementation data (off: the server keeps it unseen; the empty list
+                    // crashed the client, PORTING-POE2.md "Contagion crash").
+                    ContagionDebuffVisual = Environment.GetEnvironmentVariable("Game_POE2_CONTAGION_DEBUFF") == "1",
                     // The boss framework (wave 75): only with Game_POE2_BOSSES=1; the kills are kept per area instance.
                     BossTable = Poe2Bosses.Enabled ? Poe2BossTable.Value : Poe2Bosses.Empty,
                     OnBossKilled = variety => Poe2BossDied(remote, Poe2ChestKey(area, instance), variety),
@@ -481,7 +484,14 @@ partial class Program
     static readonly Lazy<Poe2Gems> Poe2GemTable = new(() => Poe2Gems.Load());
 
     // Without data/poe2/buffs.json (scripts/re/poe2/buffs.py) the skill engine keeps buffs on the server but sends none.
-    static readonly Lazy<Poe2Buffs> Poe2BuffTable = new(() => Poe2Buffs.Load());
+    // A file older than the "list" field sends none either (each row's implementation data need is unknown).
+    static readonly Lazy<Poe2Buffs> Poe2BuffTable = new(() =>
+    {
+        var table = Poe2Buffs.Load();
+        if (table.Count > 0 && table.FindRow(0) is { List: null })
+            Console.WriteLine("[gateway] data/poe2/buffs.json has no \"list\" field: no buff is sent; run scripts/re/poe2/buffs.py");
+        return table;
+    });
 
     // Without data/poe2/mods.json (scripts/re/poe2/mods.py) no currency orb changes an item (wave 39).
     static readonly Lazy<Poe2ModTable> Poe2ModTable = new(() => GameServer.Core.World.Poe2ModTable.Load());
@@ -1023,6 +1033,12 @@ partial class Program
         InstanceSkillsPoe2.ActionHitId => $"0x1cd hit 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
             Convert.ToHexString(message, 13, message.Length - 13),
         InstanceProtocolPoe2.RemoveObjectId => $"0x2fa remove object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x}",
+        // The buff messages' bodies (instance, row, source, flags, fields, the implementation list): PORTING-POE2.md
+        // "Contagion crash".
+        InstanceBuffsPoe2.AddBuffId => $"0x1eb buff 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
+            Convert.ToHexString(message, 13, message.Length - 13),
+        InstanceBuffsPoe2.RemoveBuffId => $"0x1ec buff off 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
+            Convert.ToHexString(message, 13, message.Length - 13),
         InstanceProgressionPoe2.ComponentUpdateId => $"0x2f9 component update ({message.Length} B) {Convert.ToHexString(message.AsSpan(13, Math.Min(message.Length - 13, 120)))}",
         InstanceNpcsPoe2.TalkId => $"0xa3 npc 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} mode 0x{message[13]:x2}",
         InstanceNpcsPoe2.ShopWindowId => $"0xaf buy window ({message.Length} B)",

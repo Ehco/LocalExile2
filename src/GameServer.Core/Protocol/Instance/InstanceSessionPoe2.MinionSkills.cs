@@ -169,7 +169,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (c.Index >= 0) _usedCorpses.Add(c.Index);
         else _minionCorpses.RemoveAll(m => m.Id == c.Id);
-        return InstanceProtocolPoe2.RemoveObject(c.Id);
+        return RemoveWorldObject(c.Id);
     }
 
     private sealed record SkillRaise(double At, Corpse Corpse, uint SkillId);

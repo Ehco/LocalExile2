@@ -33,7 +33,9 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
 ### PoE2: ground effects and skill feedback (Steam build 26744644)
 
 - **Known:** PoE2 skills, supports, curses and minions run on the server (PORTING-POE2.md waves 61–64, 46 follow-up).
-  Buffs are shown with S→C `0x1eb`; the removal `0x1ec` is placed by adjacency only (medium confidence).
+  Buffs are shown with S→C `0x1eb` and removed with `0x1ec` (the Buffs component's cases, traced); a buff whose
+  client implementation reads `0x1eb`'s trailing list is sent only with that list (Contagion's, behind
+  `Game_POE2_CONTAGION_DEBUFF=1`; PORTING-POE2.md "Contagion crash").
   The GroundEffect component is decoded and the grounds run server-side, off by default (wave 81); cooldowns and
   stored uses go in the skill record (wave 83); held skills follow the client's continuations (wave 84).
   None of these is seen live.
