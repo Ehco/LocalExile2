@@ -63,7 +63,10 @@ public sealed partial class InstanceSessionPoe2
         int fire = rolled.Where(r => r.Type == Poe2DamageType.Fire).Sum(r => r.Amount);
         if (cold > 0 && !SpellFlag(c, part, "cold_damage_cannot_chill") && !SpellFlag(c, part, "never_freeze_or_chill"))
         {
-            double slow = Math.Min(ChillMaxSlow, (0.1 + cold / threshold) * (1 + SpellStat(c, part, "active_skill_chill_effect_+%_final") / 100.0));
+            double effect = 1 + SpellStat(c, part, "active_skill_chill_effect_+%_final") / 100.0;
+            // Wave 104 (Game_POE2_COMBAT_RULES): GameConstants ChillEffectMultiplier × the share, at most ChillMaxEffect.
+            double slow = CombatRules ? Poe2CombatRules.ChillEffect(cold, threshold, effect) / 100
+                : Math.Min(ChillMaxSlow, (0.1 + cold / threshold) * effect);
             if (now >= a.ChillUntil || slow >= a.Slow) a.Slow = slow;
             a.ChillUntil = Math.Max(a.ChillUntil, now + ChillSeconds);
             sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, c.SkillId, values: [-(int)Math.Round(a.Slow * 100)]));
@@ -88,18 +91,25 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         if (lightning > 0 && !SpellFlag(c, part, "never_shock")
-            && _random.NextDouble() < lightning / threshold * (1 + SpellStat(c, part, "active_skill_shock_chance_+%_final") / 100.0))
+            && _random.NextDouble() < ShareChance(lightning, threshold, Poe2CombatRules.ShockChanceMultiplier)
+                * (1 + SpellStat(c, part, "active_skill_shock_chance_+%_final") / 100.0))
         {
             a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, ShockMore * (1 + SpellStat(c, part, "shock_effect_+%") / 100.0));
             a.ShockUntil = now + ShockSeconds;
             sent.AddRange(ApplyBuff(id, "shocked", ShockSeconds, now, c.SkillId, values: [(int)Math.Round(a.Shock * 100)]));
         }
         if (fire > 0 && !SpellFlag(c, part, "never_ignite")
-            && _random.NextDouble() < fire / threshold * (1 + SpellStat(c, part, "active_skill_ignite_chance_+%_final") / 100.0))
+            && _random.NextDouble() < ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier)
+                * (1 + SpellStat(c, part, "active_skill_ignite_chance_+%_final") / 100.0))
             sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + SpellStat(c, part, "active_skill_ignite_effect_+%_final") / 100.0),
                 now + IgniteSeconds, now, "ignited"));
         return sent;
     }
+
+    // A hit's chance (0–1) to shock or ignite from its damage's share of the threshold: the share itself (wave 62), or
+    // under the combat rules (wave 104) the share × the GameConstants multiplier in percent (shock 25, ignite 20).
+    private double ShareChance(double damage, double threshold, double multiplier) =>
+        CombatRules ? Math.Min(100, damage / threshold * multiplier) / 100 : damage / threshold;
 
     // Frozen: the swing under way is lost and the monster waits until it thaws (MonsterTick stops its walk).
     private void SpellFreeze(int i, double until)

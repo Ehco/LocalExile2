@@ -135,6 +135,8 @@ public sealed partial class InstanceSessionPoe2
     /// take off one of the hit's elements (Flammability −23 %: a fire hit × 1.23).</summary>
     public double MonsterTakenMore(int i, Poe2SkillKinds.Element elements, double now)
     {
+        // Wave 104 (Game_POE2_COMBAT_RULES): the lowering added to each type's resistance, the player's penetration.
+        if (CombatRules) return RulesTakenMore(i, elements, now, byPlayer: _hitBy is null);
         int lowered = 0;
         foreach (var d in DebuffsOn(i, now))
             foreach (var (element, value) in d.Resist)
