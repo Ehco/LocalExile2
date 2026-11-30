@@ -17,6 +17,31 @@ public sealed class Poe2Bosses
     /// placed or sent, and the generic monster AI runs as before).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSSES") == "1";
 
+    /// <summary>
+    /// The playability scale on every boss hit, attacks and spells alike (wave 89): not a rule of the game. Its default is
+    /// the regular monsters' <see cref="Poe2Monsters.DamageScalePercent"/> (50 %, env Game_POE2_MONSTER_DAMAGE), which
+    /// the bosses used to take implicitly; env <c>Game_POE2_BOSS_DAMAGE_SCALE</c> (a factor, "1" or "1.0" for the game's
+    /// numbers 1:1) sets it apart from the monsters. The boss's attack hit (built with the monsters' scale) is rescaled by
+    /// <see cref="HitRescale"/>; Act 1's spells (<c>Act1BossScripts.SpellDamage</c>) take it directly; Act 2/3's and the
+    /// late bosses' spells are ratios of the attack hit and follow it.
+    /// </summary>
+    public static double? DamageScaleOverride { get; set; } = ParseScale(Environment.GetEnvironmentVariable("Game_POE2_BOSS_DAMAGE_SCALE"));
+
+    /// <summary>The boss damage scale in effect (see <see cref="DamageScaleOverride"/>).</summary>
+    public static double DamageScale => DamageScaleOverride ?? Poe2Monsters.DamageScalePercent / 100.0;
+
+    /// <summary>What a boss's attack hit, built with <see cref="Poe2Monsters.DamageScalePercent"/>, is multiplied by so
+    /// that it carries <see cref="DamageScale"/> instead (1 by default).</summary>
+    public static double HitRescale => Rescale(DamageScale, Poe2Monsters.DamageScalePercent);
+
+    /// <summary>A hit built at <paramref name="monsterPercent"/> % taken to <paramref name="bossScale"/>.</summary>
+    public static double Rescale(double bossScale, int monsterPercent) => monsterPercent > 0 ? bossScale / (monsterPercent / 100.0) : 1;
+
+    /// <summary>A positive factor ("1", "0.5", "1,0"), else null.</summary>
+    public static double? ParseScale(string? text) =>
+        double.TryParse(text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
+            out double v) && v > 0 ? v : null;
+
     /// <summary>A boss skill: its GrantedEffects row and Id, ActiveSkills Id, cast time, animation key, rows by level
     /// ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL row per AdditionalStatSets
     /// entry]), the first level's cooldown and BaseMultiplier (1/10000 more damage), the main stat set's constant stats

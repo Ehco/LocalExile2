@@ -51,6 +51,7 @@ public static class Act1BossScripts
             // The Enraged table charge (TCSwollenMillerChargeEnraged, cd 8 against 10): no source gives the threshold; ours 50 %.
             new BossPhasePoe2("enraged", EnterBelow: 0.5)
             {
+                EnterBasicAction = "ChangeToStance2",
                 Moves =
                 [
                     BossMovePoe2.Melee("SwollenMillerMeleeCombo2", weight: 4),
@@ -89,6 +90,7 @@ public static class Act1BossScripts
             },
             new BossPhasePoe2("two", EnterBelow: 0.8)
             {
+                EnterBasicAction = "ChangeToStance2",
                 States = [("raising_wolves", 1)],
                 Moves =
                 [
@@ -203,7 +205,7 @@ public static class Act1BossScripts
         // Submerge: dives and resurfaces (a ring on emerge, −50 %).
         BossMovePoe2.Circle("MudBurrowerBurrowSpam", radiusCells: 10, delaySeconds: 1.4, weight: 1, cooldown: 3, at: BossAim.Target),
         // Eruption: under the player, a big emerge slam (×3), insects.
-        BossMovePoe2.Circle("MudBurrowerEpicBurrowNoRetarget", radiusCells: 16, delaySeconds: 2.2, weight: 1, cooldown: 14, at: BossAim.Target),
+        BossMovePoe2.Circle("MudBurrowerEpicBurrowNoRetarget", radiusCells: 16, delaySeconds: 2.2, weight: 1, cooldown: 14, at: BossAim.Target, damageMore: 3.0 /* MudBurrowerEpicBurrowTriggerGA */),
         // Toxic slam: the head turns green, then slams in front (×4, poison).
         BossMovePoe2.Cone("GAMudBurrowerHeadSlam", rangeCells: 25, halfAngle: 35, delaySeconds: 1.6, weight: 1, cooldown: 12).Tune(max: 30),
         // Poison barrage: sprays side to side.
@@ -248,7 +250,7 @@ public static class Act1BossScripts
                 [
                     BossMovePoe2.Melee("MeleeAtAnimationSpeedBoss", weight: 4),
                     // Vine Sunder: the ground ruptures in a line of vines.
-                    BossMovePoe2.Line("GTAzmeriCarnivorousPlantVineCascade", lengthCells: 40, widthCells: 6, delaySeconds: 1.3, weight: 2, cooldown: 16.5),
+                    BossMovePoe2.Line("GTAzmeriCarnivorousPlantVineCascade", lengthCells: 40, widthCells: 6, delaySeconds: 1.3, weight: 2, cooldown: 16.5, damageMore: 1.25 /* GAAzmeriCarnivorousPlantVineCascade */),
                     BossMovePoe2.Projectile("CarnivorousPlantOrbProjectile", weight: 1, cooldown: 26.5).Spell(3.2),
                     BossMovePoe2.Summon("EASAzmeriCarnivorousPlantScreechVines", ViciousVine, count: 4, cooldown: 30),
                     // Volatile Slam: purple growths slam the ground (HammerVine ×4.2) — very high damage.
@@ -286,7 +288,7 @@ public static class Act1BossScripts
                     BossMovePoe2.Circle("RustKingSwordRainEAA", radiusCells: 7, delaySeconds: 1.5, weight: 2, cooldown: 7, at: BossAim.Target, damageMore: 0.35).Tune(hits: 3, every: 0.4),
                     // Rust volley: a fan of piercing projectiles across the ground.
                     BossMovePoe2.Cone("RustKingHurricaneProjectile", rangeCells: 60, halfAngle: 25, delaySeconds: 1.2, weight: 1, cooldown: 15),
-                    BossMovePoe2.Summon("RustKingBossSummonSkeletonsGT", RustKingSoldier, count: 3, cooldown: 20),
+                    BossMovePoe2.Summon("RustKingBossSummonSkeletonsGT", RustKingSoldier, count: 3, cooldown: 3 /* GEPL; was 20 */),
                 ],
             },
         ],
@@ -449,12 +451,13 @@ public static class Act1BossScripts
                     BossMovePoe2.Melee("CrowbellMeleeSlash", weight: 2),
                     BossMovePoe2.Melee("CrowbellMeleeCombo", weight: 1),
                     BossMovePoe2.Circle("CrowbellDoubleSlamEAA", radiusCells: 12, delaySeconds: 1.0, weight: 2, cooldown: 7.5, at: BossAim.Ahead).Tune(hits: 2, every: 0.6),
-                    BossMovePoe2.Circle("DTTCrowbellLeapSlam", radiusCells: 12, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 3.0).Tune(min: 15),
-                    BossMovePoe2.Line("CrowbellSlamWaveEAA", lengthCells: 35, widthCells: 5, delaySeconds: 1.0, weight: 1, cooldown: 7.5),
+                    BossMovePoe2.Circle("DTTCrowbellLeapSlam", radiusCells: 12, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 1.5 /* GACrowbellLeapSlamImpact; 3.0 is the leap_slam's CrowbellLeapSlamTriggerGA */).Tune(min: 15),
+                    BossMovePoe2.Line("CrowbellSlamWaveEAA", lengthCells: 35, widthCells: 5, delaySeconds: 1.0, weight: 1, cooldown: 7.5, damageMore: 1.3 /* CrowbellSlamWave */),
                 ],
             },
             new BossPhasePoe2("bell", EnterBelow: 0.5)
             {
+                EnterBasicAction = "ChangeToStance2",
                 States = [("with_bell", 1), ("enrage", 1)],
                 UntargetableSeconds = 2,
                 Moves =
@@ -463,10 +466,10 @@ public static class Act1BossScripts
                     BossMovePoe2.Melee("CrowbellMeleeBellSwipe", weight: 2),
                     BossMovePoe2.Melee("CrowbellMeleeBellCombo", weight: 1),
                     // Overhead sunder with the bell, in a line.
-                    BossMovePoe2.Line("CrowbellBellSlamEAA", lengthCells: 30, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 6).Tune(hits: 2, every: 0.5),
-                    BossMovePoe2.Circle("CrowbellDoubleSlamEAAEnraged", radiusCells: 18, delaySeconds: 1.0, weight: 1, cooldown: 15, at: BossAim.Ahead).Tune(hits: 4, every: 0.5),
-                    BossMovePoe2.Circle("DTTCrowbellLeapSlamEnraged", radiusCells: 18, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target).Tune(min: 15),
-                    BossMovePoe2.Line("CrowbellBellCharge", lengthCells: 45, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8).Tune(min: 15),
+                    BossMovePoe2.Line("CrowbellBellSlamEAA", lengthCells: 30, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 6, damageMore: 1.8 /* TriggerGA1 1.5, GA2 2.1: their mean */).Tune(hits: 2, every: 0.5),
+                    BossMovePoe2.Circle("CrowbellDoubleSlamEAAEnraged", radiusCells: 18, delaySeconds: 1.0, weight: 1, cooldown: 15, at: BossAim.Ahead, damageMore: 1.25 /* TriggerGA1/2Enraged */).Tune(hits: 4, every: 0.5),
+                    BossMovePoe2.Circle("DTTCrowbellLeapSlamEnraged", radiusCells: 18, delaySeconds: 1.1, weight: 1, cooldown: 5, at: BossAim.Target, damageMore: 2.35 /* GACrowbellLeapSlamImpactEnraged */).Tune(min: 15),
+                    BossMovePoe2.Line("CrowbellBellCharge", lengthCells: 45, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8, damageMore: 1.4 /* CrowbellBellChargeTriggerGA */).Tune(min: 15),
                     // Bell swing: twice around him.
                     BossMovePoe2.Circle("CrowbellBellWhirlEAA", radiusCells: 16, delaySeconds: 1.2, weight: 1, cooldown: 14, at: BossAim.Self).Tune(hits: 2, every: 0.8),
                 ],
@@ -494,7 +497,7 @@ public static class Act1BossScripts
                 [
                     BossMovePoe2.Projectile("MPSVoodooKing2SpellProjectile", weight: 4).Spell(4.5),
                     // Thorngrip: the purple vine cone.
-                    BossMovePoe2.Cone("GTVoodooKingVineCascade", rangeCells: 35, halfAngle: 25, delaySeconds: 1.2, weight: 2, cooldown: 10),
+                    BossMovePoe2.Cone("GTVoodooKingVineCascade", rangeCells: 35, halfAngle: 25, delaySeconds: 1.2, weight: 2, cooldown: 10, damageMore: 0.75 /* GAVoodooKingVineCascadeSmall */),
                     BossMovePoe2.Circle("GAVoodooKingVineSlam", radiusCells: 14, delaySeconds: 1.3, weight: 1, cooldown: 15, at: BossAim.Self, maxCells: 20),
                     BossMovePoe2.Summon("EASVoodooKingSummonEffigy", AfflictionTotem, count: 1, cooldown: 25),
                 ],
@@ -564,7 +567,7 @@ public static class Act1BossScripts
         [
             new BossPhasePoe2("one", EnterBelow: 1.0) { Moves = ExecutionerMoves(false) },
             // "I grow impatient!": no source gives the number; ours 50 %.
-            new BossPhasePoe2("impatient", EnterBelow: 0.5) { Moves = ExecutionerMoves(true) },
+            new BossPhasePoe2("impatient", EnterBelow: 0.5) { EnterBasicAction = "ChangeToStance2", Moves = ExecutionerMoves(true) },
         ],
         KillFlags = ["ExecutionerSlain"],
     };
@@ -699,11 +702,12 @@ public static class Act1BossScripts
 
     /// <summary>A spell's hit at the boss's level: the float stats (0.8 / 1.2 of the summed types for all of these) ×
     /// BaseEffectiveness × <see cref="SpellBase"/> × <paramref name="more"/> (an active_skill_damage_+%_final), then the
-    /// unique rarity's −35 % (MonsterUnique, wave 66) and the playability scale every monster hit takes
-    /// (<see cref="Poe2Monsters.DamageScalePercent"/>).</summary>
-    public static (int Min, int Max) SpellDamage(int level, double baseEffectiveness, double more = 1, double minFloat = 0.8, double maxFloat = 1.2)
+    /// unique rarity's −35 % (MonsterUnique, wave 66) and the bosses' playability scale (<see cref="Poe2Bosses.DamageScale"/>,
+    /// env Game_POE2_BOSS_DAMAGE_SCALE; 1 gives poe2db's numbers × 0.65: Beira's Ice Spear at level 2 is 14.78–22.18 there).</summary>
+    public static (int Min, int Max) SpellDamage(int level, double baseEffectiveness, double more = 1, double minFloat = 0.8, double maxFloat = 1.2,
+        double? scale = null)
     {
-        double hit = baseEffectiveness * SpellBase(level) * more * UniqueDamage * Poe2Monsters.DamageScalePercent / 100.0;
+        double hit = baseEffectiveness * SpellBase(level) * more * UniqueDamage * (scale ?? Poe2Bosses.DamageScale);
         int min = Math.Max(1, (int)Math.Round(hit * minFloat));
         return (min, Math.Max(min, (int)Math.Round(hit * maxFloat)));
     }
@@ -767,8 +771,9 @@ public static class Act1BossScripts
     /// The basic actions the bosses' .ot files declare (<c>basic_action = "…"</c>): stance changes and emerges the client
     /// plays as actions of their own, not GrantedEffects. Beira's phase 2 most likely plays ChangeToStance2 (stance 1 at the
     /// start or a reset), the Miller's enrage the same, the Executioner's 2h switch a stance, the Devourer and the Putrid
-    /// Wolf their Emerge. Wave 75's framework sends GrantedEffects actions only (a phase's <c>EnterEffect</c>), so these
-    /// are listed for when it can send a basic action; nothing uses them yet.
+    /// Wolf their Emerge. Wave 89 plays them (<see cref="BossBasicActionsPoe2"/>, a phase's <c>EnterBasicAction</c>,
+    /// Game_POE2_BOSS_BASIC_ACTIONS=1); its table, from every boss's .ot, agrees with this one, which stays for the
+    /// Devourer's tail (no bosses.json row).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string[]> BasicActions = new Dictionary<string, string[]>
     {
