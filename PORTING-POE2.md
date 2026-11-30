@@ -4206,6 +4206,27 @@ is never bigger than an inventory stack here. `0x101`, `0x106` are framed; `0x10
    normal tabs only.
 4. Ctrl + click with nothing open: whatever comes (if anything) is the quick equip's message.
 
+## Wave 53 — stash folders (2026-11-29)
+
+Static on Steam build 26744644; "Create new folder" seen live (2026-11-29: the button had stayed greyed, the folder
+now appears). Code: `InstanceStashPoe2` (`MoveTabId`, `ReadMoveTab`, `TabList`, `Folder`, `FolderIndex`),
+`InstanceSessionPoe2.Stash.cs` (`MoveStashTab`, `StashTabs`), the account's `Poe2StashFolders` (Auth
+`"set_stash_folders"`, `resolve`), tests in `StashPoe2Tests`.
+
+- **C→S `0xf1`** (8 bytes; builder `0x142102fb0`, writer `0x141f4d730`, PoE1's `0xd1`): u8 route, u8 stash kind, u16 BE
+  tab, u16 BE folder. The folder is a folder's index (move the tab in), `0xffff` (take it out), or the tab's own index
+  ("Create new folder" in the panel, `0x140b37590`, or the tab editor's folder option `0x1402ad230`). For an existing
+  folder or `0xffff` the client moves the tab itself; for a new folder it disables the panel's button and waits.
+- **S→C `0x14e`** (the tab list again, PoE1's `0x136`; reader `0x142168370`, handled in the local player's pre-filter
+  `0x1420fd9b0`): u8 route, u8 kind, then the same list as the `0x23` entry. The button is enabled again only where the
+  panel builds a new folder button from that list (`0x140b3aa78`), so every `0xf1` is answered with the whole list.
+- **A folder** is a tab record of StashType 16 (`Folder`) after the normal tabs (index = tab count + folder), with
+  inventory id 0 and not loaded; each normal tab's parent (+0x3a) names its folder. The panel shows a folder only
+  while a tab is in it, so an emptied folder is removed and the later folders move down one index.
+- **Saved** per account as the folders' names and their tabs' indices; a folder's `0xed` renames it (wave 57).
+
+Not done: dragging a tab onto a normal tab (answered with the list unchanged), the tab order `0xec`, `0xef`.
+
 ## Wave 56 — the microtransaction shop: points, purchases, owned cosmetics, equipping (2026-11-29)
 
 On build 26744644. Seen live 2026-11-29: the balance, `/points` and a purchase. The owned lists' crash fix and

@@ -51,6 +51,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   The complete Witch weapon, zombie/gem and chest/support-gem sequence was checked live.
   Tutorial popup acknowledgements and force walls 1/2 remain unimplemented, and placement still needs local captures.
   See [opening encounter](../docs/protocol/12-quests.md#opening-encounter-2026-10-25).
+- PoE2: the Act 1 bosses drop their quest items once (wave 71), and boss kills set their quest flags (wave 76); the
+  bosses are behind `Game_POE2_BOSSES=1` and not seen live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
 
 ## Not working yet
 

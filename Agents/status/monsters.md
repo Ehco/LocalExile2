@@ -115,6 +115,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   tests check it; live, the player was never evaded.
   Code: `MonsterMods.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
+- PoE2: monster packs for every Act 1 area from MonsterPacks and WorldAreas, magic, rare and unique monsters by
+  each area's own numbers, and a data-driven boss framework with scripts for the Act 1 bosses and later ones (behind
+  `Game_POE2_BOSSES=1`); decoded statically and unit-tested, not seen live.
+  Phase thresholds come from guides (the AI files are server-side).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 66, 75–78.
 
 ## Not working yet
 
