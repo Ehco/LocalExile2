@@ -17,6 +17,10 @@ public static class InstanceSkillsPoe2
     /// <summary>The hand type of an empty hand: no ItemClasses row (0x141e862c0 refuses it for a weapon requirement).</summary>
     public const byte NoWeaponType = 0x77;
 
+    /// <summary>The hand type of a bare hand: ItemClasses row 36 "Unarmed" + 1, what the client puts in the player's
+    /// records after its creation blob.</summary>
+    public const byte UnarmedType = 37;
+
     /// <summary>
     /// S→C 0x324 (world group, vtable 0x14350c450, reader 0x141f6b3a0; the Actor's handler 0x1421497c0, case at
     /// 0x14214b15e): the Actor's three weapon records again, PoE2's "weapons changed". Object header, u8 (passed to the
@@ -26,15 +30,59 @@ public static class InstanceSkillsPoe2
     /// (or, with weapon sets, the set's); the client resets them to Unarmed / none after the creation blob
     /// (live 2026-11-04, Frida: 37 and 0x77 whatever the blob held), so the server sends this after the skills.
     /// </summary>
-    public static byte[] WeaponRecords(uint objectId, byte mainType, byte offType = NoWeaponType, bool flag = false)
+    public static byte[] WeaponRecords(uint objectId, byte mainType, byte offType = NoWeaponType, bool flag = false) =>
+        WeaponRecords(objectId, (mainType, offType), (mainType, offType), (NoWeaponType, NoWeaponType), flag);
+
+    /// <summary>The three records as given: the hands in use (record 0, what a skill with source byte 0x40 reads), weapon
+    /// set I's and weapon set II's (wave 48: which of records 1 and 2 the client reads for what is not traced; the server
+    /// keeps every skill on record 0 and puts the active set's hands there).</summary>
+    public static byte[] WeaponRecords(uint objectId, (byte Main, byte Off) current, (byte Main, byte Off) setOne,
+        (byte Main, byte Off) setTwo, bool flag = false)
     {
         var w = new LoginWriter().U16(WeaponRecordsId).U32(objectId).U32(0).U8(0).U16(0).U8((byte)(flag ? 1 : 0));
-        // The current hands, weapon set I (the same), weapon set II (empty).
-        w.U8(mainType).U8(offType).U16(0);
-        w.U8(mainType).U8(offType).U16(0);
-        w.U8(NoWeaponType).U8(NoWeaponType).U16(0);
+        foreach (var (main, off) in new[] { current, setOne, setTwo }) w.U8(main).U8(off).U16(0);
         return w.ToArray();
     }
+
+    public const ushort ActionHitId = 0x1cd;
+
+    /// <summary>Action hit flags: a hit that dealt damage (0x4000, with bit 0), from the main hand (0x0200), a spell
+    /// (0x0080), chaos damage (0x0010, a guess: bits 0-4 look like the damage types).</summary>
+    public const ushort MeleeHitFlags = 0x4201, SpellChaosHitFlags = 0x4090;
+
+    /// <summary>
+    /// S→C 0x1cd "action hit", PoE1's 0x1af (reader 0x141f785e0 → 0x1419a3de0; Actor handler case 0x14215a7c3 →
+    /// 0x141e56ae0 → the attacker's ProcessDamagePackageInternal, vtable +0x318 = 0x141e58fa0): the client plays the hit
+    /// on the target (its flinch, and the hit's effects). Object header (the attacker), u16 flags, u8 kind (bit 0: apply
+    /// now, else it waits for an action of that sequence; 0x10: a u16 action sequence follows; 0x02: a miss byte, left
+    /// out), the target as a compact uint, then u16 0, u8 hit angle (0..255 a full turn) and four ailment bytes. With a
+    /// sequence the hit is matched to the attacker's current action (0xffff, as the server's 0x1c8 sends), which runs the
+    /// action's own hit events. Decoded statically on Steam build 26744644 (2026-11-29); 0x1fb, noted as the hit before,
+    /// is "clone detached action".
+    /// </summary>
+    public static byte[] ActionHit(uint attacker, uint target, ushort flags, byte angle, ushort? sequence = 0xffff)
+    {
+        var w = new LoginWriter().U16(ActionHitId).U32(attacker).U32(0).U8(0).U16(0)
+            .U16(flags).U8((byte)(sequence is null ? 0x01 : 0x11));
+        if (sequence is { } s) w.U16(s);
+        CompactUInt(w, target);
+        return w.U16(0).U8(angle).U32(0).ToArray();
+    }
+
+    // The client's compact unsigned int (0x1408746f0): 7 bits in one byte, then 0x80 + 14 bits, 0xC0 + 21, 0xE0 + 28,
+    // else 0xF0 and the four bytes.
+    static void CompactUInt(LoginWriter w, uint v)
+    {
+        if (v < 0x80) w.U8((byte)v);
+        else if (v < 0x4000) w.U8((byte)(0x80 | v >> 8)).U8((byte)v);
+        else if (v < 0x200000) w.U8((byte)(0xC0 | v >> 16)).U8((byte)(v >> 8)).U8((byte)v);
+        else if (v < 0x10000000) w.U8((byte)(0xE0 | v >> 24)).U8((byte)(v >> 16)).U8((byte)(v >> 8)).U8((byte)v);
+        else w.U8(0xF0).U32(v);
+    }
+
+    /// <summary>The hit angle byte from the attacker towards the target: atan2(dx, −dy) as a share of a full turn.</summary>
+    public static byte HitAngle(int dx, int dy) =>
+        (byte)((int)Math.Round((Math.Atan2(dx, -dy) / Math.Tau * 256 % 256 + 256) % 256) & 0xff);
 
     public const ushort AimId = 0x1a8;
     public const int AimLength = 15;

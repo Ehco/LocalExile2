@@ -34,16 +34,20 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
 /// in UTF-16 units and the UTF-16 string table (offsets count UTF-16 units from its start).</summary>
 public static partial class TileObjectFile
 {
-    public const int RecordSize = 36;
+    public const int RecordSize = 36, RecordSize6 = 45;
 
     public static IReadOnlyList<TileObject> Parse(ReadOnlySpan<byte> data)
     {
         if (data.Length >= 2 && data[0] == 0xff && data[1] == 0xfe) return ParseText(TerrainText.Decode(data.ToArray()));
         if (data.Length < 5) throw new InvalidDataException(".tmd too short");
         byte version = data[0];
-        if (version != 5) throw new InvalidDataException($".tmd version {version} (only 5 is known)");
+        if (version is not (5 or 6)) throw new InvalidDataException($".tmd version {version} (only 5 and 6 are known)");
+        // Version 6 (PoE2, the Grimtangle's thickwall CvWW_01.tmd): f32 x, y, z, the rotation as a quaternion (qx, qy,
+        // qz, qw; the angle is 2·atan2(qz, qw), as the text form's angle and quaternion agree), the same four string
+        // offsets and a byte, taken to be the flip; 45 bytes. No flags field.
+        int size = version == 6 ? RecordSize6 : RecordSize;
         int count = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data[1..]));
-        int tableAt = 5 + count * RecordSize;
+        int tableAt = 5 + count * size;
         if (count < 0 || tableAt + 4 > data.Length) throw new InvalidDataException($".tmd count {count} does not fit");
         int length = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(data[tableAt..]));
         if (tableAt + 4 + 2 * length > data.Length) throw new InvalidDataException(".tmd string table does not fit");
@@ -60,10 +64,13 @@ public static partial class TileObjectFile
         var objects = new TileObject[count];
         for (int i = 0; i < count; i++)
         {
-            byte[] r = data.Slice(5 + i * RecordSize, RecordSize).ToArray();
+            byte[] r = data.Slice(5 + i * size, size).ToArray();
             float F(int o) => BinaryPrimitives.ReadSingleLittleEndian(r.AsSpan(o));
             uint U(int o) => BinaryPrimitives.ReadUInt32LittleEndian(r.AsSpan(o));
-            objects[i] = new TileObject(F(0), F(4), F(8), U(12), F(16), Str(U(20)) ?? "", Str(U(24)) ?? "", Str(U(28)) ?? "", Str(U(32)));
+            objects[i] = version == 6
+                ? new TileObject(F(0), F(4), F(8), 0, 2 * MathF.Atan2(F(20), F(24)), Str(U(28)) ?? "", Str(U(32)) ?? "", Str(U(36)) ?? "", Str(U(40)))
+                    { Mirror = r[44] != 0 }
+                : new TileObject(F(0), F(4), F(8), U(12), F(16), Str(U(20)) ?? "", Str(U(24)) ?? "", Str(U(28)) ?? "", Str(U(32)));
         }
         return objects;
     }

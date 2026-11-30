@@ -99,8 +99,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>The four item types whose data ends with an extra u16 (0x1421ebe90; the writer sends 1).</summary>
     static readonly uint[] TrailingU16 = [0x192c7aab, 0x365f206a, 0x503da850, 0x9aff2df6];
 
-    /// <summary>Components whose slot 5 reads nothing (their vtables' slot 5 is the bare `ret` 0x1400f0f00).</summary>
-    public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem", "Wieldable"];
+    /// <summary>Components whose slot 5 reads nothing (their vtables' slot 5 is the bare `ret` 0x1400f0f00).
+    /// PoE2's Spirit (sceptres), Belt and SoulCore (runes, soul cores, talismans) are taken as data-less too (wave 70, not
+    /// seen live): their values are per type (ItemSpirit, SoulCores), and the component chain read statically on build
+    /// 26744644 ends at a `ret 0` reader for each, as for Shield and Usable.</summary>
+    public static readonly HashSet<string> NoData = ["LocalStats", "AttributeRequirements", "Weapon", "Usable", "Flask", "Quest", "Shield", "RenderItem", "Wieldable",
+        "Spirit", "Belt", "SoulCore"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
     public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Stack", "SkillGem", "Map", "MapKey"];
@@ -139,6 +143,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0)).U16((ushort)(Price.Count > 0 ? 0x80 : 0)).U8(0);
                     if (Price.Count > 0)
                     {
+                        // PoE2 (build 26744644, Base reader 0x1425b17b0 at 0x1425b1d01): bit 7 first reads a u8 (+5) and a
+                        // u32 (+8) into a 0x28-byte record at the Base's +0xb8, then the same u8-counted list (its entry
+                        // reader 0x1419a2c00 is the compact uint). Their meaning is unknown: 0 and 0.
+                        if (Poe2) w.U8(0).U32(0);
                         w.U8((byte)Price.Count);
                         foreach (var (type, amount) in Price)
                         {
@@ -175,8 +183,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // IndexableSupportGems index (0: none).
                 // The network reader copies the flags byte verbatim; unlike the native copy it does not derive
                 // bit 5 from the variant. Normalize it here for both standalone and nested socket gems.
-                // PoE2's SkillGem (vtable 0x1435157d8, read 0x1421e7240; wave 30): i32 experience (-1 = the max level), u32
-                // (+0x34), u32 (+0x30), u8 flags (+0x10), u8 (+0x38), u16 (an IndexableSupportGems index, 0x1421e8490).
+                // PoE2's SkillGem (build 26744644: vtable 0x14352bf60, read 0x1421f7690, write 0x1421f7590): i32 — a
+                // GemType 1 (support) gem's level, otherwise experience the client derives the level from (0x1421f8730,
+                // ItemExperiencePerLevel; -1 = the max level + 1) — u32 (+0x34), u32 the GemEffects index (+0x30), u8 flags
+                // (+0x10), u8 (+0x38; the client's own default 7), u16 a support index (+0x12, 0x1421f88e0).
                 // PoE1's 11 bytes crashed the client ("buffer underflow", live 2026-11-05).
                 case "SkillGem" when Poe2: w.I32(GemExperience).U32(0).U32((uint)GemVariant)
                     .U8((byte)((GemFlags & ~0x20) | (GemVariant > 0 ? 0x20 : 0))).U8(0).U16(0); break;
@@ -217,7 +227,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// requirement (+0x244), u8 usable (+0x263, <see cref="Poe2Usable"/>), u8 flags (bit 0 → +0x264, bit 1 +0x265, bit 2 +0x266, bit 3 → +0x268 and a u8
     /// +0x269, bit 4 +0x26a, bit 5 → u16, u16, u8, bit 6 +0x26c, bit 7 +0x24c), two u8-counted lists of nested items,
     /// the magic properties (0x1423c2ee0: u16 flags, u8 +0x7a, then lists by flag), then for unidentified items one u8
-    /// (+0x248). Only items without mods are checked live; bit 1 is taken to be PoE1's mirrored flag.
+    /// (+0x248). Only items without mods are checked live; bit 1 is taken to be PoE1's mirrored flag. On build 26744644 the
+    /// reader is 0x1421f3870 and the magic properties 0x1423d3830, whose mods carry an extra u8 (MagicProperties.Write;
+    /// wave 39).
     /// </summary>
     /// <summary>Mods +0x263: 0 makes the client treat the item as unusable (its popup's "You cannot use this item",
     /// 0x1425d1300 → 0x1425f0fa0; a worn weapon's slot is drawn red and its skills refused). An item without Mods gets 7
@@ -228,7 +240,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     {
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
             .U8((byte)(Mirrored ? 0x2 : 0)).U8(0).U8(0);
-        MagicProperties(w);
+        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount, poe2: true);
         if (!Identified) w.U8(0);
     }
 

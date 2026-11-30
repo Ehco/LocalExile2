@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The PoE2 skill engine's helpers are internal: the tests build skill behaviours on them. -->
+    <InternalsVisibleTo Include="GameServer.Core.Tests" />
+  </ItemGroup>
+
 </Project>

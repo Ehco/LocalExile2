@@ -67,6 +67,45 @@ public class InstanceGemsPoe2Tests
         Assert.Equal([InstanceGemsPoe2.FirstGemSkillId + 1], InstanceGemsPoe2.Skills(Table, [Poe2Gems.Encode(589, 1, 1), Poe2Gems.Encode(1, 1, 0)]).Select(s => s.Id));
     }
 
+    // Unearth (the Witch's starting gem) has a MinionType: without its (empty) minion list the client stopped on
+    // "Buffer Underflow" on entering (live 2026-11-29).
+    [Fact]
+    public void A_minion_gem_skill_carries_an_empty_minion_list()
+    {
+        var unearth = RollingSlam with
+        {
+            Effect = new Poe2Gems.Effect(332, "UnearthPlayer", 928848927, "unearth", "Unearth", Minion: true),
+            Levels = [new Poe2Gems.Level(1, 10993, [13759])],
+        };
+        var skill = InstanceGemsPoe2.Skill(unearth, 1, 0)!;
+
+        var w = new BlobWriter();
+        ActorSkillsPoe2.WriteRecord(w, skill);
+
+        var expected = new BlobWriter().U32(skill.Id).U8(0).U8(0).U32(10993).U8(0).U32(13759)
+            .U8(0).U8(0).U32(0).U32(0).U32(0).U8(0).Stats(null).U8(0).U8(0);
+        Assert.Equal(expected.ToArray(), w.ToArray());
+    }
+
+    // Each change of area is a new session: the bar is saved at each change and comes back on entering.
+    [Fact]
+    public void The_skill_bar_is_saved_and_restored()
+    {
+        IReadOnlyList<int> saved = [];
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: WarriorSkills);
+        var first = new InstanceSessionPoe2(player, onSkillSlots: slots => saved = slots);
+        first.Handle(AreaGenerated, 0);
+        uint skill = WarriorSkills[0].Id;
+
+        var echo = first.Handle(Convert.FromHexString("005C0002" + skill.ToString("X8")), 1);
+
+        Assert.Equal([2 << 24 | (int)skill], saved);
+        var second = new InstanceSessionPoe2(player, skillSlots: saved);
+        Assert.Contains(second.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(
+            InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL << 2 : 0UL))])));
+        Assert.Single(echo);
+    }
+
     [Fact]
     public void The_actor_update_adds_and_removes_skills()
     {
@@ -76,7 +115,7 @@ public class InstanceGemsPoe2Tests
 
         var change = new BlobWriter().U8(InstanceGemsPoe2.ActorHasSkills).U8(1).U8(1);
         ActorSkillsPoe2.WriteRecord(change, skill);
-        change.U32(0x113).U8(0).U8(0);
+        change.U32(0x113).U8(0).U8(0).U8(0);   // three trailing bytes on build 26744644 (0x14219bbd0)
         Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(Player, InstanceGemsPoe2.ActorComponent, change.ToArray()), m);
         Assert.Equal("02F9", Convert.ToHexString(m, 0, 2));
     }
@@ -125,6 +164,35 @@ public class InstanceGemsPoe2Tests
         Assert.Equal(RollingSlam.Hash, Assert.Single(session.SkillSlots).Item.TypeHash);
         Assert.Equal([Poe2Gems.Encode(589, 1, 0)], session.Gems);
         Assert.Equal([Poe2Gems.Encode(589, 1, 0)], Assert.Single(saved));
+    }
+
+    // Gemcutting a socketed gem sends 0x60 with the skill slots' inventory and the gem's item (live 2026-11-29: Unearth's
+    // upgrade read as a cut of gem key 1 made a Leap Slam). It is an upgrade: never a new gem in another slot.
+    [Fact]
+    public void A_cut_naming_a_socketed_gem_upgrades_it_and_cuts_nothing_new()
+    {
+        var session = InWorld();
+        session.Handle(Cut((uint)RollingSlam.Row, MainInventory, session.MainInventory.Single().Id), 0);
+        uint gemItem = session.SkillSlots.Single().Id;
+
+        // The uncut gem is gone (used above); a level-1 uncut gem cannot raise a level-1 gem: nothing changes.
+        var reply = session.Handle(Convert.FromHexString("006000" + MainInventory.ToString("X8") + "00000002"
+            + SkillSlots.ToString("X8") + gemItem.ToString("X8") + "FF"), 0);
+
+        Assert.Empty(reply);
+        Assert.Single(session.SkillSlots);
+        Assert.Equal([Poe2Gems.Encode(589, 1, 0)], session.Gems);
+    }
+
+    // The gem item's SkillGem i32 is experience for a skill gem (the client derives the level), the level for a support.
+    [Fact]
+    public void A_gem_item_carries_its_levels_experience_and_a_support_its_level()
+    {
+        Assert.Equal([0, 768, 9702], new[] { 1, 2, 3 }.Select(RollingSlam.ItemExperience));
+        Assert.Equal(2044364605, RollingSlam.ItemExperience(25));
+        Assert.Equal(3, (RollingSlam with { Kind = Poe2Gems.SupportKind }).ItemExperience(3));
+        Assert.Equal(4, (RollingSlam with { GemType = 1 }).ItemExperience(4));
+        Assert.Equal(5, (RollingSlam with { Experience = [0, 1, 2, 3, 4, 5] }).ItemExperience(6));
     }
 
     [Fact]
@@ -208,7 +276,7 @@ public class InstanceGemsPoe2Tests
 
             Assert.Equal(1, table.Count);
             var gem = table.FindRow(589)!;
-            Assert.Equal(RollingSlam with { Levels = gem.Levels }, gem);
+            Assert.Equal(RollingSlam with { Levels = gem.Levels, GemType = 0 }, gem);   // the file's gemType (0, a skill gem)
             Assert.Equal([new Poe2Gems.Level(1, 6113, [7797u, 7837u, 7877u]) with { StatSetRows = gem.Levels[0].StatSetRows }], gem.Levels);
             Assert.Equal([7797u, 7837u, 7877u], gem.Levels[0].StatSetRows);
             Assert.Equal(UncutOne, Assert.Single(table.UncutGems));
@@ -221,11 +289,14 @@ public class InstanceGemsPoe2Tests
     [Fact]
     public void A_kill_may_drop_an_uncut_gem_of_the_monsters_level()
     {
-        var drops = Enumerable.Range(0, 400).Select(seed => Poe2Items.RollUncutGem(Types, Table, 2, new Random(seed))).Where(d => d is not null).ToList();
+        var tables = new Poe2DropTables(Types, Table);
+        var drops = Enumerable.Range(0, 400).SelectMany(seed => Poe2Drops.Roll(tables, new Poe2DropContext(2), new Random(seed))).ToList();
 
-        Assert.InRange(drops.Count, 4, 40);
-        Assert.All(drops, d => Assert.Equal(UncutOne.Hash, d!.TypeHash));
-        Assert.Null(Poe2Items.RollUncutGem(Types, Poe2Gems.Empty, 2, new Random(1)));
-        Assert.Null(Poe2Items.RollUncutGem(new Dictionary<string, Poe2Items.ItemType>(), Table, 2, new Random(drops.Count)));
+        // The uncut gem is the only kind with something to drop here (10 % a kill).
+        Assert.InRange(drops.Count, 20, 70);
+        Assert.All(drops, d => Assert.Equal(UncutOne.Hash, d.TypeHash));
+        Assert.Equal(UncutOne, Poe2Drops.UncutFor(tables, Poe2Gems.SkillKind, 2));
+        Assert.Null(Poe2Drops.UncutFor(tables with { Gems = Poe2Gems.Empty }, Poe2Gems.SkillKind, 2));
+        Assert.Null(Poe2Drops.UncutFor(new Poe2DropTables(new Dictionary<string, Poe2Items.ItemType>(), Table), Poe2Gems.SkillKind, 2));
     }
 }

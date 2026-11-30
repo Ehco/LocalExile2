@@ -62,7 +62,7 @@ public class NpcSessionPoe2Tests
         Poe2Quests? quests = null, params ServerObjectPoe2[] objects) =>
         new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, serverObjects: objects,
             questFlags: flags, waypoints: waypoints, quests: quests ?? Quests, area: area,
-            onQuestFlags: f => saved.Flags = f, onWaypoints: w => saved.Waypoints = w);
+            onQuestFlags: f => saved.Flags = f, onWaypoints: w => saved.Waypoints = w) { SaleWithShop = true };
 
     static byte[] FlagsMessage(InstanceSessionPoe2 session) =>
         InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, Quests.FlagRows(session.QuestFlags));
@@ -108,6 +108,7 @@ public class NpcSessionPoe2Tests
 
         var sent = session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         session.Tick(1);
         var picked = session.Handle(Option(0), 1);
 
@@ -124,6 +125,7 @@ public class NpcSessionPoe2Tests
         session.Handle(AreaGenerated, 0);
 
         var started = session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         Assert.Equal("01C8", Convert.ToHexString(started.Single(), 0, 2));
         Assert.Empty(session.Tick(0.2));                                   // 4 cells at 10 cells/s
@@ -139,6 +141,7 @@ public class NpcSessionPoe2Tests
         var session = Session(Town, new Saved(), objects: [Una(210, 200)]);
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         session.Handle(WalkEast, 0.2);
 
@@ -153,6 +156,7 @@ public class NpcSessionPoe2Tests
         var session = Session(Town, saved, objects: [Una(210, 200)]);
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         session.Tick(1);
 
         var introduction = session.Handle(Option(0), 1);
@@ -172,17 +176,40 @@ public class NpcSessionPoe2Tests
         Assert.Equal(["MillerDefeated", "UnaClearfell1GossipSeen", "UnaIntroduced", "Visited-G1_1", "Visited-G1_town"], saved.Flags!.Order());
     }
 
+    // A quest option is received only when its talk is accepted (0xa4 at its end): set at the choice, the client skipped
+    // its accept prompt (live 2026-11-29). Ending the dialogue instead receives nothing.
+    [Fact]
+    public void A_quest_option_is_received_when_its_talk_is_accepted()
+    {
+        var saved = new Saved();
+        var session = Session(Town, saved, objects: [Una(210, 200)]);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
+        session.Tick(1);
+
+        var offered = session.Handle(Option(13), 1);
+        Assert.Equal([InstanceNpcsPoe2.Talk(0x1001, 13)], offered);
+        Assert.DoesNotContain("TreeOfSoulsQuestReceived", session.QuestFlags);
+
+        var accepted = session.Handle(Goodbye, 2);
+        Assert.Equal([InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, [0, 3, 7, 8]), InstanceNpcsPoe2.Talk(0x1001)], accepted);
+        Assert.Contains("TreeOfSoulsQuestReceived", saved.Flags!);
+    }
+
     [Fact]
     public void An_option_the_flags_exclude_is_refused_and_buy_items_opens_the_buy_window()
     {
         var session = Session(Town, new Saved(), flags: ["IronCountKilled"], objects: [Una(210, 200)]);
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         session.Tick(1);
 
         Assert.Empty(session.Handle(Option(1), 1));
-        Assert.Equal([InstanceNpcsPoe2.ShopWindow(0x1001)], session.Handle(Option(21), 2));
-        Assert.Equal([InstanceNpcsPoe2.Talk(0)], session.Handle(Goodbye, 3));
+        // No stock without item types: the empty buy window, then the sale (SalePoe2Tests); Goodbye closes both.
+        Assert.Equal(["00AF", "00DF", "00DF", "00D9"], session.Handle(Option(21), 2).Select(m => Convert.ToHexString(m, 0, 2)));
+        Assert.Equal([InstanceNpcsPoe2.TradeClose(0, accepted: false), InstanceNpcsPoe2.Talk(0)], session.Handle(Goodbye, 3));
     }
 
     [Fact]
@@ -201,6 +228,7 @@ public class NpcSessionPoe2Tests
         var session = Session(Town, new Saved(), objects: [Una(210, 200), Bystander(230, 200)]);
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         session.Tick(1);
 
         var sent = session.Handle(Option(0), 1);
@@ -220,6 +248,7 @@ public class NpcSessionPoe2Tests
         var session = Session(Town, saved, objects: [UnaInjured(210, 200)]);
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         session.Tick(1);
 
         var sent = session.Handle(Option(2), 1);
@@ -244,6 +273,7 @@ public class NpcSessionPoe2Tests
         session.Handle(AreaGenerated, 0);
 
         var started = session.Handle(Click(0x1001), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
 
         Assert.Equal("01C8", Convert.ToHexString(started.Single(), 0, 2));
         Assert.Empty(session.Tick(3));                                     // 34 cells at 10 cells/s
@@ -253,6 +283,7 @@ public class NpcSessionPoe2Tests
         Assert.Equal(["G1_2"], session.Waypoints);
         // A second click only opens the panel.
         session.Handle(Click(0x1001), 4);
+        session.Handle(InstanceCombatPoe2Tests.Release, 4);   // the client lets go at once
         Assert.Equal([InstanceWaypointsPoe2.OpenUi(InstanceWaypointsPoe2.WorldPanelUi, 0x1001)], session.Tick(4.1));
     }
 

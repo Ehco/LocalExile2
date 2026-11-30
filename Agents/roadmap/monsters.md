@@ -29,6 +29,20 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Check every new component with `scripts/re/frida/check-components.js`.
 - **Done when:** monsters in areas match the official game's (mods, rarity bonuses, emerge, boss bar).
 
+### PoE2: monster actions, stun and strongboxes (Steam build 26744644)
+
+- **Known:** PoE2 monsters spawn, chase, attack, hit and die; magic, rare and unique rarity follow WorldAreas
+  (PORTING-POE2.md waves 23, 45, 49, 66).
+  Emerge monsters (e.g. `HuhuGrubLarvaeEmerge.ot`, a Transitionable with `basic_action = "Emerge"`) are created
+  unrendered and only appear on `on_start_Emerge`, which the server never sends, so larvae pop in when they attack.
+  The server tracks stun and heavy stun (wave 63), but the client's stun bar messages are not mapped.
+- **Start:** how a basic action (not a skill) is encoded in the monster's action start (`0x1c8`) and the Emerge
+  action's id; the same path gives burrowing (the Devourer), spawn-in and death animations.
+  Then the stun bar / heavy stun messages, and strongboxes with their monster waves (wave 68 leaves them out).
+  The boss framework (bosses' health bar, arena lock, phases) is in progress as its own work.
+- **Done when:** larvae rise from the ground near the player, bosses burrow and emerge, the stun bar fills, and
+  strongboxes spawn their waves as in the official game.
+
 ## 4. Server design
 
 - **Monster movement on the client's pathfinder:** monsters still use the fitted `WalkEstimator`.

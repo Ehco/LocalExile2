@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -19,7 +21,18 @@ partial class Program
     // flags (QuestFlags Ids) and activated waypoints (WorldAreas Ids).
     sealed record Poe2Ticket(ushort Area, uint Seed, ulong Instance, string Character, CharacterClass Class, int Level,
         IReadOnlyList<string> QuestFlags, IReadOnlyList<string> Waypoints, IReadOnlyList<int> Passives, uint Experience = 0, uint Gold = 0,
-        IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null);
+        IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null,
+        IReadOnlyList<int>? SkillSlots = null, byte WeaponSet = 0, IReadOnlyList<SavedItem>? Stash = null,
+        IReadOnlyList<SavedStashFolder>? StashFolders = null, uint ShopPoints = 0, IReadOnlyList<uint>? Microtransactions = null,
+        IReadOnlyList<SavedCosmeticPoe2>? Cosmetics = null, IReadOnlyList<SavedStashTab>? StashTabs = null,
+        IReadOnlyList<uint>? MysteryBoxes = null, int CharacterSlots = 0, int CharacterSlotBase = 0,
+        IReadOnlyList<SavedCheckpointsPoe2>? Checkpoints = null)
+    {
+        /// <summary>The character's account, its guild (null: none) and the guild stash's items (wave 60).</summary>
+        public string? Account { get; init; }
+        public SavedGuild? Guild { get; init; }
+        public IReadOnlyList<SavedItem>? GuildStash { get; init; }
+    }
 
     // Game_POE2_TRACE=1 logs every decrypted client chunk (its first 48 bytes), to map new C→S messages.
     static readonly bool Poe2Trace = Environment.GetEnvironmentVariable("Game_POE2_TRACE") == "1";
@@ -38,8 +51,15 @@ partial class Program
         var listener = new TcpListener(bind, port);
         listener.Start();
         Console.WriteLine($"[gateway] PoE2 client: listening on {bind}:{port}");
+        // The server's own level generation against every captured Act 1 area (in the background; drift shows in the log).
+        var levels = ServerLevelsPoe2.Shared;
+        Console.WriteLine($"[gateway] poe2 levels: {levels.Policy} (Game_POE2_SERVER_LEVELS: 1 prefers the generator, 0 turns it off)");
+        if (Environment.GetEnvironmentVariable("Game_POE2_LEVEL_CHECK") != "0") _ = levels.CheckCaptures();
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        // Windows timers tick every 15.6 ms unless a process asks for finer: the 33 ms frames then came 31 or 46 ms
+        // apart, and the lockstep client, which moves a frame at a time, hitched (measured 2026-11-29).
+        bool fineTimer = OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
         try
         {
             while (!cts.IsCancellationRequested)
@@ -56,10 +76,20 @@ partial class Program
                 _ = HandlePoe2Async(client, keyring, cts.Token);
             }
         }
-        finally { listener.Stop(); }
+        finally
+        {
+            listener.Stop();
+            if (fineTimer) _ = timeEndPeriod(1);
+        }
         Console.WriteLine("[gateway] stopped");
         return 0;
     }
+
+    [DllImport("winmm.dll")]
+    static extern uint timeBeginPeriod(uint milliseconds);
+
+    [DllImport("winmm.dll")]
+    static extern uint timeEndPeriod(uint milliseconds);
 
     // A client that has not sent its opening by then is dropped; unread client bytes above the cap close the connection.
     static readonly TimeSpan Poe2OpeningTimeout = TimeSpan.FromSeconds(10);
@@ -96,6 +126,9 @@ partial class Program
                     $"digest={Convert.ToHexString(opening.Digest)} time={opening.Time} flag={opening.Flag}");
                 var ticket = await ResolvePoe2Ticket(remote, opening.Ticket);
                 var (area, seed, instance) = (ticket.Area, ticket.Seed, ticket.Instance);
+                // The area's walk grid and objects: its capture, or the server's own generation (ServerLevelsPoe2), started
+                // now so it runs while the client loads the area.
+                var areaData = ServerLevelsPoe2.Shared.Load(Poe2AreaId(area), seed);
 
                 var ciphers = keyring.Ciphers(opening.Ticket);
                 var gate = new SemaphoreSlim(1, 1);
@@ -121,18 +154,35 @@ partial class Program
 
                 var row = Poe2Classes.Of(ticket.Class);
                 // The client derives no life or mana from the attributes: the final values go in the Stats, full pools.
-                var sheet = Poe2CharacterStats.For(row, ticket.Level, Poe2PassiveNodes.Value.Modifiers(ticket.Passives.Select(Poe2Passives.Decode)));
+                // The quest flags' permanent stats (QuestStaticRewards: a Spirit Draught's spirit ...) count as the passives' do.
+                var sheet = Poe2CharacterStats.For(row, ticket.Level, [.. Poe2PassiveNodes.Value.Modifiers(ticket.Passives.Select(Poe2Passives.Decode)),
+                    .. Poe2QuestTables.Value.RewardStats(ticket.QuestFlags),
+                    .. Poe2MoveSpeedPercent != 0 ? new[] { ("base_movement_velocity_+%", 0xadu, Poe2MoveSpeedPercent) } : []]);
                 if (Poe2PassiveNodes.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2Passives.DefaultPath}: passives grant nothing (scripts/re/poe2/passives.py)");
                 Console.WriteLine($"[gateway] {remote} {ticket.Character}: level {ticket.Level} {ticket.Class} ({row.ObjectType}), "
                     + $"life {sheet.MaximumLife}, mana {sheet.MaximumMana}");
                 // The level start (ExperienceLevels: PoE2 0.5.5e's matches PoE1's) needs data/tables/ExperienceLevels.json;
                 // without it the experience is 0, the client shows level 1 and kills level nobody up.
-                var walkable = Poe2Walkability(remote, area, seed);
-                var (exits, objects) = Poe2Layout(remote, area, seed);
+                var tour = Poe2TourState.Value;
+                if (AreaLayouts.Recording || tour is not null) Poe2Announce(area, seed);
+                var layout = await areaData;
+                // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
+                if (Poe2Bosses.Enabled) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);
+                var walkable = Poe2Walkability(remote, area, seed, layout);
+                var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable);
-                var monsters = Poe2AreaMonsters(remote, area, objects);
+                // The tour only waits for the client's capture: no monsters on the way.
+                var monsters = tour is null
+                    ? Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance))
+                    : [];
                 var serverObjects = Poe2AreaServerObjects(remote, area, objects);
+                // Chests and breakables (wave 68), only with Game_POE2_CHESTS=1: the level's (a capture's or a generated
+                // level's placed objects) and the area's pool scattered.
+                var chests = tour is null
+                    ? Poe2AreaChests(remote, area, seed, instance, objects, walkable, [spawn, .. exits.Select(e => (e.GridX, e.GridY))],
+                        [.. monsters.Select(m => (m.Object.GridX, m.Object.GridY)), .. serverObjects.Select(o => (o.GridX, o.GridY))])
+                    : [];
                 // The quest tables (data/poe2/quests.json): without them the flags are kept but never reach the client,
                 // and the World panel knows no waypoint.
                 if (Poe2QuestTables.Value.FlagCount == 0)
@@ -140,20 +190,23 @@ partial class Program
                 Console.WriteLine($"[gateway] {remote} {ticket.Character}: {ticket.QuestFlags.Count} quest flags, waypoints " +
                     (ticket.Waypoints.Count == 0 ? "none" : string.Join(", ", ticket.Waypoints)));
                 // The class's starting weapon in the main hand (data/poe2/item-types.json), swung with Default
-                // Attack, and the dodge roll; the main hand's stats go in the player's stats too. The weapon is given
-                // again at each entry: inventories are not saved.
+                // Attack, and the dodge roll; the main hand's stats go in the player's stats too. The session gives the
+                // weapon only to a save without equipment and without the weapon, and makes the player again for
+                // saved equipment (InstanceSessionPoe2.Equipment.cs, wave 39).
                 var weapon = Poe2Items.StartingWeapon(Poe2ItemTypes.Value, row.Index);
                 var session = new InstanceSessionPoe2(new PlayerObjectPoe2(spawn.X, spawn.Y,
-                    Life: (uint)sheet.MaximumLife, Mana: (uint)sheet.MaximumMana,
+                    Life: (uint)sheet.MaximumLife, Mana: (uint)sheet.MaximumMana, EnergyShield: (uint)sheet.MaximumEnergyShield,
                     Stats: [.. sheet.Stats, .. Poe2StartingSkills.MainHandStats(row, weapon)],
                     Name: ticket.Character, ClassRow: row.Index, Experience: Math.Max(CharacterStats.ExperienceFor(ticket.Level), ticket.Experience),
                     Skills: [.. Poe2StartingSkills.For(row, weapon),
                         .. InstanceGemsPoe2.Skills(Poe2GemTable.Value, ticket.Gems ?? [], InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, weapon)))],
                     Visible: weapon is null ? null : [Poe2Items.Visible(weapon)]),
-                    objectType: row.ObjectType, walkable: walkable, exits: exits, monsters: monsters,
+                    objectType: row.ObjectType, walkable: walkable,
+                    walkSpeed: DirectionWalk.DefaultSpeed * (100 + sheet.MovementPercent) / 100.0, exits: exits, monsters: monsters,
+                    minion: Poe2Minion(remote, (byte)Math.Clamp(ticket.Level, 1, 100)), minionAt: level => Poe2Minion(remote, level),
                     levelStarts: CharacterStats.LevelStarts, onLevel: level => _ = SavePoe2Level(remote, opening.Ticket, level),
                     itemTypes: Poe2ItemTypes.Value, weapon: weapon, serverObjects: serverObjects,
-                    questFlags: ticket.QuestFlags, waypoints: ticket.Waypoints, quests: Poe2QuestTables.Value, area: Poe2Areas.ByHash(area),
+                    questFlags: [.. ticket.QuestFlags ?? [], .. Poe2ExtraQuestFlags], waypoints: ticket.Waypoints, quests: Poe2QuestTables.Value, area: Poe2Areas.ByHash(area),
                     onQuestFlags: flags => _ = SavePoe2List(remote, opening.Ticket, "set_quest_flags", flags),
                     onWaypoints: list => _ = SavePoe2List(remote, opening.Ticket, "set_waypoints", list),
                     passives: ticket.Passives, onPassives: nodes => _ = SavePoe2Passives(remote, opening.Ticket, nodes),
@@ -162,12 +215,100 @@ partial class Program
                     onProgress: (experience, gold) => _ = SavePoe2Progress(remote, opening.Ticket, experience, gold),
                     gems: Poe2GemsOn ? ticket.Gems : null, onGems: gems => _ = SavePoe2Gems(remote, opening.Ticket, gems), gemTable: Poe2GemTable.Value,
                     startingGem: Poe2GemsOn, startingUncutGem: Poe2UncutGem, items: ticket.Items, onItems: items => _ = SavePoe2Items(remote, opening.Ticket, items),
-                    startingFlasks: Poe2FlasksOn);
+                    startingFlasks: Poe2FlasksOn,
+                    skillSlots: ticket.SkillSlots, onSkillSlots: slots => _ = SavePoe2SkillSlots(remote, opening.Ticket, slots),
+                    weaponSet: ticket.WeaponSet, onWeaponSet: set => _ = SavePoe2WeaponSet(remote, opening.Ticket, set),
+                    mods: Poe2ModTable.Value,
+                    // Lit checkpoints are the character's: this Gateway's copy, else the saved ones (set_checkpoints).
+                    checkpoints: Poe2Checkpoints.GetValueOrDefault(Poe2CheckpointKey(ticket.Character, area, instance))
+                        ?? ticket.Checkpoints?.FirstOrDefault(c => c.Area == area)?.Lit,
+                    onCheckpoints: list =>
+                    {
+                        Poe2Checkpoints[Poe2CheckpointKey(ticket.Character, area, instance)] = [.. list];
+                        Console.WriteLine($"[gateway] {remote} checkpoint {list[^1]} of area 0x{area:x4} activated ({list.Count} lit)");
+                        _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
+                    },
+                    stash: ticket.Stash, onStashMove: (items, stash) => _ = SavePoe2ItemsAndStash(remote, opening.Ticket, items, stash),
+                    stashFolders: ticket.StashFolders, onStashFolders: folders => _ = SavePoe2StashFolders(remote, opening.Ticket, folders),
+                    stashTabs: ticket.StashTabs, onStashTabs: (tabs, points) => _ = SavePoe2StashTabs(remote, opening.Ticket, tabs, points),
+                    chests: chests, openedChests: Poe2OpenedChests.GetValueOrDefault(Poe2ChestKey(area, instance)),
+                    onChests: list =>
+                    {
+                        Poe2OpenedChests[Poe2ChestKey(area, instance)] = [.. list];
+                        Console.WriteLine($"[gateway] {remote} area 0x{area:x4}: chests open {string.Join(", ", list)}");
+                    })
+                {
+                    StashLayouts = Poe2StashLayoutTable.Value,
+                    RecreateCheckpoints = Poe2CheckpointRecreate,
+                    ChestsAgainUnderNewId = Poe2ChestNewId,
+                    SendEquipmentLook = Environment.GetEnvironmentVariable("Game_POE2_EQUIP_LOOK") != "0",
+                    SendHandLooks = Environment.GetEnvironmentVariable("Game_POE2_HAND_LOOK") != "0",   // on: works since the component indexes were fixed (live 2026-11-29)
+                    // The wave 64 minion skills' minions (Raise Zombie, the skeletons, the hound, Raging Spirits), and
+                    // Game_POE2_SPIRIT: Spirit added to the pool, to try the persistent skills before the Spirit Draught.
+                    MinionOf = (variety, level) => Poe2Minion(remote, level, variety),
+                    BonusSpirit = int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_SPIRIT"), out int bonusSpirit) ? bonusSpirit : 0,
+                    // The buff definitions the skill engine's buff messages need (data/poe2/buffs.json, scripts/re/poe2/buffs.py).
+                    Buffs = Poe2BuffTable.Value,
+                    // The boss framework (wave 75): only with Game_POE2_BOSSES=1; the kills are kept per area instance.
+                    BossTable = Poe2Bosses.Enabled ? Poe2BossTable.Value : Poe2Bosses.Empty,
+                    OnBossKilled = variety => Poe2BossDied(remote, Poe2ChestKey(area, instance), variety),
+                };
+                // The monsters' estimate for scripts/re/poe2/track_monsters.py: the spawns, then each move sent, with the
+                // wall clock (Unix ms) to line them up with the client's positions; Game_POE2_MONSTER_SPEED (percent)
+                // scales the estimate's speed, Game_POE2_MONSTER_CORRECT (seconds, 0 = only on turns) sets how often a
+                // walking monster's move is sent again.
+                if (Environment.GetEnvironmentVariable("Game_POE2_MONSTER_SPEED") is { } monsterSpeed
+                    && double.TryParse(monsterSpeed, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double speedPercent) && speedPercent > 0)
+                    session.MonsterSpeedScale = speedPercent / 100;
+                if (Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CORRECT") is { } monsterCorrect
+                    && double.TryParse(monsterCorrect, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out double correctSeconds) && correctSeconds >= 0)
+                    session.MonsterCorrectionSeconds = correctSeconds == 0 ? double.PositiveInfinity : correctSeconds;
+                // The microtransaction shop (wave 56): the account's points and owned microtransactions, saved by Auth at
+                // each change; purchases grant from data/poe2/mtx.json (scripts/re/poe2/mtx.py).
+                // The unique items (wave 70, data/poe2/uniques.json): the drops' pool (wave 71) and the Orb of Chance (wave 72).
+                session.Uniques = Poe2Uniques.Current.DropPool(Poe2ItemTypes.Value);
+                session.UniqueRoller = (type, random) => Poe2Uniques.Current.ChanceUnique(type, Poe2ItemTypes.Value, random, 1);
+                session.SetUpShop(ticket.ShopPoints, ticket.Microtransactions, Poe2MtxTable.Value,
+                    (points, owned) => _ = SavePoe2Shop(remote, opening.Ticket, points, owned));
+                // What the character wears (0x22c → 0x226), saved with the character ("set_cosmetics"). Game_POE2_MTX_LISTS=0
+                // turns the owned lists and the worn table off again (the shop then works without them, no Equip).
+                session.SetUpCosmetics(ticket.Cosmetics, worn => _ = SavePoe2Cosmetics(remote, opening.Ticket, worn));
+                session.SendOwnedLists = Environment.GetEnvironmentVariable("Game_POE2_MTX_LISTS") != "0";
+                session.ShopLog = line => Console.WriteLine($"[gateway] {remote} shop: {line}");
+                // Bundles grant their parts (data/poe2/mtx-bundles.json, from the client's cached catalogue by mtx.py).
+                session.SetUpShopBundles(Poe2BundleTable.Value);
+                // Mystery boxes (wave 58): the unopened ones saved by Auth, the prizes from data/poe2/mystery-boxes.json
+                // (scripts/re/poe2/mystery_boxes.py).
+                session.SetUpMysteryBoxes(ticket.MysteryBoxes, Poe2MysteryBoxTable.Value,
+                    boxes => _ = SavePoe2MysteryBoxes(remote, opening.Ticket, boxes));
+                SetUpPoe2ShopServices(session, remote, opening.Ticket, ticket);
+                // Guilds (wave 60), off unless Game_POE2_GUILDS=1: the account's one guild and its guild stash, saved by
+                // Auth ("set_guild"; the guild stash with the inventory in "set_items").
+                session.SetUpGuild(Poe2GuildsOn, ticket.Account ?? ticket.Character, ticket.Guild, ticket.GuildStash,
+                    guild => _ = SavePoe2Guild(remote, opening.Ticket, guild),
+                    (items, stash, guildStash) => _ = SavePoe2ItemsAndGuildStash(remote, opening.Ticket, items, stash, guildStash),
+                    Poe2GuildLeaderType);
+                session.GuildLog = line => Console.WriteLine($"[gateway] {remote} guild: {line}");
+                if (Poe2MtxTable.Value.Count == 0)
+                    Console.WriteLine($"[gateway] {remote} no {Poe2Microtransactions.DefaultPath}: shop purchases are refused (scripts/re/poe2/mtx.py)");
+                if (Poe2Trace)
+                {
+                    for (int i = 0; i < monsters.Count; i++)
+                        Console.WriteLine($"[gateway] {remote} monster-trace {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} spawn " +
+                            $"{session.MonsterId(i)} {monsters[i].Object.GridX},{monsters[i].Object.GridY} {monsters[i].Variety?.Id}");
+                    session.MonsterTrace = line =>
+                        Console.WriteLine($"[gateway] {remote} monster-trace {DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()} {line}");
+                }
                 if (Poe2GemTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2Gems.DefaultPath}: no gem skills, no uncut gems (scripts/re/poe2/gems.py)");
+                if (Poe2ModTable.Value.Count == 0)
+                    Console.WriteLine($"[gateway] {remote} no {GameServer.Core.World.Poe2ModTable.DefaultPath}: currency changes no item (scripts/re/poe2/mods.py)");
                 var clock = Stopwatch.StartNew();
                 double? leavingSince = null;
                 bool transferred = false;
+                uint tourSeed = 0;
                 byte[] unread = [.. pending.Skip(InstanceOpeningPoe2.Length)];
                 ciphers.Receive.Process(unread);
                 while (true)
@@ -188,14 +329,19 @@ partial class Program
                             Console.WriteLine($"[gateway] {remote} C→S {Convert.ToHexString(message.AsSpan(0, Math.Min(2, message.Length)))}: {e.GetType().Name}: {e.Message}");
                         }
                         if (!wasInWorld && session.InWorld)
+                        {
                             _ = RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
+                            if (tour is not null)
+                                _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
+                        }
                     }
                     if (session.LeavingTo is not null && leavingSince is null) leavingSince = clock.Elapsed.TotalSeconds;
                     if (leavingSince is { } since && !transferred
                         && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
                     {
                         transferred = true;
-                        await TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send);
+                        await TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send,
+                            seed: tourSeed);
                     }
                     unread = unread[rest..];
                     if (unread.Length >= 2 && !(Poe2Ids.TryFromWire((ushort)(unread[0] << 8 | unread[1]), out ushort framed)
@@ -241,7 +387,11 @@ partial class Program
                 string.IsNullOrEmpty(resolved.Character) ? "Exile" : resolved.Character,
                 Enum.IsDefined((CharacterClass)resolved.Class) ? (CharacterClass)resolved.Class : CharacterClass.Witch,
                 Math.Clamp(resolved.Level, 1, 100), resolved.QuestFlags ?? [], resolved.Waypoints ?? [], resolved.Passives ?? [],
-                resolved.Experience, resolved.Gold, resolved.Gems ?? [], resolved.Items ?? []);
+                resolved.Experience, resolved.Gold, resolved.Gems ?? [], resolved.Items ?? [], resolved.SkillSlots ?? [],
+                (byte)Math.Clamp(resolved.WeaponSet, 0, 1), resolved.Stash ?? [], resolved.StashFolders ?? [],
+                resolved.ShopPoints, resolved.Microtransactions ?? [], resolved.Cosmetics ?? [], resolved.StashTabs ?? [],
+                resolved.MysteryBoxes ?? [], resolved.CharacterSlots, resolved.CharacterSlotBase, resolved.Checkpoints ?? [])
+            { Account = resolved.Account, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [] };
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}); " +
                           "Clearfell Encampment, seed 1, instance 1");
         return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, [], [], []);
@@ -257,12 +407,30 @@ partial class Program
             : $"[gateway] {remote} {what} not saved: {saved.Error ?? "no answer"}");
     }
 
+    // A test aid, not a game rule: env Game_POE2_MOVE_SPEED (percent, e.g. 100) adds that much
+    // base_movement_velocity_+% to the character, as a passive would.
+    static readonly int Poe2MoveSpeedPercent =
+        int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_MOVE_SPEED"), out int move) && move > -90 ? move : 0;
+
     static readonly Lazy<Poe2Quests> Poe2QuestTables = new(() => Poe2Quests.Load());
 
-    // Passive points beside the levels' (PoE2's quest rewards, not implemented): env Game_POE2_PASSIVE_POINTS, for tests.
+    // A test aid, not a game rule: env Game_POE2_QUEST_FLAGS (QuestFlags Ids, comma-separated) gives every entering
+    // character those flags, as if their quest steps were done (UnaLuteQuestDeliveredLute offers Una's QuestReward, the
+    // Book of Specialisation; wave 50). They are saved with the next flag change.
+    static readonly string[] Poe2ExtraQuestFlags =
+        (Environment.GetEnvironmentVariable("Game_POE2_QUEST_FLAGS") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    // Passive points beside the levels' and the quest flags' (QuestStaticRewards, data/poe2/quests.json passiveRewards):
+    // env Game_POE2_PASSIVE_POINTS, for tests.
     static readonly Lazy<Poe2Passives> Poe2PassiveNodes = new(() => Poe2Passives.Load());
 
     static readonly Lazy<Poe2Gems> Poe2GemTable = new(() => Poe2Gems.Load());
+
+    // Without data/poe2/buffs.json (scripts/re/poe2/buffs.py) the skill engine keeps buffs on the server but sends none.
+    static readonly Lazy<Poe2Buffs> Poe2BuffTable = new(() => Poe2Buffs.Load());
+
+    // Without data/poe2/mods.json (scripts/re/poe2/mods.py) no currency orb changes an item (wave 39).
+    static readonly Lazy<Poe2ModTable> Poe2ModTable = new(() => GameServer.Core.World.Poe2ModTable.Load());
 
     // Game_POE2_UNCUT_GEM=1 puts an Uncut Skill Gem (Level 1) in the inventory at each entry without one (to test the gem window).
     static readonly bool Poe2UncutGem = Environment.GetEnvironmentVariable("Game_POE2_UNCUT_GEM") == "1";
@@ -272,11 +440,129 @@ partial class Program
     static readonly bool Poe2GemsOn = Environment.GetEnvironmentVariable("Game_POE2_GEMS") != "0";
     static readonly bool Poe2FlasksOn = Environment.GetEnvironmentVariable("Game_POE2_FLASKS") != "0";
 
+    // Game_POE2_CHECKPOINT_RECREATE=1 sends a checkpoint's activation as the object removed and created again instead
+    // of a StateMachine update (0x2f9), should the client refuse the update (PORTING-POE2.md, "Checkpoints").
+    static readonly bool Poe2CheckpointRecreate = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_RECREATE") == "1";
+
+    // The activated checkpoints of each character's area instance (character, area, instance → their order among the
+    // area's checkpoints, in activation order), kept while the Gateway runs: a return to the same instance finds them
+    // lit, and Resurrect at Checkpoint revives at the last. Also saved with the character (set_checkpoints).
+    static readonly ConcurrentDictionary<string, int[]> Poe2Checkpoints = new();
+
+    static string Poe2CheckpointKey(string character, ushort area, ulong instance) => $"{character}|{area:x4}|{instance}";
+
+    // The whole skill bar goes to Auth ("set_skill_slots") after each change: the next area's session starts from it.
+    static async Task SavePoe2SkillSlots(string remote, uint ticket, IReadOnlyList<int> slots)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_skill_slots", Ticket = ticket, Values = [.. slots] });
+        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} skill bar not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // The active weapon set goes to Auth ("set_weapon_set") after each swap (wave 48).
+    static async Task SavePoe2WeaponSet(string remote, uint ticket, byte set)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_weapon_set", Ticket = ticket, WeaponSet = set });
+        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} weapon set not saved: {saved.Error ?? "no answer"}");
+    }
+
     // The whole inventory goes to Auth ("set_items") after each change (wave 31).
     static async Task SavePoe2Items(string remote, uint ticket, IReadOnlyList<SavedItem> items)
     {
         var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_items", Ticket = ticket, Items = [.. items] });
         if (!saved.Ok) Console.WriteLine($"[gateway] {remote} {items.Count} items not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // A move into or out of the stash: the inventory and the account's stash go to Auth in one "set_items", which saves
+    // both in one transaction (wave 47).
+    static async Task SavePoe2ItemsAndStash(string remote, uint ticket, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_items", Ticket = ticket, Items = [.. items], Stash = [.. stash] });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {items.Count} items and {stash.Count} stash items saved"
+            : $"[gateway] {remote} {items.Count} items and {stash.Count} stash items not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // The account's whole list of stash folders goes to Auth ("set_stash_folders") at each change (wave 53).
+    static async Task SavePoe2StashFolders(string remote, uint ticket, IReadOnlyList<SavedStashFolder> folders)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_stash_folders", Ticket = ticket, StashFolders = [.. folders] });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {folders.Count} stash folders saved"
+            : $"[gateway] {remote} stash folders not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // The stash tabs bought in the shop go to Auth ("set_stash_tabs") at each change, with the points a purchase left
+    // (one write: the tabs and their price; wave 57).
+    static async Task SavePoe2StashTabs(string remote, uint ticket, IReadOnlyList<SavedStashTab> tabs, uint? points)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_stash_tabs", Ticket = ticket, StashTabs = [.. tabs], StashTabPoints = points });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {tabs.Count} bought stash tabs saved" + (points is { } p ? $", shop points {p}" : "")
+            : $"[gateway] {remote} bought stash tabs not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // The Currency tab's slots (data/poe2/stash-layouts.json, scripts/re/poe2/stash_layouts.py): without them a bought
+    // Currency tab takes nothing.
+    static readonly Lazy<Poe2StashLayouts> Poe2StashLayoutTable = new(() => Poe2StashLayouts.Load());
+
+    // Guilds (wave 60): Game_POE2_GUILDS=1 turns them on (S→C 0x168 on entering is not verified live yet);
+    // Game_POE2_GUILD_LEADER_TYPE overrides the member type sent for the leader (InstanceGuildPoe2.LeaderType).
+    static readonly bool Poe2GuildsOn = Environment.GetEnvironmentVariable("Game_POE2_GUILDS") == "1";
+    static readonly byte Poe2GuildLeaderType =
+        byte.TryParse(Environment.GetEnvironmentVariable("Game_POE2_GUILD_LEADER_TYPE"), out var leaderType) ? leaderType : InstanceGuildPoe2.LeaderType;
+
+    // The account's whole guild (null: left) goes to Auth ("set_guild") at each change.
+    static async Task SavePoe2Guild(string remote, uint ticket, SavedGuild? guild)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_guild", Ticket = ticket, Guild = guild });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} guild {(guild is null ? "removed" : $"{guild.Name} <{guild.Tag}>, {guild.Points} points")} saved"
+            : $"[gateway] {remote} guild not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // A move into or out of the guild stash: the inventory, the guild stash (and the personal stash when it changed too)
+    // in one "set_items".
+    static async Task SavePoe2ItemsAndGuildStash(string remote, uint ticket, IReadOnlyList<SavedItem> items,
+        IReadOnlyList<SavedItem>? stash, IReadOnlyList<SavedItem> guildStash)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest
+        {
+            Op = "set_items", Ticket = ticket, Items = [.. items], Stash = stash is null ? null : [.. stash], GuildStash = [.. guildStash],
+        });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {items.Count} items and {guildStash.Count} guild stash items saved"
+            : $"[gateway] {remote} {items.Count} items and {guildStash.Count} guild stash items not saved: {saved.Error ?? "no answer"}");
+    }
+
+    static readonly Lazy<Poe2Microtransactions> Poe2MtxTable = new(() => Poe2Microtransactions.Load());
+    static readonly Lazy<Poe2ShopBundles> Poe2BundleTable = new(() => Poe2ShopBundles.Load());
+    static readonly Lazy<Poe2MysteryBoxes> Poe2MysteryBoxTable = new(() => Poe2MysteryBoxes.Load());
+
+    // The account's unopened mystery boxes go to Auth ("set_mystery_boxes") after each purchase or opening (wave 58).
+    static async Task SavePoe2MysteryBoxes(string remote, uint ticket, IReadOnlyList<uint> boxes)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_mystery_boxes", Ticket = ticket, MysteryBoxes = [.. boxes] });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {boxes.Count} unopened mystery boxes saved"
+            : $"[gateway] {remote} mystery boxes not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // The account's shop points and owned microtransactions go to Auth ("set_shop") after each purchase or /points
+    // (wave 56).
+    static async Task SavePoe2Shop(string remote, uint ticket, uint points, IReadOnlyList<uint> owned)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_shop", Ticket = ticket, ShopPoints = points, Microtransactions = [.. owned] });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} shop points {points} and {owned.Count} microtransactions saved"
+            : $"[gateway] {remote} shop points {points} not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // An area's lit checkpoints go to Auth ("set_checkpoints") at each activation: they stay lit between sessions.
+    static async Task SavePoe2Checkpoints(string remote, uint ticket, ushort area, IReadOnlyList<int> lit)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_checkpoints", Ticket = ticket, Area = area, Values = [.. lit] });
+        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} checkpoints not saved: {saved.Error ?? "no answer"}");
+    }
+
+    // The character's worn cosmetics go to Auth ("set_cosmetics") after each Equip / Unequip (wave 56).
+    static async Task SavePoe2Cosmetics(string remote, uint ticket, IReadOnlyList<SavedCosmeticPoe2> worn)
+    {
+        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_cosmetics", Ticket = ticket, Cosmetics = [.. worn] });
+        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {worn.Count} worn cosmetics saved"
+            : $"[gateway] {remote} worn cosmetics not saved: {saved.Error ?? "no answer"}");
     }
 
     // The character's whole list of socketed gems goes to Auth ("set_gems") at each cut (wave 30).
@@ -318,38 +604,119 @@ partial class Program
             : $"[gateway] {remote} level {level} not saved: {saved.Error ?? "no answer"}");
     }
 
-    static string Poe2AreaId(ushort area) => Poe2Areas.ByHash(area)?.Id ?? $"0x{area:x4}";
+    static string Poe2AreaId(ushort area) =>
+        Poe2Areas.ByHash(area)?.Id ?? Poe2QuestTables.Value.WaypointOf(area)?.Id ?? Poe2TourAreaIds.GetValueOrDefault(area) ?? $"0x{area:x4}";
 
-    // The area's walk map, data/walkability/<id>_seed<seed>.bin (scripts/walkmaps/poe2_walkmap.py), or null: the walk
-    // estimate then goes through walls.
-    static Func<int, int, bool>? Poe2Walkability(string remote, ushort area, uint seed)
+    // The capture tour (Poe2Tour; dev, off by default): Game_POE2_TOUR names its list of "<area id> <seed> [hash]" lines.
+    // Game_POE2_CLIENT_LOG (the client's logs/Client.txt) lets it notice a seed the client cannot generate.
+    static readonly Lazy<Poe2Tour?> Poe2TourState = new(() =>
+    {
+        if (Environment.GetEnvironmentVariable("Game_POE2_TOUR") is not { Length: > 0 } list) return null;
+        var tour = new Poe2Tour(list, Poe2AreaHash, clientLog: Environment.GetEnvironmentVariable("Game_POE2_CLIENT_LOG") is { Length: > 0 } log ? log : null);
+        try { Console.WriteLine($"[gateway] {tour.Load()}"); }
+        catch (IOException e)
+        {
+            Console.WriteLine($"[gateway] Game_POE2_TOUR: {e.Message}; no tour");
+            return null;
+        }
+        return tour;
+    });
+
+    // Area ids the tour's list names, for the areas neither Act 1 nor the waypoint table knows (file names, logs).
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, string> Poe2TourAreaIds = new();
+
+    static ushort? Poe2AreaHash(string id) =>
+        Poe2Areas.ById(id)?.Hash ?? Poe2QuestTables.Value.Waypoints.FirstOrDefault(w => w.Id == id)?.Hash;
+
+    // data/walkability/current.json: which area and seed the next walk map belongs to (poe2_walkmap.py --follow), as the
+    // PoE1 Gateway writes it for scripts/walkmaps (AreaLayouts.Announce).
+    static void Poe2Announce(ushort area, uint seed)
+    {
+        try
+        {
+            Directory.CreateDirectory("data/walkability");
+            GameServer.Core.Saves.SaveFiles.Write("data/walkability/current.json", System.Text.Json.JsonSerializer.Serialize(new
+            {
+                id = Poe2AreaId(area), seed, hash = area, written = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), nonce = Guid.NewGuid().ToString("N"),
+            }));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // One stop of the capture tour, once the client is in the world: the stop it arrived at waits for the recorder's
+    // files and is recorded; then (or at the first arrival anywhere) the next stop's change area goes out. The transfer
+    // that follows asks Auth for a new instance with the stop's seed (setSeed).
+    static async Task RunPoe2TourStop(string remote, Poe2Tour tour, ushort area, uint seed, InstanceSessionPoe2 session,
+        Func<byte[], string?, Task> send, Action<uint> setSeed, CancellationToken closed)
+    {
+        try
+        {
+            if (tour.IsCurrent(area, seed) && tour.Current is { } here)
+            {
+                tour.MarkArrived();
+                bool ok = await tour.WaitForCapture(here, closed);
+                tour.Record(here, ok ? "captured" : "not captured", session.ClientAreaHashes);
+                Console.WriteLine($"[gateway] {remote} tour: {here.Area} seed {seed} " +
+                    (ok ? "captured" : $"NOT captured in {tour.Timeout.TotalSeconds:0} s (is scripts/walkmaps/poe2_walkmap.py --follow running?)") +
+                    $"; {tour.Summary()}");
+            }
+            // An area the tour did not send the player to, while a stop is under way: left alone.
+            else if (!tour.Waiting) return;
+            if (tour.Next() is not { } next)
+            {
+                Console.WriteLine($"[gateway] {remote} tour finished: {tour.Summary()}");
+                return;
+            }
+            Poe2TourAreaIds[next.Hash] = next.Area;
+            if (session.LeaveFor(next.Hash) is not { } change)
+            {
+                Console.WriteLine($"[gateway] {remote} tour: the player is already leaving; {next.Area} seed {next.Seed} waits for the next arrival");
+                return;
+            }
+            setSeed(next.Seed);
+            await send(change, $"0x2f1 tour: {next.Area} (0x{next.Hash:x4}) seed {next.Seed}; {tour.Summary()}");
+        }
+        catch (OperationCanceledException) { return; }
+        // A seed the client cannot generate: it logs the failure and hangs; the next arrival (after a client restart) goes on.
+        var stop = tour.Current;
+        for (var until = DateTime.UtcNow.AddMinutes(10); stop is not null && DateTime.UtcNow < until && tour.Current == stop; await Task.Delay(2000))
+            if (tour.Failed(stop) is { } failure)
+            {
+                Console.WriteLine($"[gateway] {remote} tour: {stop.Area} seed {stop.Seed} failed in the client ({failure}); restart the client, the tour goes on at the next arrival");
+                return;
+            }
+    }
+
+    // The area's walk map: its capture (data/walkability/<id>_seed<seed>.bin, scripts/walkmaps/poe2_walkmap.py) or the
+    // server's generation of it (ServerLevelsPoe2), or null: the walk estimate then goes through walls.
+    static Func<int, int, bool>? Poe2Walkability(string remote, ushort area, uint seed, ServerLevelsPoe2.AreaData layout)
     {
         string id = Poe2AreaId(area);
-        if (AreaLayouts.LoadCells(id, seed, out int w, out int h) is { } cells)
+        if (layout.Walkable is { } walkable)
         {
-            Console.WriteLine($"[gateway] {remote} walk map {id}_seed{seed} ({w}x{h})");
-            return InstanceSessionPoe2.Walkable(cells, w, h);
+            Console.WriteLine($"[gateway] {remote} walk map {id}_seed{seed} ({layout.Width}x{layout.Height}, {layout.Source})");
+            return walkable;
         }
-        Console.WriteLine($"[gateway] {remote} no walk map data/walkability/{id}_seed{seed}.bin: walks go through walls " +
+        Console.WriteLine($"[gateway] {remote} no walk map data/walkability/{id}_seed{seed}.bin and none generated: walks go through walls " +
                           "(capture it with scripts/walkmaps/poe2_walkmap.py)");
         return null;
     }
 
     // The area's exits and other server objects, from its capture (data/walkability/<id>_seed<seed>.objects.json,
-    // scripts/walkmaps/poe2_walkmap.py); none without one.
+    // scripts/walkmaps/poe2_walkmap.py) or the server's generation; none without either.
     static (IReadOnlyList<AreaTransitionObjectPoe2> Exits, IReadOnlyList<Poe2Areas.PlacedObject> Objects) Poe2Layout(
-        string remote, ushort hash, uint seed)
+        string remote, ushort hash, uint seed, ServerLevelsPoe2.AreaData layout)
     {
         string id = Poe2AreaId(hash);
-        if (Poe2Areas.ByHash(hash) is not { } area || Poe2Areas.LoadObjects(id, seed) is not { } objects)
+        if (Poe2Areas.ByHash(hash) is not { } area || layout.Objects is not { } objects)
         {
             Console.WriteLine($"[gateway] {remote} no objects for {id}_seed{seed}: no exits (capture them with scripts/walkmaps/poe2_walkmap.py)");
             return ([], []);
         }
         var notes = new List<string>();
-        var exits = Poe2Areas.Exits(area, objects, notes);
+        var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
-        Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects, exits " +
+        Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
             string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → {Poe2AreaId(e.DestinationHash16)}")));
         return (exits, objects);
     }
@@ -360,12 +727,35 @@ partial class Program
     static readonly Lazy<IReadOnlyDictionary<string, Poe2Items.ItemType>> Poe2ItemTypes = new(() =>
     {
         if (int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_DROP_CHANCE"), out int chance)) Poe2Items.DropChance = chance;
+        if (int.TryParse(Environment.GetEnvironmentVariable("Game_POE2_GOLD_CHANCE"), out int gold)) Poe2Drops.GoldChance = gold;
+        // The uniques (wave 70; data/poe2/uniques.json, scripts/re/poe2/uniques.py): what a saved or worn unique is.
+        Poe2Uniques.Current = Poe2Uniques.Load();
+        // Game_POE2_UNIQUE="The Wicked Quill|Bramblejack" hands those uniques out at each entry (a test aid).
+        InstanceSessionPoe2.TestUniques = Environment.GetEnvironmentVariable("Game_POE2_UNIQUE");
+        Console.WriteLine($"[gateway] PoE2 uniques: {Poe2Uniques.Current.Count}");
         return Poe2Items.Load();
     });
 
-    // The monsters the area's capture places, of the varieties in data/poe2/monster-varieties.json.
-    static IReadOnlyList<Poe2Monster> Poe2AreaMonsters(string remote, ushort hash, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    // Unearth's Bone Crawler at a level (data/poe2/monster-varieties.json): the player's, or a socketed Unearth gem's
+    // (gems.json "minionLevel"); null: Unearth then raises nothing.
+    static Poe2Monster? Poe2Minion(string remote, byte level, string variety = Poe2Monsters.UnearthMinion)
     {
+        var notes = new List<string>();
+        var minion = Poe2Monsters.InArea([new(variety, null, null, 0, 0, 0)], Poe2Varieties.Value, level,
+            Poe2MonsterLevels.Value, notes).FirstOrDefault();
+        foreach (var note in notes) Console.WriteLine($"[gateway] {remote} minion: {note}");
+        if (minion is null) Console.WriteLine($"[gateway] {remote} no {variety} in {Poe2Monsters.DefaultPath}: its skill summons nothing (scripts/re/poe2/monster_varieties.py)");
+        return minion;
+    }
+
+    static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>>> Poe2Packs = new(() => Poe2MonsterPacks.Load());
+
+    // The monsters the area's capture (or generation) places, and the packs the server spreads over its walk map (data/poe2/monster-packs.json),
+    // of the varieties in data/poe2/monster-varieties.json.
+    static IReadOnlyList<Poe2Monster> Poe2AreaMonsters(string remote, ushort hash, uint seed, IReadOnlyList<Poe2Areas.PlacedObject> objects,
+        ServerLevelsPoe2.AreaData layout, IReadOnlyList<(int X, int Y)> clear, string? instanceKey = null)
+    {
+        var walkable = layout.Walkable;
         string id = Poe2AreaId(hash);
         if (Poe2Varieties.Value.Count == 0)
         {
@@ -374,7 +764,28 @@ partial class Program
         }
         var notes = new List<string>();
         byte level = Poe2Areas.ByHash(hash)?.Level ?? 1;
+        var random = new Random();
+        var packOf = new List<int>();
+        var packCells = new Dictionary<(int X, int Y), int>();
+        // Each pack's MonsterPacks row (by pack index): its rarity numbers and leaders (wave 66); captured and generated
+        // areas take the same path.
+        var packRows = new List<Poe2MonsterPacks.Pack>();
+        // Game_POE2_PACKS=0 leaves the packs out (only the capture's monsters).
+        if (walkable is not null && Environment.GetEnvironmentVariable("Game_POE2_PACKS") != "0" &&
+            Poe2Packs.Value.TryGetValue(id, out var packs) && layout.Cells is { } cells)
+        {
+            var placed = Poe2MonsterPacks.Place(packs, walkable, layout.Width, layout.Height, cells.Count(c => c >= 1), clear, random, packOf, packRows);
+            Console.WriteLine($"[gateway] {remote} {id}: {placed.Count} pack monsters from {packs.Count} packs");
+            for (int i = 0; i < placed.Count; i++) packCells[(placed[i].X, placed[i].Y)] = packOf[i];
+            objects = [.. objects, .. placed];
+        }
+        else if (!Poe2Packs.Value.ContainsKey(id))
+            Console.WriteLine($"[gateway] {remote} {id}: no packs in {Poe2MonsterPacks.DefaultPath} (scripts/re/poe2/monster_varieties.py)");
+        // The area's bosses at their rooms' "mapboss" points (wave 75, Game_POE2_BOSSES=1).
+        objects = Poe2BossObjects(remote, id, instanceKey ?? $"{hash:x4}", objects, layout.Points);
         var monsters = Poe2Monsters.InArea(objects, Poe2Varieties.Value, level, Poe2MonsterLevels.Value, notes);
+        monsters = Poe2RarityMonsters(remote, id, monsters, packCells, packOf.Count == 0 ? 0 : packOf.Max() + 1, random, packRows);
+        monsters = Poe2BossMonsters(remote, id, monsters, level, random);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}: {monsters.Count} monsters " +
             string.Join(", ", monsters.Select(m => $"{m.VarietyId.Split('/')[^1]} ({m.Object.GridX}, {m.Object.GridY}) life {m.Object.Life}")));
@@ -418,6 +829,11 @@ partial class Program
     {
         bool transferred = Poe2Areas.CameFrom.TryRemove(ticket, out var came);
         ushort from = came?.From ?? 0;
+        if (Poe2ArrivalOverride is { } test && Poe2AreaId(hash) == test.Area)
+        {
+            Console.WriteLine($"[gateway] {remote} arrives at ({test.X}, {test.Y}) (Game_POE2_ARRIVE)");
+            return (test.X, test.Y);
+        }
         if (!transferred && Poe2SpawnOverride is { } at)
         {
             Console.WriteLine($"[gateway] {remote} logs in at ({at.X}, {at.Y}) (Game_POE2_SPAWN)");
@@ -438,6 +854,12 @@ partial class Program
         return InstanceSessionPoe2.G1TownSpawn;
     }
 
+    // Every entry into one area, logins and transfers alike, at a cell from env Game_POE2_ARRIVE ("G1_2:1138,1306": next
+    // to Clearfell's Rotting Guards), to test a fight without the walk there. A test aid, not a game rule.
+    static readonly (string Area, int X, int Y)? Poe2ArrivalOverride =
+        Environment.GetEnvironmentVariable("Game_POE2_ARRIVE")?.Split(':', ',') is [var area, var ax, var ay]
+            && int.TryParse(ax, out int arriveX) && int.TryParse(ay, out int arriveY) ? (area, arriveX, arriveY) : null;
+
     // A login's cell from env Game_POE2_SPAWN ("x,y"), for testing far from an area's entrance; transfers still arrive
     // by their exit.
     static readonly (int X, int Y)? Poe2SpawnOverride =
@@ -449,10 +871,11 @@ partial class Program
 
     // Auth moves the character to the destination and issues its ticket; 0x29 sends the client there (it reconnects
     // to this Gateway with that ticket).
+    // A seed (the capture tour) asks for a new instance with that seed: the destination's 0x1e carries it.
     static async Task TransferPoe2(string remote, uint ticket, ushort from, ushort area, bool byWaypoint, InstanceKeyring keyring,
-        Func<byte[], string?, Task> send)
+        Func<byte[], string?, Task> send, uint seed = 0)
     {
-        var r = await InstanceControl.CallAsync(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area });
+        var r = await InstanceControl.CallAsync(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area, New = seed != 0, Seed = seed });
         if (!r.Ok)
         {
             Console.WriteLine($"[gateway] {remote} transfer to 0x{area:x4} failed: {r.Error}");
@@ -494,18 +917,33 @@ partial class Program
     {
         InstanceProtocolPoe2.LocalPlayerId => "0x24 local player",
         InstanceProtocolPoe2.CreateObjectId => $"0x2f7 object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} ({message.Length} B)",
-        InstanceInventoriesPoe2.AddInventoryId => $"0xdf × {InstanceInventoriesPoe2.PlayerDefaults.Length} inventories",
+        InstanceInventoriesPoe2.AddInventoryId => $"0xdf × {message.Length / InstanceInventoriesPoe2.AddInventoryLength} inventories",
         InstanceProtocolPoe2.EnterAreaId => "0x23 enter area",
         InstanceProtocolPoe2.ChangeAreaId => $"0x2f1 change area to 0x{message[3] << 8 | message[4]:x4}",
         InstanceProtocolPoe2.FrameLengthId => $"0x2f5 frame length {message[2]} ms, then 0x2f4 every frame",
-        InstanceMovementPoe2.DirectionMoveEchoId => $"0x64 move echo {Convert.ToHexString(message, 13, message.Length - 13)}",
+        InstanceMovementPoe2.DirectionMoveEchoId => $"0x64 move echo {Convert.ToHexString(message, 13, message.Length - 13)}" +
+            $" object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x}",
+        InstanceSkillsPoe2.ActionStartedId => $"0x1c8 action 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
+            Convert.ToHexString(message, 13, message.Length - 13),
         InstanceProtocolPoe2.RemoveObjectId => $"0x2fa remove object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x}",
-        InstanceProgressionPoe2.ComponentUpdateId => $"0x2f9 component update ({message.Length} B)",
+        InstanceProgressionPoe2.ComponentUpdateId => $"0x2f9 component update ({message.Length} B) {Convert.ToHexString(message.AsSpan(13, Math.Min(message.Length - 13, 120)))}",
         InstanceNpcsPoe2.TalkId => $"0xa3 npc 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} mode 0x{message[13]:x2}",
-        InstanceNpcsPoe2.ShopWindowId => "0xaf buy window",
+        InstanceNpcsPoe2.ShopWindowId => $"0xaf buy window ({message.Length} B)",
         InstanceWaypointsPoe2.WaypointsId => $"0x5a waypoints {Convert.ToHexString(message, 7, InstanceWaypointsPoe2.BitsetLength)}",
-        InstanceWaypointsPoe2.OpenUiId => $"0x98 open ui kind {message[3]}",
+        InstanceWaypointsPoe2.OpenUiId => $"0x98 open ui kind {message[3]}" + (message[3] == InstanceStashPoe2.OpenStashUi ? " (stash)"
+            : message[3] == InstanceGuildPoe2.OpenGuildStashUi ? " (guild stash)" : ""),
+        InstanceStashPoe2.TabListId => $"0x14e stash tab list kind {message[3]}, {message[4] << 8 | message[5]} tabs",
         InstancePassivesPoe2.CharacterPassivesId => $"0x3a passive tree level {message[9]} class {message[10]} ({message.Length} B)",
+        InstanceShopPoe2.BalanceId => $"0x14a shop points {(uint)(message[3] << 24 | message[4] << 16 | message[5] << 8 | message[6])}",
+        InstanceShopPoe2.PurchaseResultId => $"0x141 purchase result {message[3] << 8 | message[4]}",
+        InstanceShopPoe2.OwnedId => $"0x227 owned list {message[^1]}: {(uint)(message[3] << 24 | message[4] << 16 | message[5] << 8 | message[6])} records",
+        InstanceShopPoe2.HideoutsId => "0x228 hideouts (none)",
+        InstanceShopPoe2.HideoutUnlocksId => "0x229 hideout unlocks (none)",
+        InstanceShopPoe2.WornId => $"0x226 worn cosmetics: {message[3]} records",
+        InstanceShopPoe2.ChatLineId => "0x18 chat line",
+        InstanceGuildPoe2.JoinedId => $"0x168 guild ({message.Length} B)",
+        InstanceGuildPoe2.LeftId => "0x169 left the guild",
+        InstanceGuildPoe2.DetailsId => $"0x16c guild details ({message.Length} B)",
         var id => $"0x{id:x}",
     };
 }

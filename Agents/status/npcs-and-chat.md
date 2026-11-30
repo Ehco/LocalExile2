@@ -49,6 +49,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   See [28](../docs/protocol/28-player-trade.md) §5.
   Mode integration refuses SSF, different leagues and terminal/departing owners at admission and settlement.
   Composed automated checks cover eligibility, item ownership and rollback when the second inventory save fails.
+- PoE2: the camp vendors' windows with their Supplies and Buyback tabs, buying and selling (click and Ctrl + click),
+  quest offers accepted at the talk's end, the Miller's reward, and tutorial hints marked done (C→S `0x23d`) seen live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 27, 41, 44, 50, 52.
 
 ## Partly working
 
@@ -84,6 +87,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   (their areas are not reachable/captured yet).
   Shops send one inventory per tab and their names in 0x8c.
   See [17](../docs/protocol/17-npcs.md) §5.
+- PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
+  `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
 
 ## Not working yet
 

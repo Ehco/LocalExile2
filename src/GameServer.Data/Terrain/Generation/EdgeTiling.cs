@@ -728,12 +728,13 @@ sealed class EdgeTiling(TileGraph graph, TileGrid grid, int offsetX, int offsetY
         var et = type(r.Edge);
         int s = et.Size;
         bool fixedPoints = et.N2;
+        // A wiggling type (.et +0x4d ≥ 1) takes its free points from the cell's position (0x140df93f0, PoE2 0x1421a6f80)
+        // instead of the curve, which is then not built (PoE2 0x1420c7520).
+        bool wiggle = !fixedPoints && et.Wiggle >= 1;
         List<(float X, float Y)>? curve = null;
-        if (!fixedPoints)
-        {
-            if (et.Wiggle != 0) throw new NotSupportedException($"edge wiggle ({et.Path}, 0x140df93f0) is not ported");
-            curve = r.Loop ? LoopCurve(r.Cells, s) : Curve(r.Cells, s);
-        }
+        if (!fixedPoints && !wiggle) curve = r.Loop ? LoopCurve(r.Cells, s) : Curve(r.Cells, s);
+        int Free((int X, int Y) cell, int side, int at) =>
+            wiggle ? DungeonTiler.WigglePoint(cell.X, cell.Y, side, s) : CurvePoint(side, curve![at], s);
         int pointIndex = -1;
         for (int i = 0; i < edgePoints.Count && pointIndex < 0; i++)
             if (string.Equals(edgePoints[i].Edge, r.Edge.Type, StringComparison.OrdinalIgnoreCase)) pointIndex = i;
@@ -751,8 +752,8 @@ sealed class EdgeTiling(TileGraph graph, TileGrid grid, int offsetX, int offsetY
             key.Edges[sPrev] = r.Edge.Type;
             if (!fixedPoints)
             {
-                key.PointA[sPrev] = (byte)(Entry(prev.X, prev.Y) is not null ? Match(cell, prev, sPrev, s) : CurvePoint(sPrev, curve![u - first], s));
-                key.PointA[sNext] = (byte)(Entry(next.X, next.Y) is not null ? Match(cell, next, sNext, s) : CurvePoint(sNext, curve![u - first + 1], s));
+                key.PointA[sPrev] = (byte)(Entry(prev.X, prev.Y) is not null ? Match(cell, prev, sPrev, s) : Free(cell, sPrev, u - first));
+                key.PointA[sNext] = (byte)(Entry(next.X, next.Y) is not null ? Match(cell, next, sNext, s) : Free(cell, sNext, u - first + 1));
             }
             else key.PointA[sNext] = key.PointA[sPrev] = (byte)(3 * s / 2);
             Grounds(key, sPrev, sNext, r.Edge, r.End != 0);

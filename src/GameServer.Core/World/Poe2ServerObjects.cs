@@ -19,7 +19,7 @@ public static class Poe2ServerObjects
     /// <param name="QuestFlagStates">[state, value, quest flag] rules, in .ot order.</param>
     /// <param name="Talk">The NPC's dialogue options (the NPCTalk rows of the NPCs row with the type's Id).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
-        JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null)
+        JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -38,7 +38,23 @@ public static class Poe2ServerObjects
     {
         if (!File.Exists(path)) return new Dictionary<string, ObjectType>();
         var rows = JsonSerializer.Deserialize<ObjectType[]>(File.ReadAllText(path), JsonOptions) ?? [];
-        return rows.ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
+        return WithBaseTalks(rows).ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // An NPC's variants (RenlyIntro, RenlyAfterIronCount, UnaAfterIronCount, ...) have NPCs rows of their own with no
+    // NPCTalk rows: the client offers the base NPC's options (the longest type id that prefixes the variant's, with
+    // options) and sends their indices (live 2026-11-29: RenlyIntro's "Devourer" quest was option 16, Renly's
+    // MudBurrower; with no options the server set no flags and the Miller's reward did nothing).
+    public static IEnumerable<ObjectType> WithBaseTalks(IReadOnlyList<ObjectType> rows)
+    {
+        foreach (var t in rows)
+        {
+            if (t.Talk is { Length: > 0 } || !t.Components.Contains("NPC")) { yield return t; continue; }
+            var baseType = rows.Where(b => b.Talk is { Length: > 0 } && b.Id.Length < t.Id.Length
+                    && t.Id.StartsWith(b.Id, StringComparison.OrdinalIgnoreCase))
+                .MaxBy(b => b.Id.Length);
+            yield return baseType is null ? t : t with { Talk = baseType.Talk };
+        }
     }
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -50,7 +66,7 @@ public static class Poe2ServerObjects
     /// <summary>A type's object at a cell, its states at their .ot defaults.</summary>
     public static ServerObjectPoe2 Of(ObjectType type, int x, int y, float rotation = 0, string? model = null) =>
         new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. type.States.Select(s => s.Default)])
-            { StateDefaults = type.States, StateRules = type.Rules, Talks = type.Talks };
+            { StateDefaults = type.States, StateRules = type.Rules, Talks = type.Talks, NpcRow = type.NpcRow };
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
     /// sets them for the player's flags); one note per type left out.</summary>
@@ -62,7 +78,7 @@ public static class Poe2ServerObjects
         foreach (var o in objects)
         {
             if (!types.TryGetValue(o.Type, out var t)) continue;
-            if (!ServerObjectPoe2.CanSerialize(t.Components))
+            if (!ServerObjectPoe2.CanSerialize(t.Id, t.Components))
             {
                 if (skipped.Add(t.Id)) notes.Add($"{t.Id}: components {string.Join(", ", t.Components)} not written");
                 continue;

@@ -20,7 +20,7 @@ public class InstanceSessionPoe2Tests
         Assert.True(session.InWorld);
         Assert.Equal(["0024", "02F7", "00DF", "0023", "02F5", "0066", "003A", "02DB"], sent.Select(m => Convert.ToHexString(m, 0, 2)));
         Assert.Equal(InstanceProtocolPoe2.SetLocalPlayer(InstanceSessionPoe2.DefaultPlayerId), sent[0]);
-        Assert.Equal(InstanceProtocolPoe2.EnterArea(InstanceSessionPoe2.DefaultPlayerId), sent[3]);
+        Assert.Equal(InstanceProtocolPoe2.EnterArea(InstanceStashPoe2.Tabs(), InstanceSessionPoe2.DefaultPlayerId), sent[3]);
         Assert.Equal(InstanceProtocolPoe2.FrameLength(InstanceSessionPoe2.FrameMs), sent[4]);
         Assert.Empty(session.Handle(AreaGenerated, 1));
     }
@@ -30,7 +30,9 @@ public class InstanceSessionPoe2Tests
     {
         var sent = NewSession().Handle(AreaGenerated, 0);
 
-        int expected = InstanceInventoriesPoe2.PlayerDefaults.Sum(s => InstanceInventoriesPoe2.AddInventory(InstanceInventoriesPoe2.InventoryId(s.Row), s).Length);
+        // Every row's inventory, then the stash tabs' (wave 47).
+        int expected = InstanceInventoriesPoe2.PlayerDefaults.Sum(s => InstanceInventoriesPoe2.AddInventory(InstanceInventoriesPoe2.InventoryId(s.Row), s).Length)
+            + InstanceStashPoe2.TabCount * InstanceInventoriesPoe2.AddInventoryLength;
         Assert.Equal(expected, sent[2].Length);
     }
 

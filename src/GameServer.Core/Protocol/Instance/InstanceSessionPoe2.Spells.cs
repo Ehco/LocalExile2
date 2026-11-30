@@ -1,0 +1,659 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// The player's spells (K1, PORTING-POE2.md wave 62), on K0's skill engine: every spell below is registered by its
+/// GrantedEffects Id (which a socketed gem and a weapon's own skill both answer to) and played from its gem level's
+/// values (<see cref="Poe2Spells.Resolve(Poe2Gems.Effect, Poe2Gems.Combat?)"/>). The engine pays the mana, checks the
+/// cooldown, echoes 0x1c8 and repeats a held use; the spell is released at <see cref="SpellRelease"/> of its cast time
+/// (Chaos Bolt's contact, wave 26) and then, by its <see cref="SpellKind"/>: projectiles fly and strike or pierce
+/// along their line (walls stop them) and explosions burst where they stop; areas, novas and chains hit at once or
+/// after their delay; ground effects, storms and orbs hit for their duration; damage over time ticks (one of a kind per
+/// monster, the stronger kept); held channels repeat. A hit is 0x1cd with the damage types in its flags
+/// (<see cref="SpellHitFlags"/>) then 0x1cf, through the engine's <c>HitMonster</c> (supports' hooks, the death).
+/// Elemental ailments are in InstanceSessionPoe2.SpellAilments.cs. The client draws the spells itself from the 0x1c8.
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    /// <summary>The spells K1 plays (<see cref="Poe2SpellKeys.All"/>).</summary>
+    public static IReadOnlyList<string> SpellKeys => Poe2SpellKeys.All;
+
+    static partial void RegisterSpellSkills(SkillRegistryPoe2 registry)
+    {
+        foreach (string key in SpellKeys)
+            registry.Add(key, Poe2SpellKeys.Channels.Contains(key)
+                ? new SkillBehaviourPoe2((s, cast) => s.SpellUse(cast)) { Echo = false, WhileMoving = true, Release = (s, cast) => s.SpellChannelEnd(cast) }
+                : new SkillBehaviourPoe2((s, cast) => s.SpellUse(cast)));
+    }
+
+    /// <summary>Cells per radius unit of the skill stats: a radius of 10 is one metre, and a cell is 250/23 world units
+    /// (a world unit is about a centimetre: the player walks 36 cells, about 3.9 m, a second; Clearfell is 1656 cells,
+    /// about 180 m, across). Every skill radius uses it now (<see cref="AreaCells"/>).</summary>
+    public const double CellsPerRadiusUnit = CellsPerAreaUnit;   // the shared convention (SkillEngine.cs AreaCells)
+
+    /// <summary>Cells added to a spell's radius for the error of the walk and monster estimates (ours).</summary>
+    public const double SpellSlack = 1.5;
+
+    /// <summary>The share of the cast at which a spell is released (Chaos Bolt's contact, wave 26).</summary>
+    public const double SpellRelease = SpellReleasePoint;
+
+    /// <summary>Total spread (degrees) of several projectiles of one cast (ours: PoE spreads them in a fan); Spark's
+    /// erratic sparks get <see cref="SparkSpreadDegrees"/>.</summary>
+    public const double SpellSpreadDegrees = 30, SparkSpreadDegrees = 70;
+
+    /// <summary>How far (cells) a chain jumps without the skill's own arc_chain_distance (ours).</summary>
+    public const double DefaultChainCells = 30;
+
+    // ---- the spell of a use ----
+
+    // The spells by (GrantedEffects Id, GEPL row).
+    private readonly Dictionary<(string Effect, uint Row), SpellDef?> _spellDefs = [];
+
+    // A cast as the spells keep it: the engine's cast, the spell, its damage and radius factors (the supports' more
+    // damage and area: the engine applies them to the attack hits only).
+    private sealed record SpellCast(SkillCastPoe2 Cast, SpellDef Def, double More, double Area)
+    {
+        public uint SkillId => Cast.SkillId;
+        public int? Target => Cast.Monster;
+        public (int X, int Y) Aim => Cast.Aim;
+    }
+
+    // The spell of a cast: the gem's effect and level, or for a weapon's own skill the gem table's entry of that effect
+    // at the GEPL row the weapon grants.
+    private SpellDef? SpellDefOf(SkillCastPoe2 cast)
+    {
+        var effect = cast.Effect;
+        var combat = cast.Combat;
+        if (effect is null)
+        {
+            if (_gemTable.Gems.FirstOrDefault(g => g.Effect.Id == cast.Key) is not { } gem) return null;
+            effect = gem.Effect;
+            combat = (gem.Levels.FirstOrDefault(l => l.EffectsPerLevelRow == cast.Skill.EffectsPerLevelRow) ?? gem.Levels.FirstOrDefault())?.Combat;
+        }
+        var key = (effect.Id, cast.Skill.EffectsPerLevelRow);
+        if (!_spellDefs.TryGetValue(key, out var def)) _spellDefs[key] = def = Poe2Spells.Resolve(effect, combat);
+        return def is { Kind: not SpellKind.None } && def.Main is not null ? def : null;
+    }
+
+    /// <summary>The spell a skill id would play (tests, logs): what its next use resolves to, or null.</summary>
+    public SpellDef? SpellOf(uint skillId)
+    {
+        lock (_lock)
+        {
+            if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill || BehaviourOf(skillId) is not { } found) return null;
+            return SpellDefOf(CastOf(skill, found.Key, 0, null, (1, 0), 0, false, found.Behaviour));
+        }
+    }
+
+    private static (double More, double Area) SpellSupports(SkillCastPoe2 cast)
+    {
+        double more = cast.DamageMore; int area = 0;
+        foreach (var s in InstanceGemsPoe2.SupportValues(cast.Supports))
+        {
+            more *= (100 + s.MoreDamage) / 100.0;
+            area += s.AreaIncrease;
+        }
+        return (more, cast.AreaMore * Math.Sqrt(Math.Max(0, 100 + area) / 100.0));
+    }
+
+    // ---- the use ----
+
+    // The engine has accepted a use (mana, cooldown, the action's time): the release is queued (cancellable: a new use
+    // before it drops the cast, as the client does; a walk does not). A channel's first use sends the action itself and
+    // its repeats none; Flameblast builds a stage per repeat and bursts on release.
+    private IEnumerable<byte[]> SpellUse(SkillCastPoe2 cast)
+    {
+        if (SpellDefOf(cast) is not { } def) return [];
+        var (more, area) = SpellSupports(cast);
+        var c = new SpellCast(cast, def, more, area);
+        var sent = new List<byte[]>();
+        if (Poe2SpellKeys.Channels.Contains(def.EffectId))
+        {
+            if (!cast.Repeat || _spellChannel?.SkillId != cast.SkillId)
+            {
+                (_spellChannel, _spellChannelStages) = (c, 0);
+                var at = cast.AimCell;
+                sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, cast.SkillId, cast.Flags,
+                    cast.Monster is not null ? cast.Target : null));
+            }
+            if (def.First.Stat("flameblast_maximum_stages") is int stages and > 0)
+            {
+                if (cast.Repeat) _spellChannelStages = Math.Min(stages, _spellChannelStages + 1);
+                return sent;
+            }
+        }
+        Schedule(cast.Start + cast.Seconds * SpellRelease, t => SpellReleaseAt(c, t), cancellable: true);
+        return sent;
+    }
+
+    // The held channel and Flameblast's stages built so far.
+    private SpellCast? _spellChannel;
+    private int _spellChannelStages;
+
+    // The button let go: the channel ends; Flameblast releases its energy round the player (radius 20 + 6 a stage units,
+    // +75 % damage a stage: charged_blast_spell_damage_+%_final_per_stack).
+    private IEnumerable<byte[]> SpellChannelEnd(SkillCastPoe2 cast)
+    {
+        var channel = _spellChannel;
+        int stages = _spellChannelStages;
+        (_spellChannel, _spellChannelStages) = (null, 0);
+        if (channel is not null) StartCooldown(channel.Cast);   // a channel's cooldown starts when it ends (UseRegistered)
+        if (channel is null || channel.Def.First.Stat("flameblast_maximum_stages") <= 0) return [];
+        double radius = (20 + stages * channel.Def.First.Stat("vaal_flameblast_radius_+_per_stage", 6)) * CellsPerRadiusUnit * channel.Area + SpellSlack;
+        double more = channel.More * (1 + stages * channel.Def.First.Stat("charged_blast_spell_damage_+%_final_per_stack") / 100.0);
+        return SpellHitArea(channel with { More = more }, channel.Def.Main!, Walk.Cell(cast.Now), radius, cast.Now);
+    }
+
+    // ---- what a spell does when it leaves ----
+
+    private IEnumerable<byte[]> SpellReleaseAt(SpellCast c, double now)
+    {
+        var from = Walk.Cell(now);
+        var def = c.Def;
+        var main = def.Main!;
+        double radius = SpellRadius(main.Radius > 0 ? main.Radius : def.First.Radius, c);
+        var at = SpellClamp(from, c.Aim, Poe2Spells.DefaultRange);
+        switch (def.Kind)
+        {
+            case SpellKind.Projectile:
+                SpellLaunch(c, main, (from.X, from.Y), c.Aim, main.Projectiles + c.Cast.ExtraProjectiles, now);
+                return [];
+            case SpellKind.Area or SpellKind.Storm when main.Hit.Count == 0 && main.Dot.Count > 0:
+                // Only a damage over time (Profane Ritual, Tornado): a burning circle at the aim for its duration.
+                SpellAddGround(new((at.X, at.Y), (at.X, at.Y), radius, [.. main.Dot.Select(d => (d.Type, d.PerSecond * c.More))],
+                    now + Math.Max(1000, main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs) / 1000.0, $"ground:{c.SkillId}"), 1, now);
+                return [];
+            case SpellKind.Area:
+            {
+                int delayMs = def.First.Stat("base_skill_detonation_time") + def.First.Stat("comet_fall_time_ms");
+                if (delayMs <= 0) return SpellHitArea(c, main, at, radius, now);
+                Schedule(now + delayMs / 1000.0, t => SpellHitArea(c, main, at, radius, t));
+                return [];
+            }
+            case SpellKind.Nova:
+                return SpellHitArea(c, main, from, radius, now);
+            case SpellKind.Chain:
+                return SpellChain(c, main, from, c.Target, at, Math.Max(0, main.Chains), now);
+            case SpellKind.Ground:
+                return SpellWall(c, from, now);
+            case SpellKind.Storm:
+                SpellStorm(c, at, now);
+                return [];
+            case SpellKind.Orb:
+                SpellOrb(c, at, now);
+                return [];
+            case SpellKind.Channel:
+                // A cast of a channel let go before its release does nothing.
+                return _spellChannel?.SkillId == c.SkillId ? SpellCone(c, main, from, now) : [];
+            case SpellKind.Contagion:
+                return SpellContagion(c, main, at, radius, now);
+            case SpellKind.Bomb:
+                return SpellPlantBomb(c, at, now);
+            case SpellKind.Travel:
+                return SpellWarp(c, main, at, radius, now);
+            default:
+                return [];
+        }
+    }
+
+    private static double SpellRadius(int units, SpellCast c) => units * CellsPerRadiusUnit * c.Area + SpellSlack;
+
+    private static (int X, int Y) SpellClamp((int X, int Y) from, (int X, int Y) aim, double range)
+    {
+        double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
+        if (length <= range) return (from.X + aim.X, from.Y + aim.Y);
+        return ((int)Math.Round(from.X + aim.X * range / length), (int)Math.Round(from.Y + aim.Y * range / length));
+    }
+
+    // ---- projectiles ----
+
+    /// <summary>A spell's projectile speed in cells per second (<see cref="Poe2Spells.ProjectileSpeeds"/>).</summary>
+    public static double SpellProjectileSpeed(SpellDef def) =>
+        Poe2Spells.ProjectileSpeeds.GetValueOrDefault(def.EffectId, Poe2Spells.DefaultProjectileSpeed) / UnitsPerCell;
+
+    // How far a spell's projectiles fly (cells): projectile_maximum_range_override, else its duration at its speed (Spark,
+    // Frostbolt; at most 150), else the default range.
+    private static double SpellProjectileRange(SpellDef def, SpellPayload part, double speed)
+    {
+        int over = def.First.Stat("projectile_maximum_range_override");
+        if (over > 0) return over * CellsPerRadiusUnit;
+        int ms = part.DurationMs > 0 ? part.DurationMs : def.First.DurationMs;
+        return ms > 0 ? Math.Min(150, speed * ms / 1000.0) : Poe2Spells.DefaultRange;
+    }
+
+    // n projectiles from `origin` towards `aim` (relative): the first along the aim, the others alternately either side
+    // of it over the spread; all round for a nova of projectiles.
+    private void SpellLaunch(SpellCast c, SpellPayload part, (double X, double Y) origin, (int X, int Y) aim, int n, double now)
+    {
+        double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
+        double angle = length == 0 ? Math.PI / 2 : Math.Atan2(aim.Y, aim.X);
+        bool round = part.Has("projectiles_nova");
+        double spread = (c.Def.EffectId == "SparkPlayer" ? SparkSpreadDegrees : SpellSpreadDegrees) * Math.PI / 180;
+        double speed = SpellProjectileSpeed(c.Def), range = SpellProjectileRange(c.Def, part, speed);
+        n = Math.Max(1, n);
+        for (int k = 0; k < n; k++)
+        {
+            double step = n == 1 ? 0 : spread / (n - 1), side = k == 0 ? 0 : (k % 2 == 1 ? 1 : -1) * ((k + 1) / 2) * step;
+            double a = round ? angle + Math.Tau * k / n : angle + side;
+            SpellFly(c, part, origin, (Math.Cos(a), Math.Sin(a)), speed, range, now);
+        }
+    }
+
+    // One projectile's flight, decided now from the monsters' estimated positions along the way: it strikes the first
+    // live monster within ProjectileWidth (each once: a piercing one goes on), a wall stops it, and an explosion part
+    // bursts where it stops. Ball Lightning does not strike: it discharges at the nearest monster in its radius every
+    // ball_lightning_base_hit_frequency_ms.
+    private void SpellFly(SpellCast c, SpellPayload part, (double X, double Y) origin, (double X, double Y) dir, double speed, double range, double now)
+    {
+        bool pierce = part.Has("always_pierce") || c.Def.First.Has("always_pierce");
+        int pulseMs = c.Def.First.Stat("ball_lightning_base_hit_frequency_ms");
+        if (pulseMs > 0)
+        {
+            double radius = SpellRadius(c.Def.First.Radius, c);
+            for (double t = pulseMs / 1000.0; t * speed <= range; t += pulseMs / 1000.0)
+            {
+                double along = t * speed;
+                (double X, double Y) p = (origin.X + dir.X * along, origin.Y + dir.Y * along);
+                Schedule(now + t, at => SpellNearest(((int)Math.Round(p.X), (int)Math.Round(p.Y)), radius, [], at) is int m
+                    ? SpellHit(c, part, m, p, at) : []);
+            }
+            return;
+        }
+        var struck = new HashSet<int>();
+        double end = range;
+        for (double along = 0; along <= range; along += FlightStep)
+        {
+            double t = now + along / speed, bx = origin.X + dir.X * along, by = origin.Y + dir.Y * along;
+            if (_walkable is { } walkable && along > 2 && !walkable((int)Math.Floor(bx), (int)Math.Floor(by))) { end = along; break; }
+            int? hit = null;
+            for (int i = 0; i < _monsters.Count && hit is null; i++)
+            {
+                if (!MonsterAlive(i) || struck.Contains(i)) continue;
+                var m = MonsterPosition(i, t);
+                if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) hit = i;
+            }
+            if (hit is not int monster) continue;
+            struck.Add(monster);
+            Provoke(monster);
+            Schedule(t, at => SpellHit(c, part, monster, origin, at));
+            if (!pierce) { end = along; break; }
+        }
+        // Fireball's ring of secondary projectiles needs a Fire Infusion (not modelled), so it is not launched.
+        if (c.Def.Explosion is not { } explosion) return;
+        (double X, double Y) stop = (origin.X + dir.X * end, origin.Y + dir.Y * end);
+        var damage = explosion.Hit.Count > 0 ? explosion : part;
+        double blast = SpellRadius(explosion.Radius, c);
+        Schedule(now + end / speed, at => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, at));
+    }
+
+    // ---- areas, chains, cones ----
+
+    // Every live monster within `radius` cells of `centre` takes the part's hit.
+    private IEnumerable<byte[]> SpellHitArea(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now)
+    {
+        var sent = new List<byte[]>();
+        for (int i = 0; i < _monsters.Count; i++)
+            if (MonsterAlive(i) && Distance(MonsterCell(i, now), centre) <= radius) sent.AddRange(SpellHit(c, part, i, (centre.X, centre.Y), now));
+        return sent;
+    }
+
+    // Arc: the monster aimed at, or the live one nearest the aimed cell (half the cast range), else the nearest to the
+    // player, then `chains` jumps, each to the nearest monster not struck yet within the chain distance of the last.
+    private IEnumerable<byte[]> SpellChain(SpellCast c, SpellPayload part, (int X, int Y) from, int? target, (int X, int Y) aimed, int chains, double now)
+    {
+        int? first = target is int t && MonsterAlive(t) ? t : SpellNearest(aimed, Poe2Spells.DefaultRange / 2.0, [], now)
+            ?? SpellNearest(from, Poe2Spells.DefaultRange, [], now);
+        if (first is not int current) return [];
+        var sent = new List<byte[]>();
+        var struck = new HashSet<int> { current };
+        double reach = c.Def.First.Stat("arc_chain_distance") is int d and > 0 ? d * CellsPerRadiusUnit : DefaultChainCells;
+        (double X, double Y) origin = (from.X, from.Y);
+        for (int k = 0; ; k++)
+        {
+            sent.AddRange(SpellHit(c, part, current, origin, now));
+            if (k >= chains) break;
+            var at = MonsterCell(current, now);
+            if (SpellNearest(at, reach, struck, now) is not int next) break;
+            origin = (at.X, at.Y);
+            struck.Add(current = next);
+        }
+        return sent;
+    }
+
+    private int? SpellNearest((int X, int Y) at, double within, HashSet<int> except, double now)
+    {
+        int? best = null; double bestD = double.MaxValue;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (!MonsterAlive(i) || except.Contains(i)) continue;
+            double d = Distance(MonsterCell(i, now), at);
+            if (d <= within && d < bestD) (best, bestD) = (i, d);
+        }
+        return best;
+    }
+
+    // Incinerate: the monsters in a cone in front of the player (incinerate_cone_angle each side of the aim, the radius
+    // long) take the hit and burn (the part's damage over time) while they stay in it.
+    private IEnumerable<byte[]> SpellCone(SpellCast c, SpellPayload part, (int X, int Y) from, double now)
+    {
+        double radius = SpellRadius(part.Radius > 0 ? part.Radius : 30, c);
+        double half = Math.Max(15, c.Def.First.Stat("incinerate_cone_angle", 30));
+        var aim = _spellChannel?.Cast.SkillId == c.SkillId && _heldCast is { } held ? held.Aim : c.Aim;
+        var sent = new List<byte[]>();
+        foreach (int i in MonstersInCone((from.X, from.Y), (aim.X, aim.Y), radius, half, now))
+        {
+            sent.AddRange(SpellHit(c, part, i, (from.X, from.Y), now));
+            foreach (var (type, perSecond) in part.Dot) sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + 1, now));
+        }
+        return sent;
+    }
+
+    // ---- ground effects, storms, orbs ----
+
+    // A ground effect: a segment (a wall across the aim, Flame Wall) or a circle, burning the monsters in it.
+    private sealed record SpellGround((double X, double Y) A, (double X, double Y) B, double Radius,
+        IReadOnlyList<(Poe2DamageType Type, double PerSecond)> Dot, double Until, string Key);
+
+    private readonly List<SpellGround> _spellGrounds = [];
+
+    /// <summary>Spell ground effects burning now (tests).</summary>
+    public int SpellGroundEffects { get { lock (_lock) return _spellGrounds.Count; } }
+
+    // Flame Wall: a wall of wall_maximum_length across the aim, the aim (at least console_cast_on_self_custom_range) away;
+    // its hit on the monsters in it, then its burn for its duration.
+    private IEnumerable<byte[]> SpellWall(SpellCast c, (int X, int Y) from, double now)
+    {
+        var def = c.Def;
+        var main = def.Main!;
+        double length = Math.Sqrt((double)c.Aim.X * c.Aim.X + (double)c.Aim.Y * c.Aim.Y);
+        (double X, double Y) dir = length == 0 ? (1, 0) : (c.Aim.X / length, c.Aim.Y / length);
+        double distance = Math.Clamp(length, def.First.Stat("console_cast_on_self_custom_range", 15) * CellsPerRadiusUnit, Poe2Spells.DefaultRange);
+        (double X, double Y) centre = (from.X + dir.X * distance, from.Y + dir.Y * distance);
+        double half = main.Stat("wall_maximum_length", 50) * CellsPerRadiusUnit * c.Area / 2;
+        (double X, double Y) a = (centre.X - dir.Y * half, centre.Y + dir.X * half), b = (centre.X + dir.Y * half, centre.Y - dir.X * half);
+        double width = 2 + SpellSlack;
+        var sent = new List<byte[]>();
+        if (main.Hit.Count > 0)
+            foreach (int i in MonstersOnSegment(a, b, width, now)) sent.AddRange(SpellHit(c, main, i, centre, now));
+        var dot = (def.DotPart ?? main).Dot.Select(d => (d.Type, d.PerSecond * c.More)).ToList();
+        int ms = main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs;
+        if (dot.Count > 0 && ms > 0)
+            SpellAddGround(new(a, b, width, dot, now + ms / 1000.0, $"ground:{c.SkillId}"), def.First.Stat("number_of_allowed_firewalls", 3), now);
+        return sent;
+    }
+
+    // A new ground effect; the oldest of the same skill goes past the skill's limit.
+    private void SpellAddGround(SpellGround g, int limit, double now)
+    {
+        var same = _spellGrounds.Where(x => x.Key == g.Key).ToList();
+        while (same.Count >= Math.Max(1, limit)) { _spellGrounds.Remove(same[0]); same.RemoveAt(0); }
+        _spellGrounds.Add(g);
+        SpellWakeTick(now);
+    }
+
+    private static double SpellSegmentDistance((double X, double Y) p, (double X, double Y) a, (double X, double Y) b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, l2 = dx * dx + dy * dy;
+        double t = l2 == 0 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / l2, 0, 1);
+        double x = a.X + dx * t - p.X, y = a.Y + dy * t - p.Y;
+        return Math.Sqrt(x * x + y * y);
+    }
+
+    // A storm at `centre` for its duration: a bolt every interval at a random monster in the storm (else at random in
+    // it), hitting round where it falls (after firestorm_fall_time_ms). The storm is the larger radius, a bolt the
+    // smaller.
+    private void SpellStorm(SpellCast c, (int X, int Y) centre, double now)
+    {
+        var p = c.Def.First;
+        int r1 = p.Radius, r2 = p.SecondaryRadius;
+        double storm = SpellRadius(Math.Max(r1, r2), c), bolt = SpellRadius(r2 > 0 && r1 > 0 ? Math.Min(r1, r2) : 8, c);
+        int interval = p.Stat("lightning_storm_hit_frequency_ms") is int f and > 0 ? f
+            : p.Stat("fire_storm_fireball_delay_ms") is int g and > 0 ? g : p.Stat("rain_hit_delay_ms", 250);
+        int fall = p.Stat("firestorm_fall_time_ms");
+        double until = now + Math.Max(1000, p.DurationMs) / 1000.0;
+        var main = c.Def.Main!;
+        for (double t = now + interval / 1000.0; t <= until; t += interval / 1000.0)
+            Schedule(t + fall / 1000.0, at =>
+            {
+                var inside = Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && Distance(MonsterCell(i, at), centre) <= storm).ToList();
+                (int X, int Y) spot = inside.Count > 0 ? MonsterCell(inside[_random.Next(inside.Count)], at)
+                    : (centre.X + _random.Next(-(int)storm, (int)storm + 1) / 2, centre.Y + _random.Next(-(int)storm, (int)storm + 1) / 2);
+                return SpellHitArea(c, main, spot, bolt, at);
+            });
+    }
+
+    // An orb at `centre` for its duration: Orb of Storms strikes the nearest monster in its radius with a chaining bolt
+    // every orb_of_storms_base_bolt_frequency_ms (at most orb_of_storms_maximum_number_of_hits); Solar Orb pulses round
+    // itself every solar_orb_base_pulse_frequency_ms.
+    private void SpellOrb(SpellCast c, (int X, int Y) centre, double now)
+    {
+        var p = c.Def.First;
+        var main = c.Def.Main!;
+        int interval = p.Stat("orb_of_storms_base_bolt_frequency_ms") is int a and > 0 ? a : p.Stat("solar_orb_base_pulse_frequency_ms", 1000);
+        int hits = p.Stat("orb_of_storms_maximum_number_of_hits", int.MaxValue);
+        double until = now + Math.Max(1000, p.DurationMs) / 1000.0, radius = SpellRadius(p.Radius, c);
+        int k = 0;
+        for (double t = now + Math.Min(interval, 1000) / 1000.0; t <= until && k < hits; t += interval / 1000.0, k++)
+            Schedule(t, at => main.Chains > 0
+                ? SpellNearest(centre, radius, [], at) is int first ? SpellChain(c, main, centre, first, centre, main.Chains, at) : []
+                : SpellHitArea(c, main, centre, radius, at));
+    }
+
+    // ---- damage over time debuffs: Contagion, Essence Drain, ignite, the ground ----
+
+    private sealed class SpellDot
+    {
+        public required int Monster;
+        public required string Key;
+        public double PerSecond, Until, Due;
+        public SpellCast? Spreads;
+    }
+
+    private readonly List<SpellDot> _spellDots = [];
+
+    /// <summary>The spells' damage over time on the i-th monster now, per second (tests).</summary>
+    public double MonsterSpellDot(int i) { lock (_lock) return _spellDots.Where(d => d.Monster == i).Sum(d => d.PerSecond); }
+
+    // A damage over time on a monster: one of a key at a time (PoE: the same skill's debuff does not stack), the stronger
+    // kept, the duration refreshed; its buff when it has one (ignited, contagion).
+    private IEnumerable<byte[]> SpellAddDot(int monster, string key, double perSecond, double until, double now, string? buff = null,
+        SpellCast? spreads = null)
+    {
+        var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
+        if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key });
+        dot.PerSecond = Math.Max(dot.PerSecond, perSecond);
+        dot.Until = Math.Max(dot.Until, until);
+        dot.Spreads ??= spreads;
+        SpellWakeTick(now);
+        return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0);
+    }
+
+    // Contagion: every monster in the area gets its chaos damage over time; a monster that dies with it passes it on to
+    // the monsters round it.
+    private IEnumerable<byte[]> SpellContagion(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now)
+    {
+        var sent = new List<byte[]>();
+        for (int i = 0; i < _monsters.Count; i++)
+            if (MonsterAlive(i) && Distance(MonsterCell(i, now), centre) <= radius)
+            {
+                Provoke(i);
+                if (part.Hit.Count > 0) sent.AddRange(SpellHit(c, part, i, (centre.X, centre.Y), now));
+                sent.AddRange(SpellInfect(c, part, i, now));
+            }
+        return sent;
+    }
+
+    private IEnumerable<byte[]> SpellInfect(SpellCast c, SpellPayload part, int i, double now)
+    {
+        int ms = part.DurationMs > 0 ? part.DurationMs : c.Def.First.DurationMs;
+        var sent = new List<byte[]>();
+        foreach (var (type, perSecond) in part.Dot)
+            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c));
+        return sent;
+    }
+
+    // The bombs (Living Bomb) and the periodic work: damage over time and ground effects every DotTickSeconds, while any
+    // is there (a scheduled entry of the engine; no tick of its own).
+    private bool _spellTicking;
+
+    private void SpellWakeTick(double now)
+    {
+        if (_spellTicking) return;
+        _spellTicking = true;
+        Schedule(now + DotTickSeconds, SpellDotTick);
+    }
+
+    private IEnumerable<byte[]> SpellDotTick(double now)
+    {
+        var sent = new List<byte[]>();
+        double dt = DotTickSeconds;
+        foreach (var g in _spellGrounds.ToList())
+        {
+            if (now >= g.Until) { _spellGrounds.Remove(g); continue; }
+            for (int i = 0; i < _monsters.Count; i++)
+                if (MonsterAlive(i) && SpellSegmentDistance(MonsterPosition(i, now), g.A, g.B) <= g.Radius)
+                    foreach (var (type, perSecond) in g.Dot) sent.AddRange(SpellAddDot(i, $"{g.Key}:{type}", perSecond, now + dt, now));
+        }
+        var accrued = new Dictionary<int, double>();
+        foreach (var d in _spellDots.ToList())
+        {
+            if (!MonsterAlive(d.Monster))
+            {
+                _spellDots.Remove(d);
+                if (d.Spreads is { } c) sent.AddRange(SpellSpread(c, d.Monster, now));
+                continue;
+            }
+            d.Due += d.PerSecond * Math.Min(dt, Math.Max(0, d.Until - (now - dt)));
+            if (d.Due >= 1)
+            {
+                accrued[d.Monster] = accrued.GetValueOrDefault(d.Monster) + Math.Floor(d.Due);
+                d.Due -= Math.Floor(d.Due);
+            }
+            if (now >= d.Until) _spellDots.Remove(d);
+        }
+        foreach (var (i, damage) in accrued)
+        {
+            if (!MonsterAlive(i)) continue;
+            sent.AddRange(DamageMonsterQuietly(i, (int)damage, now));
+            if (MonsterAlive(i)) continue;
+            foreach (var d in _spellDots.Where(d => d.Monster == i && d.Spreads is not null).ToList())
+            {
+                _spellDots.Remove(d);
+                sent.AddRange(SpellSpread(d.Spreads!, i, now));
+            }
+        }
+        sent.AddRange(SpellBombTick(now));
+        _spellTicking = false;
+        if (_spellDots.Count > 0 || _spellGrounds.Count > 0 || _spellBombs.Count > 0) SpellWakeTick(now);
+        return sent;
+    }
+
+    private IEnumerable<byte[]> SpellSpread(SpellCast c, int dead, double now)
+    {
+        double radius = SpellRadius(c.Def.First.Radius, c);
+        var at = MonsterCell(dead, now);
+        var sent = new List<byte[]>();
+        for (int i = 0; i < _monsters.Count; i++)
+            if (i != dead && MonsterAlive(i) && Distance(MonsterCell(i, now), at) <= radius) sent.AddRange(SpellInfect(c, c.Def.Main!, i, now));
+        return sent;
+    }
+
+    // ---- Living Bomb, Lightning Warp ----
+
+    private sealed record SpellBomb(int Monster, SpellCast Cast, double Until);
+
+    private readonly List<SpellBomb> _spellBombs = [];
+
+    // The bomb goes into the monster aimed at, or the one nearest the aimed cell (within 10 cells); as many at a time as
+    // living_bomb_base_number_of_bombs_allowed (the oldest goes).
+    private IEnumerable<byte[]> SpellPlantBomb(SpellCast c, (int X, int Y) at, double now)
+    {
+        int? monster = c.Target is int t && MonsterAlive(t) ? t : SpellNearest(at, 10, [], now);
+        if (monster is not int m) return [];
+        int limit = Math.Max(1, c.Def.First.Stat("living_bomb_base_number_of_bombs_allowed", 1));
+        while (_spellBombs.Count(b => b.Cast.SkillId == c.SkillId) >= limit) _spellBombs.Remove(_spellBombs.First(b => b.Cast.SkillId == c.SkillId));
+        Provoke(m);
+        _spellBombs.Add(new(m, c, now + Math.Max(1000, c.Def.First.DurationMs) / 1000.0));
+        SpellWakeTick(now);
+        return [];
+    }
+
+    // A bomb explodes round its monster when its duration ends or the monster dies (PoE2's damage threshold, 200 % of the
+    // ailment threshold, is not modelled: a kill is the usual way).
+    private IEnumerable<byte[]> SpellBombTick(double now)
+    {
+        var sent = new List<byte[]>();
+        foreach (var b in _spellBombs.ToList())
+        {
+            if (now < b.Until && MonsterAlive(b.Monster)) continue;
+            _spellBombs.Remove(b);
+            sent.AddRange(SpellHitArea(b.Cast, b.Cast.Def.Main!, MonsterCell(b.Monster, now), SpellRadius(b.Cast.Def.First.Radius, b.Cast), now));
+        }
+        return sent;
+    }
+
+    // Lightning Warp: an explosion round the monster aimed at (or nearest the aim). PoE2 teleports the player into a
+    // target under the cull threshold; the server does not move the player (the client's own move is not known).
+    private IEnumerable<byte[]> SpellWarp(SpellCast c, SpellPayload part, (int X, int Y) at, double radius, double now)
+    {
+        int? monster = c.Target is int t && MonsterAlive(t) ? t : SpellNearest(at, 15, [], now);
+        return SpellHitArea(c, part, monster is int m ? MonsterCell(m, now) : at, radius, now);
+    }
+
+    // ---- the hit ----
+
+    /// <summary>The action hit flags of a spell hit: damage dealt (0x4000), a spell (0x0080) and bit 1 &lt;&lt; type per
+    /// damage type (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos 0x10: Chaos Bolt's 0x4090 of wave 26 and
+    /// the melee hits' physical bit 0x01 fit it; not seen live for the others).</summary>
+    public static ushort SpellHitFlags(IEnumerable<Poe2DamageType> types) =>
+        (ushort)(0x4080 | types.Aggregate(0, (f, t) => f | 1 << (int)t));
+
+    // One spell hit on the i-th monster: each element rolled and scaled, the engine's hit (0x1cd with the elements'
+    // flags, 0x1cf, the death), the cull, the ailments, and the spell's damage over time on it (Essence Drain).
+    private IEnumerable<byte[]> SpellHit(SpellCast c, SpellPayload part, int i, (double X, double Y) from, double now)
+    {
+        if (!MonsterAlive(i) || part.Hit.Count == 0) return [];
+        var rolled = part.Hit.Select(h => (h.Type, Amount: (int)Math.Round(Roll((h.Minimum, h.Maximum)) * c.More, MidpointRounding.AwayFromZero))).ToList();
+        var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
+            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct())));
+        if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
+            || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
+            && _monsterLife[i] * 10 <= SpellMaximumLife(i))
+            sent.AddRange(DamageMonsterQuietly(i, _monsterLife[i], now));
+        if (MonsterAlive(i)) sent.AddRange(SpellApplyAilments(c, part, i, rolled, now));
+        if (part == c.Def.Main && c.Def.Kind == SpellKind.Projectile && c.Def.DotPart is { } dotPart && dotPart != part && MonsterAlive(i))
+            foreach (var (type, perSecond) in dotPart.Dot)
+                sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + Math.Max(1000, dotPart.DurationMs) / 1000.0, now));
+        return sent;
+    }
+
+    private int SpellMaximumLife(int i) => Math.Max(1, (int)_monsters[i].Object.Life);
+}
+
+/// <summary>The keys of K1's spells in the skill registry (their own type: a static field of the session would not be set
+/// yet when the registry is built in the session's type initializer).</summary>
+public static class Poe2SpellKeys
+{
+    /// <summary>The spells K1 plays, by GrantedEffects Id: the skill gems' and the weapons' own (staves, wands; Chaos
+    /// Bolt stays on its live-tested path of wave 26).</summary>
+    public static readonly IReadOnlyList<string> All =
+    [
+        // Skill gems (tier 1 to 13).
+        "SparkPlayer", "IceNovaPlayer", "FrostBombPlayer", "FlameWallPlayer", "ContagionPlayer", "VolcanoPlayer", "EntanglePlayer",
+        "BoneCagePlayer", "EssenceDrainPlayer", "FireballPlayer", "FrostDartsPlayer", "LivingBombPlayer", "OrbOfStormsPlayer",
+        "ArcPlayer", "BonestormPlayer", "EmberFusilladePlayer", "FrostboltPlayer", "SnapPlayer", "ThunderstormPlayer",
+        "DetonateDeadPlayer", "ProfaneRitualPlayer", "FrostWallPlayer", "IncineratePlayer", "LightningWarpPlayer",
+        "ThrashingVinesPlayer", "BallLightningPlayer", "CometPlayer", "FirestormPlayer", "HexblastPlayer", "TornadoPlayer",
+        "EyeOfWinterPlayer", "FlameblastPlayer", "LightningConduitPlayer",
+        // The weapons' own spells (ItemInherentSkills) and the other player spells of gems.json.
+        "FireboltPlayer", "FreezingShardsPlayer", "LightningBoltPlayer", "SolarOrbPlayer", "ReapPlayer", "SoulrendPlayer",
+        "EnervatingNovaPlayer", "BoneBlastPlayer", "PowerSiphonPlayer", "VolatileDeadPlayer", "CorpseCloudPlayer",
+        "ExsanguinatePlayer", "CoilingBoltsPlayer", "IcestormPlayer", "FrostflameNovaPlayer", "MomentOfVulnerabilityPlayer",
+        "GrimPillarsPlayer", "BitterDeadPlayer", "DetonateLivingPlayer", "VileDisruptionPlayer", "HisWinnowingFlamePlayer",
+        "HisFoulEmergencePlayer", "ScatteringCalamityPlayer",
+    ];
+
+    /// <summary>The channelled spells: one action for the whole hold (the engine's echo off, the first use sends it).</summary>
+    public static readonly IReadOnlySet<string> Channels = new HashSet<string> { "IncineratePlayer", "FlameblastPlayer" };
+}

@@ -6,6 +6,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 Nothing yet.
+- PoE2: gem cutting and upgrading a socketed gem with an uncut gem (`0x60` into the skill slots) seen live; the gem's
+  attribute requirement passes once the requirement stats are sent.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 30, 46.
 
 ## Partly working
 
@@ -131,6 +134,9 @@ Nothing yet.
   a level-up refused at character level 31 (Fireball level 10 needs 32) and with 70 Int (needs 75);
   `/gem_xp <amount|near>` sets the experience.
   Not checked: a gem in the inventory (not socketed), which sent nothing in the captures.
+- PoE2: a gem's level is sent as its item experience (supports as their level), which the skill panel should show;
+  support compatibility follows the game's skill types; not seen live since the change.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) wave 46 follow-up.
 
 ## Not working yet
 

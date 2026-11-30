@@ -16,6 +16,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// keeps the server's value: the states follow the player's quest flags, <see cref="ForFlags"/>);</item>
 /// <item>BaseEvents, Pathfinding, Functions: no data. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
+/// <item>ControlZone: no data, written for checkpoints only (<see cref="ControlZoneTypes"/>). Its .ot section is empty
+/// (CheckpointBase.ot: <c>ControlZone { }</c>); PoE1's reader is a bare ret (Agents/docs/re/components.md); in build
+/// 26744644 the .ot type's vtable `0x1433b7bc8` (name getter `0x1416f4a40` → "ControlZone") builds the component
+/// with slot 19 `0x141702c90`, whose vtable `0x1433cea10` has `ret 0` (`0x14010c9b0`) in every slot from 12 to 23,
+/// the creation and update readers included. Not yet seen live.</item>
 /// </list>
 /// Then the tasks byte. The flags byte 0x02 puts the object in the wake zone (wave 20).
 /// </summary>
@@ -26,15 +31,85 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Pathfinding",
          "Transitionable", "StateMachine", "Functions", "HideoutDoodad"];
 
-    /// <summary>Whether <see cref="Blob"/> can write a type with these components.</summary>
+    /// <summary>The checkpoint type (CheckpointBase.ot), which the level places 5 times in Clearfell and 6 in the Grelwood.</summary>
+    public const string CheckpointPath = "Metadata/MiscellaneousObjects/Checkpoint";
+
+    /// <summary>The types whose ControlZone is written (no data): the checkpoints (seen live in Clearfell) and RenlyIntro,
+    /// the blacksmith the camp shows first (left out, the camp had no blacksmith for "talk to the blacksmith", live
+    /// 2026-11-29).</summary>
+    public const string RenlyIntroPath = "Metadata/NPC/Four_Act1/RenlyIntro";
+
+    public static readonly IReadOnlySet<string> ControlZoneTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CheckpointPath, RenlyIntroPath };
+
+    /// <summary>Whether <see cref="Blob"/> can write a type with these components (ControlZone not included).</summary>
     public static bool CanSerialize(IReadOnlyList<string> components) => components.Count > 0 &&
         components[0] == "Positioned" && components.All(Supported.Contains);
+
+    /// <summary>Whether <see cref="Blob"/> can write this type: <see cref="CanSerialize(IReadOnlyList{string})"/>, and a
+    /// ControlZone for the <see cref="ControlZoneTypes"/>.</summary>
+    public static bool CanSerialize(string typePath, IReadOnlyList<string> components) => components.Count > 0 &&
+        components[0] == "Positioned" && components.All(c => Supported.Contains(c) || c == "ControlZone" && ControlZoneTypes.Contains(typePath));
 
     /// <summary>Whether the type talks (has the NPC component).</summary>
     public bool IsNpc => Components.Contains("NPC");
 
     /// <summary>Whether the type is a waypoint (opens the World panel).</summary>
-    public bool IsWaypoint => TypePath.EndsWith("/Waypoint", StringComparison.Ordinal);
+    // Waypoint.ot and its variants (the Grelwood's Waypoint_LongActivationRadius: missed by the exact name, it was never
+    // activated nor saved, live 2026-11-29).
+    public bool IsWaypoint => TypePath[(TypePath.LastIndexOf('/') + 1)..] is var name
+        && (name == "Waypoint" || name.StartsWith("Waypoint_", StringComparison.Ordinal));
+
+    /// <summary>The personal stash's type (Stash.ot).</summary>
+    public const string StashPath = "Metadata/MiscellaneousObjects/Stash";
+
+    /// <summary>Whether the type is the personal stash (<see cref="StashPath"/>): a click opens the stash panel.</summary>
+    public bool IsStash => string.Equals(TypePath, StashPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The guild stash's type (GuildStash.ot), placed in the camp beside the stash (wave 60).</summary>
+    public const string GuildStashPath = "Metadata/MiscellaneousObjects/GuildStash";
+
+    /// <summary>Whether the type is the guild stash: with guilds on, a click opens the guild stash panel.</summary>
+    public bool IsGuildStash => string.Equals(TypePath, GuildStashPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the type is a checkpoint (<see cref="CheckpointPath"/>).</summary>
+    public bool IsCheckpoint => string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
+    /// index a component update (S→C 0x2f9) names; -1 without it.</summary>
+    public int ComponentIndex(string component) => Components.ToList().IndexOf(component);
+
+    /// <summary>The object with one shared state set (by its .ot name); unchanged without that state.</summary>
+    public ServerObjectPoe2 WithState(string name, int value)
+    {
+        int i = StateDefaults.ToList().FindIndex(s => s.Name == name);
+        if (i < 0 || SharedStates is null || i >= SharedStates.Count) return this;
+        var values = SharedStates.ToArray();
+        values[i] = value;
+        return this with { SharedStates = values };
+    }
+
+    /// <summary>A shared state's value by its .ot name, or null.</summary>
+    public int? State(string name)
+    {
+        int i = StateDefaults.ToList().FindIndex(s => s.Name == name);
+        return i >= 0 && SharedStates is not null && i < SharedStates.Count ? SharedStates[i] : null;
+    }
+
+    /// <summary>The StateMachine's data, as in the creation blob: u8 state count, u8 timer count 0, per state a compact
+    /// value and u8 0x02. PoE1's update reader (0x2ba, Agents/docs/protocol/12-quests.md §6) reads the same layout; a
+    /// changed value runs the state's on_state_* events.</summary>
+    public byte[] StateMachineData()
+    {
+        var w = new BlobWriter();
+        WriteStateMachine(w);
+        return w.ToArray();
+    }
+
+    void WriteStateMachine(BlobWriter w)
+    {
+        w.U8((byte)(SharedStates?.Count ?? 0)).U8(0);
+        foreach (int v in SharedStates ?? []) w.CompactI(v).U8(0x02);
+    }
 
     /// <summary>The StateMachine's shared states with their .ot defaults, in .ot order.</summary>
     public IReadOnlyList<(string Name, int Default)> StateDefaults { get; init; } = [];
@@ -45,6 +120,10 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     /// <summary>The NPC's dialogue options by index (what C→S 0xa1 sends).</summary>
     public IReadOnlyDictionary<int, NpcTalk> Talks { get; init; } = new Dictionary<int, NpcTalk>();
+
+    /// <summary>The NPC's NPCs.datc64 row (Una 283), or null: the sale (0xd9) names it, and the client opens the vendor's
+    /// sell panel only for an NPC row it knows (without one it showed the disenchant panel, live 2026-11-29).</summary>
+    public int? NpcRow { get; init; }
 
     /// <summary>The object with its shared states for a player with these quest flags: each state's default, then every
     /// rule whose flag the player has, in .ot order (a later rule wins).</summary>
@@ -61,7 +140,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     public byte[] Blob()
     {
-        if (!CanSerialize(Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
+        if (!CanSerialize(TypePath, Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(0x02);         // object flags: in the wake zone
         w.U8(0);            // base data entry count
@@ -76,11 +155,8 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 case "MinimapIcon": w.U8(0x02); break;
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;
                 case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
-                case "StateMachine":
-                    w.U8((byte)(SharedStates?.Count ?? 0)).U8(0);
-                    foreach (int v in SharedStates ?? []) w.CompactI(v).U8(0x02);
-                    break;
-                // BaseEvents, Pathfinding, Functions, HideoutDoodad (outside a hideout): no data.
+                case "StateMachine": WriteStateMachine(w); break;
+                // BaseEvents, Pathfinding, Functions, ControlZone, HideoutDoodad (outside a hideout): no data.
             }
         }
         w.U8(0);            // tasks
@@ -98,8 +174,10 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 /// <param name="Finish">The flag set once its talk has been heard (Continue; QuestFlag2, PoE1's QuestFlag5), or null.</param>
 /// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag (its delay is ignored),
 /// <c>triggerer.FinishNPCChat()</c> ends the dialogue at once instead of playing the talk in the window.</param>
+/// <param name="Offer">A QuestReward option's QuestRewardOffers Id (NPCTalk QuestRewardOffersKey: Una's "UnaLute", the
+/// Book of Specialisation; wave 50), or null.</param>
 public sealed record NpcTalk(int Index, string Category, string[]? Requires = null, string[]? Excludes = null,
-    string[]? Start = null, string? Finish = null, string? Script = null)
+    string[]? Start = null, string? Finish = null, string? Script = null, string? Offer = null)
 {
     /// <summary>Whether the client offers the option to a player with these flags.</summary>
     public bool Available(IReadOnlySet<string> questFlags) =>

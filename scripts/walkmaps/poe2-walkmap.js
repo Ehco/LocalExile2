@@ -1,4 +1,4 @@
-// PoE2 walk-map capture (Frida, loaded by poe2_walkmap.py into the PoE2 0.5.5e client before it loads an area).
+// PoE2 walk-map capture (Frida, loaded by poe2_walkmap.py into a PoE2 client listed in BUILDS before it loads an area).
 //
 // When the client loads an area, 0x1412ac690(ctx, provider) stores the area's walkability provider (ctx +0xf0). PoE1
 // asked that provider for the grid right there (walkmaps.js hooks it); PoE2 skips the request in Clearfell Encampment
@@ -16,11 +16,16 @@
 //   caller rsp +0x70 = { i32 x, i32 y (grid cells, room placed and turned), f32 wx, wy, z, f32 angle (radians) }.
 
 const IMAGE_BASE = ptr('0x140000000');
-const SET_PROVIDER = '0x1412ac690', FILL = '0x141687dc0', PROVIDER_VTABLE = '0x14339dd90';
-const SPAWN_PREDICATE = '0x1415a16b0', ROOM_OBJECT_CALLER = '0x141ff3844';
-// The first bytes of the hooked and called code in the 0.5.5e client; nothing is hooked or called on another build.
-const EXPECTED = { [SET_PROVIDER]: '488bc455535657415441554156415748', [FILL]: '48895c241848896c2420488954241056',
-  [SPAWN_PREDICATE]: '48895c2408574883ec30488bfa488b0a', [ROOM_OBJECT_CALLER]: '84c0756a488d4db0e8cf90bdfe488b45' };
+// The addresses per client build, with the first bytes of the hooked and called code: a build is used only when all four
+// match, and nothing is hooked or called on any other. The 0.5.5e notes above hold for both (registers, stack and
+// structure offsets checked in the disassembly).
+const BUILDS = [
+  { name: '0.5.5e', setProvider: '0x1412ac690', fill: '0x141687dc0', providerVtable: '0x14339dd90',
+    spawnPredicate: '0x1415a16b0', roomObjectCaller: '0x141ff3844', callerBytes: '84c0756a488d4db0e8cf90bdfe488b45' },
+  // Steam build 26744644 (PORTING-POE2.md, "A later client").
+  { name: 'Steam 26744644', setProvider: '0x1412b5530', fill: '0x1416909b0', providerVtable: '0x1433b3d28',
+    spawnPredicate: '0x1415aa4a0', roomObjectCaller: '0x142002444', callerBytes: '84c0756a488d4db0e81f27bdfe488b45' },
+];
 // Client-only objects the predicate also meets (decoration, flow fields, sound): not kept.
 const NOT_SERVER = /\/Doodad[A-Za-z]*$|NonDefaultFlows|AudioTools|\/Sector$|\/RuleSet$|AreaTransitionBlockage$|AreaTransitionDoodad$/;
 const objects = [];
@@ -31,9 +36,17 @@ const exe = Process.enumerateModules().find(m => m.name.toLowerCase().endsWith('
 const at = va => exe.base.add(ptr(va).sub(IMAGE_BASE));
 const hex = (p, n) => Array.from(new Uint8Array(p.readByteArray(n))).map(b => b.toString(16).padStart(2, '0')).join('');
 
-const mismatch = Object.keys(EXPECTED).find(va => hex(at(va), 16) !== EXPECTED[va]);
-if (mismatch) {
-  send({ type: 'refused', reason: `${exe.name} is not the PoE2 0.5.5e client (code at ${mismatch} does not match)` });
+const matches = (va, bytes) => {
+  try { return hex(at(va), 16) === bytes; } catch (e) { return false; }
+};
+const build = BUILDS.find(b => matches(b.setProvider, '488bc455535657415441554156415748')
+  && matches(b.fill, '48895c241848896c2420488954241056') && matches(b.spawnPredicate, '48895c2408574883ec30488bfa488b0a')
+  && matches(b.roomObjectCaller, b.callerBytes));
+const { setProvider: SET_PROVIDER, fill: FILL, providerVtable: PROVIDER_VTABLE, spawnPredicate: SPAWN_PREDICATE,
+  roomObjectCaller: ROOM_OBJECT_CALLER } = build || {};
+
+if (!build) {
+  send({ type: 'refused', reason: `${exe.name} is not a client build this script knows (${BUILDS.map(b => b.name).join(', ')})` });
 } else {
   Interceptor.attach(at(SPAWN_PREDICATE), {
     onEnter(args) {
@@ -61,7 +74,7 @@ if (mismatch) {
       setTimeout(() => capture(provider, placed), SETTLE_MS);
     },
   });
-  send({ type: 'ready', module: exe.name });
+  send({ type: 'ready', module: exe.name, build: build.name });
 }
 
 function handlePath(handle) {

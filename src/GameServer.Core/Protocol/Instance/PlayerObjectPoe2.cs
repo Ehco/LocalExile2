@@ -17,16 +17,17 @@ namespace GameServer.Core.Protocol.Instance;
 /// <param name="Visible">What the model wears, by visual slot (<see cref="Login.CharacterPreviewPoe2"/>).</param>
 /// <param name="QuestFlags">The character's quest flags (QuestFlags rows) in the Player component's first flag set
 /// (<see cref="InstanceQuestsPoe2"/>); the session sends them again with 0x2f9 anyway.</param>
+/// <param name="WeaponSet">The active weapon set, from 0 (the Stats component's +0x168; PORTING-POE2.md wave 48).</param>
 public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint EnergyShield = 0, uint Mana = 0,
     string Name = "", byte ClassRow = 1, uint Experience = 0, IReadOnlyList<(uint Key, int Value)>? Stats = null,
     IReadOnlyList<GrantedSkillPoe2>? Skills = null, IReadOnlyList<VisibleItem>? Visible = null,
-    IReadOnlyCollection<int>? QuestFlags = null)
+    IReadOnlyCollection<int>? QuestFlags = null, byte WeaponSet = 0)
 {
     /// <summary>The blob's length with an empty name, no skills and nothing worn; each name character adds two bytes.</summary>
-    public const int BlobLength = 242;
+    public const int BlobLength = 246;   // 242 before the two weapon-set stat lists (4 bytes)
 
     /// <summary>Where the Player component starts in the blob.</summary>
-    public const int PlayerOffset = 160;
+    public const int PlayerOffset = 164;
 
     public byte[] Blob()
     {
@@ -37,16 +38,27 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // +0x29 prefix is off. The client clamps the position to the area (size × 23).
         w.I32(GridX).I32(GridY).F32(0).U16(0).U8(0).U8(0).U8(0);
         // Stats (0x142181160): compact count of (compact key, compact value) pairs as PoE1 (0x1426acb60 sets each),
-        // then 12 bytes.
-        w.Stats(Stats).Zeros(12);
+        // then 12 bytes. Build 26744644 (reader 0x1421915b0, wave 48): with weapon sets (the type data's +0x20) u8 the
+        // active set (+0x168), u8, 3 × u8, u8 count of per-set stat lists (0x142192270), u32 +0x1b0, u8 +0x1b4, u8 +0x1b5.
+        // The tail (0x1421915b0): u8 active weapon set, four u8, u8 n weapon-set stat lists × (u8 id, a stat list), u32,
+        // u8, u8. Two lists (0x40, 0x41: set I and II) with the base's stats: the Life pools listen only to the weapon-set
+        // lists (0x141e0baf0), so a later 0x1d3 reaches the maximums (with none, life, mana and shield maximums moved
+        // only on the next entry, live 2026-11-29; 0x141d99a00 → each pool's +0x38), and the gems' attribute check read
+        // an empty one as no intelligence. Every player 0x1d3 goes to all three (InstanceCombatPoe2.PlayerStatsUpdate).
+        w.Stats(Stats).U8(WeaponSet).U8(0).U8(0).U8(0).U8(0).U8(2);
+        foreach (byte list in InstanceCombatPoe2.WeaponSetLists) w.U8(list).Stats(Stats);
+        w.U32(0).U8(0).U8(0);
         w.U16(0);           // Buffs (0x141db5080): count
         // Life (0x141d8c260): pool +0x1a8 (life; current life is the first u32, ≤ 0 runs the death path 0x141d87120),
         // base +0x200, pool +0x240 (energy shield), base +0x298, pools +0x2e0 (mana: the HUD showed 30 sent here, live
         // 2026-11-03) and +0x330, a fixed array of three (u32, i16) at +0x380, one more (u32, i16) at +0x398, flags u8.
         // Pool = u32 current, u32, u16, u32, u32 (as PoE1); base = 14 bytes.
-        Pool(w, Life); w.Zeros(14);
+        // Build 26744644 (reader 0x141d99920, constructor 0x141d93aa0, cost check 0x141d9b090): life +0x1a8 (long pool),
+        // mana +0x200 (short pool), energy shield +0x240, rage +0x298 (short), ward +0x2e0, divinity +0x330. Mana in the
+        // ward pool left the orb at 0, regenerating by itself (live 2026-11-29).
+        Pool(w, Life); ShortPool(w, Mana);
         Pool(w, EnergyShield); w.Zeros(14);
-        Pool(w, Mana); Pool(w, 0);
+        Pool(w, 0); Pool(w, 0);
         w.Zeros(3 * 6).Zeros(6).U8(0);
         w.U8(0);            // Animated (0x141da66c0): flags
         // Player (0x141dcf4a0): u32-counted UTF-16 name (0x1421c04a0 → +0x1b0), u8 Characters row (PlayerClass +0x158),
@@ -79,4 +91,8 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
     public byte MainHandType => Visible?.FirstOrDefault(v => v.Slot == Login.CharacterPreviewPoe2.Weapon1)?.Type ?? 0;
 
     private static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
+
+    // A short pool (mana, rage): u32 current, u32 reserved, u16 reserved permyriad, u32; the long pool adds a u32.
+
+    private static void ShortPool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0);
 }

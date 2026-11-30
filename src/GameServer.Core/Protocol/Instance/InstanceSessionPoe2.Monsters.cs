@@ -1,11 +1,14 @@
+using GameServer.Core.World;
+
 namespace GameServer.Core.Protocol.Instance;
 
-/// <summary>The area's monsters fighting back (PORTING-POE2.md, wave 23): they chase the player within their aggro range
-/// and attack in reach; their hits take the player's life, and at 0 the player dies.</summary>
+/// <summary>The area's monsters fighting back (PORTING-POE2.md, wave 23): they chase the player (or one of its minions,
+/// wave 51) within their aggro range and attack in reach; their hits take the player's life, and at 0 the player dies.</summary>
 public sealed partial class InstanceSessionPoe2
 {
     /// <summary>The 0x1c8 flags of the server's monster actions (PoE1's 0x0408). A chase is not one: PoE1's Move action
-    /// (0x1c8 with skill 0x2909) left PoE2's monsters standing (live 2026-11-04), so they glide with MoveTo (0x1e0).</summary>
+    /// (0x1c8 with skill 0x2909) left PoE2's monsters standing (live 2026-11-04). They chase with direction moves (0x64, as
+    /// the player walks): the client walks them with its walk animation (live 2026-11-29); MoveTo (0x1e0) only glides.</summary>
     public const ushort MonsterActionFlags = 0x0408;
 
     /// <summary>How often a monster decides (seconds), and the cells its target must move before it re-orders a chase.</summary>
@@ -16,22 +19,80 @@ public sealed partial class InstanceSessionPoe2
     /// swing in progress misses a player who walked off.</summary>
     public const int ReachSlack = 2, DodgeSlack = 3;
 
-    // Each monster's estimate (walking From → To between Start and Arrive) and fight state.
+    // Each monster's estimate (MonsterWalk: what the client walks from the server's moves) and fight state.
     private sealed class MonsterState
     {
-        public (int X, int Y) From, To;
-        public double Start, Arrive;
+        public required MonsterWalk Walk;
         public bool Aggro;
         public double NextDecision, FreeAt;
+        // Who it goes for, who its swing in progress is at, and who hit it last (and when): a minion's id, null (or the
+        // player's id for Grudge) for the player (InstanceSessionPoe2.Minions.cs).
+        public uint? Target, SwingTarget, Grudge;
+        public double GrudgeAt;
         public double? Hit;
+        public (int X, int Y) SwingFrom;
+        // The action in progress is a throw (its ranged attack) aimed at AimAt, not a swing.
+        public bool Throw;
+        public (int X, int Y) AimAt;
     }
+
+    /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
+    /// client's walk once measured (scripts/re/poe2/track_monsters.py); 1 = MovementSpeed as is.</summary>
+    public double MonsterSpeedScale { get; set; } = 1;
+
+    /// <summary>How often a walking monster's or minion's move is sent again as a correction (seconds; infinity: only
+    /// on a turn, as before <see cref="MonsterWalk"/>).</summary>
+    public double MonsterCorrectionSeconds { get; set; } = MonsterWalk.CorrectionSeconds;
+
+    /// <summary>Called (under the session's lock) with a line for each move sent to a monster or minion and the estimate it
+    /// starts: "move &lt;object id&gt; &lt;dx&gt;,&lt;dy&gt; at &lt;x&gt;,&lt;y&gt; pos &lt;x&gt;,&lt;y&gt; to &lt;x&gt;,&lt;y&gt; speed &lt;cells/s&gt; in &lt;seconds&gt;"
+    /// (the Gateway logs it with Game_POE2_TRACE=1, for track_monsters.py's compare).</summary>
+    public Action<string>? MonsterTrace { get; set; }
+
+    // The 0x64 for an order of a monster's or minion's walk, traced.
+    private byte[] SendWalk(uint id, MonsterWalk walk, MonsterWalk.Order order, double now)
+    {
+        if (MonsterTrace is { } trace)
+        {
+            var (px, py) = walk.Position(now);
+            trace(FormattableString.Invariant(
+                $"move {id} {order.Dx},{order.Dy} at {order.X},{order.Y} pos {px:0.##},{py:0.##} to {walk.To.X},{walk.To.Y} speed {walk.Speed:0.##} in {Math.Max(0, walk.Arrive - now):0.###}"));
+        }
+        return InstanceMovementPoe2.DirectionMoveEcho(id, order.Dx, order.Dy, order.X, order.Y);
+    }
+
+    // The body radius (cells) a route keeps clear beside it: half the variety's ObjectSize, at most 2 (a whole size kept
+    // monsters out of the narrow ways they walk through).
+    private static double BodyRadius(Poe2Monsters.Variety? v) => Math.Min(2, (v?.ObjectSize ?? 0) / 2.0);
 
     /// <summary>Seconds after the player enters the area before the monsters act (the client is still loading).</summary>
     public const double ArrivalSeconds = 2;
 
     private MonsterState[] _monsterStates = [];
-    private int _playerLife;
+    private int _playerLife, _playerEnergyShield;
     private double? _pausedAt;
+
+    /// <summary>The player's current energy shield (the server's).</summary>
+    public int PlayerEnergyShield { get { lock (_lock) return _playerEnergyShield; } }
+
+    /// <summary>The energy shield's recharge: it starts this long after the last hit, then gains this share of the
+    /// maximum per second (PoE's base values, with no recharge stats; not checked against the client).</summary>
+    public const double EnergyShieldRechargeDelay = 2, EnergyShieldRechargePerSecond = 0.125;
+
+    private double _lastHitAt = double.NegativeInfinity, _rechargeFrom;
+
+    // The energy shield's recharge since the last tick: S→C 0x1cf on the shield pool, in whole points.
+    private IEnumerable<byte[]> EnergyShieldTick(double now)
+    {
+        double start = _lastHitAt + EnergyShieldRechargeDelay;
+        if (_playerLife <= 0 || _playerEnergyShield >= _maximumEnergyShield || now < start) { _rechargeFrom = now; yield break; }
+        double from = Math.Max(_rechargeFrom, start), rate = _maximumEnergyShield * EnergyShieldRechargePerSecond;
+        int gain = (int)((now - from) * rate);
+        if (gain <= 0) yield break;
+        _rechargeFrom = from + gain / rate;
+        _playerEnergyShield = Math.Min(_maximumEnergyShield, _playerEnergyShield + gain);
+        yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
+    }
 
     /// <summary>The player's current life (the server's).</summary>
     public int PlayerLife { get { lock (_lock) return _playerLife; } }
@@ -39,9 +100,10 @@ public sealed partial class InstanceSessionPoe2
     private void InitMonsters()
     {
         _playerLife = _maximumLife;
+        _playerEnergyShield = _maximumEnergyShield;
         _monsterStates = [.. _monsters.Select(m => new MonsterState
         {
-            From = (m.Object.GridX, m.Object.GridY), To = (m.Object.GridX, m.Object.GridY),
+            Walk = new MonsterWalk(m.Object.GridX, m.Object.GridY, Math.Max(1, m.Variety?.MovementSpeed ?? 1)),
         })];
     }
 
@@ -51,6 +113,7 @@ public sealed partial class InstanceSessionPoe2
     private void ArriveMonsters(double now)
     {
         for (int i = 0; i < _monsterStates.Length; i++) _monsterStates[i].NextDecision = now + ArrivalSeconds + Stagger(i);
+        ArriveBosses();
     }
 
     // While the client has the game paused (loading, the Esc menu) the monsters wait; on resume their timers move on by
@@ -63,87 +126,179 @@ public sealed partial class InstanceSessionPoe2
         double d = now - at;
         foreach (var s in _monsterStates)
         {
-            (s.Start, s.Arrive, s.NextDecision, s.FreeAt) = (s.Start + d, s.Arrive + d, s.NextDecision + d, s.FreeAt + d);
+            s.Walk.Shift(d);
+            (s.NextDecision, s.FreeAt) = (s.NextDecision + d, s.FreeAt + d);
             if (s.Hit is double hit) s.Hit = hit + d;
         }
+        foreach (var shot in _monsterShots) shot.Release += d;
+        ShiftMinions(d);
+        ShiftSkillEngine(d);
     }
 
     /// <summary>Where the server estimates the i-th monster is at <paramref name="now"/>.</summary>
-    public (int X, int Y) MonsterCell(int i, double now)
-    {
-        var s = _monsterStates[i];
-        if (now >= s.Arrive || s.Arrive <= s.Start) return s.To;
-        double t = (now - s.Start) / (s.Arrive - s.Start);
-        return ((int)Math.Round(s.From.X + (s.To.X - s.From.X) * t), (int)Math.Round(s.From.Y + (s.To.Y - s.From.Y) * t));
-    }
+    public (int X, int Y) MonsterCell(int i, double now) => _monsterStates[i].Walk.Cell(now);
+
+    /// <summary>The same in fractional cells (a projectile's line is checked against it).</summary>
+    public (double X, double Y) MonsterPosition(int i, double now) => _monsterStates[i].Walk.Position(now);
 
     private static double Distance((int X, int Y) a, (int X, int Y) b) =>
         Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
     private int MonsterReach(int i) => (_monsters[i].Attack?.Reach ?? 1) + ReachSlack;
 
-    /// <summary>A hit on the monster wakes it up (whatever its aggro range).</summary>
-    private void Provoke(int i) => _monsterStates[i].Aggro = true;
+    /// <summary>A hit on the monster wakes it up (whatever its aggro range) and turns it on the hitter (the player, or the
+    /// minion <paramref name="by"/>) for a while (<see cref="GrudgeSeconds"/>; the time is taken at its next decision).</summary>
+    private void Provoke(int i, uint? by = null) =>
+        (_monsterStates[i].Aggro, _monsterStates[i].Grudge, _monsterStates[i].GrudgeAt) = (true, by ?? PlayerId, double.NaN);
 
     private IEnumerable<byte[]> MonsterTick(double now)
     {
         if (_pausedAt is not null) yield break;
         var player = Walk.Cell(now);
+        foreach (var m in MonsterShotsTick(player, now)) yield return m;
         for (int i = 0; i < _monsters.Count; i++)
         {
-            if (_monsterLife[i] <= 0 || _monsters[i] is not { Attack: { } attack, Variety: { } variety }) continue;
+            if (_monsterLife[i] <= 0 || _monsters[i] is not { Variety: { } variety } monster) continue;
+            var (attack, ranged) = (monster.Attack, monster.Ranged);
+            if (attack is null && ranged is null) continue;
             var s = _monsterStates[i];
+            // Frozen (InstanceSessionPoe2.SpellAilments.cs): it stands until it thaws.
+            if (IsMonsterFrozen(i, now))
+            {
+                if (s.Walk.Stop(now) is { } frozen) yield return SendWalk(MonsterId(i), s.Walk, frozen, now);
+                continue;
+            }
             if (s.Hit is double hitAt && now >= hitAt)
             {
                 s.Hit = null;
-                foreach (var m in MonsterHit(i, attack, player)) yield return m;
+                if (s.Throw && ranged is not null) Throw(i, ranged, hitAt);
+                else if (attack is not null)
+                    foreach (var m in s.SwingTarget is uint minion ? MonsterHitMinion(i, attack, minion, now) : MonsterHit(i, attack, player, now))
+                        yield return m;
             }
+            if (s.Walk.Tick(now) is { } arrived) yield return SendWalk(MonsterId(i), s.Walk, arrived, now);
             if (now < s.NextDecision || _playerLife <= 0) continue;
             s.NextDecision = now + DecisionSeconds;
-            var at = MonsterCell(i, now);
-            double d = Distance(at, player);
-            if (!s.Aggro && d > variety.MaxAgroRange) continue;
-            s.Aggro = true;
-            if (now < s.FreeAt) continue;                       // mid-swing
-            if (d <= MonsterReach(i))
+            // A boss decides by its script (InstanceSessionPoe2.Bosses.cs, wave 75).
+            if (_bosses.TryGetValue(i, out var boss))
             {
-                (s.From, s.To, s.Start, s.Arrive) = (at, at, now, now);
-                s.Hit = now + attack.AttackMs / 1000.0 * ContactPoint;
-                s.FreeAt = s.NextDecision = now + attack.AttackMs / 1000.0;
-                yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, player.X, player.Y,
-                    ActorSkillsPoe2.FirstSkillId, MonsterActionFlags, PlayerId);
+                foreach (var m in BossDecide(i, boss, variety, player, now)) yield return m;
                 continue;
             }
-            // Chase to the edge of its reach on the line to the player, re-ordered once the player has moved on.
-            double stop = (d - MonsterReach(i) + 1) / d;
-            (int X, int Y) target = ((int)Math.Round(at.X + (player.X - at.X) * stop), (int)Math.Round(at.Y + (player.Y - at.Y) * stop));
-            bool walking = now < s.Arrive;
-            if (walking && Distance(target, s.To) < RechaseCells) continue;
-            double speed = Math.Max(1, variety.MovementSpeed);
-            (s.From, s.To, s.Start, s.Arrive) = (at, target, now, now + Distance(at, target) / speed);
-            yield return InstanceMovementPoe2.MoveTo(MonsterId(i), target.X, target.Y, (float)(s.Arrive - now));
+            var at = MonsterCell(i, now);
+            // The player or a minion (the nearest, or the one that hit it: InstanceSessionPoe2.Minions.cs); a ranged
+            // monster's throw stays at the player.
+            var foe = MonsterTarget(i, at, player, now);
+            double d = Distance(at, foe), toPlayer = Distance(at, player);
+            if (!s.Aggro && d > variety.MaxAgroRange) continue;
+            if (!s.Aggro) foreach (var m in AlertMinions(i, now)) yield return m;
+            s.Aggro = true;
+            if (now < s.FreeAt) continue;                       // mid-swing
+            if (attack is not null && d <= MonsterReach(i))
+            {
+                if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+                (s.SwingFrom, s.Throw) = (at, false);
+                s.SwingTarget = s.Target;
+                // At the swing's contact (its melee trail; live 2026-11-29 the half-way point was ~0.6 s late), else half-way.
+                // Temporal Chains slows its actions (InstanceSessionPoe2.Curses.cs).
+                double slow = MonsterActionSpeed(i, now);
+                s.Hit = now + (attack.ContactMs > 0 ? attack.ContactMs / 1000.0 : attack.AttackMs / 1000.0 * ContactPoint) / slow;
+                s.FreeAt = s.NextDecision = now + attack.AttackMs / 1000.0 / slow;
+                yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
+                    attack.SkillId, MonsterActionFlags, s.Target ?? PlayerId);
+                if (s.Target is null) foreach (var m in AlertMinions(i, now)) yield return m;
+                continue;
+            }
+            // In range of its projectile with a clear line: it stops where it is and throws at the player's cell (a
+            // ranged monster keeps its distance; only a player in melee reach gets its melee).
+            if (ranged is not null && toPlayer <= ranged.Reach && ShotLineClear(at, player))
+            {
+                if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+                (s.SwingFrom, s.AimAt, s.Throw) = (at, player, true);
+                // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
+                double slowThrow = MonsterActionSpeed(i, now);
+                s.Hit = now + (ranged.ContactMs > 0 ? ranged.ContactMs / 1000.0 : ranged.AttackMs / 1000.0 * ContactPoint) / slowThrow;
+                s.FreeAt = s.NextDecision = now + ranged.AttackMs / 1000.0 / slowThrow;
+                yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, player.X, player.Y,
+                    ranged.SkillId, MonsterActionFlags, RangedTargetsPlayer ? PlayerId : null);
+                continue;
+            }
+            // Chase: with the walk map, the next leg of a route round the walls (GridPath, keeping the body clear of them),
+            // planned again at every decision; without it, to the edge of its reach on the line to the player. The goal
+            // is moved round the player off the other monsters' (the client keeps bodies apart). A ranged monster out of
+            // range walks only into it (ShotApproach of its range); in range with the line blocked, on towards the player.
+            bool intoRange = ranged is not null && toPlayer > ranged.Reach;
+            double stopAt = intoRange ? ranged!.Reach * ShotApproach : attack is null ? 1 : MonsterReach(i) - 1;
+            var chased = intoRange ? player : foe;
+            var goal = intoRange ? player : ChaseGoal(i, at, foe, now);
+            double dc = Distance(at, chased);
+            (int X, int Y) target;
+            if (_walkable is { } walkable)
+                target = GridPath.Next(walkable, at, goal, goal == chased ? stopAt : 0, body: BodyRadius(variety));
+            else
+            {
+                double share = goal == chased ? (dc - stopAt) / dc : 1;
+                target = ((int)Math.Round(at.X + (goal.X - at.X) * share), (int)Math.Round(at.Y + (goal.Y - at.Y) * share));
+            }
+            // Chill (K1) and Temporal Chains (K3) both slow the walk.
+            s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
+            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
     }
 
-    // Resurrect at Checkpoint, as PoE1's server: the death screen hidden, back to full life where the player entered the
-    // area (life from 0 runs the client's revive, then the teleport), and the monsters calm down and heal (PoE keeps the
-    // instance).
+    // Where the i-th monster heads for: the player, or, when another live monster's goal already lies where this one
+    // would stop (their bodies overlapping), a point at the same distance turned round the player, the nearest free one.
+    private (int X, int Y) ChaseGoal(int i, (int X, int Y) at, (int X, int Y) player, double now)
+    {
+        double d = Distance(at, player), reach = MonsterReach(i) - 1;
+        if (d <= 0 || d > reach + SpreadCells) return player;
+        int size = _monsters[i].Variety?.ObjectSize ?? 0;
+        double ax = (at.X - player.X) / d, ay = (at.Y - player.Y) / d;
+        foreach (int degrees in (int[])[0, 30, -30, 60, -60, 90, -90])
+        {
+            double r = degrees * Math.PI / 180, cx = ax * Math.Cos(r) - ay * Math.Sin(r), cy = ax * Math.Sin(r) + ay * Math.Cos(r);
+            var stop = ((int)Math.Round(player.X + cx * reach), (int)Math.Round(player.Y + cy * reach));
+            if (_walkable is { } walkable && !walkable(stop.Item1, stop.Item2)) continue;
+            bool free = true;
+            for (int j = 0; j < _monsters.Count && free; j++)
+            {
+                if (j == i || _monsterLife[j] <= 0 || !_monsterStates[j].Aggro) continue;
+                double apart = (size + (_monsters[j].Variety?.ObjectSize ?? 0)) / 2.0 + 1;
+                free = Distance(stop, _monsterStates[j].Walk.To) >= apart && Distance(stop, MonsterCell(j, now)) >= apart;
+            }
+            if (free) return degrees == 0 ? player : stop;
+        }
+        return player;
+    }
+
+    /// <summary>Within this many cells beyond its reach a monster picks a free place round the player (ChaseGoal).</summary>
+    public const double SpreadCells = 8;
+
+    // Resurrect at Checkpoint, as PoE1's server: the death screen hidden, back to full life beside the checkpoint
+    // activated or passed last (RespawnCell), else where the player entered the area (life from 0 runs the client's
+    // revive, then the teleport), and the monsters calm down and heal (PoE keeps the instance).
     private IReadOnlyList<byte[]> Resurrect(double now)
     {
         _playerLife = _maximumLife;
-        Walk.Place(_player.GridX, _player.GridY, now);
+        _playerEnergyShield = _maximumEnergyShield;
+        var (rx, ry) = RespawnCell();
+        Walk.Place(rx, ry, now);
         var sent = new List<byte[]>
         {
             InstanceCombatPoe2.DeathScreen(InstanceCombatPoe2.HideDeathScreen),
             InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife),
-            InstanceMovementPoe2.Teleport(PlayerId, _player.GridX, _player.GridY),
+            InstanceMovementPoe2.Teleport(PlayerId, rx, ry),
         };
+        if (_maximumEnergyShield > 0) sent.Insert(2, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
         sent.AddRange(RefillFlasks());
+        _monsterShots.Clear();
+        // The bosses' fights start again (back to their spawn, the bar hidden: InstanceSessionPoe2.Bosses.cs).
+        sent.AddRange(ResetBosses(now));
         for (int i = 0; i < _monsters.Count; i++)
         {
             var s = _monsterStates[i];
-            var at = MonsterCell(i, now);
-            (s.From, s.To, s.Start, s.Arrive, s.Aggro, s.Hit, s.FreeAt) = (at, at, now, now, false, null, now);
+            (s.Aggro, s.Hit, s.FreeAt, s.Throw, s.Target, s.SwingTarget, s.Grudge) = (false, null, now, false, null, null, null);
+            if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
             s.NextDecision = now + ArrivalSeconds + Stagger(i);
             int full = (int)_monsters[i].Object.Life;
             if (_monsterLife[i] <= 0 || _monsterLife[i] == full) continue;
@@ -154,10 +309,111 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The swing lands if the player is still in reach: the damage roll off the player's life (S→C 0x1cf on the player).
-    private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player)
+    private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player, double now)
     {
-        if (_playerLife <= 0 || Distance(MonsterCell(i, _monsterStates[i].Start), player) > MonsterReach(i) + DodgeSlack) yield break;
-        _playerLife = Math.Max(0, _playerLife - _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1));
+        if (_playerLife <= 0 || Distance(_monsterStates[i].SwingFrom, player) > MonsterReach(i) + DodgeSlack) return [];
+        return DamagePlayer(Weakened(i, attack, now), now);
+    }
+
+    /// <summary>A ranged monster out of its range walks until the player is this share of its range away.</summary>
+    public const double ShotApproach = 0.8;
+
+    /// <summary>Cells a monster's shot flies past its range before it is dropped (it does not stop at the aimed cell).</summary>
+    public const double ShotOvershootCells = 10;
+
+    /// <summary>The 0x1cd flags of a monster's projectile hit: a hit that dealt damage, from the main hand (PoE1's Sand
+    /// Spitter hits were 0x4201 on the official servers, ranged-monster-actions-port.md).</summary>
+    public const ushort MonsterShotHitFlags = InstanceSkillsPoe2.MeleeHitFlags;
+
+    /// <summary>Whether a monster's throw names the player as its target object (0x1c8 flag 0x80). Off by default: the
+    /// throw goes at the player's cell when it starts, the line the server checks, so a player who walks off it is
+    /// missed. Env Game_POE2_RANGED_TARGET=1 turns it on, to compare live in case the client then aims the shot at the
+    /// player's place at its release instead.</summary>
+    public static bool RangedTargetsPlayer { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RANGED_TARGET") == "1";
+
+    // A monster's projectile on its way: it left (X, Y) at Release along (Ux, Uy) and is checked up to Flown cells.
+    private sealed class MonsterShot
+    {
+        public required int Monster;
+        public required World.Poe2Monsters.Attack Attack;
+        public required double X, Y, Ux, Uy, Length;
+        public double Release, Flown;
+    }
+
+    private readonly List<MonsterShot> _monsterShots = [];
+
+    // The throw's release: the shot leaves the monster's cell towards the cell it was aimed at, as far as the range and a
+    // little more.
+    private void Throw(int i, World.Poe2Monsters.Attack ranged, double release)
+    {
+        var s = _monsterStates[i];
+        double dx = s.AimAt.X - s.SwingFrom.X, dy = s.AimAt.Y - s.SwingFrom.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length == 0) (dx, dy, length) = (0, 1, 1);
+        _monsterShots.Add(new MonsterShot
+        {
+            Monster = i, Attack = ranged, X = s.SwingFrom.X, Y = s.SwingFrom.Y, Ux = dx / length, Uy = dy / length,
+            Length = ranged.Reach + ShotOvershootCells, Release = release,
+        });
+    }
+
+    // The shots' flight since the last tick: each strikes the player when its path passes within its width of the
+    // player's cell, stops at a wall (an unwalkable cell), and is dropped past its length. A hit is the action hit from
+    // the monster (0x1cd, applied at once: the throw's action may be over) and the damage.
+    private IEnumerable<byte[]> MonsterShotsTick((int X, int Y) player, double now)
+    {
+        if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
+        for (int k = 0; k < _monsterShots.Count; k++)
+        {
+            var shot = _monsterShots[k];
+            var projectile = shot.Attack.Projectile!;
+            double reach = Math.Min(shot.Length, (now - shot.Release) * projectile.CellsPerSecond);
+            bool done = reach >= shot.Length, struck = false;
+            for (double along = shot.Flown; along <= reach; along = along >= reach ? double.PositiveInfinity : Math.Min(reach, along + FlightStep))
+            {
+                double bx = shot.X + shot.Ux * along, by = shot.Y + shot.Uy * along;
+                if (along >= 1 && _walkable is { } walkable && !walkable((int)Math.Round(bx), (int)Math.Round(by))) { done = true; break; }
+                if ((player.X - bx) * (player.X - bx) + (player.Y - by) * (player.Y - by) <= projectile.Width * projectile.Width)
+                {
+                    (done, struck) = (true, true);
+                    break;
+                }
+            }
+            shot.Flown = reach;
+            if (!done) continue;
+            _monsterShots.RemoveAt(k--);
+            if (!struck) continue;
+            byte angle = InstanceSkillsPoe2.HitAngle((int)Math.Round(player.X - shot.X), (int)Math.Round(player.Y - shot.Y));
+            yield return InstanceSkillsPoe2.ActionHit(MonsterId(shot.Monster), PlayerId, MonsterShotHitFlags, angle, sequence: null);
+            foreach (var m in DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now)) yield return m;
+            if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
+        }
+    }
+
+    // Whether a shot from `from` reaches `to` without crossing an unwalkable cell (true without a walk map).
+    private bool ShotLineClear((int X, int Y) from, (int X, int Y) to)
+    {
+        if (_walkable is not { } walkable) return true;
+        double d = Distance(from, to);
+        for (double along = 1; along < d; along += FlightStep)
+            if (!walkable((int)Math.Round(from.X + (to.X - from.X) * along / d), (int)Math.Round(from.Y + (to.Y - from.Y) * along / d)))
+                return false;
+        return true;
+    }
+
+    // A monster's hit on the player: the damage roll off the energy shield, then life (S→C 0x1cf on the player), and the
+    // death screen at 0.
+    private IEnumerable<byte[]> DamagePlayer(World.Poe2Monsters.Attack attack, double now)
+    {
+        // The energy shield takes the hit first, the rest goes to life.
+        int damage = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), shield = Math.Min(damage, _playerEnergyShield);
+        _lastHitAt = now;
+        if (shield > 0)
+        {
+            _playerEnergyShield -= shield;
+            yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
+        }
+        if (damage == shield) yield break;
+        _playerLife = Math.Max(0, _playerLife - (damage - shield));
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0) yield break;
         _attack = null;

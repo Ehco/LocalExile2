@@ -13,17 +13,30 @@ public class MonsterAiPoe2Tests
 
     // The player (life 58) at (200, 200), one zombie at (x, 200): aggro range 40 cells, 7 cells/s, reach 7 (+2), a
     // swing of 2 s that deals damage..damage.
-    static InstanceSessionPoe2 InWorld(int x, int damage = 10, int aggro = 40)
+    static InstanceSessionPoe2 InWorld(int x, int damage = 10, int aggro = 40, uint energyShield = 0)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
             [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: aggro);
         var attack = new Poe2Monsters.Attack(damage, damage, 2000, 7, 21391, 26777);
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(x, 200, 20, MonsterObjectPoe2.BaseComponents),
             variety, null, attack);
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
-            monsters: [zombie], random: new Random(1));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, EnergyShield: energyShield,
+            Skills: WarriorSkills), monsters: [zombie], random: new Random(1));
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);    // the monsters act from time 0
         return session;
+    }
+
+    [Fact]
+    public void The_energy_shield_takes_a_hit_before_life()
+    {
+        var session = InWorld(205, damage: 14, energyShield: 10);
+        session.Tick(0);
+
+        var hit = session.Tick(1);
+
+        Assert.Equal([InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 0, InstanceCombatPoe2.EnergyShieldPool),
+            InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 54)], hit);
+        Assert.Equal((0, 54), (session.PlayerEnergyShield, session.PlayerLife));
     }
 
     static byte[] Swing(int x) => InstanceSkillsPoe2.ActionStarted(Zombie, x, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
@@ -39,16 +52,38 @@ public class MonsterAiPoe2Tests
     }
 
     [Fact]
+    public void A_swing_hits_at_its_contact_when_the_data_has_one()
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieAxe", 1735,
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2505, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40,
+            AttackLevels: [[1, 21391, 26777]], ContactMs: 600);
+        var attack = Poe2Monsters.AttackOf(variety, new Poe2Monsters.LevelStats(2, 20, 10, 10, 0, 0, 0))!;
+        Assert.Equal(600, attack.ContactMs);
+        var zombie = new Poe2Monster(variety.Id, 1735, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents),
+            variety, null, attack);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
+            monsters: [zombie], random: new Random(1));
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        session.Tick(0);                                          // the swing starts
+        Assert.DoesNotContain(session.Tick(0.59), m => m[0] == 0x01 && m[1] == 0xcf);
+        Assert.Contains(session.Tick(0.61), m => m[0] == 0x01 && m[1] == 0xcf);   // the hit: 0x1cf on the player
+        Assert.Equal(0, Poe2Monsters.AttackOf(variety with { ContactMs = 3000 }, new Poe2Monsters.LevelStats(2, 20, 10, 10, 0, 0, 0))!.ContactMs);
+    }
+
+    [Fact]
     public void A_monster_in_range_walks_to_the_edge_of_its_reach()
     {
         var session = InWorld(230);
 
         var chase = session.Tick(0);
 
-        // 30 cells away, reach 9: it stops 8 cells from the player, 22 cells at 7 cells/s.
-        Assert.Equal(InstanceMovementPoe2.MoveTo(Zombie, 208, 200, 22f / 7), chase.Single());
+        // 30 cells away, reach 9: it stops 8 cells from the player, 22 cells at 7 cells/s; it walks west from its cell.
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(Zombie, -180, 0, 230, 200), chase.Single());
         Assert.Equal((219, 200), session.MonsterCell(0, 11.0 / 7));
-        Assert.Empty(session.Tick(1));     // still walking to the same place
+        // Still walking to the same place: the move again from where the estimate is (a correction for the client).
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(Zombie, -180, 0, 223, 200), session.Tick(1).Single());
+        Assert.Empty(session.Tick(1.1));   // not before the next correction is due
     }
 
     [Fact]
@@ -121,9 +156,10 @@ public class MonsterAiPoe2Tests
 
         Assert.Empty(session.Tick(0));
         session.Handle(punch, 0.1);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0.1);   // the client lets go at once
         var chase = session.Tick(0.3);
 
         // The player's estimate is still at its start (the approach is placed at the hit): it walks 2 cells to reach.
-        Assert.Equal(InstanceMovementPoe2.MoveTo(Zombie, 208, 200, 2f / 7), chase.Single());
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(Zombie, -180, 0, 210, 200), chase.Single());
     }
 }

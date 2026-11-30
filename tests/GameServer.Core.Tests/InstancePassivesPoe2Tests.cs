@@ -47,8 +47,9 @@ public class InstancePassivesPoe2Tests
     static byte[] Tree(ushort questPoints, IEnumerable<(ushort Node, ushort Choice)> allocations) =>
         InstancePassivesPoe2.CharacterPassives(1, 6, allocations.Select(a => a.Node), allocations, questPoints: questPoints);
 
-    static byte[] Stats(params (ushort Node, ushort Choice)[] allocations) =>
-        InstanceCombatPoe2.StatsUpdate(Player, Poe2CharacterStats.For(Warrior, 1, Nodes.Modifiers(allocations)).Stats);
+    // The base list and the two weapon-set lists (InstanceCombatPoe2.PlayerStatsUpdate).
+    static byte[][] Stats(params (ushort Node, ushort Choice)[] allocations) =>
+        [.. InstanceCombatPoe2.PlayerStatsUpdate(Player, Poe2CharacterStats.For(Warrior, 1, Nodes.Modifiers(allocations)).Stats)];
 
     static byte[] Gold(uint amount) => InstancePassivesPoe2.Gold(amount);
 
@@ -98,7 +99,7 @@ public class InstancePassivesPoe2Tests
 
         var reply = session.Handle(Allocate(MeleeDamage), 0);
 
-        Assert.Equal([Tree(2, [(MeleeDamage, 0)]), Stats((MeleeDamage, 0))], reply);
+        Assert.Equal([Tree(2, [(MeleeDamage, 0)]), .. Stats((MeleeDamage, 0))], reply);
         Assert.Contains((MeleeDamageKey, 10), session.Sheet.Stats);
         Assert.Equal(1, session.PassivePointsLeft);
         Assert.Equal([(int)MeleeDamage], Assert.Single(saved));
@@ -112,7 +113,7 @@ public class InstancePassivesPoe2Tests
 
         var reply = session.Handle(Allocate(Attribute, Strength), 0);
 
-        Assert.Equal([Tree(2, [(MeleeDamage, 0), (Attribute, Strength)]), Stats((MeleeDamage, 0), (Attribute, Strength))], reply);
+        Assert.Equal([Tree(2, [(MeleeDamage, 0), (Attribute, Strength)]), .. Stats((MeleeDamage, 0), (Attribute, Strength))], reply);
         Assert.Equal(20, session.Sheet.Strength);
         Assert.Equal(68, session.Sheet.MaximumLife);
         Assert.Equal(0, session.PassivePointsLeft);
@@ -154,7 +155,7 @@ public class InstancePassivesPoe2Tests
 
         var reply = session.Handle(Refund(Attribute), 0);
 
-        Assert.Equal([Tree(2, [(MeleeDamage, 0)]), Stats((MeleeDamage, 0)), Gold(85)], reply);
+        Assert.Equal([Tree(2, [(MeleeDamage, 0)]), .. Stats((MeleeDamage, 0)), Gold(85)], reply);
         Assert.Equal((1, 85u, RefundCost), (session.PassivePointsLeft, session.Gold, session.RefundCost));
         Assert.Equal(15, session.Sheet.Strength);
         Assert.Equal([(int)MeleeDamage], saved[^1]);
@@ -207,7 +208,7 @@ public class InstancePassivesPoe2Tests
 
         var reply = session.Handle(RefundAll, 0);
 
-        Assert.Equal([Tree(2, []), Stats(), Gold(70)], reply);
+        Assert.Equal([Tree(2, []), .. Stats(), Gold(70)], reply);
         Assert.Empty(session.Passives);
         Assert.Empty(saved[^1]);
         Assert.Equal(2, session.PassivePointsLeft);
@@ -315,7 +316,7 @@ public class InstancePassivesPoe2Tests
         Assert.Equal((23, 10, 10), (sheet.Strength, sheet.Dexterity, sheet.Intelligence));
         Assert.Equal((81, 111), (sheet.MaximumLife, sheet.MaximumMana));
         Assert.Equal([(MeleeDamageKey, 15)], sheet.Extra);
-        Assert.Equal(6, sheet.Stats.Count);
+        Assert.Equal(12, sheet.Stats.Count);   // life, mana, three attributes, their six requirement stats, melee damage
     }
 
     [Fact]

@@ -1,0 +1,126 @@
+"""Writes data/poe2/bosses.json: every PoE2 boss the server can fight (PORTING-POE2.md, wave 75), from the game data.
+
+    python scripts/re/poe2/bosses.py
+
+- The bosses: the MonsterVarieties rows of WorldAreas Bosses_MonsterVarietiesKeys in every area that is not a map
+  (the acts, the interludes, the trials, the pinnacle and league arenas: 69 areas on build 26744644), plus
+  EXTRA_VARIETIES (the varieties a fight hands over to: Count Geonor's wolf form, Jamanra's second stage ...).
+- Per boss: Id, row, Name, the areas (WorldAreas Id, AreaLevel), "killFlag" (MonsterVarieties Questflag's QuestFlags
+  Id: the flag its death sets), "bar" (MonsterVarieties BossHealthBar), the multipliers, and its skills.
+- Per skill (each GrantedEffects entry): the GrantedEffects row and Id, its ActiveSkills Id ("melee",
+  "geometry_attack", "monster_projectile_spell" ...), CastTime, the Animation key, its rows by level as
+  monster_varieties.py writes them ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL
+  row per AdditionalStatSets entry]), the first level's Cooldown, BaseMultiplier, the main stat set's constant stats
+  and implicit flags, and "minion" when it has a MinionType.
+
+The session gives a boss every skill in this order (its Actor skill ids 0x102 + k), so a boss action can name any of
+them. Files come from the Steam bundles (dat.py's POE2_BUNDLES) and are cached in Tools/re/out/poe2.
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+sys.path.insert(0, HERE)
+import dat  # noqa: E402
+
+OUT = os.path.join(REPO, "data", "poe2", "bosses.json")
+
+# Varieties a fight continues with (a second stage that is its own monster), with the area of the first.
+EXTRA_VARIETIES = {
+    "Metadata/Monsters/Baron/BaronBossCorruptedWolfForm": "G1_15",
+    "Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_2": "G4_11_2",
+    "Metadata/Monsters/KaruiChieftain/KaruiCaptainBoss_3": "G4_11_2",
+    "Metadata/Monsters/VoodooKing/VoodooKingBoss2": "G1_12",
+    "Metadata/Monsters/VoodooKing/VoodooKingBoss3": "G1_12",
+}
+
+
+def main():
+    varieties = dat.table("MonsterVarieties")
+    areas = dat.table("WorldAreas")
+    effects = dat.table("GrantedEffects")
+    active = dat.table("ActiveSkills")
+    flags = dat.table("QuestFlags")
+    stat_ids = [r["Id"] for r in dat.table("Stats")]
+    set_rows = dat.table("GrantedEffectStatSets")
+    animations = [r["Id"] for r in dat.table("Animation")]
+    per_level, stat_sets = {}, {}
+    gepl = dat.table("GrantedEffectsPerLevel")
+    for i, r in enumerate(gepl):
+        per_level.setdefault(r["GrantedEffect"], []).append((r["Level"], i))
+    gesspl = dat.table("GrantedEffectStatSetsPerLevel")
+    for i, r in enumerate(gesspl):
+        stat_sets.setdefault(r["StatSet"], {})[r["GemLevel"]] = i
+    by_id = {r["Id"]: r["_row"] for r in varieties}
+    area_by_id = {a["Id"]: a for a in areas}
+
+    def row_of(stat_set, level):
+        sets = stat_sets.get(stat_set, {})
+        return sets.get(level, sets.get(min(sets), -1) if sets else -1)
+
+    def levels_of(effect):
+        extra = effects[effect]["AdditionalStatSets"] or []
+        return [[level, g, row_of(effects[effect]["StatSet"], level), *[row_of(s, level) for s in extra]]
+                for level, g in sorted(per_level.get(effect, []))]
+
+    def skill(effect):
+        e = effects[effect]
+        s = e["StatSet"]
+        constants, implicit = {}, []
+        if s is not None:
+            constants = {stat_ids[k]: v for k, v in zip(set_rows[s]["ConstantStats"] or [], set_rows[s]["ConstantStatsValues"] or [])}
+            implicit = [stat_ids[k] for k in set_rows[s]["ImplicitStats"] or []]
+        levels = levels_of(effect)
+        first = gepl[levels[0][1]] if levels else None
+        multiplier = gesspl[levels[0][2]]["BaseMultiplier"] if levels and levels[0][2] >= 0 else 0
+        out = {"effect": effect, "id": e["Id"], "active": active[e["ActiveSkill"]]["Id"] if e["ActiveSkill"] is not None else "",
+               "castMs": e["CastTime"], "levels": levels}
+        if e["Animation"] is not None:
+            out["animation"] = animations[e["Animation"]]
+        if first and first["Cooldown"]:
+            out["cooldownMs"] = first["Cooldown"]
+        if multiplier:
+            out["multiplier"] = multiplier
+        if constants:
+            out["stats"] = constants
+        if implicit:
+            out["flags"] = implicit
+        if e["MinionType"] is not None:
+            out["minion"] = True
+        return out
+
+    # Map areas' bosses too (B3's map bosses look their moves up here; wave 78), unless POE2_BOSSES_MAPS=0.
+    with_maps = os.environ.get("POE2_BOSSES_MAPS", "1") != "0"
+    found = {}
+    for a in areas:
+        if a["IsMapArea"] and not with_maps:
+            continue
+        for b in a["Bosses_MonsterVarietiesKeys"] or []:
+            found.setdefault(b, []).append({"area": a["Id"], "level": a["AreaLevel"]})
+    for vid, area in EXTRA_VARIETIES.items():
+        if vid in by_id and area in area_by_id:
+            entry = {"area": area, "level": area_by_id[area]["AreaLevel"]}
+            if entry not in found.setdefault(by_id[vid], []):
+                found[by_id[vid]].append(entry)
+    bosses = []
+    for row in sorted(found):
+        v = varieties[row]
+        seen = []
+        for a in found[row]:
+            if a not in seen:
+                seen.append(a)
+        bosses.append({"id": v["Id"], "row": row, "name": v["Name"], "areas": seen,
+                       "killFlag": flags[v["Questflag"]]["Id"] if v["Questflag"] is not None else None,
+                       "bar": bool(v["BossHealthBar"]), "lifeMultiplier": v["LifeMultiplier"],
+                       "damageMultiplier": v["DamageMultiplier"],
+                       "skills": [skill(e) for e in v["GrantedEffects"] or []]})
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write("{\"bosses\": [\n" + ",\n".join(" " + json.dumps(b, separators=(",", ":"), ensure_ascii=False) for b in bosses) + "\n]}\n")
+    print(f"{len(bosses)} bosses, {sum(len(b['skills']) for b in bosses)} skills -> {OUT}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

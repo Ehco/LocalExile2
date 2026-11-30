@@ -276,6 +276,47 @@ public sealed class TileGraph
         return g;
     }
 
+    /// <summary>The graph's own orientation (+0x58): 0 as parsed, composed with each <see cref="Turn"/>.</summary>
+    public int GraphOrientation;
+
+    /// <summary>The subgraph's orientation applied to the parsed graph, before the preparation's draws (PoE2
+    /// <c>0x1420019d0</c> calls the graph's vtable slot 0 with the record's +0x97; tile graph <c>0x141f01a50</c> →
+    /// <c>0x141d21b10</c>). Codes 1..7 only (0 and 8 or more change nothing). Per node (<c>0x141d21cb0</c>): the position
+    /// in cells placed by <see cref="Orientation.Map"/> over the unturned cell size; an orientation below 8
+    /// whose node does not lock it (+0x41) composed with the code (<c>0x141d0e080</c>); the random offset rectangle's
+    /// corners turned as vectors and put back in order. Per edge (<c>0x141d21e90</c>): its internal points the same way,
+    /// and for the mirroring codes 4..7 the chirality flipped when its type has a direction (<c>0x141d11930</c>). Then an
+    /// odd code swaps the sizes (tiles and cells) and every node's x / y locks (the tile graph's own part), and the
+    /// graph's orientation (+0x58) is composed with the code. A dungeon graph (<paramref name="tileGraph"/> false,
+    /// <c>0x141d220b0</c>) turns the same way but leaves the locks.</summary>
+    public void Turn(int code, Func<string, EdgeType> edgeType, bool tileGraph = true)
+    {
+        if (code is < 1 or > 7) return;
+        int cw = CellWidth, ch = CellHeight;
+        foreach (var n in Nodes)
+        {
+            (n.X, n.Y) = Orientation.Map(code, n.X, n.Y, cw, ch);
+            if (!n.LockOrientation && n.Orientation < 8) n.Orientation = (byte)DungeonTiler.Compose(n.Orientation, code);
+            // Vectors: Map over a 1 × 1 block reads (−x, x, −y, y).
+            var (x1, y1) = Orientation.Map(code, n.OffsetX1, n.OffsetY1, 1, 1);
+            var (x2, y2) = Orientation.Map(code, n.OffsetX2, n.OffsetY2, 1, 1);
+            (n.OffsetX1, n.OffsetX2) = x1 > x2 ? (x2, x1) : (x1, x2);
+            (n.OffsetY1, n.OffsetY2) = y1 > y2 ? (y2, y1) : (y1, y2);
+        }
+        foreach (var e in Edges)
+        {
+            for (int i = 0; i < e.Points.Count; i++) e.Points[i] = Orientation.Map(code, e.Points[i].X, e.Points[i].Y, cw, ch);
+            if (code >= 4 && EdgeSplitting.IsDirectional(edgeType(e.Type), edgeType)) e.Chirality ^= 1;
+        }
+        if ((code & 1) != 0)
+        {
+            (Width, Height) = (Height, Width);
+            if (tileGraph)
+                foreach (var n in Nodes) (n.LockX, n.LockY) = (n.LockY, n.LockX);
+        }
+        GraphOrientation = DungeonTiler.Compose(GraphOrientation, code);
+    }
+
     /// <summary><c>0x14299d980</c>: an orientation word; "(any)" and unknown words are 8 (any).</summary>
     static byte ParseOrientation(string word) => (byte)Orientation.Parse(word);
 

@@ -1,0 +1,137 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>How a player attack skill lands, picked from its gem's ActiveSkillTypes and hits (<see cref="AttacksPoe2.ShapeOf"/>).</summary>
+public enum AttackShapePoe2
+{
+    /// <summary>A melee strike (MeleeSingleTarget: Boneshatter, Ice Strike, a weapon's Mace Strike): the target, or the first
+    /// monster in reach towards the aim, plus the hit's area round it.</summary>
+    Strike,
+    /// <summary>A slam or another melee area (Slam: Earthquake, Sunder, Rolling Slam; Wind Blast): areas in front.</summary>
+    Slam,
+    /// <summary>Projectiles from the player (a hit with the projectile flag: Lightning Arrow, Spear Throw, Bow Shot ...).</summary>
+    Projectile,
+    /// <summary>Arrows falling on the aimed area (Rain: Rain of Arrows, Lightning Rod, Toxic Growth).</summary>
+    Rain,
+    /// <summary>A jump to the aimed cell, then a slam where the player lands (Jumping or Travel: Leap Slam, Molten Crash,
+    /// Thunderous Leap, Vaulting Impact).</summary>
+    Leap,
+    /// <summary>A rush towards the aim, hitting where it ends (Travel and Channel: Shield Charge, Rampage).</summary>
+    Charge,
+    /// <summary>A hit where the player stands, then a jump back from the aim (Escape Shot; Disengage, whose reach is negative).</summary>
+    Escape,
+    /// <summary>A crossbow ammo gem (CrossbowAmmoSkill with a shot): loads bolts, then each use fires one (Fragmentation
+    /// Rounds, Armour Piercing Rounds, Galvanic Shards, Explosive Shot).</summary>
+    Ammo,
+}
+
+/// <summary>
+/// Player attack skills (K2): the server's model of each attack gem from its data (gems.json: the hits' multipliers,
+/// areas, projectiles, pierce, chains, stun, the attack speed multiplier, the weapon requirement, the skill types).
+/// Damage is the main hand's (the skill's final stats, <see cref="AttackPoe2.Of"/>) times the hit's multiplier; the attack
+/// time is the weapon's divided by the gem's attack speed. The shapes' geometry (jump, charge and escape distances,
+/// projectile spread) is ours: the data has none of it.
+/// </summary>
+public static class AttacksPoe2
+{
+    /// <summary>The farthest a jump goes (cells, ours: Leap Slam has no distance in the data).</summary>
+    public const double LeapCells = 30;
+
+    /// <summary>How far a charge rushes at most (cells, ours) and how fast (cells per second: three times the walk).</summary>
+    public const double ChargeCells = 30, ChargeCellsPerSecond = 3 * DirectionWalk.DefaultSpeed;
+
+    /// <summary>How far an escape jumps back (cells, ours).</summary>
+    public const double EscapeCells = 12;
+
+    /// <summary>The angle (degrees) between two projectiles of a volley, and the widest a volley spreads (ours).</summary>
+    public const double SpreadDegrees = 8, MaxSpreadDegrees = 60;
+
+    /// <summary>How far a projectile looks for the next monster when it chains (cells, ours).</summary>
+    public const double ChainCells = 30;
+
+    /// <summary>The shape of a gem's attack at a level's combat values, or null for a gem that is not an attack (a spell,
+    /// a buff, a minion) or has no hit the server can model (a herald, a persistent buff).</summary>
+    public static AttackShapePoe2? ShapeOf(Poe2Gems.Gem gem, Poe2Gems.Combat? combat)
+    {
+        // A buff that is not a melee hit (Toxic Domain) or a persistent one (the heralds) is K3's; Staggering Palm (a
+        // strike with a buff) is an attack.
+        if (!gem.Is("Attack") || gem.Kind != Poe2Gems.SkillKind || gem.Is("Persistent") || gem.Is("Buff") && !gem.Is("Melee")) return null;
+        if (gem.Is("CrossbowAmmoSkill")) return combat?.Shot is not null ? AttackShapePoe2.Ammo : null;
+        var hit = combat?.Hits is { Count: > 0 } hits ? hits[0] : null;
+        if (gem.Is("Rain")) return AttackShapePoe2.Rain;
+        bool moves = gem.Is("Jumping") || gem.Is("Travel") || gem.Is("Movement");
+        if (moves && (gem.Is("RangedAttack") && !gem.Is("Melee") || (combat?.AddedReach ?? 0) < 0)) return AttackShapePoe2.Escape;
+        if (moves && gem.Is("Channel")) return AttackShapePoe2.Charge;
+        if (moves && (gem.Is("Jumping") || gem.Is("Travel"))) return AttackShapePoe2.Leap;
+        if (hit is { Flags: var f } && (f & Poe2Gems.HitFlags.Projectile) != 0) return AttackShapePoe2.Projectile;
+        if (gem.Is("MeleeSingleTarget")) return AttackShapePoe2.Strike;
+        return AttackShapePoe2.Slam;
+    }
+
+    /// <summary>Whether the main hand (its WieldableClasses row, 0 unarmed) meets the gem's weapon requirement (gems.json
+    /// "weapons"; any hand without one). The client greys such a skill itself (the record's source byte and the hand
+    /// records, wave 26 follow-up); the server refuses its use too.</summary>
+    public static bool WeaponAllows(Poe2Gems.Gem gem, int wieldable) =>
+        gem.Weapons is not { Count: > 0 } weapons || weapons.Contains(wieldable);
+
+    /// <summary>The attack time (ms): the weapon's at the gem's attack speed (AttackSpeedMultiplier −40: 60 % of the speed,
+    /// the time / 0.6), plus the gem's added time (total_attack_time_+_ms).</summary>
+    public static int AttackMs(int weaponMs, Poe2Gems.Combat? combat)
+    {
+        int speed = Math.Max(-90, combat?.AttackSpeed ?? 0);
+        return (int)Math.Round(weaponMs * 100.0 / (100 + speed), MidpointRounding.AwayFromZero) + (combat?.AddedAttackMs ?? 0);
+    }
+
+    /// <summary>A hit's damage range: the weapon's times the hit's multiplier (1/10000 more or less).</summary>
+    public static (int Minimum, int Maximum) Damage(AttackPoe2 attack, Poe2Gems.Hit hit)
+    {
+        double scale = Math.Max(0, 10_000 + hit.Multiplier) / 10_000.0;
+        int min = (int)Math.Round(attack.MinimumDamage * scale, MidpointRounding.AwayFromZero);
+        return (min, Math.Max(min, (int)Math.Round(attack.MaximumDamage * scale, MidpointRounding.AwayFromZero)));
+    }
+
+    /// <summary>The unit directions of a volley of <paramref name="count"/> projectiles fanned round the aim (relative),
+    /// <see cref="SpreadDegrees"/> apart up to <see cref="MaxSpreadDegrees"/> in all; straight down without an aim.</summary>
+    public static IReadOnlyList<(double X, double Y)> Volley((int X, int Y) aim, int count)
+    {
+        double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
+        double ux = length == 0 ? 0 : aim.X / length, uy = length == 0 ? 1 : aim.Y / length;
+        count = Math.Max(1, count);
+        double step = count == 1 ? 0 : Math.Min(SpreadDegrees, MaxSpreadDegrees / (count - 1)) * Math.PI / 180;
+        var list = new List<(double, double)>(count);
+        for (int k = 0; k < count; k++)
+        {
+            double a = (k - (count - 1) / 2.0) * step, c = Math.Cos(a), s = Math.Sin(a);
+            list.Add((ux * c - uy * s, ux * s + uy * c));
+        }
+        return list;
+    }
+
+    /// <summary>Where a move of up to <paramref name="cells"/> from <paramref name="from"/> along <paramref name="direction"/>
+    /// (relative; its length is the wanted distance) ends: the last walkable cell on the line (all are without a walk map).</summary>
+    public static (int X, int Y) MoveEnd((int X, int Y) from, (double X, double Y) direction, double cells, Func<int, int, bool>? walkable)
+    {
+        double length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+        if (length == 0) return from;
+        double reach = Math.Min(length, cells), ux = direction.X / length, uy = direction.Y / length;
+        var end = from;
+        for (double along = 0.5; along <= reach + 1e-9; along += 0.5)
+        {
+            var cell = ((int)Math.Round(from.X + ux * along), (int)Math.Round(from.Y + uy * along));
+            if (walkable is not null && !walkable(cell.Item1, cell.Item2)) break;
+            end = cell;
+        }
+        return end;
+    }
+
+    /// <summary>Stun (ours, after PoE2's rules as the game describes them; not checked against the client): a monster's
+    /// stun threshold is its maximum life; each hit builds up its damage times (100 + the hit's stun multiplier) %. A hit
+    /// that alone reaches <see cref="LightStunShare"/> of the threshold interrupts the monster (a light stun, <see
+    /// cref="LightStunSeconds"/>); a build-up that reaches the threshold heavy-stuns it for <see cref="HeavyStunSeconds"/>
+    /// and starts again. The build-up is lost <see cref="StunDecaySeconds"/> after the last hit.</summary>
+    public const double LightStunShare = 0.15, LightStunSeconds = 0.35, HeavyStunSeconds = 3, StunDecaySeconds = 4;
+
+    /// <summary>A hit's stun build-up: its damage at the hit's stun multiplier (−100: none, Boneshatter's strike).</summary>
+    public static double StunBuildup(int damage, int stunPercent) => Math.Max(0, damage * (100 + stunPercent) / 100.0);
+}

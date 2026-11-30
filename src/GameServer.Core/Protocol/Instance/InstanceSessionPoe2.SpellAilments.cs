@@ -1,0 +1,107 @@
+using GameServer.Core.World;
+
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// Elemental ailments in a basic form (K1, PORTING-POE2.md wave 62), from the spells' hits: cold chills (the monster
+/// walks slower) and builds up freeze (a frozen monster stands and does nothing), lightning may shock (more damage
+/// taken, from any hit), fire may ignite (a burn). The threshold is the monster's maximum life, as PoE2's ailment
+/// threshold is for normal monsters; the numbers are PoE2's base values as we know them, not checked against the client.
+/// Each also goes to the client as its buff (K0's 0x1eb: chilled with its slow, shocked with its damage taken, frozen,
+/// ignited), which is not seen live yet.
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    /// <summary>Chill: a cold hit slows by (10 % + its share of the threshold), at most <see cref="ChillMaxSlow"/>, for
+    /// <see cref="ChillSeconds"/>; active_skill_chill_effect_+%_final raises it.</summary>
+    public const double ChillSeconds = 2, ChillMaxSlow = 0.5;
+
+    /// <summary>Freeze: cold damage (times 1 + active_skill_hit_damage_freeze_multiplier_+%_final) builds up; at the
+    /// threshold the monster is frozen for <see cref="FreezeSeconds"/>. The build-up is lost after
+    /// <see cref="FreezeBuildupSeconds"/> without a cold hit.</summary>
+    public const double FreezeSeconds = 4, FreezeBuildupSeconds = 4;
+
+    /// <summary>Shock: a lightning hit's chance is its share of the threshold (times 1 + active_skill_shock_chance_+%_final);
+    /// a shocked monster takes <see cref="ShockMore"/> more damage (times 1 + shock_effect_+%) for <see cref="ShockSeconds"/>.</summary>
+    public const double ShockSeconds = 4, ShockMore = 0.2;
+
+    /// <summary>Ignite: a fire hit's chance is its share of the threshold (times 1 + active_skill_ignite_chance_+%_final);
+    /// the monster burns for <see cref="IgnitePerSecond"/> of the hit's fire damage a second for <see cref="IgniteSeconds"/>.</summary>
+    public const double IgniteSeconds = 4, IgnitePerSecond = 0.2;
+
+    private sealed class SpellAilment
+    {
+        public double ChillUntil, Slow, FrozenUntil, Buildup, BuildupAt, ShockUntil, Shock;
+    }
+
+    private readonly Dictionary<int, SpellAilment> _spellAilments = [];
+
+    private SpellAilment SpellAilmentOf(int i) => _spellAilments.TryGetValue(i, out var a) ? a : _spellAilments[i] = new SpellAilment();
+
+    /// <summary>Whether the i-th monster is frozen at <paramref name="now"/>.</summary>
+    public bool IsMonsterFrozen(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.FrozenUntil;
+
+    /// <summary>How much the i-th monster's chill slows it at <paramref name="now"/> (0 to <see cref="ChillMaxSlow"/>).</summary>
+    public double MonsterChillSlow(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.ChillUntil ? a.Slow : 0;
+
+    /// <summary>The factor on the damage the i-th monster takes at <paramref name="now"/> (its shock).</summary>
+    public double MonsterShockFactor(int i, double now) => _spellAilments.TryGetValue(i, out var a) && now < a.ShockUntil ? 1 + a.Shock : 1;
+
+    private static int SpellStat(SpellCast c, SpellPayload part, string name) =>
+        part.Stats.TryGetValue(name, out int v) ? v : c.Def.First.Stat(name);
+
+    private static bool SpellFlag(SpellCast c, SpellPayload part, string name) => part.Has(name) || c.Def.First.Has(name);
+
+    private IEnumerable<byte[]> SpellApplyAilments(SpellCast c, SpellPayload part, int i, IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now)
+    {
+        double threshold = SpellMaximumLife(i);
+        var a = SpellAilmentOf(i);
+        var sent = new List<byte[]>();
+        uint id = MonsterId(i);
+        int cold = rolled.Where(r => r.Type == Poe2DamageType.Cold).Sum(r => r.Amount);
+        int lightning = rolled.Where(r => r.Type == Poe2DamageType.Lightning).Sum(r => r.Amount);
+        int fire = rolled.Where(r => r.Type == Poe2DamageType.Fire).Sum(r => r.Amount);
+        if (cold > 0 && !SpellFlag(c, part, "cold_damage_cannot_chill") && !SpellFlag(c, part, "never_freeze_or_chill"))
+        {
+            double slow = Math.Min(ChillMaxSlow, (0.1 + cold / threshold) * (1 + SpellStat(c, part, "active_skill_chill_effect_+%_final") / 100.0));
+            if (now >= a.ChillUntil || slow >= a.Slow) a.Slow = slow;
+            a.ChillUntil = Math.Max(a.ChillUntil, now + ChillSeconds);
+            sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, c.SkillId, values: [-(int)Math.Round(a.Slow * 100)]));
+        }
+        if (cold > 0 && !SpellFlag(c, part, "never_freeze") && !SpellFlag(c, part, "never_freeze_or_chill") && now >= a.FrozenUntil)
+        {
+            if (now - a.BuildupAt > FreezeBuildupSeconds) a.Buildup = 0;
+            a.Buildup += cold * (1 + SpellStat(c, part, "active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0);
+            a.BuildupAt = now;
+            if (a.Buildup >= threshold)
+            {
+                a.Buildup = 0;
+                SpellFreeze(i, now + FreezeSeconds);
+                sent.AddRange(ApplyBuff(id, "frozen", FreezeSeconds, now, c.SkillId));
+            }
+        }
+        if (lightning > 0 && !SpellFlag(c, part, "never_shock")
+            && _random.NextDouble() < lightning / threshold * (1 + SpellStat(c, part, "active_skill_shock_chance_+%_final") / 100.0))
+        {
+            a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, ShockMore * (1 + SpellStat(c, part, "shock_effect_+%") / 100.0));
+            a.ShockUntil = now + ShockSeconds;
+            sent.AddRange(ApplyBuff(id, "shocked", ShockSeconds, now, c.SkillId, values: [(int)Math.Round(a.Shock * 100)]));
+        }
+        if (fire > 0 && !SpellFlag(c, part, "never_ignite")
+            && _random.NextDouble() < fire / threshold * (1 + SpellStat(c, part, "active_skill_ignite_chance_+%_final") / 100.0))
+            sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + SpellStat(c, part, "active_skill_ignite_effect_+%_final") / 100.0),
+                now + IgniteSeconds, now, "ignited"));
+        return sent;
+    }
+
+    // Frozen: the swing under way is lost and the monster waits until it thaws (MonsterTick stops its walk).
+    private void SpellFreeze(int i, double until)
+    {
+        var a = SpellAilmentOf(i);
+        a.FrozenUntil = Math.Max(a.FrozenUntil, until);
+        var s = _monsterStates[i];
+        s.Hit = null;
+        s.FreeAt = Math.Max(s.FreeAt, a.FrozenUntil);
+        s.NextDecision = Math.Max(s.NextDecision, a.FrozenUntil);
+    }
+}

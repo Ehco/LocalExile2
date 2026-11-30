@@ -112,15 +112,17 @@ static class CaptureTour
     }
 
     /// <summary>The client's own message when its generation of (area, seed) failed: the first "generation failed" /
-    /// "Generation Failure" line after the last "Generating level … area … with seed …" of that pair in its log.</summary>
-    public static string? ClientFailure(string area, uint seed)
+    /// "Generation Failure" line after the last "Generating level … area … with seed …" of that pair in its log
+    /// (<paramref name="clientLog"/>, by default <see cref="ClientLog"/>; the PoE2 client logs the same lines).</summary>
+    public static string? ClientFailure(string area, uint seed, string? clientLog = null)
     {
-        if (!File.Exists(ClientLog)) return null;
+        clientLog ??= ClientLog;
+        if (!File.Exists(clientLog)) return null;
         string[] lines;
         try
         {
             // The running client keeps its log open for writing.
-            using var log = new StreamReader(new FileStream(ClientLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            using var log = new StreamReader(new FileStream(clientLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
             lines = log.ReadToEnd().Split('\n');
         }
         catch (IOException) { return null; }

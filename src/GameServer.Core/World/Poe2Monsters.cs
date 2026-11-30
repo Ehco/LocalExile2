@@ -15,16 +15,53 @@ public static class Poe2Monsters
     /// the attack time in ms, the distances and MaxAgroRange are in cells and MovementSpeed in cells per second, as PoE1's
     /// server reads them (wave 22).</param>
     /// <param name="DamageSpread">Its MonsterTypes DamageSpread, in percent either side.</param>
-    /// <param name="AttackEffect">Its first GrantedEffects row (its attack), and that effect's rows by level:
-    /// [level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row] (wave 23).</param>
+    /// <param name="ContactMs">When its swing reaches the target (ms into the attack: its melee trail's middle), 0 when
+    /// not known.</param>
+    /// <param name="AttackEffect">Its melee GrantedEffects row (its attack), and that effect's rows by level:
+    /// [level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL row per AdditionalStatSets
+    /// entry] (wave 23).</param>
+    /// <param name="AttackMinion">That effect has a GrantedEffects MinionType: its skill record carries the minion list.</param>
+    /// <param name="Ranged">Its projectile skill, when it has one (wave 45).</param>
     public sealed record Variety(string Id, ushort Row, string[] Components, string[]? SharedStates = null,
         string? Name = null, int LifeMultiplier = 100, int DamageMultiplier = 100, int ExperienceMultiplier = 100,
         int AttackSpeed = 0, int MinimumAttackDistance = 0, int MaximumAttackDistance = 0, int MovementSpeed = 0,
-        int ObjectSize = 0, int MaxAgroRange = 0, int DamageSpread = 20, int AttackEffect = -1, int[][]? AttackLevels = null);
+        int ObjectSize = 0, int MaxAgroRange = 0, int DamageSpread = 20, int AttackEffect = -1, int[][]? AttackLevels = null,
+        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null);
 
-    /// <summary>A monster's attack: its damage per hit, attack time, reach (cells) and the skill rows its Actor gets.</summary>
+    /// <summary>A variety's monster projectile skill (ActiveSkills monster_projectile_*, wave 45), as
+    /// monster_varieties.py writes it.</summary>
+    /// <param name="Effect">Its GrantedEffects row; <paramref name="Levels"/> its rows by level, as AttackLevels.</param>
+    /// <param name="Projectile">The Projectiles row its stat set's monster_projectile_variation names (through
+    /// MonsterProjectileAttack / MonsterProjectileSpell), with that row's ProjectileSpeed (world units per second) and
+    /// CollisionRadius.</param>
+    /// <param name="ActionDistance">Its spell_maximum_action_distance_+% (the Vile Imp's sling: −40).</param>
+    /// <param name="Minion">The effect has a MinionType.</param>
+    /// <param name="ReleaseMs">When the shot leaves (ms into the attack: the "contact" event of the clip the client plays
+    /// for the effect's Animation), 0 when not known.</param>
+    public sealed record RangedSkill(int Effect, int[][] Levels, string Projectile, int Speed, int Radius,
+        int ActionDistance = 0, bool Minion = false, int ReleaseMs = 0);
+
+    /// <summary>The projectile a ranged attack flies: its Projectiles Id, speed in cells per second and how near its line
+    /// the target must be to be struck (cells: the row's CollisionRadius plus <see cref="ShotSlack"/>).</summary>
+    public sealed record ShotProjectile(string Id, double CellsPerSecond, double Width);
+
+    /// <summary>Cells added to a projectile's CollisionRadius for the player's body and the estimates' error (the
+    /// player's Chaos Bolt needed 4 in all, live 2026-11-29).</summary>
+    public const double ShotSlack = 1.5;
+
+    /// <summary>The maximum action distance (cells) of a monster projectile skill before its
+    /// spell_maximum_action_distance_+%: ours, not the game's (the monster AI files, .ais, are not in the client's
+    /// bundles). The Vile Imp's sling, −40 %, throws from 30 cells.</summary>
+    public const int BaseShotCells = 50;
+
+    /// <summary>A monster's attack: its damage per hit, attack time, reach (cells), the skill rows its Actor gets, and
+    /// when the swing reaches the target (ms into the attack; 0 when not known). A ranged attack (<paramref
+    /// name="Projectile"/> set) has its range as the reach and the shot's release as the contact.</summary>
+    /// <param name="Minion">Its GrantedEffects row has a MinionType (the record's minion list).</param>
+    /// <param name="SkillId">The Actor's id of the skill (the melee is the first, a ranged attack the next).</param>
     public sealed record Attack(int MinimumDamage, int MaximumDamage, int AttackMs, int Reach, uint EffectsPerLevelRow,
-        uint StatSetsPerLevelRow);
+        uint StatSetsPerLevelRow, int ContactMs = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null, bool Minion = false,
+        ShotProjectile? Projectile = null, uint SkillId = ActorSkillsPoe2.FirstSkillId);
 
     /// <summary>A playability scale on monster hit damage (percent), not a rule from the game: the client's own
     /// formula is not known yet (see <see cref="AttackOf"/>). Env Game_POE2_MONSTER_DAMAGE overrides it.</summary>
@@ -42,20 +79,44 @@ public static class Poe2Monsters
     /// four seconds (10–15 each every 2.5 s, live 2026-11-04), so <see cref="DamageScalePercent"/> scales it too.
     /// The skill rows are those of the highest level not above the monster's.
     /// </summary>
-    public static Attack? AttackOf(Variety v, LevelStats? level)
+    public static Attack? AttackOf(Variety v, LevelStats? level) =>
+        HitOf(v, level, v.AttackLevels, Math.Max(1, v.MaximumAttackDistance), v.ContactMs) is { } a ? a with { Minion = v.AttackMinion } : null;
+
+    /// <summary>
+    /// A variety's ranged attack at a level, or null without a projectile skill or level stats: the same hit as its
+    /// melee (no PoE2 rule for a monster projectile's damage is known), its attack time, the skill's rows, its range
+    /// (<see cref="BaseShotCells"/> × (1 + spell_maximum_action_distance_+% / 100)) and its shot's release and
+    /// projectile. Its skill id is the one after the melee's (the first when the variety has none).
+    /// </summary>
+    public static Attack? RangedOf(Variety v, LevelStats? level)
     {
-        if (level is null || v.AttackLevels is not { Length: > 0 } rows) return null;
+        if (v.Ranged is not { } r) return null;
+        int range = Math.Max(1, (int)Math.Round(BaseShotCells * (100 + r.ActionDistance) / 100.0));
+        if (HitOf(v, level, r.Levels, range, r.ReleaseMs) is not { } a) return null;
+        var projectile = new ShotProjectile(r.Projectile, r.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, r.Radius) + ShotSlack);
+        uint id = v.AttackLevels is { Length: > 0 } && level is not null ? ActorSkillsPoe2.FirstSkillId + 1 : ActorSkillsPoe2.FirstSkillId;
+        return a with { Minion = r.Minion, Projectile = projectile, SkillId = id };
+    }
+
+    private static Attack? HitOf(Variety v, LevelStats? level, int[][]? rows, int reach, int contactMs)
+    {
+        if (level is null || rows is not { Length: > 0 }) return null;
         var row = rows.Where(r => r[0] <= level.Level).DefaultIfEmpty(rows[0]).MaxBy(r => r[0])!;
         double damage = level.Damage * v.DamageMultiplier / 100.0 * DamageScalePercent / 100.0, spread = v.DamageSpread / 100.0;
         int min = Math.Max(1, (int)Math.Round(damage * (1 - spread))), max = Math.Max(min, (int)Math.Round(damage * (1 + spread)));
-        return new(min, max, v.AttackSpeed > 0 ? v.AttackSpeed : DefaultAttackMs, Math.Max(1, v.MaximumAttackDistance),
-            (uint)row[1], (uint)Math.Max(0, row[2]));
+        int attackMs = v.AttackSpeed > 0 ? v.AttackSpeed : DefaultAttackMs;
+        return new(min, max, attackMs, reach, (uint)row[1], (uint)Math.Max(0, row[2]),
+            contactMs > 0 && contactMs < attackMs ? contactMs : 0,
+            row.Length > 3 ? [.. row.Skip(3).Select(r => (uint)Math.Max(0, r))] : null);
     }
 
     /// <summary>DefaultMonsterStats at a level: the base values a variety's multipliers scale.</summary>
     public sealed record LevelStats(int Level, int Life, double Damage, int Experience, int Accuracy, int Evasion, int Armour);
 
     public const string DefaultPath = "data/poe2/monster-varieties.json", DefaultLevelsPath = "data/poe2/default-monster-stats.json";
+
+    /// <summary>The minion Unearth raises (MinionType SkeletalConstruct).</summary>
+    public const string UnearthMinion = "Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned";
 
     /// <summary>The life of monsters without level stats (no data/poe2/default-monster-stats.json).</summary>
     public const uint FallbackLife = 30;
@@ -94,11 +155,19 @@ public static class Poe2Monsters
                 continue;
             }
             var attack = AttackOf(v, stats);
-            IReadOnlyList<GrantedSkillPoe2>? skills = attack is null ? null
-                : [new(ActorSkillsPoe2.FirstSkillId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow)];
+            var ranged = RangedOf(v, stats);
+            IReadOnlyList<GrantedSkillPoe2>? skills = attack is null && ranged is null ? null
+                : [.. new[] { attack, ranged }.OfType<Attack>().Select(Skill)];
             monsters.Add(new(v.Id, v.Row, level, new MonsterObjectPoe2(o.X, o.Y, Life(v, stats), v.Components, o.Rotation,
-                o.Model, SharedStates: v.SharedStates, Skills: skills), v, stats, attack));
+                o.Model, SharedStates: v.SharedStates, Skills: skills), v, stats, attack, ranged));
         }
         return monsters;
     }
+
+    /// <summary>An attack's skill record: its rows, one stat-set reference per AdditionalStatSets entry, the minion list
+    /// when its effect has a MinionType (a record missing either stopped the client: wave 23's Vile Imp, Unearth), and
+    /// the attack's final numbers as the main hand's.</summary>
+    public static GrantedSkillPoe2 Skill(Attack a) =>
+        new(a.SkillId, a.EffectsPerLevelRow, a.StatSetsPerLevelRow, AdditionalStatSetRows: a.AdditionalStatSetRows,
+            Minion: a.Minion, Stats: Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach));
 }

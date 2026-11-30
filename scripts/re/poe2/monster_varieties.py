@@ -3,8 +3,8 @@ client deserializes for them (PORTING-POE2.md, wave 20).
 
     python scripts/re/poe2/monster_varieties.py ["G:/SteamLibrary/steamapps/common/Path of Exile 2/Bundles2"]
 
-- The varieties: every `Metadata/Monsters/...` type in data/walkability/*.objects.json (scripts/walkmaps/poe2_walkmap.py)
-  that is an Id of Data/Balance/MonsterVarieties.datc64 (row size 1030: Id +0, BaseMonsterTypeIndex +72, both
+- The varieties: every `Metadata/Monsters/...` type in data/walkability/*.objects.json (scripts/walkmaps/poe2_walkmap.py),
+  every member of the MonsterPacks rows and every Bosses variety of each Act 1 area (ACT1) and captured area, that is an Id of Data/Balance/MonsterVarieties.datc64 (row size 1030: Id +0, BaseMonsterTypeIndex +72, both
   strings). The client registers "<Id>@<level>" (S->C 0x21) and builds the object from the base type's .ot.
 - The components: ot_components.py's merge of the .ot chain (Positioned first, then the sections parent-first, a name
   keeping its first place; client blocks are not deserialized), checked live on CourtGuardZombie (14 components).
@@ -15,6 +15,16 @@ client deserializes for them (PORTING-POE2.md, wave 20).
 - Its attack (wave 23): the first GrantedEffects entry, with its GrantedEffectsPerLevel and
   GrantedEffectStatSetsPerLevel rows by level ([level, GEPL row, GESSPL row]; the monster takes the highest level
   not above its own).
+- contactMs: when its swing reaches the target, in ms from the start of the attack: the middle of the melee trail
+  (MeleeTrailEventType, time to end_time) of the clips its .act gives the Melee key, averaged over them and its .ao
+  files (the client picks one clip per swing). PoE2's rigs carry no "contact" event; the trail is the swing. Left out
+  when the files say nothing.
+- ranged (wave 45): its first monster projectile skill (ActiveSkills monster_projectile_*) whose projectile resolves
+  (the stat set's monster_projectile_variation -> MonsterProjectileAttack / MonsterProjectileSpell -> Projectiles):
+  {"effect", "levels" (as attackLevels), "projectile" (Projectiles Id), "speed" (ProjectileSpeed, units/s), "radius"
+  (CollisionRadius), "actionDistance" (spell_maximum_action_distance_+%), "minion" (a MinionType), "releaseMs" (the
+  "contact" event of the clips its .act gives the effect's Animation key)}. attackMinion: the melee effect has a
+  MinionType.
 
 It also writes data/poe2/default-monster-stats.json: DefaultMonsterStats by level (row = level - 1), the base life,
 damage, experience, accuracy, evasion and armour the variety's multipliers scale.
@@ -22,6 +32,7 @@ damage, experience, accuracy, evasion and armour the variety's multipliers scale
 Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2.
 """
 import glob
+import re
 import json
 import os
 import struct
@@ -38,6 +49,22 @@ BUNDLES = sys.argv[1] if len(sys.argv) > 1 else r"G:\SteamLibrary\steamapps\comm
 CACHE = os.path.join(REPO, "Tools", "re", "out", "poe2")
 OUT = os.path.join(REPO, "data", "poe2", "monster-varieties.json")
 LEVELS_OUT = os.path.join(REPO, "data", "poe2", "default-monster-stats.json")
+PACKS_OUT = os.path.join(REPO, "data", "poe2", "monster-packs.json")
+# The minions the player's skills summon: Unearth's Bone Crawler (GrantedEffects UnearthPlayer, MinionType
+# SkeletalConstruct), and those of the other minion skills (Poe2MinionSkills.cs: Raise Zombie, the eight Skeletal
+# gems, Summon Infernal Hound, Raging Spirits).
+MINIONS = ["Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned",
+           "Metadata/Monsters/Zombies/PlayerSummoned/PlayerSummonedZombie_",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonWarriorPlayerSummoned",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonReaverPlayerSummoned",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonBrutePlayerSummoned_",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonArcherPlayerSummoned",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonFrostMagePlayerSummoned",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonStormMagePlayerSummoned_",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonArsonistPlayerSummoned",
+           "Metadata/Monsters/Skeletons/PlayerSummoned/SkeletonClericPlayerSummoned_",
+           "Metadata/Monsters/Hellhound/HellhoundPlayerSummoned",
+           "Metadata/Monsters/RagingSpirit/RagingSpiritPlayerSummoned"]
 COMBAT = ["Name", "LifeMultiplier", "DamageMultiplier", "ExperienceMultiplier", "AttackSpeed", "MinimumAttackDistance",
           "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange"]
 LEVEL_FIELDS = {"MonsterLife": "life", "Damage": "damage", "Experience": "experience", "Accuracy": "accuracy",
@@ -97,9 +124,167 @@ def load(types):
     return files
 
 
+MELEE = re.compile(r'\bMelee\s*=\s*"([^"]+)"')
+ANIMATIONS = re.compile(r"\banimations\s*=\s*'(.*?)'", re.S)
+
+
+def read_text(path):
+    """A cached file as text: UTF-16 with or without a byte order mark (.ao, .act), else UTF-8."""
+    f = cached(path)
+    if not os.path.exists(f):
+        return None
+    b = open(f, "rb").read()
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return b.decode("utf-16")
+    return b.decode("utf-16-le") if len(b) > 3 and b[1] == 0 and b[3] == 0 else b.decode("utf-8", "replace")
+
+
+def melee_trails(ao):
+    """{clip: (start ms, end ms)} of the melee trails the .ao chain sets, the child's first."""
+    return {clip: (e["time"] * 1000, e["end_time"] * 1000) for clip, e in clip_events(ao, "MeleeTrailEventType").items()
+            if "end_time" in e}
+
+
+def contacts(ao):
+    """{clip: ms} of the first "contact" event (StandardEventType) of each clip the .ao chain sets, the child's first:
+    where a projectile leaves (the Vile Imp's projectile_01: 896 ms)."""
+    return {clip: e["time"] * 1000 for clip, e in clip_events(ao, "StandardEventType", "contact").items()}
+
+
+def clip_events(ao, kind, name=None):
+    """{clip: the first event of that type (and name)} of the clips the .ao chain sets, the child's first."""
+    trails, seen, todo = {}, set(), [ao]
+    while todo:
+        path = todo.pop(0)
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        fetch([path])
+        text = read_text(path)
+        if text is None:
+            continue
+        if (m := ANIMATIONS.search(text)):
+            try:
+                for clip in json.loads(m.group(1)):
+                    for e in clip.get("events") or []:
+                        if e.get("type") == kind and (name is None or e.get("name") == name) and "time" in e:
+                            trails.setdefault(clip["name"], e)
+                            break
+            except (ValueError, TypeError, KeyError, AttributeError):
+                print(f"warning: {path}: unreadable animations list", file=sys.stderr)
+        todo += [p if p.endswith(".ao") else p + ".ao" for p in ot_components.extends_of(text)]
+    return trails
+
+
+def act_clips(variety, key):
+    """The clips the variety's .act files give an animation key (its first, top-level assignment: a stance's own
+    comes later)."""
+    clips, pattern = [], re.compile(r"\b" + re.escape(key) + r'\s*=\s*"([^"]+)"')
+    for act in variety["ACTFiles"] or []:
+        fetch([act])
+        if (m := pattern.search(read_text(act) or "")):
+            clips += [c.strip() for c in m.group(1).split(",") if c.strip()]
+    return clips
+
+
+def contact_ms(variety):
+    """The middle of the Melee clips' trails (ms), averaged, or None."""
+    clips = act_clips(variety, "Melee")
+    middles = [(start + end) / 2 for ao in variety["AOFiles"] or [] for clip, (start, end) in melee_trails(ao).items()
+               if clip in clips]
+    return round(sum(middles) / len(middles)) if middles else None
+
+
+def release_ms(variety, key):
+    """When a projectile skill's shot leaves (ms): the "contact" event of the clips the .act gives the skill's animation
+    key (GrantedEffects Animation: the Vile Imp's sling is Snipe = projectile_01, contact at 896 ms), averaged, or
+    None."""
+    clips = act_clips(variety, key)
+    times = [t for ao in variety["AOFiles"] or [] for clip, t in contacts(ao).items() if clip in clips]
+    return round(sum(times) / len(times)) if times else None
+
+
+def packs(areas):
+    """{area: [{"id", "min", "max", "entries": [[variety id, weight], ...], "weight", "leader", "additional",
+    "upgrade"}]}: the MonsterPacks rows of each captured area, which the real server spawns over the level (the level
+    generation places none of them). Besides the members (MinCount-MaxCount, each an entry by weight; PORTING-POE2.md,
+    wave 66):
+    - weight: the row's weight in this area (+0x39, one i32 per WorldAreas entry, or one for all);
+    - leader: {"chance" (BossMonsterSpawnChance, percent), "count" (BossCount), "varieties" (BossMonsters)}, or absent;
+    - additional: [[AdditionalMonsters variety, AdditionalCounts count], ...], members every pack of the row has;
+    - upgrade: the bool at +0xa6, false on the big single monsters, patrols and formations (Mud Golem, Bramble
+      Burrower, the Two-Headed Titan, the Vaal guard patrols, the expedition elites): taken as "can be magic or rare"."""
+    world = {r["Id"]: i for i, r in enumerate(dat.table("WorldAreas"))}
+    columns = dat.table("MonsterVarieties")
+    entries = {}
+    for r in dat.table("MonsterPackEntries"):
+        if r["MonsterPacksKey"] is not None and r["MonsterVarietiesKey"] is not None and r["Weight"] > 0:
+            entries.setdefault(r["MonsterPacksKey"], []).append([columns[r["MonsterVarietiesKey"]]["Id"], r["Weight"]])
+    out = {}
+    for area in areas:
+        if area not in world:
+            continue
+        rows = []
+        for i, r in enumerate(dat.table("MonsterPacks")):
+            where = r["WorldAreas"] or []
+            if world[area] not in where:
+                continue
+            weights = r["_8"] or []
+            row = {"id": r["Id"], "min": r["MinCount"], "max": r["MaxCount"], "entries": entries.get(i, []),
+                   "weight": weights[where.index(world[area])] if len(weights) == len(where) else weights[0] if weights else 1,
+                   "upgrade": bool(r["_18"])}
+            if r["BossMonsters"] and r["BossMonsterSpawnChance"] > 0:
+                row["leader"] = {"chance": r["BossMonsterSpawnChance"], "count": max(1, r["BossCount"]),
+                                 "varieties": [columns[v]["Id"] for v in r["BossMonsters"]]}
+            if r["AdditionalMonsters"]:
+                row["additional"] = [[columns[v]["Id"], n] for v, n in zip(r["AdditionalMonsters"], r["AdditionalCounts"]) if n > 0]
+            rows.append(row)
+        rows = [r for r in rows if r["entries"] and r["max"] > 0]
+        if rows:
+            out[area] = rows
+    return out
+
+
+def members(row):
+    """Every variety a pack row can place: its entries, its leaders and its additional members."""
+    return [v for v, _ in row["entries"]] + row.get("leader", {}).get("varieties", []) + [v for v, _ in row.get("additional", [])]
+
+
+# The areas the server serves (Poe2Areas.Act1): their packs and bosses come from the game data, so an area the server
+# generates without a capture (wave 65/76) still gets its MonsterPacks (wave 66, extended 2026-11-29).
+ACT1 = ["G1_town", "G1_1", "G1_2", "G1_3", "G1_4", "G1_5", "G1_6", "G1_7", "G1_8", "G1_9", "G1_10", "G1_11", "G1_12",
+        "G1_13_1", "G1_13_2", "G1_14", "G1_15"]
+
+
+def bosses(areas):
+    """The varieties of each area's WorldAreas Bosses column (its unique bosses, wave 66): written as varieties so the
+    server can create them where the level or a boss script places them."""
+    columns = dat.table("MonsterVarieties")
+    out = set()
+    for a in dat.table("WorldAreas"):
+        if a["Id"] in areas:
+            out |= {columns[v]["Id"] for v in a["Bosses_MonsterVarietiesKeys"] or []}
+    return out
+
+
+def boss_varieties():
+    """The bosses of every area that is not a map (WorldAreas Bosses_MonsterVarietiesKeys) and the varieties their
+    fights hand over to (bosses.py's EXTRA_VARIETIES), so the boss framework can create them (wave 75). A type the
+    server cannot write is still listed here; the Gateway leaves it out with a note."""
+    import bosses
+    columns = dat.table("MonsterVarieties")
+    out = {columns[b]["Id"] for a in dat.table("WorldAreas") if not a["IsMapArea"] for b in a["Bosses_MonsterVarietiesKeys"] or []}
+    return sorted(out | set(bosses.EXTRA_VARIETIES))
+
+
 def main():
-    placed = sorted({o["type"] for f in glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
-                     for o in json.load(open(f, encoding="utf-8")) if o["type"].startswith("Metadata/Monsters/")})
+    captures = glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
+    placed = {o["type"] for f in captures for o in json.load(open(f, encoding="utf-8")) if o["type"].startswith("Metadata/Monsters/")}
+    # Every Act 1 area, with or without a capture, and any other captured area.
+    areas = sorted(set(ACT1) | {os.path.basename(f).rsplit("_seed", 1)[0] for f in captures})
+    area_packs = packs(areas)
+    placed = sorted(placed | {variety for rows in area_packs.values() for r in rows for variety in members(r)}
+                    | bosses(areas) | set(MINIONS) | set(boss_varieties()))
     table = varieties()
     wanted = [t for t in placed if t in table]
     files = load([table[t][1] for t in wanted])
@@ -111,15 +296,75 @@ def main():
     for i, r in enumerate(dat.table("GrantedEffectStatSetsPerLevel")):
         stat_sets.setdefault(r["StatSet"], {})[r["GemLevel"]] = i
 
+    active = dat.table("ActiveSkills")
+    stat_ids = [r["Id"] for r in dat.table("Stats")]
+    set_rows = dat.table("GrantedEffectStatSets")
+    projectile_rows = dat.table("Projectiles")
+    animations = [r["Id"] for r in dat.table("Animation")]
+    # A monster projectile skill's projectile: its stat set's constant monster_projectile_variation is the Id of a
+    # MonsterProjectileAttack row (ActiveSkills monster_projectile_weapon*) or MonsterProjectileSpell row
+    # (monster_projectile_spell), whose Projectile is the Projectiles row (the Vile Imp's UrchinSlingProjectile: 1001 ->
+    # MonsterProjectileAttack 157 -> Projectiles 1086 SlingUrchinProjectile). It resolves for 584 of the 585 such skills.
+    variations = {"attack": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileAttack")},
+                  "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
+
+    def skill_of(effect):
+        a = effects[effect]["ActiveSkill"]
+        return active[a]["Id"] if a is not None else ""
+
+    def constant(effect, stat):
+        s = effects[effect]["StatSet"]
+        if s is None:
+            return None
+        names = [stat_ids[k] for k in set_rows[s]["ConstantStats"] or []]
+        return set_rows[s]["ConstantStatsValues"][names.index(stat)] if stat in names else None
+
+    def row_of(stat_set, level):
+        sets = stat_sets.get(stat_set, {})
+        return sets.get(level, sets.get(min(sets), -1) if sets else -1)
+
+    def levels_of(effect):
+        # [level, GEPL row, GESSPL row, then one GESSPL row per AdditionalStatSets entry]: the Actor's skill record
+        # carries a stat-set reference and a stats list for each; the Vile Imp's combo melee has five, and its record
+        # without them stopped the client on entering Clearfell (live 2026-11-29).
+        extra = effects[effect]["AdditionalStatSets"] or []
+        return [[level, gepl, row_of(effects[effect]["StatSet"], level), *[row_of(s, level) for s in extra]]
+                for level, gepl in sorted(per_level.get(effect, []))]
+
+    def projectile_of(effect):
+        kind = "spell" if skill_of(effect) == "monster_projectile_spell" else "attack"
+        variation = constant(effect, "monster_projectile_variation")
+        p = variations[kind].get(variation) if variation is not None else None
+        return projectile_rows[p] if p is not None else None
+
     def attack(row):
         granted = columns[row]["GrantedEffects"]
         if not granted:
             return {}
-        effect = granted[0]
-        sets = stat_sets.get(effects[effect]["StatSet"], {})
-        levels = [[level, gepl, sets.get(level, sets.get(min(sets), -1) if sets else -1)]
-                  for level, gepl in sorted(per_level.get(effect, []))]
-        return {"attackEffect": effect, "attackLevels": levels}
+        # The melee attack (ActiveSkills "melee"), not the first effect: a Vile Imp's first is its sling projectile, a
+        # Fungal Zombie's its death effect, which the server then swung from 10 cells away (live 2026-11-29).
+        melee = [e for e in granted if skill_of(e) == "melee"]
+        # The ranged attack (wave 45): the first monster projectile skill whose projectile resolves. Its record is
+        # built as the melee's (the stat sets, the minion list); the server throws it from range. A monster with no
+        # melee then has only that one.
+        shots = [e for e in granted if skill_of(e).startswith("monster_projectile") and projectile_of(e)]
+        out = {}
+        if melee or not shots:
+            effect = (melee or granted)[0]
+            # attackMinion: the effect has a MinionType, so its record carries the minion list (as Unearth's).
+            out = {"attackEffect": effect, "attackLevels": levels_of(effect),
+                   **({"attackMinion": True} if effects[effect]["MinionType"] is not None else {})}
+        for e in shots[:1]:
+            p = projectile_of(e)
+            key = animations[effects[e]["Animation"]] if effects[e]["Animation"] is not None else None
+            ranged = {"effect": e, "levels": levels_of(e), "projectile": p["Id"], "speed": p["ProjectileSpeed"],
+                      "radius": p["CollisionRadius"], "actionDistance": constant(e, "spell_maximum_action_distance_+%") or 0}
+            if effects[e]["MinionType"] is not None:
+                ranged["minion"] = True
+            if key and (release := release_ms(columns[row], key)) is not None:
+                ranged["releaseMs"] = release
+            out["ranged"] = ranged
+        return out
 
     rows = []
     for t in wanted:
@@ -135,6 +380,8 @@ def main():
                      "sharedStates": [name for name, _ in m["shared_states"]],
                      **{k[0].lower() + k[1:]: columns[row][k] for k in COMBAT},
                      "damageSpread": types[columns[row]["MonsterType"]]["DamageSpread"], **attack(row)})
+        if (contact := contact_ms(columns[row])) is not None:
+            rows[-1]["contactMs"] = contact
         print(f"{t} (row {row}, {base}): {len(rows[-1]['components'])} components", file=sys.stderr)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
@@ -144,6 +391,25 @@ def main():
     with open(LEVELS_OUT, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in levels) + "\n]\n")
     print(f"{len(levels)} levels -> {LEVELS_OUT}", file=sys.stderr)
+    written = {r["id"] for r in rows}
+    for rows_of in area_packs.values():
+        for r in rows_of:
+            r["entries"] = [e for e in r["entries"] if e[0] in written]
+            if "leader" in r:
+                r["leader"]["varieties"] = [v for v in r["leader"]["varieties"] if v in written]
+                if not r["leader"]["varieties"]:
+                    del r["leader"]
+            if "additional" in r:
+                r["additional"] = [a for a in r["additional"] if a[0] in written]
+    left_out = sorted({v for rs in area_packs.values() for r in rs for v in members(r)} - written)
+    for v in left_out:
+        print(f"{v}: left out of the packs (no written variety: see the lines above)", file=sys.stderr)
+    area_packs = {a: [r for r in rs if r["entries"]] for a, rs in area_packs.items()}
+    with open(PACKS_OUT, "w", encoding="utf-8") as f:
+        json.dump({a: rs for a, rs in area_packs.items() if rs}, f, indent=1)
+    print(f"{sum(len(rs) for rs in area_packs.values())} packs in {len(area_packs)} areas -> {PACKS_OUT}", file=sys.stderr)
+    for area in areas:
+        print(f"  {area}: {len(area_packs.get(area, []))} packs", file=sys.stderr)
 
 
 if __name__ == "__main__":

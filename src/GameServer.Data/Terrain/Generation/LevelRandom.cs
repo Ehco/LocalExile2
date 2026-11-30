@@ -9,7 +9,15 @@ namespace GameServer.Data.Terrain.Generation;
 /// for n ≤ 1, always 0 while the area disables randomness (WorldAreas byte +0x14e).</item>
 /// <item><see cref="PickIndex"/> / <see cref="PickOrientation"/> are <c>0x142046a70</c>: one MT draw seeds the
 /// MSVC <c>rand()</c> LCG (TLS +0x170, <c>0x140e3b310</c>), which then picks by rejection.</item>
-/// </list></summary>
+/// </list>
+/// The PoE2 client (Steam build 26744644) draws the same way: the mt19937 lives behind TLS +0x20190 (seeded by
+/// <c>0x141faad90</c>, the "randomness off" flag at its +4), <c>Next</c> is <c>0x141faafe0</c>, <c>Range</c>
+/// <c>0x141fab0b0</c>, <c>Uniform</c> <c>0x141f1c020</c>, the raw draw <c>0x140a65f30</c> and the LCG pick
+/// <c>0x14102ec20</c> (Agents/docs/re/011-level-generation.md §2).</summary>
+/// <summary>One draw as the PoE2 generation trace records it (<see cref="LevelRandom.Poe2Log"/>): its kind, argument,
+/// result (for 'g', result − lo), lo ('g' only) and who drew.</summary>
+public readonly record struct Poe2Draw(char Kind, uint Arg, uint Result, uint Lo = 0, string? Where = null);
+
 public sealed class LevelRandom
 {
     const int N = 624, M = 397;
@@ -41,10 +49,34 @@ public sealed class LevelRandom
     /// as (kind, argument, result), the way the generation trace records them.</summary>
     public List<(char Kind, uint Arg, uint Result)>? Log { get; set; }
 
-    int _depth;
+    /// <summary>When set, every draw as the PoE2 generation trace (scripts/walkmaps/poe2-gentrace.js) records it, beside
+    /// <see cref="Log"/> (which keeps PoE1's kinds): 'n' <see cref="Next(uint)"/> (<c>0x141faafe0</c>), 'g'
+    /// <see cref="Range"/> (<c>0x141fab0b0</c>: argument hi − lo + 1, 0 for the whole 2^32, result − lo, and lo), 'i' a
+    /// direct <see cref="Uniform"/> (PoE2 calls <c>_Rng_from_urng</c> only from its wrappers; the port's direct calls are
+    /// the shuffles, the client's IntRange <c>0x141f196f0</c> over [0, n − 1]), 'r' a direct <see cref="NextRaw"/>
+    /// (<c>0x140a65f30</c>), 'l' an LCG pick below n (<c>0x14102ec20</c>: argument n, the result; PoE1's LcgBits steps are
+    /// not recorded). <see cref="Where"/> names each draw's caller.</summary>
+    public List<Poe2Draw>? Poe2Log { get; set; }
+
+    /// <summary>Asked for every <see cref="Poe2Log"/> entry: who drew (the levelgen tool walks the stack).</summary>
+    public Func<string?>? Where { get; set; }
+
+    int _depth, _poe2Depth;
+
+    void Poe2Add(char kind, uint arg, uint result, uint lo = 0)
+    {
+        if (Poe2Log is { } log) log.Add(new Poe2Draw(kind, arg, result, lo, Where?.Invoke()));
+    }
 
     /// <summary>One <c>mt19937</c> output.</summary>
     public uint NextRaw()
+    {
+        uint y = Raw();
+        if (_poe2Depth == 0) Poe2Add('r', 0, y);
+        return y;
+    }
+
+    uint Raw()
     {
         if (_index >= N) Twist();
         uint y = _mt[_index++];
@@ -73,10 +105,13 @@ public sealed class LevelRandom
         if (!Disabled)
         {
             _depth++;
+            _poe2Depth++;
             r = Uniform(n == 0 ? 1 : n);
+            _poe2Depth--;
             _depth--;
         }
         Log?.Add(('n', n, r));
+        Poe2Add('n', n, r);
         return r;
     }
 
@@ -88,10 +123,18 @@ public sealed class LevelRandom
     /// range; lo while the area disables randomness.</summary>
     public int Range(int lo, int hi)
     {
-        if (Disabled) return lo;
         if (hi < lo) hi = lo;
         uint span = (uint)(hi - lo);
-        return lo + (int)(span == uint.MaxValue ? NextRaw() : Uniform(span + 1));
+        if (Disabled)
+        {
+            Poe2Add('g', span + 1, 0, (uint)lo);
+            return lo;
+        }
+        _poe2Depth++;
+        uint r = span == uint.MaxValue ? Raw() : Uniform(span + 1);
+        _poe2Depth--;
+        Poe2Add('g', span + 1, r, (uint)lo);
+        return lo + (int)r;
     }
 
     public uint Uniform(uint n)
@@ -100,13 +143,14 @@ public sealed class LevelRandom
         if (n > 1)
             while (true)
             {
-                uint ret = NextRaw();
+                uint ret = Raw();
                 const uint mask = uint.MaxValue;
                 if (mask / n <= ret / n && mask % n != n - 1) continue;
                 result = ret % n;
                 break;
             }
         if (_depth == 0) Log?.Add(('u', n, result));
+        if (_poe2Depth == 0) Poe2Add('i', n, result);
         return result;
     }
 
@@ -149,25 +193,36 @@ public sealed class LevelRandom
     /// the start, for the orientation (a value in [0, 839], then <see cref="OrientationFromMask"/>).</summary>
     public (int Index, int Orientation) PickIndexAndOrientation(int count, byte mask) => PickIndexAndOrientation(count, _ => mask);
 
-    /// <summary>As above, with the orientation mask of the picked item.</summary>
-    public (int Index, int Orientation) PickIndexAndOrientation(int count, Func<int, byte> maskOf)
+    /// <summary>As above, with the orientation mask of the picked item. <paramref name="lcgSeed"/> replaces the MT draw
+    /// (no draw then): the PoE2 client's <c>0x142007e70</c> seeds the LCG with the area seed for area type 0x21.</summary>
+    public (int Index, int Orientation) PickIndexAndOrientation(int count, Func<int, byte> maskOf, uint? lcgSeed = null)
     {
-        uint seed = Next(uint.MaxValue);
+        uint seed = lcgSeed ?? Next(uint.MaxValue);
         int index = LcgPick(seed, count);
         byte mask = maskOf(index);
         uint state = seed;
         uint r;
         do r = LcgBits(ref state, 10); while (r > 0x347);
+        Poe2Add('l', 0x348, r);
         return (index, OrientationFromMask(mask, r));
     }
 
+    /// <summary>The LCG pick of <c>0x14102ec20</c> with the LCG set to <paramref name="seed"/> (no MT draw): the PoE2
+    /// client's pick among the fitting (topology, orientation) pairs (<c>0x142008000</c>).</summary>
+    public int LcgIndex(uint seed, int count) => LcgPick(seed, count);
+
     int LcgPick(uint seed, int count)
     {
-        if (count < 2) return 0;
+        if (count < 2)
+        {
+            Poe2Add('l', (uint)count, 0);
+            return 0;
+        }
         uint state = seed;
         int bits = 32 - System.Numerics.BitOperations.LeadingZeroCount((uint)(count - 1));
         uint r;
         do r = LcgBits(ref state, bits); while (r >= (uint)count);
+        Poe2Add('l', (uint)count, r);
         return (int)r;
     }
 

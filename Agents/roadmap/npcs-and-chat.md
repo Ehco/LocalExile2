@@ -7,6 +7,16 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ## 2. The world
 
 ### NPCs: dialogue options, shops and the other towns
+### PoE2: cosmetics in the world, guild tag and character rename (Steam build 26744644)
+
+- **Known:** the PoE2 shop sells, owns and equips cosmetics, and guilds can be created (PORTING-POE2.md waves 56,
+  60); worn cosmetics are not drawn on the character, and a pet does not appear in the world.
+  The guild tag over the character, what opens the character rename window, and a few bytes of the mystery box
+  reveal (`0x242`) and the owned record update (`0x238`) are not decoded.
+- **Start:** the character model's cosmetic references; the pet's object (Pet.dat → `Metadata/Pet/...` `.ot`) and
+  its follow movement; where the client reads the guild tag; the rename flag in the character list entry.
+- **Done when:** equipped cosmetics and pets show in game, the guild tag shows, and a character can be renamed.
+
 
 - **Known:** NPC objects, every campaign town's NPCs and the dialogue window (S→C 0x84, C→S 0x85) work
   ([17](../docs/protocol/17-npcs.md)).

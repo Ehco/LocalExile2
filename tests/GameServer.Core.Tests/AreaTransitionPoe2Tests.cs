@@ -84,6 +84,22 @@ public class AreaTransitionPoe2Tests
         Assert.Equal(session.PlayerId + 2, session.ExitId(1));
     }
 
+    // An exit set into blocked ground (Clearfell's way into the Mud Burrow, 10 cells from walkable ground, live
+    // 2026-11-29) is taken from the walkable cell nearest to it: the walk stops at the wall, 10 cells short.
+    [Fact]
+    public void An_exit_in_blocked_ground_is_taken_from_the_nearest_walkable_cell()
+    {
+        var exit = new AreaTransitionObjectPoe2(230, 200, Clearfell);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            exits: [exit], walkable: (x, _) => x <= 220);
+        session.Handle(AreaGenerated, 0);
+
+        Assert.Empty(session.Tick(0));                       // 20 cells from the trigger at x 220
+        session.Handle(WalkEast, 0);
+        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Clearfell)], session.Tick(3));   // stopped at x 220, 10 cells short
+        Assert.Same(exit, session.LeavingBy);
+    }
+
     [Fact]
     public void Walking_into_an_exit_changes_area_once_and_waits_for_the_client()
     {
@@ -101,6 +117,24 @@ public class AreaTransitionPoe2Tests
         session.Handle(Convert.FromHexString("035500"), 2);
 
         Assert.True(session.LeaveAcknowledged);
+    }
+
+    [Fact]
+    public void The_server_can_send_the_player_to_an_area_once_it_is_in_the_world()
+    {
+        var session = Session();
+        Assert.Null(session.LeaveFor(Clearfell));            // not in the world yet
+        Assert.Null(session.ClientAreaHashes);
+
+        session.Handle(AreaGenerated, 0);
+
+        Assert.Equal((0x3533F5D5u, 0x3A64F181u), session.ClientAreaHashes);
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(Clearfell), session.LeaveFor(Clearfell));
+        Assert.Equal(Clearfell, session.LeavingTo);
+        Assert.Null(session.LeavingBy);
+        Assert.False(session.LeavingAtWaypoint);
+        Assert.Null(session.LeaveFor(Town));                 // already leaving
+        Assert.Empty(session.Tick(1));
     }
 
     [Fact]

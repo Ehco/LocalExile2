@@ -196,6 +196,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   monsters.
   Code: `ItemDrops.cs`, Gateway (`DropLoot`, `CommitProjectileKill`).
   Docs: [15](../docs/protocol/15-progression.md) §3.
+- PoE2: equipping with the model's look and the skill bar following weapon changes, the Orbs of Transmutation and
+  Augmentation, the vendor's sell price (the client's own formula) and the buyback tab seen live on build 26744644.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 39, 40, 44.
 
 ## Partly working
 
@@ -385,6 +388,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   annul and affix additions respect attack/caster restrictions.
   Scouring retains quality and refuses uniques.
   Real-data regression tests cover both lock directions.
+- PoE2: unidentified magic and rare drops with the Scroll of Wisdom, modifier pools and weights per class, item
+  bases and their properties, 432 uniques, data-driven loot, every crafting currency, vendors' stock and gambling are
+  unit-tested but not seen live; runes, soul cores and omens cannot exist yet (their components are not decoded).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72.
 
 ## Not working yet
 
