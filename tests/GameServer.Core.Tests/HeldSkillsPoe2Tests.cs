@@ -345,10 +345,11 @@ public class HeldSkillsPoe2Tests
         Assert.Equal((Punch, Zombie), (session.HeldSkillId, session.HeldTarget));
 
         var starts = new List<(double T, byte[] M)>();
-        for (int frame = 46; frame * 0.033 < 4.5; frame++)
+        // The heavy stun lasts Character.ot's base_heavy_stun_duration_ms, 3000 ms, from about 1 s.
+        for (int frame = 46; frame * 0.033 < 4.3; frame++)   // before the zombie's third swing (150 life, 60 a hit)
             starts.AddRange(Starts(session.Tick(frame * 0.033)).Select(m => (frame * 0.033, m)));
-        Assert.DoesNotContain(starts, s => s.T < 3.0);                     // nothing while stunned
-        Assert.InRange(starts[0].T, 3.0, 3.1);                             // the press's action as the stun ends
+        Assert.DoesNotContain(starts, s => s.T < 4.0);                     // nothing while stunned
+        Assert.InRange(starts[0].T, 4.0, 4.1);                             // the press's action as the stun ends
         Assert.Equal("00001001", Convert.ToHexString(starts[0].M, 15, 4));
         Assert.Equal(Punch, session.HeldSkillId);                          // the hold goes on while the button is held
     }
