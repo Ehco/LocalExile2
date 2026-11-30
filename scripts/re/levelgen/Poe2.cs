@@ -175,6 +175,23 @@ static class Poe2
                 }
                 Shared.ResetHooks();
                 return 0;
+            case "atlas":
+                // poe2 atlas [seed]: what the Gateway serves with Game_POE2_ENDGAME=1 (wave 105): the hub, the maps per biome
+                // and the Atlas layout of a seed, ring by ring.
+                {
+                    uint seed = args.Length > 1 && uint.TryParse(args[1], out uint s) ? s : 1;
+                    if (Poe2EndgameData.Load(Open().Read) is not { } endgame) { Console.WriteLine("no WorldAreas or EndgameMaps"); return 1; }
+                    Console.WriteLine($"hub {endgame.Rules.Hub}; {endgame.Areas.Count} areas served; biomes {string.Join(", ", endgame.Rules.Biomes)}; " +
+                        $"tiers {string.Join(" ", Enumerable.Range(1, 16).Select(t => $"{t}:{endgame.Tiers.LevelOf(t)}"))}");
+                    foreach (string biome in endgame.Rules.Biomes)
+                        Console.WriteLine($"  {biome}: {string.Join(", ", endgame.Rules.Maps.Where(m => m.Weights.GetValueOrDefault(biome) > 0).Select(m => $"{m.Area} {m.Weights[biome]}"))}");
+                    Console.WriteLine($"  maps with a boss: {endgame.Rules.Bosses.Count}");
+                    var layout = GameServer.Core.World.Poe2Atlas.Generate(endgame.Rules, seed);
+                    Console.WriteLine($"seed {seed}: {layout.Nodes.Count} nodes");
+                    foreach (var ring in layout.Nodes.GroupBy(n => GameServer.Core.World.Poe2Atlas.Distance(n.Q, n.R, 0, 0)).OrderBy(g => g.Key).Take(4))
+                        Console.WriteLine($"  ring {ring.Key}: {string.Join(", ", ring.Select(n => $"{n.Id} {n.Area} ({n.Biome})"))}");
+                }
+                return 0;
             case "serve":
                 // poe2 serve [seed] [area…]: what the PoE2 Gateway serves with Game_POE2_LATER_ACTS=1 (wave 90): the areas
                 // Poe2Campaign reads from the game's tables, then per area its level, exits with their destinations (the
