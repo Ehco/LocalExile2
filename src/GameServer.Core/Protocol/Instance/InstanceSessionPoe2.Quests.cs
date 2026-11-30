@@ -46,7 +46,8 @@ public sealed partial class InstanceSessionPoe2
             // directly; live 2026-11-04 the World panel hid the camp's pin without them). A town's waypoint is active
             // from the first visit, as PoE1's server does.
             int entered = 0;
-            foreach (string flag in _quests.EnteredFlags(area.Id).Concat(_quests.GrantedFlags(area.Id))) if (_questFlags.Add(flag)) entered++;
+            // Wave 103 (Poe2LaterQuests.Granted): never NEVER_SET, and no Act 2/3 town grants a flag-gated connection's visit.
+            foreach (string flag in _quests.EnteredFlags(area.Id).Concat(Poe2LaterQuests.Granted(_quests, area))) if (_questFlags.Add(flag)) entered++;
             if (entered > 0) _onQuestFlags?.Invoke([.. _questFlags]);
             if (area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
         }
@@ -69,11 +70,12 @@ public sealed partial class InstanceSessionPoe2
     // objects whose states the flags change, created again (0x2fa, 0x2f7). Nothing for flags already set.
     private IEnumerable<byte[]> SetQuestFlags(IEnumerable<string> flags)
     {
-        var added = flags.Where(_questFlags.Add).ToList();
+        var added = WithLaterImplied(flags).Where(_questFlags.Add).ToList();   // wave 103: Act 2/3's implied flags
         if (added.Count == 0) yield break;
         // A quest item handed over (wave 97: Una's lute for UnaLuteQuestDeliveredLute, the Runed Artifacts to Renly)
         // leaves the inventory with its held flag; using one from the inventory removed it already.
         var delivered = DeliverQuestItems(added);
+        delivered.AddRange(HandOverLaterItems(added));   // wave 103: the Hammer of Kamasa to Oswald
         _onQuestFlags?.Invoke([.. _questFlags]);
         foreach (var m in delivered) yield return m;
         if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
