@@ -32,6 +32,7 @@ public sealed partial class InstanceSessionPoe2
     // supports (or not a gem's) is a plain DamageMonster.
     private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now)
     {
+        NoteHitSkill(i, skillId);   // wave 95: its kill's and stun's charges
         var m = skillId == 0 ? null : GemModifiers(skillId);
         if (m is null || m.IsEmpty)
         {

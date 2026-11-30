@@ -118,11 +118,16 @@ public class InstanceFlasksPoe2Tests
         Assert.Empty(session.Handle(Use(1, session.Flasks[0].Id), 7));
     }
 
-    [Fact]
-    public void A_kill_gives_the_flasks_a_charge()
+    // Wave 95: a kill gives charges by the monster's Power and rarity (Poe2FlaskRules): a magic monster's Power 2 at
+    // 50 + 50 % is two charges (a normal one's half a charge is kept until it makes a whole one).
+    [Theory]
+    [InlineData(MonsterRarity.Normal, 50, 0)]
+    [InlineData(MonsterRarity.Magic, 52, 1)]
+    [InlineData(MonsterRarity.Rare, 60, 1)]
+    public void A_kill_gives_the_flasks_charges_by_the_monsters_power(MonsterRarity rarity, int charges, int changes)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents]);
-        var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents), variety);
+        var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents) { Rarity = rarity }, variety);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, Skills: WarriorSkills),
             monsters: [zombie], random: new Random(1), itemTypes: Types, startingFlasks: true);
         session.Handle(AreaGenerated, 0);
@@ -132,9 +137,9 @@ public class InstanceFlasksPoe2Tests
         session.Handle(InstanceCombatPoe2Tests.Release, 0);   // the client lets go at once
         var kill = session.Tick(1);
 
-        Assert.Equal(51, session.Flasks.Single(f => f.Item.TypeHash == LifeFlask.Hash).Item.Charges);
+        Assert.Equal(charges, session.Flasks.Single(f => f.Item.TypeHash == LifeFlask.Hash).Item.Charges);
         Assert.Equal(60, session.Flasks.Single(f => f.Item.TypeHash == ManaFlask.Hash).Item.Charges);   // full already
-        Assert.Equal(1, Ids(kill).Count(id => id == "00DE"));
+        Assert.Equal(changes, Ids(kill).Count(id => id == "00DE"));
     }
 
     [Fact]

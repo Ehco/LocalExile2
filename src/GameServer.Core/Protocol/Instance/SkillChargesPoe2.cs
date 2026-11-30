@@ -12,11 +12,34 @@ public enum ChargeTypePoe2 { Endurance, Frenzy, Power }
 /// </summary>
 public sealed class SkillChargesPoe2
 {
-    /// <summary>The base maximum of each type and the base duration of a charge, in seconds. Ours: the game's values
-    /// (3 and 15 s on the PoE2 wiki) are not in a table read here (Characters has no charge columns, and the Stats rows
-    /// are only the "+" and "%" modifiers).</summary>
+    /// <summary>The base maximum of each type: Metadata/Characters/Character.ot's <c>max_endurance_charges = 3</c>,
+    /// <c>max_frenzy_charges = 3</c>, <c>max_power_charges = 3</c> (build 26744644, wave 95).</summary>
     public const int BaseMaximum = 3;
+
+    /// <summary>The base duration of a charge, in seconds: 15 (the PoE2 wiki's charge pages, 0.2.0 "changed to 15 seconds
+    /// from 20"). Character.ot holds no duration and no table read here does; the client does not time charges itself (the
+    /// server's buff carries the time).</summary>
     public const double BaseSeconds = 15;
+
+    /// <summary>The added maximum of a type from the player's stats (by Stats Id): <c>max_{type}_charges</c> (the passives'
+    /// and items' "+1 to Maximum … Charges", the same stat Character.ot sets) and the combined
+    /// <c>maximum_frenzy_power_endurance_charges</c>.</summary>
+    public static int AddedMaximumOf(ChargeTypePoe2 type, Func<string, int> stat) =>
+        stat($"max_{Word(type)}s") + stat("maximum_frenzy_power_endurance_charges");
+
+    /// <summary>A gained charge's duration in seconds: <see cref="BaseSeconds"/> × (100 + <c>charge_duration_+%</c> + the
+    /// type's own increase: <c>endurance_charge_duration_+%</c>, <c>base_frenzy_charge_duration_+%</c>,
+    /// <c>power_charge_duration_+%</c>) / 100, at least 0.</summary>
+    public static double SecondsOf(ChargeTypePoe2 type, Func<string, int> stat)
+    {
+        int increased = stat("charge_duration_+%") + type switch
+        {
+            ChargeTypePoe2.Endurance => stat("endurance_charge_duration_+%"),
+            ChargeTypePoe2.Frenzy => stat("base_frenzy_charge_duration_+%"),
+            _ => stat("power_charge_duration_+%"),
+        };
+        return Math.Max(0, BaseSeconds * (100 + increased) / 100.0);
+    }
 
     readonly int[] _count = new int[3];
     readonly double[] _ends = new double[3];
