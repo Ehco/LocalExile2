@@ -470,46 +470,57 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Buffs and debuffs -------------------------------------------------------------------------------------------
 
-    // A buff on an object: its instance (what 0x1ec removes), its definition row, when it ends, its stacks.
+    // A buff on an object: its instance (what 0x1ec removes), its definition row, when it ends, its stacks, and whether
+    // the client was told (0x1eb sent): only then does a removal or a refresh send 0x1ec.
     private sealed class BuffState
     {
         public ushort Instance;
         public int Row;
         public double Ends;
         public int Stacks = 1;
+        public bool Sent;
     }
 
     private readonly Dictionary<(uint Object, int Row), BuffState> _buffs = [];
     private ushort _nextBuffInstance = 1;
+
+    /// <summary>The buff messages that were not sent because the client's implementation object for the row would read
+    /// more of 0x1eb's trailing list than the server has for it (tests, logs).</summary>
+    public int BuffsWithheld { get; private set; }
 
     /// <summary>
     /// Puts the buff (BuffDefinitions Id, data/poe2/buffs.json) on an object (the player, a monster: <c>MonsterId(i)</c>,
     /// a minion) for <paramref name="seconds"/> (infinity: until removed), from <paramref name="skillId"/>'s use. A buff
     /// already there is refreshed (its time and stacks; one message removing and adding it again). The server keeps it
     /// (<see cref="HasBuff"/>) and ends it on time (0x1ec). <paramref name="values"/>: the row's u32 values (its
-    /// <see cref="Poe2Buffs.Buff.Values"/> many, e.g. chilled's slow); missing ones are sent as 0. Without the row in
-    /// <see cref="Buffs"/> nothing is sent (the client would misread an unknown row's fields) but the buff is still kept.
+    /// <see cref="Poe2Buffs.Buff.Values"/> many, e.g. chilled's slow); missing ones are sent as 0.
+    /// <paramref name="data"/>: the trailing list for the row's implementation object (Contagion's). Nothing is sent
+    /// (the buff is still kept) without the row in <see cref="Buffs"/> (the client would misread an unknown row's
+    /// fields), or when the row's implementation reads more of the list than <paramref name="data"/> holds
+    /// (<see cref="Poe2Buffs.Buff.Sendable"/>: the client dies on it, the Contagion crash).
     /// </summary>
     internal IEnumerable<byte[]> ApplyBuff(uint objectId, string buffId, double seconds, double now, uint skillId = 0,
-        int stacks = 1, IReadOnlyList<int>? values = null, uint sourceId = 0)
+        int stacks = 1, IReadOnlyList<int>? values = null, uint sourceId = 0, IReadOnlyList<uint>? data = null)
     {
         var def = Buffs.Find(buffId);
         int row = def?.Row ?? -1 - (buffId.GetHashCode() & 0x7fff);
         var sent = new List<byte[]>();
         if (_buffs.TryGetValue((objectId, row), out var old))
         {
-            if (def is not null) sent.Add(InstanceBuffsPoe2.RemoveBuff(objectId, old.Instance));
+            if (old.Sent) sent.Add(InstanceBuffsPoe2.RemoveBuff(objectId, old.Instance));
             _buffs.Remove((objectId, row));
         }
         var state = new BuffState { Instance = _nextBuffInstance++, Row = row, Ends = now + seconds, Stacks = stacks };
         if (_nextBuffInstance == 0) _nextBuffInstance = 1;
         _buffs[(objectId, row)] = state;
-        if (def is not null)
+        if (def is not null && !def.Sendable(data?.Count ?? 0)) BuffsWithheld++;
+        else if (def is not null)
         {
             int[] carried = [.. Enumerable.Range(0, def.Values).Select(k => values is not null && k < values.Count ? values[k] : 0)];
             sent.Add(InstanceBuffsPoe2.AddBuff(objectId, state.Instance, (ushort)def.Row, sourceId == 0 ? PlayerId : sourceId, 0,
                 seconds: double.IsFinite(seconds) ? (float)seconds : null, stacks: stacks != 1 ? (ushort)stacks : null,
-                skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null));
+                skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
+            state.Sent = true;
         }
         // The end: at the buff's own time (a pause moves it on, ShiftSkillEngine), unless refreshed or removed since.
         IEnumerable<byte[]> Expire(double t)
@@ -522,7 +533,7 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    /// <summary>Takes the buff off the object (0x1ec when it was sent); nothing when it is not there.</summary>
+    /// <summary>Takes the buff off the object (0x1ec when its 0x1eb was sent); nothing when it is not there.</summary>
     internal IEnumerable<byte[]> RemoveBuff(uint objectId, string buffId)
     {
         int row = Buffs.Find(buffId)?.Row ?? -1 - (buffId.GetHashCode() & 0x7fff);
@@ -532,7 +543,28 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> RemoveBuffNow(uint objectId, int row)
     {
         if (!_buffs.Remove((objectId, row), out var s)) return [];
-        return row >= 0 ? [InstanceBuffsPoe2.RemoveBuff(objectId, s.Instance)] : [];
+        return s.Sent ? [InstanceBuffsPoe2.RemoveBuff(objectId, s.Instance)] : [];
+    }
+
+    /// <summary>The object leaves the world (0x2fa): its buffs are dropped without a message (the client has dropped
+    /// them with the object, and a removal for it would name an object it no longer has).</summary>
+    private void ForgetBuffs(uint objectId)
+    {
+        foreach (var key in _buffs.Keys.Where(k => k.Object == objectId).ToList()) _buffs.Remove(key);
+    }
+
+    /// <summary>S→C 0x2fa for an object the session made, its buffs forgotten (<see cref="ForgetBuffs"/>).</summary>
+    private byte[] RemoveWorldObject(uint objectId)
+    {
+        ForgetBuffs(objectId);
+        return InstanceProtocolPoe2.RemoveObject(objectId);
+    }
+
+    /// <summary>The 0x1eb messages the server sent and has not removed yet, by object (tests: the add / remove
+    /// bookkeeping).</summary>
+    public IReadOnlyList<(uint Object, ushort Instance)> BuffInstancesShown
+    {
+        get { lock (_lock) return [.. _buffs.Where(b => b.Value.Sent).Select(b => (b.Key.Object, b.Value.Instance))]; }
     }
 
     /// <summary>Whether the object has the buff (the server's record) at <paramref name="now"/>.</summary>
