@@ -66,11 +66,14 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The alternative Choose / Confirm (`0x46` / `0x47` on another connection, wire `0x364` / `0x365` on the instance)
   carry a node and its chosen option and come from a tree screen other than the character's (wave 101); they are
   logged, not handled.
-  Quest respec points (The Lost Lute's 2) are not modelled (wave 97).
+  Quest data has no respec points on this build (wave 102: The Lost Lute's "2 respec points" are the book's weapon
+  set points); the Hooded One's respec opens the tree in mode 1 (`0x98` kind `0x41`) behind
+  `Game_POE2_OPEN_SCREENS=1`, not seen live.
 - **Start:** which tree screen is mode 1 and mode 2; the AscendancySelectorWindow's opening message (the trials'
   altar); the trial areas setting AscendancyPoints1..4; the Player component's ascendancy bits; jewel sockets and the
   override node (`0x3c` byte 8); keystones in the stat engine; the screen's refund click (HANDOFF-POE2.md, "Wave 28
-  follow-ups"); respec points.
+  follow-ups"), with the respec screen's refund mode; whether wave 28 gives Una's book 2 passive points too many (its
+  QuestStaticRewards row has `_1` = 2 and `_7` = 2, its text names only the weapon set points).
 - **Done when:** every PoE2 tree action the client offers is answered as in the official game.
 
 ### PoE2: death, resurrection and instances (Steam build 26744644)

@@ -4529,6 +4529,83 @@ support). 4. Finn's and Una's Renly gossip. 5. The lute leaves on delivery and U
 "Kill the Devourer" when the fight starts. 7. "Travel East" lights the Vastiri Outskirts pin; with
 `Game_POE2_QUEST_TRAVEL=1 Game_POE2_LATER_ACTS=1` it travels there.
 
+## Wave 102 — Act 1's missing quest pieces: quest objects, the reward window, NPC screens, quest kills (2026-11-30)
+
+Static work and unit tests on Steam build 26744644; nothing tried live, and every client-visible part is behind a
+switch that is off by default. Code: `Poe2QuestObjects` and `Poe2Screens` (Core/World, new),
+`InstanceSessionPoe2.QuestObjects.cs` (new; the uses, the triggers, the reward window, SendOpenScreen),
+`InstanceNpcsPoe2.QuestRewardWindow`, `ChestObjectPoe2` (QuestDrop, QuestFlags, NoLoot), `Poe2Quests.RewardOffer.Row`,
+`ServerObjectPoe2.ControlZoneTypes` (the obelisk and the summon point), Leitis' entry in
+`Poe2QuestTriggers.TransitionFlags`; in GameServer.Data `AreaObjects.Poe2QuestTiles` and `Poe2Level.QuestTiles` (a
+tile's objects, kept apart from `Objects`); the Gateway's `Program.Poe2QuestObjects.cs` (new) and
+`ServerLevelsPoe2.AreaData.QuestTiles`. Tests: `Act1QuestObjectsPoe2Tests` (15). **Data:** the new file
+`data/poe2/quest-objects.json` (8 types, in `server-objects.json`'s row shape), written by the new
+`scripts/re/poe2/quest_objects.py`; the quest chests come from `chests.json` (rows 40 and 806). `lg.ps1 poe2 objects`
+prints the quest tiles and the typed room points; G1_town, G1_2, G1_3 and G1_4 stay exact.
+
+**Decoded.**
+1. *The quest reward window is S→C `0xa8`.* In the main factory `0x142180510` it has its own class (vtable
+   `0x143520e38`, reader `0x1421662e0`): u8 route, u32 BE, u16 BE; bit 15 goes to a flag at `+0x1e` and `& 0x7fff` to
+   `+0x1c`. That is PoE1's `0x87` (u32 reward inventory, u16 QuestRewardOffers row | flag << 15) with the route byte.
+   The local player dispatcher `0x1421160a0` handles it at `0x142116d6a`: dialogue state `+0x81d0` = 2, the listeners
+   at `+0x12d0` with (inventory, row), and the sound "FourQuestReward" (`0x14351dbd8`). `0xa6` has the same layout but
+   the shared class `0x1434fb900` and the dispatcher's default case: not the window. The pick is assumed to be PoE1's
+   (the shop's buy, C→S `0xa9`, or `0xad` with Ctrl).
+2. *The client's screen table* (24-byte entries: UTF-16 name, length, the `0x98` kind; CharacterPassiveTreeScreen's at
+   `0x142f6a900`) confirms WaypointScreen 0, StashScreen 1, GuildStashScreen 2 and gives CharacterPassiveTreeScreen
+   **`0x41`**, CurrencyExchangeWindow **`0x44`**, UnifiedCraftingBench `0x2b`, SkillGemPanel `0x46`, SalvageWindow
+   `0x47` (wave 106's) and the rest (`Poe2Screens`).
+3. *No respec points from quests on this build.* QuestStaticRewards has no refund column (`_1` passive points, `_5`
+   ascendancy points, `_7` weapon set points); the Book of Specialisation gives "two Weapon Set Passive Skill Points";
+   poe2db's "2 respec points" for The Lost Lute are those. The only Act 1 respec is the Hooded One's
+   RespecPassivePoints, script `SendOpenScreen( CharacterPassiveTreeScreen, 1 )`: `0x98` kind `0x41` with 1. Una's book
+   has both `_1` = 2 and `_7` = 2 while its text names only the weapon set points: wave 28 may give 2 passive points
+   too many.
+4. *Where the quest objects come from:* the Red Vale's rust obelisks (`1_5/Objects/QuestChestBase`, room lines of
+   `encounter_N.arm`; 3 placed); the Tree of Souls' rune stakes (`1_4/Objects/TreeOfSoulsNailStake1`–`3`, the objects
+   of the tile `grimtangletransitiondown_02.tmd`); Leitis (`NPC/Four_Act1/ExecutionerFemaleNPC`,
+   `villagearena_02.tmd`, (1807, 1944) in G1_13_2); Una's Lute Box (`Chests/QuestChests/Una/Lutebox`, a typed room
+   point: the "x y angle type" lines after the room's `-1` in `feature_una_quest_01.arm`, (1208, 1168) in G1_13_1); the
+   Blacksmith's Chest (`1_13_2/Objects/BlacksmithChest`, a typed point of `blacksmith.arm`); the Grim Tangle's summon
+   point (`1_6 SummonAlly`, a room line) and Una there (`Monsters/NPC/UnaGrimTangleSummon`, no line: summoned, BaseEvents
+   `serialisation_start_flag UnaHoodedOneInjuredGoToGrimTangle`). The memorial gate (`1_7 GraveyardArenaDoor`) is placed
+   by nothing on this build; its blockers (`GraveyardArenaDoorBlocker`, `unblock_quest_flag_all GraveyardKeysUsed`) are.
+   The component lists are `ot_components.merge`'s up to the client's read count (Preload dropped: the client builds
+   none). Not servable now: the ritual altars (Buffs and Life), Lachlann (`Monsters/NPC/BitterGuy`, a monster with NPC,
+   ControlZone, SectorEvents and a shared timer).
+5. *Act 1 levels place no boss monster:* every Act 1 boss exists only through wave 75's framework.
+
+**Built.**
+- With **`Game_POE2_QUEST_OBJECTS=1`**: the quest object types join the server objects (the bench's row is left out:
+  wave 106's `Poe2Benches` serves the bench); the tiles' objects and Una are placed; the quest chests at their typed
+  points even without `Game_POE2_CHESTS`. A click on an obelisk opens the next (activate, quest_drop, unclickable,
+  transitioned), sets TreeOfSoulsRedValeObeliskSeen / …Two / …Three and drops Runed Artifact 1–3; each stake (with
+  TreeOfSoulsRunesTakenFromRenly) sets its Spiked flag, and the third TreeOfSoulsMentorReleased; the summon point sets
+  UnaGrimTangleSummonAllySummoned and Una appears; Leitis is released (`released` 3) with ExecutionerSlain and leaves
+  with ExecutionerFemaleNPCReturnToClearfell; the Lute Box gives the Lute and sets UnaLuteSeenLute; the Blacksmith's
+  Chest gives Renly's tools (ours: no table names them), which Renly's option 24 takes (wave 106's hand-in, run with
+  this switch too); within 20 cells of the memorial gate's blockers with both key pieces, GraveyardKeysUsed (the keys
+  go) and BitterGuyGraveyardGateOpened are set.
+- With **`Game_POE2_REWARD_WINDOW=1`**: an offer of several items (TheOutcast's charms) puts the choices in a manager-1
+  inventory (`0x600`, `0xdf` and `0xde`) and sends `0xa8` with the offer's row (`quests.json`'s order is the
+  QuestRewardOffers order: 139 offers, checked); `0xa9` or `0xad` on a choice gives it with the offer's gold and its
+  taken flag, empties the window's inventory and ends the dialogue. Off: the first item, as wave 97.
+- With **`Game_POE2_OPEN_SCREENS=1`**: an NPCTalk script's SendOpenScreen sends `0x98` with the screen's kind (the
+  Hooded One's respec: the tree `0x41` with 1; Finn's currency exchange `0x44`).
+- With **`Game_POE2_QUEST_KILLS=1`** and `Game_POE2_BOSSES` off: reaching an Act 1 boss's `mapboss` point or
+  BossRoomMinimapIcon (within 25 cells) sets its seen and kill flags and drops its quest item (keys, ring, books); the
+  fight is skipped.
+- The Gateway loads the level's points (`WithPoints`) when the quest objects or the quest kills are on.
+
+**To check live.** 1. `0xa8` with TheOutcast's charms (Finn, option 17): the window on the `0x600` grid; whether the
+pick is `0xa9` or `0xad` (log any unknown message); whether emptying the grid closes it. 2. The respec (`0x98` kind
+`0x41`, 1): the tree in refund mode, and whether refunds then reach `0x36` / `0x37`. 3. Each quest object's blob (the
+obelisk and the summon point with ControlZone, the stakes, Leitis, Una): no crash, visible and clickable where placed.
+4. Leitis after the Executioner, and her options giving ReturnToClearfell (camp Leitis appears, her reward is
+reachable). 5. The Lute Box at Una's home drops the Lute. 6. The stakes' `interaction_requires_exact_position` walk;
+three clicks release the Hooded One. The reward pick is inferred from PoE1, the positions are exact only for captured
+areas, and the obelisks skip the Rust King fights.
+
 ## Wave 103 — the Act 2 and Act 3 quest audit: boss flags, hand-overs, forced dialogues, caravan stops (2026-11-30)
 
 Static work on Steam build 26744644; nothing tried live. Sources: the Quest rows 16–25 and 98 (Act 2), 26–30 and 60
@@ -7164,7 +7241,7 @@ and `WithTransitions`, the league flag ids and `LeagueBits`, the rule in `Salvag
 `InstanceBenchesPoe2` (ids, readers, `OpenSalvageBench`), `InstanceSessionPoe2.Benches.cs`,
 `PlayerObjectPoe2.LeagueQuestFlags` (the Player's second flag set, empty by default so the bytes do not change), and 3
 lines in the Gateway's `Program.Poe2.cs` (with the switch the bench types join the object types, `WithTransitions` is
-applied and `session.Benches` set). Tests: `BenchesPoe2Tests` (13).
+applied and `session.Benches` set). Tests: `BenchesPoe2Tests` (17 with the integration's framing and wave 102 tests).
 
 **Decoded.**
 1. *The camp's stations.* `G1_town_seed1.objects.json` has always placed them; the server dropped them because
@@ -7221,11 +7298,20 @@ room, or for an item that gives nothing); the close message clears the window. R
 with the quest flags and saved by Id; `FlagRows` keeps it out of the client's quest set) and creates the bench
 (transitioned) and its helpers (`swap` 1) again. The Player's second flag set carries the league bits.
 
-**Open at the integration: the framing.** `0x7a` and the close message are in neither
-`InstanceSessionPoe2.FixedLengths` nor `Poe2ClientMessages`, so the live split stops at them and drops the rest of the
-read; and `InstanceBenchesPoe2.CloseUiId` is `0x371`, the wire id, while the session compares code ids (the split turns
-wire `0x371` into code `0x36e`). The unit tests feed the session code-numbered messages directly, so they pass. Frame
-`0x7a` (11) and code `0x36e` (4) and move `CloseUiId` to `0x36e` before the live check.
+**The framing, fixed at the integration.** As merged, `0x7a` and the close message were in neither
+`InstanceSessionPoe2.FixedLengths` nor `Poe2ClientMessages`, so the live split would have stopped at them and dropped
+the rest of the read; and `InstanceBenchesPoe2.CloseUiId` was `0x371`, the wire id, while the session compares code ids
+(`Poe2WireIds.Client055f`: ids from `0x2f1` up are 3 higher on the wire, as wave 93's wire `0x364` / `0x365` = code
+`0x361` / `0x362`). Both are now in `FixedLengths` (`SalvageLength` 11, `CloseUiLength` 4) and `CloseUiId` is code
+`0x36e`. `BenchesPoe2Tests` feeds wire bytes (`007A …`, `0371 00 47`, then a hint panel `0354 00`) through
+`InstanceSessionPoe2.Split` with the client's numbering, and salvages and closes with them.
+
+**With wave 102** (merged after this wave): wave 102's quest-objects.json also has a row for the bench, and wave 102
+had its own tools hand-in. The bench is this wave's: `Poe2QuestObjects.Merge` leaves the bench row out, the Gateway
+adds `Poe2Benches.With` after it, and `Poe2Benches.WithTransitions` alone gives the bench its transition flag (wave
+102's entry in `Poe2QuestTriggers.TransitionFlags` is gone), so the camp has one bench of one type. Renly's hand-in is
+this wave's `DeliverBenchTools`, run with `Game_POE2_BENCHES=1` **or** `Game_POE2_QUEST_OBJECTS=1` (the Blacksmith's
+Chest gives the tools there); with only the quest objects on, Finding the Forge completes but no bench is served.
 
 **To check live** (`Game_POE2_BENCHES=1`). Enter the camp: the bench and its 16 helpers with no client error (a
 "Buffer Underflow" or crash points at the components). With `Game_POE2_QUEST_FLAGS=CraftingBenchToolsUsed`, or after
@@ -7234,7 +7320,7 @@ set's update bit, 0x08 in PoE1, is not checked on PoE2): the tools drawn on the 
 bench targetable with its minimap icon (if not, the league set or bit `id − 1` is wrong: try bit `id` or another set).
 Click it: the trace shows `0098 00 47 <bench>`, the window opens and the cursor turns into a hammer. Click an armour
 with quality and a socket: `007A 00 <inv> <item>`, the item goes, Scraps and an Artificer's Shard appear (a grid that
-stays busy wants another answer). Close: `0371 00 47`. Once a character has the Act 3 flag, `0x98` kind `0x3e` on the
+stays busy wants another answer). Close: `0371 00 47` on the wire (the session reads code `0x36e`). Once a character has the Act 3 flag, `0x98` kind `0x3e` on the
 Reforging Bench should open the ThreeToOne panel: capture its confirm button's message.
 
 ## Wave 75 — the boss framework (2026-11-29)
