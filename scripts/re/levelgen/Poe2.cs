@@ -150,8 +150,21 @@ static class Poe2
                 }
                 Shared.ResetHooks();
                 return 0;
-            case "census":
-                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
+            case "tiles":
+                // poe2 tiles <.tst> [regex]: the tile set's tiles (whose path or key text matches) with weight, mask, tag and key
+                // as PoE2's readers take them (wave 91).
+                {
+                    var cache = Files();
+                    var match = args.Length > 2 ? new System.Text.RegularExpressions.Regex(args[2], System.Text.RegularExpressions.RegexOptions.IgnoreCase) : null;
+                    foreach (var (weight, path, mask) in cache.TileList(args[1]))
+                    {
+                        if (cache.Tile(path) is not { } tile) { Console.WriteLine($"{path}: unreadable"); continue; }
+                        string line = $"{weight} 0x{mask:x2} {path} tag '{tile.Tag}' {tile.Key}";
+                        if (match is null || match.IsMatch(line)) Console.WriteLine(line);
+                    }
+                }
+                return 0;
+            case "census":                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
                 // through Poe2Level.Generate, where it stops or what exits it finds (Poe2Census.cs).
                 return Poe2Census.Run(args.Skip(1).ToArray());
             case "tdtscan":

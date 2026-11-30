@@ -19,6 +19,9 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
     /// this fill has no pool.</summary>
     public Func<bool>? PoolHasTiles { get; init; }
 
+    /// <summary>The extra room pool's tile store's tiles for a tag and key (<see cref="ExtraRoomPool.Candidates"/>).</summary>
+    public Func<string, TileKey, List<(TileDef Tile, int Orientation, int Weight)>>? PoolCandidates { get; init; }
+
     TileEntry? Entry(int x, int y) => grid[x + offsetX, y + offsetY];
 
     public void Run()
@@ -322,8 +325,9 @@ sealed class Fill(TerrainCache files, LevelRandom rng, TileGrid grid, int offset
                 if (list.Count == 0 && slot.Tag is { Length: > 0 } and not "missiontile" && PoolHasTiles?.Invoke() == false)
                     throw new InvalidOperationException($"Could not find matching feature tile at ({bx + offsetX}, {by + offsetY}) with feature name '{slot.Tag}', " +
                         $"While placing fill room {room.Path} @ ({x + offsetX}, {y + offsetY})");
+                if (list.Count == 0 && slot.Tag is not "missiontile" && PoolCandidates is { } second) list = second(slot.Tag, key.Rotate(o));
                 if (list.Count == 0)
-                    throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) tag '{slot.Tag}' has no tile in the tile set (mission tiles and the second store are not ported)");
+                    throw new NotSupportedException($"{room.Path}: slot ({col}, {row}) tag '{slot.Tag}' has no tile in the tile set or the pool's store (mission tiles are not ported)");
                 if (Entry(bx, by) is not null) continue;
                 (TileDef Tile, int Orientation, int Weight)? pick = null;
                 for (int tries = 0; tries <= 4 && pick is null; tries++)
