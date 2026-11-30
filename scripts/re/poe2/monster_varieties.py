@@ -256,6 +256,14 @@ ACT1 = ["G1_town", "G1_1", "G1_2", "G1_3", "G1_4", "G1_5", "G1_6", "G1_7", "G1_8
         "G1_13_1", "G1_13_2", "G1_14", "G1_15"]
 
 
+def later_campaign_areas():
+    """The campaign areas past Act 1 that GameServer.Data's Poe2Campaign.IsLaterCampaign serves: G2_… to G9_… and the
+    interludes' P1_…, with topologies, not an act's world map, a map or a hideout (wave 90)."""
+    import re
+    return {r["Id"] for r in dat.table("WorldAreas") if re.match(r"^(G[2-9]|P\d+)_", r["Id"]) and "WorldMap" not in r["Id"]
+            and r["Topologies"] and not r["IsMapArea"] and not r["IsHideout"]}
+
+
 def bosses(areas):
     """The varieties of each area's WorldAreas Bosses column (its unique bosses, wave 66): written as varieties so the
     server can create them where the level or a boss script places them."""
@@ -282,6 +290,10 @@ def main():
     placed = {o["type"] for f in captures for o in json.load(open(f, encoding="utf-8")) if o["type"].startswith("Metadata/Monsters/")}
     # Every Act 1 area, with or without a capture, and any other captured area.
     areas = sorted(set(ACT1) | {os.path.basename(f).rsplit("_seed", 1)[0] for f in captures})
+    # POE2_LATER_ACTS=1 (wave 90, opt-in: the default output is unchanged) adds every campaign area past Act 1 the Gateway
+    # serves with Game_POE2_LATER_ACTS=1 (Poe2Campaign.IsLaterCampaign), for their packs and bosses.
+    if os.environ.get("POE2_LATER_ACTS") == "1":
+        areas = sorted(set(areas) | later_campaign_areas())
     area_packs = packs(areas)
     placed = sorted(placed | {variety for rows in area_packs.values() for r in rows for variety in members(r)}
                     | bosses(areas) | set(MINIONS) | set(boss_varieties()))

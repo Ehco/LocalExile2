@@ -164,7 +164,36 @@ static class Poe2
                     }
                 }
                 return 0;
-            case "census":                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
+            case "objects":
+                // poe2 objects <area> [seed]: what Poe2Level.Generate places (the Gateway's server objects), one line per type
+                // with its count and first cell (wave 90: which NPCs, waypoints and exits a later-act area has).
+                {
+                    uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
+                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed);
+                    foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
+                        Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
+                }
+                Shared.ResetHooks();
+                return 0;
+            case "serve":
+                // poe2 serve [seed] [area…]: what the PoE2 Gateway serves with Game_POE2_LATER_ACTS=1 (wave 90): the areas
+                // Poe2Campaign reads from the game's tables, then per area its level, exits with their destinations (the
+                // entrance sets' agreed area included), the caravan's way out and where a player with no exit back arrives.
+                {
+                    uint seed = args.Length > 1 && uint.TryParse(args[1], out uint s) ? s : 1;
+                    var ids = args.Skip(args.Length > 1 && uint.TryParse(args[1], out _) ? 2 : 1).ToList();
+                    var (areas, caravan) = Poe2Campaign.Load(Open().Read);
+                    GameServer.Core.World.Poe2Areas.ServeLaterActs(areas);
+                    (GameServer.Core.World.Poe2Travel.Current, GameServer.Core.World.Poe2Travel.Enabled) = (caravan, true);
+                    Console.WriteLine($"{areas.Count} areas past Act 1; caravan {caravan?.Town ?? "none"} with {caravan?.Stops.Count ?? 0} stops: " +
+                        string.Join(", ", caravan?.Stops.Select(st => $"{st.Index}={st.Area}{(st.QuestFlag is null ? "" : $" ({st.QuestFlag})")}") ?? []));
+                    if (ids.Count == 0) ids = [.. areas.Select(a => a.Id)];
+                    foreach (var id in ids) Serve(id, seed, caravan);
+                }
+                Shared.ResetHooks();
+                return 0;
+            case "census":
+                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
                 // through Poe2Level.Generate, where it stops or what exits it finds (Poe2Census.cs).
                 return Poe2Census.Run(args.Skip(1).ToArray());
             case "tdtscan":
@@ -224,6 +253,43 @@ static class Poe2
             $"{level.Walk.Count(c => c >= 1)} walkable, {level.Doodads} doodads, {level.Objects.Count} objects, tile hash {level.TileHash}; " +
             $"exits {(exits.Length == 0 ? "none" : exits)}" + check +
             string.Concat(level.Notes.Where(n => n.StartsWith("doodad stage stops")).Select(n => "; " + n)));
+    }
+
+    // One line per area for `poe2 serve` (wave 90): what Program.Poe2's Poe2Layout / Poe2CaravanExits / Poe2Spawn would make
+    // of the generated level (the Gateway's ServerLevelsPoe2.Destinations is repeated here).
+    static void Serve(string id, uint seed, GameServer.Core.World.Poe2Travel.Caravan? caravan)
+    {
+        if (GameServer.Core.World.Poe2Areas.ById(id) is not { } area) { Console.WriteLine($"{id}: not served"); return; }
+        Poe2Level level;
+        try { level = Poe2Level.Generate(Files(), Open().Read, id, seed); }
+        catch (Exception e)
+        {
+            Console.WriteLine($"{id} (level {area.Level}{(area.Town ? ", town" : "")}): NOT GENERATED ({e.GetType().Name}: {e.Message.Split('\n')[0]})");
+            return;
+        }
+        var objects = level.Objects.Select(o => new GameServer.Core.World.Poe2Areas.PlacedObject(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation)).ToList();
+        var destinations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (room, set) in level.EntranceSets)
+            if (Poe2Exits.Destination(set, area.Connections) is { } to) destinations[room] = to;
+        var notes = new List<string>();
+        var exits = GameServer.Core.World.Poe2Areas.Exits(area, objects,
+            notes, level.Entrances.ToDictionary(e => e.Key, e => e.Value.Index, StringComparer.OrdinalIgnoreCase), level.RoomTags, destinations,
+            Poe2Campaign.EntrancePoints(level.Points)).ToList();
+        if (caravan is not null && caravan.Town == id && GameServer.Core.World.Poe2Travel.CaravanExit(area, objects, caravan.At(0)?.Area) is { } door)
+            exits.Add(door);
+        string Name(ushort hash) => GameServer.Core.World.Poe2Areas.ByHash(hash)?.Id ?? $"0x{hash:x4}";
+        bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] >= 1;
+        var fallback = GameServer.Core.World.Poe2Travel.FallbackArrival(objects, exits, Walkable);
+        var unreached = area.Connections.Distinct().Where(c => exits.All(e => Name(e.DestinationHash16) != c)).ToList();
+        Console.WriteLine($"{id} (level {area.Level}{(area.Town ? ", town" : "")}): exits " +
+            (exits.Count == 0 ? "none" : string.Join(", ", exits.Select(e => e.InAreaTarget is null ? $"({e.GridX}, {e.GridY})→{Name(e.DestinationHash16)}" : $"({e.GridX}, {e.GridY})→in-area"))) +
+            $"; no exit to {(unreached.Count == 0 ? "-" : string.Join(" ", unreached))}; fallback arrival {(fallback is { } f ? $"({f.X}, {f.Y})" : "none")}; " +
+            $"{objects.Count(o => o.Type.StartsWith("Metadata/NPC/"))} NPC objects, {objects.Count(o => o.Type.StartsWith("Metadata/Monsters/"))} monsters, " +
+            $"{notes.Count} exit notes");
+        foreach (var note in notes) Console.WriteLine($"    {note}");
+        if (Environment.GetEnvironmentVariable("LEVELGEN_SERVE_POINTS") == "1")
+            foreach (var p in level.Points.Where(p => p.Name.StartsWith("entrance", StringComparison.Ordinal)))
+                Console.WriteLine($"    point {p.Name} ({p.X}, {p.Y}) {Path.GetFileName(p.Room)}");
     }
 
     static bool LooksText(byte[] d) => d.Length >= 2 && ((d[0] == 0xff && d[1] == 0xfe) || d.Take(64).All(b => b == 0 || b == 9 || b == 10 || b == 13 || (b >= 32 && b < 127)));

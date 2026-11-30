@@ -55,6 +55,7 @@ partial class Program
         var levels = ServerLevelsPoe2.Shared;
         Console.WriteLine($"[gateway] poe2 levels: {levels.Policy} (Game_POE2_SERVER_LEVELS: 1 prefers the generator, 0 turns it off)");
         if (Environment.GetEnvironmentVariable("Game_POE2_LEVEL_CHECK") != "0") _ = levels.CheckCaptures();
+        StartPoe2LaterActs();   // wave 90, Game_POE2_LATER_ACTS=1
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         // Windows timers tick every 15.6 ms unless a process asks for finer: the 33 ms frames then came 31 or 46 ms
@@ -171,6 +172,7 @@ partial class Program
                 if (Poe2Bosses.Enabled) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
+                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits);   // wave 90
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable);
                 // The tour only waits for the client's capture: no monsters on the way.
                 var monsters = tour is null
@@ -241,6 +243,7 @@ partial class Program
                     StashLayouts = Poe2StashLayoutTable.Value,
                     RecreateCheckpoints = Poe2CheckpointRecreate,
                     SendCurrentCheckpoint = Poe2CheckpointCurrent, CheckpointTravel = Poe2CheckpointTravel,   // wave 86
+                    LaterActsTravel = Poe2LaterActsOn,   // wave 90: the caravan's stops, the towns' connections
                     ChestsAgainUnderNewId = Poe2ChestNewId,
                     SendEquipmentLook = Environment.GetEnvironmentVariable("Game_POE2_EQUIP_LOOK") != "0",
                     SendHandLooks = Environment.GetEnvironmentVariable("Game_POE2_HAND_LOOK") != "0",   // on: works since the component indexes were fixed (live 2026-11-29)
@@ -342,6 +345,9 @@ partial class Program
                             _ = RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
                             if (tour is not null)
                                 _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
+                            // wave 90: an area past Act 1 the server could not generate sends the player back to a town.
+                            if (Poe2LaterRescue(remote, area, layout) is ushort rescue && session.LeaveFor(rescue) is { } change)
+                                await Send(change, $"0x2f1 {Poe2AreaId(area)} not generated: to {Poe2AreaId(rescue)}");
                         }
                     }
                     // Exit to Character Selection (C→S 0x173, wave 87): closing the connection is the answer, as PoE1's 0x153.
@@ -715,7 +721,7 @@ partial class Program
 
     // The area's exits and other server objects, from its capture (data/walkability/<id>_seed<seed>.objects.json,
     // scripts/walkmaps/poe2_walkmap.py) or the server's generation; none without either.
-    static (IReadOnlyList<AreaTransitionObjectPoe2> Exits, IReadOnlyList<Poe2Areas.PlacedObject> Objects) Poe2Layout(
+    internal static (IReadOnlyList<AreaTransitionObjectPoe2> Exits, IReadOnlyList<Poe2Areas.PlacedObject> Objects) Poe2Layout(
         string remote, ushort hash, uint seed, ServerLevelsPoe2.AreaData layout)
     {
         string id = Poe2AreaId(hash);
@@ -725,7 +731,8 @@ partial class Program
             return ([], []);
         }
         var notes = new List<string>();
-        var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout));
+        var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout), layout.RoomDestinations,
+            Poe2LaterEntrancePoints(area, layout));
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
             string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → " +
@@ -838,7 +845,7 @@ partial class Program
     // Where the player appears: by the area's waypoint after a waypoint travel, by the exit back to the area the ticket's
     // transfer left, else by the exit to the area's first connection (its entrance1: the way in), else the middle of
     // Clearfell Encampment.
-    static (int X, int Y) Poe2Spawn(string remote, uint ticket, ushort hash, IReadOnlyList<AreaTransitionObjectPoe2> exits,
+    internal static (int X, int Y) Poe2Spawn(string remote, uint ticket, ushort hash, IReadOnlyList<AreaTransitionObjectPoe2> exits,
         IReadOnlyList<Poe2Areas.PlacedObject> objects, Func<int, int, bool>? walkable)
     {
         bool transferred = Poe2Areas.CameFrom.TryRemove(ticket, out var came);
@@ -865,7 +872,7 @@ partial class Program
             Console.WriteLine($"[gateway] {remote} arrives at ({arrival.X}, {arrival.Y}), by the exit to {Poe2AreaId(from)}");
             return arrival;
         }
-        return InstanceSessionPoe2.G1TownSpawn;
+        return Poe2LaterArrival(remote, hash, exits, objects, walkable) ?? InstanceSessionPoe2.G1TownSpawn;
     }
 
     // Every entry into one area, logins and transfers alike, at a cell from env Game_POE2_ARRIVE ("G1_2:1138,1306": next
