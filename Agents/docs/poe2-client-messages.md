@@ -360,7 +360,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x24`, `0x5a`, `0x6b`, `0x6d`, `0x98`, `0xff`, `0x141`, `0x14a`, `0x229`, `0x239`, `0x242`, `0x2db`, `0x2f4` | same, `0x2f1` | fixed shapes | reads match |
 | `0x166`–`0x16c` | same | details `0x141f44b60` (3 wstr, u64, u16), member (wstr, u64, u8, u8) | match (never live) |
 | `0x64`, `0x1c8`, `0x1cd`, `0x1cf`, `0x1d3`, `0x1d5`, `0x1dd`, `0x1e0`, `0x1fc`, `0x1fe`, `0xa3` | same | world readers | match |
-| `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches |
+| `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches; the trailing u32 list is the row's Implementation data, which the client indexes without a bound check (ContagionDebuff reads 8: an empty list crashed the client). `0x1ec` is the Buffs component's removal (`0x141dc2990` case `0x141dc2a8e`), an unknown instance is ignored. PORTING-POE2.md "Contagion crash" |
 | `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
 | `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
 

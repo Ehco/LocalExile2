@@ -117,6 +117,8 @@ dotnet test tests/GameServer.Data.Tests -c Debug
   - `scripts/dev/poe2_walk_compare.py`: compares the Gateway's echoes with that log.
   - `scripts/re/frida/poe2-hit-timing.js` + `scripts/re/poe2/hit_timing_report.py`: when each attack's hit plays in
     the client (its own animation event) against when our `0x1cd` plays, both directions (step 6 below).
+  - `scripts/re/frida/poe2-crash.js`: the crash catcher. Where the client dies (the faulting VA, registers, a
+    backtrace) and the last 200 S→C messages it took, the buff messages with their decoded fields (step 7 below).
 - **Reverse-engineering tools:**
   - `scripts/re/poe2/` (`pe2.py`, `fn.py`, `around.py`, `callers.py`, `bytepat.py`; added with this handoff;
     `msg_sigs.py` / `world_sigs.py` for the S→C readers and `cs_sigs.py` for the C→S builders, wave 30):
@@ -396,12 +398,27 @@ From the repo root, in separate terminals or background jobs. Logs go to `logs/`
    - The Animation names come from `dat.py`'s cache (`Tools/re/out/poe2`); in a worktree pass
      `--dat-cache <repo>/Tools/re/out/poe2`. Without it the rows show the Animation.datc64 row number.
    - Self-check without the game: `python scripts/re/poe2/test_hit_timing_report.py`.
+7. **Recommended, catch a crash.** `poe2-crash.js` costs nothing until the client raises an exception; then it logs
+   one `{"k": "crash"}` line: the time (the Gateway log's clock), the faulting instruction as a VA at the image base
+   `0x140000000` (feed it to `scripts/re/poe2/fn.py` / `around.py`) with its bytes, the memory access, the registers
+   (image addresses named), a backtrace (image VAs, other modules as name+offset) and `lastTaken`: the last 200 S→C
+   messages the client took (the instance dispatcher's ids, the world handler's ids with the object, and for
+   `0x1eb` / `0x1ec` the Buffs component's view: instance, BuffDefinitions Id, display byte, the trailing list's
+   length and first values). How it was built: PORTING-POE2.md, "Contagion crash". Like the hit-timing tool it
+   checks the bytes of what it hooks, and it can run alone or with it (one runner, both scripts):
+   ```bash
+   python scripts/re/frida/run.py PathOfExileSteam_le2.exe --follow --log logs/client-crash.log scripts/re/frida/poe2-crash.js scripts/re/frida/poe2-hit-timing.js
+   ```
+   After a crash, `logs/client-crash.log` ends with the `crash` line, then `{"detached": …, "reason":
+   "process-terminated"}`. A first-chance exception the client handles itself also logs a line (at most 20 a minute);
+   the one it does not survive is the last before the detach.
 
 **After each test:**
 - close the client;
 - delete `<install>\PathOfExileSteam_le2.exe`;
 - stop Auth and the Gateway (or the harness);
-- delete `logs/track.log` and `logs/hit-timing.log`, and `logs/harness.log` if you used the harness.
+- delete `logs/track.log`, `logs/hit-timing.log` and `logs/client-crash.log`, and `logs/harness.log` if you used the
+  harness.
 
 **Never commit or share the harness log.** Its raw dumps can carry the live Steam session ticket and machine ids.
 Auth redacts the ticket and the machine ids in its own log.
@@ -436,6 +453,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_MTX_DRAW` | off | `1` draws worn cosmetics (skins, effects, attachments, pets, stats); set it for the Gateway and Auth | 94 |
 | `Game_POE2_CHARMS` | off | `1` lets charms trigger (kill charges for charms come either way) | 95 |
 | `Game_POE2_FLASK_BUFF` | off | `1` also sends the `flask_effect_life` / `flask_effect_mana` buff on a flask use | 95 |
+| `Game_POE2_CONTAGION_DEBUFF` | off | `1` sends Contagion's debuff (`0x1eb` row 499) with the 8 implementation values its client object reads; off, no buff whose implementation reads that list is sent (the empty list crashed the client) | Contagion crash |
 | `Game_POE2_MONSTER_SKILLS` | off | `1` gives regular monsters their whole skill set and the skill AI | 96 |
 | `Game_POE2_MONSTER_DEATH_ACTIONS` | off | `1` also sends a dead monster's `0x1c8` with its death skill | 96 |
 | `Game_POE2_QUEST_TRAVEL` | off | `1` lets the Hooded One's "Travel East" travel to G2_1 (served only with `Game_POE2_LATER_ACTS=1`) | 97 |
