@@ -6697,6 +6697,13 @@ sequence of the monster's swing (apply now, matched to that action: PoE1's 0x1af
 the action's own sequence); before it went with kind 0x01. Projectile and area hits keep kind 0x01 (their action may be
 over).
 
+**Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`
+`KitUse`: melee, projectile, area, mortar, detonate, dash, teleport, summon all wait the clip's contact), boss moves
+without a hand-read telegraph (`Bosses.cs` `StartMove`; a move with `DelaySeconds` keeps its telegraph), minion attacks
+(`Minions.cs`) and, since this change, the Skeletal Cleric's heal (`MinionSkills.cs` `DecideHealer`, which waited half
+its attack time). The remaining `ContactPoint` / `ContactMs` uses are the gap fallbacks of these paths and the player's
+own actions.
+
 **Validation** (live hit-timing-session1, monsters' 0x1c8 at sequence 0xffff; ms after the action began; the measured
 event is the first contact-like event the client fired):
 
