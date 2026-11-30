@@ -39,7 +39,12 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// 2026-11-29).</summary>
     public const string RenlyIntroPath = "Metadata/NPC/Four_Act1/RenlyIntro";
 
-    public static readonly IReadOnlySet<string> ControlZoneTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { CheckpointPath, RenlyIntroPath };
+    public static readonly IReadOnlySet<string> ControlZoneTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        CheckpointPath, RenlyIntroPath,
+        // Wave 102's quest objects (Game_POE2_QUEST_OBJECTS=1): the Red Vale's obelisks and the Grim Tangle's summon point.
+        World.Poe2QuestObjects.Obelisk, World.Poe2QuestObjects.SummonAllyGrimTangle,
+    };
 
     /// <summary>Whether <see cref="Blob"/> can write a type with these components (ControlZone not included).</summary>
     public static bool CanSerialize(IReadOnlyList<string> components) => components.Count > 0 &&

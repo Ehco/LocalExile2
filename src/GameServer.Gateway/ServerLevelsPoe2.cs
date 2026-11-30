@@ -44,6 +44,10 @@ sealed class ServerLevelsPoe2
         /// <summary>Room path → the area its several "entranceK" descriptions agree on (wave 88's entrance sets; wave 90,
         /// only with Game_POE2_LATER_ACTS=1, <see cref="Destinations"/>).</summary>
         public IReadOnlyDictionary<string, string> RoomDestinations { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The Act 1 quest objects the generated level's tiles place (Poe2Level.QuestTiles, wave 102); a capture
+        /// takes its generation's with the points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> QuestTiles { get; init; } = [];
     }
 
     /// <summary>The area's data with the generated level's room points (the boss framework, wave 75): a generated
@@ -53,7 +57,7 @@ sealed class ServerLevelsPoe2
     {
         if (data.Points.Count > 0 || data.Source != "capture" || Policy == Mode.Off) return data;
         if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
-        return data with { Points = level.Points };
+        return data with { Points = level.Points, QuestTiles = [.. level.QuestTiles.Select(ToArea)] };
     }
 
     public const int Kept = 8;
@@ -155,7 +159,7 @@ sealed class ServerLevelsPoe2
 
     internal static AreaData From(Poe2Level level) =>
         new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
-        { Points = level.Points, RoomTags = level.RoomTags, RoomDestinations = Destinations(level) };
+        { Points = level.Points, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)] };
 
     /// <summary>The rooms of <paramref name="level"/> whose entrance sets name one area (Poe2Exits.Destination over the
     /// area's connections), by room path; none unless Game_POE2_LATER_ACTS=1 (Act 1 keeps its rules, wave 90).</summary>

@@ -152,13 +152,18 @@ public sealed partial class InstanceSessionPoe2
         if (ChestsAgainUnderNewId) _chestIds[i] = _nextItemId++;
         yield return InstanceProtocolPoe2.CreateObject(_chestIds[i], InstanceEntities.ObjectTypeHash(_chests[i].TypePath), _chests[i].Blob());
         var chest = _chests[i];
-        foreach (var drop in RollChestDrops(chest))
+        List<Item> drops = chest.NoLoot ? [] : [.. RollChestDrops(chest)];
+        // A quest chest's item (wave 102: the Lute Box's Lute), once, and the flags opening it sets.
+        if (chest.QuestDrop is { } quest && !HadQuestItem(quest) && _itemTypes.TryGetValue(quest, out var questType))
+            drops.Add(Poe2Items.Create(questType, 1));
+        foreach (var drop in drops)
         {
             var ground = new WorldItemObjectPoe2(chest.GridX, chest.GridY, drop);
             uint id = _nextItemId++;
             _groundItems[id] = ground;
             yield return InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath), ground.Blob());
         }
+        if (chest.QuestFlags.Count > 0) foreach (var m in SetQuestFlags(chest.QuestFlags)) yield return m;
     }
 
     /// <summary>The level a chest's drops roll at: the area's.</summary>

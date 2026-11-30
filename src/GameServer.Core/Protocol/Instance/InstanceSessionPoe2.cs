@@ -258,8 +258,8 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk();
-        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
-        if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return CtrlClickWithVendor(ctrlClick);
+        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
+        if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return ClaimReward(ctrlClick) ?? CtrlClickWithVendor(ctrlClick);
         // Guilds (wave 60): the Guild panel, /myguild, and the guild stash's Ctrl + clicks (before the personal stash's).
         if (InWorld && HandleGuild(message) is { } guild) return guild;
         // Ctrl + click with the stash open (wave 52): into the tab shown or the affinity tab, or out of a tab.
@@ -714,6 +714,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(WaypointTick(now));
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));
+            sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));
         sent.AddRange(MonsterModsTick(now));

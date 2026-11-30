@@ -172,6 +172,10 @@ static class Poe2
                     var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed);
                     foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
                         Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
+                    // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
+                    foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
+                    foreach (var p in level.Points.Where(p => p.Name.StartsWith("Metadata/", StringComparison.Ordinal)))
+                        Console.WriteLine($"   typed point {p.Name} ({p.X}, {p.Y})");
                 }
                 Shared.ResetHooks();
                 return 0;
