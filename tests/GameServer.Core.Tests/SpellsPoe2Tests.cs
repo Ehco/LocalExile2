@@ -192,6 +192,36 @@ public class SpellsPoe2Tests
             Assert.All([0, 1, 2], i => Assert.True(s.MonsterLife(i) < 1000));
         }
 
+        [Fact]
+        public void A_spark_cast_on_a_monster_leaves_towards_where_the_monster_is_at_the_release()
+        {
+            // The monster walks from the aim (30 cells along x) to 40 cells along y during the cast (released at about
+            // 0.47 s): the client's action aims at its target object's position (0x14197d4a0), so the sparks go there.
+            var s = InWorld(Spark, 1000, (230, 200));
+            var walk = s.MonsterWalkOf(0);
+            walk.Speed = 200;
+            walk.Go((200, 240), 0);
+
+            Cast(s, CastOn(s.MonsterId(0), 230, 200), 0);
+            Run(s, 0.033, 2);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+        }
+
+        [Fact]
+        public void A_spark_cast_at_the_ground_keeps_its_cell_when_a_monster_walks_away_from_it()
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+            var walk = s.MonsterWalkOf(0);
+            walk.Speed = 200;
+            walk.Go((200, 240), 0);
+
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 2);
+
+            Assert.Equal(1000, s.MonsterLife(0));                           // no spark's line passes (200, 240)
+        }
+
         // Frostbolt: 5-8 cold, piercing, 4 s at 300 units/s; its explosion 9-13 cold, radius 24.
         static readonly Poe2Gems.Gem Frostbolt = SpellGem("FrostboltPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Cold"], 800,
             [new("FrostboltPlayer", ["base_is_projectile", "always_pierce"], S(("projectile_maximum_range_override", 60)),

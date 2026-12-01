@@ -1218,7 +1218,12 @@ and can require explicit recipes.
   Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
   key release (`0x1ad`) and a steady repeat rate; a heavy stun or a freeze pauses the hold instead of ending it (live
   2026-11-30: a held cast stopped for good at the first heavy stun). The target highlight is the client's own input
-  selector, not set by the server (PORTING-POE2.md, "Held retarget").
+  selector, not set by the server. Every repeat names the monster the client last named (live 2026-12-01, 54 of 54);
+  S→C `0x1cb` stays off because, for an ordinary action, it only drops the action's target (PORTING-POE2.md, "Held
+  retarget").
+  A spell or a volley used on a monster leaves towards where that monster is at its release, as the client's action
+  aims at its target object; before, it went at the monster's cell from the start of the cast. Unit-tested, not seen
+  live. The server's monster positions are often several cells away from the client's (PORTING-POE2.md, "Targeting").
   The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
   distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
   (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.
