@@ -422,6 +422,93 @@ public class StashTabsPoe2Tests
         Assert.Equal(InstanceInventoriesPoe2.AddInventory(Tab4, InstanceStashTabsPoe2.Slot(Layouts, type)), inventories[at..]);
     }
 
+    // The stash panel's rebuild (0x140b38d30) groups a list's records by index: a tab in no folder by its own index, the
+    // tabs in a folder by the folder's. It keeps the button an index already has, whatever the group now is, so a key that
+    // is a folder in one list and a tab in the next keeps its folder button (the tab is never shown).
+    static Dictionary<ushort, bool> PanelGroups(byte[] list)
+    {
+        var groups = new Dictionary<ushort, bool>();   // index → is a folder
+        var records = ReadTabList(list);
+        for (int i = 0; i < records.Count; i++)
+        {
+            if (records[i].Type == InstanceStashPoe2.Folder) continue;
+            if (records[i].Parent == InstanceStashPoe2.NoFolder) groups[(ushort)i] = false;
+            else groups[records[i].Parent] = true;
+        }
+        return groups;
+    }
+
+    static void AssertNoButtonChangesKind(Dictionary<ushort, bool> before, IEnumerable<byte[]> lists)
+    {
+        foreach (var list in lists)
+        {
+            var after = PanelGroups(list);
+            foreach (var (key, folder) in after)
+                if (before.TryGetValue(key, out bool was)) Assert.Equal(was, folder);
+            before = after;
+        }
+    }
+
+    [Theory]
+    [InlineData("CurrencyTab", InstanceStashTabsPoe2.CurrencyStash)]
+    [InlineData("MapTab", (byte)5)]
+    [InlineData("UniqueTab", (byte)4)]
+    [InlineData("FragmentTab", InstanceStashTabsPoe2.FragmentStash)]
+    [InlineData("AbyssTab", InstanceStashTabsPoe2.AbyssStash)]
+    [InlineData("GemTab", InstanceStashTabsPoe2.GemStash)]
+    [InlineData("PremiumStashTab", InstanceStashTabsPoe2.PremiumStash)]
+    [InlineData("StashTab", InstanceStashTabsPoe2.NormalStash)]
+    public void A_tab_bought_with_folders_gets_its_own_button(string item, byte type)
+    {
+        // Live 2026-12-01: each free tab in a folder of its own (tab 0's folder made last), then a Currency tab bought.
+        SavedStashFolder[] folders = [new("A", [1]), new("B", [2]), new("C", [3]), new("D", [0])];
+        var session = InWorld(1000, folders: folders);
+        var entry = InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(folders));
+
+        var sent = session.Handle(Purchase(item, 75), 1);
+
+        Assert.Equal(["00DF", "014E", "014E", "014A", "0141"], Ids(sent));
+        // First every tab out of its folder and no folder: the folder buttons at 4 … 7 go.
+        var without = ReadTabList(sent[1]);
+        Assert.Equal(InstanceStashPoe2.TabCount, without.Count);
+        Assert.All(without, t => Assert.Equal(InstanceStashPoe2.NoFolder, t.Parent));
+        Assert.All(without, t => Assert.NotEqual(InstanceStashPoe2.Folder, t.Type));
+        // Then the whole list: the new tab at 4 on its own, the folders after it.
+        var tabs = ReadTabList(sent[2]);
+        Assert.Equal(9, tabs.Count);
+        Assert.Equal((Tab4, type, InstanceStashPoe2.NoFolder), (tabs[4].Inventory, tabs[4].Type, tabs[4].Parent));
+        Assert.Equal([(ushort)8, 5, 6, 7], tabs.Take(4).Select(t => t.Parent));
+        Assert.All(tabs.Skip(5), t => Assert.Equal(InstanceStashPoe2.Folder, t.Type));
+        Assert.Equal(StashListAfter(session), sent[2]);
+        AssertNoButtonChangesKind(PanelGroups(entry), [sent[1], sent[2]]);
+        Assert.False(PanelGroups(sent[2])[4]);
+    }
+
+    static byte[] StashListAfter(InstanceSessionPoe2 session) =>
+        InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(session.StashFolders, session.BoughtStashTabs));
+
+    [Fact]
+    public void A_bundle_bought_with_a_folder_gets_its_tabs_their_own_buttons()
+    {
+        SavedStashFolder[] folders = [new("F", [0, 2])];
+        var session = InWorld(1000, folders: folders, bought: [new(InstanceStashTabsPoe2.PremiumStash, "P")]);
+        var entry = InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(folders, session.BoughtStashTabs));
+
+        var sent = session.Handle(Purchase("QuadTabBundle", 500), 1);
+
+        Assert.Equal(["00DF", "00DF", "00DF", "00DF", "014E", "014E", "014A", "0141"], Ids(sent));
+        Assert.Equal(5, ReadTabList(sent[4]).Count);   // the five tabs it had, in no folder
+        AssertNoButtonChangesKind(PanelGroups(entry), [sent[4], sent[5]]);
+        Assert.Equal((ushort)9, ReadTabList(sent[5])[0].Parent);
+    }
+
+    [Fact]
+    public void Without_folders_a_bought_tab_is_listed_once()
+    {
+        var session = InWorld(1000);
+        Assert.Equal(["00DF", "014E", "014A", "0141"], Ids(session.Handle(Purchase("CurrencyTab", 75), 1)));
+    }
+
     [Fact]
     public void A_bundle_with_tabs_and_a_cosmetic_grants_all_of_it_before_its_result()
     {

@@ -29,7 +29,9 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
   stash folders work (wave 53). None of the special pages is seen live.
 - **Start:** check each special page live (the y column of the Abyss, Expedition, Fragment and Breach slots; how the
   Gem and Flask pages arrange their items); the Map tab's per-tier sub-stashes and the Unique tab's layout (both take
-  nothing yet); which tab an "Upgrade to Premium" purchase targets; the special slots' stack limits; save the tab order
+  nothing yet); which tab an "Upgrade to Premium" purchase targets; the special slots' stack limits; the Merchant's
+  tab in the trade list (`0x23`'s second list, `0x14e` kind 2: the page factory `0x140cbe5a0` builds no page for
+  StashType 2 in the personal list); save the tab order
   C→S `0xec` (decoded and kept per session, wave 87); the flag message `0xef`.
 - **Done when:** every PoE2 tab type can be bought and used, and tabs can be reordered.
 
