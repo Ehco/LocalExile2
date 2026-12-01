@@ -119,6 +119,9 @@ dotnet test tests/GameServer.Data.Tests -c Debug
     the client (its own animation event) against when our `0x1cd` plays, both directions (step 6 below).
   - `scripts/re/frida/poe2-crash.js`: the crash catcher. Where the client dies (the faulting VA, registers, a
     backtrace) and the last 200 S→C messages it took, the buff messages with their decoded fields (step 7 below).
+  - `scripts/re/poe2/position_drift.py`: from the Gateway logs alone (`Game_POE2_TRACE=1`, the position patch on), how
+    far each player `0x1c8`'s from-cell was from the client's own cell, interpolated between its `0x63` reports; also
+    the client's walking speed between reports (`--speed`). Step 8 below.
 - **Reverse-engineering tools:**
   - `scripts/re/poe2/` (`pe2.py`, `fn.py`, `around.py`, `callers.py`, `bytepat.py`; added with this handoff;
     `msg_sigs.py` / `world_sigs.py` for the S→C readers and `cs_sigs.py` for the C→S builders, wave 30):
@@ -420,6 +423,18 @@ From the repo root, in separate terminals or background jobs. Logs go to `logs/`
    After a crash, `logs/client-crash.log` ends with the `crash` line, then `{"detached": …, "reason":
    "process-terminated"}`. A first-chance exception the client handles itself also logs a line (at most 20 a minute);
    the one it does not survive is the last before the detach.
+
+8. **Optional, measure the player's position drift.** Nothing to start: run the Gateway of step 6 with
+   `Game_POE2_TRACE=1` and the client with the position patch (setup step 3), play (walk, fight, pick things up), then
+   ```bash
+   python scripts/re/poe2/position_drift.py logs/gateway.log --speed --list 20 --min 5
+   ```
+   Without a log it reads every `logs/gateway*.log` written today. Per log it prints the offsets (cells, the largest
+   axis difference) of the player's `0x1c8` from-cells against the client's cell: 'standing' (after a stop the next
+   report confirms), 'walking' (interpolated between two reports), 'teleported' (a `0x1dd`), and apart from them
+   'moved alone' (the client moved without a report: a lower bound). `>=46` counts the ones the patched client would
+   put the player on (PORTING-POE2.md, "The player's from-cell"). `--list` names the worst with their times, to read in
+   the log. The baseline of 2026-11-30 is in that section.
 
 **After each test:**
 - close the client;
@@ -776,9 +791,13 @@ In rough order. Each is a wave of its own.
    layout decoded in wave 101), the client's checkpoint-travel request (wave 86), the caravan's answer to `0x143` (wave
    90), the Atlas panel's messages (wave 105), the death panel's other resurrect options (`0x6c`'s route byte,
    `0x6d`'s flags; wave 107), the reward window's pick (`0xa9` or `0xad`, wave 102).
-4. **Walk estimate accuracy.**
+4. **Walk estimate accuracy** (measure with `position_drift.py`, step 8 of the live test).
    - Map the client's collision / slide code; slanted walls still put the estimate up to ~20 cells off.
-   - Make server objects (NPCs, stash) block the walk.
+   - Make server objects (NPCs, stash) and monster bodies block the walk (`Character.ot`: `blocking = true`,
+     `base_pushiness = 30`); a fight's walk into a pack is the largest walking drift left (31 cells, PORTING-POE2.md
+     "The player's from-cell").
+   - The NPC and chest approaches: the client's reach for a target without WorldItem is its Positioned `+0x1f8` + 13
+     (`0x14198e202`-`0x14198e210`) or the InteractionAction override; `+0x1f8` is not mapped (TalkReach 6 is ours).
    - Retest in game the latest `DirectionWalk` fixes (the diagonal corner rule, the non-finite distance guard).
      They are covered by unit tests only.
 5. **More areas.** Wave 19 did the town and Clearfell; wave 65 generates the Act 1 areas the levelgen port lays out

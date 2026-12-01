@@ -260,7 +260,8 @@ public sealed partial class InstanceSessionPoe2
                 // Bolt is cast while moving).
                 CancelAttack(now, dropCasts: false);
                 _approach = null;
-                if (now < Walk.PausedUntil) Walk.PauseUntil(now);   // the client cancelled its action and walks now
+                // The client cancelled its action and walks now; a stun or a freeze still holds it (HoldWalk).
+                if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
             }
             CancelPickup(now);
             CancelTalk(now);
