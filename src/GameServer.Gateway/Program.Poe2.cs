@@ -174,6 +174,8 @@ partial class Program
                 var layout = await areaData;
                 // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
                 if (Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
+                // A capture records no fixed heights: the room lines' come from the generation (the Tree of Souls' Hooded One).
+                layout = await ServerLevelsPoe2.Shared.WithHeights(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
@@ -971,7 +973,7 @@ partial class Program
         if (Poe2Benches.Enabled) placed = Poe2Benches.WithTransitions(placed);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}: {placed.Count} server objects " +
-            string.Join(", ", placed.Select(o => $"{o.TypePath.Split('/')[^1]} ({o.GridX}, {o.GridY})")));
+            string.Join(", ", placed.Select(o => $"{o.TypePath.Split('/')[^1]} ({o.GridX}, {o.GridY}{(o.Height is float z ? $", z {z}" : "")})")));
         return placed;
     }
 

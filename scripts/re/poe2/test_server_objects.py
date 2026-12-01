@@ -54,6 +54,17 @@ class NpcRules(unittest.TestCase):
         self.assertEqual({"row": 1, "lifeMultiplier": 100}, varieties["Metadata/Monsters/NPC/BitterGuy"])
         self.assertNotIn("Metadata/NPC/Four_Act1/Finn", varieties)
 
+    def test_base_events_start_flag_is_read_from_the_server_part_of_the_chain(self):
+        # FarrowTreeOfSoulsSummon.ot's BaseEvents (build 26744644), cut down; the fallen Hooded One's has none.
+        import ot_components
+        farrow = ot_components.parse('version 3\nextends "nothing"\nBaseEvents\n{\n\tserver_only = true\n\n'
+                                     '\tserialisation_start_flag = "ExpeditionQuestCatacombsUnlocked"\n}\nPreload\n{\n}\n')
+        fallen = ot_components.parse('version 3\nextends "nothing"\nBaseEvents\n{\n}\nPreload\n{\n}\n')
+        files = {"F": farrow, "H": fallen}
+        self.assertEqual("ExpeditionQuestCatacombsUnlocked",
+                         ot_components.merge("F", files, {})["base_events"].get("serialisation_start_flag"))
+        self.assertIsNone(ot_components.merge("H", files, {})["base_events"].get("serialisation_start_flag"))
+
     def test_an_option_names_its_other_flags_and_whether_it_is_voiced(self):
         # NPCTalk 208 (Finn in the Hunting Grounds, "Ominous Altars"), cut to the columns read; QuestFlags rows renumbered.
         flags = ["NEVER_SET", "CanopyQuestReceived", "FinnHuntingGroundIntroduced"]

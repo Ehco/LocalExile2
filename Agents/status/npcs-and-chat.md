@@ -96,6 +96,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   (the Tree of Souls' kneeling Una with "The Wound", Clearfell's notice), a variant's options are its NPCs `_10`
   base's or none (the Grelwood's Hooded One in the tree has none, as the client showed live), and the Hooded One's
   "Identify Items" identifies the inventory; needs `server-objects.json` regenerated, not seen live.
+  The Grelwood's Hooded One hangs in the Tree of Souls at his room line's fixed height (z −192, sent as Positioned's
+  fixed height; a capture takes the line heights from its generation), the fallen one is placed (its Preload carries
+  nothing; Farrow waits for his `serialisation_start_flag`), and the release is sent in place so the client plays the
+  descent; not seen live, regenerate `server-objects.json` ([poe2-npcs.md](../docs/poe2-npcs.md) "Bound in the tree").
   Checked option by option against poe2wiki.net (Act 1 to the endgame hub): the NPCs the generated Act 1 areas place
   (the Cemetery's, Hunting Grounds' and Manor's story glyphs) and the endgame hub's (Doryani, Alva, Zelina, Zolin,
   Dannig …) are now in the server-objects files, the Grim Tangle's Una is created under her NPCs Id, and every
