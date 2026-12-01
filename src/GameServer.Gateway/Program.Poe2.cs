@@ -260,7 +260,6 @@ partial class Program
                     // Wave 105: the hub, the waystone runs and the map objectives (Game_POE2_ENDGAME=1).
                     EndgameOn = Poe2Endgame.Enabled, EndgameCharacter = ticket.Character, MapRun = mapRun,
                     OnAtlas = atlas => _ = SavePoe2Atlas(remote, opening.Ticket, atlas),
-                    ChestsAgainUnderNewId = Poe2ChestNewId,
                     SendEquipmentLook = Environment.GetEnvironmentVariable("Game_POE2_EQUIP_LOOK") != "0",
                     SendHandLooks = Environment.GetEnvironmentVariable("Game_POE2_HAND_LOOK") != "0",   // on: works since the component indexes were fixed (live 2026-11-29)
                     // The wave 64 minion skills' minions (Raise Zombie, the skeletons, the hound, Raging Spirits), and

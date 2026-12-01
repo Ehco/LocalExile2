@@ -8304,10 +8304,26 @@ InheritsFrom and has the StateMachine.
 Slot 19 (`+0x98`, the creation reader for every component on this build: ObjectMagicProperties' slot 19 forwards to its
 reader `0x141dd5850` at slot 22, ControlZone's is `ret 0`) is **`0x141dc50d0`**: u8 flags (bit 0 opened `+0x168`,
 bit 1 `+0x169`, bit 2 `+0x16a`, bit 3 `+0x16c`, bit 4 `+0x16b`), u8 `+0x16d`, u8 `+0x16e`, then the vtable's `+0x108`.
-Slot 17 `0x141dc4ff0` (the writer) emits exactly those 3 bytes. Slot 20 (the update reader; slot 21 forwards to it) is
-`ret 0`: an update carries nothing, as PoE1's (`Agents/docs/protocol/12-quests.md`, opening encounter). Slot 24
-`0x141dc56c0` is the client's own open: it refuses while `+0x168`, `+0x169` or `+0x16b` is set, sets `+0x168` and calls
-`+0xe8`. The server sends the flags 0 (closed) or 1 (opened) and two zero bytes.
+Slot 17 `0x141dc4ff0` (the writer) emits exactly those 3 bytes. Slots 20 and 22 (the update readers; 21 forwards to
+20, and the `0x2f9` case calls `+0xb0`) are `ret 0`: a component update carries nothing. Slot 24 `0x141dc56c0` is the
+client's own open: it refuses while `+0x168`, `+0x169` or `+0x16b` is set, sets `+0x168` and calls `+0xe8`. The server
+sends the flags 0 (closed) or 1 (opened) and two zero bytes.
+
+**The opening is S→C `0x1e4` (decoded, high confidence; live 2026-12-01 showed the gap it fills).** Re-creating the
+chest with the opened bit (as PoE1's opening encounter did) showed a figurine already broken, with no animation: the
+creation only shows the open clip's end. The world factory `0x142197070` builds message `0x1e4` (class vtable
+`0x1435229d8`); its reader `0x141f7b0a0` reads the object header, u8 flags (bit 0 → `+0x20`, bit 1 → `+0x21`, bit 2 →
+`+0x22`), u8 → `+0x23`, u32 big-endian → `+0x24` (the writer `0x141f7b000` mirrors it). The world handler `0x142143b00`
+finds the object by the header's id (`0x1421444a3`) and switches on id − `0x1af` (byte table `0x142145bc4`): `0x1e4` is
+case `0x142145509`, which takes the object's Chest (`0x140196dd0`) and copies `+0x20` → Chest `+0x168`, `+0x21` →
+`+0x169`, `+0x23` → `+0x16e`, `+0x22` → `+0x16b`. When `+0x168` turns on, it looks up the `+0x24` object
+(`0x141e80670`) and calls the Chest's vtable `+0xe8` with it: ClientChest (vtable `0x1433b8280`) has `0x1416f0940`
+there, which runs `+0x110` = `0x141dc5810`, the clip lookup `0x141dc5c20` (the Chest data's own name, else
+`open_front` / `open_left` / `open_right` / `open_back` by the opener's side when the model has them, else `open`) and
+the play (`0x141d51080`), with the `.ao`'s SoundEvents for the clip (EzomyteStatueGreen01.ao: "Small" at 0,
+"Small_Shatter" at 0.41 s; MossyRockChest1.ao: the roll's impact at 0.41 s). A change of `+0x21`, `+0x23` or `+0x22`
+calls `+0xf8`, `+0x108` or `+0x38`; the server sends them as the creation's (0), so none runs. The server sends
+`01e4 <chest> 00000000 00 0000 01 00 <player>` (`ChestObjectPoe2.OpenedMessage`).
 
 **The blob** (`ChestObjectPoe2.Blob`): object flags 02, no base data; Positioned the server objects' 17 bytes;
 Animated 01 + `WStr32` model; Chest 3 bytes; Stats the empty 7 bytes; ObjectMagicProperties a normal monster's
@@ -8349,9 +8365,9 @@ Id, chests, weights (`_2`), min, max (`_3`, `_4`), spread (`_5`): `MossyBoulders
 - An attack skill (Punch, a weapon's attack, a bolt) on a breakable is echoed the same way and breaks it at the swing's
   contact (a bolt after its flight); a slam's area hit breaks every breakable within its radius. A chest that is no
   breakable ignores attacks; a click on a breakable opens it too. A move before the open cancels it.
-- The open: the update reader is empty, so the object goes (`0x2fa`) and comes again (`0x2f7`) with the opened bit (and
-  `open` = 1), under its own id; `Game_POE2_CHEST_NEWID=1` uses a new id instead (PoE1's client logged "Replacing awake
-  object" for the same id). Then the drops: the chest's `drops` rolls of a monster's drop at the area level (currency,
+- The open: `0x1e4` with the player as the opener, on the object the client has (its open clip plays), then the
+  StateMachine (`open` = 1) and Transitionable (2) as component updates (`0x2f9`) when the type has them, so it matches
+  the chest an area entry creates opened (`InstanceSessionPoe2.ChestOpenedMessages`). Then the drops: the chest's `drops` rolls of a monster's drop at the area level (currency,
   gold, uncut gem, equipment, magic or rare at times; a magic chest 1.5 × the rolls, a rare 2 ×), on the chest's cell; a
   breakable's rolls land 35 % of the time (ours). This is the one place (`RollChestDrops`) to switch to the monster loot
   tables when they land.
@@ -8359,17 +8375,17 @@ Id, chests, weights (`_2`), min, max (`_3`, `_4`), spread (`_5`): `MossyBoulders
 
 **Not done.** Strongboxes and their waves (`StrongboxPacks` names the MonsterPacks; no strongbox is placed); the
 CampsiteController's `complete` state (its minimap icon) when the stash is opened; the HagCauldron; tile chests until the
-generator gives its objects; bolts breaking breakables on their way; the open animation (whether the client plays it on
-a creation with bit 0 set is to see live; it may need the `+0x108` hook's trigger, not followed); chests blocking the
-server's walk estimate.
+generator gives its objects; bolts breaking breakables on their way; chests blocking the server's walk estimate; `opening_destroys` (no Act 1 type
+sets it). The Lute Box's `open` state is `per_player_quest_flag_state_open_1 = UnaLuteQuestDeliveredLute` in its .ot
+(`on_or_create_state_open_1` jumps to the clip's end), yet the opening sets it to 1 as every `open` state: whether it
+should follow the flag instead is not settled.
 
 **To check live** (Clearfell from the camp, `Game_POE2_CHESTS=1`, `Game_POE2_TRACE=1`):
 1. The area loads with no "Buffer Underflow" and no "Unknown object type": the log lists `N chests`. A stop at the first
    chest points at the blob (try `Game_POE2_CHEST_SCATTER=0`, the CampsiteChest alone at (1160, 1348)).
 2. The chests and boulders are drawn with their labels ("Chest", "Boulder", "Figurine").
-3. Click a mossy chest: the player walks up, `=> 0x02fa`, `=> 0x02f7`, the chest shows opened, items fall. Note whether
-   the open animation plays; if the client complains about the id, retry with `Game_POE2_CHEST_NEWID=1`.
-4. Punch a boulder or a figurine: it breaks at the swing. Slam near a cluster (a mace's Rolling Slam): all break.
+3. Click a mossy chest: the player walks up, `=> 0x01e4`, the lid opens (its animation and sound), items fall.
+4. Punch a boulder or a figurine: it breaks at the swing with its shatter animation and sound. Slam near a cluster (a mace's Rolling Slam): all break.
 5. Leave and come back to the same instance: the opened ones stay open. Note any C→S message on the click other than
    `0x1a5` (a chest's own interaction).
 6. With `Game_POE2_CHEST_RARITY=1`, a magic chest's label turns blue.
