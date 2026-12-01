@@ -45,10 +45,11 @@ public sealed class Poe2Bosses
     /// <summary>A boss skill: its GrantedEffects row and Id, ActiveSkills Id, cast time, animation key, rows by level
     /// ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL row per AdditionalStatSets
     /// entry]), the first level's cooldown and BaseMultiplier (1/10000 more damage), the main stat set's constant stats
-    /// and implicit flags, and whether it has a MinionType.</summary>
+    /// and implicit flags, whether it has a MinionType, and whether its .ot grants it (<c>Starting</c>: BossBase.ot's
+    /// <c>leveled_starting_effects = "CTS1BossFightStart"</c>, after the MonsterVarieties effects).</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
-        bool Minion = false)
+        bool Minion = false, bool Starting = false)
     {
         /// <summary>A constant stat of the main set, or <paramref name="fallback"/>.</summary>
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;

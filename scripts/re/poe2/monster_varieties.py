@@ -287,6 +287,31 @@ def boss_varieties():
     return sorted(out | set(bosses.EXTRA_VARIETIES))
 
 
+def boss_adds():
+    """The monsters the bosses summon or hand over to, so the Gateway can place them dormant with their boss (wave 75;
+    live 2026-12-01: "RottenWolfHagSummonedDead not in data/poe2/monster-varieties.json: Beira of the Rotten Pack cannot
+    summon it", and no Act 1 boss had any add): each boss skill's alternate_minion (SummonedSpecificMonsters Id ->
+    MonsterVarietiesKey; Beira's SSMCarrionCroneRaiseWolves 1051 -> RottenWolfHagSummonedDead) from bosses.json
+    (every non-map and map boss), and every MonsterVarieties Id the boss scripts name (src/.../Instance/Bosses/*.cs: their Adds and
+    second stages; a summon the .ais drives, such as the Rust King's soldiers, has no data link)."""
+    columns = dat.table("MonsterVarieties")
+    by_ssm = {r["Id"]: r for r in dat.table("SummonedSpecificMonsters")}
+    out = set()
+    for name in ("bosses.json",):
+        path = os.path.join(REPO, "data", "poe2", name)
+        if not os.path.exists(path):
+            continue
+        for boss in json.load(open(path, encoding="utf-8")).get("bosses", []):
+            for s in boss.get("skills", []):
+                ssm = by_ssm.get((s.get("stats") or {}).get("alternate_minion"))
+                if ssm and ssm["MonsterVarietiesKey"] is not None:
+                    out.add(columns[ssm["MonsterVarietiesKey"]]["Id"])
+    scripts = os.path.join(REPO, "src", "GameServer.Core", "Protocol", "Instance", "Bosses")
+    for f in glob.glob(os.path.join(scripts, "*.cs")):
+        out |= set(re.findall(r'"(Metadata/Monsters/[^"]+)"', open(f, encoding="utf-8").read()))
+    return out
+
+
 def main():
     captures = glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
     placed = {o["type"] for f in captures for o in json.load(open(f, encoding="utf-8")) if o["type"].startswith("Metadata/Monsters/")}
@@ -302,7 +327,7 @@ def main():
         areas = sorted(set(areas) | later_campaign_areas())
     area_packs = packs(areas)
     placed = sorted(placed | {variety for rows in area_packs.values() for r in rows for variety in members(r)}
-                    | bosses(areas) | set(MINIONS) | set(boss_varieties()))
+                    | bosses(areas) | set(MINIONS) | set(boss_varieties()) | boss_adds())
     table = varieties()
     wanted = [t for t in placed if t in table]
     files = load([table[t][1] for t in wanted])

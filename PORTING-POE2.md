@@ -4531,6 +4531,16 @@ Static work on Steam build 26744644; nothing here has been tried live yet. Code:
   Skull, SpiritDraught1). Act 1: UnaSkillBook and CrowbellSkillBook (Book of Specialisation), ManorGargoyleDrop
   (Candlemass' Essence, +20 life), SpiritDraught1 (Gembloom Skull, +30 spirit), FinnsPotion (Vagrant's Brew),
   CroneDrop (Head of the Winter Wolf). `quests.py` writes them to `quests.json` `questItems` (221 items).
+- **A quest item with a Script is a usable stack** (2026-12-01): the client's QuestItems pass `0x1426de0e0` (called from
+  `0x1421fe240`) walks the 0xc2-byte rows and registers the base of every row whose Script (+0x66) is not empty with
+  `Metadata/Items/QuestItems/AbstractUsableQuestItem` (`0x1426de3e5` → `0x1426de9b0`): Base, Quest, Usable, Stack, not
+  its InheritsFrom's Base, Quest. Its item data so carries the Stack's u16 (the item reader `0x1421fd410` calls each
+  component's vtable +0x28: Base `0x1425b17b0` 7 bytes here, Quest `0x14358a3d8` and Usable nothing, Stack's u16). Sent as
+  Base, Quest, Beira's head crashed the client at her kill (live 2026-12-01, `logs\client-beira-kill.dmp`: the 62-byte
+  `0x2f7` of the WorldItem, a 44-byte blob, and `Utility::BufferUnderflow` (throw info `0x143a16f50`) thrown by
+  InteractionAction's reader `0x141d8eb30` at offset 0x2c of 0x2c, the item having taken InteractionAction's byte and the
+  task count as its Stack). `item_types.py` builds those 95 bases (the Act 1 books, Beira's head, Candlemass' Essence, the
+  Gembloom Skull, the Act 2–4 and interlude books ...) from AbstractUsableQuestItem now.
 - **Obtaining: QuestRewardOffers / QuestRewards.** An NPCTalk QuestReward row names its offer (QuestRewardOffersKey;
   `server_objects.py` writes it as the option's `offer`): Una's option 17 (needs `UnaLuteQuestDeliveredLute`, excludes
   `UnaLuteQuestRewardTaken`) offers `UnaLute`, whose single QuestRewards row is the UnaSkillBook. The offer's QuestFlag
@@ -4550,8 +4560,8 @@ Static work on Steam build 26744644; nothing here has been tried live yet. Code:
 
 To check live (`Game_POE2_TRACE=1`, `Game_POE2_QUEST_FLAGS=UnaLuteQuestDeliveredLute`, a character in the camp):
 1. Una lists the reward option; choosing it logs `=> 0x00de` and the Book of Specialisation (2 × 2) shows in the main
-   inventory with its name and tooltip. A "Buffer Underflow" on that `0xde` means the Quest component reads data here
-   (PoE1's reads nothing; not checked on this build).
+   inventory with its name and tooltip (its data ends with the Stack's u16: a usable quest item, see above; Quest reads
+   nothing on this build).
 2. The option is gone from Una's list afterwards (`UnaLuteQuestRewardTaken`).
 3. Right-click the book: the trace shows C→S `0070 00 00000001 <item id>` (a different id or length is the real
    message: note its bytes); the book disappears, `0x3a` follows and the tree's "Skill Points" rises by 2 and "Weapon
@@ -8777,9 +8787,13 @@ trigger; BossBase's Actor has `leveled_starting_effects = "CTS1BossFightStart"`,
 `quick_death`, `am_final_boss_in_fight`, `part_of_multiple_boss_fight`, `use_shared_skill_events`, `bb_collidable`,
 `bb_visible`, and the checkpoint state `dead` ("saved to the character checkpoint"). Its Render has
 `hide_mini_life_bar = true`, Monster `is_boss = true`, Stats `set_additional_life_scaling_index = 6` (BossLifeScalingPerLevel).
-The server sets these with the StateMachine component update (`0x2f9`, the creation layout with flag 0x02, as the
-checkpoints): `boss_life_bar` 1 and `first_aggro` 1 when the fight starts, `door_type` when the script has one, `dead` 1 at
-the death, `boss_life_bar` 0 on a reset. The client also has `BossBarDisplay::AddEntity(GameObject const&)` (lambda RTTI
+The server sets these with the StateMachine component update (`0x2f9`, the creation layout; flag 0x02 only on the
+states the server set, flag 0 on the others so the reader `0x141e3f4a0` keeps the .ot default: `arena_sector_id = 1`,
+`am_final_boss_in_fight = 1`, `bb_visible = 1` were all sent as a set 0 before 2026-12-01): `boss_life_bar` 1 and
+`first_aggro` 1 when the fight starts, `door_type` when the script has one, `dead` 1 at the death. **A reset hides the bar
+with `disable_life_bar` 1** (`on_state_disable_life_bar_1` → `SetStaticLifeBarVisibilty( False )`): BossBase.ot has no
+handler for `boss_life_bar` 0, so the bar stayed on screen after the player's death (live 2026-12-01, Beira); the next
+attempt sets `disable_life_bar` 0 (`on_state_disable_life_bar_0` shows it) and `boss_life_bar` 1 again. The client also has `BossBarDisplay::AddEntity(GameObject const&)` (lambda RTTI
 `0x14445cbf0`, its std::function target at `0x1403cadf0`, made in `0x1403a78a0`, which first tests the object's `+0xc8`);
 which component calls it was not traced.
 - **Voice lines and telegraphs are the client's.** The boss .ot ties its lines to its skills
@@ -8800,11 +8814,24 @@ which component calls it was not traced.
    (wave 66); its Actor list holds every skill of bosses.json in order (ids `0x102` + k), the first with the melee's
    numbers, so any action names a skill the client knows. A script's `Adds` and `NextVariety` are created as dormant
    monsters at the boss's cell (their types registered on entering, the objects sent when woken).
-2. *Start*: the player within the script's trigger (else the variety's MaxAgroRange) or a hit; the intro action if the
-   script names one, the bar.
+2. *Start*: the player within the script's trigger (else the variety's MaxAgroRange) or a hit; the intro stance change,
+   the intro action if the script names one, the bar. *The intro stance change* (BossBase.ot `introsequence`: "boss
+   starts off in stance2, then does change to stance1 when a proximity trigger is triggered"): a variety whose
+   MonsterVarieties `Stance` is `stance<n>`, n > 1 (animation-clips.json `stance`: Beira, Draven, Asinia, the Rotten
+   Druid, the Brambleghast, the Executioner, Candlemass, the King in the Mists stance2, the Crowbell stance5) is created in
+   that ACT stance, whose block holds its pre-emerge Idle and, mostly, `ChangeToStance1 = "emerge_01"`. The fight starts
+   with the boss's `CTS1BossFightStart` (GrantedEffects 2735, ActiveSkills `change_to_stance1`, ActionTypes
+   ChangeToStance1; BossBase.ot's server `Actor { leveled_starting_effects }`, which `bosses.py` now appends to each boss's
+   skills as `"starting": true`, after the MonsterVarieties effects so the other ids do not move), busy for the
+   ChangeToStance1 clip; without it, the ChangeToStance1 basic action the .ot declares. A reset plays
+   ChangeToStance<n>(Immediate) back when declared (Beira's ChangeToStance2). No phase changes into the creation stance
+   (`BossBasicActionsPoe2.ForPhase`): Beira's phase 2 played ChangeToStance2, her pre-emerge stance, before.
 3. *Moves*: every decision (0.25 s) when free, the current phase's moves whose cooldown is over and whose range fits, by
    weight; the action, then the hit after its delay (the telegraph time): a melee on the player still in reach, a circle
-   at the aimed cell, a cone or a line from the boss, a shot (wave 45's flight), repeated `Hits` times. The damage is the
+   at the aimed cell, a cone or a line from the boss, a shot (wave 45's flight), repeated `Hits` times; a move without a
+   telegraph time of its own takes its hit from the clip its skill's Animation plays (`Poe2AnimationClock`: the first
+   `contact`), and a `HitPerContact` move hits at every contact of the clip (Beira's ice spear barrage: five). A shot of
+   speed 0 flies at the variety's own projectile (its `monster_projectile_variation`'s Projectiles row). The damage is the
    melee's (level Damage × DamageMultiplier × rarity, × `Game_POE2_MONSTER_DAMAGE`) × (1 + the skill's BaseMultiplier /
    10000) unless the script says. No move fits: it walks to the player.
 4. *Phases*: entered at their life fraction; a hit that would cross the threshold leaves the boss at it; on entering,
@@ -8812,14 +8839,18 @@ which component calls it was not traced.
 5. *Death*: `dead` 1, the kill flag and the script's flags (saved, sent; the NPCs they move are created again), the
    Gateway remembers the kill for the instance, the second stage is woken. The drop is the boss drop of wave 67.
 6. *Reset*: Resurrect at Checkpoint, or the player out of the script's arena for its time: back to the spawn, full life,
-   phase one, the bar off.
+   phase one, every shared state back to the creation's with `disable_life_bar` 1 (one update), the cooldowns, the
+   untargetable time and the pending hits and script steps of the attempt dropped (`BossContextPoe2.Schedule` checks the
+   attempt), the monsters the fight woke removed (`0x2fa`) and kept back again (a woken second stage's own fight cleared
+   too: Count Geonor fights again).
 7. *Without a script* a boss fights from its data (`BossScriptPoe2.FromData`): its melee, its projectile skills, and an
    area at the target for its other starting skills with their radius stat, each with its cooldown or 4 s.
 
 **Not done / not known.** Ground effects that stay (`monster_cast_ground_effect_location`: wave 81), the
 `geometry_trigger` / `execute_geal` / `spawn_object` parts of a skill (they follow events in the .ais / .ots, server
 files not in the bundles: the scripts stand in for them), the intro skill (`CTS1BossFightStart` is not among a variety's
-GrantedEffects: whether the server must add it to the Actor list is not known, so no intro action by default), arena
+GrantedEffects; the server now adds it from BossBase.ot's Actor, see *Start*: whether the client takes the extra record
+is to see live), arena
 doors and the instant-teleport sectors, the BossRoomMinimapIcon's `boss_dead` (the object is `server_only`), damage to
 minions from boss moves, boss loot tables (uniques, quest items).
 
@@ -8859,7 +8890,11 @@ treant King. Each script is registered under the campaign row and its `CampaignS
   `RottenWolfHagSummonedDead`, the Devourer's `HuhuGrubLarvaeEmergeSummoned1_`, Lachlann's wife ghost and surge, the
   Rotten Druid's `FungusBehemothVine`, Asinia's `WifeMonsterBoneWall`); the Miller's and the Rust King's name a
   GameObjectRegister entry, taken as `LumberingDrownedUnarmedHighAggroRangeMiller` and `RustedSoldierOneHandSwordBoss`
-  (medium).
+  (medium). None of them was in monster-varieties.json until 2026-12-01 (live: "RottenWolfHagSummonedDead not in
+  data/poe2/monster-varieties.json: Beira of the Rotten Pack cannot summon it"): `monster_varieties.py` took the
+  captures', packs' and WorldAreas' varieties only. `boss_adds()` now adds every boss skill's `alternate_minion` variety
+  (bosses.json) and every MonsterVarieties Id the boss scripts name (79 varieties, the Act 1 adds and phase forms among
+  them); `animation_clips.py` and `monster_skills.py` follow from that file.
 - *States* (the `.ot`): `sitting` (Geonor on his chair), `faded` (the Brambleghast), `pre_emerge_hidden` (the Rust King
   until the obelisks), `hiddenz` / `with_bell` / `enrage` (the Crowbell), `raising_wolves` (Beira), `spirits` (Draven,
   Asinia), `big_wolf_time` / `removed` (Geonor's transformation: `removed` takes away his collision and rendering).
@@ -8878,7 +8913,12 @@ weight (from the guides' descriptions and the skills' range stats).
 impale after 2.7 s (`ScatterCircles`); Creeping Frost Nova charges 1 s, then a ring crawls out at 9 cells/s to 30 cells,
 hitting every 0.35 s a player within 3 cells of its front (`CreepingNova`: several instances, none inside or outside
 the ring); AoE Spikes are three large circles (9 cells, one on the player) exploding after 2 s; the wolf summon deals no
-damage. Her hits should Chill and Freeze: the framework's hits carry no ailment on the player yet (needs player
+damage. *The ice spears* are `HagBossIceSpearBarrage` (6969, `empty_action_spell`, Animation SpellProjectileCold →
+`ice_spear_combo_01` with its `on_IceSpearCombo.ao` effect, 3333 ms, contacts 502, 950, 1400, 1704, 2171 ms): one spear
+(HagBossIceSpear's hit, its CarrionCroneIceSpear projectile at 2100 units/s) per contact. The script named the part
+`HagBossIceSpear` (6967), which has no Animation: live 2026-12-01 her most frequent move played no clip, and the user saw
+only the arm lift and "Rotten!" of the rune field (Revive → `raise_01`) while invisible spears and shards hit. The shard
+cone and the expanding cone now time from their clips' first contact (charged_cleave_01 1210 ms, ice_nova_01 641 ms). Her hits should Chill and Freeze: the framework's hits carry no ailment on the player yet (needs player
 ailments). Where the client draws the runes, and whether it matches the server's random spots, is to see live.
 
 **Spell damage.** The spell moves (Beira's spear, shards, cone, runes, nova and detonation; the Brambleghast's orb; the
@@ -8889,9 +8929,11 @@ the unique −35 % and the playability scale every monster hit takes (`Act1BossS
 keeps its shape and resolves it with that damage). Attack moves keep the framework's hit (Damage × DamageMultiplier).
 
 **Basic actions.** Several `.ot`s declare `basic_action` stance changes and emerges (Beira and the Miller ChangeToStance1 /
-2, the Executioner 1–3, Candlemass 3, the Crowbell 1–4, the Devourer's head and tail and the Putrid Wolf Emerge): Beira's
-phase 2 likely plays ChangeToStance2. Wave 75 sends GrantedEffects actions only, so they are listed
-(`Act1BossScripts.BasicActions`); wave 89 plays them behind `Game_POE2_BOSS_BASIC_ACTIONS=1`.
+2, the Executioner 1–3, Candlemass 3, the Crowbell 1–4, the Devourer's head and tail and the Putrid Wolf Emerge); wave 89
+plays them (on by default since 2026-12-01, `Game_POE2_BOSS_BASIC_ACTIONS=0` turns them off). Beira's ChangeToStance2 is
+*not* her phase 2: Carrion_Crone.act's `stance stance2` holds only `Idle = "idle_pre_emerge_01"`, the stance she is
+created in (MonsterVarieties Stance), so she starts the fight with ChangeToStance1 (wave 75's intro stance change) and a
+reset sends her back with ChangeToStance2. Nine of the Act 1 bosses are created so (wave 75, *Start*).
 
 **Transformations.** Count Geonor at 33 % and the King in the Mists at 25 % call `Act1BossScripts.Transform`: the first
 form's bar off, its hiding states set, untargetable and idle for good, and the next variety (pre-placed dormant from

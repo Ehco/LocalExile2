@@ -254,9 +254,14 @@ public class BossesAct1Poe2Tests
         // Beira's Ice Spear at level 2: 4.25 × 4.2737 × 1.0175 × 0.65 × the playability scale, 0.8–1.2 of it.
         double hit = 4.25 * (3.885209 + 0.3885) * 1.0175 * 0.65 * Poe2Monsters.DamageScalePercent / 100.0;
         Assert.Equal(((int)Math.Round(hit * 0.8), (int)Math.Round(hit * 1.2)), Act1BossScripts.SpellDamage(2, 4.25));
-        var spear = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpear");
+        // The spears are the barrage's (HagBossIceSpearBarrage has the Animation; HagBossIceSpear is its part): one per
+        // contact of its clip, at her own projectile's speed.
+        var spear = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpearBarrage");
         Assert.Equal(BossShape.Nothing, spear.Shape);                        // resolved by its own Use, with the spell's damage
         Assert.NotNull(spear.Use);
+        Assert.True(spear.HitPerContact);
+        Assert.Equal(0, spear.SpeedCells);
+        Assert.DoesNotContain(Act1BossScripts.BeiraScript.Phases.SelectMany(p => p.Moves), m => m.Effect == "HagBossIceSpear");
     }
 
     [Fact]
