@@ -126,11 +126,12 @@ public class SpellsPoe2Tests
         const int KindAt = 2 + 4 + 4 + 1 + 2 + 2;
 
         [Fact]
-        public void A_spark_hit_names_the_casts_detached_clone_so_the_client_plays_it_with_the_projectiles_action()
+        public void A_spark_hit_after_the_cast_has_ended_names_the_casts_detached_clone()
         {
             var s = InWorld(Spark, 1000, (230, 200));
 
             Cast(s, CastAt(30, 0), 0);
+            // The hit lands about 0.79 s in, after the 700 ms action: the client's current action is gone.
             var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
 
             // Apply now (0x01), a sequence (0x10) and a detach index (0x20): the server's action sequence 0xffff and the
@@ -143,18 +144,65 @@ public class SpellsPoe2Tests
         }
 
         [Fact]
-        public void Every_spark_hit_is_bound_even_when_a_later_cast_has_replaced_the_first()
+        public void A_spark_hit_while_the_cast_is_the_clients_current_action_names_the_cast()
         {
-            // Two casts 0.75 s apart (each its own action, its own first clone); every hit of both carries the binding.
-            var s = InWorld(Spark, 100000, (230, 200), (236, 200));
-            Cast(s, CastAt(30, 0), 0);
-            var sent = Run(s, 0.033, 0.75);
-            Cast(s, CastAt(30, 0), 0.75);
-            sent.AddRange(Run(s, 0.783, 2.5));
+            // A monster beside the player: struck at the release (2/3 of 700 ms), before the client's volley has made
+            // the clone and while the cast is its current action (PlayerProjectileHit).
+            var s = InWorld(Spark, 1000, (203, 200));
 
-            var hits = sent.Where(m => Convert.ToHexString(m, 0, 2) == "01CD").ToList();
-            Assert.True(hits.Count >= 2);
-            Assert.All(hits, h => Assert.Equal(0x31, h[KindAt]));
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 0.69).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            // Apply now and a sequence (0x11), no detach index: matched to the current action by its sequence.
+            Assert.Equal(0x11, hit[KindAt]);
+            Assert.Equal(InstanceSkillsPoe2.ActionHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5],
+                InstanceSkillsPoe2.ServerActionSequence), hit);
+        }
+
+        [Fact]
+        public void A_spark_hit_names_whichever_cast_of_spark_the_client_is_playing_and_the_clone_after_the_last()
+        {
+            // Two casts 0.75 s apart. The first cast's hit (about 0.79 s) lands while the second is the current action:
+            // the same skill, so the same stats. The second's (about 1.54 s) lands after its action (0.75 + 0.7 s).
+            var s = InWorld(Spark, 100000, (230, 200));
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 0.75);
+            Cast(s, CastAt(30, 0), 0.75);
+            var during = Run(s, 0.783, 1.44).Where(m => Convert.ToHexString(m, 0, 2) == "01CD").ToList();
+            var after = Run(s, 1.473, 2.5).Where(m => Convert.ToHexString(m, 0, 2) == "01CD").ToList();
+
+            Assert.NotEmpty(during);
+            Assert.All(during, h => Assert.Equal(0x11, h[KindAt]));
+            Assert.NotEmpty(after);
+            Assert.All(after, h => Assert.Equal(0x31, h[KindAt]));
+        }
+
+        [Fact]
+        public void A_spark_hit_after_a_move_has_dropped_the_cast_names_the_clone()
+        {
+            // A step away from the aim drops the client's action (MoveKeepsAction); the spark released already flies on.
+            var s = InWorld(Spark, 1000, (203, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 0.2);
+            var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
+            foreach (int v in new[] { -1, 0, 0, 0 }) InstanceProtocol.CompactInt(w, v);
+            s.Handle(w.U8(0).ToArray(), 0.21);
+            var hit = Run(s, 0.243, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x31, hit[KindAt]);
+        }
+
+        [Fact]
+        public void Without_the_cast_switch_a_spark_hit_names_the_clone_even_while_the_cast_plays()
+        {
+            var s = InWorld(Spark, 1000, (203, 200));
+            s.ProjectileHitCast = false;
+
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 0.69).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x31, hit[KindAt]);
         }
 
         [Fact]

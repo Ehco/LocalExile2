@@ -153,6 +153,7 @@ public sealed partial class InstanceSessionPoe2
             var at = cast.AimCell;
             sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, skillId, flags,
                 cast.Monster is not null ? target : null));
+            NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }
         sent.AddRange(behaviour.Use(this, cast));
         sent.AddRange(spent);
@@ -301,7 +302,7 @@ public sealed partial class InstanceSessionPoe2
         var to = MonsterCell(monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
         sent.Add(TrackHit(projectile && ProjectileHitAction
-            ? InstanceSkillsPoe2.ProjectileHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle)
+            ? PlayerProjectileHit(cast.SkillId, MonsterId(monster), flags ?? HitFlags(cast), angle, now)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? (ushort)0xffff : null),
             monster, now));
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
@@ -315,6 +316,45 @@ public sealed partial class InstanceSessionPoe2
     /// projectiles (<see cref="InstanceSkillsPoe2.ProjectileHit"/>); on by default, Game_POE2_PROJECTILE_HIT_ACTION=0
     /// sends it with no action as before.</summary>
     public bool ProjectileHitAction { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_HIT_ACTION") != "0";
+
+    /// <summary>Whether a player projectile's hit names the cast itself while it is still the client's current action
+    /// (<see cref="PlayerProjectileHit"/>); on by default, Game_POE2_PROJECTILE_HIT_CAST=0 names the detached clone
+    /// always, as before.</summary>
+    public bool ProjectileHitCast { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_HIT_CAST") != "0";
+
+    // The player's action the client was last sent (0x1c8 with sequence 0xffff: the client's current action, Actor
+    // +0x238): its skill, and when it ends (its action time; a direction move that drops it ends it at once).
+    private uint? _clientActionSkill;
+    private double _clientActionEnds;
+
+    // A 0x1c8 of the player's has gone (or is going) out ahead of what follows.
+    private void NoteClientAction(uint skillId, double ends) => (_clientActionSkill, _clientActionEnds) = (skillId, ends);
+
+    /// <summary>
+    /// The action hit (0x1cd) of a player projectile of <paramref name="skillId"/> due at <paramref name="now"/>: bound to
+    /// the cast itself (kind 0x11, sequence 0xffff, no detach index) while a cast of that skill is the client's current
+    /// action, else to the cast's first detached clone (kind 0x31, <see cref="InstanceSkillsPoe2.ProjectileHit"/>).
+    /// Why: the hit's handler (0x141e56ae0) and ProcessDamagePackageInternal (0x141e59bab) look an indexed hit up in the
+    /// detached list +0x270 only, and an unindexed one in the current action +0x238 / +0x240 only, by sequence. The clone
+    /// is made in the client's animation pass of the contact frame, after that frame's messages, and is in +0x270 only
+    /// until it finishes (Finish 0x141987e30; the Actor's update 0x141e52624 calls vtable +0x110 = 0x141e5a7c0, which
+    /// erases it at 0x141e5a8db). Live (logs/combat-client-20261201b.log, Spark) the clone was found
+    /// only from the contact to 110-160 ms after it: 141 of 803 hits; the release's own hits came before the clone and
+    /// the farther ones after it, with no action, so without the skill's stats (0x141e56c00: a zeroed pair instead of
+    /// 0x141980eb0's; Spark's damage_hit_effect_index 1009 among them) and no hit effect. The cast was the current
+    /// action at 786 of those 803 hits. The clone and the cast carry the same action id (+0x120), skill (+0xf8) and
+    /// sequence (copy constructor 0x14197a7b0), so the skill's stats (0x141980eb0), the action's hit calls (every
+    /// projectile action's vtable +0x450 is 0x14010c9b0, a no-op; +0x458 the base 0x141a4c6e0 in 97 of 100) and its hit
+    /// events (0x141e5ebd0: the Actor's table +0x450 by action id) are the same either way. A queued hit (kind bit 0
+    /// clear, 0x141e56ccb) is no way out: when its action reaches its hit point (0x14197d780) or ends (0x141e5a7c0), the
+    /// queue's pass (0x141e56e20 → 0x141e57020) plays only entries with bit 0 set; an unconfirmed one goes to the Actor's
+    /// vtable +0x320 (0x14010c9b0, a no-op) or stays, until a confirming message (Actor case 0x14215a7d4 → 0x141e567d0),
+    /// which looks the action up as the hit itself would.
+    /// </summary>
+    internal byte[] PlayerProjectileHit(uint skillId, uint target, ushort flags, byte angle, double now) =>
+        ProjectileHitCast && _clientActionSkill == skillId && now < _clientActionEnds
+            ? InstanceSkillsPoe2.ActionHit(PlayerId, target, flags, angle, InstanceSkillsPoe2.ServerActionSequence)
+            : InstanceSkillsPoe2.ProjectileHit(PlayerId, target, flags, angle);
 
     // Hooks for one generic pass over a cast's supports (K4's InstanceSessionPoe2.Supports.cs may implement them; an
     // unimplemented one is a no-op): the cast before it runs (more projectiles, damage, radius, action time), a hit's
