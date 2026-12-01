@@ -93,16 +93,30 @@ public sealed partial class InstanceSessionPoe2
 
     // Appends the tabs of the products: each tab's inventory (0xdf), then the whole tab list (0x14e: the new tabs loaded,
     // the folders moved up). The caller saves.
+    //
+    // With folders, the new tabs take the indices the first folders had, and the panel cannot turn a folder button into a
+    // tab button: its rebuild (0x140b38d30) groups the records by index (a folder by its own, a tab in no folder by its
+    // own), creates a button only for an index it has no button for (0x140c90f70 a tab's, 0x140c91130 a folder's, which
+    // sets the button's +0x38 bit 0x02) and only renames, moves and recolours the button an index already has; it removes
+    // the buttons whose index is no longer a group (their tabs' pages kept by index, 0x140c91860). So the old folder
+    // button stayed, named after the new tab, with no tab in it: live 2026-12-01, a Currency tab bought with four
+    // folders was not shown. First a list without the folders (every tab out of its folder, the new tabs not yet in
+    // it) removes the folder buttons, as when the player takes each tab out (0xf1 to 0xffff); the full list then builds
+    // the new tab's button and the folders' anew.
     private List<byte[]> AddBoughtTabs(IEnumerable<InstanceStashTabsPoe2.Product> products)
     {
         var messages = new List<byte[]>();
+        int boughtBefore = _boughtTabs.Count;
         foreach (var product in products)
             for (int i = 0; i < product.Count; i++)
             {
                 var inventory = AppendStashTab(new(product.Type, InstanceStashTabsPoe2.DefaultName(_stashLayouts, product.Type, _stashTabs.Count)));
                 messages.Add(InstanceInventoriesPoe2.AddInventory(inventory.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, product.Type)));
             }
-        if (messages.Count > 0) messages.Add(InstanceStashPoe2.TabList(StashTabs()));
+        if (messages.Count == 0) return messages;
+        if (_stashFolders.Count > 0)
+            messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)])));
+        messages.Add(InstanceStashPoe2.TabList(StashTabs()));
         return messages;
     }
 
