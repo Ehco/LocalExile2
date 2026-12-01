@@ -278,7 +278,12 @@ partial class Program
                     // Wave 102: the quest objects' triggers, the reward window, SendOpenScreen.
                     QuestObjectsOn = Poe2QuestObjectsOn, QuestTriggers = Poe2QuestTriggers(remote, area, objects, layout),
                     RewardWindow = Poe2RewardWindowOn, OpenScreens = Poe2OpenScreensOn,
+                    // The town portal (Program.Poe2TownPortal.cs): C→S 0xd0, Portal Scrolls, the portal back in town.
+                    TownPortalOn = Poe2TownPortalOn, TownPortalCast = Poe2TownPortalCast, TownPortalType = Poe2TownPortalType,
+                    TownPortalCostsScroll = Poe2TownPortalCost, PortalCharacter = ticket.Character, PortalInstance = instance,
+                    TownPortalSpot = Poe2TownPortals.Spot(objects),
                 };
+                session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
                 leaveInstance = () => Poe2LeaveInstance(monsterVisit, session);   // wave 107
                 // The monsters' estimate for scripts/re/poe2/track_monsters.py: the spawns, then each move sent, with the
                 // wall clock (Unix ms) to line them up with the client's positions; Game_POE2_MONSTER_SPEED (percent)
@@ -390,8 +395,10 @@ partial class Program
                         transferred = true;
                         // Through a map's portal (wave 105): its own instance, made with the map's seed the first time.
                         var entering = session.EnteringMap;
+                        var byPortal = session.LeavingByPortal;   // a town portal: its instance and arrival
                         await TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send,
-                            seed: entering is { Instance: 0 } ? entering.Seed : tourSeed, instance: entering?.Instance ?? 0);
+                            seed: entering is { Instance: 0 } ? entering.Seed : tourSeed, instance: entering?.Instance ?? byPortal?.Instance ?? 0,
+                            portal: byPortal);
                     }
                     unread = unread[rest..];
                     if (unread.Length >= 2 && !(Poe2Ids.TryFromWire((ushort)(unread[0] << 8 | unread[1]), out ushort framed)
@@ -942,6 +949,7 @@ partial class Program
             Console.WriteLine($"[gateway] {remote} logs in at ({at.X}, {at.Y}) (Game_POE2_SPAWN)");
             return at;
         }
+        if (came is { ByPortal: true } && Poe2PortalArrival(remote, came, objects, walkable) is { } byPortal) return byPortal;
         if (came is { ByWaypoint: true } && Poe2Areas.WaypointArrival(objects, walkable) is { } byWaypoint)
         {
             Console.WriteLine($"[gateway] {remote} arrives at ({byWaypoint.X}, {byWaypoint.Y}), by the waypoint");
@@ -976,16 +984,22 @@ partial class Program
     // to this Gateway with that ticket).
     // A seed (the capture tour) asks for a new instance with that seed: the destination's 0x1e carries it.
     static async Task TransferPoe2(string remote, uint ticket, ushort from, ushort area, bool byWaypoint, InstanceKeyring keyring,
-        Func<byte[], string?, Task> send, uint seed = 0, ulong instance = 0)
+        Func<byte[], string?, Task> send, uint seed = 0, ulong instance = 0, InstanceSessionPoe2.PortalTravel? portal = null)
     {
         var r = await InstanceControl.CallAsync(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area, New = seed != 0 && instance == 0,
             Seed = instance == 0 ? seed : 0, Instance = instance });
+        // Back through a town portal whose instance is gone (6 min after its last player left): a new one of the area.
+        if (!r.Ok && portal is not null && instance != 0)
+        {
+            Console.WriteLine($"[gateway] {remote} portal's instance {instance} of 0x{area:x4} is gone ({r.Error}): a new one");
+            (r, portal) = (await InstanceControl.CallAsync(new ControlRequest { Op = "transfer", Ticket = ticket, Area = area }), portal with { ArriveAt = null });
+        }
         if (!r.Ok)
         {
             Console.WriteLine($"[gateway] {remote} transfer to 0x{area:x4} failed: {r.Error}");
             return;
         }
-        Poe2Areas.CameFrom[r.Ticket] = new(from, byWaypoint);
+        Poe2Areas.CameFrom[r.Ticket] = new(from, byWaypoint, ByPortal: portal is not null, At: portal?.ArriveAt);
         string host = Environment.GetEnvironmentVariable("Game_GATEWAY_HOST") ?? "127.0.0.1";
         ushort port = ushort.TryParse(Environment.GetEnvironmentVariable("Game_GATEWAY_PORT"), out var gp) ? gp : (ushort)6112;
         await send(InstanceProtocolPoe2.ConnectInstance(host, port, r.Ticket, r.Area, keyring.Key(r.Ticket)),
