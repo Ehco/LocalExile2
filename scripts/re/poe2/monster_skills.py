@@ -18,7 +18,14 @@
     - "spell": {"be", "inc", "min", "max"}: the main stat set's BaseEffectiveness, DamageIncrementalEffectiveness and
       the float spell damage factors summed over the damage types (Poe2BossesLate's monster spell formula reads them);
     - "summon": {"variety", "count"}: alternate_minion's SummonedSpecificMonsters variety and
-      number_of_monsters_to_summon.
+      number_of_monsters_to_summon;
+    - "released": {"misc", "ao", "contactMs", "lengthMs", "artRadius"}: a delayed blast's effect, which the server
+      places at the target when the cast reaches its contact and which detonates later (PORTING-POE2.md, "Hit timing
+      from animation data", released effects). The skill's art variation is GrantedEffects +0x9f (the client copies it
+      into skill_art_variation, stat 0x153, at 0x141e9696a); the DelayedBlast class's resource list 0x1413e7120 maps it
+      to a MiscAnimated HASH32 (DELAYED_BLAST_ART below). Its .ao's default clip "animate" gives the detonation (its
+      `contact`) and the length; MiscAnimated column 4 the radius the art is drawn for (world units).
+
 
 The MonsterVarieties AISFile names the monster's AI script (.ais); those files are not in the bundles (wave 45), so use
 rates, kiting and fleeing are the server's (Poe2MonsterSkills.cs documents each rule).
@@ -45,6 +52,37 @@ SELF_STARTED = {"melee", "blade_flurry", "shield_charge", "table_charge", "dash_
 # Word prefixes of effect Ids (the kind abbreviations) that say nothing about which move a part belongs to.
 PREFIXES = {"EAA", "EAS", "GA", "GS", "DTT", "MPW", "MPS", "MPA", "SO", "CGE", "TB", "GPS", "GPA", "MAAS", "MAS", "MD",
             "EDS", "EDA", "SSM", "EG", "Empty", "Action", "Attack", "Spell", "Monster", "Triggered", "Trigger", "Impact"}
+
+
+# The client's DelayedBlast resource list (0x1413e7120, preload 0x1413e72f0, registered under the ActiveSkills class name
+# "DelayedBlast" by 0x1413e94e0): a jump table on skill_art_variation − 1 (0..9, cases at 0x1413e7193, …72, …51, …b4,
+# …d5, …f6, 0x1413e7217, …35, …53, …71), each loading one MiscAnimated row by HASH32 (0x1423f5da0); any other variation
+# the default 0x015d070d (DelayedBlastEffect). No other code names these hashes: the server spawns the effect.
+DELAYED_BLAST_ART = {1: 0x11bc9a57, 2: 0x4c1eaf67, 3: 0x4c1eaf67, 4: 0xe3f96772, 5: 0x0bfd75e0, 6: 0x19c5ff6a,
+                     7: 0xb93618ae, 8: 0xbb34e503, 9: 0xc79c517a, 10: 0xab846421}
+DELAYED_BLAST_DEFAULT = 0x015d070d
+
+
+def released_effect(art_variation, misc_by_hash):
+    """A delayed blast's effect (its MiscAnimated, .ao, detonation and length), or None when its .ao has no contact."""
+    import animation_clips
+    row = misc_by_hash.get(DELAYED_BLAST_ART.get(art_variation, DELAYED_BLAST_DEFAULT))
+    if row is None:
+        return None
+    clips, _, _ = animation_clips.rig(row["AOFile"])
+    chain = animation_clips.ao_chain(row["AOFile"])
+    default = None
+    for _, t in chain:
+        body = animation_clips.block(t, "AnimationController") or ""
+        if m := re.search(r'\bdefault_animation\s*=\s*"([^"]+)"', body):
+            default = m.group(1)
+            break
+    clip = (clips or {}).get(default or "")
+    contact = (clip or {}).get("events", {}).get("contact")
+    if not clip or not contact:
+        return None
+    return {"misc": row["Id"], "ao": row["AOFile"], "contactMs": contact[0], "lengthMs": clip["length"],
+            "artRadius": row["_4"]}
 
 
 def words(effect_id):
@@ -95,6 +133,7 @@ def main():
                   "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
     summoned = {r["Id"]: mv[r["MonsterVarietiesKey"]]["Id"] for r in dat.table("SummonedSpecificMonsters")
                 if r["MonsterVarietiesKey"] is not None}
+    misc_by_hash = {r["HASH32"]: r for r in dat.table("MiscAnimated")}
     per_level, stat_sets = {}, {}
     for i, r in enumerate(gepl):
         per_level.setdefault(r["GrantedEffect"], []).append((r["Level"], i))
@@ -151,6 +190,8 @@ def main():
         if constants.get("alternate_minion") in summoned:
             out["summon"] = {"variety": summoned[constants["alternate_minion"]],
                              "count": max(1, constants.get("number_of_monsters_to_summon", 1))}
+        if a == "delayed_blast" and (r := released_effect(e["_21"], misc_by_hash)) is not None:
+            out["released"] = r
         if re.search(r"OnDeath|DeathExplode", e["Id"]):
             out["role"] = "death"
         elif "animation" not in out and a not in SELF_STARTED:
