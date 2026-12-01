@@ -23,6 +23,24 @@ public class MonsterWalkTests
     }
 
     [Fact]
+    public void Past_the_legs_end_the_client_walks_on_in_the_direction_until_the_next_move()
+    {
+        var walk = new MonsterWalk(100, 100, 10);
+        walk.Go((110, 100), 0);
+
+        Assert.Null(walk.Overrun(0.5));   // the leg still runs
+        Assert.Equal((113.0, 100.0), walk.Overrun(1.3));
+        walk.WalkOn(walk.Overrun(1.3)!.Value, 1.3);
+        Assert.Equal((113, 100), walk.Cell(1.3));
+        Assert.True(walk.Walking);
+        // Planned on from there: no new message before the correction is due, the leg from the walked-on cell.
+        Assert.Null(walk.Go((120, 100), 1.3, correction: 2));
+        Assert.Equal((115, 100), walk.Cell(1.5));
+        walk.Stop(2);
+        Assert.Null(walk.Overrun(3));   // standing
+    }
+
+    [Fact]
     public void Re_planning_does_not_round_the_position_to_whole_cells()
     {
         var walk = new MonsterWalk(0, 0, 10);
