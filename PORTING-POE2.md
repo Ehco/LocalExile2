@@ -7572,6 +7572,29 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
   d or d ≥ max_duration; min/max_speed against length / d) and plays it at rate length / 1000 / d (`0x141e64eb9`).
   Without a duration (`0x141e63e00`) the bands are tested against each entry's length / rate instead. The server takes
   d = the action time it computes (cast time, attack time with the supports).
+- *The requested duration* (decoded 2026-12-01). In `0x141a48000`, d = (base × vt+0x6f0 + vt+0x730) × xmm8, xmm8 = 1
+  unless the action is a channel (+0x21d: `0x141a46b40`, channel_start_duration_as_%_of_cast_time). The base
+  `0x141a4e260` takes, by the action's kind (vt+0x10: vt+0x738 is "kind 1", a spell; vt+0x740 "kind 0", an attack), the
+  skill's **virtual_base_spell_cast_time_ms** (stat key 0x21e6, `0x141a4e4e9`) / 1000 for a spell, or
+  main_hand_total_base_attack_duration_ms (0x1f7b; off hand 0x1f7c, by action +0x395; the two averaged when the action
+  alternates hands) for an attack. When that value is 0 it logs "Skill {} missing attack d…" (`0x143425000`) and
+  returns **1.0 s**; a skill that is neither logs "…is neither an attack nor a spell" (`0x143425070`) and takes 1.0 s
+  too. vt+0x6f0 (`0x141a4e8e0`, spell branch) is 1 / max(0.01, (1 + combined_cast_speed_+% (0x1cb1) / 100) × (1 +
+  combined_cast_speed_+%_final (0x1cb2) / 100) × the action speed (`0x141a4f260`, Actor +0x3d8)); attacks use
+  main_hand_attack_speed_+% (0x11c, off hand 0x11d) and vt+0x758. vt+0x730 (`0x141a4eb90`) adds
+  total_cast_time_+_ms (0x44ad) or total_attack_time_+_ms (0x3f9a). The stats are the skill's own (its record's stats,
+  through `0x141980e30`), and **our records carried no virtual_base_spell_cast_time_ms, so every spell asked for
+  1.0 s.** Live (logs/combat-client-20261201b.log, the Witch: 395 Spark, 19 Unearth and 3 Contagion casts with a
+  contact) every cast played its 1000 ms `_01` clip, contact at clip 0.425 s some 395 ms in (Spark 10–90 % 391–400 ms),
+  whatever the cast time (Spark 700, Unearth 950, Contagion 1000 ms): `hit_timing_report.py --player-clips` gives a
+  requested duration of 0.93 s for all three (1.0 s less the one-frame lead). The server timed Spark at 0.7 s (`_02`,
+  release 360 ms): its release came ~35–50 ms before the client's contact, and the client's cast lasted 1.0 s against the
+  server's 0.7 s. Fixed: a spell gem's record carries virtual_base_spell_cast_time_ms = the server's base cast time
+  (`InstanceSessionPoe2.BaseCastMs`) and the supports' cast speed as combined_cast_speed_+% / _final
+  (`InstanceGemsPoe2.CastTimeStats`); the weapon-granted skill carries its CastTime; the player's main hand stats carry
+  main_hand_total_base_attack_duration_ms = the weapon's (or unarmed) attack time. The client and the server now time
+  the same clip from the same d. Check live: `--player-clips` should give Spark ~0.7 s (less the frame lead), Unearth
+  ~0.95, Contagion ~1.0.
 - *Rate below 1*: the Actor clamps to natural speed when its resource's `slow_animations_go_to_idle` is set
   (`0x141e66400`); Character.ot names none and the field's default is not read, so a clip that would play slower than
   natural (d > length) is a gap.
@@ -7580,14 +7603,13 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
   |---|---|---|---|---|---|
   | Contagion (0x114) | 1.0 | `contagion_wand_unarmed_01a`, 1000 ms, 425 | 425 | 394.8 (n = 1) | release at 667 |
   | Unearth (0x112, BoneCone) | 0.95 | `bone_cone_wand_unarmed_01a`, 1000 ms, 425 | 403.75 | 392–403, mean 397.5 (n = 6) | release at 633 |
-  | Chaos Bolt (0x105), weapon-granted | 0.75 | `chaos_bolt_wand_unarmed_01a/b`, 1000 ms, 500 | 375 — **disagrees** | 489–503, mean 495 (n = 83) | 500 + flight |
+  | Chaos Bolt (0x105), weapon-granted | 0.75 | `chaos_bolt_wand_unarmed_01a/b`, 1000 ms, 500 | 375 | 489–503, mean 495 (n = 83) | 500 + flight |
+  | Spark (0x115) | 0.7 | `spark_wand_unarmed_02a/b`, 750 ms, 386 | 360.3 | 391–400 (10–90 %, n = 395; 2026-12-01) | release at 360.3 |
 
-  Chaos Bolt's contact fires at clip 0.5 s about 495 ms in: the client asked for about 1.0 s, not its CastTime 0.75 s
-  (only clip 01 passes for d ≥ 0.75; rate 1000/1000). Where the 1.0 s comes from (`0x141a48000`'s base time vt+0x6f0 —
-  `0x14198cc70` reads stat 0x5859 as (v + 100) / 100 in one action vtable — or added time vt+0x730 `0x141a4e8e0`, for
-  a weapon-granted skill sent without stats) is **not decoded**, so the weapon-granted skill is a gap and keeps the
-  earlier release (0.5 / 0.75 of the cast, which is where the measurement is). The measured contacts run 0–30 ms ahead
-  of the model, about one client frame (~30 ms under the tracer): the frame lead the monsters show too.
+  All these were measured with the 1.0 s fallback (*The requested duration* above): each skill played its 1000 ms
+  clip at rate 1, so Contagion's matched by luck and Unearth's, Chaos Bolt's and Spark's did not. With the cast time in
+  the records, the model column is what the client should now show, less the one-frame lead (0–30 ms under the
+  tracer, which the monsters show too). The weapon-granted skill is no longer a gap.
 - *Coverage* (Witch; the player GrantedEffects with a cast time, in the Unarmed, Wand, OneHandSword, Staff, Bow and
   TwoHandMace stances, at their base cast time): of 1 224 (effect, stance) pairs whose key the stance has, 835 are timed;
   306 would play below natural speed, 41 carry an unmodelled ACT modifier, 38 have no contact event, 2 chains differ
@@ -7596,7 +7618,9 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
 - *Gaps* (logged once per class, effect and stance, `[poe2] animation clock gap: player …`): the `then` chain's order (a
   chain whose parts time alike is timed: Chaos Bolt's a/b, Melee's a/b mostly), more than one passing entry that time
   differently (the client's use counter, action +0x398, is not the server's), the slow clamp, a gem's hit count against
-  the clip's contact count (the gem's hits keep the even shares then), and the weapon-granted skill above.
+  the clip's contact count (the gem's hits keep the even shares then). An attack's gem attack speed and the attack
+  branch's vt+0x758 factor are not sent (the record carries the base attack duration only): a gem attack with its own
+  attack speed asks the client for its weapon's time, not the server's (not measured live).
 - *The hit message*: unchanged. The player's melee 0x1cd already carries kind 0x11 with the player's 0x1c8 sequence
   (0xffff); spell hits come after the release (projectile flight, delays) with kind 0x01.
 

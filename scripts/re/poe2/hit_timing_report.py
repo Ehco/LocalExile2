@@ -231,6 +231,7 @@ def pair(records, wanted):
                 "anim_ms": (anim["t"] - begin) / 1000 if anim else None,
                 "contact": c["name"] if c else None, "contact_ms": (c["t"] - begin) / 1000 if c else None,
                 "contact_clip_s": c.get("clipTime") if c else None,
+                "contact_anim": c.get("anim") if c else None,
                 "hit_ms": (hits[0]["t"] - begin) / 1000 if hits else None,
                 "hit_target": hits[0].get("target") if hits else None,
                 "hit_in_ms": (arrive[0]["t"] - begin) / 1000 if arrive else None,
@@ -263,6 +264,40 @@ def add_gateway(actions, records, gw_actions, gw_hits):
         h = [x for x in gw_hits if x["obj"] == a["obj"] and g["now"] <= x["now"] < until]
         if h:
             a["gw_hit_ms"] = h[0]["now"] - g["now"]
+
+
+def requested_durations(actions, clips):
+    """The duration the client asked for each player action with a `contact` (player-clips.json as `clips`): the clip
+    is the one of the event's Animation key whose contact is at the event's clip time, played at rate length /
+    duration (0x141e64eb9), so duration = contact s × length / clip time. One row per skill: the durations, mean
+    [min..max], and the clip lengths matched. An action whose clip time matches clips of several lengths is left out."""
+    keys = {}
+    for key, (row, _) in clips.get("animations", {}).items():
+        keys.setdefault(row, []).append(key)
+    lengths = defaultdict(set)      # (key, contact ms) -> clip lengths
+    for stances in clips.get("characters", {}).values():
+        for table in stances.values():
+            for key, chain in table.items():
+                for part in clips["chains"][chain]:
+                    for entry in part:
+                        clip = clips["clips"].get(entry["clip"])
+                        for c in (clip or {}).get("contact", []):
+                            lengths[(key, c)].add(clip["length"])
+    out = defaultdict(lambda: {"durations": [], "lengths": set()})
+    mine = players(actions)
+    for a in actions:
+        if a["obj"] not in mine or a["contact"] != "contact" or not a["contact_clip_s"] or a["contact_ms"] is None:
+            continue
+        found = set().union(*(lengths.get((k, round(a["contact_clip_s"] * 1000)), set())
+                              for k in keys.get(a["contact_anim"], [])))
+        if len(found) != 1:
+            continue
+        length = found.pop()
+        row = out[a["skill"]]
+        row["durations"].append(a["contact_ms"] / 1000 * length / 1000 / a["contact_clip_s"])
+        row["lengths"].add(length)
+    return {skill: {"duration_s": stats(r["durations"]), "median_s": statistics.median(r["durations"]),
+                    "clip_lengths_ms": sorted(r["lengths"])} for skill, r in out.items()}
 
 
 # ------------------------------------------------------------------------------------------------------------- report
@@ -388,6 +423,8 @@ def main(argv=None):
     ap.add_argument("--csv", help="write the summary here and the actions to <stem>-actions.csv")
     ap.add_argument("--contact", help="event names taken as the contact, most wanted first (default: "
                                       + ",".join(CONTACT_NAMES) + ")")
+    ap.add_argument("--player-clips", help="data/poe2/player-clips.json: also print the duration the client asked for "
+                                           "each player skill (the record's cast time: virtual_base_spell_cast_time_ms)")
     ap.add_argument("--dat-cache", help="dat.py's cache folder, for the Animation.datc64 names (default: dat.py's own)")
     # A Windows console's code page has no arrows or ellipses: replace what it cannot show instead of failing.
     for stream in (sys.stdout, sys.stderr):
@@ -417,6 +454,14 @@ def main(argv=None):
     print(f"{len(actions)} actions; {sum(a['contact_ms'] is not None for a in actions)} with a client contact, "
           f"{sum(a['hit_ms'] is not None for a in actions)} with our hit")
     print_tables(rows)
+    if args.player_clips:
+        with open(args.player_clips, encoding="utf-8") as f:
+            durations = requested_durations(actions, json.load(f))
+        print("\n== the duration the client asked for the player's skills (s)")
+        for skill, d in sorted(durations.items(), key=lambda kv: str(kv[0])):
+            s = d["duration_s"]
+            print(f"   {skill}: median {d['median_s']:.3f}, mean {s['mean']:.3f} [{s['min']:.3f}..{s['max']:.3f}] n {s['n']}"
+                  f"  (clips {d['clip_lengths_ms']} ms)")
     if args.csv:
         detail = write_csv(args.csv, rows, actions, anim_names, names)
         print(f"\nwrote {args.csv} and {detail}")
