@@ -26,7 +26,8 @@ that drive their shared states (PORTING-POE2.md, wave 27).
   category (NPCTalkCategory Id: BuyItems opens the buy window), requires / excludes (the QuestFlags Ids of columns _3 /
   _4, PoE1's QuestFlag1 / QuestFlag2: the client offers the option when the player has all of the first and none of the
   second), start (QuestFlags1, set when the option is picked), finish (QuestFlag2, set after its talk; NEVER_SET is
-  none) and the row's Script (SetQuestFlag(...) sets more flags; triggerer.FinishNPCChat() ends the dialogue at once).
+  none), sets (column _5's other flags, set with the finish), voiced (it has NPCTextAudio) and the row's Script
+  (SetQuestFlag(...) sets more flags; triggerer.FinishNPCChat() ends the dialogue: after the talk when voiced).
   A QuestReward option also has "offer": its QuestRewardOffersKey's Id (Una's UnaLute, the Book of Specialisation;
   quests.json "rewardOffers" has the items; wave 50).
 
@@ -91,21 +92,10 @@ def main():
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
     shops = npc_shops() if later else []
 
-    def flags(v):
-        return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
-
     talk = {}
     for r in dat.table("NPCTalk"):
         if r["NPCKey"] is not None and r["Category"] is not None:
-            finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
-            option = {
-                "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
-                # NEVER_SET is the table's "no flag" (the story glyphs' QuestFlags1, the finish column's): never set.
-                "excludes": flags(r["_4"]), "start": [f for f in flags(r["QuestFlags1"]) if f != "NEVER_SET"],
-                "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
-            if r["QuestRewardOffersKey"] is not None:
-                option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
-            talk.setdefault(r["NPCKey"], []).append(option)
+            talk.setdefault(r["NPCKey"], []).append(talk_option(r, categories, flag_ids, offer_ids))
     rows = []
     for t in placed:
         ot = ot_of(npcs, npc_rows, t)
@@ -143,6 +133,37 @@ def main():
     with open(out, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")
     print(f"{len(rows)} types -> {out}", file=sys.stderr)
+
+
+def talk_option(r, categories, flag_ids, offer_ids):
+    """One NPCTalk row as the server's option (quest_objects.py writes the same).
+
+    - "sets": the flags of column _5 that neither start nor finish names. _5 holds every flag the option sets: it has
+      the finish flag on 1458 of the 1464 rows that fill it, and the extras are what the option does besides: Finn in
+      the Hunting Grounds' "Ominous Altars" (row 208) gives the quest, CanopyQuestReceived (as the camp Finn's row 202
+      does through its QuestFlags1); the story glyphs set their Read* flag (row 235 ReadClearfellPosting1, whose start
+      and finish are NEVER_SET); "Follow the Beast's trail" (286) TravelledToPlainsOfVastiri. Set with the finish flag.
+    - "voiced": the row has NPCTextAudio (its talk plays in the window). 64 rows have both NPCTextAudio and
+      triggerer.FinishNPCChat() (Finn's "Ominous Altars" 208/209, 7638/7639): their talk is heard before the chat ends.
+    """
+    def flags(v):
+        return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
+
+    finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
+    start = [f for f in flags(r["QuestFlags1"]) if f != "NEVER_SET"]
+    option = {
+        "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
+        # NEVER_SET is the table's "no flag" (the story glyphs' QuestFlags1, the finish column's): never set.
+        "excludes": flags(r["_4"]), "start": start,
+        "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
+    sets = [f for f in flags(r["_5"]) if f != "NEVER_SET" and f != finish and f not in start]
+    if sets:
+        option["sets"] = sets
+    if r["NPCTextAudioKeys"]:
+        option["voiced"] = True
+    if r["QuestRewardOffersKey"] is not None:
+        option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
+    return option
 
 
 def generated_types(which=None):

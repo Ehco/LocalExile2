@@ -135,15 +135,21 @@ public static class Poe2ServerObjects
     public static IReadOnlyList<int> States(ObjectType type, IReadOnlySet<string> questFlags) =>
         Of(type, 0, 0).ForFlags(questFlags).SharedStates!;
 
-    /// <summary>A type's object at a cell, its states at their .ot defaults.</summary>
-    public static ServerObjectPoe2 Of(ObjectType type, int x, int y, float rotation = 0, string? model = null) =>
-        new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. type.States.Select(s => s.Default)])
+    /// <summary>A type's object at a cell, its states at their .ot defaults (a summon point the server shows starts from
+    /// the server's value, <see cref="Poe2QuestObjects.ServerDefaults"/>).</summary>
+    public static ServerObjectPoe2 Of(ObjectType type, int x, int y, float rotation = 0, string? model = null)
+    {
+        var defaults = Poe2QuestObjects.StatesWithServerDefaults(type.Id, type.States);
+        return new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. defaults.Select(s => s.Default)])
             {
-                StateDefaults = type.States, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
+                StateDefaults = defaults, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
                 SharedTimers = type.SharedTimers, AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id),
+                GoneFlags = Poe2QuestObjects.GoneFlags.GetValueOrDefault(type.Id) ?? [],
+                AwaitsSummon = Poe2QuestObjects.IsSummoned(type.Id),
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
             };
+    }
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
     /// sets them for the player's flags); one note per type left out. A monster-shaped NPC (<see cref="ObjectType.Monster"/>)
