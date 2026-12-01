@@ -1779,6 +1779,11 @@ and travels. Code: `ServerObjectPoe2.cs`, `Poe2ServerObjects.cs`,
   (`ot_components.py`), StateMachine shared states and defaults, the
   `per_player_quest_flag_state_<state>_<value> = "Flag"` rules, and the
   NPCTalk rows of the type's NPCs row.
+  - An NPCs Id is built from the .ot of the row's Metadata column (the client's
+    object-type register; the Grelwood's kneeling Una), and a row without
+    NPCTalk rows offers its NPCs `_10` base's (RenlyIntro → Renly), else none
+    (the Grelwood's Hooded One in the tree, live 2026-12-01): the file's
+    `ot` and `talkFrom`, [poe2-npcs.md](Agents/docs/poe2-npcs.md).
   - 19 objects are created with `0x2f7` after the monsters
     (`ServerObjectId(i) = MonsterId(monster count) + i`; dropped items come
     after them). Every blob is read exactly. The minimap shows Finn, Stash,

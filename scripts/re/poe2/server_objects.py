@@ -14,7 +14,10 @@ that drive their shared states (PORTING-POE2.md, wave 27).
 - The StateMachine's shared states with their .ot defaults, and PoE2's per_player_quest_flag_state_<state>_<value> =
   "Flag" rules: the server sets the state to the value when the player has the flag (Renly's "visible" goes to 0 with
   IronCountKilled, the injured Hooded One's to 1 with TreeOfSoulsMentorReleased).
-- The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id: index (what C→S 0xa1 sends),
+- An NPCs row's Id is built from the .ot its Metadata column names (ot_of: the client's object-type register), and
+  "ot" says which when it is not the Id's own (the Grelwood's kneeling Una).
+- The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id, or of its base row (NPCs column
+  _10) when it has none of its own; "talkFrom" names the row they are keyed on (null: no options). Each: index (what C→S 0xa1 sends),
   category (NPCTalkCategory Id: BuyItems opens the buy window), requires / excludes (the QuestFlags Ids of columns _3 /
   _4, PoE1's QuestFlag1 / QuestFlag2: the client offers the option when the player has all of the first and none of the
   second), start (QuestFlags1, set when the option is picked), finish (QuestFlag2, set after its talk; NEVER_SET is
@@ -60,9 +63,9 @@ def main():
         extra = {w for line in open(os.environ["POE2_EXTRA_OBJECTS"], encoding="utf-8") for w in line.split()
                  if w.startswith(PREFIXES) and not w.startswith(SKIP)}
         placed = sorted(set(placed) | extra)
-    files = monster_varieties.load(placed)
     npcs = dat.table("NPCs")
     npc_rows = {r["Id"]: i for i, r in enumerate(npcs)}
+    files = monster_varieties.load(sorted(set(placed) | {ot_of(npcs, npc_rows, t) for t in placed}))
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
@@ -77,14 +80,16 @@ def main():
             finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
             option = {
                 "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
-                "excludes": flags(r["_4"]), "start": flags(r["QuestFlags1"]),
+                # NEVER_SET is the table's "no flag" (the story glyphs' QuestFlags1, the finish column's): never set.
+                "excludes": flags(r["_4"]), "start": [f for f in flags(r["QuestFlags1"]) if f != "NEVER_SET"],
                 "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
             if r["QuestRewardOffersKey"] is not None:
                 option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
             talk.setdefault(r["NPCKey"], []).append(option)
     rows = []
     for t in placed:
-        m = ot_components.merge(t, files, {})
+        ot = ot_of(npcs, npc_rows, t)
+        m = ot_components.merge(ot, files, {})
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
             continue
@@ -96,6 +101,10 @@ def main():
         rows.append({"id": t, "components": m["components"][:m["read"]], "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
                      "talk": talk.get(npc_rows.get(t), []), "npcRow": npc_rows.get(t)})
+        if ot != t:
+            rows[-1]["ot"] = ot
+        if t in npc_rows:
+            rows[-1].update(talk_fields(npcs, npc_rows[t], talk))
         if later and t in npc_rows:
             rows[-1].update(later_fields(npcs, npc_rows[t], talk, shops))
         print(f"{t}: {', '.join(rows[-1]['components'])}", file=sys.stderr)
@@ -114,17 +123,35 @@ def npc_shops():
     return [(r["Id"], r["Shop"]) for r in dat.table("NPCShops")]
 
 
+def ot_of(npcs, npc_rows, type_id):
+    """The .ot an NPCs row's Id is created from: the row's Metadata column when set, else the Id itself. The client's
+    object-type register files every NPCs row under its Id on the .ot its Metadata names (row +0x10; PoE1's
+    Agents/docs/protocol/17-npcs.md "Types without an .ot", PoE2's GameObjectRegister 0x141e83130, PORTING-POE2.md wave
+    68), so a room may place an Id with no .ot of its own: the Grelwood's Metadata/NPC/Four_Act1/UnaTreeSummonKneeling
+    is Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot, G1_2's ClearfellPosting3 Metadata/NPC/Info/StoryGlyphBase.ot.
+    The object keeps the Id (its 0x2f7 type, the row the client takes the dialogue from)."""
+    row = npc_rows.get(type_id)
+    return (npcs[row]["Metadata"] or type_id) if row is not None else type_id
+
+
+def talk_fields(npcs, row, talk):
+    """The NPC's dialogue options: its own NPCTalk rows, else its base NPC's (NPCs column _10: RenlyIntro -> Renly,
+    RisuCaravan -> RisuCouncil), else none. "talkFrom" names the NPCs Id the options are keyed on, null for none: the
+    client offers no option for the Grelwood's Hooded One in the tree (row 300, no rows and no base; live 2026-12-01),
+    where a type-name prefix rule gave him the camp Hooded One's."""
+    if talk.get(row):
+        return {"talkFrom": npcs[row]["Id"]}
+    base = npcs[row]["_10"]
+    if base is not None and talk.get(base):
+        return {"talk": talk[base], "talkFrom": npcs[base]["Id"]}
+    return {"talkFrom": None}
+
+
 def later_fields(npcs, row, talk, shops):
-    """Wave 99, the later-act file only: the NPC's shop ({"shop": NPCShops Id, "shopRow": NPCShop row}) and, for a
-    variant without NPCTalk rows of its own, its base NPC's options ("talkFrom": the base's Id). The base is the NPCs
-    row's column _10 (RisuCaravan -> RisuCouncil, RenlyIntro -> Renly, AlvaZigguratEncampmentPast has none): Act 1's
-    prefix rule (Poe2ServerObjects.WithBaseTalks) does not find RisuCouncil for RisuCaravan."""
+    """Wave 99, the later-act file only: the NPC's shop ({"shop": NPCShops Id, "shopRow": NPCShop row})."""
     r, fields = npcs[row], {}
     if r["ShopSet"] is not None and 0 <= r["ShopSet"] < len(shops):
         fields["shop"], fields["shopRow"] = shops[r["ShopSet"]]
-    base = r["_10"]
-    if not talk.get(row) and base is not None and talk.get(base):
-        fields["talk"], fields["talkFrom"] = talk[base], npcs[base]["Id"]
     return fields
 
 
