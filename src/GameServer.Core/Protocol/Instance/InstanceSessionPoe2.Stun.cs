@@ -178,6 +178,7 @@ public sealed partial class InstanceSessionPoe2
     // decay hold counts its delay from here.
     private void CutPlayerAction(double now)
     {
+        EndPlayerAction(now);   // the action queue's current action (InstanceSessionPoe2.ActionQueue.cs)
         _heavyStunWindow = null;
         if (_decayHold is { Cut: false } hold) _decayHold = (Math.Min(Math.Min(hold.End, _attackFreeAt), now), hold.Delay, true);
     }
@@ -209,6 +210,7 @@ public sealed partial class InstanceSessionPoe2
         // 2026-11-30, and sends no new press after the stun), so the hold stays and goes on when the stun ends (HeldTick);
         // ended here, a held cast stopped for good. The action's heavy stun window goes with it.
         _attack = null;
+        _queuedUse = null;   // the use waiting for the action goes too (InstanceSessionPoe2.ActionQueue.cs)
         CutPlayerAction(now);
         HoldWalk(_playerPoise.StunnedUntil, now);
         if (outcome != StunPoe2.Outcome.Heavy) yield break;
