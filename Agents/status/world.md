@@ -150,9 +150,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PoE2: the other 13 Act 1 areas generate at seed 1 and are served without a capture, but are not checked against a
   live trace; lit checkpoints and waypoints are saved per character (not seen live since the fix); chests and
   breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours).
-  Not seen live: the current checkpoint (S→C `0x6b`, behind `Game_POE2_CHECKPOINT_CURRENT=1`) is saved, a click on a
-  lit checkpoint while standing at another travels to it, Resurrect at Checkpoint uses the current one, checkpoints
-  block the walk estimate, and Ogham Manor's in-area stairs move the player within the area.
+  Not seen live: the current checkpoint (S→C `0x6b`, behind `Game_POE2_CHECKPOINT_CURRENT=1`) is saved; checkpoint
+  travel the client's way (the destination list S→C wire `0x355`, a click on a lit checkpoint opening the area map with
+  `0x98` kind `0x2a`, the map's pick C→S wire `0x356` answered with a teleport beside it while standing at a lit
+  checkpoint); Resurrect at Checkpoint uses the current one, checkpoints block the walk estimate, and Ogham Manor's
+  in-area stairs move the player within the area.
   `lg.ps1 poe2 census` runs the generator over all 436 WorldAreas rows with topologies: 417 generate (Acts 1–4,
   interludes, world maps, endgame maps, hideouts), with the league feature rolls, `MatchAllTileKeys`, `required=`,
   dungeon edges of several priorities, quoted FileGroups and the EndgameMaps check ported; only Act 1's four captured

@@ -244,6 +244,8 @@ public sealed partial class InstanceSessionPoe2
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
         // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (code 0x36e, wire 0x371).
         if (InWorld && HandleBench(message) is { } bench) return bench;
+        // Checkpoint travel: the destination list asked for (wire 0x354) and a node of the area map picked (wire 0x356).
+        if (HandleCheckpointMessage(message, now) is { } checkpointAnswer) return checkpointAnswer;
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
         if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
@@ -330,9 +332,6 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } chestUse && UseOnChest(chestUse, now) is { } chest) return chest;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } item } pick && _groundItems.ContainsKey(item))
             return BeginPickup(item, pick, now);
-        // A click on a far lit checkpoint while standing at one travels there (wave 86, InstanceSessionPoe2.Checkpoints.cs).
-        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } checkpoint }
-            && CheckpointTravelClick(checkpoint, now) is { } travelled) return travelled;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } npc } talk && IsUsable(npc))
             return BeginTalk(npc, talk, now);
         // The wave 64 skills (minions beyond Unearth, curses, marks, offerings, persistent skills, warcries:

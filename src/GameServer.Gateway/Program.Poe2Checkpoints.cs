@@ -11,8 +11,8 @@ partial class Program
     static IReadOnlyDictionary<string, string>? Poe2InAreaTags(ServerLevelsPoe2.AreaData layout) => Poe2InAreaOn ? layout.RoomTags : null;
 
     /// <summary>Game_POE2_CHECKPOINT_CURRENT=1 sends the current checkpoint (S→C 0x6b; off by default until the client is
-    /// seen to take it); Game_POE2_CHECKPOINT_TRAVEL=0 turns the travel off (a click on a far lit checkpoint while
-    /// standing at one; on by default). The walk estimate's checkpoint footprints have their own switch in the session
+    /// seen to take it); Game_POE2_CHECKPOINT_TRAVEL=0 turns the travel off (the destination list S→C wire 0x355, the
+    /// area map opened by a click on a lit checkpoint, the map's pick C→S wire 0x356; on by default). The walk estimate's checkpoint footprints have their own switch in the session
     /// (Game_POE2_CHECKPOINT_BLOCK=0).</summary>
     static readonly bool Poe2CheckpointCurrent = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_CURRENT") == "1";
     static readonly bool Poe2CheckpointTravel = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_TRAVEL") != "0";
