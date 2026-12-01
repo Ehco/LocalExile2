@@ -5245,9 +5245,26 @@ the same (protocol/23 §3, `Program.Equipment.cs` `Looks`); the PoE2 record is P
   the cosmetics' stats (`0x1d3`, all three lists; slot 55's skill gem effect stats are left out) and the pets; again
   after a pick (`0x22c`) that changed something. An emptied cosmetic-only slot gets an empty record, a dropped stat 0.
 - *Pets:* one object per worn Pet slot (18 right, 19 left, 6 cells out), `0x2f7` under the Pet.dat type, team 0, PetAi
-  naming the player, Animated u8 0; a pick removes the old pets (`0x2fa`) first; `PetTick` walks a pet more than 14
-  cells away back to its spot with `0x64` on `GridPath`, at the faster of 37 and the player's speed × 1.15. A type the
-  blob cannot write (Brackets, StatTracking, NPC, shared timers) is logged and not spawned.
+  naming the player, Animated u8 0; a pick removes the old pets (`0x2fa`) first. A type the blob cannot write
+  (Brackets, StatTracking, NPC, shared timers) is logged and not spawned.
+- *Following (fixed 2026-12-01 after a live LandSharkPet "kept teleporting").* The walk is the server's: the client's
+  PetAi (vtable `0x1434e8a80`) only reads and resolves the owner (`0x141ddc120`, `0x141ddb7b0` → `0x141ddbb80`, which
+  hooks StatTracking stats) and moves nothing, so the pet walks by `0x64` like a monster (`MonsterWalk`). The client
+  walks it at Positioned's speed `0x141dda660`: the .ot's base_speed × (1 + `movement_velocity_+permyriad` / 10000)
+  (the stat clamped at −10000; × (1 + `virtual_action_speed_+%` / 100); the scale), read from the pet's own Stats.
+  Every shop pet's base_speed is `Metadata/Pet/Pet.ot`'s 37 (490 of 490; the LineOfAnts set 37 again), the same as
+  `Character.ot`'s. The old walk ran its estimate at the player's speed × 1.15 (85 cells/s in the trace) while the
+  client walked the pet at 37, so a correction came from 46 cells or more off and the client's `0x64` case hard-set
+  it (`0x1421593c8`): the teleports; and it sent a stop at every waypoint of its route. Now the pet's Stats carry the
+  player's final `movement_velocity_+permyriad` (sprint included; a `0x1d3` to the pet with its whole list when it
+  changes), and the estimate walks at the same speed (`PetObjectPoe2.Speed`); a pet more than 14 cells from the
+  player walks on its `GridPath` route to its spot without stopping on the way (the estimate carries on past a waypoint
+  as the client does, `MonsterWalk.Overrun`), the route planned again on each correction (0.25 s), and stops at the
+  spot. A pet with no route to the player is put beside it with `0x1dd`. Not derivable: the follow distances (14, 6)
+  and any catch-up teleport distance are the server's PetAi; neither the .ot (PetAi keys `idle_relaxed_chance`,
+  `disable_idle_relaxed_repeat`, `disable_move_during_idle_relaxed_in_hideout` only), Stats, GameConstants nor the
+  client give them, so a pet left behind by a dodge roll walks the gap back once the player stops. Tests:
+  `PetFollowPoe2Tests`.
 - `Game_POE2_MTX_LISTS=0` still turns off the worn table and the drawing with it; `Game_POE2_EQUIP_LOOK=0` turns off the
   look updates (the stats and pets still go). Logs: `cosmetics: look: …`, `… stats: …`, `… pet 0x… <type> …`.
 

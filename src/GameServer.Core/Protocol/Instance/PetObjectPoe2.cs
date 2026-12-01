@@ -16,13 +16,37 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>InteractionAction: u8 0, as the server objects'. Functions, BaseEvents, Pathfinding: no data. Preload: not
 /// built by the client (no data, no index).</item>
 /// </list>
-/// Team 0, as the minions' (Pet.ot's team 1 is the monsters' on this server). Not seen live.
+/// Team 0, as the minions' (Pet.ot's team 1 is the monsters' on this server).
+/// <para>The pet's Stats carry <paramref name="MovementPermyriad"/> as movement_velocity_+permyriad (key 0xec): the client
+/// walks the pet at <see cref="Speed"/> of it (see there), so the owner's value makes the pet as fast as the owner.</para>
 /// </summary>
 public sealed record PetObjectPoe2(int GridX, int GridY, uint Owner, IReadOnlyList<string> Components, string? Model = null,
-    IReadOnlyList<int>? SharedStates = null, float Rotation = 0)
+    IReadOnlyList<int>? SharedStates = null, float Rotation = 0, int MovementPermyriad = 0)
 {
     /// <summary>The life of a pet (Pet.ot's base_maximum_life; base_cannot_be_damaged keeps it).</summary>
     public const uint Life = 100;
+
+    /// <summary>A pet's walking speed with no movement stat, in cells per second: Metadata/Pet/Pet.ot's
+    /// <c>Pathfinding { base_speed = 37 }</c>, which all 490 shop pets inherit (the three LineOfAnts set the same 37);
+    /// Metadata/Characters/Character.ot has the same <c>base_speed = 37</c>, the player's 37 cells/s measured live
+    /// (<see cref="World.DirectionWalk.DefaultSpeed"/>).</summary>
+    public const double BaseSpeed = 37;
+
+    /// <summary>
+    /// The speed (cells/s) the client walks the pet at with movement_velocity_+permyriad <paramref name="permyriad"/>:
+    /// Positioned's speed <c>0x141dda660</c> on build 26744644 takes the type's base_speed (<c>+0x550</c>, from the
+    /// Pathfinding key parser <c>0x141dd8b50</c>) × (1 + stat 0xec / 10000, the stat clamped at −10000,
+    /// <c>0x141dda6d2</c>–<c>0x141dda70b</c>) × (1 + virtual_action_speed_+% / 100, not sent) × the scale <c>+0x55c</c>
+    /// (1), when the type has a Stats component (data byte <c>+0x59</c>, its index; a pet's is 1). The player's speed is
+    /// the same function of the same base, so a pet sent the player's value walks at the player's speed.
+    /// </summary>
+    public static double Speed(int permyriad) => BaseSpeed * (1 + Math.Max(-10000, permyriad) / 10000.0);
+
+    /// <summary>The pet's stat list (the blob's and a <c>0x1d3</c>'s): its maximum life, and the movement speed when not 0.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> StatList(int movementPermyriad) =>
+        movementPermyriad == 0
+            ? [(Poe2CharacterStats.MaximumLife, (int)Life)]
+            : [(Poe2CharacterStats.MaximumLife, (int)Life), (Poe2CharacterStats.MovementVelocityPermyriad, movementPermyriad)];
 
     static readonly HashSet<string> Supported =
         ["Positioned", "Stats", "Pathfinding", "Buffs", "Life", "Animated", "Actor", "PetAi", "Functions",
@@ -44,7 +68,7 @@ public sealed record PetObjectPoe2(int GridX, int GridY, uint Owner, IReadOnlyLi
             switch (c)
             {
                 case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0); break;
-                case "Stats": w.Stats([(Poe2CharacterStats.MaximumLife, (int)Life)]).U32(0).U8(0).U8(0); break;
+                case "Stats": w.Stats(StatList(MovementPermyriad)).U32(0).U8(0).U8(0); break;
                 case "Buffs": w.U16(0); break;
                 case "Life":
                     Pool(w, Life); w.Zeros(14);
