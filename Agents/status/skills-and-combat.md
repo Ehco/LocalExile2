@@ -1223,7 +1223,8 @@ and can require explicit recipes.
   retarget").
   A spell or a volley used on a monster leaves towards where that monster is at its release, as the client's action
   aims at its target object; before, it went at the monster's cell from the start of the cast. Unit-tested, not seen
-  live. The server's monster positions are often several cells away from the client's (PORTING-POE2.md, "Targeting").
+  live. The server's monster positions were often several cells away from the client's; a use on a monster now puts the
+  server's estimate on the client's own cell of it (PORTING-POE2.md, "Monster positions on the client's view").
   The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
   distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
   (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.
