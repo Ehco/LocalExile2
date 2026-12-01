@@ -12,10 +12,18 @@
 //                Animation row (r8) and mode (r9: 0 from S→C 0x1fc, 1 heavy stun, 2 electrocute, 3 light stun); on
 //                return whether it ran. A row the Actor lacks shows in Client.txt ("doesn't have the animation").
 //   0x1419eadc0 / 0x1419eadf0  set / clear Actor +0x2a1 bit 0x40, one of the windows that lift a player's heavy stun
-//                immunity (0x141e578cc): k "window" on / off with the owner's id.
+//                immunity (0x141e578cc): k "window" on / off with the owner's id and the action's skill id (helper +8 →
+//                action, +0xf8 → skill, +0x40) and action id (+0x120). The helper (vtable 0x143414810) belongs to the
+//                actions ShieldBlock, Parry, ChannelShieldCharge, ShieldDrum and RuneWard (StunPoe2.WindowOf).
+//   0x141e5ef30  Actor vtable +0x210, the ride on a mount (actor, mount): k "mount" (+0x2a2 bit 8 with +0x4a0, the other
+//                window, 0x141e578d5).
 // The live check (Game_POE2_STUN=1, Game_POE2_TRACE=1): let monsters hit the player. Each light stun is a "react" with
 // flags & 0x400 and ms 500, then an "interrupt" with row 146-149 and mode 3 that returns true, and the character flinches.
 // Every "bar" on the player has immune 1 unless a "window" is on: that is the player's inherent heavy stun immunity.
+// The windows (PORTING-POE2.md wave 82, "When a player can be heavy-stunned"): Raise Shield, Parry, Shield Charge,
+// Resonating Shield, Runic Reprieve. Each "window" on / off pair, against the gateway's 0x1c8 of the same skill, gives
+// the client's open / close times to compare with the server's (StunPoe2.WindowOf: 0, Parry's close 0.3 s, Shield
+// Charge's open 0.416 s, the action's end).
 'use strict';
 const m = Process.getModuleByName('PathOfExileSteam_le2.exe');
 const B = ptr('0x140000000');
@@ -30,6 +38,7 @@ guard('0x141e60970', '48895c241048896c241848897c242041');
 guard('0x141e601a0', '488bc448895810488970185557415441');
 guard('0x1419eadc0', '40534883ec20488b4108488bd9488b90');
 guard('0x1419eadf0', '40534883ec20488b4108488bd9488b90');
+guard('0x141e5ef30', '48895c24105556574154415541564157');
 
 const out = o => { o.now = Date.now(); send(o); };
 const idOf = actor => { try { return actor.add(8).readPointer().add(0x88).readU32(); } catch (e) { return null; } };
@@ -61,9 +70,20 @@ Interceptor.attach(at('0x141e601a0'), {
 
 for (const [va, on] of [['0x1419eadc0', true], ['0x1419eadf0', false]])
   Interceptor.attach(at(va), { onEnter(args) {
-    let owner = null;
-    try { owner = args[0].add(8).readPointer().add(0xf0).readPointer().add(8).readPointer().add(0x88).readU32(); } catch (e) { }
-    out({ k: 'window', on, owner });
+    let owner = null, skill = null, action = null;
+    try {
+      const a = args[0].add(8).readPointer();
+      owner = a.add(0xf0).readPointer().add(8).readPointer().add(0x88).readU32();
+      action = a.add(0x120).readU16();
+      skill = a.add(0xf8).readPointer().add(0x40).readU32();
+    } catch (e) { }
+    out({ k: 'window', on, owner, skill, action });
   } });
+
+Interceptor.attach(at('0x141e5ef30'), { onEnter(args) {
+  let mount = null;
+  try { if (!args[1].isNull()) mount = args[1].add(0x88).readU32(); } catch (e) { }
+  out({ k: 'mount', id: idOf(args[0]), mount });
+} });
 
 out({ k: 'ready' });

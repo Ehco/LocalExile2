@@ -13,8 +13,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// end). And monster hits stun the player, by the client's own rules: the stun rides on the monster's action hit (0x1cd),
 /// which the client plays itself (<see cref="StunPoe2.WithLightStun"/>: the directional flinch for
 /// stun_base_duration_override_ms; <see cref="StunPoe2.WithHeavyStun"/>). A player is inherently immune to heavy stun
-/// (<see cref="StunPoe2.PlayerHeavyStunnable"/>), so only light stuns land unless its stats lift the immunity. 0x1fc does
-/// nothing on the player (live 2026-11-30: the client logs that IntFour has no animation 231 or 5).</item>
+/// (<see cref="StunPoe2.PlayerHeavyStunnable"/>), so only light stuns land unless its stats lift the immunity or its
+/// action holds a heavy stun window (Raise Shield, Kinetic Bash, Parry, Shield Charge, Resonating Shield, Runic
+/// Reprieve: <see cref="StunPoe2.WindowOf"/>), which the client opens by itself when it plays the server's 0x1c8; the
+/// server follows the same action. 0x1fc does nothing on the player (live 2026-11-30: the client logs that IntFour has
+/// no animation 231 or 5).</item>
 /// </list>
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -119,9 +122,62 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in ShowStun(MonsterId(i), outcome, until - now, now)) yield return m;
     }
 
-    /// <summary>Whether the player can be heavy-stunned now (<see cref="PlayerHeavyStunnableOverride"/>, else the client's
-    /// rule on the player's stats).</summary>
-    public bool PlayerHeavyStunnable => PlayerHeavyStunnableOverride ?? StunPoe2.PlayerHeavyStunnable(_player.Stats ?? []);
+    /// <summary>Whether the player can be heavy-stunned at <paramref name="now"/> (<see cref="PlayerHeavyStunnableOverride"/>,
+    /// else the client's rule, <see cref="StunPoe2.PlayerHeavyStunnable"/>: the player's stats and its action's heavy stun
+    /// window; the player never rides a mount here, and a monster's hit is never its own).</summary>
+    public bool PlayerHeavyStunnable(double now)
+    {
+        lock (_lock) return PlayerHeavyStunnableLocked(now);
+    }
+
+    private bool PlayerHeavyStunnableLocked(double now) => PlayerHeavyStunnableOverride
+        ?? StunPoe2.PlayerHeavyStunnable(_player.Stats ?? [], actionWindow: HeavyStunWindowOpen(now));
+
+    /// <summary>Whether the player's action holds its heavy stun window open at <paramref name="now"/> (Actor +0x2a1 bit
+    /// 0x40 on the client, <see cref="StunPoe2.WindowOf"/>).</summary>
+    public bool PlayerHeavyStunWindowOpen(double now) { lock (_lock) return HeavyStunWindowOpen(now); }
+
+    // The player's action that sets the client's heavy stun window, from the 0x1c8 that started it: the skill, when the
+    // window opens and when its own event closes it (the action's end, _attackFreeAt, closes it too).
+    private (uint SkillId, double Open, double Close)? _heavyStunWindow;
+
+    // An action with active_skill_does_not_decay_heavy_stun_during_action: its planned end (or where a later action, a
+    // stun or a cancel cut it) and the delay after it (active_skill_heavy_stun_decay_after_action_delay_ms).
+    private (double End, double Delay, bool Cut)? _decayHold;
+
+    private bool HeavyStunWindowOpen(double now) =>
+        _heavyStunWindow is { } w && now >= w.Open && now < Math.Min(w.Close, _attackFreeAt);
+
+    // Each 0x1c8 the server starts for the player (NotePlayerActions): on the client the new action replaces the one in
+    // progress, whose window helper goes with it (its destructor 0x1419eaba0 clears +0x2a1 bit 0x40). An action of a
+    // window skill opens its own; one that does not decay the heavy stun bar holds the decay until its end and the delay.
+    private void NoteHeavyStunWindow(uint skillId, double now)
+    {
+        CutPlayerAction(now);
+        _playerPoise.NoDecayUntil = DecayHeldUntil();
+        var effect = GemOf(skillId)?.Gem.Effect;
+        double start = _heldCast is { } cast && cast.SkillId == skillId ? Math.Max(now, cast.Start) : now;
+        if (StunPoe2.WindowOf(effect?.ActiveSkill) is { } window)
+            _heavyStunWindow = (skillId, start + window.OpenSeconds,
+                window.CloseSeconds is double close ? start + close : double.PositiveInfinity);
+        if (effect?.Sets is [var main, ..] && main.Flags.Contains(StunPoe2.NoDecayDuringActionFlag))
+        {
+            _playerPoise.Decay(Math.Max(1, _maximumLife), start);   // the decay up to the action, before the hold
+            _decayHold = (Math.Max(start, _attackFreeAt), main.Stats.GetValueOrDefault(StunPoe2.DecayAfterActionDelayStat) / 1000.0, false);
+        }
+    }
+
+    // The player's action ends at `now` (a new action, a stun's InterruptActionsForDuration): its window closes and a
+    // decay hold counts its delay from here.
+    private void CutPlayerAction(double now)
+    {
+        _heavyStunWindow = null;
+        if (_decayHold is { Cut: false } hold) _decayHold = (Math.Min(Math.Min(hold.End, _attackFreeAt), now), hold.Delay, true);
+    }
+
+    // Until when the player's heavy stun build-up does not decay (the action's end, or a cancel's, plus the delay).
+    private double DecayHeldUntil() => _decayHold is { } h ? (h.Cut ? h.End : Math.Min(h.End, _attackFreeAt)) + h.Delay
+        : double.NegativeInfinity;
 
     // A monster's hit of `damage` on the player (alive after it): physical, melee unless it is a projectile. The stun is
     // kept for the hit's action hit (CarryPlayerStun); here only the server's side of it.
@@ -132,8 +188,9 @@ public sealed partial class InstanceSessionPoe2
         double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
         double threshold = Math.Max(1, _maximumLife);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
+        _playerPoise.NoDecayUntil = DecayHeldUntil();
         var outcome = _playerPoise.Hit(stunDamage, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
-            canHeavyStun: PlayerHeavyStunnable, heavySeconds: StunPoe2.PlayerHeavyStunSeconds,
+            canHeavyStun: PlayerHeavyStunnableLocked(now), heavySeconds: StunPoe2.PlayerHeavyStunSeconds,
             lightSeconds: StunPoe2.PlayerLightStunSeconds,
             lightThreshold: threshold * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));
         if (outcome == StunPoe2.Outcome.None) yield break;
@@ -143,8 +200,9 @@ public sealed partial class InstanceSessionPoe2
         // the current one cancelled, and no action starts until the stun ends. So the attack in progress is lost and the
         // player stands where it is. A held skill's button is still held (the client goes on re-aiming it, live
         // 2026-11-30, and sends no new press after the stun), so the hold stays and goes on when the stun ends (HeldTick);
-        // ended here, a held cast stopped for good.
+        // ended here, a held cast stopped for good. The action's heavy stun window goes with it.
         _attack = null;
+        CutPlayerAction(now);
         var at = Walk.Cell(now);
         Walk.Place(at.X, at.Y, now);
         if (outcome != StunPoe2.Outcome.Heavy) yield break;
