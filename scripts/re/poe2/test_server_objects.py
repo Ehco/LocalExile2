@@ -37,6 +37,13 @@ class NpcRules(unittest.TestCase):
         self.assertEqual({"talkFrom": None}, so.talk_fields(NPCS, 2, TALK))
         self.assertEqual({"talkFrom": "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling"}, so.talk_fields(NPCS, 3, TALK))
 
+    def test_a_monster_shaped_npc_has_its_monster_varieties_row(self):
+        # Hand-made MonsterVarieties rows (the columns read); in build 26744644 Lachlann's NPCs Id is row 198's Id.
+        rows = [{"Id": "Metadata/Monsters/Other", "LifeMultiplier": 150}, {"Id": "Metadata/Monsters/NPC/BitterGuy", "LifeMultiplier": 100}]
+        varieties = so.monster_rows(rows)
+        self.assertEqual({"row": 1, "lifeMultiplier": 100}, varieties["Metadata/Monsters/NPC/BitterGuy"])
+        self.assertNotIn("Metadata/NPC/Four_Act1/Finn", varieties)
+
 
 if __name__ == "__main__":
     unittest.main()

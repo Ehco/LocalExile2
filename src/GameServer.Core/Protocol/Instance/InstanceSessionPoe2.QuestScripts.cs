@@ -44,8 +44,9 @@ public sealed partial class InstanceSessionPoe2
 
     // An option's script calls, after its flags: EnableWaypoint(area) activates the area's waypoint (0x5a), and
     // AreaTransitionTo(area) sends the player there when QuestTravel is on (0x2f1, arriving by the area's waypoint).
-    private IEnumerable<byte[]> RunTalkScript(NpcTalk talk)
+    private IEnumerable<byte[]> RunTalkScript(NpcTalk talk, int npc)
     {
+        foreach (var m in SetOwnStates(talk, npc)) yield return m;
         bool changed = false;
         foreach (string area in Poe2QuestTriggers.EnabledWaypoints(talk.Script))
             if (_quests.WaypointBit(area) is not null && _waypoints.Add(area)) changed = true;
@@ -61,6 +62,20 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceProtocolPoe2.ChangeArea(_quests.Waypoints[bit].Hash);
         }
         foreach (var m in DeliverBenchTools(talk)) yield return m;   // waves 102, 106: Renly takes the smithing tools back
+    }
+
+    // SetStateTo( state, value ) on the NPC itself (NpcTalk.OwnStates): the state changes on the server's object and
+    // goes to the client in a StateMachine component update (0x2f9, the creation layout with 0x02 per state, as the
+    // checkpoints'), whose on_state_<state>_<value> scripts then run on the client: Finn in the Hunting Grounds plays
+    // FinnWildLeavingHuntingGrounds and leaves (depart 1). A state the type does not define is ignored.
+    private IEnumerable<byte[]> SetOwnStates(NpcTalk talk, int npc)
+    {
+        if (npc < 0 || npc >= _objects.Length || talk.OwnStates.Count == 0) yield break;
+        var before = _objects[npc];
+        foreach (var (state, value) in talk.OwnStates) _objects[npc] = _objects[npc].WithState(state, value);
+        if (ReferenceEquals(before, _objects[npc]) || _objects[npc].ComponentIndex("StateMachine") is not (>= 0 and var component))
+            yield break;
+        yield return InstanceProgressionPoe2.ComponentUpdate(ServerObjectId(npc), (byte)component, _objects[npc].StateMachineData());
     }
 
     // ForceInteractWithNPC(globals.una_injured): once the dialogue has ended, the named NPC's dialogue opens (0xa3), as

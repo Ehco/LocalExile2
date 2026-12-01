@@ -178,7 +178,7 @@ public sealed partial class InstanceSessionPoe2
         {
             sent.AddRange(EndDialogue());
             if (talk.Finish is { } finish) sent.AddRange(SetQuestFlags([finish]));
-            sent.AddRange(RunTalkScript(talk));     // wave 97: EnableWaypoint, AreaTransitionTo
+            sent.AddRange(RunTalkScript(talk, i));     // wave 97: EnableWaypoint, AreaTransitionTo
             sent.AddRange(ForceInteract(talk));     // wave 97: ForceInteractWithNPC
             sent.AddRange(OpenScreen(talk));        // wave 102: SendOpenScreen
             return sent;
@@ -188,7 +188,7 @@ public sealed partial class InstanceSessionPoe2
             (_inNpcTalk, _finishFlag) = (true, talk.Finish);
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
         }
-        sent.AddRange(RunTalkScript(talk));
+        sent.AddRange(RunTalkScript(talk, i));
         return sent;
     }
 
