@@ -6606,7 +6606,8 @@ The target object is never lost or swapped. Two things were wrong instead:
    monster where it is then. Fixed: at the release the aim is the target monster's cell at that moment (where it fell,
    once dead), else the use's absolute cell; the aim is taken from the player's cell at the release. A bow or
    crossbow volley at a monster turns the same way at its release.
-2. *The server's monster positions differ from the client's* (open; monster sync, not targeting). The press's cell is
+2. *The server's monster positions differ from the client's* (monster sync, not targeting; the causes and the anchor
+   on the press are in "Monster positions on the client's view" below). The press's cell is
    the client's view of the monster. Against the server's estimate at the same moment, for 88 targeted presses of
    Spark: 10 within a cell, 39 within 4 cells, and 23 off by 10 cells or more. Examples: a fast walker
    (`0x100f`, 37 cells/s), shown by the client still at the cell of the last `0x64` (14:32:10.621) 0.2 s later, while
@@ -6623,6 +6624,81 @@ which the server never lands) was not followed.
 
 **Not derived.** The player's melee walk-up still stops at the weapon range plus `ReachSlack` (2 cells), centre to
 centre. The client's rule for bodies (player and monster `ObjectSize`) was not mapped.
+
+## Monster positions on the client's view (2026-12-01)
+
+Measured on `logs/gateway-session-1201-afternoon.log` (every message, `monster-trace` lines, `Game_POE2_MONSTER_CROWD`
+on) with `logs/combat-client-20261201b.log` (poe2-hit-timing.js: each monster's PlayAnimation rows and actions), static
+RE of Steam build 26744644. Code: `MonsterWalk.Anchor`, `AnchorOnUse` (`InstanceSessionPoe2.MonsterSync.cs`),
+`Poe2AnimationClips.ActionSeconds`, `ClipSecondsOf` (`.AnimationClock.cs`), `StartMove` (`.Bosses.cs`), `KitUse`
+(`.MonsterSkills.cs`). Tests: `MonsterAnchorPoe2Tests` (5). Offline check: `scripts/re/poe2/monster_sync.py`.
+
+**How the client moves a monster between messages** (adds to wave 85's "What the client does with a monster's
+direction move").
+- *The walk.* `0x141e5e000` (from the `0x64` case, the direction in Actor `+0x400`/`+0x404`) aims the Move action at
+  the object's own grid cell (`+0x444`) plus the direction turned into cells (`0x1421a36c0`: 180 units, 16.6 cells),
+  clamped by Positioned `+0x4c0` when the object has a constraint box (`0x141e5e970`; none was seen on monsters), and
+  builds the Move (`0x141e97870`, skill `0x20002909`, slot `+0x240`) or re-targets the running one (its `+0x150`, then
+  each of its parts' `+0x98`). A zero direction ends it (`0x141e54260`). Before that, Positioned `+0x480` > 0 with
+  `+0x484` at or above the speed (`0x141dda660`) skips the walk.
+- *During an action* (`+0x2a0` bit 2, the action in `+0x238`) the direction is kept but not walked: `0x141e5e2fb`
+  asks the action (`0x4e2e`) and, unless the new direction turns back against the last one (the dot product at
+  `0x141e5e341` / `0x141e5e36a` negative) and the action lets itself be cut (vtable `+0x290`), returns without moving.
+  The stop that follows clears the direction. So **a walk the server sends before the client's action ends is not
+  walked at all.**
+- *The speed* is the Pathfinding speed `0x141dda660`: base × (1 + `0xec` / 10000) × (1 + `0xc39` / 100) × `+0x55c`,
+  at most stat `0x44a`. In the 2026-11-29 tracker logs (`track-combat1.log` against `gateway-combat1.log`, Rotting
+  Guards) the client walked 7.3 cells/s where MonsterVarieties MovementSpeed is 7, and fitting a factor on the traced
+  speed to the presses below is best at 1.0: the server's cells per second are the client's.
+- *Snaps* only from 46 cells (`0x1421593c8`, Positioned `0x141de8e70`); a stop never moves the object, and a correction
+  under 46 cells only bends the direction. A lag along the line, a detour or an idle walk stays until a snap.
+
+**What the client's view showed.** 128 targeted presses (`0x1a5` with a target, any skill but the interaction): the
+server's estimate at the press was within 1 cell 12 times, within 4 cells 50, 10 or more off 32 (median 5.4, p90 18.9).
+By cause:
+- *The client stopped short and stays there.* A monster that stops keeps whatever gap it had: 0x1011 shown at
+  (1212, 701) for 2.5 s while the server had (1212, 697); 0x107d 13 cells off for 1 s; most presses on standing
+  monsters were 3–13 cells off.
+- *The client's walk goes idle by itself.* Against the server's walking time (2267 s), the client's walk animation
+  (row 4) was off for 251 s (11 %), in 654 episodes that start a median 40–110 ms after a `0x64` and last until the next
+  (~0.23 s). 8 % of all direction moves were followed by such an idle walk; 3.6 % with no other body within 10 cells
+  of the monster, 12 % with one 3–5 cells away, 15 % when the line to the Move's aim point crosses a wall. That is the
+  Move action ending before its aim point, most likely its path round bodies (PoE1's pathfinder is limited to 100
+  expansions, `0x141e4d890`); the PoE2 path code was not followed, so this stays a measurement, not a rule. It is the
+  lag along the line: a Fungus Zombie (9 cells/s) shown 14 cells behind after 14 s of chasing.
+- *A boss walked during its own action.* 31 of 2440 walk starts reached the client while its previous action still
+  played (the client's action outlived the server's `FreeAt`), 7 of them the Carnivorous Plant Eater's: its `0x105`
+  (row 52) started 14:34:46.475 and was still current when the walk came at 47.490, so the client never moved it
+  while the server walked it 30 cells to (854, 1247); the presses at 14:34:48–14:35:05 were 11–26 cells off. Its
+  later 13 s at (884, 1278) were after the fight's reset put both back there.
+- *Not causes:* the speed (above), messages too rare (a correction goes every 0.25 s while walking), moves without a
+  message (the crowd's `push` lines are followed by a move at once; 203 in the session).
+
+**Built.**
+- *The client's view as the estimate* (`Game_POE2_MONSTER_ANCHOR`, on). A `0x1a5` that targets a live monster
+  (not the interaction `0x2000c266`, which sends another component's position) puts the estimate on its x, y, the
+  client's own `[entity +0x98] +0x444` (`0x14211ee50` → `0x14211ef20`), before the use is answered, so the cast aims
+  and lands where the monster is drawn; a walking estimate goes on from there to its leg's end at the same speed (the
+  next correction is then sent from the client's cell, and bends nothing); drift is cleared; a melee swing not yet
+  landed is measured from there. No message: the client is already there. `monster-trace` logs an `anchor` line.
+- *An action lasts its clip.* Monster.ot sets `action_attack_or_cast_time_uses_animation_length = 1`, so the client's
+  action is the clip's length whether or not the clip has a `contact` event. A boss move (`StartMove`) and a kit move
+  (`KitUse`) now keep the monster busy for the longer of the server's time and the clip
+  (`Poe2AnimationClips.ActionSeconds`: the pool entry the sequence picks, as `Swing` does; a skill without an Animation
+  plays `Melee`), so its next walk is sent when the client walks it.
+
+**Before and after** (`python scripts/re/poe2/monster_sync.py logs/gateway-session-1201-afternoon.log --anchor`):
+the aim of each targeted use is now the client's cell (0 cells off, from a median 5.4). The 42 later presses on a
+monster pressed within the 60 s before: within 1 cell 6 → 18, within 4 cells 17 → 30, 10+ off 13 → 5, median 5.2 →
+2.1 (the replay keeps the anchored offset on the old server's moves). All 128: within 1 cell 12 → 24, within 4 cells
+50 → 63, 10+ 32 → 24, median 5.4 → 4.2 (the first press on each monster is measured before it can anchor). The boss
+fix cannot be replayed from a log; a live log shows it as fewer walk starts inside a client action (31 before).
+
+**Open.** Monsters the player does not target keep the drift (a monster swinging at the player from where the client
+does not show it: the 280 walked-in swings of "Monster hits on the client's contact frame"). The client's walk-in range
+test is not mapped: the queue's `+0x1f0` (`0x141e4f2ed`) is the can-use test, whose failure shows message `0x2ba` or
+`0x30c` (`0x141e6beb0`); where a queued attack walks into range was not found. Why the Move action idles is not
+decoded. The press cell is whole cells.
 
 ## Held skill and a direction move — the player put forward and back (2026-11-30)
 
@@ -7748,7 +7824,7 @@ Steam build 26744644. Code: `InstanceSessionPoe2.AnimationClock.cs` (`DefaultMel
   centre to centre) and its position estimate do not match the client's own range test, which is not mapped (StartAction
   `0x141e4d4d0` → its queue `0x141e4ef20`). The server's distance at the swing did not separate the walked swings from
   the others (Werewolf Pack: 2.2–5.0 cells for those started at once, 0–7.3 for those walked), so the estimates' drift
-  is part of it (`track_monsters.py`). Until that is fixed, those swings' life update stays early, though their flinch
+  is part of it (`track_monsters.py`; the drift's causes are in "Monster positions on the client's view"). Until that is fixed, those swings' life update stays early, though their flinch
   now waits for the strike.
 
 **Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`

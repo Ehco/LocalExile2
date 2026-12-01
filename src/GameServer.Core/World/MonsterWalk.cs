@@ -107,6 +107,25 @@ public sealed class MonsterWalk
         (_fromX, _fromY, Start, Arrive) = (position.X, position.Y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
     }
 
+    /// <summary>
+    /// Puts the estimate where the client shows the object (<paramref name="cell"/>, from a C→S 0x1a5 that names it as
+    /// its target: the builder 0x14211ef20, called from 0x14211ee50, writes the object's own grid cell
+    /// <c>[entity +0x98] +0x444</c>), without a message: the client is already there. A walking estimate goes on from
+    /// that cell to the leg's end at the same speed, so the next correction is sent from the client's own cell and bends
+    /// nothing. The client's own position clears <see cref="Drift"/>.
+    /// </summary>
+    public void Anchor((int X, int Y) cell, double now)
+    {
+        var (x, y) = ((double)cell.X, (double)cell.Y);
+        if (Walking && now < Arrive)
+        {
+            double dx = To.X - x, dy = To.Y - y;
+            (_fromX, _fromY, Start, Arrive) = (x, y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
+        }
+        else (_fromX, _fromY, To, Start, Arrive) = (x, y, cell, now, now);
+        (Drift, _driftAt) = (0, (x, y));
+    }
+
     /// <summary>Puts the estimate on <paramref name="cell"/> at once, walking nowhere (no message; the caller sends any).</summary>
     public void Place((int X, int Y) cell, double now)
     {

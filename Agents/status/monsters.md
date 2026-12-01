@@ -91,6 +91,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- PoE2 monster positions on the client's view (PORTING-POE2.md, "Monster positions on the client's view"; unit-tested
+  and replayed on the 2026-12-01 logs, not seen live). A use that targets a monster (`0x1a5`) carries the client's own
+  cell of it; the server takes it as its estimate (`Game_POE2_MONSTER_ANCHOR`, on), so a cast aims where the monster
+  is drawn. A boss's or a kit monster's action now lasts its clip, as the client plays it; a walk sent before was
+  ignored by the client (a boss stood 30 cells from the server's estimate). `scripts/re/poe2/monster_sync.py` measures
+  the server against the client's view from a Gateway log.
+
 - Inherited Life corpse eligibility and sinking flags flow from object-types manifest v4 through `MonsterCatalog`
   into ordinary monster creation.
   The combined object-types format retains the stationary collision footprints and models alongside Life data.

@@ -168,6 +168,30 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    /// <summary>A skill use on a monster puts the server's estimate of it where the client shows it (on by default; env
+    /// Game_POE2_MONSTER_ANCHOR=0 turns it off). See <see cref="MonsterWalk.Anchor"/>.</summary>
+    public bool MonsterAnchorEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_ANCHOR") != "0";
+
+    /// <summary>
+    /// The client's view of a monster, from a C→S 0x1a5 that targets it: its x, y are the object's own grid cell on the
+    /// client (<c>[entity +0x98] +0x444</c>, 0x14211ee50 → 0x14211ef20; the interaction 0x2000c266 sends another
+    /// component's position instead and is left out). Live 2026-12-01 the server's estimate was off by a median 5.4 cells
+    /// at such presses (128 in gateway-session-1201-afternoon.log; scripts/re/poe2/monster_sync.py), because a stop (0, 0)
+    /// does not move the client's object and a correction only bends its direction (0x142159271), so a lag along the
+    /// line, an idle walk or a detour stays until the next hard set. The estimate takes the client's cell (no message:
+    /// the client is already there), the aim of this use with it; a melee swing not yet landed is measured from there.
+    /// </summary>
+    private void AnchorOnUse(UseSkillPoe2 use, double now)
+    {
+        if (!MonsterAnchorEnabled || use.TargetId is not uint id || use.SkillId == InstanceNpcsPoe2.InteractSkillId) return;
+        if (MonsterIndex(id) is not int i || WaitingToEmerge(i)) return;
+        var s = _monsterStates[i];
+        var (bx, by) = MonsterPosition(i, now);
+        s.Walk.Anchor((use.X, use.Y), now);
+        if (s.Hit is not null && !s.Throw) s.SwingFrom = (use.X, use.Y);
+        MonsterTrace?.Invoke(FormattableString.Invariant($"anchor {id} pos {bx:0.##},{by:0.##} at {use.X},{use.Y}"));
+    }
+
     // Centre distance from the i-th monster's estimate (fractional) to a cell.
     private double DistanceFrom(int i, (int X, int Y) to, double now)
     {
