@@ -111,6 +111,8 @@ public static class Poe2ClientMessages
         new(CrossplaySettingId, "CrossplaySetting", "u8 route, u8 allowed", Handling.Ignored),
         new(ClientErrorId, "ClientErrorReport", "u8 route, u16 n, n ASCII bytes", Handling.Handled),
         new(HintPanelId, "TutorialHintPanel", "u8 route", Handling.Ignored),
+        // The HUD's "Create a Portal to Town" (builder 0x1421236f0; InstanceSessionPoe2.TownPortal.cs answers it).
+        new(TownPortalPoe2.CreateId, "CreateTownPortal", "u8 route", Handling.Handled),
     ];
 
     private static readonly Dictionary<ushort, Entry> ById = Framed.ToDictionary(e => e.Id);

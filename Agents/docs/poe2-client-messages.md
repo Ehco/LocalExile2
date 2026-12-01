@@ -149,7 +149,7 @@ nothing.
 | `0xc1` | `0xc1` | - | writer: `2 1 4` | `0x140afe4e0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0xcc` | `0xcc` | - | writer: `2 1 1` | `0x142124430` |  | Not handled (catalogued, not seen live) |
 | `0xcf` | `0xcf` | - | writer: `2 1 1` | `0x140d76570` (+1) |  | Not handled (catalogued, not seen live) |
-| `0xd0` | `0xd0` | - | writer: `2 1` | `0x1421236f0` |  | Not handled (catalogued, not seen live) |
+| `0xd0` | `0xd0` | CreateTownPortal | u8 route (the HUD's "Create a Portal to Town"; not sent while the player's `+0x8c08` is set or its stat `disable_player_portals` is not 0; input action 0x42 in `0x14016ff10`, the controller menu `0x140176950`) | `0x1421236f0` | 5 | Handled ("Town portal": the BasicTownPortal cast, the portal, S→C `0xb2`) |
 | `0xd1` | `0xd1` | - | writer: `2 1 4` | `0x140c85760` |  | Not handled (catalogued, not seen live) |
 | `0xd2` | `0xd2` | TradeAnswer | u8 route, u32, u8 | `0x1406520e0` (+16) | 4 | Handled (wave 44) |
 | `0xd3` | `0xd3` | TradeOffer | u8 route, u32, u32, u16, 4 × u8 | `0x142123800` |  | Handled (wave 44) |
@@ -363,6 +363,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches; the trailing u32 list is the row's Implementation data, which the client indexes without a bound check (ContagionDebuff reads 8: an empty list crashed the client). `0x1ec` is the Buffs component's removal (`0x141dc2990` case `0x141dc2a8e`), an unknown instance is ignored. PORTING-POE2.md "Contagion crash" |
 | `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
 | `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
+| `0xb2` | same | `0x142165270` (vtable `0x143521b48`; dispatcher case `0x1421337c2`, handler `0x142141b30`): u8, u8 flags, u8, u8, u32 device, u16, u8, u8, u8 n, n × (u32 portal, u16 area; if area: u16 variation, u8, u8, u8, wstr owner, u16-length string) | added with the town portal (PoE1's `0x8f`); not seen live |
 
 `0x1cb` (a new aim for the action in progress, "held retarget" in PORTING-POE2.md): reader `0x141f789d0` (vtable
 `0x1434fe530`): object header, u16 action sequence, i32 x, i32 y (absolute cell), big-endian. The Actor handler's case
