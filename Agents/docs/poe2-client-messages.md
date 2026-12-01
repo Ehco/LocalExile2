@@ -268,7 +268,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x19c` | `0x19c` | - | writer: `2 1 4 1` | `0x140c2dec0` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x19e` | `0x19e` | - | writer: `2 1 1` | `0x142104cb0` |  | Not handled (catalogued, not seen live) |
 | `0x1a1` | `0x1a1` | - | writer: `2 1` | `0x140fd0ca0` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on; the dodge roll `0x103` answered with its `0x1c8`, PORTING-POE2.md "Dodge roll") |
+| `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on; the dodge roll `0x103` answered with its `0x1c8`, PORTING-POE2.md "Dodge roll"; the interact action `0x2000c266` on the healing well since "The healing well") |
 | `0x1a6` | `0x1a6` | UseSkillAt | u8 route, i32 x, i32 y (absolute cell), u32 skill; the input action `0x1401863a0` sends it instead of `0x1a5` when its byte `+0x211` has bit 0 (vtable `0x1434fb6c8`) | `0x140184cc0` (+1) |  | Handled (wave 84: framed at 15 bytes, taken as a re-aim of the held skill; not seen live) |
 | `0x1a7` | `0x1a7` | UseSkillOnObject | u8 route, u32 object, u32 skill (vtable `0x1434fb8a0`); the object branch of the same input action | - |  | Handled (wave 84: framed at 11 bytes, taken as a re-aim onto the object; not seen live) |
 | `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use; the dodge roll's are ignored: its action's `+0x128` is a no-op) |

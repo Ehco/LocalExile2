@@ -243,19 +243,20 @@ public class ClientMessagesPoe2Tests
     static readonly Poe2Items.ItemType ManaFlask = new(Poe2Items.LesserManaFlask, 2632, "Lesser Mana Flask", 2132925928, 1, 2, 1, 36530,
         ["Base", "Quality", "LocalStats", "Charges", "Mods", "Usable", "Flask"], Flask: new(2, 0, 50, 20, 60, 10));
 
-    static InstanceSessionPoe2 WithFlasks(bool town)
+    static InstanceSessionPoe2 WithFlasks(bool town, bool townRefill = false)
     {
         var types = new Dictionary<string, Poe2Items.ItemType> { [LifeFlask.Id] = LifeFlask, [ManaFlask.Id] = ManaFlask };
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, Skills: WarriorSkills),
-            itemTypes: types, startingFlasks: true, area: new Poe2Areas.Area(town ? "G1_town" : "G1_2", 1, 1, [], Town: town));
+            itemTypes: types, startingFlasks: true, area: new Poe2Areas.Area(town ? "G1_town" : "G1_2", 1, 1, [], Town: town))
+            { TownRefill = townRefill };
         session.Handle(AreaGenerated, 0);
         return session;
     }
 
     [Fact]
-    public void In_town_a_used_flask_gets_its_charges_back()
+    public void With_town_refill_on_a_used_flask_gets_its_charges_back_in_town()
     {
-        var session = WithFlasks(town: true);
+        var session = WithFlasks(town: true, townRefill: true);
         var flask = session.Flasks.Single(f => f.X == 0);
         session.Handle(Convert.FromHexString("008C0000000000"), 1);
         Assert.Equal(50, session.Flasks.Single(f => f.X == 0).Item.Charges);
@@ -264,6 +265,17 @@ public class ClientMessagesPoe2Tests
 
         Assert.Contains(refill, m => m[0] == 0x00 && m[1] == 0xde);
         Assert.Equal(flask.Item.Charges, session.Flasks.Single(f => f.X == 0).Item.Charges);
+    }
+
+    // By default the town does not refill: the client data names the well (ClientStrings 7528, 888, 889).
+    [Fact]
+    public void In_town_a_used_flask_keeps_its_spent_charges_until_the_well()
+    {
+        var session = WithFlasks(town: true);
+        session.Handle(Convert.FromHexString("008C0000000000"), 1);
+
+        Assert.DoesNotContain(session.Tick(1.1), m => m[0] == 0x00 && m[1] == 0xde);
+        Assert.Equal(50, session.Flasks.Single(f => f.X == 0).Item.Charges);
     }
 
     [Fact]
