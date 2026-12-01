@@ -16,8 +16,9 @@ public sealed class Poe2PlayerClips
     public sealed record Entry(string Clip, double? Weight, double? MinDuration, double? MaxDuration, double? MinSpeed,
         double? MaxSpeed, bool Other);
 
-    /// <summary>A clip: its length and its contact events (ms from its start).</summary>
-    public sealed record Clip(int Length, int[] Contacts);
+    /// <summary>A clip: its length, its contact events and its lock_cancelling windows (ms from its start; null when the
+    /// file predates them).</summary>
+    public sealed record Clip(int Length, int[] Contacts, (int From, int To)[]? Locks = null);
 
     readonly Dictionary<string, (int Row, bool Additive)> _animations;
     readonly Dictionary<string, string> _effects, _classes;
@@ -78,11 +79,20 @@ public sealed class Poe2PlayerClips
             foreach (var chain in ch.EnumerateArray())
                 chains.Add([.. chain.EnumerateArray().Select(part => part.EnumerateArray().Select(EntryOf).ToArray())]);
         var clips = new Dictionary<string, Clip>(StringComparer.Ordinal);
+        bool hasLocks = HasLocks(root);
         foreach (var c in Children(root, "clips"))
             clips[c.Name] = new(c.Value.GetProperty("length").GetInt32(),
-                c.Value.TryGetProperty("contact", out var k) ? [.. k.EnumerateArray().Select(x => x.GetInt32())] : []);
+                c.Value.TryGetProperty("contact", out var k) ? [.. k.EnumerateArray().Select(x => x.GetInt32())] : [],
+                // A file written before the lock windows has none anywhere: unknown, not "none".
+                c.Value.TryGetProperty("lock", out var l) ? [.. l.EnumerateArray().Select(w => (w[0].GetInt32(), w[1].GetInt32()))]
+                : hasLocks ? [] : null);
         return new(animations, effects, classes, stances, characters, chains, clips);
     }
+
+    // Whether the file was written with the lock windows (player_clips.py since 2026-12-01): any clip has one.
+    static bool HasLocks(JsonElement root) =>
+        root.TryGetProperty("clips", out var clips) && clips.ValueKind == JsonValueKind.Object
+        && clips.EnumerateObject().Any(c => c.Value.ValueKind == JsonValueKind.Object && c.Value.TryGetProperty("lock", out _));
 
     static IEnumerable<JsonProperty> Children(JsonElement root, string name) =>
         root.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Object ? e.EnumerateObject() : [];
@@ -143,28 +153,73 @@ public sealed class Poe2PlayerClips
     public (ActionTiming? Timing, string? Gap) Contact(string classId, string effectId, int? mainStance, int? offStance,
         double durationSeconds)
     {
-        if (!_classes.TryGetValue(classId, out var act) || !_characters.TryGetValue(act, out var stances))
-            return (null, $"no ACT for class {classId}");
-        if (KeyOf(effectId) is not { } k) return (null, $"{effectId} has no Animation key");
-        if (Stance(mainStance, offStance) is not { } stance) return (null, "unknown ItemStances row");
-        if (!stances.TryGetValue(stance, out var keys)) return (null, $"stance {stance} not in {act}");
-        if (!keys.TryGetValue(k.Key, out int chainIndex)) return (null, $"{k.Key} not in stance {stance}");
+        var (chain, where, chainGap) = ChainOf(classId, effectId, mainStance, offStance);
+        if (chain is null) return (null, chainGap);
         if (!(durationSeconds > 0) || !double.IsFinite(durationSeconds)) return (null, "no action duration");
         ActionTiming? first = null;
-        foreach (var part in _chains[chainIndex])
+        foreach (var part in chain)
         {
             var (t, gap) = PartTiming(part, durationSeconds);
-            if (t is null) return (null, $"{k.Key} in {stance}: {gap}");
+            if (t is null) return (null, $"{where}: {gap}");
             if (first is null) first = t;
             else if (!first.Contacts.SequenceEqual(t.Contacts, Close))
-                return (null, $"{k.Key} in {stance}: its 'then' parts time differently (their order is not known)");
+                return (null, $"{where}: its 'then' parts time differently (their order is not known)");
         }
         return (first, null);
     }
 
     static readonly IEqualityComparer<double> Close = EqualityComparer<double>.Create((a, b) => Math.Abs(a - b) < 1e-6, a => 0);
 
-    (ActionTiming?, string?) PartTiming(Entry[] pool, double duration)
+    // The chain the client plays for an effect in the hands' stance, and where (key and stance) for the gaps.
+    (Entry[][]? Chain, string? Where, string? Gap) ChainOf(string classId, string effectId, int? mainStance, int? offStance)
+    {
+        if (!_classes.TryGetValue(classId, out var act) || !_characters.TryGetValue(act, out var stances))
+            return (null, null, $"no ACT for class {classId}");
+        if (KeyOf(effectId) is not { } k) return (null, null, $"{effectId} has no Animation key");
+        if (Stance(mainStance, offStance) is not { } stance) return (null, null, "unknown ItemStances row");
+        if (!stances.TryGetValue(stance, out var keys)) return (null, null, $"stance {stance} not in {act}");
+        if (!keys.TryGetValue(k.Key, out int chainIndex)) return (null, null, $"{k.Key} not in stance {stance}");
+        return (_chains[chainIndex], $"{k.Key} in {stance}", null);
+    }
+
+    /// <summary>
+    /// The lock_cancelling windows of a player action (seconds after it starts), from the clip the client plays for it,
+    /// scaled as the contacts are (<see cref="Contact"/>; a clip need not have a contact: the dodge roll's has none).
+    /// Within a window the client does not let another action cancel this one (the action's vtable +0x290, 0x141986ba0);
+    /// past the last window's start it is "past the lock" (+0x2a0, 0x141986e80). Null with a gap when the file predates
+    /// the windows, or the pool entries or chain parts that may play lock differently.
+    /// </summary>
+    public ((double From, double To)[]? Locks, string? Gap) LockWindows(string classId, string effectId, int? mainStance,
+        int? offStance, double durationSeconds)
+    {
+        var (chain, where, chainGap) = ChainOf(classId, effectId, mainStance, offStance);
+        if (chain is null) return (null, chainGap);
+        if (!(durationSeconds > 0) || !double.IsFinite(durationSeconds)) return (null, "no action duration");
+        (double From, double To)[]? first = null;
+        foreach (var part in chain)
+        {
+            var (passing, gap) = Passing(part, durationSeconds);
+            if (passing is null) return (null, $"{where}: {gap}");
+            foreach (var (_, clip) in passing)
+            {
+                if (clip.Locks is not { } windows) return (null, $"{where}: no lock windows (player-clips.json written before them)");
+                var timed = windows.Select(w => (From: Poe2AnimationClock.EventSeconds(clip.Length, w.From, durationSeconds, clamped: false),
+                    To: Poe2AnimationClock.EventSeconds(clip.Length, w.To, durationSeconds, clamped: false))).ToArray();
+                if (timed.Any(w => w.From is null || w.To is null)) return (null, $"{where}: a lock window cannot be timed");
+                (double, double)[] locks = [.. timed.Select(w => (w.From!.Value, w.To!.Value))];
+                if (first is null) first = locks;
+                else if (!SameLocks(first, locks))
+                    return (null, $"{where}: the clips that may play lock differently (the choice needs the client's use counter)");
+            }
+        }
+        return (first, null);
+    }
+
+    static bool SameLocks((double From, double To)[] a, (double From, double To)[] b) =>
+        a.Length == b.Length && a.Zip(b).All(p => Math.Abs(p.First.From - p.Second.From) < 1e-6 && Math.Abs(p.First.To - p.Second.To) < 1e-6);
+
+    // The pool entries that pass the duration (0x141e64460), or a gap.
+    (List<(Entry Entry, Clip Clip)>?, string?) Passing(Entry[] pool, double duration)
     {
         var passing = new List<(Entry Entry, Clip Clip)>();
         foreach (var e in pool)
@@ -181,6 +236,13 @@ public sealed class Poe2PlayerClips
         // (0x141e66400); Character.ot names no value, and the field's default (registration 0x141e4ab50) is not read.
         if (passing.Any(p => duration > p.Clip.Length / 1000.0))
             return (null, "the clip would play below natural speed (the character's slow_animations_go_to_idle default is not read)");
+        return (passing, null);
+    }
+
+    (ActionTiming?, string?) PartTiming(Entry[] pool, double duration)
+    {
+        var (passing, gap) = Passing(pool, duration);
+        if (passing is null) return (null, gap);
         var timings = passing.Select(p => Timing(p.Entry, p.Clip, duration)).ToList();
         if (timings.Any(t => t is null)) return (null, $"{passing[timings.FindIndex(t => t is null)].Entry.Clip} has no contact event");
         if (timings.Skip(1).Any(t => !t!.Contacts.SequenceEqual(timings[0]!.Contacts, Close)))

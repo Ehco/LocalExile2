@@ -6616,14 +6616,112 @@ The target object is never lost or swapped. Two things were wrong instead:
    the server lands can look like a miss on screen, and the other way round. Tools:
    `scripts/re/poe2/position_drift.py` for the player.
 
-**Also seen, for the hit-timing work.** 73 of the 459 Spark casts in the recorder were never released. A use while a
-cast plays drops the cast's release (`CancelScheduled`), and the new cast starts when the old one would have ended.
-StartAction `0x141e4d4d0` puts a `0x1c8` that arrives during an action into the Actor's queued slot (`+0x248`) and
-processes the queue (`0x141e4ef20`). Whether the client then plays the first cast to its end (and draws its sparks,
-which the server never lands) was not followed.
+**Also seen, for the hit-timing work.** 73 of the 459 Spark casts in the recorder were never released: a use while a
+cast plays was answered at once, its cast dated to the old one's end. Followed in "The action queue" below.
 
 **Not derived.** The player's melee walk-up still stops at the weapon range plus `ReachSlack` (2 cells), centre to
 centre. The client's rule for bodies (player and monster `ObjectSize`) was not mapped.
+
+## The action queue — when a use waits for the player's action (2026-12-01)
+
+Static RE of Steam build 26744644 (capstone, `scripts/re/poe2/fn.py`; StartAction `0x141e4d4d0`, the queue pass
+`0x141e4ef20`, its test `0x141e4e340`, the action base vtable slots), the client trace `logs/combat-client-20261201b.log`
+(frida `poe2-hit-timing.js`: every StartAction with current / queued, every animation event with the current action),
+the recorder `logs/combat-20261201-141935/server/` and `gateway-session-1201-afternoon.log`. Code:
+`InstanceSessionPoe2.ActionQueue.cs` (new), the gate in `HandleLocked`, `QueueTick` in `Tick`, `MoveKeepsAction` and the
+`0x63` branch, the stun's `CutPlayerAction`, `Poe2PlayerClips.LockWindows` (`lock`), `scripts/re/poe2/player_clips.py`
+(`lock`). Tests: `ActionQueuePoe2Tests` (13, one a replay of logged inputs); `InstanceCombatPoe2Tests` and
+`SpellsPoe2Tests` each changed one test. **Switch:**
+`Game_POE2_ACTION_QUEUE`, on (`0` as before). **Data:** `data/poe2/player-clips.json` gains `"lock"` per clip; rerun
+`player_clips.py` (without it the same-skill rule still applies, the rest answers at once and logs a gap).
+
+**What the client does with a server `0x1c8` during an action: it cuts it, always.** The `0x1c8` case sets the action's
+flag `0x8000` (`+0x142`); StartAction puts it in the queued slot (`+0x248`, `0x141e4dc00`) and runs the queue pass
+`0x141e4ef20`. The pass's test `0x141e4e340` returns true at once for that flag (`test r15w, r15w; js` at
+`0x141e4e3ed`, after only the dead and `+0x2a1` bit 2 gates), and the pass then ends the current action (Actor vtable
+`+0x130` at `0x141e4f461`) and promotes the new one. The trace agrees: of 1,466 player `0x1c8` the client read, every one
+became the current action at once (`current` true, `queued` false), including 16 Sparks over a Spark before its
+contact and 19 over a dodge roll. The only waits in the pass are crossbow on crossbow (skill types `0x74` / `0x75`,
+CrossbowSkill / CrossbowAmmoSkill; 0x141e955b0 takes the ActiveSkillType row + 1) and a Move refused during a roll.
+
+**So the rule lives on the server, and it is the client's own for a local action** (the path a non-lockstep client
+takes for its own input, which the server's Actor must agree with). For the use Q against the current action C,
+`0x141e4e340` with the pass's arguments (`edx` 0, `r9b` 0):
+- no action in progress: Q starts; within 30 ms of C's start (Actor `+0x41c` = 0.03 at the promotion `0x141e4f922`,
+  counted down per frame `0x141e52a24`): Q waits;
+- C's vtable `+0x3c0` (`0x141982cc0` in 1,212 of the 1,213 action vtables): Q a dodge roll (action type `0xed4c`) or of
+  skill type CanCancelActions (`0xc8`, row 199), C neither, cancels C at once (`0x141e4e766`; its preconditions C
+  `+0x270`, Positioned `+0x480` and Actor `+0x43c` were not traced);
+- C's lock_cancelling windows (the clip's LockCancellingEventType events, hash `0xb566`, `time` to `end_time`): the
+  action's vtable `+0x2a0` (`0x141986e80`, 953 vtables) is "the clip time is past the last window's start" (through
+  `+0x2a8` = `0x141986ef0`; a clip without a window is always past it); `+0x290` (`0x141986ba0`, the base of the 786 with
+  `0x141a49ce0`) is "cancellable": outside every window (the event's vtable `+0x48` gives its end), not before the first
+  window with `cannot_cancel_skill_before_contact_point` (Stats `0x22e3`), never with `skill_cannot_be_interrupted`
+  (`+0x260`, `0x1ac0`) or `skill_cannot_be_stunned` (`+0x270`, `0x1ac1`);
+- Q without the press flag `0x0400` (a continuation) before the lock: waits (`0x141e4eba6`); C not cancellable: waits
+  (`0x141e4eb1a`);
+- C a dodge roll with `player_allow_dodge_roll_cancel` (`0x4e79`, Character.ot 1): Q starts unless it is a move or an
+  interaction (`0x141e4eb3b`-`0x141e4eb88`);
+- Q a move (action `0x2909`) or an interaction (`0xc266`: pickup, talk, chest): starts (`0x141e4e7e4`);
+- Q the same skill as C: waits (`0x141e4ed3b`; also on every earlier path); C of type Travel (`0x4f`): waits;
+- else Q starts before C's lock and waits after its start (`0x141e4ed77`, `sete` on `+0x2a0`).
+A waiting Q is dropped once now passes its arrival + `action_allowed_queue_time_override_ms` (Stats `0x448f`; the dodge
+roll 100, the grenades and crossbow ammo 1000) or 400 ms (`0x190`, `0x141e4efc5`-`0x141e4f02a`), except a move and a
+channel (type Channel `0x30`, vtable `+0x300` `0x141989ae0`). A newer use replaces it (`0x141e4db61`-`0x141e4dc00`).
+A direction move cancels C (`0x141e5e000`, against the facing) only when C's `+0x290` allows it (`0x141e5e3e6`).
+
+Spark's clips (`spell_mortar/spark.atl`): `_01` 1000 ms, lock 300-700, contact 425; `_02` 750 ms, the same; `_03` 583 ms
+lock 217-402; `_04` 500 ms lock 157-350. Live the event fired 291-302 ms into each cast (the `_01` clip at the client's
+rate); the dodge roll's clip is locked 17-800 of 1000 ms.
+
+**The 73.** Pairing each recorder Spark cast with the client's action by wall clock (the recorder's `utc_anchor_ms`,
+9-37 ms apart): 64 got a `0x1c8`, 9 got none (refused). Of the 64, the client cut 53 before their contact (the next
+`0x1c8` came first) and played 11 to their contact (391-401 ms in), sparks drawn, that the server never landed. In 8 of
+the 11 the server had dated the cast to the end of a Spark less than 0.7 s before, and the next use (a pickup in 5,
+Bone construct, Spark) dropped its late release after the client's contact; in 3 (434.317, 436.788, 617.386 of the
+streams) the cast was not dated late, and what put its release past the next pickup or Spark is not in the recorder
+(it keeps only `0x1a5`-`0x1ad`, not the `0x63` moves). Of the 386 released, 8 were cut by the client before contact
+(server lands, nothing drawn): the next `0x1c8` (3 pickups, 2 Bone construct, 2 Spark, 1 dodge roll) came 359-396 ms
+in, after the server's release (360 ms: the `_02` clip) but before the client's contact (392-401 ms: the `_01` clip;
+the clip and duration the client asks for, "Hit timing from animation data"). All 8 came inside the client's lock
+window (its event 293-309 ms in), where the rule below holds all of them but the roll.
+
+**Built.**
+- A use during the player's action goes through the rule above (`GateUse`, after the held continuations and the stun).
+  Starting now, the use's own path ends the action (its `CancelAttack`, after the cost and cooldown checks: a refused use
+  cuts nothing) and the new action starts now, not at the old one's end. Waiting, it gets no answer; `QueueTick` answers
+  it, as if it came then, in the first frame the rule lets it start, and its `0x1c8` goes out then; past its queue time
+  it is dropped. Its button let go while it waited (`0x1ac`, its `0x1ad`): one action, no hold.
+- The current action (skill, start, end, the duration its clip was asked for) is noted from every player `0x1c8`
+  (`NotePlayerAction`); the lock windows come from `player-clips.json` scaled like the contacts.
+- A direction move against the facing within the lock keeps the action (`MoveKeepsAction`); one that cancels an action
+  the client stands for now drops its casts not released yet too (the client never releases them).
+- The dodge roll is an action of 1 s from its start for the rule (it sets no `_attackFreeAt`); a use that cuts it after
+  its window ends its movement there (`EndRollForSprint`). A stun drops the waiting use (InterruptActionsForDuration
+  `0x141e601a0` drops the queued actions, as `StunPlayer` notes).
+
+**Replay** (the recorder's 0x1a5-0x1ad inputs of both streams into a session with the user's gems, no monsters, moves or
+items; a client that starts each `0x1c8` at once and draws a cast when the next `0x1c8` comes after its contact):
+before, 465 Spark casts, 383 drawn and landed, 20 drawn and never landed, 3 landed and not drawn, 58 landed more than
+50 ms after the client's contact (up to 1.97 s); after, 413 casts, 403 drawn and landed, none drawn and not landed, 1
+landed and not drawn (a held repeat dated back a frame, `HeldStartTime`, then a roll in that frame), none landed later
+than the contact. Of 150 uses that waited (median 0.24 s, at most 0.42), 89 started, 34 were replaced by a newer use
+and 27 (all Spark, of 250 Spark presses) were dropped for waiting over 400 ms. Live the clip mismatch above stays
+(`_02` against `_01`).
+
+**Not modelled.** The walk-up branch for a target over 20 cells away (`0x141e4ebff`-`0x141e4ed1c`), crossbow ammo, C
+channelled (as before), the Actor timers `+0x420` (0.2 s, set at `0x141e4ee78`) and `+0x424` (from the Actor's state,
+`0x142158577`; added to the queue time), taken as 0, a re-aim of the waiting use (the Player component's `+0x110` sets
+its object), and the `+0x210`/`+0xe8` component test before the queue timeout (`0x141e4ef7e`; taken as passed for the
+player). Actions without a clip key (BoneConstructPlayer) are gaps.
+
+**To check live** (`Game_POE2_TRACE=1`, the hit-timing frida script, the recorder):
+1. Click Spark about twice a cast: one `0x1c8` per cast, each at the end of the last; every cast's sparks hit and land
+   (`hit_timing_report.py`: no cast drawn without a server hit); a click in the first ~0.3 s of a cast does nothing.
+2. Spark, then Contagion at once (before ~0.28 s): Contagion cuts the cast, no sparks, no Spark damage. Contagion late in
+   the cast: the sparks fly, Contagion follows at its end.
+3. Spark then a pickup: early, the pickup cuts it; late, the sparks fly and the pickup follows.
+4. Spark with a WASD key away from the aim in the middle of the cast: the cast completes, then the walk.
 
 ## Held skill and a direction move — the player put forward and back (2026-11-30)
 
@@ -6783,8 +6881,10 @@ S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24`
 - The roll's play rate (we take 1.0 s: the clip's length, `action_attack_or_cast_time_uses_animation_length`) and
   whether the movement is linear; the pathfinder's way round obstacles (we stop at the first wall on the straight line).
 - What the controller does after the sprint chain (`0x141b9b5c0`; the `_sprinting` clips' 639 units).
-- A skill used during the roll: the server sends its `0x1c8` at once from the cell mid-roll; the client queues it
-  (`+0x248`) until the roll may be cancelled (event `0xb566`) and then puts the player at that from-cell.
+- A skill used during the roll: a server `0x1c8` is never queued by the client (flag `0x8000`, "The action queue"); the
+  action queue now holds the use until the roll's lock window ends (`dodge_roll_*_01`: 17-800 ms of 1000) and sends its
+  `0x1c8` then; a move or a pickup waits for the roll's end. Where the player stands when that action starts (the roll
+  cut at 0.8 s) against the walk estimate is not checked.
 - Avoiding hits: the dodge window is the timeline's `ActiveDodgeEventType` 0–0.5285 s; 279 GrantedEffectStatSets carry
   `base_skill_can_be_avoided_by_dodge_roll` (Stats row 18274), 28 `base_skill_cannot_be_avoided_by_dodge_roll_or_
   blocked`. The server's rule is not in the client and the monsters' hit code belongs to another change, so no hit is

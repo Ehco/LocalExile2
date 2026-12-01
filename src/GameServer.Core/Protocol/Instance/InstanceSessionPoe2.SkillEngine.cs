@@ -150,6 +150,7 @@ public sealed partial class InstanceSessionPoe2
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
         if (!channel) StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
+        NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();

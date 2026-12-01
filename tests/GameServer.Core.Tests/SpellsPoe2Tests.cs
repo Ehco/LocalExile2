@@ -180,15 +180,17 @@ public class SpellsPoe2Tests
         [Fact]
         public void A_spark_hit_after_a_move_has_dropped_the_cast_names_the_clone()
         {
-            // A step away from the aim drops the client's action (MoveKeepsAction); the spark released already flies on.
-            var s = InWorld(Spark, 1000, (203, 200));
+            // A step away from the aim drops the client's action (MoveKeepsAction); the spark released already (at 2/3 of
+            // the 0.7 s cast without clip data) flies on. A step before the release drops the cast with it (the client
+            // never released it; InstanceSessionPoe2.ActionQueue.cs).
+            var s = InWorld(Spark, 1000, (230, 200));
 
             Cast(s, CastAt(30, 0), 0);
-            Run(s, 0.033, 0.2);
+            Run(s, 0.033, 0.47);
             var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
             foreach (int v in new[] { -1, 0, 0, 0 }) InstanceProtocol.CompactInt(w, v);
-            s.Handle(w.U8(0).ToArray(), 0.21);
-            var hit = Run(s, 0.243, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+            s.Handle(w.U8(0).ToArray(), 0.48);
+            var hit = Run(s, 0.5, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
 
             Assert.Equal(0x31, hit[KindAt]);
         }

@@ -208,6 +208,7 @@ public sealed partial class InstanceSessionPoe2
                 ? measure.Enter(measure.Emit("input", now, PlayerId, null, new { bytes = Convert.ToHexString(message) }, action: true)) : null;
             var sprint = SprintInput(message, now);
             var answers = HandleLocked(message, now);
+            _startsNow = false;
             NotePlayerActions(answers, now);
             if (measure is not null) MeasurePackets(answers, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
@@ -246,6 +247,11 @@ public sealed partial class InstanceSessionPoe2
             return UseDuringStun(stunnedUse, now);
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
+        // A use while the player's action plays starts now (cutting it) or waits for it, as the client's own queue
+        // decides (InstanceSessionPoe2.ActionQueue.cs).
+        // (Once per use: a noted use handled again, MergeAnswer, has passed it.)
+        if (InWorld && _playerLife > 0 && !_noteDone && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gated && GateUse(message, gated, now) is { } waiting)
+            return waiting;
         // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rollUse && UseDodgeRoll(rollUse, now) is { } rolled) return rolled;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
@@ -269,10 +275,15 @@ public sealed partial class InstanceSessionPoe2
             if (!actionKept)
             {
                 // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos
-                // Bolt is cast while moving).
-                CancelAttack(now, dropCasts: false);
+                // Bolt is cast while moving). An action the client stands for (the walk paused) that the move cancels
+                // (against the facing, outside its lock window: MoveKeepsAction) is gone on the client before its
+                // release, so its casts go too (the action queue, Game_POE2_ACTION_QUEUE).
+                bool castCancelled = QueuePlayerActions && now < Walk.PausedUntil && _approach is null
+                    && !(_attack is { } approaching && approaching.Stop != approaching.From && now < approaching.Arrive);
+                CancelAttack(now, dropCasts: castCancelled);
                 _approach = null;
                 _clientActionEnds = Math.Min(_clientActionEnds, now);   // its later projectile hits name the clone
+                EndPlayerAction(now);   // a use from now starts at once (the action queue)
                 // The client cancelled its action and walks now; a stun or a freeze still holds it (HoldWalk).
                 if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
             }
@@ -387,6 +398,7 @@ public sealed partial class InstanceSessionPoe2
         // The button of a held use let go (C→S 0x1ac, 3 bytes; live 2026-11-29, also right after a plain click).
         if (message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId)
         {
+            ReleaseQueuedUse(null);
             _held = null;
             return ReleaseRegistered(now);
         }
@@ -496,6 +508,7 @@ public sealed partial class InstanceSessionPoe2
             double swing = Math.Max(now, _attackFreeAt), seconds = attack.AttackMs / 1000.0;
             _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint)));
             _attackFreeAt = swing + seconds;
+            NoteActionTiming(skillId, swing, seconds);
         }
         return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
     }
@@ -630,11 +643,13 @@ public sealed partial class InstanceSessionPoe2
             measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
                 weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true));
         _attackFreeAt = swing + seconds;
+        NoteActionTiming(skillId, swing, seconds);
     }
 
     // Drops the attack in progress, the walk estimate where the approach has brought the player by now.
     private void CancelAttack(double now, bool dropCasts = true)
     {
+        if (_startsNow) InterruptPlayerAction(now);   // a use the action queue let through (.ActionQueue.cs)
         CancelSkillHits(now, dropCasts);
         ReleaseBolts(now);
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).
@@ -788,7 +803,8 @@ public sealed partial class InstanceSessionPoe2
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
             ApproachTick(now);
-            var sent = HeldTick(now).ToList();
+            var sent = QueueTick(now).ToList();   // a use that waited for the action in progress (.ActionQueue.cs)
+            sent.AddRange(HeldTick(now));
             sent.AddRange(ManaTick(now));
             sent.AddRange(CombatRulesTick(now));   // wave 104: life regeneration, leech (Game_POE2_COMBAT_RULES)
             sent.AddRange(MinionTick(now));
