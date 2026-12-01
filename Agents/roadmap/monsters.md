@@ -79,4 +79,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Live 2026-12-01 the client walked 280 of 870 monster swings into range before swinging (StartAction left them not
   current and asked Run; median 230 ms, up to 2 s): map the client's attack range test (StartAction `0x141e4d4d0`, its
   queue `0x141e4ef20`) so the server swings only where the client does; until then those hits' life update is early
-  (PORTING-POE2.md, "Monster hits on the client's contact frame", Open).
+  (PORTING-POE2.md, "Monster hits on the client's contact frame", Open). The queue's `+0x1f0` test is the can-use test
+  (its failure shows message `0x2ba`/`0x30c`, `0x141e6beb0`), not the range; the walk-in is still unmapped.
+  The client's monster walk goes idle 40–200 ms after a `0x64` in 8 % of moves (11 % of the server's walking time,
+  more in crowds) until the next `0x64`; why (most likely the Move action's path round bodies) is not decoded, and the
+  server cannot see it except through a targeted use (PORTING-POE2.md, "Monster positions on the client's view").
