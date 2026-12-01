@@ -408,7 +408,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 `0x142159d80` needs a negative sequence (or an actor that is not predicted), a re-aimable action (`0x141e69620`) and the
 action's `+0x122` equal to the sequence (the `0x1c8` u16, `0xffff` from this server). It then calls the Actor's vtable
 `+0x128` (`0x141e69710`), which the client's own re-aim outside lockstep also reaches (Player `+0x110`, `0x141de1cd0`).
-The action drops its target object (`0x141988680` with null, unless its `+0x240`) and gets the cell. The message carries
+The action drops its target object (`0x141988680` with null, unless its `+0x240`) and gets the cell through its vtable `+0x128`, a no-op in 1,173 of the 1,213 action vtables: an ordinary attack or spell then aims at its `0x1c8` cell, not at the new one ("Held retarget", why it is worse). The message carries
 no object. The server sends it after a held `0x1aa` / `0x1a7` onto another monster, behind `Game_POE2_HELD_RETARGET=1`
 (off by default). It cannot move the target highlight: the outline (Targetable `0x1417e96e0` on, `0x1417e9b00` off) is
 switched only by input code, from the input target selector's `+0xa8` (SetTarget `0x1401a3510` → selector vtable

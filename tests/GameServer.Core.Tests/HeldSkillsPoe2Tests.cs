@@ -131,6 +131,37 @@ public class HeldSkillsPoe2Tests
         Assert.Equal((10, 0), session.HeldAim);
     }
 
+    [Fact]
+    public void A_held_spark_replayed_from_the_live_log_aims_each_repeat_at_the_monster_the_client_names()
+    {
+        // gateway-session-1201-afternoon.log 14:25:53.070-54.476, on test ids: a press at the ground, the cursor onto
+        // monster A (0x1B continuation, then 0x1aa while it moves), A's repeat; A dies, the cursor onto B, B's repeat.
+        // No 0x1cb with the switch off: the next 0x1c8 is what moves the aim (SetTargetEntity from the 0x1c8 case).
+        uint spark = InstanceGemsPoe2.FirstGemSkillId;
+        var s = SpellsPoe2Tests.InWorld(SpellsPoe2Tests.Spark, 1, (230, 200), (200, 230));
+        s.RetargetHeld = false;
+        uint a = s.MonsterId(0), b = s.MonsterId(1);
+        var sent = new List<byte[]>(s.Handle(PressAt(spark, -32, 6), 0));
+        sent.AddRange(s.Handle(HeldOn(spark, a, 230, 200), 0.075));
+        for (double t = 0.146; t < 0.4; t += 0.07) sent.AddRange(s.Handle(AimObject(spark, a), t));
+        Assert.Empty(Retargets(sent));
+        Assert.Equal(a, s.HeldTarget);
+
+        var repeats = new List<byte[]>();
+        double now = 0.4;
+        for (; now < 0.8; now += 0.033) repeats.AddRange(Starts(s.Tick(now)));
+        Assert.Equal(a.ToString("X8"), Convert.ToHexString(repeats.Single(), 15, 4));
+
+        // A dies to that repeat's sparks; the client then names B.
+        for (; s.MonsterLife(0) > 0 && now < 2; now += 0.033) s.Tick(now);
+        Assert.Equal(0, s.MonsterLife(0));
+        s.Handle(HeldOn(spark, b, 200, 230), now);
+        Assert.Equal(b, s.HeldTarget);
+        repeats.Clear();
+        for (double end = now + 0.8; now < end && repeats.Count == 0; now += 0.033) repeats.AddRange(Starts(s.Tick(now)));
+        Assert.Equal(b.ToString("X8"), Convert.ToHexString(repeats.Single(), 15, 4));
+    }
+
     // ---- held retarget: S→C 0x1cb (Game_POE2_HELD_RETARGET) ----
 
     static IEnumerable<byte[]> Retargets(IEnumerable<byte[]> sent) => sent.Where(m => m[0] == 0x01 && m[1] == 0xcb);

@@ -149,9 +149,13 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> SpellReleaseAt(SpellCast c, double now)
     {
-        using var release = measure?.Enter(measure.Emit("release", now, PlayerId, c.Cast.Target,
-            new { family = c.Def.Kind.ToString(), c.Cast.Key }, c.SkillId));
         var from = Walk.Cell(now);
+        // Where the client's action aims when the spell leaves: its target object's position now, else its own cell
+        // (ReleaseAim). The cast's aim was taken at the use, a cast time earlier.
+        var aimed = ReleaseAim(c.Cast, from, now);
+        using var release = measure?.Enter(measure.Emit("release", now, PlayerId, c.Cast.Target,
+            new { family = c.Def.Kind.ToString(), c.Cast.Key, aim_at_use = c.Cast.AimCell, aim = (from.X + aimed.X, from.Y + aimed.Y) }, c.SkillId));
+        c = c with { Cast = c.Cast with { From = from, Aim = aimed } };
         var def = c.Def;
         var main = def.Main!;
         double radius = SpellRadius(main.Radius > 0 ? main.Radius : def.First.Radius, c);
@@ -198,6 +202,23 @@ public sealed partial class InstanceSessionPoe2
             default:
                 return [];
         }
+    }
+
+    /// <summary>
+    /// The aim of a cast's release, relative to <paramref name="from"/> (the player's cell then): the target monster's
+    /// cell at <paramref name="now"/> when the use named one (where it fell, once dead), else the cell the use aimed at.
+    /// The client's action reads its target the same way whenever it aims: its target object's position when it has
+    /// one, else its own cell (action <c>+0x148</c> entity → its Positioned <c>+0x444</c>, else <c>+0x150</c>: the
+    /// target getter 0x141971330, and the turn-to-target 0x14197d4a0 that 30-odd action classes call, which reads the
+    /// entity's world position × 0.092, 23/250, into cells). The <c>+0x150</c> cell is the 0x1c8's (0x141988600 from the
+    /// 0x1c8 case 0x14215969b). A monster that died stays where it fell, so the aim stays there. So a spell cast at a
+    /// walking monster leaves towards where the monster is when it leaves, not where it was when the cast began (before,
+    /// Spark's sparks went at the old cell, a release time, about 0.36 s, behind a walking monster).
+    /// </summary>
+    private (int X, int Y) ReleaseAim(SkillCastPoe2 cast, (int X, int Y) from, double now)
+    {
+        var cell = cast.Monster is int m && m >= 0 && m < _monsters.Count ? MonsterCell(m, now) : cast.AimCell;
+        return (cell.X - from.X, cell.Y - from.Y);
     }
 
     private static double SpellRadius(int units, SpellCast c) => units * CellsPerRadiusUnit * c.Area + SpellSlack;
