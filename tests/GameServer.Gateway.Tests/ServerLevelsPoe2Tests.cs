@@ -143,4 +143,24 @@ public class ServerLevelsPoe2Tests : IDisposable
         var off = Levels(ServerLevelsPoe2.Mode.Off, WithPoint);
         Assert.Empty((await off.WithPoints(await off.Load("G1_2", 1), "G1_2", 1)).Points);
     }
+
+    [Fact]
+    public async Task The_tiles_story_glyphs_come_with_a_generated_level_and_a_captures_generation()
+    {
+        // The camp's "Proclamation" stands on its Encampment_01 tile, which no capture records (room lines only).
+        const string Posting = "Metadata/NPC/Four_Act1/ClearfellPosting1";
+        var glyph = new Poe2PlacedObject(Posting, "Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao", null, 2, 1, 1.5f);
+        Poe2Level WithGlyph(string a, uint s) => MadeUp(a, s) with { TileNpcs = [glyph] };
+        var expected = new Poe2Areas.PlacedObject(Posting, glyph.Model, null, 2, 1, 1.5f);
+
+        var generated = await Levels(ServerLevelsPoe2.Mode.Fallback, WithGlyph).Load("G1_5", 1);
+        Assert.Equal([expected], generated.TileNpcs);
+        Assert.DoesNotContain(generated.Objects!, o => o.Type == Posting);    // apart from the compared objects
+
+        Capture("G1_town", 1, [1, 1, 1, 1, 1, 1], 3, 2);
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback, WithGlyph);
+        var captured = await levels.Load("G1_town", 1);
+        Assert.Empty(captured.TileNpcs);
+        Assert.Equal([expected], (await levels.WithPoints(captured, "G1_town", 1)).TileNpcs);
+    }
 }

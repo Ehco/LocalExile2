@@ -1695,8 +1695,8 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
     /// Between the shrines and the fill the recorded edge tiles get their open sides filled (<c>0x141feed20</c>,
     /// <see cref="GroundStages.EdgePoints"/>); then the first overlay pass (<c>0x141ffe240</c> on the tiler's view with the
     /// layout's rooms and the shrines, <c>0x141fff1a0</c> with bit 1), and after the fill the second (bit 2). Returns the
-    /// overlays' rooms. Before the shrines the pool's unique rooms (<c>0x1420f1590</c>); not ported after them:
-    /// <c>0x1420f3100</c> (pre-unique rooms).</summary>
+    /// overlays' rooms. Before the shrines the pool's unique rooms (<c>0x1420f1590</c>), after them the pre-unique rooms
+    /// (<see cref="PreUniqueRooms"/>).</summary>
     List<PlacedRoom> FillRecords(Dictionary<string, string> master, string masterPath, List<PlacedRoom> layoutRooms, bool primary)
     {
         if (!master.TryGetValue("FillTiles", out var gft)) return [];
@@ -1705,6 +1705,7 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
             files.FillTiles(TerrainText.Resolve(masterPath, gft)), _fillRooms, notes) { TilePlaced = Listen, PoolHasTiles = () => pool.HasTiles, PoolCandidates = (t, k) => pool.Candidates(files, t, k) };
         UniqueRooms(master, masterPath, fill, primary);
         Shrines(master, masterPath, fill);
+        PreUniqueRooms(master, masterPath, fill);
         if (_edgeRecords.Count != 0)
             new GroundStages(_grid, vx, vy, vx1 - vx, vy1 - vy, files).EdgePoints(
                 [.. _edgeRecords.Select(r => (r.X - vx, r.Y - vy, r.Index))], _edgePoints, fill.FillSide);
@@ -1839,6 +1840,74 @@ sealed class DungeonTiler(TerrainCache files, LevelRandom rng, List<string> note
         var placed = new List<(int X0, int Y0, int X1, int Y1)>();
         ShrineRound(rooms, placed, fill, false);
         if (pool.Shrines != 0) ShrineRound(rooms, placed, fill, true);
+    }
+
+    /// <summary>The dungeon path's pre-unique rooms (PoE2 build 26744644: <c>0x1420ce230</c> calls it after the unique
+    /// rooms <c>0x1420cd0d0</c> and the shrines <c>0x1420cd950</c>; PoE1's <c>0x1420f3100</c>). With "preunique" rooms in
+    /// the RoomSet (+0x148, 16-byte entries: the room and its .rs line's orientation mask), the openings once
+    /// (<c>0x1420cce80</c>, <see cref="DungeonOpenings"/>), then each room in list order (<c>0x1420cdf30</c>): the
+    /// openings in order, an orientation <c>Next(840)</c> from the mask drawn for every one tried, the first where the
+    /// turned room lies inside the view on empty entries (<c>0x141d1aa00</c>) takes it, tilised (<c>0x141f9b630</c>, kind
+    /// 0xb) at the vertex's height with the vertex's ground, open when that has none or .gt flag 4. One that fits nowhere
+    /// is fatal ("Failed to place pre-unique room", 0x143519c80). The tile graphs' copy is <c>0x1420ab740</c>
+    /// (<see cref="TileGraphGenerator"/>). Ogham Village (G1_13_2, 1_13's generate.rs) places its story glyph room
+    /// (<c>story_glyph_01.arm</c>, VillageGlyph1) here.</summary>
+    void PreUniqueRooms(Dictionary<string, string> master, string masterPath, Fill fill)
+    {
+        var rooms = RoomSetOf(master, masterPath).All.Where(r => r.Tag == "preunique" && r.Def is not null).ToList();
+        if (rooms.Count == 0) return;
+        var (vx, vy, vx1, vy1) = _view;
+        int vw = vx1 - vx, vh = vy1 - vy;
+        var openings = DungeonOpenings();
+        foreach (var room in rooms)
+        {
+            bool done = false;
+            foreach (var (x, y) in openings)
+            {
+                int o = LevelRandom.OrientationFromMask((byte)room.Mask, rng.Next(840u));
+                var (w, h) = Orientation.Size(o, room.Def!.Width, room.Def.Height);
+                if (x >= vw || x + w > vw || y >= vh || y + h > vh || !Empty(vx + x, vy + y, w, h)) continue;
+                ref var c = ref _grid.Corner(vx + x, vy + y);
+                string? ground = c.Ground;
+                bool open = ground is null || ((files.Ground(ground)?.Flags ?? 0) & 4) != 0;
+                notes.Add($"pre-unique room {Path.GetFileName(room.Path)} o{o} at ({vx + x}, {vy + y})");
+                fill.PlaceRoom(room.Def, x, y, o, c.Height, ground, open);
+                done = true;
+                break;
+            }
+            if (!done) throw new InvalidOperationException($"Failed to place pre-unique room {room.Path}");
+        }
+    }
+
+    /// <summary><c>0x1420cce80</c>: the view's entries, row by row (view-relative), that are empty, whose vertex has no
+    /// ground or one with .gt flags 4 and 8, and whose vertex has no flag 8; <c>Next(count)</c> (its value unused), then
+    /// shuffled (<c>0x1420e4920</c>). The tile graphs' <c>Openings</c> on the dungeon tiler's view.</summary>
+    List<(int X, int Y)> DungeonOpenings()
+    {
+        var (vx, vy, vx1, vy1) = _view;
+        var list = new List<(int X, int Y)>();
+        for (int y = 0; y < vy1 - vy; y++)
+            for (int x = 0; x < vx1 - vx; x++)
+            {
+                if (_grid[vx + x, vy + y] is not null) continue;
+                ref var c = ref _grid.Corner(vx + x, vy + y);
+                int flags = c.Ground is null ? 0 : files.Ground(c.Ground)?.Flags ?? 0;
+                if (c.Ground is not null && (flags & 0xc) != 0xc) continue;
+                if ((c.Flags & 8) != 0) continue;
+                list.Add((x, y));
+            }
+        rng.Next((uint)list.Count);
+        rng.Shuffle(list);
+        return list;
+    }
+
+    // 0x141d1aa00: a w × h block of empty entries on the map.
+    bool Empty(int x, int y, int w, int h)
+    {
+        for (int v = 0; v < h; v++)
+            for (int u = 0; u < w; u++)
+                if (!_grid.Inside(x + u, y + v) || _grid[x + u, y + v] is not null) return false;
+        return true;
     }
 
     /// <summary><c>0x1420f2620</c>: the records in order while shrines are left. One that is accessible, whose ground

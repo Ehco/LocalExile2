@@ -173,7 +173,7 @@ partial class Program
                 if (AreaLayouts.Recording || tour is not null) Poe2Announce(area, seed);
                 var layout = await areaData;
                 // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
-                if (Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
+                if (Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
@@ -187,7 +187,8 @@ partial class Program
                         Poe2AreaMonsters(remote, area, seed, objects, layout, [spawn, .. exits.Select(e => (e.GridX, e.GridY))], Poe2ChestKey(area, instance), mapRun))
                     : ([], null);
                 var questFlagSet = new HashSet<string>(ticket.QuestFlags, StringComparer.Ordinal);
-                var serverObjects = Poe2AreaServerObjects(remote, area, Poe2WithQuestObjects(remote, area, objects, layout, questFlagSet));   // wave 102
+                var serverObjects = Poe2AreaServerObjects(remote, area,
+                    Poe2WithTileNpcs(remote, area, Poe2WithQuestObjects(remote, area, objects, layout, questFlagSet), layout));   // wave 102; the tiles' glyphs
                 // Chests and breakables (wave 68), only with Game_POE2_CHESTS=1: the level's (a capture's or a generated
                 // level's placed objects) and the area's pool scattered.
                 var chests = tour is null

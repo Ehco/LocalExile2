@@ -53,6 +53,48 @@ public static class AreaObjects
     public static List<PlacedTileObject> Poe2QuestTiles(TerrainCache files, GenerationResult result) =>
         Place(files, result, Poe2QuestTileTypes.Contains, _ => false);
 
+    /// <summary>Whether a tile object is a PoE2 NPC the server creates from a tile (<see cref="Poe2TileNpcs"/>): a type
+    /// under <c>Metadata/NPC/</c> (not one of its .ao models, which some .tmd records name as their type, nor a
+    /// <see cref="Poe2QuestTileTypes"/> one). Which of them the Gateway serves is server-objects.json's (types with
+    /// InteractionAction: the story glyphs, not the Ogham arena's ExecutedMaleNPC).</summary>
+    public static bool IsPoe2TileNpc(string type) =>
+        type.StartsWith("Metadata/NPC/", StringComparison.OrdinalIgnoreCase) && !type.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
+        && !Poe2QuestTileTypes.Contains(type);
+
+    /// <summary>The PoE2 NPCs a generated grid's tiles place (their .tmd records, placed as <see cref="Transitions"/>):
+    /// the Act 1 story glyphs no room line places, e.g. the camp's "Proclamation" (ClearfellPosting1,
+    /// <c>Woods/Lumbermill/Encampment_01.tmd</c>), the Grelwood's "Count's Sentencing" (OldForestGlyph1,
+    /// <c>Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02.tmd</c>) and the Grim Tangle's three wayfinding
+    /// stones (GrimTangleGlyph1–3, <c>Woods/GrimTangle/thickwall/CcSS_glyph_01/02</c>, <c>StMM_glyph_01</c> and the
+    /// RootShadow_glyph_1 / thinwall boss_01 meshes). A walk-map capture records room lines only, so no capture has
+    /// them; kept apart from <see cref="Poe2Level.Objects"/>, which a capture is compared with.</summary>
+    public static List<PlacedTileObject> Poe2TileNpcs(TerrainCache files, GenerationResult result) =>
+        Place(files, result, IsPoe2TileNpc, _ => false);
+
+    /// <summary>Every <see cref="IsPoe2TileNpc"/> type a tile of the generated records' TileSets (master "TileSet",
+    /// includes followed) can place, whether this seed's tiling picked the tile or not: the types server_objects.py
+    /// needs rows for, since another seed may place them (the Grim Tangle's glyph walls are ordinary weighted tiles).</summary>
+    public static SortedSet<string> Poe2TileSetNpcTypes(TerrainCache files, GenerationResult result)
+    {
+        var types = new SortedSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var record in result.Records)
+        {
+            if (!record.Master.TryGetValue("TileSet", out var tst)) continue;
+            foreach (var (_, path, _) in files.TileList(TerrainText.Resolve(record.MasterPath, tst)))
+            {
+                if (!seen.Add(path) || files.Tile(path) is not { } tile) continue;
+                var objects = new List<TileObject>(files.TileObjects(tile));
+                objects.AddRange(files.SecondObjects(tile));
+                for (int i = 0, n = (tile.Mesh?.Count(c => c == ';') ?? 0) + 1; i < n && (files.TileFlags(tile.Path) & 0x200) != 0; i++)
+                    objects.AddRange(files.SubTileObjects(tile, i, null) ?? []);
+                foreach (var o in objects)
+                    if (IsPoe2TileNpc(o.Type)) types.Add(o.Type);
+            }
+        }
+        return types;
+    }
+
     /// <summary>The .arm rooms of a generated grid, in the order the doodad stage visits them (each record's rooms),
     /// once each: what the recorder writes to &lt;area&gt;_seed&lt;seed&gt;.rooms.json.</summary>
     public static List<PlacedArmRoom> Rooms(GenerationResult result)

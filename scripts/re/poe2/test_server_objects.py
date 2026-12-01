@@ -37,6 +37,16 @@ class NpcRules(unittest.TestCase):
         self.assertEqual({"talkFrom": None}, so.talk_fields(NPCS, 2, TALK))
         self.assertEqual({"talkFrom": "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling"}, so.talk_fields(NPCS, 3, TALK))
 
+    def test_the_generation_lists_room_lines_tile_npcs_and_the_tile_sets_npcs(self):
+        # `lg.ps1 poe2 objects` lines as Poe2.cs prints them (Root Hollow, seed 1, 2026-12-01).
+        out = ("== G1_10\n"
+               "   2 Metadata/MiscellaneousObjects/Checkpoint first (500, 400)\n"
+               "   quest tile Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake1 (1260, 632)\n"
+               "   tile npc Metadata/NPC/Four_Act1/GrimTangleGlyph1 (849, 846)\n"
+               "   tileset npc Metadata/NPC/Four_Act1/GrimTangleGlyph3\n")
+        self.assertEqual({"Metadata/MiscellaneousObjects/Checkpoint", "Metadata/NPC/Four_Act1/GrimTangleGlyph1",
+                          "Metadata/NPC/Four_Act1/GrimTangleGlyph3"}, so.objects_types(out))
+
     def test_a_monster_shaped_npc_has_its_monster_varieties_row(self):
         # Hand-made MonsterVarieties rows (the columns read); in build 26744644 Lachlann's NPCs Id is row 198's Id.
         rows = [{"Id": "Metadata/Monsters/Other", "LifeMultiplier": 150}, {"Id": "Metadata/Monsters/NPC/BitterGuy", "LifeMultiplier": 100}]
