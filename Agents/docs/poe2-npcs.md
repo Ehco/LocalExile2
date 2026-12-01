@@ -59,6 +59,40 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     and her gossip. Her rows 141–150 are the summoned Una's (the same options and texts).
 - **Flags.** NEVER_SET is the table's "no flag": never set as an option's start flag (the story glyphs' QuestFlags1)
   nor as its finish flag.
+- **Monster-shaped NPCs** (since 2026-12-01: Lachlann the Lost, NPCs row 299; Delwyn, row 693). Their `.ot` extends
+  `Metadata/Monsters/Monster` (Lachlann through `Metadata/Monsters/NPC/NPCMonsterBase`), so the object carries the
+  monster's components and the NPC's: Lachlann Positioned, Stats, ObjectMagicProperties, BaseEvents, Pathfinding,
+  Buffs, Life, Animated, Inventories, Actor, Monster, Functions, StateMachine (`visible`, `pathed`, `boss_dead`,
+  `idle_talking` and the shared timer `idle_talking_timer`), NPC, Transitionable, MinimapIcon, InteractionAction,
+  ControlZone, SectorEvents, Preload; Delwyn the base list, InteractionAction, NPC, MinimapIcon, StateMachine
+  (`chase_state`, `in_maps`, `sacred_encounter`). `server_objects.py` writes them with `"monster"` (MonsterVarieties
+  row and LifeMultiplier: 198 and 2274, whose Ids are the NPCs Ids) and `"sharedTimers"`.
+  - *The type.* The client's GameObjectRegister (`0x141e83130`) files the MonsterVarieties rows (`imul 0x406`, Id and
+    BaseType at `+0x48`) under their Ids as it does the NPCs rows; a monster's object is created under the
+    `"<variety Id>@<level>"` type S→C `0x21` registers (wave 20). The server registers the NPC's row at the area's
+    monster level with the area's monsters and creates it under that type (`ServerObjectPoe2.CreationPath`). The real
+    game's talkable monster NPCs (the Expedition's Dannig, Tujen, Gwennen as monsters in the logbook camps) are such
+    monsters; how the client picks the NPCs row for a `"@level"` type (the NPC type data's `+0x10`, read by the debug
+    dump `0x141da4060`) was not followed in the code: **to check live** that Lachlann's options show.
+  - *The blob.* The monster components as `MonsterObjectPoe2` writes a normal monster without skills (life: the
+    level's DefaultMonsterStats × LifeMultiplier, both 100 %, sent full: the NPC type data names the Life component as
+    the one that must be alive to talk, `0x141da3a20`), then the NPC's components as any NPC's. SectorEvents and
+    ControlZone take a component index and no bytes: their component vtables (`0x1434e8610` from the type data's
+    builder `0x141df8770`; `0x1434e6f80`) have `ret 0` at slot 22, the creation reader (ObjectMagicProperties'
+    `0x1434e7bb8` has its reader `0x141dd5850` there, MinimapIcon's `0x1434e0440` its `0x141d9e920`). Preload is not
+    built (no bytes, no index).
+  - *Talk, not attack.* `NPCMonsterBase.ot` and `TormentNPC.ot` set Positioned `team = 1`, `Character.ot`'s team,
+    where `Monster.ot` has 0; the server sends them the player's team (0 on our wire, the monsters 1). The client's
+    click builder for an interaction (`0x14018cb30`: skill `0xC266`, or the InteractionAction type data's `+0x1f2`)
+    is the NPCs'; which input path picks it over the attack for a same-team object was not traced (the target
+    predicate `0x1401a7ae0` leaves out an object whose InteractionAction answers for the player unless Targetable
+    `force_targetable`, `+0x19`). **To check live**: a click on Lachlann walks up and opens his options.
+  - *Not the boss.* Lachlann's option 7 (Quests, with BitterGuyReadyToTransform, until BitterGuyDestroyed: `DoAction(
+    Transform ); triggerer.FinishNPCChat(); SetInstanceLocalQuestFlag( … )`) only ends the chat and sets its flags here: the transformation into `Metadata/Monsters/BitterGuy/BitterGuyBoss` (his
+    Preload names it and `BitterGuyBossCRUEL`) is the boss framework's (`BossEnginePoe2`), which keeps the boss as its
+    own monster object. Hand-over: when the boss fight starts from this option, the NPC object is removed (or set
+    `visible` 0, his `on_or_create_state_visible_0` hides him) and the boss is created; `boss_dead` / `pathed` are
+    his checkpoint states for after the fight.
 
 ## What an option does
 
@@ -75,6 +109,11 @@ By NPCTalkCategory and the row's Script (`ChooseTalk`):
 | Music | `FinishNPCChat()`: ends the chat (the interlude is the client's Script2) |
 | RespecPassivePoints, CurrencyExchange, ChangeAscendancy, SelectHideout, RespecAtlasPassivePoints | `SendOpenScreen(…)` + `FinishNPCChat()`: ends the chat; the screen (`0x98` with the client's screen kind) opens only with `Game_POE2_OPEN_SCREENS=1` (wave 102, not seen live) |
 | BuySanctumRelics | no script: plays as a talk (the relic shop is not built) |
+
+Any option's `SetStateTo( state, value )` on the NPC itself (no object, or `this.`; since 2026-12-01) changes that
+shared state and sends it (StateMachine component update `0x2f9`, as the checkpoints'), so the client runs the NPC's
+`on_state_<state>_<value>`: Finn in the Hunting Grounds and Freythorn (`SetStateTo(depart, 1)`) says his leaving line
+and goes through his portal. Calls on other objects (`globals.x.SetStateTo`, `.Do({ … })`) are not carried out.
 
 ## Per NPC
 
@@ -106,8 +145,9 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | CanopyGlyph1 "Notice of Amnesty", HuntingGroundsSignpostGlyph "Ogham Village" | Hunting Grounds (G1_11) | 313, 964 | own | Gossip 1 each | always | as the Cemetery's glyphs |
 | ManorGlyph1–3, ManorJournalGlyph1–2 ("Count's Orders", "Count's Decree", "Brutal Orders", "Geonor's Journal" ×2) | G1_14 (glyphs), Ogham Manor G1_15 (journals) | 320–324 | own | Gossip 1 each | always | as the Cemetery's glyphs |
 | UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | from UnaGrimTangleSummonAllySummoned | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json` |
-| BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | **not served**: a monster-shaped NPC (Stats, ObjectMagicProperties, Buffs, Life, Inventories, Actor, Monster, NPC, InteractionAction, ControlZone, SectorEvents, a shared timer `idle_talking_timer`; MonsterVarieties row 198). Neither the server-object writer nor MonsterObjectPoe2 writes that list, and a monster's click attacks. The gate opens by its blockers instead (Poe2QuestObjects) |
-| TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | **not served**, as Lachlann (Monster components with NPC, InteractionAction, MinimapIcon; MonsterVarieties row 2274) |
+| BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | served since 2026-12-01 as a monster-shaped NPC (above: MonsterVarieties row 198 at the area's level, the player's team, his shared timer); regenerate `server-objects.json`; not seen live. "The Gate" (option 12) sets BitterGuyGraveyardGateOpened; option 7's transformation is the boss framework's. His idle bark (`LachlannWildGetOnWithIt_Random`) is his client timer `idle_talking_timer` while `idle_talking` is 1: when the server starts either is not in the client files, so neither is sent |
+| TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines are client Functions (`PlayFirstEncounterLineStory` …, `arg1` the player) the server calls: that message is not known |
+| FinnHuntingGrounds, FinnCanopy | Hunting Grounds (G1_11), Freythorn (G1_12) | 292, 293 | own | Quests 2; Quests 2, QuestReward 1 | his `emerged` 1 | **not served**: brought by the "Summon Finn" points `1_11/Objects/SummonFinn` (Preload FinnHuntingGrounds; the generation places one by the Hunting Grounds' ritual altar, (969, 862) with seed 1) and `1_12/Objects/SummonFinn` / `SummonFinnBoss` (Preload FinnCanopy; three by the Freythorn altars, one by the boss altar), as `1_4/Objects/SummonAlly` brings the Tree's Una. Their `visible` starts at 0 with no quest-flag rule: what shows them (the ritual altars' server logic, `current_state` 3 "finished"?) is not in the client files |
 
 Not in this file: the townspeople (Doodads the client draws itself), DogTrader_Entrance (client-only),
 `FarrowTreeOfSoulsSummon` (an Expedition object with a Preload, serialised only from `ExpeditionQuestCatacombsUnlocked`).
@@ -141,16 +181,16 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 | Una (Tree of Souls) | The Red Vale, The Tree of Souls, The Wound, Secrets in the Dark (The Hooded One) | 286 (summoned): t151–t161; 287 (kneeling): t141–t150 | yes (quest objects; the kneeling one by the capture) | complete since the summon point (Hooded One fix) |
 | Una (Grim Tangle) | Fey Spirits, The Grim Tangle, Spirits of the Grelwood, Ervig | 288: t162–t167 | **fixed**: created under the `.ot` path, which is no NPCs Id, so the client had no options; now under her Id `Metadata/NPC/Four_Act1/UnaGrimTangleSummon` (her `.ot`'s PlayTextAudio names it) | regenerate `quest-objects.json` |
 | Finn | Introduction, Renly, Survival (+ after Devourer), Home, The Red Vale, Count Geonor, The Hooded One, Ominous Altars | 291: t187–t207; 294 (injured Hooded One): t168–t185 | yes | complete |
-| Finn (Hunting Grounds, Freythorn) | Ominous Altars start / Freythorn ("Talk to Finn … in Hunting Grounds") | 292: t208–t209; 293: t210–t212 | **no**: no room line, tile object or point of G1_11 / G1_12 (seeds 1–6) places FinnHuntingGrounds or FinnCanopy (generated, seeds 1–6) | not derivable yet (his `SetStateTo(depart, 1)` scripts suggest a spawned NPC); the camp Finn's t202 still gives the quest |
+| Finn (Hunting Grounds, Freythorn) | Ominous Altars start / Freythorn ("Talk to Finn … in Hunting Grounds") | 292: t208–t209; 293: t210–t212 | **no**: summoned at the "Summon Finn" points by the ritual altars (see "Per NPC"), which start hidden and no client file shows | what makes a point visible is server logic not in the bundles; his `SetStateTo(depart, 1)` is carried out once he is served; the camp Finn's t202 still gives the quest |
 | The Hooded One (camp) | Identify Items, Refund Passives (function); Act 2–3 options under the later NPCs | 279: t278–t289; 281: t290–t294 | yes; Refund Passives opens the tree (`Game_POE2_OPEN_SCREENS`) | complete |
 | The Hooded One (Grelwood tree) | "first met in The Grelwood"; poe2db: barks HoodedOneHelpWild1–3, HoodedOneReleasedTalk | 300: none; NPCTextAudio 7704–7709 | no option, as the data; the barks are not sent | the Hooded One fix (the tree's talk is the summoned Una's); the S→C message that plays an NPCTextAudio is still unknown |
 | Leitis | (no options listed) | 317: t226–t234; 318 (Ogham Village): t224–t225 | yes (camp; quest object in G1_13_2) | complete |
 | Mortimer | Lurking Creatures, Introduction, The Mad Wolf, Thanes (the Rise of the Abyssal league) | 295 DogTrader: t213–t223 | no: the wiki says he is no longer in Clearfell; the camp's `DogTrader_Entrance` is client-only | matches the wiki |
-| Lachlann the Lost | Introduction, Praetor Draven, Uprising, Ogham, Before Phaaryl, Asinia The Consort, Draven Defeated, Asinia Defeated | 299 `Metadata/Monsters/NPC/BitterGuy`: t251–t263 (and The Gate, Family Reunion) | **no**: placed by G1_7, but a monster-shaped NPC (see "Per NPC") | open: needs a writer for a Monster with NPC, InteractionAction, ControlZone, SectorEvents and a shared timer, and the click to talk instead of attack; the gate opens by its blockers meanwhile |
-| Delwyn | (Hunting Grounds; dialogue not listed) | 693 `Metadata/Monsters/NPC/Torment/TormentNPC`: t1588–t1604 | **no**: placed by G1_11, monster-shaped | open, as Lachlann |
+| Lachlann the Lost | Introduction, Praetor Draven, Uprising, Ogham, Before Phaaryl, Asinia The Consort, Draven Defeated, Asinia Defeated | 299 `Metadata/Monsters/NPC/BitterGuy`: t251–t263 (and The Gate, Family Reunion) | **fixed** (2026-12-01): placed by G1_7 and written as a monster-shaped NPC ("Which object, which options") | regenerate `server-objects.json`; check live that his 13 options show and a click talks |
+| Delwyn | (Hunting Grounds; dialogue not listed) | 693 `Metadata/Monsters/NPC/Torment/TormentNPC`: t1588–t1604 | **fixed**, as Lachlann (placed by G1_11) | as Lachlann (17 options) |
 | Cemetery glyphs (Asinia's Proclamation, Draven's Dictum, Grieving Epitaph, Sorrowful Memoriam) | the Cemetery's "Environmental lore" | 671–674: one Gossip each | **fixed**: placed by the generated G1_7 but dropped (no row) | regenerate `server-objects.json` |
 | Other generated Act 1 glyphs (Notice of Amnesty, Ogham Village signpost, the Manor's orders and Geonor's journals) | – | 313, 964, 320–324 | **fixed**, as the Cemetery's | as above |
-| Act 1 glyphs no generation places | – | OldForestGlyph1, RedValeGlyph1, GrimTangleGlyph1–3, VillageGlyph1, BurningVillageGlyph1, LachlannDroppedLetter1, LachlannGraveGlyph, ClearfellPosting1/2, TheCountessLetterGlyph | no | the generation places none of them (seed 1 for every Act 1 area, seeds 2–6 for most); what places them is not found |
+| Act 1 glyphs no generation places | – | OldForestGlyph1, RedValeGlyph1, GrimTangleGlyph1–3, VillageGlyph1, BurningVillageGlyph1, LachlannDroppedLetter1, LachlannGraveGlyph, ClearfellPosting1/2, TheCountessLetterGlyph | no | searched 2026-12-01: every `.arm` / `.tgr` under `Metadata/Terrain/Gallows/Act1/` and `.arm` under the woods folders (1424 files) and every `.tdt` there (3478) names an NPC type only where the generation already places it, with one exception: VillageGlyph1 is in `1_13/Rooms/Unique/story_glyph_01.arm`, which 1_13's `generate.rs` lists but no `village_*.dgr` node names (the generation does not place it, seeds 1–3 of G1_13_1 / G1_13_2). The others are in no room or tile of these folders, nor in a captured area: not served |
 | Shambrin | Introduction, Balbala the Traitor, Blindness, The Faridun, Risu, The Hooded One, Zarka, Asala, Jamanra | 330: all, plus the quest and reward rows | yes (later file) | complete |
 | Zarka, Sekhema Asala, Risu | (no options listed) | 331, 338, 360/361 | yes | – |
 | Servi, Oswald, Alva (Act 3) | Servi: Introduction; Oswald: Explorer's Guide (journal); Alva: none in Act 3 | 407, 403 (+ OswaldDeathJournal 558), 393 and its variants | yes | complete |
@@ -162,8 +202,19 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 ## Open
 
 - What the real server does on a click on an NPC with no option (the tree's Hooded One): we open the dialogue
-  (`0xa3` `0xff`) and the client shows it empty. The NPC component's "has dialogue" byte (sent 1) may be what the real
-  server clears; not found in build 26744644. His barks (NPCTextAudio 7704–7706) need the S→C message that plays an
-  NPCTextAudio on an object, not yet found.
+  (`0xa3` `0xff`) and the client shows it empty. The NPC component's creation data (reader `0x141da3f80`): the first
+  byte against the component's `+0x20` (built 1, `0x141da3930`; a change calls its vtable `+0xc8` / `+0xc0`), the
+  second against `+0x21`, seeded from the type's `marker_enabled` (vtable `+0xd0` on a change); what `+0xc0`/`+0xc8`
+  do (talkable?) was not followed.
+- **Barks: the S→C message that plays an NPCTextAudio on an object is not found** (searched 2026-12-01). What the
+  client files show: the barks the task named are client script calls — Lachlann's `PlayTextAudio(
+  LachlannWildGetOnWithIt_Random, …)` in his client `on_timer_idle_talking_timer` (the server owns the `idle_talking`
+  state and the shared timer, and starts neither in any file), Delwyn's in client Functions the server calls with the
+  player (`PlayFirstEncounterLineStory` …; the Functions call message is not known), Finn's leaving line in his
+  `on_state_depart_1` (now sent: an option's own `SetStateTo`), the bosses' in their skill events (wave 75). The tree
+  Hooded One's 7704–7706 are in no script of the bundles, so the real server must play them with its own message.
+  Leads in the client: `0x141716660` queues text audio for an entity (from the dialogue code `0x14012a2f0` /
+  `0x14012e700`), `0x141746f60` resolves an NPCTextAudio Id or a `_Random` group; the world handler's case that calls
+  either was not found.
 - `TalkReach` 6 cells is ours; NPC.ot's InteractionAction has `interaction_distance_override = 15` (unit not checked).
 - The IdentifyAll sound and an "items identified" chat line (PoE1 sends ClientStrings `IdentifyItemsChatMessage`).

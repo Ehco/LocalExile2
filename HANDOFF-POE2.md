@@ -260,6 +260,9 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
       ([poe2-npcs.md](Agents/docs/poe2-npcs.md)). Since 2026-12-01 it also runs `lg.ps1 poe2 objects` (every Act 1
       area; needs the Steam bundles and Tools/ooz; `POE2_ACT1_GENERATED=0` skips it) and writes the NPCs the generated
       areas place (41 types: the Cemetery's, the Hunting Grounds' and the Manor's story glyphs join).
+    - Rerun it after the monster-shaped NPCs (2026-12-01): types with shared timers are no longer left out and a type
+      with a Monster component carries its MonsterVarieties row (`"monster"`), so Lachlann the Lost (G1_7) joins (42
+      types) and Delwyn (G1_11) is written. An older file leaves both out ("components … not written").
     - With `POE2_EXTRA_OBJECTS=later` (or `=<file>` of types; waves 90, 99) it writes the types the generation places
       past Act 1 (`lg.ps1 poe2 objects later`: every later area and the endgame hub) with Act 1's to **`data/poe2/server-objects-later.json`**
       (`POE2_OBJECTS_OUT` overrides; `server-objects.json` stays as it is), with each vendor's `shop`, `shopRow` and

@@ -94,7 +94,7 @@ public sealed partial class InstanceSessionPoe2
                 if (added.Contains(appear))
                 {
                     _objects[i] = _objects[i].ForFlags(_questFlags);
-                    yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].TypePath), _objects[i].Blob());
+                    yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
                     continue;
                 }
             }
@@ -126,7 +126,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> ObjectAgain(int i)
     {
         yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
-        yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].TypePath), _objects[i].Blob());
+        yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
     }
 
     // Activates the area's waypoint for the character: its list (saved through the callback) and the client's bitset
