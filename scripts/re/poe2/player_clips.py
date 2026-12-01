@@ -41,7 +41,8 @@ Out:
   "characters": {ACT file: {stance: {key: index into "chains"}}},
   "chains": [[[{"clip": "timeline|clip", "min_duration", ...}, ...] per chain part (`then`)], ...],
   "stanceParents": {ACT file: {stance: parent stance}},
-  "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...]}},
+  "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...]}} (lock: the clip's
+  lock_cancelling windows, within which the client does not let another action cancel this one),
   "gaps": [...].
 Nothing is guessed: what this cannot resolve is listed in "gaps".
 """
@@ -367,7 +368,16 @@ def clip_timing(timeline, clip):
     events = events_of(anims, clip) or []
     contact = sorted(int(round(float(e["time"]) * 1000)) - begin for e in events
                      if e.get("name") == "contact" and isinstance(e.get("time"), (int, float)))
-    return {"length": end - begin, **({"contact": contact} if contact else {})}, None
+    # The lock_cancelling windows (LockCancellingEventType, name hash 0xb566): the action's "may it be cancelled now"
+    # (vtable +0x290, base 0x141986ba0) is false from an event's time to its end_time (the event's vtable +0x48), and
+    # "past the lock" (+0x2a0, 0x141986e80 with +0x2a8 0x141986ef0) is the clip time from the last one's start.
+    lock = sorted([int(round(float(e["time"]) * 1000)) - begin, int(round(float(e["end_time"]) * 1000)) - begin]
+                  for e in events if e.get("name") == "lock_cancelling"
+                  and isinstance(e.get("time"), (int, float)) and isinstance(e.get("end_time"), (int, float)))
+    for e in events:
+        if e.get("name") == "lock_cancelling" and not isinstance(e.get("end_time"), (int, float)):
+            GAPS.append({"where": f"{timeline}|{clip}", "reason": "a lock_cancelling event without an end_time"})
+    return {"length": end - begin, **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {})}, None
 
 
 # ---- main ---------------------------------------------------------------------------------------------------------

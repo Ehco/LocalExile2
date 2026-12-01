@@ -56,6 +56,7 @@ public sealed partial class InstanceSessionPoe2
             var from = Walk.Cell(now);
             return ReAimHeld(absolute.SkillId, (absolute.X - from.X, absolute.Y - from.Y), now);
         }
+        if (ReadReleaseSkill(message) is uint letGo) ReleaseQueuedUse(letGo);
         if (ReadReleaseSkill(message) is uint key && (_held?.SkillId == key || _heldCast?.SkillId == key))
         {
             _held = null;
@@ -196,6 +197,7 @@ public sealed partial class InstanceSessionPoe2
             NoteHeavyStunWindow(skillId, now);   // the action's heavy stun window (InstanceSessionPoe2.Stun.cs)
             // The client's current action now (PlayerProjectileHit; the engine's echoes note it as they go out).
             NoteClientAction(skillId, Math.Max(now, _attackFreeAt));
+            NotePlayerAction(skillId, now);   // the action queue's current action (InstanceSessionPoe2.ActionQueue.cs)
             if (_player.Skills?.Any(s => s.Id == skillId) != true) continue;
             // The client stands where the action starts; other per-frame work may have walked the estimate past the
             // last action's end before the next one was dated back to it (HeldStartTime).
@@ -212,9 +214,11 @@ public sealed partial class InstanceSessionPoe2
     // (dot product below 0, 0x141e5e33c-0x141e5e356); then it is cancelled when its own gates allow (0x141e5e379-
     // 0x141e5e40d) and the player walks. A stop (0, 0) cancels nothing. A melee attack still walking into reach is left
     // to the older rule (the move ends it where the approach had got).
+    // Within the action's lock_cancelling window even a move against the facing keeps it (0x141e5e3e6, its vtable
+    // +0x290; InstanceSessionPoe2.ActionQueue.cs).
     private bool MoveKeepsAction(int dx, int dy, double now) =>
         now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Stop != a.From && now < a.Arrive)
-        && (long)dx * _actionFacing.X + (long)dy * _actionFacing.Y >= 0;
+        && ((long)dx * _actionFacing.X + (long)dy * _actionFacing.Y >= 0 || PlayerActionLocked(now));
 
     // A use while a heavy stun or a freeze holds the player. The client still sends its input (live 2026-11-30
     // gateway.log 18:32:16.453: a fresh press of Chaos Bolt on 0x1086 during the stun of 15.252-17.264, held until the

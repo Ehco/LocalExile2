@@ -177,7 +177,10 @@ public class InstanceCombatPoe2Tests
         session.Handle(PunchZombie, 0);
         session.Handle(Release, 0);   // the client lets go at once
         Assert.Equal(2, session.Tick(0.55).Count);                     // the action hit and the life
-        session.Handle(PunchZombie, 0.6);    // the first swing ends at 0.196 + 0.606; the second hits 0.303 s later
+        // The first swing ends at 0.196 + 0.606; the second press, of the same skill, waits for it (the client's queue,
+        // InstanceSessionPoe2.ActionQueue.cs): its 0x1c8 goes out at the first frame after 0.802, and it hits 0.303 s later.
+        Assert.Empty(session.Handle(PunchZombie, 0.6));
+        Assert.Single(session.Tick(0.81), m => m[0] == 0x01 && m[1] == 0xc8);
         Assert.Empty(session.Tick(1.05));
         Assert.Equal(2, session.Tick(1.15).Count);
     }
