@@ -723,8 +723,36 @@ public sealed partial class InstanceSessionPoe2
         if (_slots.TryGetValue(slot, out uint old)) { _slots.Remove(slot); changed.Add(old); }
         if (skillId != 0 && SkillIds.Contains(skillId)) { _slots[slot] = skillId; changed.Add(skillId); }
         if (changed.Count > 0) _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | s.Value)).Order()]);
-        return changed.Count == 0 ? [] :
-            [InstanceProtocolPoe2.SkillList([.. changed.Distinct().Select(id => (id, SlotMask(id)))], merge: true)];
+        return changed.Count == 0 ? [] : [SkillListUpdate(changed)];
+    }
+
+    // The ids the client's skill list (S→C 0x66) holds: the last full list's, and the ids added since. On build 26744644
+    // the local player's 0x66 case (0x142116218) sends a merge (merge byte != 0) to 0x142148430, which binary-searches
+    // each entry by id in the list at +0x140 and only overwrites the one it finds: an id the list lacks is copied to the
+    // vector's end without growing it, so it is lost. A full list (merge 0) goes to 0x142148000, which clears the list and
+    // inserts every entry in id order; both then refresh the skill bar (0x1421246e0). A skill learned in the session
+    // (a gem cut, a weapon's skill) therefore needs a full list: with a merge it stayed out of the skill bar and the
+    // picker until the next area's full list (live 2026-11-30: Rolling Slam cut at 19:17:23, bound only after the change
+    // of area at 19:19:12).
+    private readonly HashSet<uint> _skillListIds = [];
+
+    /// <summary>The skill list's entries for <paramref name="changed"/> skills with their slot masks: a merge when the
+    /// client's list has them all, else the full list with them added (the ones it had stay, as a merge leaves them).</summary>
+    private byte[] SkillListUpdate(IEnumerable<uint> changed)
+    {
+        var ids = changed.Distinct().ToList();
+        return ids.All(_skillListIds.Contains)
+            ? InstanceProtocolPoe2.SkillList([.. ids.Select(id => (id, SlotMask(id)))], merge: true)
+            : FullSkillList(_skillListIds.Union(ids));
+    }
+
+    /// <summary>The full skill list (0x66, merge 0) of <paramref name="ids"/>, which the client's list then holds.</summary>
+    private byte[] FullSkillList(IEnumerable<uint> ids)
+    {
+        var list = ids.Distinct().Order().ToList();
+        _skillListIds.Clear();
+        _skillListIds.UnionWith(list);
+        return InstanceProtocolPoe2.SkillList([.. list.Select(id => (id, SlotMask(id)))]);
     }
 
     private IEnumerable<uint> SkillIds => (_player.Skills ?? []).Select(s => s.Id);
@@ -825,7 +853,7 @@ public sealed partial class InstanceSessionPoe2
         .. StashMessages(),
         InstanceProtocolPoe2.EnterArea(StashTabs(), PlayerId),
         InstanceProtocolPoe2.FrameLength(FrameMs),
-        InstanceProtocolPoe2.SkillList([.. SkillIds.Select(id => (id, SlotMask(id)))]),
+        FullSkillList(SkillIds),
         // With a weapon in hand, the Actor's weapon records again (0x324): the client resets them after the creation
         // blob, which greys the weapon's own attack (wave 28). The off hand's too (wave 39).
         .. EnterWeaponRecords(),
