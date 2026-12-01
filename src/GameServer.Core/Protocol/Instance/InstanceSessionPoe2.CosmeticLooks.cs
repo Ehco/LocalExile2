@@ -21,8 +21,7 @@ public sealed partial class InstanceSessionPoe2
     // The stat keys the worn cosmetics last gave the player (sent as 0 once no longer worn).
     private IReadOnlyList<(uint Key, int Value)> _cosmeticStats = [];
 
-    /// <summary>A pet beside the player: its object id, Pet slot, side (+1 slot 18, −1 slot 19), walk, goal (null:
-    /// standing) and when its route was last planned.</summary>
+    /// <summary>A pet beside the player: its object id, Pet slot, side (+1 slot 18, −1 slot 19), walk and goal.</summary>
     private sealed class SpawnedPet
     {
         public uint Id;
@@ -30,22 +29,15 @@ public sealed partial class InstanceSessionPoe2
         public int Side;
         public required MonsterWalk Walk;
         public (int X, int Y)? Goal;
-        public double PlannedAt = double.NegativeInfinity;
         public required Poe2CosmeticLooks.PetType Type;
     }
 
     private readonly List<SpawnedPet> _pets = [];
 
     /// <summary>A pet walks after the player once it is farther than this (cells), to a spot <see cref="PetDistance"/>
-    /// beside the player. Ours: the follow distances are the server's PetAi (the client has a <c>ServerPetAi</c> name
-    /// only), and neither the .ot (PetAi keys: idle_relaxed_chance, disable_idle_relaxed_repeat,
-    /// disable_move_during_idle_relaxed_in_hideout, parsers <c>0x141ddac20</c> / <c>0x141ddac80</c>), Stats nor
-    /// GameConstants give them.</summary>
+    /// beside the player.</summary>
     public const double PetLeash = 14;
     public const int PetDistance = 6;
-
-    // The movement_velocity_+permyriad the pets were last sent (their blob's or a 0x1d3's).
-    private int _petPermyriad;
 
     /// <summary>The pets in the area: (object id, Pet slot, type path).</summary>
     public IReadOnlyList<(uint Id, byte Slot, string Type)> Pets
@@ -111,7 +103,6 @@ public sealed partial class InstanceSessionPoe2
         _pets.Clear();
         var player = (_player.GridX, _player.GridY);
         if (InWorld) player = Walk.Cell(_petClock);
-        _petPermyriad = PlayerMovementPermyriad;
         foreach (var (slot, type) in table.Pets(worn))
         {
             if (!PetObjectPoe2.CanSerialize(type.Components, type.SharedTimers))
@@ -124,11 +115,11 @@ public sealed partial class InstanceSessionPoe2
             var pet = new SpawnedPet
             {
                 Id = _nextItemId++, Slot = slot, Side = side, Type = type,
-                Walk = new MonsterWalk(cell.X, cell.Y, PetObjectPoe2.Speed(_petPermyriad)),
+                Walk = new MonsterWalk(cell.X, cell.Y, PetSpeed()),
             };
             _pets.Add(pet);
             var obj = new PetObjectPoe2(cell.X, cell.Y, PlayerId, type.Components,
-                SharedStates: [.. type.SharedStates.Select(s => s.Default)], MovementPermyriad: _petPermyriad);
+                SharedStates: [.. type.SharedStates.Select(s => s.Default)]);
             CosmeticLog?.Invoke($"pet 0x{pet.Id:x} {type.Type} (Pet row {type.Row}, slot {slot}) at ({cell.X}, {cell.Y})");
             yield return InstanceProtocolPoe2.CreateObject(pet.Id, InstanceEntities.ObjectTypeHash(type.Type), obj.Blob());
         }
@@ -137,12 +128,8 @@ public sealed partial class InstanceSessionPoe2
     // The last time the pets were ticked: where the player is when a pick respawns them.
     private double _petClock;
 
-    /// <summary>The player's final movement_velocity_+permyriad as the client has it now: its stat list's, plus the
-    /// sprint's increase while sprinting (the sprint's 0x1d3, <see cref="SprintStats"/>).</summary>
-    private int PlayerMovementPermyriad => MovementPermyriad + (_sprinting ? SprintMovementPercent * 100 : 0);
-
-    /// <summary>The speed the client walks the pets at now (cells/s), which the server's estimate of them keeps.</summary>
-    public double PetSpeed { get { lock (_lock) return PetObjectPoe2.Speed(_petPermyriad); } }
+    // A pet keeps up with the player: Pet.ot's base_speed (the player's default walk speed), or the player's when faster.
+    private double PetSpeed() => Math.Max(DirectionWalk.DefaultSpeed, Walk.Speed) * 1.15;
 
     // Where a pet stands by the player: PetDistance cells to its side, on the walk map; the player's cell when blocked.
     private (int X, int Y) PetSpot((int X, int Y) player, int side)
@@ -151,73 +138,24 @@ public sealed partial class InstanceSessionPoe2
         return _walkable is { } walkable && !walkable(spot.X, spot.Y) ? player : spot;
     }
 
-    // Each tick, the pets follow the player (live 2026-12-01: a LandSharkPet "kept teleporting"). The client does not
-    // move a pet itself: its PetAi component (vtable 0x1434e8a80) only reads the owner (0x141ddc120), resolves it
-    // (0x141ddb7b0 → 0x141ddbb80, which hooks the StatTracking stats) and has no movement; the walk is the server's, a
-    // 0x64 direction move as a monster's (MonsterWalk). Two things made it jump:
-    // - its speed: the estimate ran at the player's speed × 1.15 (85 cells/s live) while the client walked the pet at its
-    //   own 37 (PetObjectPoe2.Speed, no movement stat sent), so the client fell behind until a 0x64 came from 46 cells or
-    //   more off, which the client's 0x64 case hard-sets (0x1421593c8). Now the pet carries the player's
-    //   movement_velocity_+permyriad (sprint included), sent again whenever it changes, and the estimate walks at the
-    //   speed the client computes from it;
-    // - the walk stopped at every waypoint of its route (a stop 0x64, then a new move one frame later). Now it stops only
-    //   at its spot beside the player; between waypoints it walks on, the route planned again every
-    //   MonsterWalk.CorrectionSeconds and when the waypoint is reached, and the estimate carries on past a waypoint as the
-    //   client does (MonsterWalk.Overrun) instead of waiting there for the next frame.
-    // A pet with no route to the player (cut off by the walk map) is put beside it (0x1dd), the only way there.
+    // Each tick: a pet farther than PetLeash from the player walks (0x64, as a monster) to its spot beside the player,
+    // the route planned again as the player moves; it stops there.
     private IEnumerable<byte[]> PetTick(double now)
     {
         _petClock = now;
         if (_pets.Count == 0) yield break;
-        int permyriad = PlayerMovementPermyriad;
-        if (permyriad != _petPermyriad)
-        {
-            _petPermyriad = permyriad;
-            foreach (var pet in _pets) yield return InstanceCombatPoe2.StatsUpdate(pet.Id, PetObjectPoe2.StatList(permyriad));
-        }
-        double speed = PetObjectPoe2.Speed(_petPermyriad);
         var player = Walk.Cell(now);
         foreach (var pet in _pets)
         {
-            // Past its waypoint the client walks on in the direction until the next move (a wall stops it there).
-            if (pet.Walk.Overrun(now) is { } on
-                && (_walkable is not { } open || open((int)Math.Round(on.X), (int)Math.Round(on.Y))))
-                pet.Walk.WalkOn(on, now);
+            if (pet.Walk.Tick(now) is { } arrived) { pet.Goal = null; yield return SendWalk(pet.Id, pet.Walk, arrived, now); }
             var at = pet.Walk.Cell(now);
             if (pet.Goal is null && Distance(at, player) <= PetLeash) continue;
-            // Planned again on the correction's beat (so each correction carries a fresh route), and at once when standing,
-            // at the waypoint, or at a new speed.
-            bool due = now - pet.PlannedAt >= MonsterWalk.CorrectionSeconds - 1e-9;
-            if (!due && pet.Goal is not null && pet.Walk.Walking && now < pet.Walk.Arrive && pet.Walk.Speed == speed) continue;
-            if (due) pet.PlannedAt = now;
-            pet.Walk.Speed = speed;
             var goal = PetSpot(player, pet.Side);
+            if (pet.Goal is { } g && Distance(g, goal) < 3 && pet.Walk.Walking) continue;
             pet.Goal = goal;
             var next = _walkable is { } walkable ? GridPath.Next(walkable, at, goal, 1, body: 1) : goal;
-            if (next == at)
-            {
-                if (Distance(at, goal) <= 1)
-                {
-                    // At its spot: it stands until the player is out of the leash again.
-                    pet.Goal = null;
-                    if (pet.Walk.Stop(now) is { } stop) yield return SendWalk(pet.Id, pet.Walk, stop, now);
-                    continue;
-                }
-                foreach (var m in PutPetBeside(pet, goal, now)) yield return m;
-                continue;
-            }
+            pet.Walk.Speed = PetSpeed();
             if (pet.Walk.Go(next, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(pet.Id, pet.Walk, order, now);
         }
-    }
-
-    // A pet put on its spot: its walk stopped first (the client keeps walking a stored direction), then 0x1dd.
-    private IEnumerable<byte[]> PutPetBeside(SpawnedPet pet, (int X, int Y) spot, double now)
-    {
-        if (pet.Walk.Stop(now) is { } stop) yield return SendWalk(pet.Id, pet.Walk, stop, now);
-        pet.Walk.Place(spot, now);
-        pet.Walk.Synced(now);
-        pet.Goal = null;
-        CosmeticLog?.Invoke($"pet 0x{pet.Id:x}: no route to the player, put at ({spot.X}, {spot.Y})");
-        yield return InstanceMovementPoe2.Teleport(pet.Id, spot.X, spot.Y);
     }
 }
