@@ -272,6 +272,7 @@ public sealed partial class InstanceSessionPoe2
                 // Bolt is cast while moving).
                 CancelAttack(now, dropCasts: false);
                 _approach = null;
+                _clientActionEnds = Math.Min(_clientActionEnds, now);   // its later projectile hits name the clone
                 // The client cancelled its action and walks now; a stun or a freeze still holds it (HoldWalk).
                 if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
             }
@@ -689,7 +690,7 @@ public sealed partial class InstanceSessionPoe2
         ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
         yield return TrackHit(a.Attack.Projectile
             ? ProjectileHitAction
-                ? InstanceSkillsPoe2.ProjectileHit(PlayerId, MonsterId(a.Monster), shotFlags, angle)
+                ? PlayerProjectileHit(a.SkillId, MonsterId(a.Monster), shotFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), shotFlags, angle, sequence: null)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
         foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now)) yield return m;

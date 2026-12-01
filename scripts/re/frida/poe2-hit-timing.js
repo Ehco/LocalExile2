@@ -8,7 +8,7 @@
 // "Hit timing tool"; each guarded on its first bytes, so another build refuses to start instead of crashing):
 //   0x142159130  Actor message handler (actor, message): message id at +8. k "net_action" for 0x1c8 (object +0x10,
 //                skill id u32 +0x34, sequence u16 +0x38), k "net_hit" for 0x1cd (hit = message +0x20: sequence u16
-//                +0x90, apply-now u8 +0x98, target id u32 +0x94). This is the moment the message is read.
+//                +0x90, detach index u8 +0x92 (0: the current action), apply-now u8 +0x98, target id u32 +0x94). This is the moment the message is read.
 //   0x141e4d4d0  StartAction (actor, &action, &cell) → al: accepted. k "start": the action's id u16 +0x120, sequence
 //                +0x122, flags +0x142, skill id (skill +0xf8 → +0x40), the caller (net: the 0x1c8 case; local: the
 //                client's own use of a skill), and on return whether it is now current (Actor +0x238) or queued (+0x248).
@@ -96,7 +96,7 @@ Interceptor.attach(at('0x142159130'), { onEnter(args) {
     } else if (id === 0x1cd) {
       const hit = msg.add(0x20);
       out({ k: 'net_hit', obj: entityId(args[0]), msgObj: msg.add(0x10).readU32(), target: hit.add(0x94).readU32(),
-            seq: hit.add(0x90).readU16(), now_flag: hit.add(0x98).readU8() });
+            seq: hit.add(0x90).readU16(), index: hit.add(0x92).readU8(), now_flag: hit.add(0x98).readU8() });
     }
   } catch (e) { send({ k: 'error', where: 'handler', error: String(e) }); }
 } });
@@ -160,7 +160,7 @@ Interceptor.attach(at('0x141e5b410'), { onEnter(args) { onEvent(args[0], args[2]
 Interceptor.attach(at('0x141e56ae0'), { onEnter(args) {
   try {
     const hit = args[1];
-    out({ k: 'hit_in', obj: entityId(args[0]), target: hit.add(0x94).readU32(), seq: hit.add(0x90).readU16(),
+    out({ k: 'hit_in', obj: entityId(args[0]), target: hit.add(0x94).readU32(), seq: hit.add(0x90).readU16(), index: hit.add(0x92).readU8(),
           now_flag: hit.add(0x98).readU8(), current: action(args[0].add(0x238).readPointer()) });
   } catch (e) { send({ k: 'error', where: 'hit_in', error: String(e) }); }
 } });

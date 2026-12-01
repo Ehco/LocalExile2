@@ -461,12 +461,37 @@ action's `+0x450` / `+0x458` calls, the hit-dealt signal with the action (`+0x54
 (vtable `+0x7a0`; base copy constructor `0x14197a7b0` copies the id `+0x120` and sequence `+0x122`, zeroes `+0x124`,
 shares the counter `+0x188`) and `0x141987cd0` (index into `+0x124`, flag `+0x144` |= 2, pushed on `+0x270`), with the
 index from the counter (`0x14142b780` → `0x141987ee0`: created at {1, 0}, returns byte + 1, so 2 for the first clone).
-The clone owns what outlives the cast (a projectile). Live, every player spell hit reached the package with a null
-action (`poe2-hit-timing.js`, the server sent kind `0x01`); GGG's PoE1 server names index 2 on a bow shot's hit. The
-server now sends the player's projectile hits as kind `0x31`, sequence `0xffff`, index 2
-(`InstanceSkillsPoe2.ProjectileHit`; `Game_POE2_PROJECTILE_HIT_ACTION=0` for the old kind `0x01`). Which action class
-the spell projectiles use, and that it is its clone that plays the projectile's `impact_01` (Spark:
-`spark_projectile.ao`, `Projectiles` row 17), is not traced statically: to check live.
+Live, every player spell hit reached the package with a null action (`poe2-hit-timing.js`, the server sent kind
+`0x01`); GGG's PoE1 server names index 2 on a bow shot's hit.
+
+*The clone is short-lived* (second pass, live `logs/combat-client-20261201b.log`, Spark, 803 hits). A clone is in
+`+0x270` only until it finishes (`Finish` `0x141987e30` sets `+0x144` bit 4); the Actor's update then flushes and
+erases it (`0x141e52624`: vtable `+0x110` = `0x141e5a7c0`, erase at `0x141e5a8db`). The generic ProjectileAction volley
+(`0x141b19bd0`) detaches a clone only when vtable `+0x818` (`0x141b16990`: spiral or sequential firing stats) says so,
+with index = the parent's `+0x124` + 1 (`0x141b19edf`), and finishes it right after firing (`0x141b19f6d`) unless
+`0x141b2d7d0` keeps it for a sequential volley; Spark's index-2 clone comes from the counter path of its own action
+class (not decoded). The clone is made in the animation pass of the contact frame, after that frame's messages (each
+hit sent with the release logs `hit_in` before the frame's `contact` event). Live, an index-2 hit found the clone only
+from the contact to 110–160 ms after it (141 of 803); the release's
+own hits (zero flight: a monster beside the player) came before it and the farther hits after it, all with no
+action. Without an action the handler passes a zeroed stats pair (`0x141e56c00`) instead of the skill's
+(`0x141980eb0`; Spark's stats include `damage_hit_effect_index` 1009): no hit effect. The cast itself was the current
+action (`+0x238`, sequence `0xffff`, Spark) at 786 of the 803 hits. The clone and the cast share the action id
+(`+0x120`), the skill (`+0xf8`) and the sequence, so the stats, the action's hit calls (all 100 projectile action
+vtables have `+0x450` = `0x14010c9b0`, a no-op; `+0x458` is the base `0x141a4c6e0` in 97) and the hit events
+(`0x141e5ebd0`: the Actor's table `+0x450` by action id) are the same with either. A queued hit (kind bit 0 clear,
+queued in `+0x288` at `0x141e56ccb`, sorted by (sequence, index, `+0x93` & 0x1f, target) `0x141993040`) does not help:
+at the action's hit point (`0x14197d780`, key byte = skill part << 5 | the action's counter `+0x141`) or end
+(`0x141e5a7c0`) the queue's pass (`0x141e56e20` → `0x141e57020`) plays only entries with bit 0 set; an unconfirmed one
+goes to Actor vtable `+0x320` (`0x14010c9b0`) or stays until a confirming message (Actor case `0x14215a7d4` →
+`0x141e567d0`, key + apply flag), which looks the action up as the hit itself does.
+
+So the server binds a player projectile's hit to the cast while a cast of that skill is the client's current action
+(kind `0x11`, sequence `0xffff`: `InstanceSessionPoe2.PlayerProjectileHit`), and to the first clone (kind `0x31`,
+index 2, `InstanceSkillsPoe2.ProjectileHit`) once the action has ended or a move has dropped it
+(`Game_POE2_PROJECTILE_HIT_CAST=0`: always the clone; `Game_POE2_PROJECTILE_HIT_ACTION=0`: kind `0x01`). A hit after
+both the cast and the clone have ended still plays with no action. Not decoded: what the projectile itself draws on
+contact (Spark's `impact_01`, `spark_projectile.ao`), and Spark's own action class (its clone's 110–160 ms life).
 
 **Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
 u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`

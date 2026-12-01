@@ -274,8 +274,8 @@ public sealed partial class InstanceSessionPoe2
         if (CombatRules && !PlayerAttackRoll(i, _attackSkillInFlight, from, now, ref damage)) yield break;
         yield return TrackHit(melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
-            : ProjectileHitAction   // a projectile's: the cast's detached clone (InstanceSkillsPoe2.ProjectileHit)
-                ? InstanceSkillsPoe2.ProjectileHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
+            : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)
+                ? PlayerProjectileHit(_attackSkillInFlight, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun)) yield return m; }
