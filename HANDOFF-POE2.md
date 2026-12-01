@@ -211,7 +211,10 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      `bosses.json` the Gateway logs "no bosses" and places none.
    - **Monster skills** (wave 96, used only with `Game_POE2_MONSTER_SKILLS=1`): after `monster_varieties.py` and
      `bosses.py` (it reads both), `python scripts/re/poe2/monster_skills.py` writes `data/poe2/monster-skills.json`
-     (123 monsters, 303 skills). It exists here.
+     (123 monsters, 303 skills). It exists here. Since 2026-11-30 a delayed blast also carries `released` (its effect's
+     MiscAnimated, .ao, detonation and length; only the Vile Hag's UrchinCollectorDelayedBlast today), which the script
+     reads from the effect's .ao through `animation_clips.py`; an older file still loads, and the blast then hits at the
+     cast's contact as before (PORTING-POE2.md, "Hit timing from animation data", *Released effects*).
    - **Animation clips** (hit timing): after `monster_varieties.py` (it reads `monster-varieties.json` and
      `-later.json` when present), `python scripts/re/poe2/animation_clips.py ["<install>\Bundles2"]` (or `POE2_BUNDLES`)
      writes `data/poe2/animation-clips.json` (645 varieties, 741 rigs, 16866 clips, 2.5 MB; a few minutes on a cold

@@ -30,12 +30,21 @@ public sealed class Poe2MonsterSkills
 
     public sealed record MobileStateData(string State, int Value);
 
+    /// <summary>
+    /// An effect the cast releases at its contact and that lands later (PORTING-POE2.md, "Hit timing from animation
+    /// data", released effects): the server places the MiscAnimated <paramref name="Misc"/> (.ao <paramref name="Ao"/>) at
+    /// the target, its default clip detonates at <paramref name="ContactMs"/> (its `contact`) and ends at
+    /// <paramref name="LengthMs"/>; <paramref name="ArtRadius"/> is MiscAnimated column 4, the radius in world units the
+    /// art is drawn for. The Vile Hag's UrchinCollectorDelayedBlast: HagDelayedBlast, contact 1470 of 2670 ms, 300.
+    /// </summary>
+    public sealed record ReleasedData(string Misc, string Ao, int ContactMs, int LengthMs, int ArtRadius);
+
     /// <summary>A GrantedEffects entry of the variety (as bosses.json's skills) with its role ("move", "part", "death"),
     /// the parts a move triggers, and its projectile, spell damage and summon.</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, string Role = "move", string[]? Parts = null, ShotData? Projectile = null, SpellData? Spell = null,
-        SummonData? Summon = null)
+        SummonData? Summon = null, ReleasedData? Released = null)
     {
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;
 
@@ -213,6 +222,11 @@ public sealed class Poe2MonsterSkills
         double spellRange = Poe2Monsters.BaseShotCells * (100 + s.Stat("spell_maximum_action_distance_+%")) / 100.0;
         double reachExtra = s.Stat("attack_maximum_action_distance_+");
         double radius = RadiusOf(source, s);
+        // A released effect without a radius stat of its own: the radius its art is drawn for (MiscAnimated column 4, world
+        // units; the Hag's 300, 27.6 cells), not DefaultAreaUnits. The real server's radius is not in the data.
+        var released = s.Released ?? parts.Select(p => p.Released).FirstOrDefault(r => r is not null);
+        if (released is { ArtRadius: > 0 } art && source.Stat("active_skill_base_area_of_effect_radius", s.Stat("active_skill_base_area_of_effect_radius")) == 0)
+            radius = art.ArtRadius / InstanceSessionPoe2.UnitsPerCell;
         MonsterMoveKind kind;
         double min = 0, max;
         bool fromReach = false;
@@ -267,6 +281,7 @@ public sealed class Poe2MonsterSkills
             SummonVariety = s.Summon?.Variety,
             SummonCount = s.Summon?.Count ?? 0,
             TeleportExtraCells = s.Stat("teleport_additional_distance_between_self_and_target"),
+            Released = released,
             Ground = new[] { s }.Concat(parts).FirstOrDefault(x => x.Active == InstanceSessionPoe2.GroundEffectSkillKind
                 && x.Stats?.Keys.Any(k => k.StartsWith("ground_", StringComparison.Ordinal) && k.EndsWith("_art_variation", StringComparison.Ordinal)) == true),
         };
@@ -326,6 +341,12 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     /// <summary>The ground it leaves at its target (its own or a part's monster_cast_ground_effect_location with a
     /// ground_*_art_variation stat: the Cultist Witch's tar, the crab matriarch's caustic ground).</summary>
     public Poe2MonsterSkills.Skill? Ground { get; init; }
+    /// <summary>The effect the move releases at its contact and that detonates later (a delayed blast), or null: its hit
+    /// lands at the contact + <see cref="Poe2MonsterSkills.ReleasedData.ContactMs"/>, not at the cast's contact.</summary>
+    public Poe2MonsterSkills.ReleasedData? Released { get; init; }
+
+    /// <summary>Seconds from the cast's contact (the release) to the hit: the released effect's detonation, else 0.</summary>
+    public double LandsAfterSeconds => Released is { } r ? r.ContactMs / 1000.0 : 0;
 }
 
 /// <summary>An on-death skill: its hit round the corpse (the explosion) and the ground it leaves (when its stats name an

@@ -232,7 +232,16 @@ public sealed partial class InstanceSessionPoe2
             case MonsterMoveKind.Area:
                 // A slam lands where its target stood in its reach; a ranged area at the player.
                 aim = move.FromReach ? foe : player;
-                KitCircle(i, aim, move.RadiusCells, damage, now + delay, needsAlive: true);
+                if (move.Released is { } released)
+                {
+                    // A delayed blast: released at the cast's contact (the effect placed at the target), its hit at the
+                    // effect's own contact, whatever the caster's clip does meanwhile.
+                    var blastAt = aim;
+                    if (ReleasedEffectObjects)
+                        Schedule(now + delay, t => MonsterAlive(i) ? [ReleasedEffectObject(released, blastAt, t)] : []);
+                    KitCircle(i, aim, move.RadiusCells, damage, now + delay + move.LandsAfterSeconds, needsAlive: true);
+                }
+                else KitCircle(i, aim, move.RadiusCells, damage, now + delay, needsAlive: true);
                 break;
             case MonsterMoveKind.Mortar:
             {
@@ -301,6 +310,22 @@ public sealed partial class InstanceSessionPoe2
             s.SwingSequence));
         if (move.Kind == MonsterMoveKind.Melee && target == PlayerId && SwingHitOnPlayer(i, at, player) is { } synced) sent.Add(synced);
         return sent;
+    }
+
+    /// <summary>Whether a released effect (a delayed blast) is shown as its own object, as the real server places it (env
+    /// <c>Game_POE2_RELEASED_EFFECT_OBJECTS=0</c> turns the object off; the hit keeps its timing either way).</summary>
+    public bool ReleasedEffectObjects { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RELEASED_EFFECT_OBJECTS") != "0";
+
+    /// <summary>The type a released effect is created as: PermanentServerEffect.ot (Positioned, BaseEvents, Animated), so
+    /// it plays its .ao's default clip until the server removes it. (ServerEffect.ot adds LimitedLifespan, whose data is
+    /// not decoded.)</summary>
+    public const string ReleasedEffectType = "Metadata/Effects/PermanentServerEffect";
+
+    // The released effect's object at the target, removed when its clip ends (S→C 0x2f7, then 0x2fa).
+    private byte[] ReleasedEffectObject(Poe2MonsterSkills.ReleasedData r, (int X, int Y) at, double now)
+    {
+        var o = new ServerObjectPoe2(ReleasedEffectType, at.X, at.Y, ["Positioned", "BaseEvents", "Animated"], Model: r.Ao);
+        return SpawnObject(ReleasedEffectType, o.Blob(), now, r.LengthMs / 1000.0).Create;
     }
 
     // A walkable cell `cells` from the player, on the monster's side (turned up to 90° to find one).
