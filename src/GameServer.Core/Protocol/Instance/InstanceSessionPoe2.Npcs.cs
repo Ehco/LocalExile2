@@ -79,9 +79,9 @@ public sealed partial class InstanceSessionPoe2
         }
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsCheckpoint)
         {
-            // A click walks up and activates it (travel from a lit one is not known yet).
+            // A click walks up, activates it and opens the area map for travel (InstanceSessionPoe2.Checkpoints.cs).
             int k = Array.IndexOf(_checkpoints, ServerObjectIndex(t.Npc)!.Value);
-            if (k >= 0) foreach (var m in ActivateCheckpoint(k)) yield return m;
+            if (k >= 0) foreach (var m in UseCheckpoint(k)) yield return m;
             yield break;
         }
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsStash)

@@ -331,6 +331,7 @@ partial class Program
                 if ((Poe2PassiveRulesOn || Poe2AscendancyOn) && Poe2PassiveTreeTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2PassiveTree.DefaultPath}: no tree connections or ascendancies (scripts/re/poe2/passive_tree.py)");
                 session.EndgameLog = line => Console.WriteLine($"[gateway] {remote} endgame: {line}");
+                session.CheckpointLog = line => Console.WriteLine($"[gateway] {remote} {line}");
                 // Wave 87: the client's own error reports (C→S 0x31e; "Buffer Underflow" = a server message read short).
                 session.ClientErrorLog = text => Console.WriteLine($"[gateway] {remote} client error report: {text}");
                 if (Poe2MtxTable.Value.Count == 0)
@@ -1042,9 +1043,11 @@ partial class Program
         InstanceProgressionPoe2.ComponentUpdateId => $"0x2f9 component update ({message.Length} B) {Convert.ToHexString(message.AsSpan(13, Math.Min(message.Length - 13, 120)))}",
         InstanceNpcsPoe2.TalkId => $"0xa3 npc 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} mode 0x{message[13]:x2}",
         InstanceNpcsPoe2.ShopWindowId => $"0xaf buy window ({message.Length} B)",
-        InstanceWaypointsPoe2.WaypointsId => $"0x5a waypoints {Convert.ToHexString(message, 7, InstanceWaypointsPoe2.BitsetLength)}",
+        InstanceCheckpointsPoe2.ListId => $"0x352 checkpoint list (wire 0x355) {Convert.ToHexString(message, 3, message.Length - 3)}",
+        InstanceWaypointsPoe2.WaypointsId =>$"0x5a waypoints {Convert.ToHexString(message, 7, InstanceWaypointsPoe2.BitsetLength)}",
         InstanceWaypointsPoe2.OpenUiId => $"0x98 open ui kind {message[3]}" + (message[3] == InstanceStashPoe2.OpenStashUi ? " (stash)"
-            : message[3] == InstanceGuildPoe2.OpenGuildStashUi ? " (guild stash)" : ""),
+            : message[3] == InstanceGuildPoe2.OpenGuildStashUi ? " (guild stash)"
+            : message[3] == InstanceCheckpointsPoe2.OpenMapUi ? " (area map, checkpoint travel)" : ""),
         InstanceStashPoe2.TabListId => $"0x14e stash tab list kind {message[3]}, {message[4] << 8 | message[5]} tabs",
         InstancePassivesPoe2.CharacterPassivesId => $"0x3a passive tree level {message[9]} class {message[10]} ({message.Length} B)",
         InstanceShopPoe2.BalanceId => $"0x14a shop points {(uint)(message[3] << 24 | message[4] << 16 | message[5] << 8 | message[6])}",

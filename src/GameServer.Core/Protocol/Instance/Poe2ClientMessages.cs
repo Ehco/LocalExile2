@@ -88,9 +88,15 @@ public static class Poe2ClientMessages
     /// Underflow"</c>, the client's read of a server message ran past its end.</summary>
     public const ushort ClientErrorId = 0x31e;
 
-    /// <summary>C→S wire 0x354 (code 0x351; builder 0x140f28e30, the tutorial hint panel beside the 0x23d builders):
-    /// route only. Sent on entering and with the tutorial's 0x23d.</summary>
-    public const ushort HintPanelId = 0x351;
+    /// <summary>C→S wire 0x354 (code 0x351; builder 0x140f28e30, CheckPointQuickTravelTutorial's start, sent right after
+    /// it subscribes to the instance's checkpoint list event): route only, the request for the area's checkpoint list
+    /// (S→C wire 0x355, <see cref="InstanceCheckpointsPoe2.List"/>). Sent on entering while the tutorial is not
+    /// complete, and with the tutorial's 0x23d.</summary>
+    public const ushort CheckpointListRequestId = InstanceCheckpointsPoe2.ListRequestId;
+
+    /// <summary>C→S wire 0x356 (code 0x353; builder 0x140d05970, a checkpoint node clicked on the area map): u8 route,
+    /// u8 the node's number (<see cref="InstanceCheckpointsPoe2.ReadTravel"/>).</summary>
+    public const ushort CheckpointTravelId = InstanceCheckpointsPoe2.TravelId;
 
     /// <summary>The messages this class frames, named, with the server's handling (the other catalogued ones are in
     /// Agents/docs/poe2-client-messages.md).</summary>
@@ -110,7 +116,8 @@ public static class Poe2ClientMessages
         new(SprintWithMoveSettingId, "SprintContinuesWithMoveSetting", "u8 route, u8 on", Handling.Recorded),
         new(CrossplaySettingId, "CrossplaySetting", "u8 route, u8 allowed", Handling.Ignored),
         new(ClientErrorId, "ClientErrorReport", "u8 route, u16 n, n ASCII bytes", Handling.Handled),
-        new(HintPanelId, "TutorialHintPanel", "u8 route", Handling.Ignored),
+        new(CheckpointListRequestId, "CheckpointListRequest", "u8 route", Handling.Handled),
+        new(CheckpointTravelId, "CheckpointTravel", "u8 route, u8 number", Handling.Handled),
     ];
 
     private static readonly Dictionary<ushort, Entry> ById = Framed.ToDictionary(e => e.Id);
@@ -137,9 +144,9 @@ public static class Poe2ClientMessages
             AimAtObjectId => AimAtObjectLength,
             FriendAnswerId => FriendAnswerLength(data),
             0x20b or 0x20d or 0x211 => 7,
-            SprintWithMoveSettingId or CrossplaySettingId => 4,
+            SprintWithMoveSettingId or CrossplaySettingId or CheckpointTravelId => 4,
             ClientErrorId => data.Length < 5 ? More : 5 + BinaryPrimitives.ReadUInt16BigEndian(data[3..]),
-            _ => 3,   // PointPackagesId, HintPanelId: route only
+            _ => 3,   // PointPackagesId, CheckpointListRequestId: route only
         };
     }
 

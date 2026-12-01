@@ -2786,9 +2786,9 @@ Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2
   entry point (the first walkable cell), else at the entry point as before. The Gateway keeps each character's lit
   checkpoints per area instance while it runs (`Poe2Checkpoints`, by their order among the area's checkpoints); they
   are not saved with the character.
-- *Not done.* Travel between checkpoints (a click on a lit one): its message is not known; wave 86 travels on the
-  server's reading of a click and decodes `checkpoint_state` 2 (the current checkpoint, S→C `0x6b`). State 15 (icon
-  hidden) is not used.
+- *Travel* between checkpoints: wave 86 decodes `checkpoint_state` 2 (the current checkpoint, S→C `0x6b`) and the
+  client's own travel (the area map: S→C wire `0x355`, `0x98` kind `0x2a`, C→S wire `0x356`; wave 86, "The client's
+  checkpoint travel"). State 15 (icon hidden) is not used.
 - *To check live* (entering Clearfell from the camp arrives at (1001, 460), about 75 cells from the first one): the
   checkpoints drawn and on the minimap unlit (the 7 creation blobs read exactly, no "Buffer Underflow"); walking to
   (1037, 534) logs `checkpoint 0 of area 0x9875 activated` and `=> 0x02f9`, and the client plays the activation,
@@ -7120,11 +7120,11 @@ objective.
 
 ## Wave 86 — the current checkpoint, checkpoint travel, Resurrect at it, and in-area stairs (2026-11-30)
 
-Static work on Steam build 26744644; nothing tried live. Code: `InstanceCheckpointsPoe2.cs`,
+Static work on Steam build 26744644; nothing tried live (the follow-up's travel neither). Code: `InstanceCheckpointsPoe2.cs`,
 `InstanceSessionPoe2.Checkpoints.cs`, `InstanceSessionPoe2.InArea.cs`, `World/Poe2InAreaExits.cs`,
 `AreaTransitionObjectPoe2.InAreaTarget`, `Poe2Areas.Exits` (`roomTags`), `Poe2InAreaTransitions.cs` (Data),
 `Poe2Level.RoomTags`, `ServerLevelsPoe2.AreaData.RoomTags`, `Program.Poe2Checkpoints.cs`, the levelgen command
-`poe2 rooms <area> [seed]`. Tests: `CheckpointTravelPoe2Tests` (12), `CheckpointsPoe2Tests`,
+`poe2 rooms <area> [seed]`. Tests: `CheckpointTravelPoe2Tests` (19), `CheckpointsPoe2Tests`,
 `Poe2InAreaTransitionsTests` (Data), `InAreaStairsPoe2Tests` (Gateway).
 
 **RE tooling on this build.** With wave 50's constants (send `0x14212f0f0`, htons `0x142e9dfa0`, raw writer
@@ -7140,12 +7140,40 @@ in `scripts/re/poe2` still carry the older addresses.
   `+0x2274`; if it differs it sets the old object's StateMachine `checkpoint_state` to 1 and the new one's to 2, stores
   the id and fires the checkpoint-changed event. An object created later with that id gets state 2 on creation
   (`0x142137280`). `CheckpointBase.ot`'s `create_state_checkpoint_state_2` draws it lit. Wire: `00 6b 00 <u32 BE id>`.
-- **The client's checkpoint-travel C→S is not found.** Ruled out: C→S `0x354` (the roadmap's hint; sent twice on every
-  area entry, the tutorial hint panel, wave 87); no C→S was logged around any activation (nobody tried a travel live);
-  the `0x5b` sends are World-panel waypoint picks; the `0x98` panel kinds do not line up with the UI screen table
-  (`CheckpointScreen` = 0x41 opens "RespecTree"); the script functions `TeleportToNearestCheckpoint` … are game logic,
-  not a send. Candidates that send an entity id: `0x75`, `0x76`, `0x83`, `0x84`, `0x92`, `0x95`, `0x178`, `0x2af`,
-  `0x2c3`; none is tied to checkpoints statically.
+- **The client's checkpoint travel** (the follow-up, found from the RTTI name
+  `CheckPointQuickTravelTutorial::CheckpointsArrived(span<tuple<u8, bool, Location>>)`). Wire ids throughout; the code
+  numbers those from `0x2f1` up 3 lower (`Poe2WireIds.Client055f`).
+  - *S→C wire `0x355` (code `0x352`): the area's destinations.* Factory `0x142180510` → class size 0x30, vtable
+    `0x143521078`, reader `0x14217b230`, writer `0x14217b130`: u8 route, u8 n, n × (u8 = bit 7 boss flag | bits 0–6
+    number, u16 BE x, u16 BE y). The dispatcher (`0x1421317e0`, ids `0x262`–`0x355` through the byte table
+    `0x14213537c` / dword table `0x142135348`) reaches `0x142134ba6`: sort and dedup (`0x14213ac30`), store at instance
+    `+0x2330`, fire the event at `+0x1cf0` with the span.
+  - *Who reads it.* The area map screen ("AreaMapScreen"; `0x140d048c0` subscribes when it gets an instance and builds
+    at once from `+0x2330`; `0x140d054e0` makes a node per entry, `0x140d03560` stores number `+0x588`, cell `+0x58c`,
+    boss flag `+0x594`). Icons: AreaNodeWaypoint… without the flag, AreaNodeBossCheckpoint… with it. Hover text
+    (ClientStrings, id − 1 = row): the flag "Travel to Boss Checkpoint" (`0x20fb`), else a number above 0 "Travel to
+    Checkpoint" (`0x20fa`), else "WarpWaypointButtonHover" (Travel to Waypoint); the node at the screen's current number
+    (`+0x320`) "You are here" (`0x20fc`, `0x140d05abf`). So **number 0 is the area's waypoint, checkpoints are 1 and
+    up**. The cell is a grid cell: `0x14179e190` maps (cell + 0.5) × 250/23. The other listener is the tutorial's
+    `CheckpointsArrived` (`0x140f29bc0`): from 3 entries on it points at a `Metadata/MiscellaneousObjects/Checkpoint`.
+  - *C→S wire `0x354` (code `0x351`) asks for it.* Its only builder is `CheckPointQuickTravelTutorial`'s start
+    (`0x140f28e30`, vtable slot 17 of `0x143171fb8`): unless its Tutorial row's flag is set (hash `0x6b29abb6`;
+    Tutorial row 99, QuestFlagComplete 5549), it subscribes to `+0x1cf0`, then sends `0x354` (route only). Wave 87 took it
+    for a "hint panel".
+  - *S→C `0x98` kind `0x2a` opens the map.* The local player's dispatcher (`0x1421160a0` → `0x142120660`, table
+    `0x142121ed4`, case `0x142121621`) fires the player's event `+0x36d0` with the message's first and second u32
+    (`+0x1c`, `+0x20`, reader `0x142164d50`). The in-game UI's listener `0x140ffe4d0` (registered in `0x140fe08e0`)
+    closes the other panels, opens the area map (UI `+0x970`) and passes the second u32 to `0x140d046d0`, the screen's
+    current number. The first u32 is unused there.
+  - *C→S wire `0x356` (code `0x353`) is the pick.* A node's click handler `0x140d05970` sends vtable `0x14339fd58`
+    (writer "u16, u8 route, u8"): the node's number. It checks nothing but that the screen has an instance, then
+    flushes (`0x1421a8560`); in town it also plays "idle_town_speedup". Nothing in the client requires standing at a
+    checkpoint: the server decides.
+  - *What the server answers* is not in the client: no message waits for an answer to `0x356`. The server puts the
+    player beside the destination with the in-area teleport (`0x1dd`) and names a checkpoint current (`0x6b`).
+  - *The live logs* (gateway-stun-session.log 17:06–17:18, gateway-wp-session.log and the later sessions) have no
+    `0x356` and no unexplained C→S: the server never sent `0x355` or opened the map, so the map had no nodes; the
+    clicks on checkpoints were plain `0x1a5` uses.
 - **Ogham Manor's stairs.** `lg.ps1 poe2 rooms G1_15 1`: `stairs_down_1.arm` and `stairs_up_1.arm` are both
   `uniqueA1`, `stairs_up_2.arm` and `stairs_down_2.arm` both `uniqueB0`. Their AreaTransition_Animate objects: A (551,
   2553) ↔ (390, 1305), B (1664, 494) ↔ (572, 343). The rule taken: rooms sharing a letter are the two ends of one
@@ -7160,9 +7188,18 @@ in `scripts/re/poe2` still carry the older addresses.
 - **The current checkpoint is saved**: the lit list keeps the current one last (saved with `set_checkpoints`), so a new
   session revives at the right one.
 - **Resurrect at Checkpoint** revives beside the current checkpoint, including one travelled to.
-- **Travel** (`TravelToCheckpoint`): standing within 12 cells of a lit checkpoint, a click (`0x1a5`) on another lit
-  checkpoint out of reach teleports the player beside it (`0x1dd`) and makes it current. This is the server's reading
-  of a click, not the client's travel request. On by default; `Game_POE2_CHECKPOINT_TRAVEL=0` turns it off.
+- **Travel, the client's way** (follow-up; `InstanceCheckpointsPoe2.List` / `OpenMap` / `ReadTravel`,
+  `InstanceSessionPoe2.Checkpoints.cs`). The destination list (`0x355`: the activated waypoint as 0, each lit checkpoint
+  as its position among the area's checkpoints + 1) goes out on entering once a checkpoint is lit, whenever it changes,
+  and in answer to `0x354` in an area with checkpoints. A click on a checkpoint walks up, activates it (or makes it
+  current) and sends `0x98` kind `0x2a` (its object, its number). A pick (`0x356`) travels when the player stands
+  within 12 cells of a lit checkpoint and the number is another lit checkpoint (then current, `0x6b`) or the activated
+  waypoint; anything else is refused and logged ("checkpoint travel to number … refused: …"). The guess before (a
+  click on a far lit checkpoint teleported) is gone: such a click now walks up. On by default;
+  `Game_POE2_CHECKPOINT_TRAVEL=0` turns the list, the map and the pick off. The Gateway logs
+  `0x352 checkpoint list (wire 0x355)` and `0x98 open ui kind 42 (area map, checkpoint travel)`.
+  Guesses: standing at a lit checkpoint as the condition (the client has none); the waypoint as destination 0 once
+  activated; the map opened on every click on a checkpoint; boss checkpoints (the flag) are not placed.
 - **Footprint:** the walk estimate treats the cells within 2 of a checkpoint as blocked. On by default;
   `Game_POE2_CHECKPOINT_BLOCK=0` turns it off.
 - **In-area transitions:** the generated level keeps its rooms' unique tags; each paired transition becomes an exit of
@@ -7172,9 +7209,16 @@ in `scripts/re/poe2` still carry the older addresses.
 **To check live.**
 1. `Game_POE2_CHECKPOINT_CURRENT=1`, Clearfell: activate two checkpoints; the log shows `0x2f9`, then `0x6b`; the
    current one looks lit (state 2) and the previous one goes back to 1.
-2. Stand at one, click the other: the player is put beside it (note a walk or a rubber-band instead).
-3. With `Game_POE2_TRACE=1`, click a lit checkpoint on the map and in the world: an unknown C→S chunk carrying the
-   checkpoint's object id is the real travel request; wire it to `TravelToCheckpoint`.
+2. Light three checkpoints in Clearfell. The log shows `0x352 checkpoint list (wire 0x355)` after each, and on
+   re-entering. Click one of them: the player walks up, the log shows `0x98 open ui kind 42`, and the area map opens
+   with a node per lit checkpoint (and the waypoint once activated). The node you stand at says "You are here"; the
+   others say "Travel to Checkpoint" / "Travel to Waypoint". Click another node: with `Game_POE2_TRACE=1` the log shows
+   `C→S chunk 0356 00 <number>`, then `checkpoint travel to checkpoint k at (x, y)`, and the player is beside it with no
+   rubber-band. Not passing means: no nodes (the list not taken), the map not opening (kind `0x2a` wrong), or a pick
+   with no move (the teleport is not the official answer; note what the client shows).
+3. Open the map without standing at a checkpoint and pick a node: the log shows `refused: … stands at no lit
+   checkpoint`. If the official game allows that, drop the condition. On a fresh character, the tutorial's `0354 00`
+   on entering is answered with the list (`0x352` right after it).
 4. Die after a travel: Resurrect at Checkpoint lands beside the travelled-to checkpoint.
 5. Walking past Clearfell's first checkpoint (1037, 534) no longer puts the estimate inside it.
 6. Ogham Manor (G1_15, generated): the four stairs drawn; walking into one puts the player at its partner, and the

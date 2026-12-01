@@ -98,11 +98,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Known:** PoE2 checkpoints light up and are saved per character; areas the server generates or captures have
   their exits (PORTING-POE2.md waves 19, 65).
-  The current checkpoint (S→C `0x6b`) is decoded; travel by a click while standing at a lit checkpoint, Resurrect at
-  the current one and Ogham Manor's stairs (paired by their rooms' `uniqueXN` tags) are built (wave 86), none seen live.
-  C→S `0x354` is the tutorial hint panel, sent on every area entry, not a travel request.
-- **Start:** the client's own checkpoint-travel request (a map click or a checkpoint click; trace it live with
-  `Game_POE2_TRACE=1`, wave 86's "To check live" 3) and wire it to `TravelToCheckpoint`; the live check of `0x6b`
+  The current checkpoint (S→C `0x6b`) and the client's own travel (the area map: S→C wire `0x355`, `0x98` kind
+  `0x2a`, C→S wire `0x356`; C→S `0x354` asks for the list) are decoded and built, as are Resurrect at the current one
+  and Ogham Manor's stairs (paired by their rooms' `uniqueXN` tags) (wave 86), none seen live.
+- **Start:** wave 86's "To check live" 1–3: the map's nodes, the pick's teleport, whether the official game lets the
+  map travel from anywhere (the server requires standing at a lit checkpoint); the live check of `0x6b`
   (`Game_POE2_CHECKPOINT_CURRENT=1`); Ogham Manor's boss elevator (client scripts).
 - **Done when:** a player travels between lit checkpoints and takes in-area stairs as in the official game.
 

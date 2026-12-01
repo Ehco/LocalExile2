@@ -446,7 +446,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
 | `Game_POE2_MONSTER_RESYNC` | 0 | the drift (cells) from which a stopping monster is hard-set with `0x1dd`; 0 never | 85 |
 | `Game_POE2_CHECKPOINT_CURRENT` | off | `1` sends the current checkpoint (S→C `0x6b`) | 86 |
-| `Game_POE2_CHECKPOINT_TRAVEL` | on | `0` turns off travel between lit checkpoints by a click | 86 |
+| `Game_POE2_CHECKPOINT_TRAVEL` | on | `0` turns off checkpoint travel on the area map (the list `0x355`, the map `0x98` kind `0x2a`, the pick `0x356`) | 86 |
 | `Game_POE2_CHECKPOINT_BLOCK` | on | `0` lets the walk estimate pass through checkpoints | 86 |
 | `Game_POE2_IN_AREA` | on | `0` leaves the in-area transitions (Ogham Manor's stairs) out | 86 |
 | `Game_POE2_EXIT_TO_SELECT` | on | `0` leaves the client waiting on Exit to Character Selection, as before | 87 |
@@ -508,8 +508,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   stages while re-aiming; `0x1ac` or `0x1ad` on a key release; whether `0x1a9` appears.
 - Wave 85 (`Game_POE2_MONSTER_CROWD=1`, `track_monsters.py`): the distance to the client against the baseline; body
   reach and resync; the Gateway's CPU with 20+ chasing monsters.
-- Wave 86: the lit current checkpoint (`Game_POE2_CHECKPOINT_CURRENT=1`); travel by a click; the client's own travel
-  request (an unknown C→S with the checkpoint's id); Resurrect after a travel; Ogham Manor's stairs.
+- Wave 86: the lit current checkpoint (`Game_POE2_CHECKPOINT_CURRENT=1`); travel on the area map (a click on a lit
+  checkpoint opens it, a node picked sends wire `0x356`); Resurrect after a travel; Ogham Manor's stairs.
 - Wave 87: Exit to Character Selection; no "not framed" lines on entering; the sprint option; flasks in town; any
   "client error report"; the passive tree's alternative Choose / Confirm ids.
 - Wave 88: seed-1 traces of the later acts against the generator (`Game_POE2_TOUR`, `lg.ps1 poe2 diff`).
@@ -768,8 +768,7 @@ In rough order. Each is a wave of its own.
    returns to the character list or to the login screen.
 3. **Client messages.** Every id of the live logs is framed (wave 87). Left: save the stash tab order (`0xec`), read
    the leave report (`0x355`), which tree screen sends the alternative Choose / Confirm (wire `0x364` / `0x365`, their
-   layout decoded in wave 101), the client's checkpoint-travel request (wave 86), the caravan's answer to `0x143` (wave
-   90), the Atlas panel's messages (wave 105), the death panel's other resurrect options (`0x6c`'s route byte,
+   layout decoded in wave 101), the caravan's answer to `0x143` (wave 90), the Atlas panel's messages (wave 105), the death panel's other resurrect options (`0x6c`'s route byte,
    `0x6d`'s flags; wave 107), the reward window's pick (`0xa9` or `0xad`, wave 102).
 4. **Walk estimate accuracy.**
    - Map the client's collision / slide code; slanted walls still put the estimate up to ~20 cells off.
@@ -890,7 +889,7 @@ In rough order. Each is a wave of its own.
 | 83 | Skill cooldowns and stored uses on the bar and on the server, charges consumed by skills (untested live) | `c7fb5d3` |
 | 84 | Held skills: continuations, object and absolute re-aims, key release, the repeat rate (untested live) | `1e1b612`, `34b9a31`, `e35b5db` |
 | 85 | Monster position sync: bodies, crowd routing, drift bound, resync, body reach; all off by default (untested live) | `693ad9c`, `96b182a` |
-| 86 | The current checkpoint `0x6b` (off unless `Game_POE2_CHECKPOINT_CURRENT=1`), travel by a click, Resurrect at it, the checkpoints' footprint, Ogham Manor's in-area stairs (untested live) | `135d0cd`, `0054be1` |
+| 86 | The current checkpoint `0x6b` (off unless `Game_POE2_CHECKPOINT_CURRENT=1`), travel on the area map (`0x355`, `0x98` kind `0x2a`, `0x356`), Resurrect at it, the checkpoints' footprint, Ogham Manor's in-area stairs (untested live) | `135d0cd`, `0054be1` |
 | 87 | The client messages of the live logs named and framed; error reports, Exit to Character Selection, the sprint option, flasks refilled in town (untested live) | `c5cd689`, `e35b5db` |
 | 88 | The level generator past Act 1: the census of 436 areas (299 generate), PoE2 `.tdt` base tiles, hull keys, overlay comments, exits by entrance sets | `77bae48` |
 | 89 | Boss moves audited against the game data, the stance and emerge basic actions (`Game_POE2_BOSS_BASIC_ACTIONS=1`), one boss damage scale (untested live) | `2e205fa` |

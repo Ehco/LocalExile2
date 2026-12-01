@@ -20,9 +20,14 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Resurrect at Checkpoint revives beside the current checkpoint, else at the area's entry point. The lit
 /// checkpoints (their order among the area's checkpoints) come from and go to the caller (<c>checkpoints</c>,
 /// <c>onCheckpoints</c>), the current one last, so it survives a new session.</item>
-/// <item>Travel (<see cref="CheckpointTravel"/>): standing at a lit checkpoint, a click on another lit one out of reach
-/// teleports the player beside it (S→C 0x1dd) and makes it the current one. The official client's own travel request
-/// (the CheckPointQuickTravel tutorial's map click) is not decoded; this is the server's reading of the click.</item>
+/// <item>Travel (<see cref="CheckpointTravel"/>; the client's own mechanism, PORTING-POE2.md wave 86, "The client's
+/// checkpoint travel"): the server keeps the client's list of the area's destinations, the activated waypoint (number 0)
+/// and each lit checkpoint (its position among the area's checkpoints + 1), S→C wire 0x355
+/// (<see cref="InstanceCheckpointsPoe2.List"/>): on entering, when it changes, and when the client asks (C→S wire 0x354).
+/// A click on a lit checkpoint walks up to it and opens the area map (S→C 0x98 kind 0x2a,
+/// <see cref="InstanceCheckpointsPoe2.OpenMap"/>) with that checkpoint as "You are here"; the map's nodes are the list. A
+/// node clicked sends C→S wire 0x356 with its number; standing at a lit checkpoint, the server puts the player beside the
+/// destination (S→C 0x1dd) and makes a checkpoint the current one.</item>
 /// <item>Each checkpoint blocks the server's walk estimate over its footprint (<see cref="CheckpointFootprint"/>), as the
 /// .ot's Positioned (<c>object_size = 2</c>, <c>blocking = true</c>) makes the client's walk stop there.</item>
 /// </list>
@@ -66,8 +71,17 @@ public sealed partial class InstanceSessionPoe2
     /// <c>Game_POE2_CHECKPOINT_CURRENT=1</c> turns it on; off there by default until seen live).</summary>
     public bool SendCurrentCheckpoint { get; init; } = true;
 
-    /// <summary>Travel between lit checkpoints by a click (Gateway: <c>Game_POE2_CHECKPOINT_TRAVEL=0</c> turns it off).</summary>
+    /// <summary>Travel between lit checkpoints on the area map: the destination list (0x355), the map opened by a click on
+    /// a lit checkpoint (0x98 kind 0x2a) and the pick (0x356) (Gateway: <c>Game_POE2_CHECKPOINT_TRAVEL=0</c> turns it
+    /// off; a click then only activates).</summary>
     public bool CheckpointTravel { get; init; } = true;
+
+    /// <summary>Called with each checkpoint travel decision (the Gateway logs them).</summary>
+    public Action<string>? CheckpointLog { get; set; }
+
+    // What the destination list last sent (0x355) held: the lit checkpoints' count and the waypoint, to send it again
+    // only when that changes.
+    private (int Lit, bool Waypoint)? _sentDestinations;
 
     /// <summary>The activated checkpoints (positions among the area's checkpoints), the current one last.</summary>
     public IReadOnlyList<int> ActivatedCheckpoints { get { lock (_lock) return [.. _activatedCheckpoints]; } }
@@ -130,6 +144,7 @@ public sealed partial class InstanceSessionPoe2
         _relight.Clear();
         if (SendCurrentCheckpoint && _lastCheckpoint >= 0)
             yield return InstanceCheckpointsPoe2.CurrentCheckpoint(ServerObjectId(_checkpoints[_lastCheckpoint]));
+        foreach (var m in DestinationsIfChanged()) yield return m;
     }
 
     // Walking up to a checkpoint activates it (once) and makes it the current one; walking by a lit one makes it the
@@ -144,6 +159,8 @@ public sealed partial class InstanceSessionPoe2
             if (Math.Abs(c.GridX - x) > CheckpointActivationReach || Math.Abs(c.GridY - y) > CheckpointActivationReach) continue;
             foreach (var m in ActivateCheckpoint(k)) yield return m;
         }
+        // The area's waypoint activated since (it is destination 0).
+        foreach (var m in DestinationsIfChanged()) yield return m;
     }
 
     // Activates the k-th checkpoint: its states lit, the client told (a StateMachine update or the object again), the
@@ -160,6 +177,7 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var m in ObjectAgain(i)) yield return m;
             else if (_objects[i].ComponentIndex("StateMachine") is int component and >= 0)
                 yield return InstanceProgressionPoe2.ComponentUpdate(ServerObjectId(i), (byte)component, _objects[i].StateMachineData());
+            foreach (var m in DestinationsIfChanged()) yield return m;
         }
         foreach (var m in MakeCurrent(k)) yield return m;
     }
@@ -178,17 +196,86 @@ public sealed partial class InstanceSessionPoe2
         if (SendCurrentCheckpoint) yield return InstanceCheckpointsPoe2.CurrentCheckpoint(ServerObjectId(_checkpoints[k]));
     }
 
-    // A click (0x1a5) on a lit checkpoint out of reach while the player stands at another lit one: the travel. Null when
-    // the click is anything else (the click then walks up as before).
-    private IReadOnlyList<byte[]>? CheckpointTravelClick(uint target, double now)
+    // The area's travel destinations as the client lists them (0x355): the waypoint once activated (number 0), then each
+    // lit checkpoint by its position among the area's checkpoints + 1 (7 bits). No boss checkpoint is placed yet.
+    private List<InstanceCheckpointsPoe2.Destination> Destinations()
     {
-        if (!CheckpointTravel || _playerLife <= 0 || ServerObjectIndex(target) is not int i) return null;
-        int k = Array.IndexOf(_checkpoints, i);
-        if (k < 0 || !_activatedCheckpoints.Contains(k)) return null;
+        var list = new List<InstanceCheckpointsPoe2.Destination>();
+        if (WaypointIsDestination)
+            list.Add(new(InstanceCheckpointsPoe2.WaypointNumber, false, _objects[_waypointObject].GridX, _objects[_waypointObject].GridY));
+        foreach (int k in _activatedCheckpoints.Where(k => k < MaxCheckpointNumber).Order())
+            list.Add(new((byte)(k + 1), false, _objects[_checkpoints[k]].GridX, _objects[_checkpoints[k]].GridY));
+        return list;
+    }
+
+    // The highest number the list's 7 bits carry.
+    private const int MaxCheckpointNumber = 0x7f;
+
+    private bool WaypointIsDestination => _waypointObject >= 0 && _area is not null && _waypoints.Contains(_area.Id);
+
+    private byte[] DestinationList()
+    {
+        _sentDestinations = (_activatedCheckpoints.Count, WaypointIsDestination);
+        return InstanceCheckpointsPoe2.List(Destinations());
+    }
+
+    // The list again when it changed (a checkpoint lit, the waypoint activated: lit checkpoints only ever add up);
+    // nothing before a checkpoint is lit.
+    private IEnumerable<byte[]> DestinationsIfChanged()
+    {
+        if (!CheckpointTravel || _activatedCheckpoints.Count == 0) yield break;
+        if ((_activatedCheckpoints.Count, WaypointIsDestination) == _sentDestinations) yield break;
+        yield return DestinationList();
+    }
+
+    // C→S wire 0x354 (the list asked for) and 0x356 (a node of the area map picked): the answer, or null for any other
+    // message.
+    private IReadOnlyList<byte[]>? HandleCheckpointMessage(ReadOnlySpan<byte> message, double now)
+    {
+        if (InstanceCheckpointsPoe2.IsListRequest(message))
+            return CheckpointTravel && _checkpoints.Length > 0 ? [DestinationList()] : [];
+        if (InstanceCheckpointsPoe2.ReadTravel(message) is byte number) return TravelByMap(number, now);
+        return null;
+    }
+
+    // A click on a checkpoint, once the player has walked up to it: it is activated (or made current), then, with travel
+    // on, the area map opens with it as "You are here".
+    private IEnumerable<byte[]> UseCheckpoint(int k)
+    {
+        foreach (var m in ActivateCheckpoint(k)) yield return m;
+        if (!CheckpointTravel || k >= MaxCheckpointNumber) yield break;
+        foreach (var m in DestinationsIfChanged()) yield return m;
+        yield return InstanceCheckpointsPoe2.OpenMap(ServerObjectId(_checkpoints[k]), (byte)(k + 1));
+    }
+
+    // The node picked on the area map (0x356): standing within reach of a lit checkpoint, to another lit one (number
+    // k + 1) or to the activated waypoint (number 0). The client checks nothing itself; anything else is refused.
+    private IReadOnlyList<byte[]> TravelByMap(byte number, double now)
+    {
+        if (!CheckpointTravel || !InWorld || _playerLife <= 0) return Refused(number, "travel off, or not in the world");
         var here = Walk.Cell(now);
-        if (WithinReach(_objects[i], here)) return null;
-        bool atLit = _activatedCheckpoints.Any(j => j != k && WithinReach(_objects[_checkpoints[j]], here));
-        return atLit ? TravelToCheckpoint(k, now) : null;
+        if (!_activatedCheckpoints.Any(j => WithinReach(_objects[_checkpoints[j]], here)))
+            return Refused(number, $"the player at ({here.X}, {here.Y}) stands at no lit checkpoint");
+        if (number == InstanceCheckpointsPoe2.WaypointNumber)
+        {
+            if (!WaypointIsDestination) return Refused(number, "the area's waypoint is not activated");
+            var w = _objects[_waypointObject];
+            if (WithinReach(w, here)) return Refused(number, "already at the waypoint");
+            CheckpointLog?.Invoke($"checkpoint travel to the waypoint at ({w.GridX}, {w.GridY})");
+            return TravelBeside(_waypointObject, now);
+        }
+        int k = number - 1;
+        if (k >= _checkpoints.Length || !_activatedCheckpoints.Contains(k)) return Refused(number, "not a lit checkpoint");
+        var c = _objects[_checkpoints[k]];
+        if (WithinReach(c, here)) return Refused(number, "already at it");
+        CheckpointLog?.Invoke($"checkpoint travel to checkpoint {k} at ({c.GridX}, {c.GridY})");
+        return TravelToCheckpoint(k, now);
+    }
+
+    private IReadOnlyList<byte[]> Refused(byte number, string why)
+    {
+        CheckpointLog?.Invoke($"checkpoint travel to number {number} refused: {why}");
+        return [];
     }
 
     private static bool WithinReach(ServerObjectPoe2 checkpoint, (int X, int Y) cell) =>
@@ -201,18 +288,23 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock)
         {
             if (k < 0 || k >= _checkpoints.Length || !_activatedCheckpoints.Contains(k) || !InWorld || _playerLife <= 0) return [];
-            CancelAttack(now);
-            CancelPickup(now);
-            CancelTalk(now);
-            CancelChestAction(now);
-            (_approach, _held, _talk) = (null, null, null);
-            var from = Walk.Cell(now);
-            var (x, y) = BesideCheckpoint(k, from);
-            Walk.Place(x, y, now);
-            var sent = new List<byte[]> { InstanceMovementPoe2.Teleport(PlayerId, x, y) };
+            var sent = new List<byte[]>(TravelBeside(_checkpoints[k], now));
             sent.AddRange(MakeCurrent(k));
             return sent;
         }
+    }
+
+    // The player's actions end and it is put beside the i-th server object (S→C 0x1dd), on the side it came from.
+    private IReadOnlyList<byte[]> TravelBeside(int i, double now)
+    {
+        CancelAttack(now);
+        CancelPickup(now);
+        CancelTalk(now);
+        CancelChestAction(now);
+        (_approach, _held, _talk) = (null, null, null);
+        var (x, y) = Beside(_objects[i], Walk.Cell(now));
+        Walk.Place(x, y, now);
+        return [InstanceMovementPoe2.Teleport(PlayerId, x, y)];
     }
 
     // Where Resurrect at Checkpoint revives: beside the current checkpoint (BesideCheckpoint), else where the player is
@@ -222,9 +314,11 @@ public sealed partial class InstanceSessionPoe2
 
     // A cell beside the k-th checkpoint on the side facing `toward` (the area's entry point for a revive, the place left
     // for a travel): the first walkable cell CheckpointRespawnOffset..+4 cells out, alternating either side.
-    private (int X, int Y) BesideCheckpoint(int k, (int X, int Y) toward)
+    private (int X, int Y) BesideCheckpoint(int k, (int X, int Y) toward) => Beside(_objects[_checkpoints[k]], toward);
+
+    // The same beside any server object (the waypoint for a travel to it).
+    private (int X, int Y) Beside(ServerObjectPoe2 c, (int X, int Y) toward)
     {
-        var c = _objects[_checkpoints[k]];
         double dx = toward.X - c.GridX, dy = toward.Y - c.GridY, length = Math.Sqrt(dx * dx + dy * dy);
         double start = length > 0 ? Math.Atan2(dy, dx) : 0;
         for (int r = CheckpointRespawnOffset; r <= CheckpointRespawnOffset + 4; r++)
