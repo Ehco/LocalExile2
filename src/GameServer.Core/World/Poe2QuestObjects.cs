@@ -14,7 +14,8 @@ namespace GameServer.Core.World;
 /// <item>The Tree of Souls' three rune stakes (1_4 TreeOfSoulsNailStake1–3, a tile .tmd's objects): with
 /// TreeOfSoulsRunesTakenFromRenly (InteractionAction required_quest_flag) a click sets TreeOfSoulsRuneOne/Two/ThreeSpiked;
 /// the third sets TreeOfSoulsMentorReleased (the Spikes item goes, its used flag).</item>
-/// <item>The Grim Tangle's summon point (1_6 SummonAlly) and Una there (Monsters/NPC/UnaGrimTangleSummon, BaseEvents
+/// <item>The Grim Tangle's summon point (1_6 SummonAlly) and Una there (NPCs row 288, created under that Id with
+/// Monsters/NPC/UnaGrimTangleSummon.ot's components, as the Tree's Una: her .ot names the Id in PlayTextAudio; BaseEvents
 /// serialisation_start_flag UnaHoodedOneInjuredGoToGrimTangle): the click sets UnaGrimTangleSummonAllySummoned and Una
 /// appears (spawned 1); her option 0 sets UnaGrimTangleOpenRoots (her "sing").</item>
 /// <item>The Tree of Souls' "Summon Una" point (1_4 SummonAlly, a room line of tree_of_souls.arm; Render display_text
@@ -51,7 +52,7 @@ public static class Poe2QuestObjects
     public const string CraftingBench = Poe2Benches.SalvageBenchPath;
     public const string Obelisk = "Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase";
     public const string SummonAllyGrimTangle = "Metadata/Terrain/Gallows/Act1/1_6/Objects/SummonAlly";
-    public const string UnaGrimTangle = "Metadata/Monsters/NPC/UnaGrimTangleSummon";
+    public const string UnaGrimTangle = "Metadata/NPC/Four_Act1/UnaGrimTangleSummon";
     public const string SummonAllyTree = "Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly";
     public const string UnaTree = "Metadata/NPC/Four_Act1/UnaTreeSummon";
 
@@ -83,7 +84,19 @@ public static class Poe2QuestObjects
     ];
 
     /// <summary>The quest-object types the server-objects table gets.</summary>
-    public static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Load(string path = DefaultPath) => Poe2ServerObjects.Load(path);
+    public static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Load(string path = DefaultPath)
+    {
+        var types = Poe2ServerObjects.Load(path);
+        // A file written before 2026-12-01 has the Grim Tangle's Una under her .ot path: she is created under her NPCs
+        // Id now (the client keys her options on it), with that row's components and talk.
+        if (types.TryGetValue(UnaGrimTangleOt, out var old) && !types.ContainsKey(UnaGrimTangle))
+            types = new Dictionary<string, Poe2ServerObjects.ObjectType>(types, StringComparer.OrdinalIgnoreCase)
+                { [UnaGrimTangle] = old with { Id = UnaGrimTangle, Ot = UnaGrimTangleOt } };
+        return types;
+    }
+
+    /// <summary>The Grim Tangle's Una's .ot (NPCs row 288's Metadata), the id an older quest-objects.json has her under.</summary>
+    public const string UnaGrimTangleOt = "Metadata/Monsters/NPC/UnaGrimTangleSummon";
 
     /// <summary>The server objects' types with the quest objects' added (the server-objects table wins on a clash). The
     /// camp's bench, which quest-objects.json also holds, is left out: <see cref="Poe2Benches"/> serves it with its
@@ -225,24 +238,43 @@ public static class Poe2QuestObjects
 }
 
 /// <summary>
-/// The client's screen table (build 26744644, around <c>0x142f6a900</c>, CharacterPassiveTreeScreen's entry: 24-byte entries of a UTF-16 name, its
-/// length and the S→C 0x98 kind; wave 102): what an NPCTalk script's <c>SendOpenScreen( Name, n )</c> opens. It confirms
-/// the kinds already known (WaypointScreen 0, StashScreen 1, GuildStashScreen 2).
+/// The client's screen table (build 26744644, 84 24-byte entries from <c>0x142f6a750</c>, CharacterPassiveTreeScreen's at
+/// <c>0x142f6a900</c>: a UTF-16 name, its length and the S→C 0x98 kind; wave 102, the whole table since 2026-12-01): what an
+/// NPCTalk script's <c>SendOpenScreen( Name, n )</c> opens (Alva's HideoutSelectionWindow 0x1e, Doryani's AtlasPassiveTreeScreen 0x0d).
 /// </summary>
 public static class Poe2Screens
 {
     public static readonly IReadOnlyDictionary<string, byte> Kinds = new Dictionary<string, byte>(StringComparer.Ordinal)
     {
-        ["WaypointScreen"] = 0x00, ["StashScreen"] = 0x01, ["GuildStashScreen"] = 0x02, ["GuildScreen"] = 0x03,
-        ["PublicPartiesScreen"] = 0x04, ["MapDeviceScreen"] = 0x05, ["CadiroOfferScreen"] = 0x06, ["TalismanWindow"] = 0x07,
-        ["AscendancyClassSelectorWindow"] = 0x08, ["EventsScreen"] = 0x09, ["DivinationWindow"] = 0x0a, ["PVPScreen"] = 0x0b,
-        ["DarkshrineScreen"] = 0x0c, ["AtlasPassiveTreeScreen"] = 0x0d, ["InventoryScreen"] = 0x0e, ["AtlasScreen"] = 0x0f,
-        ["PantheonScreen"] = 0x10, ["BestiaryScreen"] = 0x11, ["DelveMapScreen"] = 0x18, ["CheckpointScreen"] = 0x2a,
-        ["UnifiedCraftingBench"] = 0x2b, ["RitualRewardsDisplay"] = 0x31, ["CosmeticsEquipScreen"] = 0x3d,
-        ["SkillGemCrafting"] = 0x40, ["CharacterPassiveTreeScreen"] = 0x41, ["UltimatumKeyWindow"] = 0x42,
-        ["CorruptionRewardWindow"] = 0x43, ["CurrencyExchangeWindow"] = 0x44, ["RecipeBenchWindow"] = 0x45,
-        ["SkillGemPanel"] = 0x46, ["SalvageWindow"] = 0x47, ["RecombinatorWindow"] = 0x48, ["ShopWishlistScreen"] = 0x4a,
-        ["GraphicalItemExchange"] = 0x52,
+        ["AdvanceCraftingBenchWindow"] = 0x2c, ["ArchonOfCorruption"] = 0x53,
+        ["AscendancyClassSelectorWindow"] = 0x08, ["AsyncTradeStashWindow"] = 0x49, ["AtlasPassiveTreeScreen"] = 0x0d,
+        ["AtlasScreen"] = 0x0f, ["BattlePassWindow"] = 0x36, ["BestiaryAltar"] = 0x13,
+        ["BestiaryEncounterScreen"] = 0x12, ["BestiaryScreen"] = 0x11, ["BetrayalChoiceWindow"] = 0x1c,
+        ["BetrayalSafehouseBYOCraftingWindow"] = 0x1f, ["BetrayalSafehouseCraftingSpreeWindow"] = 0x20,
+        ["BetrayalSafehouseStealItemWindow"] = 0x21, ["BetrayalTraitorsWindow"] = 0x1b, ["BrequelExchange"] = 0x4e,
+        ["BrequelSkillTree"] = 0x4d, ["CadiroOfferScreen"] = 0x06, ["CharacterPassiveTreeScreen"] = 0x41,
+        ["CheckpointScreen"] = 0x2a, ["CorruptionRewardWindow"] = 0x43, ["CosmeticsEquipScreen"] = 0x3d,
+        ["CurrencyExchangeWindow"] = 0x44, ["DarkshrineScreen"] = 0x0c, ["DelveMapScreen"] = 0x18,
+        ["DelveUpgradeScreen"] = 0x19, ["DexCraftingBench"] = 0x27, ["DexIntCraftingBench"] = 0x28,
+        ["DivinationWindow"] = 0x0a, ["EventsScreen"] = 0x09, ["Expedition2RemnantWindow"] = 0x4c,
+        ["ExpeditionMapWindow"] = 0x34, ["ExpeditionStorageWindow"] = 0x35, ["GraphicalItemExchange"] = 0x52,
+        ["GuildScreen"] = 0x03, ["GuildStashScreen"] = 0x02, ["HarvestCraftingBench"] = 0x32,
+        ["HeistBlueprint"] = 0x2e, ["HeistMission"] = 0x2d, ["HeistNPCInventory"] = 0x2f,
+        ["HeistStorageWindow"] = 0x30, ["HideoutItemDisplayCaseWindow"] = 0x3f, ["HideoutMapDeviceScreen"] = 0x23,
+        ["HideoutSelectionWindow"] = 0x1e, ["Incursion2DoctorBenchWindow"] = 0x4b,
+        ["IncursionCorruptionWindow"] = 0x16, ["IncursionGemWindow"] = 0x17, ["IncursionSacrificeWindow"] = 0x15,
+        ["IncursionTempleBlueprintWindow"] = 0x14, ["InstillingWindow"] = 0x22, ["IntCraftingBench"] = 0x29,
+        ["InventoryScreen"] = 0x0e, ["KiracMissionUI"] = 0x1a, ["LoreweaveExchange"] = 0x4f,
+        ["MapDeviceScreen"] = 0x05, ["MemoryLinesMapDeviceScreen"] = 0x39, ["PVPScreen"] = 0x0b,
+        ["PantheonScreen"] = 0x10, ["PublicPartiesScreen"] = 0x04, ["RecipeBenchWindow"] = 0x45,
+        ["RecombinatorWindow"] = 0x48, ["RelicAtlar"] = 0x3a, ["RelicCraftingAtlar"] = 0x3e, ["RelicStorage"] = 0x3c,
+        ["RitualRewardsDisplay"] = 0x31, ["SalvageWindow"] = 0x47, ["SanctumMapWindow"] = 0x3b,
+        ["SentinelSkillsUI"] = 0x37, ["SentinelStorageUI"] = 0x38, ["ShopWishlistScreen"] = 0x4a,
+        ["SkillGemCrafting"] = 0x40, ["SkillGemPanel"] = 0x46, ["StashScreen"] = 0x01, ["StrCraftingBench"] = 0x24,
+        ["StrDexCraftingBench"] = 0x25, ["StrIntCraftingBench"] = 0x26, ["TalismanWindow"] = 0x07,
+        ["UltimatumKeyWindow"] = 0x42, ["UltimatumRewardWindow"] = 0x33, ["UnifiedCraftingBench"] = 0x2b,
+        ["UnveilingWindow"] = 0x1d, ["VerisiumCraftingWindow"] = 0x51, ["VerisiumSmithingWindow"] = 0x50,
+        ["WaypointScreen"] = 0x00,
     };
 
     /// <summary>The 0x98 kind and first u32 of a script's <c>SendOpenScreen( CharacterPassiveTreeScreen, 1 )</c> (the

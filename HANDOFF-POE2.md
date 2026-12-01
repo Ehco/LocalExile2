@@ -257,12 +257,15 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
     - Rerun it (and the later file below) after 2026-12-01: NPCs Ids are built from their Metadata `.ot` (27 types: the
       Tree of Souls' kneeling Una and Clearfell's notice join) and every NPC names its options' source (`talkFrom`).
       Until then the Gateway says the file has no `talkFrom` and keeps the earlier variant rule
-      ([poe2-npcs.md](Agents/docs/poe2-npcs.md)).
-    - With `POE2_EXTRA_OBJECTS=<file>` (waves 90, 99, opt-in) it writes the object types listed in the file (the output
-      of `lg.ps1 poe2 objects` over the generated later areas) with Act 1's to **`data/poe2/server-objects-later.json`**
+      ([poe2-npcs.md](Agents/docs/poe2-npcs.md)). Since 2026-12-01 it also runs `lg.ps1 poe2 objects` (every Act 1
+      area; needs the Steam bundles and Tools/ooz; `POE2_ACT1_GENERATED=0` skips it) and writes the NPCs the generated
+      areas place (41 types: the Cemetery's, the Hunting Grounds' and the Manor's story glyphs join).
+    - With `POE2_EXTRA_OBJECTS=later` (or `=<file>` of types; waves 90, 99) it writes the types the generation places
+      past Act 1 (`lg.ps1 poe2 objects later`: every later area and the endgame hub) with Act 1's to **`data/poe2/server-objects-later.json`**
       (`POE2_OBJECTS_OUT` overrides; `server-objects.json` stays as it is), with each vendor's `shop`, `shopRow` and
       `talkFrom`: the Act 2–4 and interlude towns' NPCs, vendors and waypoints, read only with `Game_POE2_LATER_ACTS=1`.
-      It exists here (186 types, 161 new). `python scripts/re/poe2/object_types_check.py` checks its component lists
+      Regenerate it after 2026-12-01: the file here (186 types, from a hand-made list) lacks the endgame hub's NPCs
+      (230 types with `later`). `python scripts/re/poe2/object_types_check.py` checks its component lists
       against the Act 1 file; `Game_POE2_LATER_OBJECTS` picks which types are sent.
     - **Chests** (wave 58): `python scripts/re/poe2/chests.py` writes `data/poe2/chests.json` (the Chests rows, their
       components, ChestClusters). Without it, `Game_POE2_CHESTS=1` logs "no chests".
@@ -270,7 +273,9 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
       ["<install>\Bundles2"]` writes `data/poe2/quest-objects.json` (8 types in `server-objects.json`'s row shape: the
       obelisk, the three stakes, the summon point, Una, Leitis, and the bench, whose row the Gateway leaves to
       `Game_POE2_BENCHES`). The quest chests come from `chests.json`. Without it the Gateway logs "no quest objects".
-      It exists here.
+      Regenerate it after 2026-12-01: the Grim Tangle's Una is written under her NPCs Id
+      (`Metadata/NPC/Four_Act1/UnaGrimTangleSummon`); an older file has her under the `.ot` path, which the Gateway
+      re-keys to the Id when it loads.
 11. **Quest tables** (wave 27). Without `data/poe2/quests.json` the quest flags are kept but never sent to the client,
     and the World panel knows no waypoint (the Gateway logs it):
     ```bash

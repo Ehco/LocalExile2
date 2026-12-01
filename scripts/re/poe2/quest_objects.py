@@ -12,7 +12,11 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
     objects (GameServer.Data AreaObjects.Poe2QuestTiles);
   - ExecutionerFemaleNPC (Leitis in Ogham Village): Woods/Village/Huts/villagearena_02.tmd, a tile's objects;
   - 1_6 SummonAlly (the Grim Tangle's summon point): a room line;
-  - Metadata/Monsters/NPC/UnaGrimTangleSummon: no level line; the server summons her at the SummonAlly;
+  - Metadata/NPC/Four_Act1/UnaGrimTangleSummon (NPCs row 288, Una with "Fey Spirits" ...): no level line; the server
+    summons her at the SummonAlly. Created under the NPCs Id, as the Tree's Una below (her .ot's on_state_sing_1 names
+    it: PlayTextAudio( UnaNewAfterSinging, 'Metadata/NPC/Four_Act1/UnaGrimTangleSummon' )), with the components of
+    Metadata/Monsters/NPC/UnaGrimTangleSummon.ot (her Metadata column); before, she was created under the .ot path,
+    which no NPCs row has as its Id, so the client had no options to offer;
   - 1_4 SummonAlly (the Tree of Souls' "Summon Una" point, ControllerObjectDisplayTextSummonUna): a room line of
     1_4/Rooms/tree_of_souls.arm (the G1_4 capture: (1255, 539), model player_portal/rig.ao). Its .ot preloads
     Metadata/NPC/Four_Act1/UnaTreeSummon and its MinimapIcon hides with UnaSummonAllySummoned;
@@ -57,7 +61,7 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake2",
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake3",
     "Metadata/Terrain/Gallows/Act1/1_6/Objects/SummonAlly",
-    "Metadata/Monsters/NPC/UnaGrimTangleSummon",
+    "Metadata/NPC/Four_Act1/UnaGrimTangleSummon",
     "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC",
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly",
     "Metadata/NPC/Four_Act1/UnaTreeSummon",
