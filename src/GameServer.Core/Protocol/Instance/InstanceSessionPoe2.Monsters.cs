@@ -231,7 +231,7 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var m in kitSent) yield return m;
                 if (acted) continue;
             }
-            if (attack is not null && DistanceFrom(i, foe, now) <= MonsterReach(i, s.Target))
+            if (attack is not null && MonsterSwingInRange(i, at, foe, s.Target, now))
             {
                 if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
                 foreach (var m in ResyncIfDrifted(i, now)) yield return m;

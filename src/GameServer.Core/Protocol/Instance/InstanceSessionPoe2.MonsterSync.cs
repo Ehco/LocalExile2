@@ -56,14 +56,45 @@ public sealed partial class InstanceSessionPoe2
         target is uint id && FindMinion(id) is { } m ? MonsterCrowd.RadiusOf(m.Monster.Variety?.ObjectSize ?? 0) : MonsterCrowd.PlayerRadius;
 
     /// <summary>The i-th monster's melee reach (cells, centre to centre) against <paramref name="target"/> (a minion's
-    /// id, null for the player): MaximumAttackDistance + <see cref="ReachSlack"/> as cells, or with
-    /// <see cref="MonsterBodyReach"/> the bodies' edges apart by the distance in world units.</summary>
+    /// id, null for the player): with <see cref="MonsterClientReach"/> the farthest distance at which the client starts
+    /// the swing without walking (<see cref="Poe2ClientReach.Reach"/>); else MaximumAttackDistance +
+    /// <see cref="ReachSlack"/> as cells, or with <see cref="MonsterBodyReach"/> the bodies' edges apart by the distance
+    /// in world units.</summary>
     private double MonsterReach(int i, uint? target = null)
     {
         int reach = _monsters[i].Attack?.Reach ?? 1;
-        return MonsterBodyReach
-            ? MonsterCrowd.MeleeReach(MonsterRadius(i), TargetRadius(target), reach, BodyReachSlack, UnitsPerCell)
-            : reach + ReachSlack;
+        if (MonsterBodyReach) return MonsterCrowd.MeleeReach(MonsterRadius(i), TargetRadius(target), reach, BodyReachSlack, UnitsPerCell);
+        if (!MonsterClientReach) return reach + ReachSlack;
+        var (self, body) = (MonsterBody(i), TargetBody(target));
+        return Poe2ClientReach.Reach(Poe2ClientReach.MeleeMaximumDistance(reach, 0, self, body), self, body);
+    }
+
+    /// <summary>A monster's melee swing at the player or a minion starts when the client's own range test holds
+    /// (<see cref="Poe2ClientReach.InRange"/>, whole cells, the two bodies' sizes, MonsterVarieties
+    /// MinimumAttackDistance and MaximumAttackDistance), so a swing the server starts is one the client plays at once
+    /// when its view of the monster is the server's (on by default; env Game_POE2_MONSTER_CLIENT_REACH=0 turns it off and
+    /// goes back to MaximumAttackDistance + <see cref="ReachSlack"/>). Live 2026-12-01, 280 of 870 swings were walked
+    /// into range by the client first (median 230 ms late): with the same rule, those are the client's view drifting from
+    /// the estimate (PORTING-POE2.md, "The client's walk-in range test").</summary>
+    public bool MonsterClientReach { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CLIENT_REACH") != "0";
+
+    // The i-th monster's Positioned body on the client.
+    private Poe2ClientReach.Body MonsterBody(int i) => Poe2ClientReach.Body.Monster(_monsters[i].Variety?.ObjectSize ?? 0);
+
+    // The body of what a monster swings at: a minion's (a monster variety), else the player's.
+    private Poe2ClientReach.Body TargetBody(uint? target) =>
+        target is uint id && FindMinion(id) is { } m ? Poe2ClientReach.Body.Monster(m.Monster.Variety?.ObjectSize ?? 0) : Poe2ClientReach.Player;
+
+    // Whether the i-th monster, at the whole cell `at`, starts its melee swing at `foe` now (the client's test, or the
+    // reach as before when MonsterClientReach or MonsterBodyReach say so).
+    private bool MonsterSwingInRange(int i, (int X, int Y) at, (int X, int Y) foe, uint? target, double now)
+    {
+        if (MonsterBodyReach || !MonsterClientReach) return DistanceFrom(i, foe, now) <= MonsterReach(i, target);
+        var (self, body) = (MonsterBody(i), TargetBody(target));
+        int max = Poe2ClientReach.MeleeMaximumDistance(_monsters[i].Attack?.Reach ?? 1, 0, self, body), min = _monsters[i].Variety?.MinimumAttackDistance ?? 0;
+        // Too close: the client steps it out to its minimum first, then swings; the server does not walk that step, so it
+        // swings from here rather than stand (its chase would not move it away).
+        return Poe2ClientReach.InRange(at, foe, min, max, self, body) || Poe2ClientReach.TooClose(at, foe, min, body);
     }
 
     // The living bodies as the estimates have them at `now`: the monsters (a walking one that is not a boss may be pushed),
