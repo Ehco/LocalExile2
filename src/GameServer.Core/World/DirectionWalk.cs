@@ -30,6 +30,9 @@ public sealed class DirectionWalk
 
     public bool Walking => _dx != 0 || _dy != 0;
 
+    /// <summary>The direction walked (a unit vector; 0, 0 when standing), kept while the walk is paused.</summary>
+    public (double X, double Y) Direction => (_dx, _dy);
+
     /// <summary>The walking speed in grid cells per second.</summary>
     public double Speed => _speed;
 

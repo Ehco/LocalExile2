@@ -1217,6 +1217,9 @@ and can require explicit recipes.
   key release (`0x1ad`) and a steady repeat rate; a heavy stun or a freeze pauses the hold instead of ending it (live
   2026-11-30: a held cast stopped for good at the first heavy stun). The target highlight is the client's own input
   selector, not set by the server (PORTING-POE2.md, "Held retarget").
+  The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
+  distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
+  (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.
   Monster hits on the player are split by their variety's damage types and apply chill, freeze, shock, ignite, poison
   and bleed against GameConstants' numbers, behind `Game_POE2_PLAYER_AILMENTS=1`.
   PoE2's hit and defence rules (armour, evasion with entropy, block, resistances with the act penalties, attack crits,
@@ -1226,7 +1229,7 @@ and can require explicit recipes.
   only with that list; Contagion crashed the client twice live with the empty list and now keeps its debuff
   server-side unless `Game_POE2_CONTAGION_DEBUFF=1` (its 8 values, not seen live). A removal goes only for a buff
   that was sent, and an object's buffs are dropped when it leaves the world.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95, 104, "Contagion crash".
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95, 104, "Contagion crash", "Dodge roll".
 
 ## Not working yet
 

@@ -201,6 +201,7 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            RollTick(now);   // the walk estimate along a dodge roll (InstanceSessionPoe2.Dodge.cs)
             var sprint = SprintInput(message, now);
             var answers = HandleLocked(message, now);
             NotePlayerActions(answers, now);
@@ -240,6 +241,8 @@ public sealed partial class InstanceSessionPoe2
             return UseDuringStun(stunnedUse, now);
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
+        // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rollUse && UseDodgeRoll(rollUse, now) is { } rolled) return rolled;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
         // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (code 0x36e, wire 0x371).
@@ -256,7 +259,8 @@ public sealed partial class InstanceSessionPoe2
             // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it, and the walk waits for its end.
             // Cutting it here started the held skill again at once: a second 0x1c8 within 1-32 ms of each move, whose
             // cast restarted and whose cell put the player back (live 2026-11-30).
-            bool actionKept = MoveKeepsAction(move.Dx, move.Dy, now);
+            // A dodge roll is never cancelled by a direction (0x141e5e388, InstanceSessionPoe2.Dodge.cs).
+            bool actionKept = RollKeepsMove(now) || MoveKeepsAction(move.Dx, move.Dy, now);
             if (!actionKept)
             {
                 // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos
@@ -276,7 +280,11 @@ public sealed partial class InstanceSessionPoe2
             else _held = null;
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
             // the estimate.
-            if (move.X != 0 || move.Y != 0) Walk.Place(move.X, move.Y, now);
+            if (move.X != 0 || move.Y != 0)
+            {
+                Walk.Place(move.X, move.Y, now);
+                RebaseRoll(move.X, move.Y, now);
+            }
             var (x, y) = Walk.Turn(move.Dx, move.Dy, now);
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];
         }
@@ -377,7 +385,7 @@ public sealed partial class InstanceSessionPoe2
         }
         // An attack at the ground (x, y relative to the player) waits for the server too: unanswered, the client sent no
         // further use (live 2026-11-04). It hits the monsters in its area (InstanceSessionPoe2.Slams.cs). The dodge roll
-        // runs by itself and gets no answer; holding its key sprints (InstanceSessionPoe2.Sprint.cs).
+        // is answered above (InstanceSessionPoe2.Dodge.cs); holding its key sprints (InstanceSessionPoe2.Sprint.cs).
         if (InWorld && _approach is not null) ApproachTick(now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: null } raise &&
             _player.Skills?.FirstOrDefault(s => s.Id == raise.SkillId) is { Minion: true })
@@ -425,7 +433,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> HeldTick(double now)
     {
         // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
-        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now)) yield break;
+        // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)) yield break;
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {
@@ -727,6 +736,7 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock)
         {
             if (!InWorld || LeavingTo is not null) return [];
+            RollTick(now);
             ApproachTick(now);
             var sent = HeldTick(now).ToList();
             sent.AddRange(ManaTick(now));

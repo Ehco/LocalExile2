@@ -47,14 +47,15 @@ public class SprintPoe2Tests
     {
         var session = InWorld();
         session.Handle(East, 0);
-        Assert.Empty(session.Handle(DodgeUse, 0.1));
+        Assert.Equal("01C8", Convert.ToHexString(session.Handle(DodgeUse, 0.1).Single(), 0, 2));   // the roll
 
         Assert.DoesNotContain("01D3", session.Tick(0.5).Select(m => Convert.ToHexString(m, 0, 2)));
         Assert.Contains(Convert.ToHexString(SprintStats(true)), Hex(session.Tick(0.6)));
         Assert.True(session.Sprinting);
         Assert.Equal(DirectionWalk.DefaultSpeed * 1.5, session.Walk.Speed, 6);
-        // 0.6 s at 37 cells/s, then 1 s at 55.5.
-        Assert.Equal((200 + (int)(0.5 + 0.6 * 37 + 55.5), 200), session.Walk.Cell(1.6));
+        // 0.1 s at 37 cells/s (to 204), the roll east along the walk for 0.5 s (23 of its 46 cells, to 227; it ends at
+        // the sprint's start), then 1 s at 55.5.
+        Assert.Equal((227 + (int)(0.5 + 55.5), 200), session.Walk.Cell(1.6));
         Assert.DoesNotContain("01D3", session.Tick(1.7).Select(m => Convert.ToHexString(m, 0, 2)));
     }
 

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -79,7 +80,9 @@ public class AreaAttackPoe2Tests
     {
         var session = InWorld((201, 200));
 
-        Assert.Empty(session.Handle(UseAt(Poe2StartingSkills.DodgeRollId, 1, 0), 0));
+        // The roll gets its 0x1c8 (InstanceSessionPoe2.Dodge.cs) and hits nothing.
+        Assert.Equal(InstanceSkillsPoe2.ActionStartedId, BinaryPrimitives.ReadUInt16BigEndian(
+            session.Handle(UseAt(Poe2StartingSkills.DodgeRollId, 1, 0), 0).Single()));
         session.Tick(2);
 
         Assert.Equal(100, session.MonsterLife(0));
