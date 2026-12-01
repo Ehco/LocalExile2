@@ -117,7 +117,14 @@ public sealed partial class InstanceSessionPoe2
             var split = d is { Count: > 0 }
                 ? DamagePoe2.From(t => d.Where(e => TypeOf(e.Key) == t).Sum(e => (e.Value.Min + e.Value.Max) / 2.0))
                 : DamagePoe2.Of(MainType(cast), 1);
-            more = split.Total > 0 ? m.Apply(split).Total / split.Total : 1;
+            Action<string, DamagePoe2>? observe = null;
+            if (measure?.Detail(PlayerId, cast.Target, cast.SkillId) == true)
+            {
+                observe = (stage, values) => measure.Emit("support_projection", cast.Now, PlayerId, cast.Target,
+                    new { stage, values, basis = "level_set_range_midpoints_or_unit_fallback", cast.Key }, cast.SkillId);
+                observe("base", split);
+            }
+            more = split.Total > 0 ? m.ApplyObserved(split, false, null, observe).Total / split.Total : 1;
         }
         int legacy = cast.Supports.Sum(s => s.Gem.At(s.Level)?.Combat?.Support?.AreaIncrease ?? 0);
         double area = m.RadiusMultiplier / Math.Sqrt(Math.Max(0.01, 100 + legacy) / 100.0);

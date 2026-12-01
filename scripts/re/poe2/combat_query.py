@@ -3,12 +3,21 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import statistics
 import sys
 from pathlib import Path
 
 
 def compact(row):
-    return {**json.loads(row["body"]), "ref": {"file": row["file"], "line": row["line"]}}
+    event = {**json.loads(row["body"]), "ref": {"file": row["file"], "line": row["line"]}}
+    if event["kind"] == "pool_packet":
+        b = bytes.fromhex(event["data"]["body_hex"])
+        lead = b[15]
+        width = 1 if lead < 128 else 2 if lead < 192 else 3 if lead < 224 else 4 if lead < 240 else 5
+        bits = min(width * 7, 32)
+        raw = int.from_bytes(b[15:15+width], "big") & ((1 << bits)-1)
+        event["data"]["current"] = raw - (1 << bits) if raw & (1 << (bits-1)) else raw
+    return event
 
 
 def index(db, directory):
@@ -16,6 +25,14 @@ def index(db, directory):
     if not files:
         raise ValueError("no JSONL streams")
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DROP TABLE IF EXISTS catalog")
+        db.execute("CREATE TABLE catalog(category TEXT, body TEXT)")
+        for fname, attr, group in [("findings.json", None, "category"),("support-findings.json",None,"category"),("coverage.json","records","status")]:
+            if (directory/fname).is_file():
+                data = json.loads((directory/fname).read_text())
+                for rec in data[attr] if attr else data:
+                    db.execute("INSERT INTO catalog VALUES(?,?)", (rec[group],json.dumps(rec)))
         db.execute("DROP TABLE IF EXISTS events")
         db.execute("DROP TABLE IF EXISTS streams")
         db.execute("""CREATE TABLE events(enc TEXT, seq INTEGER, run TEXT, kind TEXT, actor INTEGER, target INTEGER,
@@ -29,7 +46,12 @@ def index(db, directory):
             with path.open("rb") as f:
                 for line, raw in enumerate(f, 1):
                     digest.update(raw)
-                    e = json.loads(raw)
+                    try:
+                        e = json.loads(raw)
+                    except ValueError:
+                        if not raw.endswith(b"\n") and not f.peek(1) and first and last["kind"] != "end":
+                            break  # Interrupted final write; the stream remains incomplete.
+                        raise
                     if e["v"] != 1 or e["seq"] <= previous or not isinstance(e["data"], dict):
                         raise ValueError(f"invalid event {rel}:{line}")
                     if first is None:
@@ -101,7 +123,14 @@ def why(db, key, seq):
     loadout = db.execute("SELECT * FROM events WHERE enc=? AND seq<=? AND kind='loadout' ORDER BY seq DESC LIMIT 1",
                          (enc, seq)).fetchone()
     links = {v for e in chain for v in (e["data"].get("contributors") or [])}
-    return {"selected": event, "ancestors": chain[1:], "calculation": [compact(e) for e in result[:128]],
+    stages = [compact(r) for r in result[:128]]
+    data = [e["data"] for e in stages]
+    outcome = next((d["outcome"].lower() for d in data if "outcome" in d), None)
+    mitigation = next((e["data"]["damage"] for e in stages if e["kind"] == "mitigation"), None)
+    shield = sum(d["before"]-d["after"] for d in data if d.get("pool")=="es" and d.get("cause")=="damage")
+    if mitigation is not None and outcome == "hit":
+        outcome = "fully_mitigated" if mitigation == 0 else "absorbed_by_es" if mitigation == shield else "damaging_hit"
+    return {"selected": event, "outcome": outcome, "ancestors": chain[1:], "calculation": [compact(e) for e in result[:128]],
             "truncated": len(result) > 128, "contributions": [one(n) for n in sorted(links)],
             "loadout": compact(loadout) if loadout else None, "integrity": dict(stream),
             "independent_formula_evidence": None}
@@ -132,7 +161,7 @@ def compare(db, left, right, target):
         values = db.execute("""SELECT * FROM events WHERE enc=? AND target=? AND kind='pool'
             AND json_extract(body,'$.data.cause')='damage' ORDER BY seq""", (enc, target)).fetchall()
         hits = [compact(v) for v in values]
-        return {"case": key, "count": len(hits), "total_removed": sum(e["data"]["before"]-e["data"]["after"] for e in hits),
+        return {"case": key, "integrity": dict(encounter(db,key)), "count": len(hits), "total_removed": sum(e["data"]["before"]-e["data"]["after"] for e in hits),
                 "events": [e["ref"] for e in hits[:64]], "loadout": rows(db, "enc=? AND kind='loadout'", (enc,), 2),
                 "first_hit": hits[0]["seq"] if hits else None}
     a, b = side(left), side(right)
@@ -146,6 +175,11 @@ def run():
     sub = parser.add_subparsers(dest="op", required=True)
     sub.add_parser("index").add_argument("directory", type=Path)
     sub.add_parser("streams")
+    p = sub.add_parser("catalog")
+    p.add_argument("category")
+    p = sub.add_parser("rolls")
+    p.add_argument("case")
+    p.add_argument("--target",type=int,required=True)
     for name in ("find", "why", "recharge"):
         p = sub.add_parser(name)
         p.add_argument("case")
@@ -168,6 +202,22 @@ def run():
         db.row_factory = sqlite3.Row
         if args.op == "index": return index(db, args.directory)
         if args.op == "streams": return [dict(r) for r in db.execute("SELECT * FROM streams ORDER BY run,enc")]
+        if args.op == "catalog":
+            return [json.loads(r["body"]) for r in db.execute("SELECT body FROM catalog WHERE category=?", (args.category,))]
+        if args.op == "rolls":
+            enc = encounter(db,args.case)["enc"]
+            samples = db.execute("""SELECT body FROM events WHERE enc=? AND target=? AND kind IN ('hit','damage_roll')
+                AND (json_type(body,'$.data.rolled')='integer' OR json_type(body,'$.data.raw')='integer') ORDER BY seq""",
+                (enc,args.target))
+            values = []
+            for row in samples:
+                event=json.loads(row[0])
+                d=event["data"]
+                values.append(d["raw"] if "raw" in d else d["rolled"])
+            return {"count":len(values), "minimum":min(values,default=None),"maximum":max(values,default=None),
+                    "mean":statistics.mean(values) if values else None,"median":statistics.median(values) if values else None,
+                    "raw_query":{"case":args.case,"target":args.target,"kinds":["hit","damage_roll"]},
+                    "scope":"sample of emitted rolls, pooled across recorded skills and types for this target"}
         if args.op == "why": return why(db, args.case, args.seq)
         if args.op == "find": return find(db, args)
         if args.op == "recharge": return recharge(db, args.case, args.reset)

@@ -55,6 +55,8 @@
         "ground_apply",
         "ground_end",
         "ground_tick",
+        "support_projection",
+        "immunity",
         "leech_start",
         "leech_contribution",
         "minion_spawn",
@@ -68,7 +70,9 @@
         "client_hit",
         "client_contact",
         "client_received_hit",
-        "client_received_action"
+        "client_received_action",
+        "client_pool",
+        "client_gap"
       ]
     },
     "t": {
