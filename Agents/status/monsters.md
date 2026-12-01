@@ -130,7 +130,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   actions are sent as `0x1c8` (on by default), a boss created in its pre-emerge stance starts with BossBase's
   CTS1BossFightStart and returns to that stance on a reset, a reset hides the big bar (`disable_life_bar`) and drops the
   attempt's hits and adds, the bosses' adds are generated with the monsters (Beira's wolves rise one per contact of her
-  summon clip and revive at her revive wave; her shards, spears and spike runes are still not drawn live), and one scale
+  summon clip and revive at her revive wave; her spike fields create their IceSpike objects server-side at the points
+  the GeometryTrigger data gives, built and unit-tested, not yet seen live (`Game_POE2_SPAWNED_OBJECTS`); her shards and
+  spears are still not drawn live), and one scale
   sets boss damage
   (`Game_POE2_BOSS_DAMAGE_SCALE`, default 0.5; Path of Building PoE2 confirms base damage ignores the attack time).
   Emerge monsters (the Mud Burrow's larvae) wait hidden or in their burrows and rise when the player comes within 24
@@ -151,7 +153,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   projectiles, mortars, slams, leaps, teleports, summons, Detonate Dead, curses; immobile monsters stay put, ranged
   ones keep their range and step back; on-death explosions), behind `Game_POE2_MONSTER_SKILLS=1`. How each skill's
   effect is delivered (client-drawn projectiles and mortars, whose hits now name the firing action's clone; the Vile
-  Hag's server-placed blast; grounds; spawned objects still missing) is tabled in
+  Hag's server-placed blast; grounds; spawned objects built for Beira's spike fields only) is tabled in
   [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md); the Flesh Larva's shell was not seen live
   and is traced with `poe2-projectile-trace.js`.
   Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
