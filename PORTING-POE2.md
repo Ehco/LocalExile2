@@ -1153,7 +1153,7 @@ of the client's own level generation.
   | Animated | u8 bit 0, then `WStr32` .ao | |
   | AreaTransition (`0x1416e2dc0`) | 4 or 5 | u8 state (7 bits + top bit), u8 variant 2 + u16 WorldAreas HASH16 (`0x141d9bca0`), then a compact index **only** when a flag of the area is set (`[[object +8] +0x78] +0x98`, byte `+0x14`) and the state is 0 |
   | Stats | 7 | compact count, u32, u8, u8 |
-  | ObjectMagicProperties | 4 | reader `0x141dd5850` on build 26744644 (wave 49; `0x141dc8190` lies in a copy constructor there) |
+  | ObjectMagicProperties | 4 | `08 00 00 00`, normal and identified (a clear bit 3 shows "Unidentified", `0x1403e1960`); reader `0x141dd5850` on build 26744644 (wave 49; `0x141dc8190` lies in a copy constructor there) |
   | MinimapIcon (`0x141d91260`) | u8 | bit 1 shown (`+0x39`, object `+0x8d` \|= 8), bit 2 `+0x38`, bit 0 → u16 icon, bit 3 → variant |
   | InteractionAction (`0x141d81480`), tasks | u8, u8 | |
 
@@ -1291,7 +1291,7 @@ there since wave 19.
   | object flags, base data count | u8 `0x02`, u8 0 |
   | Positioned | 17: i32 x, i32 y, f32 rotation, u16 team, three u8 |
   | Stats | 7: compact count, u32, u8, u8 |
-  | ObjectMagicProperties | 4 |
+  | ObjectMagicProperties | 4: `08 00 00 00`, identified (wave 49 below) |
   | BaseEvents, Pathfinding | 0 |
   | Buffs | 2 |
   | Life | 107: pool (life) + 14, pool + 14, pool, 3 × 6, 6, u8 (the player's is longer) |
@@ -3309,11 +3309,19 @@ u8 `+0x7a`; bit 9: u8 + u8; lists of bit 4 (`+0x88`), 6 (`+0xb8`), 10 (`+0xd0`);
 u32-counted UTF-16 name, else bit 8 a u8 n × u32 Words key (`0x142413e40`, the key index of
 `Data/Balance/Words.dat`, PoE1's HASH32), then bit 5 the explicit list (`+0xa0`); bit 11 a u32 (`+0x1f0`); then
 `0x1423d1680`. A mod (`0x1426b69e0`): u16 HASH16, u8 (`+0x38`), then one compact (`0x141e34250`) per stat of the row,
-counted to its first empty stat (`0x1426b6fb0`). So:
+counted to its first empty stat (`0x1426b6fb0`).
+
+**Every object is identified.** The target panel's mod text under the life bar (`0x1403e1960`; callers `0x1403e87f0`,
+the targeted entity's panel, and `0x14029ad20`, `0x1403a8350`) takes the entity's ObjectMagicProperties
+(`0x1401539f0`, name at `0x1434e8f88`) and, when the identified byte (`+0xc8 +0x78`) is 0, writes `<unmet>{` +
+ClientStrings id `0x14c` (row 331 `ItemPopupUnidentified`, "Unidentified"; ids are row + 1); identified, it lists the
+mods (up to 8 lines), nothing for a normal object without mods. The four zero bytes sent until 2026-12-01 drew
+"Unidentified" under every normal monster live. So every PoE2 object carrying the component (monsters, monster-shaped
+NPCs, chests, area transitions) writes it identified, through `MagicProperties.WriteObjectPoe2`:
 
 | Monster | ObjectMagicProperties bytes |
 |---|---|
-| normal (as before) | `00 00 00 00` |
+| normal | `08 00 00 00` |
 | magic, "of Fleeting" 30 / 30 | `29 00` `00` `01 9ed8 00 1e 1e` `00` |
 | rare, name words a, b, two affixes | `2a 01` `00` `02 <u32 a> <u32 b>` `02 <mod> <mod>` `00` |
 
@@ -8275,10 +8283,10 @@ Slot 17 `0x141dc4ff0` (the writer) emits exactly those 3 bytes. Slot 20 (the upd
 
 **The blob** (`ChestObjectPoe2.Blob`): object flags 02, no base data; Positioned the server objects' 17 bytes;
 Animated 01 + `WStr32` model; Chest 3 bytes; Stats the empty 7 bytes; ObjectMagicProperties a normal monster's
-`00 00 00 00` (with `Game_POE2_CHEST_RARITY=1` a magic or rare chest writes its rarity as a monster's, identified, no
+`08 00 00 00` (identified, as every object's; with `Game_POE2_CHEST_RARITY=1` a magic or rare chest writes its rarity as a monster's, identified, no
 mods); InteractionAction 00; StateMachine (CampsiteChest) `01 00` + the `open` value + 02; MinimapIcon 02;
 Transitionable 1 closed, 2 opened (a guess, for the 137 types that have one); tasks 00. A boulder at (1160, 1348):
-`0200 88040000 44050000 00000000 0000 000000 01 04000000 <m.ao> 000000 00000000000000 00000000 00 00`.
+`0200 88040000 44050000 00000000 0000 000000 01 04000000 <m.ao> 000000 00000000000000 08000000 00 00`.
 
 **The data** (`chests.py`, medium confidence on the unnamed columns). 961 writable chest types (of 1033 rows), 51
 clusters with chests. Columns read: `drops` = `_6` (1 an urn, 0 its "Empty" twin, 2 a boulder or a figurine, 4 a
