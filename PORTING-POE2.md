@@ -6681,6 +6681,21 @@ direction move").
   builds the Move (`0x141e97870`, skill `0x20002909`, slot `+0x240`) or re-targets the running one (its `+0x150`, then
   each of its parts' `+0x98`). A zero direction ends it (`0x141e54260`). Before that, Positioned `+0x480` > 0 with
   `+0x484` at or above the speed (`0x141dda660`) skips the walk.
+- *How the Move walks* (decoded 2026-12-01). The movement slot is started by `0x141e50b10`: it takes the action's goal
+  (vtable `+0xd8`: a target object's own cell `+0x98 +0x444`, read live, else the action's `+0x150`), its parameters
+  (`0x141986570`) and range, and calls the Pathfinding component's MoveTo (`0x141dd95f0`). MoveTo asks the in-range test
+  (`0x141dd8ed0`, next section) and, when it fails, paths (`0x141dd9d60`): a goal 136 cells or more away is first
+  pulled to 126 cells on the line; the A* is `0x141edeb10` (the same engine as PoE1's `0x141e4d890`: the 272-cell window,
+  `0x110` / `0x88`; it tests other objects through `CanPushObjectsOutOfMovement` `0x141dee9e0`, PoE2's pushiness,
+  from `0x141ede210`, `0x141ee03a0`, `0x141ee0930`). With no waypoint the Pathfinding stops (`0x141dda180`) and
+  MoveTo reports failure; with waypoints it walks them (`0x141dd97d0`), and when the A* did not reach the goal it
+  walks to where the search ended and stands there. The Move action stays in the slot either way.
+- *The re-path timer* (Actor tick `0x141e50ec0`). `0x141e50b10` sets Actor `+0x3dc` to 0.25 s, or 0.05 s for an
+  object with a Player component (`0x141e50c3a`: `0x143622afc` / `0x143622984`); every tick takes the frame's time
+  off it down to 0 (`0x141e52a5e`). While the direction (`+0x400`) is not zero, the slot holds the Move (`0x2909`) and
+  the timer has run out, `0x141e5e7e0` aims the Move again at the object's own cell + the direction (16.6 cells) and
+  starts it again (`0x141e50b10`); with no movement action at all the tick builds a new Move (`0x141e5e000`). So
+  between our messages the client re-paths a walking monster every 0.25 s from where it got to.
 - *During an action* (`+0x2a0` bit 2, the action in `+0x238`) the direction is kept but not walked: `0x141e5e2fb`
   asks the action (`0x4e2e`) and, unless the new direction turns back against the last one (the dot product at
   `0x141e5e341` / `0x141e5e36a` negative) and the action lets itself be cut (vtable `+0x290`), returns without moving.
@@ -6702,10 +6717,11 @@ By cause:
 - *The client's walk goes idle by itself.* Against the server's walking time (2267 s), the client's walk animation
   (row 4) was off for 251 s (11 %), in 654 episodes that start a median 40–110 ms after a `0x64` and last until the next
   (~0.23 s). 8 % of all direction moves were followed by such an idle walk; 3.6 % with no other body within 10 cells
-  of the monster, 12 % with one 3–5 cells away, 15 % when the line to the Move's aim point crosses a wall. That is the
-  Move action ending before its aim point, most likely its path round bodies (PoE1's pathfinder is limited to 100
-  expansions, `0x141e4d890`); the PoE2 path code was not followed, so this stays a measurement, not a rule. It is the
-  lag along the line: a Fungus Zombie (9 cells/s) shown 14 cells behind after 14 s of chasing.
+  of the monster, 12 % with one 3–5 cells away, 15 % when the line to the Move's aim point crosses a wall. Decoded
+  above: the path to the aim point (16.6 cells ahead, through bodies and walls) ends short when the A* cannot reach it,
+  the monster stands at the path's end, and only the next re-path (at most 0.25 s after the last, from the timer) or
+  the next `0x64` (also 0.25 s apart while walking) moves it on; the 40–110 ms of walking before is the short path.
+  It is the lag along the line: a Fungus Zombie (9 cells/s) shown 14 cells behind after 14 s of chasing.
 - *A boss walked during its own action.* 31 of 2440 walk starts reached the client while its previous action still
   played (the client's action outlived the server's `FreeAt`), 7 of them the Carnivorous Plant Eater's: its `0x105`
   (row 52) started 14:34:46.475 and was still current when the walk came at 47.490, so the client never moved it
@@ -6735,10 +6751,73 @@ monster pressed within the 60 s before: within 1 cell 6 → 18, within 4 cells 1
 fix cannot be replayed from a log; a live log shows it as fewer walk starts inside a client action (31 before).
 
 **Open.** Monsters the player does not target keep the drift (a monster swinging at the player from where the client
-does not show it: the 280 walked-in swings of "Monster hits on the client's contact frame"). The client's walk-in range
-test is not mapped: the queue's `+0x1f0` (`0x141e4f2ed`) is the can-use test, whose failure shows message `0x2ba` or
-`0x30c` (`0x141e6beb0`); where a queued attack walks into range was not found. Why the Move action idles is not
-decoded. The press cell is whole cells.
+does not show it: the 280 walked-in swings of "Monster hits on the client's contact frame", which the next section
+shows are drift, not a range rule). To stop it the server would walk each estimate as the client does: re-path every
+0.25 s from the client's position to the cell 16.6 cells along the direction with the PoE2 A* (`0x141edeb10`) and its
+object test (pushiness, `0x141dee9e0`), stand at a short path's end. That A* is about 1300 instructions and its body
+rule is new to PoE2; it was not ported. `scripts/re/frida/poe2-move-path.js` logs every path the client computes for a
+monster (start, goal, waypoints, reached), its stops and re-paths, so a port can be checked path for path, as PoE1's
+was. The press cell is whole cells.
+
+## The client's walk-in range test (2026-12-01)
+
+Static RE of Steam build 26744644; checked offline against `logs/gateway-session-1201-afternoon.log`, not live. Code:
+`World/Poe2ClientReach.cs`, `MonsterSwingInRange` / `MonsterReach` (`InstanceSessionPoe2.MonsterSync.cs`). Tests:
+`ClientReachPoe2Tests` (6). Offline check: `scripts/re/poe2/client_reach.py`. Switch: `Game_POE2_MONSTER_CLIENT_REACH`
+(on).
+
+**Where a started action walks in.** StartAction (`0x141e4d4d0`) puts the `0x1c8`'s action in the queued slot
+(`+0x248`) and runs the queue (`0x141e4ef20`). After the can-use test (`+0x1f0`), the queue asks the action's vtable
+`+0x48` (`0x14197b170`) whether it may start where it stands: yes for flags `+0x142` bit 0 or 6, an action that
+answers `+0x50`, `skill_does_not_pathfind` (client stat key `0x4940`), effect type `0xc8` or the effect `0xed4c`;
+otherwise only for an owner whose component (`0x140154a20`) has `+0x20c` set and whose action answers no to `+0x78`.
+A monster's melee answers no. Then (`0x141e4fe3b`) the walk is stopped (`0x141e54260`) and, with the movement slot
+empty, the queued action moves into it (`0x141e50030`, which also hard-sets the object on the `0x1c8`'s cell from
+46 cells, as a `0x64`) and starts (`0x141e50b10` → MoveTo `0x141dd95f0`) towards the target object's own cell, read
+live every frame. MoveTo asks the test below first: when it holds the arrival fires at once and the swing starts in
+the same frame (the 307 swings "current at once"); otherwise the client walks (Animation row 4, Run) and the swing
+starts on the first frame the test holds (the 280 walked in, a median 230 ms late).
+
+**The test** (`0x141dd8ed0`, for a target size of 0 or more `0x141dd92e0`). Whole grid cells: d² = (target cell −
+own cell)², both objects' Positioned `+0x444`. The parameters (`0x141986570`): min − 1 (vtable `+0x218`), max − 1
+(`+0x228`), both at most `0x400`; T = the target's targeting size (`+0x248`: target Positioned `+0x1fa`); a
+no-line-of-sight byte (`+0x240`: `skill_no_los_required`). A = the mover's larger size (`+0x1f8`, `+0x1f9`).
+1. d² < (min − 1 − T)² (when min − 1 is not 0): out (too close).
+2. d² ≤ (T + 1 + A)²: in (the bodies touch).
+3. d² > (max − 1 + T)²: out (the step range, vtable `+0x258`, is 0 for monsters).
+4. Otherwise in when the cells are the same, T ≥ max − 1, no line is needed, or the terrain line (`0x141d1d4f0`) is
+   clear, or blocked within T of the target.
+
+**The numbers.**
+- *Sizes.* Positioned's constructor (`0x141de5750`) copies object_size (`+0x1f8`), secondary_object_size (`+0x1f9`)
+  and the targeting size (`+0x1fa`: object_targeting_size if the .ot sets it, else the larger of the two) from the
+  type's Positioned data (parser `0x141de3a40`; default 0, `0x141dd0ec3`). The player (Character.ot): 0, 4, 3. A
+  monster: the Monster component writes the MonsterVarieties ObjectSize (row `+0x1c`) over object_size
+  (`0x141da1027`); no monster .ot of ours sets a secondary or targeting size (only RogueExileBase and TotemBase do).
+- *Melee max* (the Melee class, ActionTypes 28, vtable `0x14321e7c0`, factory `0x1413d40d0`; `+0x220` =
+  `0x141a17520`, `+0x228` = `+0x220` − `+0x258`). With `melee_swing_not_scaled_by_area_modifiers` (Monster.ot) it is
+  `main_hand_maximum_attack_distance` (`0x4cd`; off hand `0x4ce`, both the smaller) + `attack_maximum_action_distance_+`
+  (`0x431e`) (`0x141a4b270`). For an owner with a Monster component whose target's body is larger than its targeting
+  size (the player: 4 > 3) it is at least A + 4 − 3 + 2. *Min* (`+0x218` = `0x141a4b1a0`):
+  `main_hand_minimum_attack_distance` (`0x13a`).
+- So a monster swings at the player from up to max(MaxAtk + 2, A + 5) cells; the old MaximumAttackDistance + 2 was the
+  same for 281 of 283 varieties (BogCorpse summons: 7 → 8). The lower bound is 0–2 cells for most (MinimumAttackDistance
+  4–6) and up to 10 for a few.
+
+**What the live swings show** (`client_reach.py --log logs/gateway-session-1201-afternoon.log`, the 251 monster
+`0x1c8` that name the player, judged from the cells they carry): 229 in range by the client's test, 10 too close (the
+client steps them out first), 12 out (kit and boss moves with longer ranges). So the server's swings were in the
+client's range on the server's own positions; the 280 walk-ins are the client's view of the monster drifting from the
+estimate (previous section), not a different rule.
+
+**Built.** A monster's melee swing starts when this test holds on the estimate's whole cell (`MonsterSwingInRange`,
+the line of sight not replayed: the server does not have `0x141d1d4f0`); too close, it still swings (its chase would
+not step it out). `MonsterReach` (the chase's stop, the hit's check) is the test's farthest distance.
+
+**Not derived.** That a monster's `main_hand_maximum/minimum_attack_distance` are its MonsterVarieties
+MaximumAttackDistance / MinimumAttackDistance (the client's stat source for a monster was not traced); the server used
+that number before too. `poe2-move-path.js` logs the test's parameters (`max1`, `min1`, `tsize`) per object to settle
+it. The PoE2 goal test inside the band (does the client step a too-close monster out?) was not traced.
 
 ## The action queue — when a use waits for the player's action (2026-12-01)
 
@@ -7963,12 +8042,11 @@ Steam build 26744644. Code: `InstanceSessionPoe2.AnimationClock.cs` (`DefaultMel
   stuck. `logs/hit-timing-session3.log` gives the same (67 → 0). The log's other monsters are swept or kit swings.
 - *Also fixed.* A kit melee's damage named no monster, so the player's evasion and block never applied to it, and its
   hit types and ailments were lost. `KitUse` now passes the monster to `DamagePlayer`.
-- *Open.* Why the client walked 32 % of the swings into range: the server's reach (MaximumAttackDistance + 2 cells,
-  centre to centre) and its position estimate do not match the client's own range test, which is not mapped (StartAction
-  `0x141e4d4d0` → its queue `0x141e4ef20`). The server's distance at the swing did not separate the walked swings from
-  the others (Werewolf Pack: 2.2–5.0 cells for those started at once, 0–7.3 for those walked), so the estimates' drift
-  is part of it (`track_monsters.py`; the drift's causes are in "Monster positions on the client's view"). Until that is fixed, those swings' life update stays early, though their flinch
-  now waits for the strike.
+- *Open.* Why the client walked 32 % of the swings into range: its range test is now mapped ("The client's walk-in
+  range test"), and the server's swings met it on the server's own cells (229 of 251 in the session log; the old reach
+  was the same rule for 281 of 283 varieties), so the walk-ins are the client's view drifting from the estimate
+  ("Monster positions on the client's view"). Until that drift is fixed, those swings' life update stays early, though
+  their flinch now waits for the strike.
 
 **Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`
 `KitUse`: melee, projectile, area, mortar, detonate, dash, teleport, summon all wait the clip's contact), boss moves
