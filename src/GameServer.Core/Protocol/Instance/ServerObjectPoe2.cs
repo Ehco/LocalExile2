@@ -7,7 +7,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// healing well or a townsperson, created with 0x2f7 under its type's path. Its components are the type's .ot chain
 /// (data/poe2/server-objects.json, scripts/re/poe2/server_objects.py), written in that order:
 /// <list type="bullet">
-/// <item>Positioned: the player's 17 bytes (i32 x, i32 y, f32 rotation, u16 team, three u8);</item>
+/// <item>Positioned: the player's 17 bytes (i32 x, i32 y, f32 rotation, u16 team, three u8), and with a fixed height
+/// (<see cref="Height"/>) flags0 bit 2 and 8 more bytes (below);</item>
 /// <item>Animated: u8 bit 0, then the `WStr32` .ao the room places;</item>
 /// <item>InteractionAction: u8 0; MinimapIcon: u8, bit 1 shown (as the exits');</item>
 /// <item>NPC: two bytes, u8 1 and u8 0xff (below);</item>
@@ -16,7 +17,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// keeps the server's value: the states follow the player's quest flags, <see cref="ForFlags"/>), per define_shared_timer
 /// a u32 0 and a u8 0 (reader 0x141e3ee40, as <see cref="StateMachineData"/>; the client throws unless both counts are
 /// the type's: the Tree of Souls' summoned Una has one, stabthetree);</item>
-/// <item>BaseEvents, Pathfinding, Functions: no data. HideoutDoodad: no data outside a hideout (PoE1's reader reads
+/// <item>BaseEvents, Pathfinding, Functions: no data. Preload: the client builds none (PORTING-POE2.md wave 75: its .ot
+/// type vtables have <c>ret 0</c> as the component builder), so no bytes and no component index. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
 /// <item>ControlZone: no data, written for checkpoints only (<see cref="ControlZoneTypes"/>). Its .ot section is empty
 /// (CheckpointBase.ot: <c>ControlZone { }</c>); PoE1's reader is a bare ret (Agents/docs/re/components.md); in build
@@ -40,7 +42,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 {
     static readonly HashSet<string> Supported =
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Pathfinding",
-         "Transitionable", "StateMachine", "Functions", "HideoutDoodad"];
+         "Transitionable", "StateMachine", "Functions", "HideoutDoodad", "Preload"];
 
     /// <summary>
     /// The components a monster-shaped NPC adds to <see cref="Supported"/>: the monster's (written as
@@ -62,6 +64,25 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     /// <summary>Components the client does not build (MonsterObjectPoe2's NotBuilt): no bytes, no index.</summary>
     static readonly HashSet<string> NotBuilt = ["Preload"];
+
+    /// <summary>
+    /// The room line's fixed height (world z, negative is up; the .arm line's "has fixed height" field, RoomDoodad
+    /// FixedHeight), or null to stand on the terrain. The Grelwood's Hooded One in the Tree of Souls is the line
+    /// <c>73 56 … 0 1 1 -192 1 "…/hoodedmentor.ao" "…/HoodedMentorOldForestInTree"</c> of
+    /// <c>1_4/Rooms/tree_of_souls.arm</c>: bound 192 units up the trunk, where his idle_tree_01 pose belongs; without
+    /// it he stood on the ground by the waypoint (live 2026-12-01).
+    /// <para>Positioned's creation reader on build 26744644 (<c>0x141de6120</c>): x (+0x444), y (+0x448), rotation
+    /// (+0x44c), u16 (+0x1e0), three flag bytes; then flags0 bit 5's three i32, flags1 bit 2's four i32, and flags0
+    /// bit 2's i32 (+0x440) and f32 (+0x48c). <c>0x141df2d40</c> takes +0x48c as the object's z when +0x440 is not
+    /// 0x7fffffff (the constructor's "none"). The i32 is −z / 7.8125 and the f32 z, the live server's convention for a
+    /// fixed height (Agents/docs/protocol/17-npcs.md "Height", PoE1's town NPCs on their piers).</para>
+    /// </summary>
+    public float? Height { get; init; }
+
+    /// <summary>Whether a quest flag change is sent to the object in place (S→C 0x2f9 to its StateMachine and
+    /// Transitionable) instead of creating it again, so the client plays its on_transition / on_state_* events
+    /// (<see cref="World.Poe2QuestTriggers.PlayedInPlace"/>: the Tree of Souls' release).</summary>
+    public bool UpdatesInPlace { get; init; }
 
     /// <summary>The monster part of a monster-shaped NPC, or null for any other object.</summary>
     public NpcMonsterPoe2? Monster { get; init; }
@@ -265,7 +286,10 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
             {
                 // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
                 // Monster.ot has 0 (the Gateway sends the player 0 and the monsters 1).
-                case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0); break;
+                case "Positioned":
+                    w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0).U8(0);
+                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "InteractionAction": w.U8(0); break;
                 case "NPC": w.U8(1).U8(0xff); break;

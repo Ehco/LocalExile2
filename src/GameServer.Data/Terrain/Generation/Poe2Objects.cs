@@ -4,8 +4,10 @@ namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A server object of a generated PoE2 level, as scripts/walkmaps/poe2-walkmap.js captures it
 /// (data/walkability/&lt;area&gt;_seed&lt;seed&gt;.objects.json): its object type (without a monster line's level suffix), model
-/// (.ao), the .arm room whose line placed it (null for a tile object), grid cell and angle (radians).</summary>
-public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation);
+/// (.ao), the .arm room whose line placed it (null for a tile object), grid cell and angle (radians). <paramref name="Height"/>
+/// is the room line's fixed height (world z, negative is up; <see cref="RoomDoodad.FixedHeight"/>), null for none; a
+/// capture does not record it.</summary>
+public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null);
 
 /// <summary>The server objects of a generated PoE2 level (Agents/docs/re/011-level-generation.md §7, PoE2): every typed
 /// line of the placed rooms, in the order the doodad stage visits them (record by record, room by room, line by line:
@@ -82,7 +84,8 @@ public static class Poe2Objects
     {
         var objects = new List<Poe2PlacedObject>();
         foreach (var (o, room) in RoomLines(result))
-            if (IsServerType(o.Type, files.Text)) objects.Add(new(Bare(o.Type), o.Model, room, o.X, o.Y, o.Rotation));
+            if (IsServerType(o.Type, files.Text))
+                objects.Add(new(Bare(o.Type), o.Model, room, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z));
         foreach (var o in AreaObjects.Transitions(files, result))
             if (IsServerType(o.Type, files.Text) && !objects.Any(p => p.Type == o.Type && p.X == o.X && p.Y == o.Y))
                 objects.Add(new(o.Type, o.Model, null, o.X, o.Y, o.Rotation));

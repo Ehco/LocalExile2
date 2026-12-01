@@ -165,4 +165,27 @@ public class ServerLevelsPoe2Tests : IDisposable
         Assert.Empty(captured.TileNpcs);
         Assert.Equal([expected], (await levels.WithPoints(captured, "G1_town", 1)).TileNpcs);
     }
+
+    [Fact]
+    public async Task A_capture_takes_its_room_lines_fixed_heights_from_the_generation()
+    {
+        // The Grelwood's Hooded One bound in the Tree of Souls: tree_of_souls.arm gives his line z −192; the walk-map
+        // capture records the line without it.
+        const string InTree = "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", Room = "Metadata/Terrain/Gallows/Act1/1_4/Rooms/tree_of_souls.arm";
+        Poe2Level WithTree(string a, uint s) => MadeUp(a, s) with
+        {
+            Objects = [new(InTree, "Metadata/NPC/Four_Act1/hoodedmentor.ao", Room, 2, 1, 5.64f, -192)],
+        };
+        var generated = await Levels(ServerLevelsPoe2.Mode.Fallback, WithTree).Load("G1_5", 1);
+        Assert.Equal(-192f, Assert.Single(generated.Objects!).Height);
+
+        Capture("G1_4", 1, [1, 1, 1, 1, 1, 1], 3, 2,
+            $$"""[{"type": "{{InTree}}", "model": "Metadata/NPC/Four_Act1/hoodedmentor.ao", "room": "{{Room}}", "x": 2, "y": 1, "rotation": 5.64}]""");
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback, WithTree);
+        var captured = await levels.Load("G1_4", 1);
+        Assert.Null(Assert.Single(captured.Objects!).Height);
+        Assert.Equal(-192f, Assert.Single((await levels.WithHeights(captured, "G1_4", 1)).Objects!).Height);
+        var off = Levels(ServerLevelsPoe2.Mode.Off, WithTree);
+        Assert.Null(Assert.Single((await off.WithHeights(await off.Load("G1_4", 1), "G1_4", 1)).Objects!).Height);
+    }
 }

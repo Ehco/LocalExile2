@@ -41,6 +41,25 @@ public static class Poe2QuestTriggers
         [Poe2QuestObjects.Leitis] = "ExecutionerFemaleNPCReturnToClearfell",
     };
 
+    /// <summary>The types whose quest flag change the client plays from the object's own events, so an object already
+    /// on the client gets the change in place (S→C 0x2f9 to its Transitionable and StateMachine) rather than being
+    /// created again, which runs only the create_* events. Elsewhere the re-creation stays (RenlyIntro's on_transition
+    /// walks him along his path to the forge). The Tree of Souls' release, TreeOfSoulsMentorReleased (the third rune
+    /// stake), from the .ot client scripts of build 26744644:
+    /// <list type="bullet">
+    /// <item>HoodedMentorOldForestInTree.ot: on_transition plays idle_tree_descend_01 and the interlude
+    /// <c>A1_OldForest_ReleaseSin</c>, then hides him (create_transitioned only hides him).</item>
+    /// <item>HoodedMentorOldForest.ot (the fallen one, NPCs row 301, the same room's line at (69, 52)): hidden and
+    /// paused on idle_tree_descend_01 while untransitioned; on_state_released_1 shows him, plays idle_tree_descend_01
+    /// and queues idle_laying_01 (create_state_released_1 only lays him down, still hidden by create_untransitioned).
+    /// Its per_player_quest_flag_state_released_1 is the flag.</item>
+    /// </list></summary>
+    public static readonly IReadOnlySet<string> PlayedInPlace = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree",
+        "Metadata/NPC/Four_Act1/HoodedMentorOldForest",
+    };
+
     /// <summary>The "seen" flag of an Act 1 boss, by its kill flag: set when the fight starts (QuestStates: "Kill the
     /// Devourer" needs MudBurrowerQuestSeenMudBurrower, "Destroy Praetor Draven" BitterGuyHusbandSeen ...). The real
     /// server sets them from the arenas' triggers, which the server does not have.</summary>

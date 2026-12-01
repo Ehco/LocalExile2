@@ -185,6 +185,33 @@ public class TerrainTests
     }
 
     [Fact]
+    public void A_room_line_with_a_fixed_height_keeps_it()
+    {
+        // PoE2's Metadata/Terrain/Gallows/Act1/1_4/Rooms/tree_of_souls.arm (version 36, build 26744644), cut to its two
+        // Hooded One lines: the one bound in the Tree of Souls has "1 -192" (has fixed height, z; negative is up), the
+        // fallen one (released on the ground) none.
+        string arm = string.Join("\n", new[]
+        {
+            "version 36", "4", "\"forcedblank\"", "\"Metadata/Terrain/wildcard.et\"", "\"corpsetree\"", "\"Metadata/Terrain/waypoint_ground.gt\"",
+            "1 0", "6 7", "\"soultree\"", "1 0", "k 6 7 0 0 0 0 18 18 21 21 18 18 21 21 0 0 0 0 0 0 0 0 0 0",
+        }.Concat(Enumerable.Repeat("0 0 0", 26)).Concat(new[]
+        {
+            "-1", "-1", "-1", "-1", "49 53 5.49779 \"entrance\"", "35 10 4.56729 \"checkpoint6\"", "-1", "-1", "\"\"",
+            "s s f 1 f 1 f 1 f 1", "f 1 f 1 f 1 f 1 f 1 f 1",
+            "f 1 k 4 4 2 0 0 0 1 12 12 12 12 12 12 12 0 0 0 0 0 0 0 0 3 0 n n n f 1",
+            "f 1 n n n n f 1", "f 1 n n n n f 1", "s n n n n f 1", "s s s f 1 f 1 s",
+            "69 52 0 -0.602791 0 0 -0.296853 0.954923 0 1 0 1 \"Metadata/NPC/Four_Act1/hoodedmentor.ao\" \"Metadata/NPC/Four_Act1/HoodedMentorOldForest\" 0",
+            "73 56 0 -0.642298 0 0 -0.315657 0.948873 0 1 1 -192 1 \"Metadata/NPC/Four_Act1/hoodedmentor.ao\" \"Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree\" 0",
+        }));
+        var room = RoomFile.Parse(arm);
+        Assert.Null(room.Problem);
+        Assert.Equal(2, room.Doodads.Count);
+        Assert.Equal(("Metadata/NPC/Four_Act1/HoodedMentorOldForest", null), (room.Doodads[0].Type, room.Doodads[0].FixedHeight));
+        Assert.Equal(("Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", -192f), (room.Doodads[1].Type, room.Doodads[1].FixedHeight));
+        Assert.Equal((73f, 56f, -0.642298f, 1f), (room.Doodads[1].X, room.Doodads[1].Y, room.Doodads[1].Angle, room.Doodads[1].Scale));
+    }
+
+    [Fact]
     public void Placement_codes_compose_like_the_client()
     {
         // Mirror codes undo themselves; four quarter turns are the identity; R90 then R270 is the identity.
