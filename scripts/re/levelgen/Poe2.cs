@@ -166,7 +166,33 @@ static class Poe2
                 return 0;
             case "objects":
                 // poe2 objects <area> [seed]: what Poe2Level.Generate places (the Gateway's server objects), one line per type
-                // with its count and first cell (wave 90: which NPCs, waypoints and exits a later-act area has).
+                // with its count and first cell (wave 90: which NPCs, waypoints and exits a later-act area has). Without an
+                // area: every Act 1 area, each after a "== <area>" line (server_objects.py reads it for the NPCs the
+                // generated Act 1 areas place: Lachlann in the Cemetery, the story glyphs).
+                // "later": every area Game_POE2_LATER_ACTS serves (Poe2Campaign) and the endgame hub (Poe2EndgameData's
+                // Rules.Hub, G_Endgame_Town): server_objects.py's later file (POE2_EXTRA_OBJECTS=later).
+                if (args.Length >= 2 && args[1] == "later")
+                {
+                    var (laterAreas, _) = Poe2Campaign.Load(Open().Read);
+                    var hub = Poe2EndgameData.Load(Open().Read)?.Rules.Hub;
+                    foreach (var id in laterAreas.Select(a => a.Id).Concat(hub is null ? [] : [hub]).Distinct())
+                    {
+                        Console.WriteLine($"== {id}");
+                        try { Run(["objects", id]); }
+                        catch (Exception e) { Console.WriteLine($"   stop: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); Shared.ResetHooks(); }
+                    }
+                    return 0;
+                }
+                if (args.Length < 2)
+                {
+                    foreach (var id in Act1)
+                    {
+                        Console.WriteLine($"== {id}");
+                        try { Run(["objects", id]); }
+                        catch (Exception e) { Console.WriteLine($"   stop: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); Shared.ResetHooks(); }
+                    }
+                    return 0;
+                }
                 {
                     uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
                     var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed);

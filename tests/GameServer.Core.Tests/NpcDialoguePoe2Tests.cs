@@ -121,6 +121,72 @@ public class NpcDialoguePoe2Tests
         Assert.False(una.Talks[0].Available(new HashSet<string> { "TreeOfSoulsMentorReleased" }));
     }
 
+    // The Cemetery's "Sorrowful Memoriam" (NPCs row 673), as server_objects.py now writes it from the generated G1_7
+    // (`lg.ps1 poe2 objects`): before, the generated Act 1 areas' NPCs had no row and were dropped.
+    static readonly Poe2ServerObjects.ObjectType LostSonGlyph = JsonSerializer.Deserialize<Poe2ServerObjects.ObjectType>("""
+        {"id":"Metadata/NPC/Four_Act1/LostSonGlyph","components":["Positioned","Animated","BaseEvents","InteractionAction","NPC","MinimapIcon"],
+         "model":null,"sharedStates":[],"questFlagStates":[],"talk":[{"index":0,"category":"Gossip","requires":[],"excludes":[],"start":[],"finish":null,"script":""}],
+         "npcRow":673,"ot":"Metadata/NPC/Info/StoryGlyphBase","talkFrom":"Metadata/NPC/Four_Act1/LostSonGlyph"}
+        """, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+    [Fact]
+    public void A_story_glyph_of_a_generated_area_is_placed_and_reads_its_text()
+    {
+        var notes = new List<string>();
+        var placed = Poe2ServerObjects.InArea([new(LostSonGlyph.Id, null, null, 1333, 1544, 0)],
+            new Dictionary<string, Poe2ServerObjects.ObjectType> { [LostSonGlyph.Id] = LostSonGlyph }, notes);
+        var glyph = Assert.Single(placed);
+        Assert.Empty(notes);
+
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1330, GridY: 1544, Life: 58), walkSpeed: 10,
+            serverObjects: [glyph]);
+        session.Handle(AreaGenerated, 0);
+        uint npc = session.ServerObjectId(0);
+        session.Handle(Click(npc), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        Assert.Equal(npc, session.TalkingTo);
+
+        // Its one option plays its text (NPCTextAudio) in the window; Continue goes back to the options.
+        Assert.Equal([InstanceNpcsPoe2.Talk(npc, 0)], session.Handle(Option(0), 1));
+        Assert.Equal([InstanceNpcsPoe2.Talk(npc)], session.Handle(Convert.FromHexString("00A400"), 2));
+    }
+
+    [Fact]
+    public void The_grim_tangle_una_is_created_under_her_npcs_id()
+    {
+        // NPCs row 288's Id; her .ot (Monsters/NPC/UnaGrimTangleSummon, the row's Metadata) names it in
+        // PlayTextAudio( UnaNewAfterSinging, 'Metadata/NPC/Four_Act1/UnaGrimTangleSummon' ). The .ot path is no NPCs Id,
+        // so the client had no options to offer under it.
+        Assert.Equal("Metadata/NPC/Four_Act1/UnaGrimTangleSummon", Poe2QuestObjects.UnaGrimTangle);
+
+        // An older quest-objects.json has her under the .ot path: loaded under the Id, with her options.
+        string path = Write("""
+            [
+             {"id":"Metadata/Monsters/NPC/UnaGrimTangleSummon","components":["Positioned","Animated","BaseEvents","InteractionAction","NPC","MinimapIcon","Transitionable","StateMachine"],"model":"Metadata/NPC/Four_Act1/UnaGrimTangleSummon.ao","sharedStates":[["spawned",0],["sing",0]],"questFlagStates":[["sing",1,"UnaGrimTangleOpenRoots"]],"talk":[{"index":2,"category":"Gossip","requires":["UnaHoodedOneInjuredGoToGrimTangle"],"excludes":[],"start":[],"finish":"UnaGrimTangleGossipSeen","script":""}],"npcRow":288}
+            ]
+            """);
+        try
+        {
+            var una = Poe2QuestObjects.Load(path)[Poe2QuestObjects.UnaGrimTangle];
+            Assert.Equal((Poe2QuestObjects.UnaGrimTangle, 288, Poe2QuestObjects.UnaGrimTangleOt), (una.Id, una.NpcRow, una.Ot));
+            Assert.True(una.Talks[2].Available(new HashSet<string> { "UnaHoodedOneInjuredGoToGrimTangle" }));
+            Assert.Equal(Poe2QuestObjects.UnaGrimTangle, Poe2ServerObjects.Of(una, 1, 1).TypePath);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    // The endgame hub's options (NPCTalk scripts) against the client's screen table (0x142f6a750, 84 entries).
+    [InlineData("triggerer.SendOpenScreen( HideoutSelectionWindow, 0 ); triggerer.FinishNPCChat();", 0x1e, 0u)]   // Alva, Select Hideout
+    [InlineData("triggerer.SendOpenScreen( HideoutSelectionWindow, 1 ); triggerer.FinishNPCChat();", 0x1e, 1u)]   // Select Guild Hideout
+    [InlineData("triggerer.SendOpenScreen( AtlasPassiveTreeScreen, 1 );  triggerer.FinishNPCChat();", 0x0d, 1u)]  // Doryani, Refund Atlas Passives
+    [InlineData("triggerer.SendOpenScreen( CharacterPassiveTreeScreen, 1 );\r\ntriggerer.FinishNPCChat();", 0x41, 1u)]
+    public void An_option_screen_is_the_client_table_kind(string script, int kind, uint argument)
+    {
+        Assert.Equal(((byte)kind, argument), Poe2Screens.Parse(script));
+    }
+
     [Fact]
     public void Never_set_is_never_set()
     {
