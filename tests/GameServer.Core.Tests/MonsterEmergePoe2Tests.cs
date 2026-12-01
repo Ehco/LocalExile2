@@ -75,7 +75,7 @@ public class MonsterEmergePoe2Tests
         var rise = session.Tick(0);
 
         Assert.Equal([
-            InstanceSkillsPoe2.ActionStarted(First, 215, 200, 215, 200, 0x101, InstanceSessionPoe2.MonsterActionFlags),
+            InstanceSkillsPoe2.ActionStarted(First, 215, 200, 215, 200, 0x20004101, InstanceSessionPoe2.MonsterActionFlags),
             InstanceProgressionPoe2.ComponentUpdate(First, 12, [2]),
         ], rise);
         Assert.Equal("01C8", Convert.ToHexString(rise[0], 0, 2));
@@ -120,7 +120,7 @@ public class MonsterEmergePoe2Tests
         var states = new MonsterObjectPoe2(0, 0, 20, WithStateMachine, SharedStates: ["multistage", "generic1"])
             .WithState("multistage", 1).StateMachineData();
         Assert.Equal([
-            InstanceSkillsPoe2.ActionStarted(First + 1, 210, 200, 210, 200, 0x101, InstanceSessionPoe2.MonsterActionFlags),
+            InstanceSkillsPoe2.ActionStarted(First + 1, 210, 200, 210, 200, 0x20004101, InstanceSessionPoe2.MonsterActionFlags),
             InstanceProgressionPoe2.ComponentUpdate(First + 1, 12, states),
         ], rise);
         Assert.True(session.IsWaitingToEmerge(0));
@@ -169,6 +169,7 @@ public class MonsterEmergePoe2Tests
             Assert.True(table.Find(Larva)!.Emerges);
             Assert.False(table.Find(Drowned)!.Emerges);
             Assert.Equal(1.0, table.Find(Larva)!.RiseSeconds);
+            Assert.Equal(0x20004101u, table.Find(Larva)!.ActionId);   // HASH16 with bit 29, not the table's 0x101
             Assert.Equal(3.62, new Poe2MonsterEmerge.Entry("Emerge", 16641, 0x101, EmergeMs: 3320).RiseSeconds, 3);
 
             var marked = table.Apply([Monster(Larva, 1, WithTransitionable, null), Monster("Metadata/Monsters/Other", 2, WithTransitionable, null)]);
