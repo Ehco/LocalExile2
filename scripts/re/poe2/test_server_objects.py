@@ -1,0 +1,42 @@
+"""Self-check of server_objects.py's NPC rules on hand-made NPCs rows (no game files needed).
+
+    python scripts/re/poe2/test_server_objects.py          (or: python -m unittest discover scripts/re/poe2 -p "test_*.py")
+
+The rows are build 26744644's (scripts/re/poe2/dat.py NPCs 283-301), cut down to the columns the rules read.
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import server_objects as so  # noqa: E402
+
+NPCS = [
+    {"Id": "Metadata/NPC/Four_Act1/HoodedMentor", "Metadata": "", "_10": None},                       # 279
+    {"Id": "Metadata/NPC/Four_Act1/HoodedMentorAfterIronCount", "Metadata": "", "_10": 0},            # 280
+    {"Id": "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree",                                       # 300
+     "Metadata": "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", "_10": None},
+    {"Id": "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling",                                             # 287
+     "Metadata": "Metadata/Monsters/NPC/UnaTreeSummonKneeling", "_10": None},
+]
+ROWS = {r["Id"]: i for i, r in enumerate(NPCS)}
+TALK = {0: [{"index": 0, "category": "Gossip"}], 3: [{"index": 4, "category": "Quests"}]}
+
+
+class NpcRules(unittest.TestCase):
+    def test_an_npcs_id_is_built_from_its_metadata_ot(self):
+        self.assertEqual("Metadata/Monsters/NPC/UnaTreeSummonKneeling",
+                         so.ot_of(NPCS, ROWS, "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling"))
+        self.assertEqual("Metadata/NPC/Four_Act1/HoodedMentor", so.ot_of(NPCS, ROWS, "Metadata/NPC/Four_Act1/HoodedMentor"))
+        self.assertEqual("Metadata/MiscellaneousObjects/Stash", so.ot_of(NPCS, ROWS, "Metadata/MiscellaneousObjects/Stash"))
+
+    def test_options_are_the_rows_own_else_its_base_columns_else_none(self):
+        self.assertEqual({"talkFrom": "Metadata/NPC/Four_Act1/HoodedMentor"}, so.talk_fields(NPCS, 0, TALK))
+        self.assertEqual({"talk": TALK[0], "talkFrom": "Metadata/NPC/Four_Act1/HoodedMentor"}, so.talk_fields(NPCS, 1, TALK))
+        # The Hooded One in the Grelwood's tree: no rows, no base. A name prefix would have given him the camp's options.
+        self.assertEqual({"talkFrom": None}, so.talk_fields(NPCS, 2, TALK))
+        self.assertEqual({"talkFrom": "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling"}, so.talk_fields(NPCS, 3, TALK))
+
+
+if __name__ == "__main__":
+    unittest.main()
