@@ -1928,8 +1928,8 @@ Limits:
   wave 50 (Una's book), otherwise nothing; Music options end the dialogue (their `Script2` interlude is the client's).
 - The Script's `ForceInteractWithNPC`, `DirtyTransition` and delays are
   ignored; `DirtyStateMachine` is covered by the state recomputation.
-- A click on the stash, the guild stash or the healing well does nothing.
-  RenlyIntro's ControlZone component is not written.
+- A click on the stash or the guild stash does nothing (the healing well is usable since the healing well fix, wave 87's
+  "The healing well"). RenlyIntro's ControlZone component is not written.
 - `TalkReach` 6 is a guess (NPC.ot `object_size` 5 + 1); the approach is a
   straight line and can stop on a wall. The dialogue state is not cleared
   when the player walks away. Every click on the waypoint resends `0x98`.
@@ -2915,7 +2915,27 @@ settings. Charms have no use message: they trigger on the player's own ailments,
   PoE1 answers `0x153`. On by default; `Game_POE2_EXIT_TO_SELECT=0` leaves the client waiting as before.
 - *`0x2e8`.* With the option on, letting the dodge roll's key go keeps a sprint while the player walks.
 - *`0xec`.* The personal stash tabs' positions are kept for the session (`StashTabPositions`), not saved.
-- *Flasks in town.* Their charges refill every tick in a town (`RefillFlaskCharges`, an `0xde` per flask).
+- *Flasks in town.* Their charges refill every tick in a town (`RefillFlaskCharges`, an `0xde` per flask). Since the
+  healing well fix only with `Game_POE2_TOWN_REFILL=1` (life, mana and energy shield too): see "The healing well".
+- **The healing well** (2026-12-01). `Metadata/MiscellaneousObjects/HealingWell` (HealingWell.ot: Positioned
+  object_size 8, BaseEvents server_only, InteractionAction, Animated, MinimapIcon "HealingWell", StateMachine; client
+  section: display_text HealingWellLabel "Well", `globals.wells += this`, a client-only state "active" whose 1 plays
+  `active_01` and 0 `inactive_01` then `idle_01`, preloads `healing_buff.epk` and `Well_UseAudio.ao`). The camp's is at
+  (349, 237). A click sends the interact action on it, C→S `0x1a5` skill `0x2000c266` with the target option
+  (gateway-ring.log 2026-11-30: `01A5 00 2000C266 0402 FF 08 0000100B 0000015D 000000ED`), which nothing answered: the
+  client sent it again at every click. Now the well is usable as the stash is (`IsUsable`, `IsHealingWell`): the
+  action `0x1c8`, the walk into reach, then the use (`InstanceSessionPoe2.Wells.cs`). What it does is the client's own
+  text, ClientStrings 7528 TutorialHealingWellDescription: "Wells are used to replenish your Life, Mana, and refill your
+  equipped Flasks"; the flask (888) and the charm (889) descriptions both say "Refill at Wells or by killing monsters".
+  So life and mana go to their maximums (`0x1cf` per pool that moved), every flask and charm of the flask bar to its
+  most charges with its mods (`0xde` each, saved with the inventory); energy shield is not named and is left. The same
+  strings say the town does not refill by itself, so the wave 87 town refill is off by default
+  (`Game_POE2_TOWN_REFILL=1` brings it back). Tutorial row 84 HealingWellTutorial (QuestFlagComplete 4751,
+  CompletedHealingWellTutorial) is the client's (`0x23d`). Not done: the well's "active" look. HealingWell.ot declares
+  it with `define_state`, which the .ot parser `0x141e04520` hands to `0x141e061f0` with shared = 0 (`define_shared_state`
+  passes 1), so it is a client-side state the server's StateMachine data (empty for this type) does not carry, and no
+  script of the type sets it; a listener class watching an object's "active" state exists (vtable `0x1433d3b30`, slots
+  `0x141eff300` / `0x141eff3d0`), but what sets the well's was not found.
 - *Ignored on purpose:* `0x14c`, `0x15b`, `0x351`, `0x62`, `0x178`, `0x200`, `0x20b` / `0x20d` / `0x211`, `0x31c`.
 
 **Found, not fixed.** The passive tree's alternative Choose / Confirm are likely one id higher on this build: the
@@ -8382,9 +8402,29 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
 - Rolled lines: different bases of the classes the character's level reaches, item level = the character's level,
   40 % magic (ours, low; campaign vendors sell normal and magic), identified, priced at `ItemValue`, sold once (the line
   leaves the tab, S→C `0xde` with the id removed). At a level up a third of the lines reroll (`Refresh`, ours: "vendors
-  refresh a portion of their stock whenever you level up"). The stock lives in the session (an area change rolls it
-  anew); the real server keeps it per character.
+  refresh a portion of their stock whenever you level up"); see "Vendor stock refresh" below for what is derived.
 - The `0xaf` window names the NPCShop row (12 / 13 / 14).
+- **Vendor stock refresh** (checked against the client and data, 2026-12-01). What is known:
+  - The stock is the server's alone. The client receives it as the window's inventories (S→C `0xdf` + `0xde` per tab,
+    manager 1, then `0xaf`) at each opening and keeps nothing between openings, so every opening shows the stock as the
+    server has it then; there is no "stock changed" message to send.
+  - The client has no refresh rule: the image has no "Restock", "VendorRefresh", "ShopRefresh", "RefreshStock",
+    "NewStock" or "VendorStock" (ASCII or UTF-16), ClientStrings has no vendor restock text, and the two shop tables
+    have no level or refresh column. NPCShop (181-byte rows) is all zero for G1–G6 Weapons / Magic; its i32 at +0x74 is 3 for every gamble shop, 2 for the Expedition dealers, 4 for
+    ExpeditionSaga, 5 for Cadiro, 0 otherwise, which matches the buy window's modes (`0x140619600`: 0 Buy or Sell, 2
+    Deal, 3 Gamble, 4 Exchange). NPCShops (Id, i32, Shop) has a dense index in its i32: G1_weapons 0, G1_Magic 1,
+    G2_Weapons 2, G2_Magic 3 … Endgame_Magic 13, OutskirtsVendor 14 … KaimanaJewellery 30 (20 and 21 unused), and -1 for
+    every gamble shop, Cadiro, Einhar, Kirac, the Expedition dealers, A5GladiatorVendor, P3UniqueVendor,
+    ChayulaFarmerHub and the rune gamble. That fits a per-character stock slot for the shops that sell rolled items (the
+    gamble shops sell the fixed list of gamble bases), but its use is not in the client.
+  - So which vendors refresh, how much and when cannot be derived. The level-up trigger and "a portion" are the public
+    description; `RefreshPercent` (34) is ours.
+  What the server does: the stock belongs to the character for the Gateway's lifetime (`Poe2VendorStocks`, keyed by
+  NPCShop row; `Program.Poe2.cs` keeps one per character), not to an area visit: each area is a new session, and the
+  session's stock was rolled anew at every return to town, so the level-up refresh never showed. A stock last seen at an
+  earlier level gets one `Refresh` per level gained, each at that level (`Poe2Shops.RefreshTo`), when the vendor is next
+  opened, and the whole refreshed stock goes out in that opening's `0xdf` / `0xde` / `0xaf`. A line bought stays gone on
+  later visits. Not saved with the character: a Gateway restart rolls the stocks anew (saving needs an Auth field).
 - Belts and sceptres are left out while their Belt / Spirit components cannot be written (`Item.CanSerialize`).
 
 **The disenchant.** Una's SellItems opens the same sale (`0xd9`, which the client shows as its Disenchant panel); only

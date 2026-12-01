@@ -282,6 +282,8 @@ partial class Program
                     TownPortalOn = Poe2TownPortalOn, TownPortalCast = Poe2TownPortalCast, TownPortalType = Poe2TownPortalType,
                     TownPortalCostsScroll = Poe2TownPortalCost, PortalCharacter = ticket.Character, PortalInstance = instance,
                     TownPortalSpot = Poe2TownPortals.Spot(objects),
+                    // The character's vendor stocks, kept across its area visits (a level up's refresh is seen on return).
+                    VendorStocks = Poe2VendorStockStore.GetOrAdd(ticket.Character, _ => new Poe2VendorStocks()),
                 };
                 session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
                 leaveInstance = () => Poe2LeaveInstance(monsterVisit, session);   // wave 107
@@ -522,6 +524,11 @@ partial class Program
     static readonly ConcurrentDictionary<string, int[]> Poe2Checkpoints = new();
 
     static string Poe2CheckpointKey(string character, ushort area, ulong instance) => $"{character}|{area:x4}|{instance}";
+
+    // Each character's vendor stocks (NPCShop row → the lines rolled for it, at which level), kept while the Gateway runs:
+    // the stock outlives the area visit, so a vendor shows the same lines on a return to town, part of them rerolled per
+    // level gained (Poe2Shops.RefreshTo). Not saved with the character: a Gateway restart rolls them anew.
+    static readonly ConcurrentDictionary<string, Poe2VendorStocks> Poe2VendorStockStore = new(StringComparer.Ordinal);
 
     // The whole skill bar goes to Auth ("set_skill_slots") after each change: the next area's session starts from it.
     static async Task SavePoe2SkillSlots(string remote, uint ticket, IReadOnlyList<int> slots)
