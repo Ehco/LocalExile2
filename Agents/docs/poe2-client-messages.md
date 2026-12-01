@@ -183,7 +183,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0xc1` | `0xc1` | - | writer: `2 1 4` | `0x140afe4e0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0xcc` | `0xcc` | - | writer: `2 1 1` | `0x142124430` |  | Not handled (catalogued, not seen live) |
 | `0xcf` | `0xcf` | - | writer: `2 1 1` | `0x140d76570` (+1) |  | Not handled (catalogued, not seen live) |
-| `0xd0` | `0xd0` | CreateTownPortal | u8 route (the HUD's "Create a Portal to Town"; not sent while the player's `+0x8c08` is set or its stat `disable_player_portals` is not 0; input action 0x42 in `0x14016ff10`, the controller menu `0x140176950`) | `0x1421236f0` | 5 | Handled ("Town portal": the BasicTownPortal cast, the portal, S→C `0xb2`) |
+| `0xd0` | `0xd0` | CreateTownPortal | u8 route (the HUD's "Create a Portal to Town"; not sent while the player's `+0x8c08` is set or its stat `disable_player_portals` is not 0; input action 0x42 in `0x14016ff10`, the controller menu `0x140176950`) | `0x1421236f0` | 5 | Handled ("Town portal": the BasicTownPortal cast `0x1c8` skill `0x20009759`, the portal, S→C `0xb2`; `+0x8c08` is an input lock set by S→C `0x96`, not by the cast, so presses during the cast arrive and the server ignores them until its `lock_cancelling` ends, 2.21 s) |
 | `0xd1` | `0xd1` | - | writer: `2 1 4` | `0x140c85760` |  | Not handled (catalogued, not seen live) |
 | `0xd2` | `0xd2` | TradeAnswer | u8 route, u32, u8 | `0x1406520e0` (+16) | 4 | Handled (wave 44) |
 | `0xd3` | `0xd3` | TradeOffer | u8 route, u32, u32, u16, 4 × u8 | `0x142123800` |  | Handled (wave 44) |
@@ -421,6 +421,15 @@ it differs (`0x141e5008e`–`0x141e50144`, `0x141de8e70`); mode 1 only from 46 c
 `+0x180`, so this server does not send it. No flag of the message keeps the current position. A queued action older than
 `action_allowed_queue_time_override_ms` (400 ms when 0) is dropped (`0x141e4efc5`–`0x141e4f02a`). The sequence path
 (`>= 0` with a predicted actor) only corrects from 92 cells (`0x2110` squared) and starts nothing.
+
+The `0x1c8`'s u32 skill (`+0x34`) must be a skill of the Actor's manager (vtable `+0x168`, sorted list `+0x148`,
+searched by the skill's u32 `+0x40` at `0x14215954d`–`0x142159651`); an unknown id builds no action and the message
+is dropped silently. A **basic action** (an `.ot` `basic_action`, e.g. Character.ot's Move, Interaction,
+BasicTownPortal) is such a skill from the Actor's type, with **id = ActionTypes HASH16 | `0x20000000`** (the ClientActor
+constructor `0x142156ad0` → `0x142198dc0`, `bts r15d, 0x1d` at `0x142198f68`; action u16 `+0x44` = HASH16): Interaction
+`0x2000C266` (the client's own `0x1a5`), BasicTownPortal `0x20009759`, Emerge `0x20004101`, ChangeToStance2
+`0x200016c4`. PoE1's `HASH16 & 0x3fff` names nothing here (the town portal's first `0x1c8` with `0x1759` played no
+cast, live 2026-11-30). No skill-list entry is needed for them.
 
 The dodge roll plays only from this `0x1c8` too (skill `0x103`, the target cell the client's aim, "Dodge roll" in
 PORTING-POE2.md). Its action (DodgeRoll `0xed4c`, vtable `0x14343d450`) rolls max(distance, 10) cells, the distance

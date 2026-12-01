@@ -4,7 +4,8 @@ every boss variety (PORTING-POE2.md, wave 89).
     python scripts/re/poe2/boss_basic_actions.py
 
 A monster's basic actions are its .ot's Actor { basic_action = "..." } lines along the extends chain (the ClientActor
-constructor adds one skill per name, id = ActionTypes HASH16 & 0x3fff; Agents/docs/protocol/11-skills.md section 2).
+constructor 0x142156ad0 adds one skill per name through 0x142198dc0, id = ActionTypes HASH16 | 0x20000000; PoE1's
+was HASH16 & 0x3fff, Agents/docs/protocol/11-skills.md section 2).
 The bosses are those of data/poe2/bosses.json and data/poe2/bosses-late.json; only ChangeToStance*, Emerge* and
 FollowPath are kept (the generic Monster.ot and Character.ot ones are every Actor's). The ActionTypes HASH16 of each
 kept name is written too (ActionTypes column 1, build 26744644: Move 10505 = 0x2909 as on PoE1).

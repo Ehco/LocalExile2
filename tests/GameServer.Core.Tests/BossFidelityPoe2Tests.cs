@@ -58,13 +58,13 @@ public class BossFidelityPoe2Tests
     static byte[] Basic(uint id) => InstanceSkillsPoe2.ActionStarted(BossId, 205, 200, 205, 200, id, InstanceSessionPoe2.MonsterActionFlags);
 
     [Fact]
-    public void Basic_action_ids_are_the_ActionTypes_HASH16_masked_and_miss_the_boss_skills()
+    public void Basic_action_ids_are_the_ActionTypes_HASH16_with_bit_29_and_miss_the_boss_skills()
     {
-        // ActionTypes build 26744644: Move 10505 = 0x2909 as on PoE1, Emerge 16641 → 0x0101 (PoE1's Emerge id).
-        Assert.Equal(0x16c7u, BossBasicActionsPoe2.SkillId("ChangeToStance1"));
-        Assert.Equal(0x16c4u, BossBasicActionsPoe2.SkillId("ChangeToStance2"));
-        Assert.Equal(0x0101u, BossBasicActionsPoe2.SkillId("Emerge"));
-        Assert.Equal(0x239bu, BossBasicActionsPoe2.SkillId("Emerge2"));
+        // ActionTypes build 26744644: the HASH16 with bit 29 (0x142198dc0), as the client's own Interaction 0x2000C266.
+        Assert.Equal(0x200016c7u, BossBasicActionsPoe2.SkillId("ChangeToStance1"));
+        Assert.Equal(0x200016c4u, BossBasicActionsPoe2.SkillId("ChangeToStance2"));
+        Assert.Equal(0x20004101u, BossBasicActionsPoe2.SkillId("Emerge"));
+        Assert.Equal(0x2000239bu, BossBasicActionsPoe2.SkillId("Emerge2"));
         Assert.Null(BossBasicActionsPoe2.SkillId("NoSuchAction"));
         foreach (var name in BossBasicActionsPoe2.Hash16.Keys)
             Assert.False(BossBasicActionsPoe2.SkillId(name) is >= ActorSkillsPoe2.FirstSkillId and < ActorSkillsPoe2.FirstSkillId + 64, name);
@@ -88,12 +88,12 @@ public class BossFidelityPoe2Tests
         Damage(session, 600, 0.4);
         var sent = Run(session, 0.45, 0.8);
         Assert.Equal(1, session.BossPhase(0));
-        Assert.Contains(sent, m => m.SequenceEqual(Basic(0x16c4)));             // ChangeToStance2 in place
+        Assert.Contains(sent, m => m.SequenceEqual(Basic(0x200016c4)));             // ChangeToStance2 in place
 
         typeof(InstanceSessionPoe2).GetField("_playerLife", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(session, 0);
         var reset = session.Handle(Convert.FromHexString("006C0000"), 1);
-        Assert.Contains(reset, m => m.SequenceEqual(Basic(0x16c7)));            // ChangeToStance1 (no Immediate for Beira)
+        Assert.Contains(reset, m => m.SequenceEqual(Basic(0x200016c7)));            // ChangeToStance1 (no Immediate for Beira)
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class BossFidelityPoe2Tests
         var off = InWorld(TwoPhases, basicActions: false);
         Run(off, 0, 0.3);
         Damage(off, 600, 0.4);
-        Assert.DoesNotContain(Run(off, 0.45, 0.8), m => m.SequenceEqual(Basic(0x16c4)));
+        Assert.DoesNotContain(Run(off, 0.45, 0.8), m => m.SequenceEqual(Basic(0x200016c4)));
 
         // A third phase would be ChangeToStance3, which Beira does not declare: nothing.
         var phase = new BossPhasePoe2("three", 0.2);

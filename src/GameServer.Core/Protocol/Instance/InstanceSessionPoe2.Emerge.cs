@@ -94,7 +94,7 @@ public sealed partial class InstanceSessionPoe2
         var s = _monsterStates[i];
         s.Aggro = true;
         s.FreeAt = s.NextDecision = now + e.RiseSeconds;
-        yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.SkillId, MonsterActionFlags);
+        yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.ActionId, MonsterActionFlags);
         var update = e.Via == Poe2MonsterEmerge.ViaState ? StateUpdate(i, e.State) : TransitionUpdate(i);
         if (update is not null) yield return update;
     }

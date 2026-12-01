@@ -57,7 +57,41 @@ public class TownPortalPoe2Tests
     [Fact]
     public void The_cast_is_the_basic_action_town_portal()
     {
-        Assert.Equal(0x1759u, TownPortalPoe2.CastSkillId);   // ActionTypes BasicTownPortal HASH16 38745 & 0x3fff
+        // ActionTypes BasicTownPortal HASH16 38745 (0x9759) with bit 29, as 0x142198dc0 builds the Actor's basic-action
+        // skills; the client's own Interaction is 0x2000C266 the same way. 0x1759 (PoE1's & 0x3fff) named no skill.
+        Assert.Equal(0x20009759u, TownPortalPoe2.CastSkillId);
+        Assert.Equal(0x2000C266u, ActorSkillsPoe2.BasicActionId(49766));
+        Assert.Equal(InstanceNpcsPoe2.InteractSkillId, ActorSkillsPoe2.BasicActionId(49766));
+    }
+
+    [Fact]
+    public void The_cast_message_names_the_basic_action_in_place()
+    {
+        var session = Session("PortalBytes" + Guid.NewGuid());
+        var action = Assert.Single(session.Handle(Create, 1));
+        // 0x1c8, the player, header, flags 0x0408, from (200, 200), target (200, 200), skill 0x20009759, sequence 0xffff, 00.
+        string cell = Convert.ToHexString(Compact(200));
+        Assert.Equal("01C8" + session.PlayerId.ToString("X8") + "00000000" + "00" + "0000" + "0408"
+            + cell + cell + cell + cell + "20009759" + "FFFF" + "00", Convert.ToHexString(action));
+    }
+
+    [Fact]
+    public void Presses_during_the_cast_are_ignored_until_its_lock_ends()
+    {
+        string who = "PortalSpam" + Guid.NewGuid();
+        var session = Session(who);
+        Assert.Single(session.Handle(Create, 1));
+        Run(session, 1, 1.2);
+        Assert.Empty(session.Handle(Create, 1.2));                       // before the contact
+        var opened = Run(session, 1.2, 2.6);
+        Assert.Single(opened, m => Is(m, InstanceProtocolPoe2.CreateObjectId));
+        uint first = session.TownPortal!.Value.Id;
+        Assert.Empty(session.Handle(Create, 2.6));                       // after the contact, inside lock_cancelling
+        Assert.Empty(session.Handle(Create, 1 + TownPortalPoe2.CastLockSeconds - 0.01));
+        Assert.DoesNotContain(Run(session, 2.6, 3.4), m => Is(m, InstanceProtocolPoe2.CreateObjectId));
+        Assert.Equal(first, session.TownPortal!.Value.Id);
+
+        Assert.Single(session.Handle(Create, 1 + TownPortalPoe2.CastLockSeconds + 0.01));   // a new cast after the lock
     }
 
     [Fact]
