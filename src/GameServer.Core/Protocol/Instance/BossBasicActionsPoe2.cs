@@ -9,12 +9,14 @@ namespace GameServer.Core.Protocol.Instance;
 /// the Crowbell ... ChangeToStance1–5) and emerges (Emerge, Emerge2, Emerge3) are such actions; the tables come from the
 /// .ot files (<see cref="ByVariety"/>, scripts/re/poe2/boss_basic_actions.py) and ActionTypes (<see cref="Hash16"/>).
 /// The ids do not collide with the boss skills (0x102 + k).
-/// Off unless <c>Game_POE2_BOSS_BASIC_ACTIONS=1</c>: an action id the client's Actor lacks is not seen live yet.
+/// On by default (<c>Game_POE2_BOSS_BASIC_ACTIONS=0</c> turns it off): a boss created in a stance of its own (Beira's
+/// pre-emerge stance2) needs its ChangeToStance1 to start its fight, and the client drops an action id its Actor lacks
+/// without harm.
 /// </summary>
 public static partial class BossBasicActionsPoe2
 {
-    /// <summary>Whether the bosses play their basic actions (env <c>Game_POE2_BOSS_BASIC_ACTIONS=1</c>).</summary>
-    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_BASIC_ACTIONS") == "1";
+    /// <summary>Whether the bosses play their basic actions (env <c>Game_POE2_BOSS_BASIC_ACTIONS=0</c>: not).</summary>
+    public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_BASIC_ACTIONS") != "0";
 
     /// <summary>The Actor skill id of a basic action (ActionTypes HASH16 with bit 29, <see cref="ActorSkillsPoe2.BasicActionId"/>),
     /// or null for a name not in <see cref="Hash16"/>.</summary>
@@ -30,11 +32,31 @@ public static partial class BossBasicActionsPoe2
 
     /// <summary>The basic action a fight's n-th phase (0-based) starts with: the phase's own, else ChangeToStance(n + 1)
     /// when the variety declares it (the first phase none); null when the variety lacks it.</summary>
-    public static string? ForPhase(string? variety, BossPhasePoe2 phase, int index)
+    public static string? ForPhase(string? variety, BossPhasePoe2 phase, int index, string? creationStance = null)
     {
         string? action = phase.EnterBasicAction ?? (index > 0 ? $"ChangeToStance{index + 1}" : null);
+        if (action is not null && StanceNumber(creationStance) is int n and > 1
+            && (action == $"ChangeToStance{n}" || action == $"ChangeToStance{n}Immediate")) return null;
         return action is not null && Declares(variety, action) && SkillId(action) is not null ? action : null;
     }
+
+    /// <summary>The n of an ACT stance name "stance&lt;n&gt;" (MonsterVarieties Stance), else null.</summary>
+    public static int? StanceNumber(string? stance) =>
+        stance is not null && stance.StartsWith("stance", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(stance.AsSpan(6), out int n) ? n : null;
+
+    /// <summary>The intro's stance change of a variety created in stance n &gt; 1 (BossBase.ot introsequence): its
+    /// ChangeToStance1 when declared, else null.</summary>
+    public static string? ForIntro(string? variety, string? creationStance) =>
+        StanceNumber(creationStance) is > 1 && Declares(variety, "ChangeToStance1") && SkillId("ChangeToStance1") is not null
+            ? "ChangeToStance1" : null;
+
+    /// <summary>The basic action back to a stance (a reset to the creation stance): ChangeToStance&lt;n&gt;Immediate, else
+    /// ChangeToStance&lt;n&gt;, when declared.</summary>
+    public static string? ToStance(string? variety, string? stance) =>
+        StanceNumber(stance) is not int n ? null
+        : Declares(variety, $"ChangeToStance{n}Immediate") ? $"ChangeToStance{n}Immediate"
+        : Declares(variety, $"ChangeToStance{n}") ? $"ChangeToStance{n}" : null;
 
     /// <summary>The stance a reset returns to: ChangeToStance1Immediate, else ChangeToStance1, when declared.</summary>
     public static string? ForReset(string? variety) =>

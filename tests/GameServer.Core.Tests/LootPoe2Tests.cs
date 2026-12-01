@@ -156,6 +156,25 @@ public class LootPoe2Tests
     }
 
     [Fact]
+    public void A_usable_quest_item_on_the_ground_carries_the_stack_the_client_reads()
+    {
+        // Beira's head (CroneDrop, HASH32 0x02489F61, visual 60849): its QuestItems row has a Script (skill_book), so the
+        // client builds it from AbstractUsableQuestItem (Base, Quest, Usable, Stack; QuestItems pass 0x1426de0e0). As
+        // Base, Quest (item-types.json before the fix) the WorldItem blob was 44 bytes, the 62-byte 0x2f7 of the kill:
+        // the item reader took the Stack's u16 out of InteractionAction's byte and the task count, and InteractionAction
+        // (0x141d8eb30) threw BufferUnderflow at offset 0x2c of 0x2c (live 2026-12-01, client-beira-kill.dmp).
+        var crashed = new Item(0x02489F61, ["Base", "Quest"], 60849) { Poe2 = true };
+        Assert.Equal(44, new WorldItemObjectPoe2(1142, 1037, crashed).Blob().Length);
+
+        var head = Poe2Items.Create(new Poe2Items.ItemType("Metadata/Items/QuestItems/Gallows/Act1/CroneDrop", 3650,
+            "Head of the Winter Wolf", 38313825, 2, 2, 1, 60849, ["Base", "Quest", "Usable", "Stack"], 1));
+        Assert.Equal("619F4802" + "0000" + "B1ED" + "00" + "00" + "0000" + "00" + "0100", Convert.ToHexString(head.Payload()));
+        var blob = new WorldItemObjectPoe2(1142, 1037, head).Blob();
+        Assert.Equal(46, blob.Length);                                       // as every currency drop's (64-byte 0x2f7)
+        Assert.Equal("0100" + "00" + "00", Convert.ToHexString(blob[^4..])); // the stack, then InteractionAction and the tasks
+    }
+
+    [Fact]
     public void A_kill_drops_the_item_where_the_monster_fell_or_nothing()
     {
         // The punch's damage roll comes first; the drop roll follows it on the same generator.

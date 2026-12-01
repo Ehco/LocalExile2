@@ -117,10 +117,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
 - PoE2: monster packs for every Act 1 area from MonsterPacks and WorldAreas, magic, rare and unique monsters by
   each area's own numbers, and a data-driven boss framework with scripts for the Act 1 bosses and later ones (behind
-  `Game_POE2_BOSSES=1`); decoded statically and unit-tested, not seen live.
+  `Game_POE2_BOSSES=1`); decoded statically and unit-tested; Beira was the first fought live (2026-12-01).
   Phase thresholds come from guides (the AI files are server-side).
   Boss moves are audited against the game data (Act 2/3 attack multipliers fixed), their stance and emerge basic
-  actions are sent as `0x1c8` behind `Game_POE2_BOSS_BASIC_ACTIONS=1`, and one scale sets boss damage
+  actions are sent as `0x1c8` (on by default), a boss created in its pre-emerge stance starts with BossBase's
+  CTS1BossFightStart and returns to that stance on a reset, a reset hides the big bar (`disable_life_bar`) and drops the
+  attempt's hits and adds, the bosses' adds are generated with the monsters, and one scale sets boss damage
   (`Game_POE2_BOSS_DAMAGE_SCALE`, default 0.5; Path of Building PoE2 confirms base damage ignores the attack time).
   Emerge monsters (the Mud Burrow's larvae) wait hidden or in their burrows and rise when the player comes within 24
   cells: the Emerge basic action (`0x1c8`, skill `0x0101`) and the Transitionable step (`0x2f9`); monsters whose
