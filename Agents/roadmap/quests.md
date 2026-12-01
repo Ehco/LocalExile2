@@ -28,11 +28,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start:** wave 102's live checks (each object's blob, the reward pick `0xa9` or `0xad`, the respec tree's refund
   mode); the Blacksmith's Chest's tools are our own assignment.
   Not served yet: the ritual altars (Buffs and Life components), the memorial gate object (nothing on this build
-  places it), Lachlann and Delwyn (monster-shaped NPCs: Monster, Actor, Life … with NPC and InteractionAction; their
-  13 and 17 options are not offered; [poe2-npcs.md](../docs/poe2-npcs.md) "Against the wiki"), Finn in the Hunting
-  Grounds and Freythorn (nothing found places him), the Rust King fights out of the obelisks, the tree Hooded One's barks
-  (NPCTextAudio 7704–7706: the S→C message that plays an NPCTextAudio is not found) and the summoned Una's portal exit
-  (the delay before `spawned` 1).
+  places it), Finn in the Hunting Grounds and Freythorn (the "Summon Finn" points by the ritual altars bring him; what
+  makes a point visible is server logic not in the bundles; [poe2-npcs.md](../docs/poe2-npcs.md) "Per NPC"), the Rust
+  King fights out of the obelisks, the tree Hooded One's barks (NPCTextAudio 7704–7706: the S→C message that plays an
+  NPCTextAudio is not found; poe2-npcs.md "Open" has the leads), Delwyn's encounter lines (client Functions the server
+  calls), Lachlann's idle bark timer and the summoned Una's portal exit (the delay before `spawned` 1).
   The proximity "Nearby" / "Seen" flags (the tree, the Mausoleum, ManorSeenCountBelow), the Riverbank (G1_1) prologue,
   and TheIronCount's reward offer, which no Act 1 NPCTalk row references.
 - **Done when:** Act 1 can be played through with every quest step, object and reward of the official game.

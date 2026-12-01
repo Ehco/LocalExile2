@@ -962,7 +962,9 @@ partial class Program
             return [];
         }
         var notes = new List<string>();
-        var placed = Poe2ServerObjects.InArea(objects, types, notes);
+        // A monster-shaped NPC (Lachlann, Delwyn) is registered at the area's monster level, as the area's monsters are.
+        byte level = Poe2Areas.ByHash(hash)?.Level ?? 1;
+        var placed = Poe2ServerObjects.InArea(objects, types, notes, level, Poe2MonsterLevels.Value);
         if (Poe2Benches.Enabled) placed = Poe2Benches.WithTransitions(placed);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}: {placed.Count} server objects " +

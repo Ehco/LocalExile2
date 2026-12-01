@@ -24,9 +24,11 @@ public static class Poe2ServerObjects
     /// <param name="Ot">The .ot the type is built from when it is not the Id's own: an NPCs row's Metadata column (the
     /// client's object-type register files the Id on that .ot; the kneeling Una of the Tree of Souls).</param>
     /// <param name="SharedTimers">Its StateMachine's define_shared_timer count (the summoned Una of the Tree of Souls: 1).</param>
+    /// <param name="Monster">A monster-shaped NPC's MonsterVarieties row (Lachlann, Delwyn; server_objects.py's
+    /// "monster"), null for any other type.</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
-        int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0)
+        int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0, MonsterVariety? Monster = null)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -37,6 +39,11 @@ public static class Poe2ServerObjects
         public IReadOnlyList<(string State, int Value, string Flag)> Rules =>
             [.. (QuestFlagStates ?? []).Select(r => (r[0].GetString()!, r[1].GetInt32(), r[2].GetString()!))];
     }
+
+    /// <summary>A monster-shaped NPC's MonsterVarieties row and LifeMultiplier (percent): its type carries the Monster
+    /// component, so the client builds it from a <c>"&lt;Id&gt;@&lt;level&gt;"</c> type S→C 0x21 registers
+    /// (<see cref="ServerObjectPoe2.CreationPath"/>).</summary>
+    public sealed record MonsterVariety(ushort Row, int LifeMultiplier = 100);
 
     public const string DefaultPath = "data/poe2/server-objects.json";
 
@@ -139,22 +146,35 @@ public static class Poe2ServerObjects
             };
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
-    /// sets them for the player's flags); one note per type left out.</summary>
+    /// sets them for the player's flags); one note per type left out. A monster-shaped NPC (<see cref="ObjectType.Monster"/>)
+    /// is at the area's monster <paramref name="level"/>, its life from <paramref name="levels"/> as a monster's
+    /// (<see cref="Poe2Monsters.Life"/>).</summary>
     public static IReadOnlyList<ServerObjectPoe2> InArea(IReadOnlyList<Poe2Areas.PlacedObject> objects,
-        IReadOnlyDictionary<string, ObjectType> types, List<string> notes)
+        IReadOnlyDictionary<string, ObjectType> types, List<string> notes, byte level = 1,
+        IReadOnlyList<Poe2Monsters.LevelStats>? levels = null)
     {
         var placed = new List<ServerObjectPoe2>();
         var skipped = new HashSet<string>();
         foreach (var o in objects)
         {
             if (!types.TryGetValue(o.Type, out var t)) continue;
-            if (!ServerObjectPoe2.CanSerialize(t.Id, t.Components))
+            if (t.Monster is null ? !ServerObjectPoe2.CanSerialize(t.Id, t.Components) : !ServerObjectPoe2.CanSerializeMonster(t.Components))
             {
                 if (skipped.Add(t.Id)) notes.Add($"{t.Id}: components {string.Join(", ", t.Components)} not written");
                 continue;
             }
-            placed.Add(Of(t, o.X, o.Y, o.Rotation, o.Model));
+            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model);
+            placed.Add(t.Monster is { } m ? obj with { Monster = MonsterPart(m, level, levels) } : obj);
         }
         return placed;
+    }
+
+    /// <summary>A monster-shaped NPC's monster part at a level (1..100).</summary>
+    public static NpcMonsterPoe2 MonsterPart(MonsterVariety variety, byte level, IReadOnlyList<Poe2Monsters.LevelStats>? levels)
+    {
+        level = Math.Clamp(level, (byte)1, (byte)100);
+        var stats = levels is not null && level <= levels.Count ? levels[level - 1] : null;
+        var life = Poe2Monsters.Life(new Poe2Monsters.Variety("", variety.Row, [], LifeMultiplier: variety.LifeMultiplier), stats);
+        return new(variety.Row, level, life);
     }
 }
