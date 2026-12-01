@@ -28,9 +28,9 @@ public sealed partial class InstanceSessionPoe2
         [.. _stashTabs.SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e)))];
 
     // The saved stash takes its cells again (0xde on entering, after the tabs' 0xdf). An item whose cell is taken goes
-    // into the first free cell of its tab, then of any tab (a Currency tab takes items in its slots only); items of a type
-    // the server does not know are kept out of the tabs (and so out of the next save, as the inventory does). Called after
-    // InitLoot (the item types) and InitStashTabs (the bought tabs).
+    // into the first free cell of its tab, then of any tab that holds it (a slotted tab takes items in its slots only);
+    // items of a type the server does not know are kept out of the tabs (and so out of the next save, as the inventory
+    // does). Called after InitLoot (the item types) and InitStashTabs (the bought tabs).
     private void InitStash(IEnumerable<SavedItem>? stash, Action<IReadOnlyList<SavedItem>, IReadOnlyList<SavedItem>>? onStashMove)
     {
         _onStashMove = onStashMove;
@@ -40,8 +40,9 @@ public sealed partial class InstanceSessionPoe2
             var item = Restored(type, saved);
             var tab = StashTabOf(saved.InventoryId) ?? _stashTabs[0];
             byte[]? change = tab.Restore(item, type.Width, type.Height, saved.X, saved.Y)
-                ?? (IsCurrencyTab(tab) ? null : tab.Add(item, type.Width, type.Height, 1))
-                ?? _stashTabs.Where(t => !IsCurrencyTab(t)).Select(t => t.Add(item, type.Width, type.Height, 1)).FirstOrDefault(c => c is not null);
+                ?? (IsSlottedTab(tab) || !TabHolds(tab, item.TypeHash) ? null : tab.Add(item, type.Width, type.Height, 1))
+                ?? _stashTabs.Where(t => !IsSlottedTab(t) && TabHolds(t, item.TypeHash)).Select(t => t.Add(item, type.Width, type.Height, 1))
+                    .FirstOrDefault(c => c is not null);
             if (change is not null) _stashChanges.Add(change);
         }
         _savedStash = SaveStash();
@@ -49,7 +50,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The tabs' inventories (0xdf, the 14-byte messages of the entry's inventory buffer), each its type's size.</summary>
     private IEnumerable<byte[]> StashInventories() =>
-        _stashTabs.Select((tab, i) => InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashTabsPoe2.Slot(StashTypeOf(i))));
+        _stashTabs.Select((tab, i) => InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, StashTypeOf(i))));
 
     private IEnumerable<byte[]> StashMessages() => _stashChanges;
 
@@ -152,10 +153,11 @@ public sealed partial class InstanceSessionPoe2
         if (from.Find(itemId) is not { } entry) return [];
         int maxStack = _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.MaxStack ?? entry.MaxStack;
         // Room first (a free cell, or stacks of the type with room for all of it), so nothing moves when it would not fit.
-        // A Currency tab takes it in its own slot or a spare one only (wave 57).
-        var target = IsCurrencyTab(into) ? CurrencyTarget(into, entry, maxStack) : null;
-        bool room = IsCurrencyTab(into) ? target is not null : into.FreeCell(entry.Width, entry.Height) is not null || maxStack > 1 && into.Items
-            .Where(e => e.Item.TypeHash == entry.Item.TypeHash).Sum(e => Math.Max(0, maxStack - e.Item.StackSize)) >= entry.Item.StackSize;
+        // A slotted tab takes it in its own slot or a spare one only (wave 57); a special tab only what it holds.
+        bool slotted = IsSlottedTab(into);
+        var target = slotted ? SlotTarget(into, entry, maxStack) : null;
+        bool room = slotted ? target is not null : TabHolds(into, entry.Item.TypeHash) && (into.FreeCell(entry.Width, entry.Height) is not null
+            || maxStack > 1 && into.Items.Where(e => e.Item.TypeHash == entry.Item.TypeHash).Sum(e => Math.Max(0, maxStack - e.Item.StackSize)) >= entry.Item.StackSize);
         if (!room || from.Remove(itemId) is not { } removed) return [];
         var added = target is { } cell ? into.Place(entry.Item, entry.Width, entry.Height, cell.X, cell.Y, maxStack)?.Change
             : into.Add(entry.Item, entry.Width, entry.Height, maxStack);

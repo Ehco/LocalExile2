@@ -285,13 +285,13 @@ public class GuildPoe2Tests
         var session = InWorld(saves, new SavedGuild("Exiles", "EXL", Points: 120), shopPoints: 500, objects: [GuildStash(220, 200)]);
 
         var tab = session.Handle(Purchase(InstanceGuildPoe2.GuildStashTabItem, 50, true), 0);
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(tab[0]));
-        Assert.Equal(InstanceShopPoe2.Balance(500, 70), tab[1]);
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(tab[^1]));
+        Assert.Equal(InstanceShopPoe2.Balance(500, 70), tab[^2]);          // the tab's inventory and list, the balance, the result
         Assert.Equal((70u, 2), (saves.Guilds[^1]!.Points, saves.Guilds[^1]!.Tabs));
 
         // A guild cosmetic: the personal copy's MtxTypes row, kept in the guild's own list.
         var well = session.Handle(Purchase("GuildKaruiWellDecoration", 70, true), 0);
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(well[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(well[^1]));
         Assert.Equal([Well.Hash], session.GuildMicrotransactions);
         Assert.Equal(0u, session.GuildPoints);
         Assert.Equal(500u, session.ShopPoints);                          // the account's points are not touched
@@ -307,9 +307,9 @@ public class GuildPoe2Tests
         session.Handle(Click(session.ServerObjectId(0)), 0);
         Assert.Equal(2, session.Tick(3).Count(m => Id(m) == InstanceInventoriesPoe2.AddInventoryId));
         var third = session.Handle(Purchase(InstanceGuildPoe2.GuildStashTabItem, 50, true), 3);
-        Assert.Equal([InstanceShopPoe2.PurchaseResultId, InstanceShopPoe2.BalanceId, InstanceInventoriesPoe2.AddInventoryId, InstanceStashPoe2.TabListId],
+        Assert.Equal([InstanceInventoriesPoe2.AddInventoryId, InstanceStashPoe2.TabListId, InstanceShopPoe2.BalanceId, InstanceShopPoe2.PurchaseResultId],
             third.Select(Id));
-        Assert.Equal(InstanceInventoriesPoe2.AddInventory(0x902, InstanceStashPoe2.TabSlot, 2), third[2]);
+        Assert.Equal(InstanceInventoriesPoe2.AddInventory(0x902, InstanceStashPoe2.TabSlot, 2), third[0]);
     }
 
     [Fact]

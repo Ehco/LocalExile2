@@ -74,6 +74,6 @@ public sealed partial class InstanceSessionPoe2
         _onCharacterSlots?.Invoke(_boughtCharacterSlots, _shopPoints);
         ShopLog?.Invoke($"bought {purchase.ItemId} for {purchase.Price} points: {slots} character slot{(slots == 1 ? "" : "s")}, " +
             $"{total + slots} in all ({_boughtCharacterSlots} bought); balance {_shopPoints}");
-        return [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success), InstanceShopPoe2.Balance(_shopPoints, GuildPoints)];
+        return InstanceShopPoe2.Completed([], _shopPoints, GuildPoints);
     }
 }
