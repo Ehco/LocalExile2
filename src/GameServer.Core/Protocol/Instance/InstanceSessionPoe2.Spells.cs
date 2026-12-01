@@ -149,6 +149,8 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> SpellReleaseAt(SpellCast c, double now)
     {
+        using var release = measure?.Enter(measure.Emit("release", now, PlayerId, c.Cast.Target,
+            new { family = c.Def.Kind.ToString(), c.Cast.Key }, c.SkillId));
         var from = Walk.Cell(now);
         var def = c.Def;
         var main = def.Main!;
@@ -450,6 +452,7 @@ public sealed partial class InstanceSessionPoe2
         public required int Monster;
         public required string Key;
         public double PerSecond, Until, Due;
+        public CombatMeasurementPoe2.Link? Trace;
         public SpellCast? Spreads;
     }
 
@@ -464,10 +467,15 @@ public sealed partial class InstanceSessionPoe2
         SpellCast? spreads = null, IReadOnlyList<uint>? data = null)
     {
         var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
+        var previous = dot?.Trace;
+        double oldRate = dot?.PerSecond ?? 0;
         if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key });
         dot.PerSecond = Math.Max(dot.PerSecond, perSecond);
         dot.Until = Math.Max(dot.Until, until);
         dot.Spreads ??= spreads;
+        var application = measure?.Emit("dot_apply", now, null, MonsterId(monster), new { key, candidate_rate = perSecond, prior_rate = oldRate,
+            rate = dot.PerSecond, until = dot.Until, previous = previous?.Id, mode = previous is null ? "new" : "refresh" });
+        if (previous is null || perSecond > oldRate) dot.Trace = application;
         SpellWakeTick(now);
         return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0, data: data);
     }
@@ -533,6 +541,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> SpellDotTick(double now)
     {
+        using var globalTick = measure?.Enter(null);
         var sent = new List<byte[]>();
         double dt = DotTickSeconds;
         foreach (var g in _spellGrounds.ToList())
@@ -543,10 +552,12 @@ public sealed partial class InstanceSessionPoe2
                     foreach (var (type, perSecond) in g.Dot) sent.AddRange(SpellAddDot(i, $"{g.Key}:{type}", perSecond, now + dt, now));
         }
         var accrued = new Dictionary<int, double>();
+        var contributors = measure is null ? null : new Dictionary<int, List<long>>();
         foreach (var d in _spellDots.ToList())
         {
             if (!MonsterAlive(d.Monster))
             {
+                using var ended = measure?.Enter(measure.Emit("dot_end", now, null, MonsterId(d.Monster), new { d.Key, reason = "death" }, parent: d.Trace));
                 _spellDots.Remove(d);
                 if (d.Spreads is { } c) sent.AddRange(SpellSpread(c, d.Monster, now));
                 continue;
@@ -555,17 +566,31 @@ public sealed partial class InstanceSessionPoe2
             if (d.Due >= 1)
             {
                 accrued[d.Monster] = accrued.GetValueOrDefault(d.Monster) + Math.Floor(d.Due);
+                var component = measure?.Emit("dot_tick", now, null, MonsterId(d.Monster), new { key = d.Key, rate = d.PerSecond,
+                    whole = (int)Math.Floor(d.Due), fraction = d.Due - Math.Floor(d.Due) }, parent: d.Trace);
+                if (component is not null && contributors is not null)
+                {
+                    if (!contributors.TryGetValue(d.Monster, out var ids)) contributors[d.Monster] = ids = [];
+                    ids.Add(component.Id);
+                }
                 d.Due -= Math.Floor(d.Due);
             }
-            if (now >= d.Until) _spellDots.Remove(d);
+            if (now >= d.Until)
+            {
+                measure?.Emit("dot_end", now, null, MonsterId(d.Monster), new { d.Key, reason = "expired", remainder = d.Due }, parent: d.Trace);
+                _spellDots.Remove(d);
+            }
         }
         foreach (var (i, damage) in accrued)
         {
             if (!MonsterAlive(i)) continue;
+            using var combined = measure?.Enter(measure.Emit("dot_application", now, null, MonsterId(i),
+                new { contributors = contributors?.GetValueOrDefault(i)?.ToArray(), amount = (int)damage }));
             sent.AddRange(DamageMonsterQuietly(i, (int)damage, now));
             if (MonsterAlive(i)) continue;
             foreach (var d in _spellDots.Where(d => d.Monster == i && d.Spreads is not null).ToList())
             {
+                using var ended = measure?.Enter(measure.Emit("dot_end", now, null, MonsterId(i), new { d.Key, reason = "death_spread" }, parent: d.Trace));
                 _spellDots.Remove(d);
                 sent.AddRange(SpellSpread(d.Spreads!, i, now));
             }
@@ -588,7 +613,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Living Bomb, Lightning Warp ----
 
-    private sealed record SpellBomb(int Monster, SpellCast Cast, double Until);
+    private sealed record SpellBomb(int Monster, SpellCast Cast, double Until, CombatMeasurementPoe2.Link? Trace);
 
     private readonly List<SpellBomb> _spellBombs = [];
 
@@ -601,7 +626,8 @@ public sealed partial class InstanceSessionPoe2
         int limit = Math.Max(1, c.Def.First.Stat("living_bomb_base_number_of_bombs_allowed", 1));
         while (_spellBombs.Count(b => b.Cast.SkillId == c.SkillId) >= limit) _spellBombs.Remove(_spellBombs.First(b => b.Cast.SkillId == c.SkillId));
         Provoke(m);
-        _spellBombs.Add(new(m, c, now + Math.Max(1000, c.Def.First.DurationMs) / 1000.0));
+        _spellBombs.Add(new(m, c, now + Math.Max(1000, c.Def.First.DurationMs) / 1000.0,
+            measure?.Emit("plant_bomb", now, PlayerId, MonsterId(m), new { limit }, c.SkillId)));
         SpellWakeTick(now);
         return [];
     }
@@ -615,6 +641,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (now < b.Until && MonsterAlive(b.Monster)) continue;
             _spellBombs.Remove(b);
+            using var trigger = measure?.Enter(measure.Emit("trigger", now, PlayerId, MonsterId(b.Monster),
+                new { reason = now >= b.Until ? "timer_due" : "target_dead" }, b.Cast.SkillId, parent: b.Trace));
             sent.AddRange(SpellHitArea(b.Cast, b.Cast.Def.Main!, MonsterCell(b.Monster, now), SpellRadius(b.Cast.Def.First.Radius, b.Cast), now));
         }
         return sent;
@@ -644,7 +672,14 @@ public sealed partial class InstanceSessionPoe2
         bool projectile = false)
     {
         if (!MonsterAlive(i) || part.Hit.Count == 0) return [];
-        var rolled = part.Hit.Select(h => (h.Type, Amount: (int)Math.Round(Roll((h.Minimum, h.Maximum)) * c.More, MidpointRounding.AwayFromZero))).ToList();
+        using var impact = measure?.Enter(measure.Emit("spell_impact", now, PlayerId, MonsterId(i), new { more = c.More }, c.SkillId));
+        var rolled = part.Hit.Select(h =>
+        {
+            int raw = Roll((h.Minimum, h.Maximum));
+            int amount = (int)Math.Round(raw * c.More, MidpointRounding.AwayFromZero);
+            measure?.Emit("damage_roll", now, PlayerId, MonsterId(i), new { type = h.Type.ToString(), h.Minimum, h.Maximum, raw, amount, more = c.More }, c.SkillId);
+            return (h.Type, Amount: amount);
+        }).ToList();
         var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
             flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile));
         if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")

@@ -212,7 +212,10 @@ public sealed class SkillModifiers
 
     /// <summary>A hit's damage with the supports: conversion, then the gained damage (of the converted values), the
     /// types the supports remove, then each type's "more". <paramref name="conditions"/>: what the hit meets.</summary>
-    public DamagePoe2 Apply(DamagePoe2 damage, bool overTime = false, IReadOnlySet<string>? conditions = null)
+    public DamagePoe2 Apply(DamagePoe2 damage, bool overTime = false, IReadOnlySet<string>? conditions = null) =>
+        ApplyObserved(damage, overTime, conditions, null);
+
+    internal DamagePoe2 ApplyObserved(DamagePoe2 damage, bool overTime, IReadOnlySet<string>? conditions, Action<string, DamagePoe2>? observe)
     {
         var d = DamagePoe2.Types.ToDictionary(t => t, t => damage[t]);
         // Conversion: each source type's share, at most all of it.
@@ -227,12 +230,16 @@ public sealed class SkillModifiers
             d[from] *= 1 - Math.Min(100, total) / 100;
         }
         foreach (var t in DamagePoe2.Types) d[t] += converted[t];
+        observe?.Invoke("converted", DamagePoe2.From(t => d[t]));
         // Gained as extra: of the damage after conversion.
         double all = d.Values.Sum();
         var gained = DamagePoe2.Types.ToDictionary(t => t, _ => 0.0);
         foreach (var ((from, to), percent) in Gain) gained[to] += (from is { } f ? d[f] : all) * percent / 100;
         foreach (var t in DamagePoe2.Types) d[t] += gained[t];
-        return DamagePoe2.From(t => (NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : d[t] * MoreFor(t, overTime, conditions));
+        observe?.Invoke("gained", DamagePoe2.From(t => d[t]));
+        var result = DamagePoe2.From(t => (NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : d[t] * MoreFor(t, overTime, conditions));
+        observe?.Invoke("final", result);
+        return result;
     }
 
     /// <summary>The damage factor of a skill whose damage is all of one type (a weapon's physical attack, a lightning

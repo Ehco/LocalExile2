@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case": {
+      "type": "string",
+      "minLength": 1
+    },
+    "prediction_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "event": {
+      "type": "string",
+      "minLength": 1
+    },
+    "test_started": {
+      "type": "string",
+      "minLength": 1
+    },
+    "finished": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observed": {
+      "type": "number"
+    },
+    "error_points": {
+      "type": "number"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "evidence_domain": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "v",
+    "rule",
+    "case",
+    "prediction_sha256",
+    "event",
+    "test_started",
+    "finished",
+    "observed",
+    "error_points",
+    "verdict",
+    "evidence_domain"
+  ]
+}

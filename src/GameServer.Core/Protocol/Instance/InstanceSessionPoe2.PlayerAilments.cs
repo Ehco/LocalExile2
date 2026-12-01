@@ -44,6 +44,7 @@ public sealed partial class InstanceSessionPoe2
     private sealed class PlayerDot
     {
         public required string Kind;
+        public CombatMeasurementPoe2.Link? Trace;
         public double PerSecond, Until;
     }
 
@@ -193,8 +194,14 @@ public sealed partial class InstanceSessionPoe2
         if (perSecond <= 0) return [];
         if (_playerDots.Count == 0) (_playerDotFrom, _playerDotDue) = (now, 0);
         var old = stacks ? null : _playerDots.FirstOrDefault(d => d.Kind == kind && now < d.Until);
-        if (old is null) _playerDots.Add(new PlayerDot { Kind = kind, PerSecond = perSecond, Until = now + seconds });
-        else (old.PerSecond, old.Until) = (Math.Max(old.PerSecond, perSecond), Math.Max(old.Until, now + seconds));
+        var application = measure?.Emit("ailment_apply", now, null, PlayerId, new { kind, perSecond, seconds, stacks,
+            prior = old?.Trace?.Id, prior_rate = old?.PerSecond });
+        if (old is null) _playerDots.Add(new PlayerDot { Kind = kind, PerSecond = perSecond, Until = now + seconds, Trace = application });
+        else
+        {
+            if (perSecond > old.PerSecond) old.Trace = application;
+            (old.PerSecond, old.Until) = (Math.Max(old.PerSecond, perSecond), Math.Max(old.Until, now + seconds));
+        }
         double until = _playerDots.Where(d => d.Kind == kind).Max(d => d.Until);
         int count = _playerDots.Count(d => d.Kind == kind && now < d.Until);
         return ApplyBuff(PlayerId, buff, until - now, now, stacks: stacks ? count : 1);
@@ -237,11 +244,22 @@ public sealed partial class InstanceSessionPoe2
         if (now - _playerDotFrom < DotTickSeconds) yield break;
         double from = _playerDotFrom;
         _playerDotFrom = now;
-        foreach (var d in _playerDots) _playerDotDue += d.PerSecond * Math.Max(0, Math.Min(now, d.Until) - from);
+        var contributors = measure is null ? null : new List<long>();
+        foreach (var d in _playerDots)
+        {
+            double due = d.PerSecond * Math.Max(0, Math.Min(now, d.Until) - from);
+            _playerDotDue += due;
+            var component = measure?.Emit("ailment_tick", now, null, PlayerId, new { d.Kind, d.PerSecond, due, expires = now >= d.Until }, parent: d.Trace);
+            if (component is not null) contributors!.Add(component.Id);
+        }
         _playerDots.RemoveAll(d => now >= d.Until);
         int whole = (int)_playerDotDue;
         _playerDotDue -= whole;
-        if (whole > 0) foreach (var m in GroundDamagePlayer(whole, now)) yield return m;
+        if (whole > 0)
+        {
+            using var aggregate = measure?.Enter(measure.Emit("dot_application", now, null, PlayerId, new { whole, contributors = contributors?.ToArray(), remainder = _playerDotDue }));
+            foreach (var m in GroundDamagePlayer(whole, now)) yield return m;
+        }
     }
 
     // A resurrection or a new area: the player's ailments are gone.

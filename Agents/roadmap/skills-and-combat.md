@@ -13,6 +13,8 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
 
 ## 3. Gameplay
 
+- Capture fresh PoE2 client pool updates during a measured encounter, then compare the double application of Controlled Destruction against an independent reference. The field-level gaps and exact capture commands are in the [combat measurement handoff](../../scripts/dev/combat-measure/handoff.json).
+
 - **Fortification extensions:** the hit-generated system is implemented and native-verified separately from Behemoth.
   Other conditional sources, permanent grants and specialised monster ailment thresholds remain separate work.
   See [Fortification](../docs/game/fortification.md).
