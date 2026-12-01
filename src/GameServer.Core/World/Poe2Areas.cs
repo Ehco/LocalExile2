@@ -114,7 +114,21 @@ public static class Poe2Areas
     /// Clearfell's exit rooms.</summary>
     const int ArrivalMarkerReach = 30;
 
-    public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation);
+    /// <summary>A placed object; <paramref name="Height"/> is its room line's fixed height (world z, negative is up), null
+    /// for none or unknown (a capture does not record it: <see cref="WithHeights"/>).</summary>
+    public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null);
+
+    /// <summary>The objects with the fixed heights of <paramref name="generated"/> (the level generated at the same seed):
+    /// each object takes the height of the generated one of its type at its cell. A walk-map capture records no height,
+    /// but the room line has one (the Grelwood's Hooded One in the Tree of Souls, 192 units up the trunk).</summary>
+    public static IReadOnlyList<PlacedObject> WithHeights(IReadOnlyList<PlacedObject> objects, IReadOnlyList<PlacedObject> generated)
+    {
+        var heights = new Dictionary<(string, int, int), float>();
+        foreach (var g in generated)
+            if (g.Height is float z) heights.TryAdd((g.Type, g.X, g.Y), z);
+        if (heights.Count == 0) return objects;
+        return [.. objects.Select(o => o.Height is null && heights.TryGetValue((o.Type, o.X, o.Y), out float z) ? o with { Height = z } : o)];
+    }
 
     /// <summary>The objects followed by the level's tile NPCs (the story glyphs a tile's .tmd places,
     /// GameServer.Data AreaObjects.Poe2TileNpcs), leaving out a tile NPC whose type already stands at its cell.</summary>
