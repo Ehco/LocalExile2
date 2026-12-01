@@ -166,6 +166,15 @@ def talk_option(r, categories, flag_ids, offer_ids):
     return option
 
 
+def objects_types(text):
+    """The types of `lg.ps1 poe2 objects` output: the room lines' ("  N <type> first (x, y)"), the NPCs the tiles place
+    ("tile npc <type> (x, y)") and every NPC a tile of the level's TileSets can place with any seed ("tileset npc
+    <type>"; since 2026-12-01: the story glyphs of tiles, the camp's ClearfellPosting1, the Grelwood's OldForestGlyph1,
+    Root Hollow's GrimTangleGlyph1)."""
+    return ({m.group(1) for m in re.finditer(r"^\s*\d+ (Metadata/\S+) first ", text, re.M)}
+            | {m.group(1) for m in re.finditer(r"^\s*tile(?:set)? npc (Metadata/\S+)", text, re.M)})
+
+
 def generated_types(which=None):
     """The object types the Gateway's generation places (`lg.ps1 poe2 objects`): by default in every Act 1 area
     (scripts/re/levelgen/Poe2.cs's Act1, the areas ServerLevelsPoe2 generates when they have no capture), with "later"
@@ -182,7 +191,7 @@ def generated_types(which=None):
     except OSError as e:
         print(f"Act 1 generation not run ({e}): only the captured areas' objects", file=sys.stderr)
         return set()
-    types = {m.group(1) for m in re.finditer(r"^\s*\d+ (Metadata/\S+) first ", r.stdout, re.M)}
+    types = objects_types(r.stdout)
     if r.returncode or not types:
         print(f"Act 1 generation failed ({r.returncode}): only the captured areas' objects\n{r.stdout[-1000:]}{r.stderr[-1000:]}",
               file=sys.stderr)

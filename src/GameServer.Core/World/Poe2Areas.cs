@@ -116,6 +116,16 @@ public static class Poe2Areas
 
     public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation);
 
+    /// <summary>The objects followed by the level's tile NPCs (the story glyphs a tile's .tmd places,
+    /// GameServer.Data AreaObjects.Poe2TileNpcs), leaving out a tile NPC whose type already stands at its cell.</summary>
+    public static IReadOnlyList<PlacedObject> WithTileNpcs(IReadOnlyList<PlacedObject> objects, IReadOnlyList<PlacedObject> tileNpcs)
+    {
+        var all = new List<PlacedObject>(objects);
+        foreach (var npc in tileNpcs)
+            if (!all.Any(o => o.Type == npc.Type && o.X == npc.X && o.Y == npc.Y)) all.Add(npc);
+        return all;
+    }
+
     /// <summary>The captured objects of (area, seed) in <paramref name="folder"/>, or null without a capture.</summary>
     public static IReadOnlyList<PlacedObject>? LoadObjects(string id, uint seed, string folder = "data/walkability")
     {

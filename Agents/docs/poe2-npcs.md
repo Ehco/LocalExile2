@@ -94,6 +94,48 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     `visible` 0, his `on_or_create_state_visible_0` hides him) and the boss is created; `boss_dead` / `pathed` are
     his checkpoint states for after the fight.
 
+## Tile NPCs and the story glyphs
+
+The story glyphs (NPCs rows with Metadata `Metadata/NPC/Info/StoryGlyphBase`: NPC `marker_enabled = false`, MinimapIcon
+8, InteractionAction) are NPCs like any other: a click opens their one Gossip option, whose NPCTextAudio is the text.
+What places them, searched 2026-12-01 over every `.arm`, `.tmd`, `.tgt`, `.tgr`, `.tdt`, `.ot`, `.dgr`, `.et`, `.gt`,
+`.tsi`, `.tst`, `.rs`, `.gft`, `.ecf`, `.toy` and `.datc64` of build 26744644's bundles and the client exe:
+
+- **A room line** (an `.arm` object line typed with the NPCs Id): the Cemetery's, Hunting Grounds', Manor's glyphs and
+  Clearfell's ClearfellPosting3 (`1_2/Rooms/Unique/campsite_01..03.arm`). `lg.ps1 poe2 objects` lists them.
+- **A tile's `.tmd` record** whose type is the NPCs Id (the record names the model, e.g.
+  `Encampment_01_notice.ao`, or a `…_REPLACE_storyglyph` mesh fragment). The server creates them as it creates a
+  tile's area transitions (`AreaObjects.Poe2TileNpcs`, placed like `AreaObjects.Transitions`; `Poe2Level.TileNpcs`).
+  The walk-map recorder captures room lines only, so no capture has them and the earlier search (`.arm` / `.tgr` /
+  `.tdt`) missed them:
+  - ClearfellPosting1 "Proclamation" (304, NPCTextAudio 7618 IronCountStory3Glyph): `Woods/Lumbermill/Encampment_01.tmd`
+    cell (277, 203), a tile of `1_town_ExileEncampment/tiles.tst` (`"…/Encampment_01.tdt" FI R270`): the camp. Seed 1
+    (272, 205).
+  - OldForestGlyph1 "Count's Sentencing" (307, 7621 IronCountTreeOfSoulsGlyph "…condemned to hang from these
+    branches…"): `Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02.tmd` cell (24, 46), the tile with the
+    Tree of Souls' rune stakes, in `1_4/tiles.tst`: the Grelwood. Seed 1 (1266, 598).
+  - GrimTangleGlyph1 "The Way Out" (309, 7731 'ocean' rune): `Woods/GrimTangle/thickwall/CcSS_glyph_01.tmd`, a tile
+    tagged `glyph`. The only Act 1 room that asks for that tag is `1_4a/Rooms/feature_1.arm` (its one tagged slot, a
+    corner key), so Root Hollow (G1_10, the 1_4a graphs) places it in every seed (seed 1 (849, 846)).
+- **A pre-unique room**: VillageGlyph1 "Count's Decree" (325, 7624) is a line of `1_13/Rooms/Unique/story_glyph_01.arm`,
+  tagged `preunique` and listed in 1_13's `generate.rs` (`… story_glyph_01.arm" I`). Ogham Village (G1_13_2) uses the
+  1_13 graphs (Topologies 316–327, WorldAreas row 125); they are dungeon graphs, whose pre-unique stage (PoE2
+  `0x1420cdf30`, called from `0x1420ce230` after the shrines) was not ported, so nothing placed the room. Ported
+  2026-12-01 ([re/011](re/011-level-generation.md) §3c2); seeds 1–3 place the glyph. The only other pre-unique room of
+  the build is Holten's (`P1_4/Rooms/Unique/story_glyph_01.arm`, HoltenGlyph).
+
+Not placeable from the data (no file of the bundles or the exe names them outside NPCs, NPCTalk, NPCTextAudio and
+QuestFlags, which hold the texts and each glyph's read flag, NPCTalk `_5`):
+RedValeGlyph1 "Rusted Grave" (308; its NPCTalk row 238 has no NPCTextAudio either), BurningVillageGlyph1 "Lachlann's
+Letter" (314, 7703), LachlannDroppedLetter1 "Mysterious Orders" (312, 7616), LachlannGraveGlyph "Grave of Count
+Lachlann" (915, 7701), ClearfellPosting2 "Count's Decree" (305, no NPCTalk row) and TheCountessLetterGlyph "Savvy
+Letter" (303, no NPCTalk row; its text 9541 CountessA1Letter). GrimTangleGlyph2 and GrimTangleGlyph3 are on tiles that
+Act 1 never requests: `CcSS_glyph_02` (Glyph2) is tagged `glyph02`, which no room or graph of the game names;
+`StMM_glyph_01` (Glyph3) is tagged `glyph` with a straight key that feature_1.arm's corner slot does not take; Glyph3's
+other tiles, `feature/boss_01.tdt` (tag `bosstile`; the Grim Tangle boss room asks for `MrBossman`) and
+`feature/GrimTangle_RootShadow_glyph_1.tdt` (tag `bossglyph`), are asked for by nothing. `server-objects.json` has rows
+for Glyph2 and Glyph3 (they are in the tile sets, `"tileset npc"`), so a tile placing them is served.
+
 ## What an option does
 
 By NPCTalkCategory and the row's Script (`ChooseTalk`):
@@ -157,6 +199,8 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | Story glyphs: HusbandEntranceGlyph "Draven's Dictum", WifeEntranceGlyph "Asinia's Proclamation", LostSonGlyph "Sorrowful Memoriam", LostDaughterGlyph "Grieving Epitaph" | Cemetery (G1_7, generated) | 671, 672, 673, 674 | own | Gossip 1 each | always | placed since 2026-12-01 (regenerate `server-objects.json`): before, no generated area's NPC had a row; not seen live |
 | CanopyGlyph1 "Notice of Amnesty", HuntingGroundsSignpostGlyph "Ogham Village" | Hunting Grounds (G1_11) | 313, 964 | own | Gossip 1 each | always | as the Cemetery's glyphs |
 | ManorGlyph1–3, ManorJournalGlyph1–2 ("Count's Orders", "Count's Decree", "Brutal Orders", "Geonor's Journal" ×2) | G1_14 (glyphs), Ogham Manor G1_15 (journals) | 320–324 | own | Gossip 1 each | always | as the Cemetery's glyphs |
+| Tile glyphs: ClearfellPosting1 "Proclamation", OldForestGlyph1 "Count's Sentencing", GrimTangleGlyph1 "The Way Out" | camp (G1_town), Grelwood (G1_4), Root Hollow (G1_10) | 304, 307, 309 | own | Gossip 1 each (7618, 7621, 7731) | always | placed since 2026-12-01 ("Tile NPCs" below; regenerate `server-objects.json`); not seen live |
+| VillageGlyph1 "Count's Decree" | Ogham Village (G1_13_2) | 325 | own | Gossip 1 (7624) | always | placed since 2026-12-01: its room is a pre-unique room, which the dungeon generation now places ("Tile NPCs" below); not seen live |
 | UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | from UnaGrimTangleSummonAllySummoned | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json` |
 | BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | served since 2026-12-01 as a monster-shaped NPC (above: MonsterVarieties row 198 at the area's level, the player's team, his shared timer); regenerate `server-objects.json`; not seen live. "The Gate" (option 12) sets BitterGuyGraveyardGateOpened; option 7's transformation is the boss framework's. His idle bark (`LachlannWildGetOnWithIt_Random`) is his client timer `idle_talking_timer` while `idle_talking` is 1: when the server starts either is not in the client files, so neither is sent |
 | TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines are client Functions (`PlayFirstEncounterLineStory` …, `arg1` the player) the server calls: that message is not known |
@@ -233,7 +277,8 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 | Delwyn | (Hunting Grounds; dialogue not listed) | 693 `Metadata/Monsters/NPC/Torment/TormentNPC`: t1588–t1604 | **fixed**, as Lachlann (placed by G1_11) | as Lachlann (17 options) |
 | Cemetery glyphs (Asinia's Proclamation, Draven's Dictum, Grieving Epitaph, Sorrowful Memoriam) | the Cemetery's "Environmental lore" | 671–674: one Gossip each | **fixed**: placed by the generated G1_7 but dropped (no row) | regenerate `server-objects.json` |
 | Other generated Act 1 glyphs (Notice of Amnesty, Ogham Village signpost, the Manor's orders and Geonor's journals) | – | 313, 964, 320–324 | **fixed**, as the Cemetery's | as above |
-| Act 1 glyphs no generation places | – | OldForestGlyph1, RedValeGlyph1, GrimTangleGlyph1–3, VillageGlyph1, BurningVillageGlyph1, LachlannDroppedLetter1, LachlannGraveGlyph, ClearfellPosting1/2, TheCountessLetterGlyph | no | searched 2026-12-01: every `.arm` / `.tgr` under `Metadata/Terrain/Gallows/Act1/` and `.arm` under the woods folders (1424 files) and every `.tdt` there (3478) names an NPC type only where the generation already places it, with one exception: VillageGlyph1 is in `1_13/Rooms/Unique/story_glyph_01.arm`, which 1_13's `generate.rs` lists but no `village_*.dgr` node names (the generation does not place it, seeds 1–3 of G1_13_1 / G1_13_2). The others are in no room or tile of these folders, nor in a captured area: not served |
+| Act 1 glyphs on tiles and in a pre-unique room | – | ClearfellPosting1, OldForestGlyph1, GrimTangleGlyph1, VillageGlyph1 (304, 307, 309, 325) | **fixed** (2026-12-01) | tile `.tmd` records and Ogham Village's pre-unique room ("Tile NPCs"); the earlier search had read `.arm` / `.tgr` / `.tdt` only, and the captures record room lines only |
+| Act 1 glyphs nothing places | – | GrimTangleGlyph2, GrimTangleGlyph3, RedValeGlyph1, BurningVillageGlyph1, LachlannDroppedLetter1, LachlannGraveGlyph, ClearfellPosting2, TheCountessLetterGlyph | no | not derivable ("Tile NPCs": the evidence per glyph) |
 | Shambrin | Introduction, Balbala the Traitor, Blindness, The Faridun, Risu, The Hooded One, Zarka, Asala, Jamanra | 330: all, plus the quest and reward rows | yes (later file) | complete |
 | Zarka, Sekhema Asala, Risu | (no options listed) | 331, 338, 360/361 | yes | – |
 | Servi, Oswald, Alva (Act 3) | Servi: Introduction; Oswald: Explorer's Guide (journal); Alva: none in Act 3 | 407, 403 (+ OswaldDeathJournal 558), 393 and its variants | yes | complete |
