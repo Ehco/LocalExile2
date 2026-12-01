@@ -67,9 +67,12 @@ public static class AreaObjects
     /// <c>Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02.tmd</c>) and the Grim Tangle's three wayfinding
     /// stones (GrimTangleGlyph1–3, <c>Woods/GrimTangle/thickwall/CcSS_glyph_01/02</c>, <c>StMM_glyph_01</c> and the
     /// RootShadow_glyph_1 / thinwall boss_01 meshes). A walk-map capture records room lines only, so no capture has
-    /// them; kept apart from <see cref="Poe2Level.Objects"/>, which a capture is compared with.</summary>
+    /// them; kept apart from <see cref="Poe2Level.Objects"/>, which a capture is compared with. The model is the one
+    /// the client built for the record when it loaded the tile (<see cref="TileObject.ClientModel"/>): the camp notice's
+    /// <c>…/Encampment_01_notice.fmt;…/Encampment_01_notice.ao</c>; Root Hollow's stone the record's own
+    /// <c>GraveEdge04.ao</c>.</summary>
     public static List<PlacedTileObject> Poe2TileNpcs(TerrainCache files, GenerationResult result) =>
-        Place(files, result, IsPoe2TileNpc, _ => false);
+        Place(files, result, IsPoe2TileNpc, _ => false, (o, tdt) => o.ClientModel(tdt));
 
     /// <summary>Every <see cref="IsPoe2TileNpc"/> type a tile of the generated records' TileSets (master "TileSet",
     /// includes followed) can place, whether this seed's tiling picked the tile or not: the types server_objects.py
@@ -169,8 +172,10 @@ public static class AreaObjects
     public static List<PlacedTileObject> QuestObjects(TerrainCache files, GenerationResult result) =>
         Place(files, result, QuestTypes.Contains, _ => false);
 
-    // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect.
-    static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has)
+    // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect. The model is
+    // the record's virtual .ao (PoE1's exits, 08-area-transitions.md §5) unless model says otherwise.
+    static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has,
+        Func<TileObject, string, string>? model = null)
     {
         var grid = result.Grid;
         var records = result.Records;
@@ -190,8 +195,9 @@ public static class AreaObjects
                 {
                     if (!keep(o.Type)) return;
                     var (cx, cy) = Orientation.Map(e.Orientation, cellX, cellY, tile.Width * 23, tile.Height * 23);
-                    string model = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own : o.VirtualModel(tile.Path);
-                    placed.Add(new PlacedTileObject(o.Type, model, x * 23 + cx, y * 23 + cy,
+                    string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own
+                        : model is not null ? model(o, tile.Path) : o.VirtualModel(tile.Path);
+                    placed.Add(new PlacedTileObject(o.Type, ao, x * 23 + cx, y * 23 + cy,
                         TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
                 }
 

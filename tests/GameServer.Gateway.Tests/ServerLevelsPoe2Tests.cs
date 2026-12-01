@@ -149,7 +149,9 @@ public class ServerLevelsPoe2Tests : IDisposable
     {
         // The camp's "Proclamation" stands on its Encampment_01 tile, which no capture records (room lines only).
         const string Posting = "Metadata/NPC/Four_Act1/ClearfellPosting1";
-        var glyph = new Poe2PlacedObject(Posting, null, null, 2, 1, 1.5f);   // no model: Poe2Level.TileNpcs
+        // Its model is the client's name for the .tmd record's model, "<mesh>;<.ao>" (TileObject.ClientModel).
+        const string Notice = "Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao";
+        var glyph = new Poe2PlacedObject(Posting, Notice, null, 2, 1, 1.5f);
         Poe2Level WithGlyph(string a, uint s) => MadeUp(a, s) with { TileNpcs = [glyph] };
         var expected = new Poe2Areas.PlacedObject(Posting, glyph.Model, null, 2, 1, 1.5f);
 
