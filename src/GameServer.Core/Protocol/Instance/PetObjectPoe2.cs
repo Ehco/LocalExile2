@@ -24,6 +24,16 @@ public sealed record PetObjectPoe2(int GridX, int GridY, uint Owner, IReadOnlyLi
     /// <summary>The life of a pet (Pet.ot's base_maximum_life; base_cannot_be_damaged keeps it).</summary>
     public const uint Life = 100;
 
+    /// <summary>
+    /// The speed (cells/s) the client walks a pet at, which the server's estimate of it must keep: Positioned's speed
+    /// <c>0x141dda660</c> (build 26744644) is the type's Pathfinding base_speed (<c>+0x550</c>, key parser
+    /// <c>0x141dd8b50</c>) × (1 + the object's own stat 0xec movement_velocity_+permyriad / 10000) × (1 + stat 0xc39 / 100)
+    /// × the scale <c>+0x55c</c> (1). A pet's Stats carry only its maximum life (<see cref="Blob"/>), so it is the base:
+    /// Metadata/Pet/Pet.ot's <c>Pathfinding { base_speed = 37 }</c>, which every shop pet inherits. Not the owner's speed:
+    /// nothing in PetAi (<c>0x141ddc120</c>, <c>0x141ddbb80</c>) feeds the owner's stats into the pet's speed.
+    /// </summary>
+    public const double Speed = 37;
+
     static readonly HashSet<string> Supported =
         ["Positioned", "Stats", "Pathfinding", "Buffs", "Life", "Animated", "Actor", "PetAi", "Functions",
          "StateMachine", "BaseEvents", "InteractionAction", "Preload"];
