@@ -90,6 +90,13 @@ public sealed partial class InstanceSessionPoe2
     // A stun, or (wave 92) a freeze from a monster's cold hit, holds the player.
     private bool PlayerStunBlocks(double now) => StunMessages && _playerPoise.Stunned(now) || PlayerFrozen(now);
 
+    // A stun or a freeze holds the player's walk until `until`, its direction kept: InterruptActionsForDuration
+    // (0x141e601a0) cancels the actions but leaves the stored direction (Actor +0x400), which the Actor tries again each
+    // frame it has no action (0x141e516f8-0x141e5171b → 0x141e5e000), so the client walks on when the hold ends, the key
+    // still held, without a new 0x63 (the sender 0x142122ea0 sends only a changed direction, 0x142122f32-0x142122f40).
+    // Placing the estimate standing (before) left it behind by the rest of the walk until the next turn.
+    private void HoldWalk(double until, double now) => Walk.PauseUntil(Math.Max(until, now));
+
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
     private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
@@ -141,12 +148,11 @@ public sealed partial class InstanceSessionPoe2
         _playerHitStun = outcome;
         // Both stuns go through the client's InterruptActionsForDuration (0x141e601a0): the queued actions are dropped and
         // the current one cancelled, and no action starts until the stun ends. So the attack in progress is lost and the
-        // player stands where it is. A held skill's button is still held (the client goes on re-aiming it, live
+        // player stands where it is until then (HoldWalk). A held skill's button is still held (the client goes on re-aiming it, live
         // 2026-11-30, and sends no new press after the stun), so the hold stays and goes on when the stun ends (HeldTick);
         // ended here, a held cast stopped for good.
         _attack = null;
-        var at = Walk.Cell(now);
-        Walk.Place(at.X, at.Y, now);
+        HoldWalk(_playerPoise.StunnedUntil, now);
         if (outcome != StunPoe2.Outcome.Heavy) yield break;
         // is_heavy_stunned on the player for the stun (its stun bar and buff); off at its end (StunTick).
         if (!_heavyStunShown.ContainsKey(PlayerId))

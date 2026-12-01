@@ -6347,7 +6347,7 @@ Static RE of Steam build 26744644 and the live logs (`gateway.log` 18:13 on, `ga
   the queued action (`+0x248`) is promoted, `0x141e50030` puts a lockstep client (mode 2) there whenever it differs
   (`0x141e5008e`–`0x141e50144`); mode 1 only from 46 cells. No flag keeps the position; `0x80000000` would skip it but
   also becomes the action's `+0x180` (only the creation blob uses it, `0x142157e8a`). The server's cell must be the
-  client's.
+  client's. (The client with `patch_position.py`, used live, takes it only from 46 cells: "The player's from-cell".)
 - *A direction move during an action* (`0x64` → Actor `+0x400`, `0x141e5e000`): with an action in progress (`+0x2a0`
   bit 1), its vtable `+0x50` (`0x14197b260`: `can_perform_skill_while_moving` 0x473f and not
   `cannot_perform_skills_while_moving` 0x4b3d, Stats.datc64 row + 1) lets the walk go on beside it. Otherwise: if the
@@ -6496,6 +6496,99 @@ S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24`
 5. Tap Space twice 0.2 s apart: one roll; 0.95 s apart: two rolls back to back.
 6. Roll, then click a monster at once: the punch's `0x1c8` from-cell against where the client stands when it swings.
 7. Boots with movement speed: the roll lengthens by √(1 + increase).
+
+## The player's from-cell — the walk estimate's drift measured (2026-11-30)
+
+Static RE of Steam build 26744644 and today's live logs (`logs/gateway*.log`, `Game_POE2_TRACE=1`, the client patched
+by `patch_position.py`); unit tests, not yet tried live. Code: `scripts/re/poe2/position_drift.py`,
+`InstanceSessionPoe2.Loot.cs` (`PickupReach`), `HoldWalk` in `InstanceSessionPoe2.Stun.cs` (the stun and the freeze),
+the `0x63` branch of `InstanceSessionPoe2.cs`, the Gateway's `0x1dd` log line. Tests: `LootPoe2Tests` (two),
+`StunPoe2Tests` (two).
+
+**The report.** The player was "snapped" while fighting. Each player `0x1c8` carries the server's cell of the player
+(the from-cell, from `DirectionWalk`), the client sends its own cell only in `0x63` (a direction change or a stop), and
+the estimate in between drifts: e.g. `gateway-contagionfix-session.log` 18:55:06.759, from (996, 880), the client's
+`0x63` 66 ms later at (1007, 892).
+
+**What the client does with the from-cell** (the `0x1c8` case of the world handler, `0x142159130`):
+- A `0x1c8` with a sequence (not `0xffff`) for an actor with predicted actions (`+0x250`) confirms the client's own
+  action: no new action, the actor is put on the cell only from 92 cells (`0x844` × 4 = `0x2110`, `0x1421594c0`–
+  `0x142159534` → `0x141de86b0`). The server's `0xffff` takes the other path.
+- Otherwise the action is built (`0x141e97870`), the from-cell goes to the action's `+0x180` (`0x1421596c3`) and through
+  StartAction (`0x141e4d4d0`) to Actor `+0x3bc` (`0x141e4dc24`); the only reader of `+0x3bc` is the promotion
+  `0x141e50030`. There `0x80000000` skips the placement in every mode (`0x141e50054`); the creation blob uses it
+  (`0x142157e8a`), with the action's `+0x180` set to the actor's own cell (`0x142157e6a`–`0x142157e83`). Sent in a
+  `0x1c8`, `+0x180` would get `0x80000000` too; its readers are not mapped, so it is not used.
+- Lockstep (mode 2) places the actor whenever the cell differs (`0x141e5007e`–`0x141e500a0`, then `0x141e500fb`–
+  `0x141e50144` → `0x141de8e70`); mode 1 only from 46 cells (squared distance `0x844`, `0x141e500c8`–`0x141e500f6`).
+  `patch_position.py`'s "action" sites (`0x141e5007e` `75 2b` → `eb 2b`, `0x141e500c2` NOPs) make every mode take the
+  46-cell rule. `PathOfExileSteam_le2.exe` (the live client) has all four patches (`patch_position.py --check`).
+- *So with the live client an offset under 46 cells moves nothing.* The logs agree. Of 15 casts 5 or more cells off
+  while the client stood (`scripts/re/poe2/position_drift.py`'s classes, read one by one): 8 times its next `0x63` was
+  in the cell it stood in (±2); 6 times it had walked into the target's range by itself and ended 10–26 cells from
+  the from-cell; once (an NPC) it walked to about where the estimate had it. Of 10 walking casts 6 to 31 cells off, the
+  client's stop (sent one client frame after the `0x1c8`, 12–24 ms, when the action starts) was at its own cell each
+  time, not the from-cell (an 11th, 18:17:23.545, stopped on the from-cell: there the estimate was right and the
+  interpolation, across a dodge roll, wrong). The two other cited cases were not drift:
+  18:54:23–48 is eight deaths and resurrects at (1178, 897) (`0x6c` → `0x1dd`), after the client's last `0x63`.
+
+**The tool.** `position_drift.py` (HANDOFF-POE2.md, live test step 8) decodes every `0x63` and player `0x1c8` and the
+player's teleports (the Gateway now logs `0x1dd teleport <object> x,y`; older logs: a bare `0x1dd` within 50 ms of a
+resurrect or a checkpoint travel). Today's logs (19 files, one a copy), 336 casts with a known client cell:
+
+| client | casts | median | p90 | max | ≥ 5 | ≥ 10 | ≥ 46 |
+|---|---|---|---|---|---|---|---|
+| standing (the next report agrees) | 252 | 0 | 0 | 43 | 13 | 10 | 0 |
+| walking (interpolated) | 84 | 1.4 | 9.6 | 31.5 | 16 | 8 | 0 |
+| moved alone (lower bound) | 407 | 0 | 2.0 | 28 | 31 | 23 | 0 |
+
+The causes, read in the logs at each offset of 5 or more:
+- *Pickups* (interaction `0x2000c266` on a ground item): the largest standing offsets (11–43 cells) and the only
+  from-cells of 46 or more today (69, `gateway-contagion-crash2.log` 18:16:07.604, on an older build). The estimate
+  walked to 2 cells from the item; the client does not walk within 20 cells (fixed below).
+- *Walking into a pack or along a wall*: 19:02:49.264 (`gateway-stunfix-session.log`), 34 cells walked by the estimate
+  in 0.66 s, 9 by the client in 1.05 s. The player blocks and is blocked (`Character.ot` Positioned `blocking = true`,
+  `base_pushiness = 30`); the estimate ignores bodies. Not done.
+- *The dodge roll* (`0x1a5` `0x103`): the client stands or rolls while the estimate walks (17:26:15.387, 17:09:03.075,
+  19:02:46.376). The dodge roll's own work.
+- *An action's end*: 18:55:06.759 and 18:47:49.829, the client still in an action the server had ended (its walk 0.2 s
+  later than the estimate's).
+- *NPC talk*: 17:26:07 (`gateway-hitfix-session.log`), 26 cells (`TalkReach` 6 is ours; the client's rule is below).
+
+**Speed.** `Character.ot` `Pathfinding { base_speed = 37 }` is the player's base (Positioned `+0x550`); the speed
+(`0x141dda660`) is base × (1 + max(`0xec`, −10000) / 10000) × (1 + `0xc39` / 100) × `+0x55c`, capped by `0x44a`.
+`Game_POE2_MOVE_SPEED=100` only adds `base_movement_velocity_+%` 100 to the sheet, which goes to the client as `0xec`
+10000 (×2.0) and to the estimate as ×2.0: the same factor. Measured between `0x63` reports with no action between them
+(333 spans of 66–82 cells/s, least squares of distance on time): 73.1 cells/s with an intercept of −0.3 cells; the
+estimate walks 74 (1.2 % fast, under a cell a second). Not changed.
+
+**When the client sends `0x63`**: the input (`0x140175b80`) calls the sender `0x142122ea0` every frame with the WASD or
+mouse direction (`+0x440`) or 0, 0; the sender rounds it and sends only a change (`0x142122f32`–`0x142122f40`). So a held
+direction is reported once, and the stop when an action starts (the input sees the action) comes one frame after the
+`0x1c8`. The server cannot wait for that stop before answering: it follows the answer.
+
+**The interaction distance** (`0x14198e180`, the target's): a target with the WorldItem component 20 cells
+(`0x14198e1fb`), kinds 2 and 3 its Positioned `+0x1f8` + 30, any other `+0x1f8` + 13 (`0x14198e202`–`0x14198e210`); the
+target's InteractionAction override (`+0x1da`, `+0x1db` for kinds 2 and 3) raises it unless it ignores the minimum
+(`+0x1d8`, `0x14198e233`–`0x14198e255`). WorldItem.ot has no override. Live: 8 walks to an item stopped 19.4–19.9 cells
+from it, and items 11–17.9 cells away were taken with no step.
+
+**Built.**
+- *Pickup reach 20* (`PickupReach`, was 2 with a slack of 5): the estimate walks only what the client walks, max(0,
+  distance − 20), and takes the item on arrival.
+- *A stun or a freeze holds the walk* (`HoldWalk`) instead of placing the estimate standing: InterruptActionsForDuration
+  (`0x141e601a0`) leaves the stored direction (Actor `+0x400`), which the Actor tries again each frame it has no action
+  (`0x141e516f8`–`0x141e5171b`), so the client walks on when the stun ends with no new `0x63`. A `0x63` during the stun
+  turns the walk but no longer ends the hold; a cleansed freeze ends it.
+
+**After.** The same logs with the pickup rule applied to the from-cells that came from a pickup approach (a model of
+the fix; it changes 12 from-cells): known cells ≥ 5 from 29 to 27, ≥ 10 from 18 to 16, max 43 → 33;
+with the moved-alone lower bounds, ≥ 5 from 60 to 53, ≥ 10 from 41 to 33, p90 3.0 → 2.3. The stun hold cannot be
+replayed from the logs (no walking stun among the offsets). Live, after the next session: `position_drift.py` on its
+log.
+
+**Not done.** Bodies blocking the estimate; the NPC and chest reach (`+0x1f8` not mapped); the action-end timing of
+skills like `0x114`; the client's 1.2 % slower walk.
 
 ## Hit timing tool — the client's own hit frame against our `0x1cd` (2026-11-30)
 

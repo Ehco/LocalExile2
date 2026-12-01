@@ -178,6 +178,44 @@ public class StunPoe2Tests
         Assert.False(session.PlayerStunned(1.51));
     }
 
+    // A C→S 0x63 of the patched client: the direction and the client's own cell.
+    static byte[] Move(int dx, int dy, int x, int y)
+    {
+        var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
+        foreach (int v in new[] { dx, dy, x, y }) InstanceProtocol.CompactInt(w, v);
+        return w.U8(0).ToArray();
+    }
+
+    [Fact]
+    public void A_stun_holds_the_players_walk_and_the_held_direction_walks_on_after_it()
+    {
+        // The client keeps the stored direction through InterruptActionsForDuration and walks it again when the stun ends
+        // (0x141e516f8-0x141e5171b), with no new 0x63: the estimate stands for the stun and then walks on.
+        var session = Fight(40, stuns: true);
+        session.Tick(0);
+        session.Handle(Move(0, 180, 200, 200), 0.9);            // walking away (+y) when the zombie's hit lands at 1 s
+        session.Tick(1);
+        Assert.True(session.PlayerStunned(1.2));
+        var stunned = session.Walk.Cell(1);
+        Assert.Equal(stunned, session.Walk.Cell(1.45));             // held for the 500 ms light stun
+        var after = session.Walk.Cell(1.6);
+        Assert.Equal(stunned.X, after.X);
+        Assert.InRange(after.Y - stunned.Y, 3, 4);                  // 0.1 s at 37 cells/s
+    }
+
+    [Fact]
+    public void A_move_during_a_stun_turns_the_held_walk_but_does_not_end_the_hold()
+    {
+        var session = Fight(40, stuns: true);
+        session.Tick(0);
+        session.Handle(Move(0, 180, 200, 200), 0.9);
+        session.Tick(1);
+        session.Handle(Move(0, -180, 200, 202), 1.2);           // the client reports its cell and turns, still stunned
+
+        Assert.Equal((200, 202), session.Walk.Cell(1.45));
+        Assert.InRange(session.Walk.Cell(1.6).Y, 198, 199);      // walks the new direction once the stun ends
+    }
+
     [Fact]
     public void A_heavy_stun_on_a_player_without_the_immunity_rides_on_the_action_hit()
     {
