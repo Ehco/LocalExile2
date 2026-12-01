@@ -44,7 +44,7 @@ not framed" is code `0x351`.
 | `0x15b` | `0x15b` | 20 | opening the shop | Asks for the point packages (Steam checkout). |
 | `0x1aa` | `0x1aa` | 19 | holding Chaos Bolt over monsters | A held action re-aimed onto an object: u32 object, u32 skill. It is the object branch of the `0x1a8` builder `0x14211f1f3`. |
 | `0x178` | `0x178` | 16 (22 dropped) | after a resurrect | Controller target lock (writer `0x141f51680`): u8 flags, then u32 object unless bit 0 is set. |
-| `0x2e6` | `0x2e6` | 16 | in combat | An input toggle (state `+0x420`). Already framed; ignored. |
+| `0x2e6` | `0x2e6` | 16 | in combat | The dodge roll's key (input state `+0x420`): 1 before the roll's `0x1a5`, 0 after its `0x1ac`. Its release ends the sprint's hold (wave 43). |
 | `0x321` | `0x31e` | 5 | right after an S→C `0x1d3` | The client's error report: u16 n, then n ASCII bytes, for example "Buffer Underflow". Built by `0x1401102b0`, called from the exception reporter `0x14011c650`. |
 | `0x358` and "`0x362`" | `0x355` | 70 / 83 | leaving an area | The leave message carries a report of about 868 bytes (struct `0x1411ece60`). The "`0x0362` not framed, 868 B" lines are that report, not message `0x362`. |
 | `0x20b` / `0x20d` / `0x211` | same | 2 each | the shop | Shop window messages (`0x1408b2be0` …), u32. |
@@ -234,9 +234,9 @@ nothing.
 | `0x19c` | `0x19c` | - | writer: `2 1 4 1` | `0x140c2dec0` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x19e` | `0x19e` | - | writer: `2 1 1` | `0x142104cb0` |  | Not handled (catalogued, not seen live) |
 | `0x1a1` | `0x1a1` | - | writer: `2 1` | `0x140fd0ca0` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on) |
+| `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on; the dodge roll `0x103` answered with its `0x1c8`, PORTING-POE2.md "Dodge roll") |
 | `0x1a6` | `0x1a6` | UseSkillAt | u8 route, 3 × u32 | `0x140184cc0` (+1) |  | Not handled (not seen live) |
-| `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use) |
+| `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use; the dodge roll's are ignored: its action's `+0x128` is a no-op) |
 | `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
 | `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster, also through a heavy stun; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
 | `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
@@ -308,7 +308,7 @@ nothing.
 | `0x2da` | `0x2da` | - | writer: `2 1 1` | `0x1408f4c70` |  | Not handled (catalogued, not seen live) |
 | `0x2e0` | `0x2e0` | - | writer: `2 1` | `0x140c88eb0` |  | Not handled (catalogued, not seen live) |
 | `0x2e4` | `0x2e4` | - | writer: `2 1 4 4 1 1` | `0x140ce7570` |  | Not handled (catalogued, not seen live) |
-| `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172ab9` | 16 | Ignored |
+| `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172ab9` | 16 | Handled (the dodge roll's key: sent before the roll's `0x1a5` and after its `0x1ac`; its release ends the sprint's hold, `InstanceSessionPoe2.Sprint.cs`) |
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2`: a string, a u32 and two u16 row indices (75- and 31-byte rows), to the `[+0x1b0]` connection; likely the build planner (wave 101) | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
@@ -385,6 +385,13 @@ it differs (`0x141e5008e`–`0x141e50144`, `0x141de8e70`); mode 1 only from 46 c
 `+0x180`, so this server does not send it. No flag of the message keeps the current position. A queued action older than
 `action_allowed_queue_time_override_ms` (400 ms when 0) is dropped (`0x141e4efc5`–`0x141e4f02a`). The sequence path
 (`>= 0` with a predicted actor) only corrects from 92 cells (`0x2110` squared) and starts nothing.
+
+The dodge roll plays only from this `0x1c8` too (skill `0x103`, the target cell the client's aim, "Dodge roll" in
+PORTING-POE2.md). Its action (DodgeRoll `0xed4c`, vtable `0x14343d450`) rolls max(distance, 10) cells, the distance
+`dodge_roll_travel_distance` (`0x57fa`, from the skill record) × √(1 + `movement_velocity_+permyriad` / 10000)
+(`0x141ab6890`), towards the target cell, or along the Actor's direction walk when it has one (`0x141b9a610`); with
+no travel distance it does not move (`0x141b9abc4`). Its own queue time is 100 ms (its
+`action_allowed_queue_time_override_ms`).
 
 The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats

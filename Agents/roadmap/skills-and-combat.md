@@ -41,7 +41,8 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
   None of these is seen live.
 - **Start:** the live checks of waves 81, 83, 84, 92 and 95 (the ground object drawn with
   `Game_POE2_GROUND_OBJECTS=1`, the bar's sweep, a held Chaos Bolt, the player's ailment buffs, charges from Killing
-  Palm and whether the client drops them on death).
+  Palm and whether the client drops them on death), and the dodge roll's (PORTING-POE2.md "Dodge roll", To check live).
+  The dodge roll's avoidable hits (`base_skill_can_be_avoided_by_dodge_roll` in the dodge window, 0–0.5285 s).
   Grounds: the player's chill, shock and slows (tar, oil, quicksand), consecrated ground, the attack skills' and
   supports' grounds, the component update (slot 22).
   The charge sources left (armour break itself, parry, block, perfect timing, combo, critical hits) and the per-skill
