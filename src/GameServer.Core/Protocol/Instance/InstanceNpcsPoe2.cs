@@ -72,6 +72,26 @@ public static class InstanceNpcsPoe2
         new LoginWriter().U16(TextAudioId).U32(objectId).U32(0).U8(0).U16(0)
             .U16(npcRow).U16(textAudioRow).U32(delayMs).U8((byte)mode).U8((byte)(interrupt ? 1 : 0)).U32(bone).ToArray();
 
+    public const ushort VendorDialogueId = 0x2e5;
+
+    /// <summary>The vendor event a vendor line answers: NPCVendorDialogueConditions column <c>_5</c> (build 26744644: 0
+    /// the Buy rows, 1 DefaultSell / SellHeadhunter, 2 ShopOpen, 3 ShopClose, 4 ShopCloseNoPurchase, 5 ExpeditionTake*,
+    /// 7 BuybackGeneric).</summary>
+    public enum VendorEvent : ushort { Buy = 0, Sell = 1, ShopOpen = 2, ShopClose = 3, ShopCloseNoPurchase = 4, ExpeditionTake = 5, Buyback = 7 }
+
+    /// <summary>
+    /// S→C <b>0x2e5</b>: a vendor says its line for an event (instance factory case, class 0x20, vtable <c>0x143521528</c>,
+    /// reader <c>0x14217aff0</c>): u8 route (+0x10), u16 BE <see cref="VendorEvent"/> (+0x18), u32 BE NPC object (+0x1c).
+    /// The per-player dispatcher <c>0x1421160a0</c> (case <c>0x14211a41e</c>) looks the object up (0: the NPC in dialogue,
+    /// <c>+0x81d8</c>) and calls the instance's slot <c>+0x230</c> (<c>0x14168e570</c>), which picks the NPC's
+    /// NPCVendorDialogue row for the event (<c>0x1416992e0</c>, table loader <c>0x141683d80</c>) and plays its NPCTextAudio
+    /// through slot <c>+0x220</c>. The client plays the open (kind 2, the vendor window <c>0x140612f30</c>), close (3/4,
+    /// <c>0x140613160</c>) and buy (0, with the item, <c>0x14064f640</c>) lines itself; no client code passes Sell or
+    /// Buyback, so those are the server's.
+    /// </summary>
+    public static byte[] VendorDialogue(uint npcObjectId, VendorEvent kind) =>
+        new LoginWriter().U16(VendorDialogueId).U8(0).U16((ushort)kind).U32(npcObjectId).ToArray();
+
     public const ushort QuestRewardWindowId = 0xa8;
 
     /// <summary>

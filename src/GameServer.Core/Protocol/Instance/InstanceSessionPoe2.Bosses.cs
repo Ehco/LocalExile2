@@ -191,9 +191,12 @@ public sealed partial class InstanceSessionPoe2
         // whose ACT block holds only her pre-emerge Idle) "does change to stance1 when a proximity trigger is
         // triggered": the ChangeToStance1 basic action its .ot declares (HagBoss.ot).
         foreach (var m in BossIntroStanceChange(i, b, now)) yield return m;
-        if (b.Script.Intro is { Effect: { } intro } start)
+        // A script's own intro action (Count Geonor's CTS1BossFightStart, whose on_effect_start plays his intro line), only
+        // when the boss has that skill (an unknown effect would name its first skill, the melee). BossBase's stance change
+        // aims at the boss's own cell, as BossIntroStanceChange's; any other intro at the player.
+        if (b.Script.Intro is { Effect: { } intro } start && b.Data?.SkillId(intro) is not null)
         {
-            foreach (var m in ctx.Action(intro, player, now, start.Seconds)) yield return m;
+            foreach (var m in ctx.Action(intro, intro == IntroStanceEffect ? at : player, now, start.Seconds)) yield return m;
             foreach (var (state, _) in start.StartStates) foreach (var m in ctx.SetState(state, 0)) yield return m;
         }
         // BossBase.ot: boss_life_bar 1 shows the bar (on_state_boss_life_bar_1); a reset hid it with disable_life_bar 1
