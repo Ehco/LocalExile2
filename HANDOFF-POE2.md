@@ -125,6 +125,10 @@ dotnet test tests/GameServer.Data.Tests -c Debug
   - `scripts/re/frida/poe2-spark-trace.js`: every spark of Spark as the client flies it (its seed words, the generator's
     state after its start, its duration, speed and corridor, each leg and arrival), the caster's Actor `+0x1e8` and
     the fan's step: compare with `Poe2SparkPath.Fly` (PORTING-POE2.md, "Spark's sparks").
+  - `scripts/re/frida/poe2-move-path.js`: how the client walks each monster between our messages (every path it
+    computes: start, goal, waypoints, reached or not; its stops; the 0.25 s re-path) and the walk-in range test's real
+    inputs and verdicts (sizes, min/max, d²). Run it like the hit-timing tool (`--log logs/move-path.log`).
+    PORTING-POE2.md, *Monster positions on the client's view* and *The client's walk-in range test*.
   - `scripts/re/frida/poe2-crash.js`: the crash catcher. Where the client dies (the faulting VA, registers, a
     backtrace) and the last 200 S→C messages it took, the buff messages with their decoded fields (step 7 below).
   - `scripts/re/poe2/position_drift.py`: from the Gateway logs alone (`Game_POE2_TRACE=1`, the position patch on), how
@@ -135,6 +139,9 @@ dotnet test tests/GameServer.Data.Tests -c Debug
     `msg_sigs.py` / `world_sigs.py` for the S→C readers and `cs_sigs.py` for the C→S builders, wave 30):
     static disassembly of the PoE2 exe. The exe defaults to this machine's `G:\SteamLibrary\...` path; set
     `POE2_EXE` elsewhere.
+  - `scripts/re/poe2/rtti_fn.py <substring>`: names functions from the lambdas they wrap in `std::function` (the exe
+    keeps those lambdas' type_info, e.g. `Stop@Positioned@Components@Game` → `0x141df2460`); `vtdump.py <slot or
+    function>`: the vtable holding it, its slots and its constructors.
   - `scripts/re/frida/run.py`: the Frida runner, also used for PoE1.
   - `scripts/walkmaps/poe2-walkmap.js` + `poe2_walkmap.py`: walk-map capture; with `poe2-gentrace.js` (Steam build
     26744644) also the level generator's trace, and `Game_POE2_TOUR` on the Gateway visits (area, seed) pairs without
@@ -501,6 +508,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
 | `Game_POE2_MONSTER_RESYNC` | 0 | the drift (cells) from which a stopping monster is hard-set with `0x1dd`; 0 never | 85 |
 | `Game_POE2_MONSTER_ANCHOR` | on | `0` stops taking a targeted use's cell (`0x1a5`, the client's own view of the monster) as the server's monster position | monster positions on the client's view |
+| `Game_POE2_MONSTER_CLIENT_REACH` | on | `0` goes back to MaximumAttackDistance + 2 cells (centre to centre) for a monster's melee swing, instead of the client's own walk-in range test (`0x141dd8ed0`: whole cells, the bodies' sizes, the minimum distance) | the client's walk-in range test |
 | `Game_POE2_CHECKPOINT_CURRENT` | off | `1` sends the current checkpoint (S→C `0x6b`) | 86 |
 | `Game_POE2_CHECKPOINT_TRAVEL` | on | `0` turns off checkpoint travel on the area map (the list `0x355`, the map `0x98` kind `0x2a`, the pick `0x356`) | 86 |
 | `Game_POE2_CHECKPOINT_BLOCK` | on | `0` lets the walk estimate pass through checkpoints | 86 |
