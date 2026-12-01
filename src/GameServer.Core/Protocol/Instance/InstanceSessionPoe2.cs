@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         [InstanceMysteryBoxesPoe2.OpenId] = InstanceMysteryBoxesPoe2.OpenLength,
         [0x221] = 3, [0x23d] = 4, [InstanceShopPoe2.BalanceRequestId] = InstanceShopPoe2.BalanceRequestLength,
         [InstanceShopPoe2.ListsRequestId] = InstanceShopPoe2.ListsRequestLength, [InstanceShopPoe2.PickCosmeticId] = InstanceShopPoe2.PickCosmeticLength, [InstanceProtocolPoe2.PauseRequestId] = 4, [0x2e6] = 4, [0x357] = 3,
-        [InstanceProtocolPoe2.LeavingId] = 3, [InstanceNpcsPoe2.CtrlBuyId] = InstanceNpcsPoe2.CtrlBuyLength, [ReleaseSkillId] = ReleaseSkillLength,
+        [InstanceNpcsPoe2.CtrlBuyId] = InstanceNpcsPoe2.CtrlBuyLength, [ReleaseSkillId] = ReleaseSkillLength,
         [InstanceNpcsPoe2.ShopOtherId] = InstanceNpcsPoe2.ShopOtherLength,
         [InstanceNpcsPoe2.SellHeldId] = InstanceNpcsPoe2.SellHeldLength,
         [InstanceStashPoe2.RequestTabId] = InstanceStashPoe2.RequestTabLength, [InstanceStashPoe2.MoveTabId] = InstanceStashPoe2.MoveTabLength,

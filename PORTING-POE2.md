@@ -3432,6 +3432,68 @@ of `_47`, what `_14`, `_58`, `_76` / `_77` (one or two foreign rows with percent
 4. Where the level generation places Beira of the Rotten Pack: orange name plate and the boss bar, about 29 × the life
    of a normal one of its level (no "Buffer Underflow" on the rarity-3 blob with no mods).
 
+## Wave 108 — dropping the cursor item, /destroy, and the 2026-11-30 "not framed" sweep (2026-11-30)
+
+Static work on Steam build 26744644, from a live report (gateway.log 18:45:36–18:45:55: an item taken onto the cursor,
+then clicks on the ground; the client sent `002B00` nine times and the Gateway dropped each as "not framed"). Code:
+`InstanceSessionPoe2.Drop.cs`, `Poe2ClientMessages` (`DropHeldId`, `CommandId`, `LeavingId`, `ShopEventsId`), the
+hook in `InstanceSessionPoe2.ClientMessages.cs`, `0x355` moved out of `FixedLengths`; `scripts/re/poe2/cs_sigs.py`.
+Tests: `DropHeldPoe2Tests` (9, 11 cases), `ClientMessageCatalogPoe2Tests` (2). The tables are in
+[Agents/docs/poe2-client-messages.md](Agents/docs/poe2-client-messages.md) ("What the 2026-11-30 logs showed").
+
+**C→S `0x2b`, drop the cursor item** (vtable `0x1434fb548`, writer `0x141f4c130` "2 1"): u8 route, nothing else.
+- Built by `0x140171a00`, the click that lands outside the panels with an item held (its item argument null: the item
+  of the cursor inventory, the local player's inventory list entry 12), and by the gem warning's Drop callback
+  `0x14019d020` (vtable `0x142f90ed8`). After sending, the client flushes and fires an item-dropped event
+  (`0x140190e00`); the item stays on its cursor until the server's inventory change.
+- The client's rules (ClientStrings ids in the code are the row + 1, `0x1423cfdc0`):
+  - only where WorldAreas PVPType (`+0xed`, `0x142482d70`: none = 5, else row + 1) is 4 or 5;
+  - an item with reclaimable cosmetic effects: refused (InGameStateCannotDropCosmetic);
+  - in a town (IsTown `+0x14`), a hideout (IsHideout `+0x12a`) or Site of the Chosen (HASH16 `0xb5be`), unless the
+    item is a GiftBox (ItemClasses row 89, `0x1425c0b80` = row + 1 = `0x5a`; still not in a hideout): no `0x2b`. A quest
+    item gets a red "QuestItem" line; any other the popup "You cannot drop that item here. Destroy it instead?"
+    (InGameStateCannotDropInTown, `0x1401726e0`, Keep / Destroy, with the gem and incubator warnings);
+  - elsewhere, socketed gems (or fossils, an incubator) ask "Drop item with gem in it?" first; otherwise `0x2b` at once.
+- **The server** (ours): the cursor item leaves the cursor (`0xde` on Cursor1, saved through `ItemsChanged`) and lies
+  at the player's cell as a WorldItem (`0x2f7`, as monster drops), picked up again by the pickup click (`0x1a5`,
+  `BeginPickup`). Nothing held: nothing. In a town it is refused (the client does not send it there; GiftBoxes do not
+  exist on our server). Where the official server puts the item is not in the client; the player's cell is PoE1's
+  choice (wave 25).
+
+**C→S `0x17`, a generic chat command** (vtable `0x1434fbf50`, writer `0x141f464a0`): u8 route, u8 command (Commands
+row + 1), wstr argument (at most 300 characters, 1000 for command `0x36`). The chat box's matcher `0x14211cc30` sends it
+for a Commands row with SendsGenericCommandPacket instead of the line (`0x16`); the town popup's Destroy
+(`0x1401728f0` → `0x14211e270(session, 9, "")`) sends command 9, Commands row 8 DestroyCursorItem. The server removes
+the cursor item (`0xde`). A quest item is kept (the client's popup never offers it; the official answer to a typed
+`/destroy` of one is not known). The other commands are framed and get no answer.
+
+**The sweep.** The 15 `gateway*.log` of 2026-11-30 have three "not framed" ids besides `0x2b` and the town portal's
+`0xd0` (another wave's):
+- "`0x0362` not framed, 868 B dropped" (26 lines, every area change) is the leave message's tail. Wire `0x358`
+  (code `0x355`) is written by its vtable's slot 1 `0x141f56400`: u8 route, u16 BE n, n bytes (u16 6 and the 0x360 bytes
+  of `0x1411ece60`); live always 871 bytes. It was framed at 3. Now framed whole.
+- Wire `0x362` (code `0x35f`), 6–8 bytes after shop purchases (`0362 00 0002 1018`): the shop's UI event log. Its
+  builder `0x1406f57b0` is called by the shop's buttons ("Points", "Packs", "PurchasePress" …) with one event byte
+  each, buffers them and sends them on event `0x28` (slot 1 `0x141f56bd0`: u8 route, u16 BE n, n bytes), then clears
+  the buffer; nothing waits for an answer. Framed and ignored.
+- `cs_sigs.py` took the first vtable slot that writes the id; the send helper `0x14212f0f0` calls slot 1. Slot 5 had
+  given "2 1 4 1" and "2 1 4 1 1" for the two above (wave 87 and 93's rows), and wrong writers for `0x2a`, `0x55`,
+  `0x67`, `0x74`, `0x102`, `0x2c4` and code `0x303` / `0x310`. The script now reads slot 1 and has this build's
+  addresses; the unhandled rows of the catalogue were corrected.
+
+**The safety net.** `ClientMessageCatalogPoe2Tests` walks every id the session can frame and fails when one is missing
+from the catalogue of `poe2-client-messages.md` or is listed there as "Not handled". It found `0x1a6` / `0x1a7`
+(wave 84's, framed and handled, catalogued as not handled), now corrected.
+
+**To check live.**
+- Take an item onto the cursor in Clearfell, click the ground: the item leaves the cursor and lies at the character's
+  feet with its label; the Gateway logs no "not framed" for `0x002b`. Click it: it is picked up into the inventory.
+  Relog: the dropped item is not in the inventory (and not duplicated).
+- With a socketed item (a gem in a weapon), the "Drop item with gem in it?" popup, then Drop.
+- In Clearfell Encampment: clicking outside the panels with an item held shows "Destroy it instead?"; Destroy sends
+  `0017 00 09 0000` and the item is gone; Keep keeps it.
+- Change area: no "`0x0362` not framed, 868 B dropped"; buy in the shop: no "`0x0362` not framed, 6–8 B".
+
 ## Wave 98 — magic and rare monster modifiers: effects and visuals (2026-11-30)
 
 Static work and unit tests on Steam build 26744644; not tried live. Code: `Poe2MonsterModEffects.cs` (auras, grounds,
