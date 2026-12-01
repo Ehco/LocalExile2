@@ -87,6 +87,25 @@ public class TerrainTests
     }
 
     [Fact]
+    public void A_PoE2_records_client_model_pairs_its_mesh_with_its_ao()
+    {
+        // Metadata/Terrain/Woods/Lumbermill/Encampment_01.tmd: the camp's "Proclamation" (ClearfellPosting1), a mesh
+        // record. The client holds its model as "<mesh>;<.ao>" (0x141d0ec60 → 0x141d3b4b0), the name the G1_2 capture
+        // records for the Clearfell copy of the same record; the .ao alone is no file.
+        const string text = "version 8\r\n277 203 0 -151.711 -1.30899 0 0 -0.608758 0.793356 0 1 " +
+            "\"Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao\" \"\" " +
+            "\"Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt\" \"Metadata/NPC/Four_Act1/ClearfellPosting1\" 0\r\n" +
+            // Metadata/Terrain/Woods/GrimTangle/thickwall/CcSS_glyph_01.tmd: GrimTangleGlyph1, no mesh: its own .ao.
+            "47 18 1 516.011 197.823 0 -2.26203 0 0 0.904845 -0.425741 1 1 \"Metadata/Terrain/Doodads/Woods/Graveyard/GraveEdge04.ao\" " +
+            "\"\" \"\" \"Metadata/NPC/Four_Act1/GrimTangleGlyph1\"\r\n";
+        var objects = TileObjectFile.Parse([0xff, 0xfe, .. Encoding.Unicode.GetBytes(text)]);
+        Assert.Equal("Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao",
+            objects[0].ClientModel("Metadata/Terrain/Woods/Lumbermill/Encampment_01.tdt"));
+        Assert.Equal("Metadata/Terrain/Doodads/Woods/Graveyard/GraveEdge04.ao",
+            objects[1].ClientModel("Metadata/Terrain/Woods/GrimTangle/thickwall/CcSS_glyph_01.tdt"));
+    }
+
+    [Fact]
     public void Tmd_rejects_unknown_version_and_short_data()
     {
         var bad = (byte[])TownTmd.Clone();
