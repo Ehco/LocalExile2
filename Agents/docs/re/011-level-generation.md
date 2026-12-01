@@ -1440,7 +1440,10 @@ y, +0x18 height, +0x1b orientation code). Order:
    its entries go to the same callback after +0x178's, with no Reskin. Each 0x58-byte entry goes
    through `0x1420415e0` = the room-line path with the tile's size (+0x60 / +0x61), the entry's origin and
    orientation code (+0x36) and height (+0x30); the `.ao` is the record's, else the virtual
-   `<.tdt folder>/<record name>.ao`. **Tiles made of sub-tiles** (flags word 0x200, read only from `.tdt` version 13;
+   `<.tdt folder>/<record name>.ao`. A record with a mesh has its model built and cached at `.tmd` load under
+   `<mesh>;<.ao>` (`0x141d0ec60` → `0x141d3b4b0`, a `Metadata/FmtParent` virtual; the captures' `….fmt;….ao`
+   models), whatever its type: what a server object of a tile record sends in Animated ([poe2-npcs.md](../poe2-npcs.md)
+   "Tile NPCs"). **Tiles made of sub-tiles** (flags word 0x200, read only from `.tdt` version 13;
    0x100 only from 14, `0x1429f31a0`) run per slot of the +0x90 grid, row by row (`0x141d7eda0`). The slot entry
    (`0x141d7d860` from the `.tdt` record: u16 F | G << 8, a byte, then three bytes) has G at +0x31, the mesh index
    (first extra byte, ≤ 0x3e) at +0x36 bits 2–7, the placement code (second) at +0x37 bits 5–7 and a signed height
