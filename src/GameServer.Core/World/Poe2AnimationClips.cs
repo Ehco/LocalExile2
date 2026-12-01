@@ -42,7 +42,11 @@ public sealed class Poe2AnimationClips
     public sealed record Variety(string[] Aos, bool? SlowToIdle, bool UsesAnimationLength, Dictionary<string, Key> Acts,
         Dictionary<string, string>? Skills = null, string? Stance = null);
 
-    /// <summary>The ACT key a variety's GrantedEffects row plays (its Animation row's Id), or null.</summary>
+    /// <summary>Whether the clips file has the variety.</summary>
+    public bool HasVariety(string varietyId) => _varieties.ContainsKey(varietyId);
+
+    /// <summary>The ACT key a variety's GrantedEffects row plays (its Animation row's Id), or null (no row, or a row
+    /// without an Animation: InstanceSessionPoe2.DefaultMeleeKey covers the plain melee).</summary>
     public string? KeyOf(string varietyId, int effect) =>
         _varieties.TryGetValue(varietyId, out var v) && v.Skills?.GetValueOrDefault(effect.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } k ? k : null;
 

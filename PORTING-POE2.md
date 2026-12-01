@@ -6118,8 +6118,7 @@ needs the hit rebuilt at the attack sites). The windows' event times are not sca
 ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
 action's end. Mounts are not served. The sprint's buffs (`sprint_heavy_stunnable`, `minimum_sprint_period`) are not
 sent, so a sprinting player stays immune on both sides (the sprint code's to add, with the 100 / 200 ms of Character.ot).
-Blocked hits during the shield actions are not modelled (they hit). A melee hit sent with its swing
-(`Game_POE2_MONSTER_HIT_SYNC=1`) carries no stun.
+Blocked hits during the shield actions are not modelled (they hit).
 
 ## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)
 
@@ -7696,7 +7695,61 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
 **The hit message.** With the clock the melee action hit (S→C 0x1cd) goes at the contact with kind 0x11 and the
 sequence of the monster's swing (apply now, matched to that action: PoE1's 0x1af kind 3, which GGG's server sends with
 the action's own sequence); before it went with kind 0x01. Projectile and area hits keep kind 0x01 (their action may be
-over).
+over). A swing timed by its clip's `contact` event sends it queued instead (next paragraph).
+
+**Monster hits on the client's contact frame (2026-12-01).** Measured on the live session of 2026-12-01
+(`logs/combat-client-20261201b.log`: poe2-hit-timing.js and poe2-pool-observe.js; `logs/gateway.log`), static work on
+Steam build 26744644. Code: `InstanceSessionPoe2.AnimationClock.cs` (`DefaultMeleeKey`, `MonsterHitSync`,
+`QueuedHitLeadSeconds`, `ClockedHit`, `QueuesHit`), `Monsters.cs` and `MonsterSkills.cs` (the plain and the kit melee),
+`InstanceSkillsPoe2.ActionHit` (`applyNow`). Tests: `MonsterHitSyncPoe2Tests`. Offline check:
+`scripts/re/poe2/monster_hit_sync_check.py`.
+- *The plain melee had no clip.* 177 of the 250 varieties with a melee in monster-varieties.json attack with a
+  GrantedEffects row that has no Animation (the ActiveSkills `melee` rows 1195–1199). `animation_clips.py` leaves such
+  rows out of a variety's `skills`, so the server found no ACT key: a clock gap, timed by the averaged `contactMs` (a
+  Werewolf Prowler's 727 ms, between its attack_01's contact at 697 and its attack_02's at 758). The client plays
+  Animation row 1, `Melee`, for those. PlayAnimation `0x141e66040` asked row 1 at every such 0x1c8: the 307 swings that
+  started at once, and the 280 the client first walked into range (row 4, Run, then row 1). The contact or trail each
+  clip fired was the Melee entry that `Poe2AnimationClock.Select` picks with the action's sequence (80 of 80).
+  `AnimationKeyOf` now gives the attack effect the `Melee` key, so these swings are timed by their clip (its contact
+  event, else its sweep).
+- *The client's queue.* The 0x1cd handler `0x141e56ae0` applies a hit at once when the kind's bit 0 (hit `+0x98`) is
+  set. Otherwise (`0x141e56ccb`) it inserts the hit into the attacker's Actor `+0x288` (0xe0-byte entries), sorted by
+  sequence `+0x90`, detach index `+0x92`, part and count `+0x93` and target `+0x94`. `0x14197d780` plays the entries of
+  the action's sequence and index whose count is at most the action's hit counter (`+0x141`, then incremented): this is
+  the action's hit, called from `0x141a487a0` (the contact-event path, in the attack actions' vtables) and from the damage
+  pattern's step (`0x141a20110`, after `0x14197d6b0` for each target). The action's end (`0x141e53890`) and its detached
+  clone's removal (`0x141e5a7c0`) play what is left, each through `0x141e57020` and the Actor's vtable `+0x320`. A queued
+  hit that arrives after its action's contact therefore waits for the action's end.
+- *Why the opt-in was early.* `Game_POE2_MONSTER_HIT_SYNC=1` sent the hit with the swing's 0x1c8 as kind 0x11 with
+  sequence 0xffff. Bit 0 was set, so the client applied it on arrival, about 0.7 s before the strike.
+- *What was off live.* Of 870 monster actions, 280 were not current when StartAction returned: the client asked Run,
+  walked the monster into range and swung a median 230 ms later (up to 2 s; the check reports this as the start lag).
+  Those swings' hits, applied at the server's contact, played that much before the visible strike (a Fungal zombie's
+  200 ms before its trail). For swings started at once, the hit came within a frame or two of the client's contact on a
+  contact-event clip, and 30–130 ms after the trail's start on a swept one. The Werewolf Prowler's hit (no key, so the
+  averaged contact) came a median 61 ms after its contact (n 3; 65 max). The sling's shots arrived 126–136 ms after the
+  release, which is their flight (14–30 cells at 207 cells/s, in whole frames).
+- *The rule now* (`MonsterHitSync`, on; `Game_POE2_MONSTER_HIT_SYNC=0` turns it off). A melee swing at the player that
+  its clip times by a `contact` event decides its hit (reach, evasion, block, damage) two server frames before the
+  contact and sends the 0x1cd queued: kind 0x10, with the swing's sequence. The client handles a frame's messages before
+  it advances its animations, and a clip started in a frame already advances in that frame. So the contact event can
+  fire one frame earlier than the server's count says (live: the events fired 0–8 ms before their clip time, counted
+  from the 0x1c8's read), and a hit read two frames ahead is queued before it. The client then plays the flinch, the
+  sound and the stun at its own contact frame, however late it started the swing. The life update goes with the hit:
+  two frames before the contact when the swing started at once. Swept swings (no `contact` event), throws and the gap
+  fallbacks keep kind 0x11 at the server's contact. The pattern's step plays a sweep's queued hits, and its frames were
+  not measured, so a queued hit could miss it and wait for the action's end.
+- *Offline check* (`monster_hit_sync_check.py logs/combat-client-20261201b.log`). For the contact-timed plain melee in
+  that log (the Werewolf Prowlers, n 3), the hit went from a median 61 ms after the client's contact to 0, with none
+  stuck. `logs/hit-timing-session3.log` gives the same (67 → 0). The log's other monsters are swept or kit swings.
+- *Also fixed.* A kit melee's damage named no monster, so the player's evasion and block never applied to it, and its
+  hit types and ailments were lost. `KitUse` now passes the monster to `DamagePlayer`.
+- *Open.* Why the client walked 32 % of the swings into range: the server's reach (MaximumAttackDistance + 2 cells,
+  centre to centre) and its position estimate do not match the client's own range test, which is not mapped (StartAction
+  `0x141e4d4d0` → its queue `0x141e4ef20`). The server's distance at the swing did not separate the walked swings from
+  the others (Werewolf Pack: 2.2–5.0 cells for those started at once, 0–7.3 for those walked), so the estimates' drift
+  is part of it (`track_monsters.py`). Until that is fixed, those swings' life update stays early, though their flinch
+  now waits for the strike.
 
 **Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`
 `KitUse`: melee, projectile, area, mortar, detonate, dash, teleport, summon all wait the clip's contact), boss moves

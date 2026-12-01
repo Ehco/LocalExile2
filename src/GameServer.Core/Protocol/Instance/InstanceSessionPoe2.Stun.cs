@@ -270,8 +270,7 @@ public sealed partial class InstanceSessionPoe2
     // The heavy stuns that ended: is_heavy_stunned back to 0 (a dead monster keeps it; its bar is hidden).
     private IEnumerable<byte[]> StunTick(double now)
     {
-        // A stun no action hit carried this frame (a melee hit sent with its swing, Game_POE2_MONSTER_HIT_SYNC) is not
-        // shown, and must not ride on a later hit.
+        // A stun no action hit carried this frame (an evaded or unsent hit) is not shown, and must not ride on a later hit.
         _playerHitStun = StunPoe2.Outcome.None;
         if (_pausedAt is not null) yield break;
         // The electrocutions (wave 92) and the player's ailments (InstanceSessionPoe2.PlayerAilments.cs).
