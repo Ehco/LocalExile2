@@ -89,7 +89,10 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
           EntranceSets = Poe2Exits.Sets(result),
           QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
-          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          // No model: a .tmd record's model can name an .ao the bundles do not have (the camp notice's
+          // Woods/Lumbermill/Encampment_01_notice.ao; the client stops with "is non-virtual and does not have a physical
+          // file", seen live 2026-12-01), so the NPC is created with its type's own (.ot Animated) model.
+          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, null, null, o.X, o.Y, o.Rotation))],
           TileSetNpcTypes = tileSetNpcs ? AreaObjects.Poe2TileSetNpcTypes(files, result) : [] };
     }
 

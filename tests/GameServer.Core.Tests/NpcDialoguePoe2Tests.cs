@@ -163,9 +163,9 @@ public class NpcDialoguePoe2Tests
     [Fact]
     public void A_tiles_story_glyph_joins_the_areas_objects_once_and_reads_its_text()
     {
-        const string Notice = "Metadata/Terrain/Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02_notice.ao";
         Poe2Areas.PlacedObject[] rooms = [new("Metadata/MiscellaneousObjects/Waypoint", "w.ao", "r.arm", 10, 10, 0)];
-        Poe2Areas.PlacedObject tile = new(OldForestGlyph.Id, Notice, null, 1266, 598, 0.5f);
+        // A tile NPC has no model (Poe2Level.TileNpcs: the .tmd record's _notice.ao is not a client file).
+        Poe2Areas.PlacedObject tile = new(OldForestGlyph.Id, null, null, 1266, 598, 0.5f);
 
         var objects = Poe2Areas.WithTileNpcs(rooms, [tile, tile]);
         Assert.Equal([rooms[0], tile], objects);
