@@ -104,6 +104,37 @@ public sealed class Poe2AnimationClips
         return length;
     }
 
+    /// <summary>The times (ms) of a named event (StandardEventType: Beira's raise_freeze_01 has <c>stop_beams</c> 2424 and
+    /// <c>revive_wave</c> 3634) in the clip a variety plays for an ACT key, when every pool entry on every AOFile gives the
+    /// same ones; null otherwise or without the event.</summary>
+    public int[]? KeyEventMs(string varietyId, string key, string eventName)
+    {
+        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return null;
+        int[]? times = null;
+        foreach (var ao in v.Aos)
+            foreach (var e in pool)
+            {
+                if (ClipOf(ao, e.Clip)?.Events?.GetValueOrDefault(eventName) is not { Length: > 0 } t) return null;
+                if (times is not null && !times.SequenceEqual(t)) return null;
+                times = t;
+            }
+        return times;
+    }
+
+    /// <summary>The length (ms) of a named clip of a variety (one its ACT names outside the creation stance's keys:
+    /// a stance block's ChangeToStance clip), when every AOFile has it with the same length; else null.</summary>
+    public int? ClipLengthMs(string varietyId, string clip)
+    {
+        if (!_varieties.TryGetValue(varietyId, out var v) || v.Aos.Length == 0) return null;
+        int? length = null;
+        foreach (var ao in v.Aos)
+        {
+            if (ClipOf(ao, clip) is not { } c || length is int l && l != c.Length) return null;
+            length = c.Length;
+        }
+        return length;
+    }
+
     /// <summary>A swing as the client plays it: the clip, its length, when its hit lands and how long it lasts (seconds
     /// after the action starts, before the action-speed factor, which <see cref="ActionClock"/> applies), and the event
     /// that gave the hit ("sweep" for a damage pattern, else the event's name).</summary>

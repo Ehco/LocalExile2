@@ -122,7 +122,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Boss moves are audited against the game data (Act 2/3 attack multipliers fixed), their stance and emerge basic
   actions are sent as `0x1c8` (on by default), a boss created in its pre-emerge stance starts with BossBase's
   CTS1BossFightStart and returns to that stance on a reset, a reset hides the big bar (`disable_life_bar`) and drops the
-  attempt's hits and adds, the bosses' adds are generated with the monsters, and one scale sets boss damage
+  attempt's hits and adds, the bosses' adds are generated with the monsters (Beira's wolves rise one per contact of her
+  summon clip and revive at her revive wave; her shards, spears and spike runes are still not drawn live), and one scale
+  sets boss damage
   (`Game_POE2_BOSS_DAMAGE_SCALE`, default 0.5; Path of Building PoE2 confirms base damage ignores the attack time).
   Emerge monsters (the Mud Burrow's larvae) wait hidden or in their burrows and rise when the player comes within 24
   cells: the Emerge basic action (`0x1c8`, skill `0x0101`) and the Transitionable step (`0x2f9`); monsters whose
