@@ -48,6 +48,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Protocol evidence, limits and client acceptance steps: [23](../docs/protocol/23-microtransactions.md) §4.
 - PoE2: the owned lists and equipping (`0x229`, `0x227`, `0x226`), bundles, mystery boxes, bought stash tabs and
   Extra Character Slots are built but not seen live.
+  A purchase sends what it grants, the balance, then `0x141` last: the `0x141` handler refreshes the shop page at once
+  and enables its Equip button only for a record already listed (the greyed Equip after a purchase, live 2026-12-01;
+  the fix not yet seen live).
   Worn cosmetics are drawn behind `Game_POE2_MTX_DRAW=1` (not seen live): skins, attachments and weapon effects in the
   model's Inventories records and on the character screen, the cosmetic-only slots, the cosmetics' stats, and pets as
   objects that follow the player.

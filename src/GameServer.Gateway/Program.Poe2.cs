@@ -248,7 +248,9 @@ partial class Program
                     {
                         Poe2OpenedChests[Poe2ChestKey(area, instance)] = [.. list];
                         Console.WriteLine($"[gateway] {remote} area 0x{area:x4}: chests open {string.Join(", ", list)}");
-                    })
+                    },
+                    // The stash tab types (data/poe2/stash-layouts.json): the saved bought tabs take their sizes from it.
+                    stashLayouts: Poe2StashLayoutTable.Value)
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
                     RecreateCheckpoints = Poe2CheckpointRecreate,
@@ -570,9 +572,17 @@ partial class Program
             : $"[gateway] {remote} bought stash tabs not saved: {saved.Error ?? "no answer"}");
     }
 
-    // The Currency tab's slots (data/poe2/stash-layouts.json, scripts/re/poe2/stash_layouts.py): without them a bought
-    // Currency tab takes nothing.
-    static readonly Lazy<Poe2StashLayouts> Poe2StashLayoutTable = new(() => Poe2StashLayouts.Load());
+    // The stash tab types (data/poe2/stash-layouts.json, scripts/re/poe2/stash_layouts.py): the shop's tabs
+    // (ShopItemToStashId), the sizes, the slotted tabs' slots, what the special tabs hold. Without the shop list (no file,
+    // or one written before 2026-12-01) no tab can be bought: say so once.
+    static readonly Lazy<Poe2StashLayouts> Poe2StashLayoutTable = new(() =>
+    {
+        var layouts = Poe2StashLayouts.Load();
+        if (layouts.ShopTabs.Count == 0)
+            Console.WriteLine($"[gateway] {Poe2StashLayouts.DefaultPath}: no shop stash tabs (missing or old): stash tab purchases are " +
+                "refused; run python scripts/re/poe2/stash_layouts.py");
+        return layouts;
+    });
 
     // Guilds (wave 60): Game_POE2_GUILDS=1 turns them on (S→C 0x168 on entering is not verified live yet);
     // Game_POE2_GUILD_LEADER_TYPE overrides the member type sent for the leader (InstanceGuildPoe2.LeaderType).

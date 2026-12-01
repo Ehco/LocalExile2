@@ -124,7 +124,8 @@ public sealed partial class InstanceSessionPoe2
         IEnumerable<SavedItem>? stash = null, Action<IReadOnlyList<SavedItem>, IReadOnlyList<SavedItem>>? onStashMove = null,
         IEnumerable<SavedStashFolder>? stashFolders = null, Action<IReadOnlyList<SavedStashFolder>>? onStashFolders = null,
         IEnumerable<SavedStashTab>? stashTabs = null, Action<IReadOnlyList<SavedStashTab>, uint?>? onStashTabs = null,
-        IReadOnlyList<ChestObjectPoe2>? chests = null, IEnumerable<int>? openedChests = null, Action<IReadOnlyList<int>>? onChests = null)
+        IReadOnlyList<ChestObjectPoe2>? chests = null, IEnumerable<int>? openedChests = null, Action<IReadOnlyList<int>>? onChests = null,
+        Poe2StashLayouts? stashLayouts = null)
     {
         _minionType = minion;
         _minionAt = minionAt;
@@ -146,7 +147,7 @@ public sealed partial class InstanceSessionPoe2
         InitLoot(itemTypes, weapon);
         InitCurrency(mods);
         InitItems(items, onItems, weaponSet, onWeaponSet);
-        InitStashTabs(stashTabs, onStashTabs);
+        InitStashTabs(stashTabs, onStashTabs, stashLayouts);
         InitStash(stash, onStashMove);
         InitStashFolders(stashFolders, onStashFolders);
         InitFlasks(startingFlasks);

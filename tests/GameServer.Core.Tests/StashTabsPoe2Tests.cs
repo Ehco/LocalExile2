@@ -21,13 +21,47 @@ public class StashTabsPoe2Tests
         3337263018, 1, 1, 1, 2084, ["Base", "Usable", "Stack"], 40);
     static readonly Poe2Items.ItemType Sword = new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/Sword1", 900, "Sword",
         1111, 1, 3, 1, 3000, ["Base"]);
+    static readonly Poe2Items.ItemType Gem = new("Metadata/Items/Gems/SkillGemFireball", 1200, "Fireball",
+        2222, 1, 1, 1, 4000, ["Base"]);
+    static readonly Poe2Items.ItemType Omen = new("Metadata/Items/Currency/AbyssalBenchTicketWeapon", 1300, "Omen",
+        3333, 1, 1, 1, 4100, ["Base", "Stack"], 10);
+    static readonly Poe2Items.ItemType Key = new("Metadata/Items/Currency/Breach/BreachPinnacleKey", 1400, "Key",
+        4444, 2, 2, 1, 4200, ["Base"]);
     static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> Types = new Dictionary<string, Poe2Items.ItemType>
-        { [Wisdom.Id] = Wisdom, [Transmute.Id] = Transmute, [Sword.Id] = Sword };
+        { [Wisdom.Id] = Wisdom, [Transmute.Id] = Transmute, [Sword.Id] = Sword, [Gem.Id] = Gem, [Omen.Id] = Omen, [Key.Id] = Key };
 
-    // A part of CurrencyStashTabLayout: Transmutation at slot 0, Wisdom at 14, the crafting slot at 25 (2 × 4), Generic1 at 27.
-    static readonly Poe2StashLayouts Layouts = new([
-        new(0, Transmute.Id, Transmute.Id, 1, 1), new(14, Wisdom.Id, Wisdom.Id, 1, 1),
-        new(25, Poe2StashLayouts.CraftingSlot, null, 2, 4), new(27, "Generic1", null, 1, 1)]);
+    // The data's shape (data/poe2/stash-layouts.json, scripts/re/poe2/stash_layouts.py): StashType sizes, a part of
+    // ShopItemToStashId, a part of CurrencyStashTabLayout (Transmutation at slot 0, Wisdom at 14, the crafting slot at 25,
+    // 2 × 4, Generic1 at 27), of AbyssStashTabLayout (its second row), of FragmentStashTabLayout (a 2 × 2 slot at (0, 2)),
+    // and what the Gem tab holds.
+    static readonly Poe2StashLayouts Layouts = new(
+        [new(0, "NormalStash", 12, 12), new(1, "PremiumStash", 12, 12), new(2, "TradeStash", 12, 12), new(3, "CurrencyStash", 53, 4),
+            new(4, "UniqueStash", 146, 4), new(5, "MapStash", 12, 8), new(7, "QuadStash", 24, 24), new(9, "FragmentStash", 18, 6),
+            new(18, "GemStash", 250, 2), new(23, "AbyssStash", 12, 3), new(24, "RelicStash", 12, 12)],
+        [("StashTab", 0), ("PremiumStashTab", 1), ("CurrencyTab", 3), ("MapTab", 5), ("PremiumQuadTab", 7), ("FragmentTab", 9),
+            ("UniqueTab", 4), ("GemTab", 18), ("TradeStashTab", 2), ("AbyssTab", 23), ("RelicTab", 24), ("GuildStashTab", 1)],
+        new Dictionary<byte, IReadOnlyList<Poe2StashLayouts.Slot>>
+        {
+            [3] = [new(0, Transmute.Id, Transmute.Id, 1, 1), new(14, Wisdom.Id, Wisdom.Id, 1, 1),
+                new(25, Poe2StashLayouts.CraftingSlot, null, 2, 4), new(27, "Generic1", null, 1, 1)],
+            [23] = [new(1, 1, Omen.Id, Omen.Id, 1, 1)],
+            [9] = [new(0, 2, Key.Id, Key.Id, 2, 2)],
+        },
+        new Dictionary<byte, IReadOnlySet<string>>
+        {
+            [3] = new HashSet<string> { Wisdom.Id, Transmute.Id }, [18] = new HashSet<string> { Gem.Id },
+            [23] = new HashSet<string> { Omen.Id }, [9] = new HashSet<string> { Key.Id },
+        });
+
+    // A cosmetic the bundle below holds, found by its hash (a bundle part's catalogue id may differ, as wave 56 says).
+    static readonly Poe2Microtransactions Otter = new([new("BundledOtterPet", 6215, 1234, "Bandit Otter Pet")]);
+
+    static readonly Poe2ShopBundles Bundles = new([
+        new("QuadTabBundle", "Quad Tab Bundle", 500, false, [new("PremiumQuadTab", 4, 0)]),
+        new("StashTabBundle", "Stash Tab Bundle", 150, false, [new("StashTab", 6, 0)]),
+        new("ExilesStashBundleAncients", "Exile's Stash Bundle", 605, false,
+            [new("CurrencyTab", 1, 0), new("AbyssTab", 1, 0), new("BanditOtterPet", 1, 1234)]),
+    ]);
 
     static byte[] Purchase(string item, uint price, bool guild = false) =>
         new LoginWriter().U16(InstanceShopPoe2.PurchaseId).U8(0).WStr(item).WStr("").U32(price).U8((byte)(guild ? 1 : 0)).ToArray();
@@ -58,9 +92,9 @@ public class StashTabsPoe2Tests
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10, itemTypes: Types,
             items: items, stash: stash, onStashMove: saves is null ? null : (_, s) => saves.Stash.Add(s),
             stashFolders: folders, onStashFolders: saves is null ? null : saves.Folders.Add,
-            stashTabs: bought, onStashTabs: saves is null ? null : (t, p) => saves.Tabs.Add((t, p)))
-        { StashLayouts = Layouts };
-        session.SetUpShop(points, null, Poe2Microtransactions.Empty, null);
+            stashTabs: bought, onStashTabs: saves is null ? null : (t, p) => saves.Tabs.Add((t, p)), stashLayouts: Layouts);
+        session.SetUpShop(points, null, Otter, null);
+        session.SetUpShopBundles(Bundles);
         session.Handle(AreaGenerated, 0);
         return session;
     }
@@ -97,14 +131,14 @@ public class StashTabsPoe2Tests
 
         var sent = session.Handle(Purchase("PremiumStashTab", 40), 1);
 
-        Assert.Equal(["00DF", "014E", "0141", "014A"], Ids(sent));
-        Assert.Equal(InstanceInventoriesPoe2.AddInventory(Tab4, InstanceStashTabsPoe2.Slot(InstanceStashTabsPoe2.PremiumStash)), sent[0]);
+        Assert.Equal(["00DF", "014E", "014A", "0141"], Ids(sent));
+        Assert.Equal(InstanceInventoriesPoe2.AddInventory(Tab4, InstanceStashTabsPoe2.Slot(Layouts, InstanceStashTabsPoe2.PremiumStash)), sent[0]);
         Assert.Equal("00DF" + "00" + "00" + "00000804" + "11" + "1A" + "0C" + "0C" + "00" + "00", Convert.ToHexString(sent[0]));
         var tabs = ReadTabList(sent[1]);
         Assert.Equal(5, tabs.Count);
         Assert.Equal((Tab4, "5", (byte)InstanceStash.TabFlags.Premium, InstanceStashPoe2.NoFolder, InstanceStashTabsPoe2.PremiumStash, 0u), tabs[4]);
-        Assert.Equal(InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success), sent[2]);
-        Assert.Equal(InstanceShopPoe2.Balance(60), sent[3]);
+        Assert.Equal(InstanceShopPoe2.Balance(60), sent[2]);
+        Assert.Equal(InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success), sent[3]);
         Assert.Equal(60u, session.ShopPoints);
         var (saved, points) = Assert.Single(saves.Tabs);
         Assert.Equal([new SavedStashTab(InstanceStashTabsPoe2.PremiumStash, "5")], saved);
@@ -119,7 +153,7 @@ public class StashTabsPoe2Tests
 
         var sent = session.Handle(Purchase("QuadTabBundle", 500), 1);
 
-        Assert.Equal(["00DF", "00DF", "00DF", "00DF", "014E", "0141", "014A"], Ids(sent));
+        Assert.Equal(["00DF", "00DF", "00DF", "00DF", "014E", "014A", "0141"], Ids(sent));
         Assert.All(sent.Take(4), m => Assert.Equal((24, 24), (m[10], m[11])));
         var tabs = ReadTabList(sent[4]);
         Assert.Equal(8, tabs.Count);
@@ -131,8 +165,8 @@ public class StashTabsPoe2Tests
     [Theory]
     [InlineData("PremiumStashTab", 40u, true, 100u, InstanceShopPoe2.NotEnoughPoints)]   // guild
     [InlineData("PremiumStashTab", 40u, false, 39u, InstanceShopPoe2.NotEnoughPoints)]
-    [InlineData("MapTab", 150u, false, 1000u, InstanceShopPoe2.DoesNotExist)]          // not granted yet
-    [InlineData("UpgradeToPremiumStashTab", 15u, false, 1000u, InstanceShopPoe2.DoesNotExist)]
+    [InlineData("GuildStashTab", 40u, true, 100u, InstanceShopPoe2.NotEnoughPoints)]     // a guild tab without a guild
+    [InlineData("UpgradeToPremiumStashTab", 15u, false, 1000u, InstanceShopPoe2.DoesNotExist)]   // no ShopItemToStashId row
     public void A_refused_tab_purchase_changes_nothing(string item, uint price, bool guild, uint points, ushort code)
     {
         var saves = new Saves();
@@ -174,8 +208,8 @@ public class StashTabsPoe2Tests
 
         var inventories = sent.Single(m => m.Length > 2 && m[1] == InstanceInventoriesPoe2.AddInventoryId);
         int at = (InstanceInventoriesPoe2.PlayerDefaults.Length + InstanceStashPoe2.TabCount) * InstanceInventoriesPoe2.AddInventoryLength;
-        Assert.Equal([.. InstanceInventoriesPoe2.AddInventory(Tab4, InstanceStashTabsPoe2.Slot(InstanceStashTabsPoe2.PremiumStash)),
-            .. InstanceInventoriesPoe2.AddInventory(Tab5, InstanceStashTabsPoe2.Slot(InstanceStashTabsPoe2.QuadStash))], inventories[at..]);
+        Assert.Equal([.. InstanceInventoriesPoe2.AddInventory(Tab4, InstanceStashTabsPoe2.Slot(Layouts, InstanceStashTabsPoe2.PremiumStash)),
+            .. InstanceInventoriesPoe2.AddInventory(Tab5, InstanceStashTabsPoe2.Slot(Layouts, InstanceStashTabsPoe2.QuadStash))], inventories[at..]);
         Assert.Equal([new SavedItem(Tab5, 20, 20, Wisdom.Hash, 7)], session.SavedStash);
         var tabs = InstanceStashPoe2.Tabs([new("F", [1, 4])], session.BoughtStashTabs);
         Assert.Equal(InstanceProtocolPoe2.EnterArea(tabs, session.PlayerId), sent.Single(m => m[1] == 0x23 && m[0] == 0));
@@ -286,13 +320,154 @@ public class StashTabsPoe2Tests
     }
 
     [Fact]
-    public void Every_granted_product_is_in_the_cached_catalogue_shape()
+    public void The_layouts_file_loads_and_a_wave_57_file_still_does()
     {
-        Assert.Equal(7, InstanceStashTabsPoe2.Products.Count);
-        Assert.All(InstanceStashTabsPoe2.Products, p => Assert.DoesNotContain(p.Id, InstanceStashTabsPoe2.NotGranted));
-        Assert.Equal((12, 12), InstanceStashTabsPoe2.Size(InstanceStashTabsPoe2.PremiumStash));
+        string file = Path.Combine(Path.GetTempPath(), $"stash-layouts-{Guid.NewGuid():N}.json");
+        try
+        {
+            // Lines of scripts/re/poe2/stash_layouts.py's output on build 26744644.
+            File.WriteAllText(file, """
+                {"types": [
+                 {"row":0,"id":"NormalStash","width":12,"height":12},
+                 {"row":23,"id":"AbyssStash","width":12,"height":3}
+                ],
+                "shop": [
+                 {"id":"AbyssTab","type":23},
+                 {"id":"StashTab","type":0}
+                ],
+                "slots": {
+                 "23": [
+                  {"x":0,"y":0,"id":"Metadata/Items/Currency/OmenOnAbyssRerollOptions","item":"Metadata/Items/Currency/OmenOnAbyssRerollOptions","width":1,"height":1},
+                  {"x":0,"y":2,"id":"Metadata/Items/Currency/Abyss/AbyssPinnacleKey","item":"Metadata/Items/Currency/Abyss/AbyssPinnacleKey","width":1,"height":1}
+                 ]
+                },
+                "holds": {
+                 "23": ["Metadata/Items/Currency/Abyss/AbyssPinnacleKey","Metadata/Items/Currency/OmenOnAbyssRerollOptions"]
+                }}
+                """);
+            var layouts = Poe2StashLayouts.Load(file);
+            Assert.Equal((byte)23, layouts.ShopType("AbyssTab"));
+            Assert.Equal((12, 3), layouts.Size(23));
+            Assert.Equal((0, 2), layouts.SlotOf(23, "Metadata/Items/Currency/Abyss/AbyssPinnacleKey") is { } s ? (s.X, s.Y) : (-1, -1));
+            Assert.True(layouts.Holds(23, "Metadata/Items/Currency/OmenOnAbyssRerollOptions"));
+            Assert.False(layouts.Holds(23, Sword.Id));
+            Assert.True(layouts.Holds(0, Sword.Id));
+
+            File.WriteAllText(file, """
+                {"types": [
+                 {"row":3,"id":"CurrencyStash","width":53,"height":4}
+                ],
+                "currency": [
+                 {"slot":14,"id":"Metadata/Items/Currency/CurrencyIdentification","item":"Metadata/Items/Currency/CurrencyIdentification","width":1,"height":1}
+                ]}
+                """);
+            var old = Poe2StashLayouts.Load(file);
+            Assert.Equal(14, old.CurrencySlotOf(Wisdom.Id)?.X);
+            Assert.Null(old.ShopType("CurrencyTab"));   // no shop list: write the file again to buy tabs
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void The_products_and_sizes_come_from_the_data()
+    {
+        Assert.Equal(new InstanceStashTabsPoe2.Product("RelicTab", InstanceStashTabsPoe2.RelicStash, 1), InstanceStashTabsPoe2.Find(Layouts, "RelicTab"));
+        Assert.Null(InstanceStashTabsPoe2.Find(Layouts, "QuadTabBundle"));                 // a bundle is a bundle
+        Assert.Null(InstanceStashTabsPoe2.Find(Poe2StashLayouts.Empty, "PremiumStashTab")); // no data, no tab
+        Assert.Equal((12, 12), InstanceStashTabsPoe2.Size(Layouts, InstanceStashTabsPoe2.PremiumStash));
+        Assert.Equal((250, 2), InstanceStashTabsPoe2.Size(Layouts, InstanceStashTabsPoe2.GemStash));
+        Assert.Equal((12, 12), InstanceStashTabsPoe2.Size(Poe2StashLayouts.Empty, InstanceStashTabsPoe2.GemStash));
+        Assert.Equal("Gem", InstanceStashTabsPoe2.DefaultName(Layouts, InstanceStashTabsPoe2.GemStash, 9));
+        Assert.Equal("10", InstanceStashTabsPoe2.DefaultName(Layouts, InstanceStashTabsPoe2.PremiumStash, 9));
         Assert.False(InstanceStashTabsPoe2.IsPremium(InstanceStashTabsPoe2.NormalStash));
         Assert.True(InstanceStashTabsPoe2.IsPremium(InstanceStashTabsPoe2.CurrencyStash));
+    }
+
+    // Every tab type the shop sells (ShopItemToStashId): bought, listed with its type and its StashType size, saved, and
+    // back after a relog with an item in it where the type takes one.
+    [Theory]
+    [InlineData("StashTab", InstanceStashTabsPoe2.NormalStash, 12, 12)]
+    [InlineData("PremiumStashTab", InstanceStashTabsPoe2.PremiumStash, 12, 12)]
+    [InlineData("TradeStashTab", (byte)2, 12, 12)]
+    [InlineData("CurrencyTab", InstanceStashTabsPoe2.CurrencyStash, 53, 4)]
+    [InlineData("UniqueTab", (byte)4, 146, 4)]
+    [InlineData("MapTab", (byte)5, 12, 8)]
+    [InlineData("PremiumQuadTab", InstanceStashTabsPoe2.QuadStash, 24, 24)]
+    [InlineData("FragmentTab", InstanceStashTabsPoe2.FragmentStash, 18, 6)]
+    [InlineData("GemTab", InstanceStashTabsPoe2.GemStash, 250, 2)]
+    [InlineData("AbyssTab", InstanceStashTabsPoe2.AbyssStash, 12, 3)]
+    [InlineData("RelicTab", InstanceStashTabsPoe2.RelicStash, 12, 12)]
+    public void Every_tab_type_is_bought_listed_saved_and_back_after_a_relog(string item, byte type, int width, int height)
+    {
+        var saves = new Saves();
+        var session = InWorld(1000, saves);
+
+        var sent = session.Handle(Purchase(item, 50), 1);
+
+        Assert.Equal(["00DF", "014E", "014A", "0141"], Ids(sent));
+        Assert.Equal((width, height), (sent[0][10], sent[0][11]));
+        Assert.Equal(type, ReadTabList(sent[1])[4].Type);
+        var (tabs, points) = saves.Tabs.Single();
+        Assert.Equal(type, Assert.Single(tabs).Type);
+        Assert.Equal(950u, points);
+
+        var again = InWorld(950, bought: tabs);
+        Assert.Equal(5, again.StashTabCount);
+        Assert.Equal(type, again.BoughtStashTabs.Single().Type);
+        var inventories = again.EnterWorld().Single(m => m.Length > 2 && m[1] == InstanceInventoriesPoe2.AddInventoryId);
+        int at = (InstanceInventoriesPoe2.PlayerDefaults.Length + InstanceStashPoe2.TabCount) * InstanceInventoriesPoe2.AddInventoryLength;
+        Assert.Equal(InstanceInventoriesPoe2.AddInventory(Tab4, InstanceStashTabsPoe2.Slot(Layouts, type)), inventories[at..]);
+    }
+
+    [Fact]
+    public void A_bundle_with_tabs_and_a_cosmetic_grants_all_of_it_before_its_result()
+    {
+        var saves = new Saves();
+        var session = InWorld(1000, saves);
+
+        var sent = session.Handle(Purchase("ExilesStashBundleAncients", 605), 1);
+
+        Assert.Equal(["00DF", "00DF", "014E", "0227", "0227", "014A", "0141"], Ids(sent));
+        Assert.Equal([InstanceStashTabsPoe2.CurrencyStash, InstanceStashTabsPoe2.AbyssStash], session.BoughtStashTabs.Select(t => t.Type));
+        Assert.Equal([1234u], session.OwnedMicrotransactions);
+        Assert.Equal(395u, session.ShopPoints);
+        Assert.Equal(395u, saves.Tabs.Single().Points);
+    }
+
+    [Fact]
+    public void A_special_tab_takes_only_what_it_holds_and_the_map_tab_nothing()
+    {
+        var saves = new Saves();
+        var session = InWorld(0, saves, bought: [new(InstanceStashTabsPoe2.GemStash, "Gem"), new(5, "Map")],
+            items: [new(Main, 0, 0, Gem.Hash, 1), new(Main, 1, 0, Sword.Hash, 1)]);
+        uint Id(Poe2Items.ItemType t) => session.MainInventory.Single(e => e.Item.TypeHash == t.Hash).Id;
+
+        session.Handle(GridPickUp(Main, Id(Sword)), 1);
+        Assert.Empty(session.Handle(GridPlace(Tab4, 3, 0), 1));                    // a sword is not a gem
+        Assert.Empty(session.Handle(GridPlace(Tab5, 0, 0), 1));                    // the map tab is not laid out
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(GridPlace(Main, 1, 0), 1)));
+        session.Handle(GridPickUp(Main, Id(Gem)), 1);
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(GridPlace(Tab4, 40, 1), 1)));   // anywhere on the gem tab
+        Assert.Contains(new SavedItem(Tab4, 40, 1, Gem.Hash, 1), saves.Stash.Last());
+    }
+
+    [Fact]
+    public void A_slotted_tab_with_rows_puts_an_item_in_its_cell()
+    {
+        var saves = new Saves();
+        var session = InWorld(0, saves, bought: [new(InstanceStashTabsPoe2.AbyssStash, "Abyss"), new(InstanceStashTabsPoe2.FragmentStash, "Fragment")],
+            items: [new(Main, 0, 0, Omen.Hash, 3), new(Main, 2, 0, Key.Hash, 1)]);
+        uint Id(Poe2Items.ItemType t) => session.MainInventory.Single(e => e.Item.TypeHash == t.Hash).Id;
+        byte[] Deposit(ushort tab, uint item) => new LoginWriter().U16(InstanceStashPoe2.QuickDepositId).U8(0).U16(tab).U32(item).U8(0).U16(0).U32(0).U32(0).ToArray();
+
+        session.Handle(GridPickUp(Main, Id(Omen)), 1);
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(GridPlace(Tab4, 7, 2), 1)));   // dropped anywhere: (1, 1)
+        Assert.Contains(new SavedItem(Tab4, 1, 1, Omen.Hash, 3), saves.Stash.Last());
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(Deposit(5, Id(Key)), 1)));    // Ctrl + click: the 2 × 2 slot
+        Assert.Contains(new SavedItem(Tab5, 0, 2, Key.Hash, 1), saves.Stash.Last());
     }
 
     [Fact]

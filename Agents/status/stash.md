@@ -55,6 +55,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- PoE2 bought stash tabs (Steam build 26744644, not seen live): every tab the shop sells is granted from the client's
+  ShopItemToStashId (Normal, Premium, Merchant's, Currency, Quad, Essence, Fragment, Delirium, Flask, Gem, Augment,
+  Expedition, Ritual, Breach, Abyss, Relic, Map, Unique; the tab bundles too), at its StashType size, saved per account.
+  The nine slotted tabs keep each item in its layout's slot (all 566 slots fit their tabs); Gem, Flask and Relic tabs
+  take only their affinities' items. Map and Unique tabs take nothing yet; "Upgrade to Premium" is refused.
+  Per-type table: [PORTING-POE2.md](../../PORTING-POE2.md) wave 57.
+
 - Personal stash and gold are shared only within the same account and full league, including mode combinations.
   Guild stash storage is also league-scoped; Standard retains the legacy bank and other leagues use separate banks.
   SSF refuses guild opening, tab requests and inventory moves.

@@ -141,10 +141,12 @@ public class MtxShopPoe2Tests
 
         var answers = session.Handle(Purchase("BanditOtterPet", 50), 1);
 
+        // The owned lists, the balance, then the result: the 0x141 handler refreshes the shop page at once, and its
+        // Equip button is enabled only for a hash already in the records (0x1407d0500 → 0x1407d0ac0).
         Assert.Equal(4, answers.Count);
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[0]));
-        Assert.Equal(70u, BalanceOf(answers[1]));
-        foreach (var (answer, list) in new[] { (answers[2], InstanceMicrotransactions.Records), (answers[3], InstanceMicrotransactions.StoreOwned) })
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[^1]));
+        Assert.Equal(70u, BalanceOf(answers[2]));
+        foreach (var (answer, list) in new[] { (answers[0], InstanceMicrotransactions.Records), (answers[1], InstanceMicrotransactions.StoreOwned) })
         {
             var owned = OwnedOf(answer);
             Assert.Equal([(Otter.Hash, (uint)Otter.Row + 1)], owned.Records);
