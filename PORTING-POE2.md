@@ -5306,8 +5306,36 @@ the same (protocol/23 §3, `Program.Equipment.cs` `Looks`); the PoE2 record is P
   after a pick (`0x22c`) that changed something. An emptied cosmetic-only slot gets an empty record, a dropped stat 0.
 - *Pets:* one object per worn Pet slot (18 right, 19 left, 6 cells out), `0x2f7` under the Pet.dat type, team 0, PetAi
   naming the player, Animated u8 0; a pick removes the old pets (`0x2fa`) first; `PetTick` walks a pet more than 14
-  cells away back to its spot with `0x64` on `GridPath`, at the faster of 37 and the player's speed × 1.15. A type the
-  blob cannot write (Brackets, StatTracking, NPC, shared timers) is logged and not spawned.
+  cells away back to its spot with `0x64` on `GridPath`. A type the blob cannot write (Brackets, StatTracking, NPC,
+  shared timers) is logged and not spawned.
+- *The pet's speed* (live 2026-12-01: a LandSharkPet "teleported now and then"). The client walks a pet told a `0x64` at
+  its own Positioned speed (`0x141dda660`: the type's Pathfinding base_speed × (1 + the pet's own stat `0xec` / 10000) ×
+  …); a pet's Stats carry only its maximum life, so 37: `Metadata/Pet/Pet.ot`'s `base_speed = 37`, and the only five
+  pet `.ot`s of 511 under `Metadata/Pet/` that set one (GoblinBandDrums/Lyre, LineOfAntsBase, PotFabrication1/2) also
+  set 37. The server's estimate ran at the player's speed × 1.15 (85.1 cells/s with `Game_POE2_MOVE_SPEED=100`, every
+  pet move in the 2026-11-30 logs). A `0x64` bends a lagging object back onto the server's line but does not close a lag
+  along it, so the gap grew with every second of following until a move came 46 cells or more from the client's pet,
+  which the client hard-sets (`0x1421593c8`): the teleport. Replaying every pet `0x64` of the thirteen 2026-11-30 session
+  logs against that client handling at 37 cells/s gives a snap at a gap of 46.1–61.0 cells about every 1.1–1.4 s of
+  continuous following (e.g. `gateway-dodge-session.log` 19:16:44.755, client (406, 287) → server (364, 311), 48.4
+  cells), and stops with the client's pet a median 23 cells short of where the server had it. `PetObjectPoe2.Speed`
+  (37) is now the estimate's speed, so no move lands far from the client's pet.
+  *Ground truth for the rest:* no capture of an official server holds a pet (the PoE1 captures, 2026-10-29/30, are
+  local and hold none); no `.ot` key, stat or GameConstants row gives a follow distance, so the 14 / 6 cells stay ours.
+  Five pet `.ot`s (TriceratopsPet, LightningTriceratopsPet, JusticeGriffonFoalPet, GiantRat, OtterPet/Otters) handle
+  `Positioned.on_position_set` with GGG's comments "when forced-teleported to owner" / "when teleported to owner": the
+  official server puts a pet that is left behind beside its owner. At what distance is not in the client. Built: a pet
+  whose estimate (at 37) is 46 cells or more from the player is stopped (`0x64` 0, 0) and put on its spot beside the
+  player with `0x1dd` (Positioned's position set, which those hooks answer), then follows again (`PetTeleport`,
+  `TeleportPetToOwner`; log `cosmetics: pet 0x…: 46 cells or more behind, put beside the player at …`). The 46 is the
+  client's own `0x64` snap distance (`0x1421593c8`), the user's choice of trigger, not GGG's. With the player at 74
+  cells/s the pet is put beside it about once a second of running; at 37 it does not fall behind.
+  *The reverted try (0cd52ec):* it sent the pet the player's `movement_velocity_+permyriad` and, worse, let the estimate
+  run on past each waypoint (`MonsterWalk.Overrun`/`WalkOn`) without a stop: at its spot the estimate overshot the
+  goal by a cell each 33 ms frame, so every frame went a `0x64` of the opposite diagonal (`gateway-pet-shaking.log`
+  07:27:35.052–35.448, (−127,−127) at (335, 238) and (127, 127) at (333, 236) round the goal (334, 237); 07:27:37.988–
+  39.077, 33 alternating moves round (266, 266)): the shaking. Walking at the player's speed it also reached its spot
+  (6, 3) cells from the player, 6.7 cells, which reads as "under" the player; the original pet never got there.
 - `Game_POE2_MTX_LISTS=0` still turns off the worn table and the drawing with it; `Game_POE2_EQUIP_LOOK=0` turns off the
   look updates (the stats and pets still go). Logs: `cosmetics: look: …`, `… stats: …`, `… pet 0x… <type> …`.
 
@@ -5318,7 +5346,7 @@ attachments (visual slots 7, 20), and gone on unequip. 4. A pet (the Bandit Otte
 no life bar, does not block; gone on unequip; if the create stops the client, try a plain pet (the Kiwi). 5. Footprints
 and apparitions. 6. The character screen after logging out. 7. Armour off and on with a skin worn.
 
-**Not done.** The pets' idle-relaxed animation and talking-pet audio (PoE1's `pet_slot1` / `pet_slot2`), their second
+**Not done.** The official distance of the teleport to the owner (46 is ours). The pets' idle-relaxed animation and talking-pet audio (PoE1's `pet_slot1` / `pet_slot2`), their second
 PetAi u32 (sent 0), Positioned's "not blocking" flag, the pause; the portrait (the Player component's u16 is not decoded
 on PoE2), the social frame, HUD, charm and flask skins, Weapon Added Effect, shapeshift skins, skill gem effects
 (`skill_art_variation`), the footprints' VisualEffect; a level-up's stats update may drop a footprint stat until the
