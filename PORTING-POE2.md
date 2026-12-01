@@ -6395,6 +6395,108 @@ Static RE of Steam build 26744644 and the live logs (`gateway.log` 18:13 on, `ga
 3. Get heavy-stunned, then press Chaos Bolt on a monster and keep holding: a `0x1c8` within a frame of the stun's end
    (the lone `0x1d3`), then one per cast.
 
+## Dodge roll — the server's `0x1c8`, the roll's distance and the walk estimate (2026-11-30)
+
+Static RE of Steam build 26744644 (capstone with `scripts/re/poe2/pe2.py`, `fn.py`, `around.py`, `callers.py`, `xref.py`,
+`bytepat.py`; the action class found from its lambda's RTTI `.?AV<lambda_1>@?1??OnStartAction@DodgeRoll@Actions@@MEAAXXZ@`)
+and the data; unit tests, not tried live. Code: `InstanceSessionPoe2.Dodge.cs` (new), the roll's record stats in
+`Poe2StartingSkills.For`, hooks in `InstanceSessionPoe2.cs` (`RollTick` first in `Handle` and `Tick`, the use branch
+after `HandleHeld`, the `0x63` branch, `HeldTick`), `EndRollForSprint` in `.Sprint.cs`, `DirectionWalk.Direction`. Tests:
+`DodgeRollPoe2Tests` (9); four older tests changed (the roll used to get no answer).
+
+**The bug.** Space never rolled; holding it sprinted. The client sends `02E60001` (the roll key), `01A5 00 00000103 0400
+FF 00 <i32 x> <i32 y>` (the roll's skill `0x103`, the press flag `0x0400`, options 0, no target, the cursor's cell
+relative to the player), `01A8 … 00000103` re-aims while the key is held, `01AC00`, `02E60000`
+(`gateway-sprintbug-session.log` 17:32:01.885–01.996, 17:32:10.553–10.709). The server answered nothing.
+
+**Why.** This client runs in lockstep (`[+0x1a0]+0x669` == 2): the press builder `0x14211ef20` skips its local Player
+component call, so the client starts no action by itself ("Held retarget"). An action starts only from the server's
+S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24` goes to action `+0x150` through
+`0x141988600`, the from-cell at `+0x2c` to StartAction `0x141e4d4d0`). The roll got none.
+
+**The roll's action** (ActionTypes DodgeRoll `0xed4c`; vtable **`0x14343d450`**, copy constructor `0x141ab5a40`,
+0x478 bytes):
+- *OnStartAction* `0x141ab5b40` (vtable `+0x1a0`): works out the distance (`0x141ab6890`), creates a movement controller
+  (0xb8 bytes, vtables `0x14346a178` / `0x143469ea0` / `0x14346ae38`; action `+0x430`, listener type 8 in `+0x2e8`) and
+  starts it (`0x141b9a610`) with {distance, `dodge_roll_additional_pathfinder_pushiness_modifier` (`0x5121`),
+  `dodge_roll_phasing_without_visual` (`0x478c`), flags 0, 1, 1, 1, 1}.
+- *The distance* `0x141ab6890`: action `+0x45c` = (int)(`dodge_roll_travel_distance` (`0x57fa`) ×
+  √(1 + `movement_velocity_+permyriad` (`0xec`) / 10000)) (`sqrtss` `0x14020d650`, `cvttss2si`), both from the
+  action's stats (`0x141980e30` → skill `+0x170`). The client's stat calculator makes `0x57fa` =
+  `dodge_roll_base_travel_distance` (`0x457d`) + `…_if_dodge_rolled_recently` (`0x57fb`) or `…_if_not_…` (`0x57fc`) +
+  `…_while_surrounded` (`0x5b29`) (`0x1423c0870`, registered at `0x1400e3fc0`). The skill's stats object (vtable
+  `0x143595e50`, built by the record reader `0x1421991a0` at `0x1421998be`) is the record's list over a parent: the
+  hand's item stats for a skill with a hand source byte, else the owner's (`0x1421997ef`), so `0xec` is the player's.
+- *The data.* GrantedEffects 25 DodgeRollPlayer (CastTime 750, StatSet 1634); GEPL 899: no cooldown, no stored uses,
+  CooldownGroup 67, no cost; GrantedEffectStatSets 1634 ConstantStats `action_allowed_queue_time_override_ms` 100,
+  **`dodge_roll_base_travel_distance` 46**, the pushiness 5, `dodge_roll_stun_threshold_+%_final` 100,
+  `active_skill_override_turn_duration_ms` 200; its ImplicitStats include
+  `action_attack_or_cast_time_uses_animation_length` and `dynamic_target_updating_prioritises_movement_vector`. Every
+  roll clip in `Art/Models/CharactersFour/Animations/BaseDodgeRoll/OneRig.amd` (`dodge_*_01`; Character.act `DodgeRoll =
+  "dodge_roll_*_01"`) is 1000 ms with 500 units of root motion = 46 cells (250/23 units a cell); the `_moving` and
+  `_sprinting` clips 580–639 units, the `_bwd` ones −500.
+- *Without a travel distance the roll does not move*: the controller's start `0x141b9a810` logs "Trying to do
+  pathfinding action movement with base travel distance <= 0" (`0x14346b110`) and returns (`0x141b9abc4`). Our record
+  carried no stats.
+- *The direction* (`0x141b9a610`): when the Actor has a direction walk (`+0x400`/`+0x404`, from the `0x64` echo) and the
+  controller's flag `+0x5e` (always 1 for the roll), the walk's direction; else from the player's cell (Positioned
+  `+0x444`/`+0x448`) towards the action's target cell (`+0x150`, the `0x1c8`'s target); the same cell: the facing
+  `+0x44c`. `+0x3f` (a backward roll, `DodgeRollBack`) when the angle is π/2 or more off the facing.
+- *The end cell* (`0x141b9ba60`): the from-cell + the direction × max(distance, 10) cells (`0x1401528b0`; the vector
+  (0, −d) turned by the angle in `0x1421a6b50`), then the pathfinder's last node (`0x141edeb10`); no path: the from-cell.
+- *The speed* (`0x141b9bfe0`): the distance left (`0x141b9b7e0`: the distance × (1 − progress)) over the animation's time
+  left ((`+0x1bc` − `+0x1b8`) / rate − `+0x1a4` / rate); Positioned moves the player (`0x141df09d0`).
+- *Re-aims*: the action's vtable `+0x128` is the no-op `0x14010c9b0`, so a `0x1a8` (Actor `+0x128` `0x141e69710`) changes
+  nothing; the end cell is fixed at the start (`+0x3d`).
+- *Moves*: a direction move never cancels the roll (`0x141e5e000` jumps past the cancel for `0xed4c` at `0x141e5e388`),
+  and StartAction refuses a Move (`+0x120` == `0x2909`) while the roll plays (`0x141e4d5e7`–`0x141e4d5fc`).
+- *Cancelling the roll*: with `player_allow_dodge_roll_cancel` (`0x4e79`, Character.ot 1) the Actor lets a queued action
+  cut the roll in a window of its animation (event `0xb566`; `0x141e4eb3b`–`0x141e4eb88`, `0x141e4f981`–`0x141e4fa20`).
+- *The sprint chain*: the roll's event handler (vtable `+0x200`, `0x141ab6010`) on `sprint_start` (event `0xb91f`), when
+  `0x141b857c0` allows it (the player's `cannot_sprint` `0x596b` 0, Actor `+0x916` 0, `+0x2a2` bit `0x20`, `+0x915`),
+  adds the sprint listener (type `0x15`, `0x141ab6920`), switches to `DodgeRollSprint` and re-targets the controller
+  (`0x141b9b5c0`); with `dodge_roll_use_additive_move_anim` (`0x5f2f`) and a direction it plays `DodgeRollMoveCancel`.
+
+**Built.**
+- The roll's `0x1a5` is answered with its `0x1c8`: from the walk estimate's cell, target that cell + the use's cell,
+  skill `0x103`, the use's flags, no target object, sequence `0xffff`. It replaces the action in progress (its pending
+  hit is dropped).
+- The roll's record carries `dodge_roll_base_travel_distance` and `dodge_roll_travel_distance`, 46.
+- The walk estimate rolls: the client's distance (the player's `0xec`, with the sprint's +5000 while sprinting); the
+  walk's direction when walking, else towards the aim, else the last action's facing; the end cell rounded as the
+  client does and cut at the last walkable cell on the straight way; a straight line over 1 s. The stored direction
+  waits (`DirectionWalk.PauseUntil`) and walks on from the roll's end; a `0x63` during the roll keeps it (its echo
+  carries the roll's cell); a cell the client reports (the position patch) re-bases the rest of the roll.
+- A held skill's next action waits for the roll's end. A roll pressed during a roll gets no answer unless it comes in
+  the roll's last 100 ms (the queued slot drops the roll's action after its `action_allowed_queue_time_override_ms`,
+  read at `0x141e4efc5`); then it starts from the first roll's end cell at its end.
+- The sprint (wave 43) is unchanged; when it starts at the roll's `sprint_start` (0.5 s) the estimate ends the roll's
+  movement there and walks on in the direction at the sprint's speed (our model of the re-targeted controller).
+
+**Not settled** (the live checks below).
+- The roll's play rate (we take 1.0 s: the clip's length, `action_attack_or_cast_time_uses_animation_length`) and
+  whether the movement is linear; the pathfinder's way round obstacles (we stop at the first wall on the straight line).
+- What the controller does after the sprint chain (`0x141b9b5c0`; the `_sprinting` clips' 639 units).
+- A skill used during the roll: the server sends its `0x1c8` at once from the cell mid-roll; the client queues it
+  (`+0x248`) until the roll may be cancelled (event `0xb566`) and then puts the player at that from-cell.
+- Avoiding hits: the dodge window is the timeline's `ActiveDodgeEventType` 0–0.5285 s; 279 GrantedEffectStatSets carry
+  `base_skill_can_be_avoided_by_dodge_roll` (Stats row 18274), 28 `base_skill_cannot_be_avoided_by_dodge_roll_or_
+  blocked`. The server's rule is not in the client and the monsters' hit code belongs to another change, so no hit is
+  avoided yet.
+
+**To check live** (`Game_POE2_TRACE=1`, `scripts/re/poe2/track_player.py`):
+1. Stand, put the cursor away from the player, tap Space: the log shows `0x1a5 … 00000103` then `=> 0x1c8` with skill
+   `0x103`; the character rolls about 46 cells towards the cursor in about 1 s and stands at the end. Walk off: the
+   `0x64` echo is at that cell and the player does not jump back. If the roll plays without moving, the record's `0x57fa`
+   is not read (the client logs "base travel distance <= 0").
+2. Walk with WASD and tap Space with the cursor elsewhere: the roll goes the WASD way, then the walk goes on; no snap.
+3. Roll into a wall: note where the client stops against the server's cut.
+4. Hold Space while walking: the roll, then at about 0.5 s the sprint (`0x1d3` with `is_sprinting`); compare the cell
+   reached 1 s later with the echoes (a gap means the controller goes on rolling after `sprint_start`).
+5. Tap Space twice 0.2 s apart: one roll; 0.95 s apart: two rolls back to back.
+6. Roll, then click a monster at once: the punch's `0x1c8` from-cell against where the client stands when it swings.
+7. Boots with movement speed: the roll lengthens by √(1 + increase).
+
 ## Hit timing tool — the client's own hit frame against our `0x1cd` (2026-11-30)
 
 A measuring tool, static work on Steam build 26744644; not yet run live. The server's hit times so far were taken

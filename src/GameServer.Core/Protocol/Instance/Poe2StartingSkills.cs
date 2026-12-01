@@ -9,7 +9,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Punch, the unarmed attack: GrantedEffects MeleeUnarmedPlayer (ActiveSkills player_melee_unarmed, action
 /// Melee 0xb188), GEPL row 40 and GESSPL row 40 at level 1;</item>
 /// <item>the dodge roll: Characters StartingSkill, GEPL row 899 (DodgeRollPlayer, action DodgeRoll 0xed4c), GESSPL
-/// row 905. It is the same for every class.</item>
+/// row 905. It is the same for every class. Its record carries its travel distance (the client's roll does not move
+/// without it, InstanceSessionPoe2.Dodge.cs).</item>
 /// </list>
 /// The unarmed weapon is the class's: Characters WeaponSpeed (606 ms for every class), MinDamage, MaxDamage and
 /// MaxAttackDistance. As in PoE1 the server sends final values in the player's and the attack's stats; the client
@@ -98,7 +99,7 @@ public static class Poe2StartingSkills
         weapon?.Weapon is null
             ? new(PunchId, PunchEffectsPerLevelRow, PunchStatSetsPerLevelRow, MainHandStats(row, weapon))
             : new(PunchId, DefaultAttackEffectsPerLevelRow, DefaultAttackStatSetsPerLevelRow, MainHandStats(row, weapon)),
-        new(DodgeRollId, DodgeRollEffectsPerLevelRow, DodgeRollStatSetsPerLevelRow),
+        new(DodgeRollId, DodgeRollEffectsPerLevelRow, DodgeRollStatSetsPerLevelRow, InstanceSessionPoe2.DodgeRollRecordStats),
         .. weapon is { Weapon: not null, Attack: { } attack }
             ? new GrantedSkillPoe2[] { new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow, MainHandStats(row, weapon), WeaponSetOneSource) }
             : [],
