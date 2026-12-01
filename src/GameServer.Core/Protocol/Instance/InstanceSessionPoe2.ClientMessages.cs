@@ -62,8 +62,11 @@ public sealed partial class InstanceSessionPoe2
             foreach (var (tab, position) in order.Order) _stashTabPositions[tab] = position;
             return [];
         }
+        // The held item dropped (0x2b) or destroyed (/destroy, 0x17): InstanceSessionPoe2.Drop.cs.
+        if (HandleDrop(message, now) is { } dropped) return dropped;
         // The others this wave frames (chat channel joins, the input mode, target lock, the tutorial panel, settings, the
-        // shop's packages, friend answers) need nothing from a single-player server.
+        // shop's packages and its event log, friend answers, the other chat commands, the leave report) need nothing from
+        // a single-player server.
         return Poe2ClientMessages.CanFrame((ushort)(message[0] << 8 | message[1])) ? [] : null;
     }
 

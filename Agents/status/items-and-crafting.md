@@ -399,7 +399,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   league quest flags in the Player are built behind `Game_POE2_BENCHES=1`, not seen live; its two client messages are
   framed. The tools come from the Blacksmith's Chest with `Game_POE2_QUEST_OBJECTS=1` (wave 102), and the hand-in
   runs with either switch.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95, 102, 106.
+  Dropping the cursor item onto the ground outside towns (C→S `0x2b`) puts it at the player's cell, saved off the
+  cursor and picked up again like any drop; the town popup's Destroy (C→S `0x17` command 9, `/destroy`) removes it.
+  Both are unit-tested, not seen live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95, 102, 106, 108.
 
 ## Not working yet
 

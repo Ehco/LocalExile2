@@ -52,21 +52,55 @@ not framed" is code `0x351`.
 | `0x173` | `0x173` | 1 | Esc → Exit to Character Selection | "FourLogOut". The client waits for an answer. PoE1 answers its `0x153` by closing the connection. |
 | `0xbc`, `0x13d`, `0x17a`, `0x221`, `0x35a`, `0x137` | same, `0x357` for `0x35a` | 143, 78, 143, 142, 143, 4 | on entering; the challenges panel | UI and loading notifications. Already framed; ignored. |
 
-No log shows a sort or a destroy, and split stack (`0x99`) has been handled since wave 31. PoE2's inventory panel has
-no sort button, and its cursor item goes back to the inventory instead of being destroyed; no builder was found for
-either. The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live and answered (`0xde`). Charms have no
+No log shows a sort, and split stack (`0x99`) has been handled since wave 31. PoE2's inventory panel has no sort
+button. Dropping and destroying the cursor item were found in wave 108 (below: `0x2b`, and `0x17` command 9). The flask keys (`0x8c`) and the right-click use (`0x70`) were seen live and answered (`0xde`). Charms have no
 use message: they trigger by themselves (waves 92 and 95, `Game_POE2_CHARMS=1`), and a flask key on a charm's cell does
 nothing.
+
+## What the 2026-11-30 logs showed (wave 108)
+
+Every `gateway*.log` of 2026-11-30 in `logs/` (15 files), read for "C→S 0x…. not framed". Wire ids.
+
+| Wire id | Code id | Seen | Size | Example | Context | What it is | Status |
+|---|---|---|---|---|---|---|---|
+| `0x2b` | `0x2b` | 9 (gateway.log 18:45:36–18:45:55) | 3 B | `002B00` | an item taken onto the cursor (`0x2a`) in the main inventory, then clicks outside the panels; the item stayed held and was put back with `0x2c` | Drop the cursor item (builder `0x140171a00`, the click outside the panels; and the gem warning's Drop `0x14019d020`). Route only. | Handled: the item leaves the cursor (`0xde`) and lies at the player's cell (`0x2f7` WorldItem); picked up again as any drop |
+| `0x358` | `0x355` | 26 (in 11 of the 15 logs) | 871 B | `0358 00 0362 0600 …` ("`0x0362` not framed, 868 B dropped") | every area change | Leaving, with its client report: u8 route, u16 BE n (`0x362`), n bytes (u16 6, the 0x360-byte struct of `0x1411ece60`). The writer is vtable slot 1 `0x141f56400`. | Handled; framed whole now (it was framed at 3 bytes, the report left over as "`0x0362`") |
+| `0x362` | `0x35f` | 3 (gateway-stun-session.log 17:01:36, 17:08:09; gateway.log 18:47:14) | 6–8 B | `0362 00 0002 1018`, `0362 00 0003 101818`, `0362 00 0001 11` | after buying cosmetics in the shop, between the shop's `0x1ff` pause requests | The shop's UI event log (builder `0x1406f57b0`, called by the shop's buttons "Points", "Packs", "PurchasePress" …): one byte per event, sent on event `0x28`. u8 route, u16 BE n, n bytes (writer slot 1 `0x141f56bd0`). The builder clears its buffer and waits for nothing. | Ignored (framed) |
+| `0xd0` | `0xd0` | 5 (gateway.log 18:46:00–18:46:01) | 3 B | `00D000` | the town portal | Another wave's (the town portal) | Not handled here |
+
+The catalogue rows of `0x355` and `0x35f` were wrong before: `cs_sigs.py` took the first vtable slot whose first
+8 instructions write the id, which is slot 5 for these two (`2 1 4 1`, `2 1 4 1 1`), while the send helper `0x14212f0f0`
+calls slot 1 (`call [rax+8]`). The script now takes slot 1. The same fault gave wrong writers for `0x2a`, `0x55`,
+`0x67`, `0x74`, `0x102`, `0x2c4` and code `0x303` / `0x310`; the unhandled ones' rows below now show slot 1's writes.
+
+**The drop, from the client's code** (`0x140171a00`, item argument null: the cursor inventory, the local player's
+inventory list entry 12):
+- Only where WorldAreas PVPType is none or row 3; elsewhere nothing happens.
+- An item with reclaimable cosmetic effects is refused with ClientStrings InGameStateCannotDropCosmetic.
+- In a town (IsTown, `+0x14`), a hideout (IsHideout, `+0x12a`) or Site of the Chosen (HASH16 `0xb5be`; `0x3064`
+  and `0x3960` are not WorldAreas on this build), unless the item is a GiftBox (ItemClasses row 89: allowed in towns,
+  not in hideouts), no `0x2b` is sent. A quest item gets a red "QuestItem" line; any other item gets the popup
+  InGameStateCannotDropInTown "You cannot drop that item here. Destroy it instead?" (`0x1401726e0`: Keep / Destroy;
+  with gems or an incubator it warns that they are lost). Destroy (`0x1401728f0`) runs Commands row 8
+  DestroyCursorItem through `0x14211e270`: C→S `0x17`, command 9, no argument.
+- Elsewhere, an item with socketed gems asks "Drop item with gem in it?" (InGameStateWarningDropItemWithGems; fossils
+  and incubators likewise) and sends `0x2b` on Drop (`0x14019d020`); any other item sends `0x2b` at once.
+- After sending, the client only flushes and fires an item-dropped event (`0x140190e00`). The item stays on its cursor
+  until the server's inventory change. ClientStrings ids in the code are the row + 1 (`0x1423cfdc0`).
+
+The cell of the ground item is the server's to choose; ours is the player's cell (as PoE1's server, wave 25). Our server
+refuses a typed `/destroy` of a quest item; the official server's answer to that is not known.
 
 ## The catalogue
 
 | Code id | Wire id | Name | Layout after the id | Builder (first) | Live | Status |
 |---|---|---|---|---|---|---|
 | `0x16` | `0x16` | Chat | u8 route, wstr line | - | 369 | Handled (/points, guild commands; other lines ignored) |
+| `0x17` | `0x17` | ChatCommand | u8 route, u8 command (Commands row + 1), wstr argument (at most 300 characters, 1000 for `0x36`); sent by the chat box's matcher `0x14211cc30` for a Commands row with SendsGenericCommandPacket, and by `0x14211e270` | `0x14022baf0` (+1) |  | Handled (wave 108): command 9 DestroyCursorItem (the town popup's Destroy, or `/destroy`) removes the cursor item; the other commands (/played, /age, /remaining, /deaths, /whois, /itemlevel …) are read and get no answer |
 | `0x1c` | `0x1c` | Heartbeat | u8 route, u32 (changes every send) | - | 173833 | Ignored (every 100 ms; not catalogued: built outside the send helper) |
 | `0x27` | `0x27` | - | writer: `2 1 4 4 4 2 2` | `0x1416fd930` |  | Not handled (catalogued, not seen live) |
 | `0x2a` | `0x2a` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
-| `0x2b` | `0x2b` | - | writer: `2 1` | `0x140171a00` (+1) |  | Not handled (catalogued, not seen live) |
+| `0x2b` | `0x2b` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |
 | `0x2c` | `0x2c` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
 | `0x2d` | `0x2d` | - | writer: `2 1 1 2 8 4 4` | `0x14211ebe0` |  | Not handled (catalogued, not seen live) |
 | `0x35` | `0x35` | - | writer: `2 1 1 4 4 4 4` | `0x140449810` (+3) |  | Not handled (catalogued, not seen live) |
@@ -81,7 +115,7 @@ nothing.
 | `0x48` | `0x48` | RefundAllPassives | u8 route | `0x1409d3ac0` |  | Handled (wave 28) |
 | `0x4b` | `0x4b` | - | writer: `2 1 2` | `0x140c4a350` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x4c` | `0x4c` | - | writer: `2 1 1` | `0x140c16150` (+2) |  | Not handled (catalogued, not seen live) |
-| `0x55` | `0x55` | - | writer: `2 1 2 1 1 1` | `0x14211ec70` |  | Not handled (catalogued, not seen live) |
+| `0x55` | `0x55` | - | writer (slot 1 `0x141f57aa0`): `2 1 c142cc9f00 4 4 c142cc9f00 1 1 1` | `0x14211ec70` |  | Not handled (catalogued, not seen live) |
 | `0x58` | `0x58` | - | writer: `2 1 2` | `0x140332320` |  | Not handled (catalogued, not seen live) |
 | `0x59` | `0x59` | - | writer: `2 1 4 4` | `0x14026c870` |  | Not handled (catalogued, not seen live) |
 | `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x140420716` (+6), `0x140bb5a0f` | 2 | Handled (wave 27; from a town, any of its connections with Game_POE2_LATER_ACTS=1, wave 90) |
@@ -93,13 +127,13 @@ nothing.
 | `0x61` | `0x61` | - | writer: `2 1 4 4 4 4 4 1 1` | `0x142122dd0` |  | Not handled (catalogued, not seen live) |
 | `0x62` | `0x62` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Ignored (wave 87: framed by mode) |
 | `0x63` | `0x63` | DirectionMove | u8 route, compact ints, u8 | `0x142122f4d` | 4941 | Handled (wave 12) |
-| `0x67` | `0x67` | - | writer: `2 1 4 1 1` | `0x1421225c0` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x67` | `0x67` | - | writer (slot 1 `0x141f48370`): `2 1 4 1 5 1 1 1 1 1 1 1 1 1 1` | `0x1421225c0` (+3) |  | Not handled (catalogued, not seen live) |
 | `0x68` | `0x68` | - | writer: `2 1` | `0x1402dfcd0` |  | Not handled (catalogued, not seen live) |
 | `0x6c` | `0x6c` | Resurrect | u8 = the game object's `+0x181` (set before the click, not by the button), u8 0; the death panel `0x1403b42f0`'s button `+0x348` (wave 107) | `0x142122300` | 16 | Handled (wave 23) |
 | `0x70` | `0x70` | UseItem | u8 route, u32 inventory, u32 item | `0x14211f5f0` |  | Handled (flasks wave 32, quest items wave 50) |
 | `0x71` | `0x71` | - | writer: `2 1 4 2 2 4 1 1` | `0x1421251d0` |  | Not handled (catalogued, not seen live) |
 | `0x72` | `0x72` | - | writer: `2 1 4 2 2 4 1 1 4` | `0x142125250` |  | Not handled (catalogued, not seen live) |
-| `0x74` | `0x74` | - | writer: `2 1 1 4` | `0x142106b30` |  | Not handled (catalogued, not seen live) |
+| `0x74` | `0x74` | - | writer (slot 1 `0x141f498b0`): `2 1 4 2 2 1 4` | `0x142106b30` |  | Not handled (catalogued, not seen live) |
 | `0x75` | `0x75` | - | writer: `2 1 4 1` | `0x140237c10` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x76` | `0x76` | - | writer: `2 1 4` | `0x140238570` (+3) |  | Not handled (catalogued, not seen live) |
 | `0x77` | `0x77` | - | writer: `2 1 4` | `0x1409206d5` (+1) |  | Not handled (catalogued, not seen live) |
@@ -235,7 +269,8 @@ nothing.
 | `0x19e` | `0x19e` | - | writer: `2 1 1` | `0x142104cb0` |  | Not handled (catalogued, not seen live) |
 | `0x1a1` | `0x1a1` | - | writer: `2 1` | `0x140fd0ca0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x1a5` | `0x1a5` | UseSkill | u8 route, u32 skill, u16 flags, ... target or cell | `0x14211ef20` | 1700 | Handled (wave 21 on) |
-| `0x1a6` | `0x1a6` | UseSkillAt | u8 route, 3 × u32 | `0x140184cc0` (+1) |  | Not handled (not seen live) |
+| `0x1a6` | `0x1a6` | UseSkillAt | u8 route, i32 x, i32 y (absolute cell), u32 skill; the input action `0x1401863a0` sends it instead of `0x1a5` when its byte `+0x211` has bit 0 (vtable `0x1434fb6c8`) | `0x140184cc0` (+1) |  | Handled (wave 84: framed at 15 bytes, taken as a re-aim of the held skill; not seen live) |
+| `0x1a7` | `0x1a7` | UseSkillOnObject | u8 route, u32 object, u32 skill (vtable `0x1434fb8a0`); the object branch of the same input action | - |  | Handled (wave 84: framed at 11 bytes, taken as a re-aim onto the object; not seen live) |
 | `0x1a8` | `0x1a8` | Aim | u8 route, i32 dx, i32 dy, u32 skill | `0x14211f1f3` | 3193 | Handled (re-aim of a held use) |
 | `0x1a9` | `0x1a9` | AimAtCell | u8 route, i32 x, i32 y, u32 skill (absolute cell) | - |  | Handled (framed by wave 87; wave 84's hold handler takes it as the relative 0x1a8) |
 | `0x1aa` | `0x1aa` | AimAtObject | u8 route, u32 object, u32 skill | - | 19 | Handled (framed by wave 87; wave 84's hold handler: the hold goes on at the monster, also through a heavy stun; with `Game_POE2_HELD_RETARGET=1` answered with S→C `0x1cb`, see below) |
@@ -298,7 +333,7 @@ nothing.
 | `0x2af` | `0x2af` | - | writer: `2 1 4` | `0x140e44f4d` |  | Not handled (catalogued, not seen live) |
 | `0x2b8` | `0x2b8` | - | writer: `2 1 4 4 4` | `0x140480420` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x2c3` | `0x2c3` | - | writer: `2 1 4 1` | `0x140e2e906` (+2) |  | Not handled (catalogued, not seen live) |
-| `0x2c4` | `0x2c4` | - | writer: `2 1 1` | `0x142125b50` |  | Not handled (catalogued, not seen live) |
+| `0x2c4` | `0x2c4` | - | writer (slot 1 `0x141f54770`): `2 1 1 ? 1 1` | `0x142125b50` |  | Not handled (catalogued, not seen live) |
 | `0x2c9` | `0x2c9` | - | writer: `2 1 4 2` | `0x142126df6` |  | Not handled (catalogued, not seen live) |
 | `0x2cd` | `0x2cd` | - | writer: `2 1` | `0x140df9320` |  | Not handled (catalogued, not seen live) |
 | `0x2d0` | `0x2d0` | - | writer: `2 1 2 4 4 2 2 4 4 1` | `0x14042e9d0` |  | Not handled (catalogued, not seen live) |
@@ -315,8 +350,8 @@ nothing.
 | `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`, sent on another connection) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x2f1` | `0x2f1` | - | writer: `2 1 4` | `0x140d02b20` |  | Not handled (catalogued, not seen live) |
 | `0x2fe` | `0x301` | - | writer: `2 1 c141d08330 1 1` | `0x14211cc30` |  | Not handled (catalogued, not seen live) |
-| `0x303` | `0x306` | - | writer: `2 1 1 1 4` | `0x142108110` |  | Not handled (catalogued, not seen live) |
-| `0x310` | `0x313` | - | writer: `2 1 4 4 1 1 1 1` | `0x14215c790` |  | Not handled (catalogued, not seen live) |
+| `0x303` | `0x306` | - | writer (slot 1 `0x141f55b40`): u8 route, u8, then a u16-counted blob | `0x142108110` |  | Not handled (catalogued, not seen live) |
+| `0x310` | `0x313` | - | writer (slot 1 `0x141f58320`): `2 1 2 2 ?` | `0x14215c790` |  | Not handled (catalogued, not seen live) |
 | `0x31a` | `0x31d` | - | writer: `2 1 4 1` | `0x140a6f0c0` |  | Not handled (catalogued, not seen live) |
 | `0x31c` | `0x31f` | CrossplaySetting | u8 route, u8 allowed (option "crossplay_disabled", negated) | `0x14101c320` |  | Ignored (wave 87) |
 | `0x31e` | `0x321` | ClientErrorReport | u8 route, u16 n, n ASCII ("Buffer Underflow") | `0x1401102b0` | 5 | Handled (wave 87: logged) |
@@ -330,13 +365,13 @@ nothing.
 | `0x346` | `0x349` | - | writer: `2 1 4` | `0x140310e00` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x351` | `0x354` | TutorialHintPanel | u8 route | `0x140f28e30` | 286 | Ignored (wave 87) |
 | `0x353` | `0x356` | - | writer: `2 1 1` | `0x140d05970` |  | Not handled (catalogued, not seen live) |
-| `0x355` | `0x358` | Leaving | u8 route, then a client report of about 868 bytes (struct 0x1411ece60) | `0x14212f340` | 70 | Handled (only the id is read; the report is dropped with the read) |
+| `0x355` | `0x358` | Leaving | u8 route, u16 BE n, n bytes: u16 6 and the 0x360-byte client report (struct `0x1411ece60`; writer slot 1 `0x141f56400`); 871 bytes live | `0x14212f340` | 96 | Handled (framed whole by wave 108; the report is not read) |
 | `0x356` | `0x359` | - | writer: `2 1` | `0x140110480` |  | Not handled (catalogued, not seen live) |
 | `0x357` | `0x35a` | AreaReady | u8 route | `0x140ba82e0` | 143 | Ignored (on entering) |
 | `0x359` | `0x35c` | - | writer: `2 1 4 4 1 1` | `0x1421082c0` |  | Not handled (catalogued, not seen live) |
 | `0x35a` | `0x35d` | - | writer: `2 1 4 4` | `0x14025d830` |  | Not handled (catalogued, not seen live) |
 | `0x35b` | `0x35e` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9362` (+3) |  | Not handled (wave 105) |
-| `0x35f` | `0x362` | ShopAnalytics | u8 route, u32, u8, u8 (MTXOpen / MTXClose / "Buying pack") | `0x1406f57b0` | 8 | Not handled (not seen: the "0x362" in the logs is the 0x358 report) |
+| `0x35f` | `0x362` | ShopEventLog | u8 route, u16 BE n, n event bytes (the shop's buttons append one byte each; event `0x28` sends; writer slot 1 `0x141f56bd0`) | `0x1406f57b0` | 3 | Ignored (wave 108: framed; the builder waits for nothing) |
 | `0x360` | `0x363` | - | no C→S builder on this build (wave 93) | - |  | Not framed |
 | `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
 | `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
@@ -439,8 +474,8 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
   - Wave 101: the two u16 are the node and its chosen option (or 0), as in `0x46`. Still to see live: which tree
     screen is mode 2, and mode 1 (`0x46` / `0x47` on the `[+0x1b0]` connection); the ascendancy selector's opening
     message for `0x41`.
-- **The leave report (`0x355`).** Its 868 bytes are not read. Read them to learn what the report carries; its size
-  suggests performance figures.
+- **The leave report (`0x355`).** Framed whole since wave 108 (u16 n, then u16 6 and 0x360 bytes); its contents are
+  not read. Read struct `0x1411ece60` to learn what it carries; its size suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind
   `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
   caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
