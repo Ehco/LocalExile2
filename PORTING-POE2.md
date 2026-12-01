@@ -8542,7 +8542,20 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   Equipment (wands, staves, sceptres, foci, rings, amulets; 12 lines): "magic items merchant" (classes medium confidence).
 - Finn: Gamble, every gamble base of a released class with a base to become; bought once. A bought gamble base
   becomes a random base of its stem (`FourBodyStrGamble` → `FourBodyStr1`, `2` …; not the hybrids), at the character's
-  level, 70 % magic, 27 % rare, 3 % unique from the pool (else rare) — the odds are ours, low.
+  level, 70 % magic, 27 % rare, 3 % unique from the pool (else rare) — the odds are ours, low (Finn's
+  NPCVendorDialogue has a GambleNormal row beside Magic / Rare / Unique, so the game's gamble can also give a normal
+  item; the shares are not in the data).
+  **A gamble line has no stats, by the data** (seen live 2026-12-01: names, art and prices, no mods, requirements or
+  properties, while Una's and Renly's lines show theirs). Each gamble base is a BaseItemTypes row of ItemClasses 62
+  `HiddenItem` with InheritsFrom `Metadata/Items/Item` and no `.it` file of its own; `Item.it` declares only `Base`
+  (client `RenderItem`), so the item has no Mods component (no item level, requirement, rarity or mods) and no
+  Armour / Weapon values, and its art is its class's first base (`FourOneHandSwordGamble` uses `FourOneHandSword1`'s
+  ItemVisualIdentity). The blob is the type, the flags and Base with its price, which is all the type can carry
+  (`VendorsPoe2Tests.A_gamble_line_is_its_base_alone_with_the_price`). The client's "A random {0}" texts
+  (ClientStrings HiddenItemOfRarity / OfClass / OfBaseType, ids 0x167f–0x1681, built by `0x14269da60` from the tooltip
+  `0x1425e4ed0`) come from an item's Imprint component (`0x141d0a740`: kind +0x58 — 2 ItemClassCategories,
+  3 BaseItemTypes, 4 rarity — and index +0x5c), which the gamble bases do not have, so their tooltip is name and price
+  only. Renly's and Una's rolled lines are whole items (Mods, Armour / Weapon), made as ground loot is.
 - Rolled lines: different bases of the classes the character's level reaches, item level = the character's level,
   40 % magic (ours, low; campaign vendors sell normal and magic), identified, priced at `ItemValue`, sold once (the line
   leaves the tab, S→C `0xde` with the id removed). At a level up a third of the lines reroll (`Refresh`, ours: "vendors
@@ -8584,8 +8597,8 @@ data; wave 67's numbers stand).
 1. Renly → "Buy or Sell Items": two tabs of weapons and armour, some blue; the tooltip's price matches the window's.
    Buy one: it leaves the tab and the gold drops by its price. Level up, open again: about a third changed.
 2. Una: Scrolls of Wisdom at 25, flasks, then caster weapons and jewellery; `0xaf` row 13. Finn: "Random Ring" and the
-   other gamble bases; buying one gives a magic or rare item of its class (note the tooltip before the buy: whether
-   the client expects the gamble base to show its own name and art).
+   other gamble bases, each with its name, its class's art and its price and no stats (seen live 2026-12-01; see the
+   Finn bullet above); buying one gives a magic or rare item of its class with its stats.
 3. Una → "Disenchant Items": a normal item is refused; a magic item shows one Transmutation Shard on her side; Accept
    gives it and closes the window. Note what the client's Disenchant panel sends if it is not `0xd3` / `0xd7`.
 4. With a boss spawned later: its quest item drops once; picking it up shows the quest tracker's change.
