@@ -5748,10 +5748,50 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
   / 1000 s. A hit without `0x400` or a heavy stun plays no flinch.
 - **A player is immune to heavy stun** (`0x141e575c0`, `0x141e578b5`–`0x141e57938`, kept in the lambda's immune flag):
   an Actor whose type has a Player component (ActorType `+0xe8`, the "Player" index set at `0x141e4ae4d`, -1 for a
-  monster) unless `player_is_not_inherently_immune_to_heavy_stun` (`0x6667`), Actor `+0x2a1` bit `0x40` (set / cleared
-  by `0x1419eadc0` / `0x1419eadf0`, vtable `0x1434148b0`, unnamed), `+0x2a2` bit 8 with `+0x4a0` (`0x141e5ef30`),
-  `all_hits_stun_you` without `must_sprint`, or its own hit with `self_hits_apply_heavy_stun`; `cannot_be_heavy_stunned`,
-  `is_player_minion` and a heavy stun in progress always protect. The lambda then returns before the gain: no build-up.
+  monster) unless `player_is_not_inherently_immune_to_heavy_stun` (`0x6667`), Actor `+0x2a1` bit `0x40`, `+0x2a2` bit 8
+  with `+0x4a0`, `all_hits_stun_you` without `must_sprint`, or its own hit with `self_hits_apply_heavy_stun` (`0x69c2`);
+  `cannot_be_heavy_stunned`, `is_player_minion` (`0x482`) and a heavy stun in progress always protect. The lambda then
+  returns before the gain: no build-up, and a full byte does nothing. What lifts it is below.
+- **When a player can be heavy-stunned** (the client's own states, and where the stats come from):
+  - *Actor `+0x2a1` bit `0x40` is an action's shield window.* `0x1419eadc0` / `0x1419eadf0` are slots 20 / 21 of the
+    vtable `0x143414810` (no RTTI; destructor `0x1419eaba0` clears the bit too), a 0x18-byte action helper (`+8` the
+    action, `+0x10` on) built by the factory `0x1419efaf0`, which static init (`0x14011b78d`) keeps at `0x1445f1db8`. Only
+    five action constructors read it; each pushes the helper into its action's list `+0x2e8` (tag `0xe`) and keeps it in
+    a field. Their names come from the action registry `0x14198dcd0` (name → FNV-1a folded to 16 bits, the id the base
+    constructor `0x141a152d0` / `0x141a455a0` gets) and ActionTypes.datc64; the skills from ActiveSkills.ActionType:
+
+    | Action (hash) | Constructor | Skills (ActiveSkills row) | Set | Cleared |
+    |---|---|---|---|---|
+    | ShieldBlock (`0xffec`) | `0x141576ec0` | Raise Shield `shield_block` (747), Kinetic Bash `hazardous_holdout` (748) | start (`+0x1a0` `0x141c7a130`) | contact (`+0x7b8` `0x141c7a230`) |
+    | Parry (`0xe1f0`) | `0x1415a1f70` | Parry `parry` (941) | start (`0x141a25790`) | `end_parry` (`0xc8e6`, `+0x200` `0x141a258e0`; 0.3 s into `GP_buckler_parry_base_01`), else its end (`+0x168` `0x141a25920`) |
+    | ChannelShieldCharge (`0xcff7`) | `0x141c1e470` | Shield Charge `channel_shield_charge` (6) | `begin_block` (`0xc354`, 0.416 s into `GP_shield_charge_start_base_01`; `+0x888` `0x141c20c10` from `0x141c1ec70`) | `end_block` (`0xaab9`, end clip; `+0x890`), its finish (`+0x30`, `+0x2c0`) |
+    | ShieldDrum (`0xd8b1`) | `0x141486950` | Resonating Shield `resonating_shield` (749) | start (`0x141c7e9a0`) | end (`0x141c7ec00`) |
+    | RuneWard (`0xb086`) | `0x141410940` | Runic Reprieve `runic_reprieve` (1138) | start (`0x1419c3310`) | contact (`0x1419c33f0`) |
+
+    The action slots: `+0x1a0` is the action's start (the base `0x141a4a500`; called per repeat by `0x141a487a0`),
+    `+0x168` its end, `+0x200` the animation-event reaction (`0x141a48fd0`), which calls `+0x7b8` on `contact`
+    (`0x9b8d`, `0x141a493ef`). The event names were matched by their hash (FNV-1 folded, `| 0x8000`) against the
+    `.atl` timelines. ShieldBlock's factory `0x1414842d0` builds a mine, trap or totem action instead for a skill with
+    `is_remote_mine`, `is_trap` or `is_totem` (no window there). The client sets all of this itself when it plays the
+    action, so in lockstep from the server's `0x1c8`: no message or stat is needed.
+  - *Actor `+0x2a2` bit 8 with `+0x4a0` is riding a mount.* `0x141e5ef30` is the ClientActor's vtable `+0x210` (the ride:
+    `+0x4a0` the mount entity, bit 8 on the rider, bit `0x10` and `+0x4a0` back on the mount; it reads `is_a_mount` and
+    "Pathfinding"), called from the Actor's creation state reader `0x142156c70` (`0x142157ad2`) and the frame update
+    `0x141e50ec0`. The mounts are `Metadata/Monsters/Mounts/Rhoa/*MountPlayerSummoned.ot` (`is_a_mount`), skills Rhoa
+    Mount `summon_rhoa_mount` (ActionTypes SummonRhoaMount, MountMinion, DismountMinion, ToggleMountMinion). The server
+    has no mounts.
+  - *The stats* (every table column that refers to Stats, build 26744644): `player_is_not_inherently_immune_to_heavy_stun`
+    comes only from the buff `runic_fortress` (BuffDefinitions 3142, with `passive_block_does_not_prevent_heavy_stun_build_up`)
+    and Queen's Procession's stat set (GrantedEffectStatSets 8281 `QueensProcessionReservationPlayer`, with
+    `self_hits_apply_heavy_stun`; buff `queens_procession_reservation` 3212); no mod, passive or map. `all_hits_stun_you`
+    only from the buff `sprint_heavy_stunnable` (2853) and `must_sprint` only from `minimum_sprint_period` (2758): a
+    sprinting player is heavy-stunnable once the minimum sprint is over (Character.ot `dodge_roll_sprint_minimum_time_ms
+    = 100`, `sprint_end_stun_linger_duration_ms = 200`). These are server buffs: the client is heavy-stunnable then only
+    if the server sends the stats.
+  - *The bar during these actions.* All six skills' stat sets have `active_skill_does_not_decay_heavy_stun_during_action`
+    (the decay `0x141e50ec0` skips while the current action has it, `0x141e52ff2`, key `0x478e`) and
+    `active_skill_heavy_stun_decay_after_action_delay_ms = 2000` (put into the decay timer `+0x4bc` at the action's end,
+    `0x141e538fa`, key `0x478f`).
   The light stun is dropped (`0x141e57f1d`) when the target is heavy-stunned or electrocuted (`+0x2a3` bits 0, 2), in an
   action its vtable says cannot be interrupted (`+0x2f0`, `+0x260`, `+0x270`), or has `cannot_be_stunned`,
   `virtual_cannot_be_light_stunned`, `keystone_unwavering_stance`.
@@ -5794,13 +5834,17 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
 - **The player's stun is the client's own** (`InstanceSessionPoe2.Stun.cs`; `HitOnPlayer` / `CarryPlayerStun`, called
   where a monster's, boss's or kit area's `0x1cd` on the player is built, the damage dealt first): a light stun goes out
   as the hit's flag `0x400` and 500 ms (`StunPoe2.WithLightStun`), so the client plays its directional flinch; no `0x1fc`
-  on the player. The player is heavy-stunnable only as the client allows (`StunPoe2.PlayerHeavyStunnable`: the two stats;
-  `PlayerHeavyStunnableOverride` for tests): then it builds up and a full bar sends the player's
+  on the player. The player is heavy-stunnable only as the client allows (`StunPoe2.PlayerHeavyStunnable(now)`: the
+  stats, and the action window of `StunPoe2.WindowOf`, followed from each player `0x1c8` in `NotePlayerActions`
+  (`NoteHeavyStunWindow`): open from the action's start plus Shield Charge's 0.416 s, closed at Parry's 0.3 s, the
+  action's end (`_attackFreeAt`, so a move's cancel too), the next action, or a stun; no mount;
+  `PlayerHeavyStunnableOverride` for tests). During an action with the no-decay flag the player's poise does not decay,
+  nor for the stat's delay after it (`Poise.NoDecayUntil`). Then it builds up and a full bar sends the player's
   `base_heavy_stun_duration_ms` 3000 (`0x1d3`, all three lists) before the hit with byte `0xff` (`StunPoe2.WithHeavyStun`),
   held 3 s with `is_heavy_stunned`. Otherwise it builds nothing, as the client's bar. The player's light stun threshold
   grows 50 % per stun in the past 4 s; its decay is Character.ot's (2 s, 50 %/s). Both stuns, as the client's
   InterruptActionsForDuration, end the attack in progress and the walk and drop skill uses until they end; a held
-  skill's hold goes on after. Tests: `StunPoe2Tests` (15), one in `RangedMonstersPoe2Tests`; the two held-skill stun tests
+  skill's hold goes on after. Tests: `StunPoe2Tests` (15), `HeavyStunWindowPoe2Tests` (8), one in `RangedMonstersPoe2Tests`; the two held-skill stun tests
   now set the override and expect 3 s.
 
 **To check live** (`Game_POE2_STUN=1`, `Game_POE2_TRACE=1`).
@@ -5812,6 +5856,12 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
    … doesn't have the animation" line for IntFour; no heavy stun. With `scripts/re/frida/poe2-trace-stun.js`: per
    light stun a "react" (flags & 0x400, ms 500) and an "interrupt" (row 146–149, mode 3, ran true); every "bar" on the
    player has immune 1, and "window" shows which actions lift it (`+0x2a1` bit `0x40`).
+   The windows: use Raise Shield, Parry, Shield Charge, Resonating Shield (and Runic Reprieve, Kinetic Bash) near a
+   zombie pack with the script running. Each use gives a "window" on with that skill's id; compare its time and the
+   "off" with the gateway's `0x1c8` of that skill: on at once (Shield Charge about 0.416 s later), off at Parry's
+   `end_parry` (0.3 s), a bash's contact, or the action's end. If the times scale with attack speed, `WindowOf`'s
+   seconds need the action's speed. A heavy-stunning hit during a window: the "bar" has immune 0 and the HeavyStun
+   animation plays for 3 s; outside one, immune 1.
 4. A stun while the player dodge-rolls or channels: if the client drops it (no "interrupt", the action goes on), the
    server's 0.5 s hold is wrong for that action; the action's `+0x260` / `+0x270` / `+0x2f0` would then need modelling.
 5. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
@@ -5819,8 +5869,12 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
 **Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback; stun timers are
 not shifted by a pause. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
 their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
-needs the hit rebuilt at the attack sites). The player's heavy stun windows (`+0x2a1` bit `0x40`, `+0x2a2` bit 8) are
-not modelled; a melee hit sent with its swing (`Game_POE2_MONSTER_HIT_SYNC=1`) carries no stun.
+needs the hit rebuilt at the attack sites). The windows' event times are not scaled by the action's speed, and a
+ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
+action's end. Mounts are not served. The sprint's buffs (`sprint_heavy_stunnable`, `minimum_sprint_period`) are not
+sent, so a sprinting player stays immune on both sides (the sprint code's to add, with the 100 / 200 ms of Character.ot).
+Blocked hits during the shield actions are not modelled (they hit). A melee hit sent with its swing
+(`Game_POE2_MONSTER_HIT_SYNC=1`) carries no stun.
 
 ## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)
 
