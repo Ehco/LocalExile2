@@ -41,6 +41,8 @@ public sealed partial class InstanceSessionPoe2
         // The action sequence of the swing or throw in progress (its 0x1c8's; its melee hit 0x1cd carries it).
         public ushort SwingSequence = NoActionSequence;
         public CombatMeasurementPoe2.Link? Trace;
+        // The swing's hit on the player goes queued, two frames before its contact (MonsterHitSync).
+        public bool HitQueued;
     }
 
     /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
@@ -191,7 +193,8 @@ public sealed partial class InstanceSessionPoe2
                 if (s.Walk.Stop(now) is { } frozen) yield return SendWalk(MonsterId(i), s.Walk, frozen, now);
                 continue;
             }
-            if (s.Hit is double hitAt && now >= hitAt)
+            // A queued hit is decided and sent two frames before its contact (InstanceSessionPoe2.AnimationClock.cs).
+            if (s.Hit is double hitAt && now >= hitAt - (s.HitQueued ? QueuedHitLeadSeconds : 0))
             {
                 using var ancestry = measure?.Enter(s.Trace);
                 s.Hit = null;
@@ -240,13 +243,15 @@ public sealed partial class InstanceSessionPoe2
                 s.SwingSequence = NextActionSequence(MonsterId(i));
                 s.Trace = measure?.Emit("monster_action", now, MonsterId(i), s.Target ?? PlayerId,
                     new { sequence = s.SwingSequence }, attack.SkillId, action: true);
-                if (ClockedAction(monster, AnimationKeyOf(monster, variety.AttackEffect), at, foe, attack.AttackMs, melee: true,
+                s.HitQueued = false;
+                if (ClockedHit(monster, AnimationKeyOf(monster, variety.AttackEffect), at, foe, attack.AttackMs, melee: true,
                         s.SwingSequence) is { } clocked)
                 {
                     // The clip the client plays: its contact and its length, at the monster's action speed.
                     (s.Clock, s.ClockContact, s.ClockDuration) = (new ActionClock(now, slow), clocked.Contact, clocked.Duration);
                     s.Hit = s.Clock.Deadline(clocked.Contact);
                     s.FreeAt = s.NextDecision = s.Clock.Deadline(clocked.Duration);
+                    s.HitQueued = QueuesHit(i, clocked.ByContactEvent, s.Target);
                 }
                 else
                 {
@@ -257,7 +262,6 @@ public sealed partial class InstanceSessionPoe2
                 }
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, foe.X, foe.Y,
                     attack.SkillId, MonsterActionFlags, s.Target ?? PlayerId, s.SwingSequence);
-                if (s.Target is null && SwingHitOnPlayer(i, at, player) is { } synced) yield return synced;
                 if (s.Target is null) foreach (var m in AlertMinions(i, now)) yield return m;
                 continue;
             }
@@ -267,7 +271,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
                 foreach (var m in ResyncIfDrifted(i, now)) yield return m;
-                (s.SwingFrom, s.AimAt, s.Throw) = (at, player, true);
+                (s.SwingFrom, s.AimAt, s.Throw, s.HitQueued) = (at, player, true, false);
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
                 s.SwingSequence = NextActionSequence(MonsterId(i));
@@ -385,7 +389,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player, double now)
     {
         if (_playerLife <= 0 || Distance(_monsterStates[i].SwingFrom, player) > MonsterReach(i) + DodgeSlack) return [];
-        return MeleeHitOnPlayer(i, _monsterStates[i].SwingFrom, player, DamagePlayer(Weakened(i, attack, now), now, i));
+        return MeleeHitOnPlayer(i, _monsterStates[i].SwingFrom, player, DamagePlayer(Weakened(i, attack, now), now, i),
+            queued: _monsterStates[i].HitQueued);
     }
 
     /// <summary>Whether a monster's melee hit on the player also sends the action hit (S→C 0x1cd from the monster), which
@@ -393,32 +398,20 @@ public sealed partial class InstanceSessionPoe2
     /// it off). Without it only the life update (0x1cf) told the client.</summary>
     public static bool MonsterHitEvent { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_EVENT") != "0";
 
-    /// <summary>Whether the melee hit's action hit goes with the swing's start, matched to the monster's action (0x1cd with
-    /// the sequence 0xffff, as the player's own attacks send it), so the client plays the hit's sound and flinch at the
-    /// swing's own contact frame instead of when the server applies the damage (live 2026-11-30: some hits sounded late,
-    /// where the contact time is a guess). The damage still lands at the server's contact time, in reach; a swing walked
-    /// out of may then sound without damage. Off by default: live 2026-11-30 the matched hit played at once (too early),
-    /// so the action's sequence does not hold it to the contact frame. Env Game_POE2_MONSTER_HIT_SYNC=1 turns it on.</summary>
-    public static bool MonsterHitSync { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_SYNC") == "1";
-
-    // The swing's action hit on the player, sent with its 0x1c8 (MonsterHitSync); null when it goes with the damage.
-    private byte[]? SwingHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player) =>
-        MonsterHitEvent && MonsterHitSync
-            ? InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
-                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y))
-            : null;
-
-    // The action hit before the damage, when the hit landed (not evaded or blocked: DamagePlayer then sends nothing),
-    // unless it went with the swing's start (MonsterHitSync).
-    private IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage)
+    // The action hit before the damage, when the hit landed (not evaded or blocked: DamagePlayer then sends nothing).
+    // Queued (MonsterHitSync), the client holds it for the swing's own contact frame.
+    private IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage,
+        bool queued = false)
     {
         var sent = DamageCarryingStun(damage);
-        if (MonsterHitEvent && !MonsterHitSync && sent.Count > 0)
+        if (MonsterHitEvent && sent.Count > 0)
         {
             // The hit carries the stun the damage put on the player (InstanceSessionPoe2.Stun.cs) and the swing's own
             // action sequence (real monster sequences, Game_POE2_ACTION_SEQUENCES).
+            var sequence = MeleeHitSequence(i);
             sent.InsertRange(0, CarryPlayerStun(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
-                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: MeleeHitSequence(i))));
+                InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: sequence,
+                applyNow: !(queued && sequence is not null))));
         }
         return sent;
     }

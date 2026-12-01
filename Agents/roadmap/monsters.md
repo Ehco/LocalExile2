@@ -76,3 +76,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   what helps.
   Map the client's PoE2 body test (PoE1's `0x141e61540` equivalent) to replace the circle radii, and check whether the
   PoE2 Move action uses the 100-expansion pathfinder; knockback is not sent yet.
+  Live 2026-12-01 the client walked 280 of 870 monster swings into range before swinging (StartAction left them not
+  current and asked Run; median 230 ms, up to 2 s): map the client's attack range test (StartAction `0x141e4d4d0`, its
+  queue `0x141e4ef20`) so the server swings only where the client does; until then those hits' life update is early
+  (PORTING-POE2.md, "Monster hits on the client's contact frame", Open).
