@@ -15,6 +15,9 @@
       in the client's bundles, so the name is the only hint);
     - "parts": a move's triggered skills (the parts sharing the most words of their Ids with it);
     - "projectile": {"id", "speed", "radius"} through monster_projectile_variation (as monster_varieties.py's ranged);
+      a mortar's ("monster_mortar", "monster_mortar_attack") through its skill_behaviour_variation, the MonsterMortar
+      row's Id (+ "mortar": that Id; the Flesh Larva's 1000, Metadata/Projectiles/HuhuGrubLarvaeMortar, 750 units/s).
+      The client draws these projectiles itself from the monster's 0x1c8 (Projectile.ot: BaseEvents no_serialise);
     - "spell": {"be", "inc", "min", "max"}: the main stat set's BaseEffectiveness, DamageIncrementalEffectiveness and
       the float spell damage factors summed over the damage types (Poe2BossesLate's monster spell formula reads them);
     - "summon": {"variety", "count"}: alternate_minion's SummonedSpecificMonsters variety and
@@ -49,6 +52,9 @@ TYPES = ["physical", "fire", "cold", "lightning", "chaos"]
 # fired by its empty action, the scarecrow's slam after its leap).
 SELF_STARTED = {"melee", "blade_flurry", "shield_charge", "table_charge", "dash_to_target", "dash_attack_to_target",
                 "leap_slam", "despair", "temporal_chains", "enfeeble", "vulnerability"}
+# The ActiveSkills kinds of the client's MonsterMortar action class (ActionTypes "MonsterMortar", id 0x8af4, registered
+# at 0x141448d25 with its factory 0x14144a770 and resource list 0x141538b40).
+MORTARS = {"monster_mortar", "monster_mortar_attack"}
 # Word prefixes of effect Ids (the kind abbreviations) that say nothing about which move a part belongs to.
 PREFIXES = {"EAA", "EAS", "GA", "GS", "DTT", "MPW", "MPS", "MPA", "SO", "CGE", "TB", "GPS", "GPA", "MAAS", "MAS", "MD",
             "EDS", "EDA", "SSM", "EG", "Empty", "Action", "Attack", "Spell", "Monster", "Triggered", "Trigger", "Impact"}
@@ -131,6 +137,7 @@ def main():
     projectiles = dat.table("Projectiles")
     variations = {"attack": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileAttack")},
                   "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
+    mortars = {r["Id"]: r["Projectile"] for r in dat.table("MonsterMortar") if r["Projectile"] is not None}
     summoned = {r["Id"]: mv[r["MonsterVarietiesKey"]]["Id"] for r in dat.table("SummonedSpecificMonsters")
                 if r["MonsterVarietiesKey"] is not None}
     misc_by_hash = {r["HASH32"]: r for r in dat.table("MiscAnimated")}
@@ -179,6 +186,15 @@ def main():
             if p is not None:
                 out["projectile"] = {"id": projectiles[p]["Id"], "speed": projectiles[p]["ProjectileSpeed"],
                                      "radius": projectiles[p]["CollisionRadius"]}
+        if a in MORTARS:
+            # The shell: the MonsterMortar row whose Id is the skill's skill_behaviour_variation (stat 0x1733: the skill stat
+            # builder writes GrantedEffects +0x9b, schema SkillID, at 0x141e9699f; the MonsterMortar action reads it in
+            # its resource list 0x141538b40 and its row lookup 0x141beb1b0, "MonsterMortar Variation not recognized").
+            variation = constants.get("skill_behaviour_variation", e["SkillID"])
+            p = mortars.get(variation)
+            if p is not None:
+                out["projectile"] = {"id": projectiles[p]["Id"], "speed": projectiles[p]["ProjectileSpeed"],
+                                     "radius": projectiles[p]["CollisionRadius"], "mortar": variation}
         if first_set and s is not None:
             floats = dict(zip([stat_ids[k] for k in first_set["FloatStats"] or []], first_set["FloatStatsValues"] or []))
             lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)

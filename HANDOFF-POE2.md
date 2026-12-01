@@ -118,6 +118,10 @@ dotnet test tests/GameServer.Data.Tests -c Debug
   - `scripts/dev/poe2_walk_compare.py`: compares the Gateway's echoes with that log.
   - `scripts/re/frida/poe2-hit-timing.js` + `scripts/re/poe2/hit_timing_report.py`: when each attack's hit plays in
     the client (its own animation event) against when our `0x1cd` plays, both directions (step 6 below).
+  - `scripts/re/frida/poe2-projectile-trace.js`: where a monster's projectile is made on the client, or where the
+    client gives up on it (the contact event, ProjectileAction OnContact, the count, the volley, the spawn, the entity,
+    MonsterMortar's cell). Run it like the hit-timing tool (`--log logs/projectile-trace.log`). PORTING-POE2.md,
+    *Monster projectiles and other delivered effects*.
   - `scripts/re/frida/poe2-crash.js`: the crash catcher. Where the client dies (the faulting VA, registers, a
     backtrace) and the last 200 S→C messages it took, the buff messages with their decoded fields (step 7 below).
   - `scripts/re/poe2/position_drift.py`: from the Gateway logs alone (`Game_POE2_TRACE=1`, the position patch on), how
@@ -217,12 +221,16 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      (123 monsters, 303 skills). It exists here. Since 2026-11-30 a delayed blast also carries `released` (its effect's
      MiscAnimated, .ao, detonation and length; only the Vile Hag's UrchinCollectorDelayedBlast today), which the script
      reads from the effect's .ao through `animation_clips.py`; an older file still loads, and the blast then hits at the
-     cast's contact as before (PORTING-POE2.md, "Hit timing from animation data", *Released effects*).
+     cast's contact as before (PORTING-POE2.md, "Hit timing from animation data", *Released effects*). Since 2026-12-01
+     a mortar carries its shell as `projectile` (+ `mortar`, the MonsterMortar Id its `skill_behaviour_variation`
+     names: the Flesh Larva's 1000, 750 units/s); an older file flies it at 40 cells/s. Rerun after pulling.
    - **Animation clips** (hit timing): after `monster_varieties.py` (it reads `monster-varieties.json` and
      `-later.json` when present), `python scripts/re/poe2/animation_clips.py ["<install>\Bundles2"]` (or `POE2_BUNDLES`)
      writes `data/poe2/animation-clips.json` (645 varieties, 741 rigs, 16866 clips, 2.5 MB; a few minutes on a cold
      cache). Without it every hit keeps the earlier timing and the Gateway's startup line says so. Rerun it after a game
-     update or a new variety (PORTING-POE2.md, "Hit timing from animation data").
+     update or a new variety (PORTING-POE2.md, "Hit timing from animation data"). Since 2026-12-01 a variety's
+     MonsterVarieties `Stance` block of its ACT is read over the top-level keys (the Flesh Larva's SpellProjectile exists
+     only in `stance2`; 17830 clips): rerun after pulling.
    - **Player clips** (the player's hit timing): `python scripts/re/poe2/player_clips.py` (with `POE2_BUNDLES`) writes
      `data/poe2/player-clips.json` (the six class ACTs' stances, keys and timeline contacts, 6 MB). Without it the
      player's hits keep the earlier shares (0.5 / 0.667 of the action), logged as gaps (PORTING-POE2.md, "The player").
@@ -504,7 +512,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_BENCHES` | off | `1` serves the camp's Salvage Bench: the objects, the window, salvaging, Renly's tools hand-in (also with `Game_POE2_QUEST_OBJECTS=1`), the league flag set in the Player | 106 |
 | `Game_POE2_ANIMATION_CLOCK` | on | `0` turns off the animation clock: monster, kit, boss and minion hits go back to the averaged `contactMs` / half the attack time, and the melee 0x1cd to kind 0x01 (`animation-clips.json`) | hit timing |
 | `Game_POE2_ACTION_SEQUENCES` | on | `0` sends every monster, kit, boss and minion action (0x1c8) and melee hit (0x1cd) with sequence 0xffff again, so each monster plays one fixed clip of its pool; on, each object numbers its actions 0x8001, 0x8002, … as GGG's servers do, and the clip the client picks is the one the server times | hit timing |
-| `Game_POE2_PROJECTILE_HIT_ACTION` | on | `0` sends the player's projectile hits (spells, Chaos Bolt, attack-gem and bow projectiles) as kind 0x01 with no action again; on, they name the cast's first detached clone (kind 0x31, sequence 0xffff, index 2: `InstanceSkillsPoe2.ProjectileHit`) | projectile hits |
+| `Game_POE2_PROJECTILE_HIT_ACTION` | on | `0` sends the player's projectile hits (spells, Chaos Bolt, attack-gem and bow projectiles) as kind 0x01 with no action again; on, they name the cast's first detached clone (kind 0x31, sequence 0xffff, index 2: `InstanceSkillsPoe2.ProjectileHit`). Since 2026-12-01 it also binds a monster's projectile hits (the ranged throw, kit projectiles, boss shots, a mortar's landing) to the firing `0x1c8`'s own sequence and index 2 (`InstanceSessionPoe2.MonsterProjectileHit`) | projectile hits |
 | `Game_POE2_PROGRESSION_RULES` | off | `1` turns on the endgame death penalty, the level 95+ penalty and the instance monster memory | 107 |
 
 Waves 91, 93 and 100 have no switch (the level generator's new parts touch no Act 1 area; the tree's alternative ids

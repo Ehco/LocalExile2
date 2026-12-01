@@ -211,4 +211,25 @@ public class Poe2AnimationClockTests
         clock.Shift(2);                    // a pause
         Assert.Equal(13.5 + 0.697 - 0.4, clock.Deadline(0.697), 9);
     }
+
+    [Fact]
+    public void The_ranged_larva_times_its_mortar_by_its_stance2_clip()
+    {
+        // animation_clips.py with the variety's Stance (MonsterVarieties: "stance2"): SpellProjectile exists only in that
+        // stance block of HuhuGrubLarvaeLarge.act; the file carries the stance and the merged keys.
+        var clips = Poe2AnimationClips.Parse("""
+        {"build":"26744644","animations":{"SpellProjectile":[31,false]},
+         "rigs":{"Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeBig.ao":{"amd":"Art/Models/MONSTERS/HuhuGrub/rig.amd","clips":{
+           "static_spell_projectile_01":{"length":1300,"events":{"contact":[666]}}}}},
+         "varieties":{"Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeRanged1":{"aos":["Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeBig.ao"],
+           "stance":"stance2","skills":{"5610":"SpellProjectile"},"slowToIdle":false,"usesAnimationLength":true,
+           "acts":{"SpellProjectile":{"pool":[{"clip":"static_spell_projectile_01"}]}}}}}
+        """);
+
+        Assert.Equal("SpellProjectile", clips.KeyOf("Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeRanged1", 5610));
+        var (timing, gap) = clips.Swing("Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeRanged1", "SpellProjectile", 0x8001, null,
+            (0, 17), (0, 17), 1.3, false);
+        Assert.True(timing is not null, gap);
+        Assert.Equal(("static_spell_projectile_01", 0.666, 1.3), (timing!.Clip, timing.ContactSeconds, timing.DurationSeconds));
+    }
 }

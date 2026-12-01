@@ -427,13 +427,32 @@ public sealed partial class InstanceSessionPoe2
     public static bool RangedTargetsPlayer { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_RANGED_TARGET") == "1";
 
     // A monster's projectile on its way: it left (X, Y) at Release along (Ux, Uy) and is checked up to Flown cells.
+    // Sequence: the 0x1c8 sequence of the action that fired it, which its hit names (MonsterProjectileHit).
     private sealed class MonsterShot
     {
         public required int Monster;
         public required World.Poe2Monsters.Attack Attack;
         public required double X, Y, Ux, Uy, Length;
         public double Release, Flown;
+        public ushort Sequence = NoActionSequence;
     }
+
+    /// <summary>
+    /// The action hit (0x1cd) of a monster's projectile on the player: bound to the projectile's owner on the client, the
+    /// first detached clone (<see cref="InstanceSkillsPoe2.FirstDetachedClone"/>) of the action that fired it, by that
+    /// action's 0x1c8 sequence (kind 0x31). The client's projectile action (ProjectileAction OnContact 0x141b190f0, reached
+    /// through the contact event 0x141a48fd0 → vtable +0x7b8) clones itself at the release and detaches the clone, which
+    /// owns the client-drawn projectile (Metadata/Projectiles/Projectile.ot: BaseEvents no_serialise, never sent by a
+    /// server); a hit naming it plays with that action (its stats, hit events, the projectile's impact), one without a
+    /// sequence with no action at all. GGG's server did the same for a monster's projectile: PoE1 live 2026-10-30, every
+    /// Sand Spitter mortar hit was kind 3 with skill index 2 and the sequence of the spit that fired it
+    /// (Agents/docs/dev/ranged-monster-actions-port.md). Without a sequence of its own (0xffff, Game_POE2_ACTION_SEQUENCES=0)
+    /// or with <see cref="ProjectileHitAction"/> off, the plain kind 0x01 hit as before.
+    /// </summary>
+    private byte[] MonsterProjectileHit(int monster, ushort sequence, byte angle) =>
+        ProjectileHitAction && sequence != NoActionSequence
+            ? InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence, InstanceSkillsPoe2.FirstDetachedClone)
+            : InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence: null);
 
     private readonly List<MonsterShot> _monsterShots = [];
 
@@ -447,7 +466,7 @@ public sealed partial class InstanceSessionPoe2
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = ranged, X = s.SwingFrom.X, Y = s.SwingFrom.Y, Ux = dx / length, Uy = dy / length,
-            Length = ranged.Reach + ShotOvershootCells, Release = release,
+            Length = ranged.Reach + ShotOvershootCells, Release = release, Sequence = s.SwingSequence,
         });
     }
 
@@ -478,7 +497,7 @@ public sealed partial class InstanceSessionPoe2
             _monsterShots.RemoveAt(k--);
             if (!struck) continue;
             byte angle = InstanceSkillsPoe2.HitAngle((int)Math.Round(player.X - shot.X), (int)Math.Round(player.Y - shot.Y));
-            foreach (var m in HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(shot.Monster), PlayerId, MonsterShotHitFlags, angle, sequence: null),
+            foreach (var m in HitOnPlayer(MonsterProjectileHit(shot.Monster, shot.Sequence, angle),
                 DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster))) yield return m;
             if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
         }

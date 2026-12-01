@@ -215,6 +215,7 @@ public sealed partial class InstanceSessionPoe2
                 if (move.Shot is { } shot)
                 {
                     var aimAt = player;
+                    ushort shotSequence = s.SwingSequence;
                     Schedule(now + delay, t =>
                     {
                         if (!MonsterAlive(i)) return [];
@@ -224,6 +225,7 @@ public sealed partial class InstanceSessionPoe2
                         {
                             Monster = i, Attack = KitAttack(i, damage, move.MaxCells) with { Projectile = shot },
                             X = at.X, Y = at.Y, Ux = dx / length, Uy = dy / length, Length = move.MaxCells + ShotOvershootCells, Release = t,
+                            Sequence = shotSequence,
                         });
                         return [];
                     });
@@ -245,8 +247,11 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case MonsterMoveKind.Mortar:
             {
+                // The client draws the shell itself from the 0x1c8 (MonsterMortar 0x141beb230, its projectile the
+                // MonsterMortar row named by skill_behaviour_variation); its landing hit names the action's detached clone.
                 double speed = move.Shot?.CellsPerSecond ?? Poe2MonsterSkills.MortarCellsPerSecond;
-                KitCircle(i, player, move.RadiusCells, damage, now + delay + Distance(at, player) / Math.Max(1, speed), needsAlive: false);
+                KitCircle(i, player, move.RadiusCells, damage, now + delay + Distance(at, player) / Math.Max(1, speed), needsAlive: false,
+                    projectileSequence: s.SwingSequence);
                 break;
             }
             case MonsterMoveKind.DetonateDead:
@@ -351,7 +356,9 @@ public sealed partial class InstanceSessionPoe2
 
     // An area's hit at time `at`: the player within the radius (and the slack) of the centre takes the damage, with the
     // action hit from the monster (0x1cd); dropped when the monster died first, unless the area is already on its way.
-    private void KitCircle(int i, (int X, int Y) centre, double radius, (int Min, int Max) damage, double at, bool needsAlive)
+    // A projectile's landing (a mortar shell) names the action that fired it (`projectileSequence`, MonsterProjectileHit).
+    private void KitCircle(int i, (int X, int Y) centre, double radius, (int Min, int Max) damage, double at, bool needsAlive,
+        ushort? projectileSequence = null)
     {
         if (damage.Max <= 0) return;
         Schedule(at, t =>
@@ -360,7 +367,10 @@ public sealed partial class InstanceSessionPoe2
             var p = Walk.Cell(t);
             if (Distance(p, centre) > radius + AreaSlack) return [];
             var from = MonsterCell(i, t);
-            return HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, InstanceSkillsPoe2.HitAngle(p.X - from.X, p.Y - from.Y), sequence: null),
+            byte angle = InstanceSkillsPoe2.HitAngle(p.X - from.X, p.Y - from.Y);
+            return HitOnPlayer(projectileSequence is ushort sequence
+                    ? MonsterProjectileHit(i, sequence, angle)
+                    : InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, angle, sequence: null),
                 DamagePlayer(Weakened(i, KitAttack(i, damage), t), t));
         });
     }

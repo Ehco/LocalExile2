@@ -114,7 +114,10 @@ public class RangedMonstersPoe2Tests
         var hit = session.Tick(1.0);
 
         byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
-        Assert.Equal([InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle, sequence: null),
+        // The stone's hit names the throw's first detached clone (kind 0x31, the throw's sequence, index 2), the action that
+        // owns the client's own stone (InstanceSessionPoe2.MonsterProjectileHit).
+        Assert.Equal([InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
+                InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone),
             InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, session.PlayerLife)], hit);
         Assert.True(session.PlayerLife < 58);
         Assert.Empty(session.Tick(1.31));                                 // the throw lasts 1.32 s
@@ -139,7 +142,8 @@ public class RangedMonstersPoe2Tests
         Assert.Equal(8, session.PlayerLife);
         Assert.True(session.PlayerStunned(1.0));
         byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
-        var plain = InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle, sequence: null);
+        var plain = InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
+            InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone);
         Assert.Equal([StunPoe2.WithLightStun(plain, 500), InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 8)], hit);
     }
 
