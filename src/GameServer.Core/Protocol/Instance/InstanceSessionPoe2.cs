@@ -664,7 +664,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The hit: the action hit (0x1cd: the hit's effects on the client) then the damage. A melee swing is still the
-    // player's current action and goes with its sequence; a bolt lands after its cast has ended, so it goes without one.
+    // player's current action and goes with its sequence; a bolt belongs to the cast's detached clone, which owns the
+    // client's projectile and outlives the cast (InstanceSkillsPoe2.ProjectileHit).
     private IEnumerable<byte[]> Land(PendingAttack a, double now)
     {
         if (_monsterLife[a.Monster] <= 0) yield break;
@@ -675,9 +676,11 @@ public sealed partial class InstanceSessionPoe2
         // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour.
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
         if (CombatRules && attack && !PlayerAttackRoll(a.Monster, a.SkillId, from, now, ref damage)) yield break;
+        ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
         yield return TrackHit(a.Attack.Projectile
-            ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster),
-                a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags, angle, sequence: null)
+            ? ProjectileHitAction
+                ? InstanceSkillsPoe2.ProjectileHit(PlayerId, MonsterId(a.Monster), shotFlags, angle)
+                : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), shotFlags, angle, sequence: null)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
         foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now)) yield return m;
     }

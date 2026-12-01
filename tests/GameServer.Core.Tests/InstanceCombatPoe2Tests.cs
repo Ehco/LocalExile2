@@ -113,6 +113,9 @@ public class InstanceCombatPoe2Tests
             Convert.ToHexString(InstanceSkillsPoe2.ActionHit(0x1000, 0x1005, InstanceSkillsPoe2.MeleeHitFlags, 0x40)));
         Assert.Equal("01CD" + "00001000" + "00000000" + "00" + "0000" + "4090" + "01" + "9005" + "0000" + "80" + "00000000",
             Convert.ToHexString(InstanceSkillsPoe2.ActionHit(0x1000, 0x1005, InstanceSkillsPoe2.SpellChaosHitFlags, 0x80, sequence: null)));
+        // A projectile's hit: kind 0x31, the sequence, then the detach index (u8, before the target: reader 0x1419a3e66).
+        Assert.Equal("01CD" + "00001000" + "00000000" + "00" + "0000" + "4088" + "31" + "FFFF" + "02" + "9005" + "0000" + "80" + "00000000",
+            Convert.ToHexString(InstanceSkillsPoe2.ProjectileHit(0x1000, 0x1005, 0x4088, 0x80)));
         Assert.Equal(64, InstanceSkillsPoe2.HitAngle(1, 0));      // east: a quarter turn
         Assert.Equal(128, InstanceSkillsPoe2.HitAngle(0, 1));     // south
     }

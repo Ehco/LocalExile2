@@ -257,7 +257,7 @@ public sealed partial class InstanceSessionPoe2
                 double along = t * speed;
                 (double X, double Y) p = (origin.X + dir.X * along, origin.Y + dir.Y * along);
                 Schedule(now + t, at => SpellNearest(((int)Math.Round(p.X), (int)Math.Round(p.Y)), radius, [], at) is int m
-                    ? SpellHit(c, part, m, p, at) : []);
+                    ? SpellHit(c, part, m, p, at, projectile: true) : []);
             }
             return;
         }
@@ -277,7 +277,7 @@ public sealed partial class InstanceSessionPoe2
             if (hit is not int monster) continue;
             struck.Add(monster);
             Provoke(monster);
-            Schedule(t, at => SpellHit(c, part, monster, origin, at));
+            Schedule(t, at => SpellHit(c, part, monster, origin, at, projectile: true));
             if (!pierce) { end = along; break; }
         }
         // Fireball's ring of secondary projectiles needs a Fire Infusion (not modelled), so it is not launched.
@@ -285,17 +285,19 @@ public sealed partial class InstanceSessionPoe2
         (double X, double Y) stop = (origin.X + dir.X * end, origin.Y + dir.Y * end);
         var damage = explosion.Hit.Count > 0 ? explosion : part;
         double blast = SpellRadius(explosion.Radius, c);
-        Schedule(now + end / speed, at => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, at));
+        Schedule(now + end / speed, at => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, at, projectile: true));
     }
 
     // ---- areas, chains, cones ----
 
-    // Every live monster within `radius` cells of `centre` takes the part's hit.
-    private IEnumerable<byte[]> SpellHitArea(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now)
+    // Every live monster within `radius` cells of `centre` takes the part's hit (a projectile's explosion: bound to the
+    // projectile's action, as its strike).
+    private IEnumerable<byte[]> SpellHitArea(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now,
+        bool projectile = false)
     {
         var sent = new List<byte[]>();
         for (int i = 0; i < _monsters.Count; i++)
-            if (MonsterAlive(i) && Distance(MonsterCell(i, now), centre) <= radius) sent.AddRange(SpellHit(c, part, i, (centre.X, centre.Y), now));
+            if (MonsterAlive(i) && Distance(MonsterCell(i, now), centre) <= radius) sent.AddRange(SpellHit(c, part, i, (centre.X, centre.Y), now, projectile));
         return sent;
     }
 
@@ -635,13 +637,16 @@ public sealed partial class InstanceSessionPoe2
         (ushort)(0x4080 | types.Aggregate(0, (f, t) => f | 1 << (int)t));
 
     // One spell hit on the i-th monster: each element rolled and scaled, the engine's hit (0x1cd with the elements'
-    // flags, 0x1cf, the death), the cull, the ailments, and the spell's damage over time on it (Essence Drain).
-    private IEnumerable<byte[]> SpellHit(SpellCast c, SpellPayload part, int i, (double X, double Y) from, double now)
+    // flags, 0x1cf, the death), the cull, the ailments, and the spell's damage over time on it (Essence Drain). A
+    // projectile's hit names the cast's detached clone, the action that owns the client's projectile
+    // (InstanceSkillsPoe2.ProjectileHit).
+    private IEnumerable<byte[]> SpellHit(SpellCast c, SpellPayload part, int i, (double X, double Y) from, double now,
+        bool projectile = false)
     {
         if (!MonsterAlive(i) || part.Hit.Count == 0) return [];
         var rolled = part.Hit.Select(h => (h.Type, Amount: (int)Math.Round(Roll((h.Minimum, h.Maximum)) * c.More, MidpointRounding.AwayFromZero))).ToList();
         var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
-            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct())));
+            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile));
         if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
             || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
             && _monsterLife[i] * 10 <= SpellMaximumLife(i))

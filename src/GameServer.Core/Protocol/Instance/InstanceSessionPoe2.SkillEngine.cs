@@ -278,7 +278,7 @@ public sealed partial class InstanceSessionPoe2
     /// after-hit messages; the monster turns on the player. Nothing when it is already dead.
     /// </summary>
     internal List<byte[]> HitMonster(SkillCastPoe2 cast, int monster, int damage, double now, bool withAction = false,
-        ushort? flags = null)
+        ushort? flags = null, bool projectile = false)
     {
         var sent = new List<byte[]>();
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
@@ -290,14 +290,22 @@ public sealed partial class InstanceSessionPoe2
         Provoke(monster);
         var from = Walk.Cell(now);
         var to = MonsterCell(monster, now);
-        sent.Add(TrackHit(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast),
-            InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y), withAction ? (ushort)0xffff : null), monster, now));
+        byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+        sent.Add(TrackHit(projectile && ProjectileHitAction
+            ? InstanceSkillsPoe2.ProjectileHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle)
+            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? (ushort)0xffff : null),
+            monster, now));
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
         AfterSkillHit(cast, monster, damage, now, sent);
         return sent;
     }
+
+    /// <summary>Whether a projectile's hit (0x1cd) names the cast's detached clone, the action that owns the client's
+    /// projectiles (<see cref="InstanceSkillsPoe2.ProjectileHit"/>); on by default, Game_POE2_PROJECTILE_HIT_ACTION=0
+    /// sends it with no action as before.</summary>
+    public bool ProjectileHitAction { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_HIT_ACTION") != "0";
 
     // Hooks for one generic pass over a cast's supports (K4's InstanceSessionPoe2.Supports.cs may implement them; an
     // unimplemented one is a no-op): the cast before it runs (more projectiles, damage, radius, action time), a hit's
