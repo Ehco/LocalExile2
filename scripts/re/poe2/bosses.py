@@ -12,6 +12,8 @@
   monster_varieties.py writes them ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL
   row per AdditionalStatSets entry]), the first level's Cooldown, BaseMultiplier, the main stat set's constant stats
   and implicit flags, and "minion" when it has a MinionType.
+- A geometry_trigger skill's "trigger" (its GeometryTrigger row) and a spawn_object skill's "spawn" (its SpawnObject
+  row and the objects it creates), decoded as the client reads them: spawned_objects.py.
 
 The session gives a boss every skill in this order (its Actor skill ids 0x102 + k), so a boss action can name any of
 them. Files come from the Steam bundles (dat.py's POE2_BUNDLES) and are cached in Tools/re/out/poe2.
@@ -25,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import dat  # noqa: E402
+import spawned_objects  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "bosses.json")
 
@@ -128,6 +131,12 @@ def main():
             out["flags"] = implicit
         if e["MinionType"] is not None:
             out["minion"] = True
+        # The GeometryTrigger / SpawnObject row of the skill as the client reads it (spawned_objects.py): where a
+        # trigger skill fires its part, and what a spawn skill creates.
+        if out["active"] == "geometry_trigger" and (t := spawned_objects.geometry_trigger(e["SkillID"])):
+            out["trigger"] = t
+        if out["active"] == "spawn_object" and (s := spawned_objects.spawn_object(e["SkillID"])):
+            out["spawn"] = s
         return out
 
     # Map areas' bosses too (B3's map bosses look their moves up here; wave 78), unless POE2_BOSSES_MAPS=0.
