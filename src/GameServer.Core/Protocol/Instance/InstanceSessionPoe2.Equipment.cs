@@ -290,6 +290,7 @@ public sealed partial class InstanceSessionPoe2
         _weaponSet = set;
         _player = _player with { WeaponSet = set };
         _onWeaponSet?.Invoke(set);
+        if (measure is not null) MeasureLoadout();
         var messages = new List<byte[]> { InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, set) };
         messages.AddRange(EquipmentChanged());
         messages.AddRange(WeaponSetPassiveStats());

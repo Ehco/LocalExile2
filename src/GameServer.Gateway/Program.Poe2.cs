@@ -354,6 +354,15 @@ partial class Program
                 if (Poe2ModTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {GameServer.Core.World.Poe2ModTable.DefaultPath}: currency changes no item (scripts/re/poe2/mods.py)");
                 var clock = Stopwatch.StartNew();
+                using var combatRecorder = Environment.GetEnvironmentVariable("Game_POE2_MEASURE_DIR") is { Length: > 0 } folder
+                    ? new CombatMeasurementPoe2(folder, Environment.GetEnvironmentVariable("Game_POE2_MEASURE_RUN") ?? Guid.NewGuid().ToString("N"),
+                        "gateway", new { target_build = 26744644, revision = typeof(InstanceSessionPoe2).Assembly
+                            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().SingleOrDefault()?.InformationalVersion },
+                        uint.TryParse(Environment.GetEnvironmentVariable("Game_POE2_MEASURE_ENTITY"), out var entity) ? entity : null,
+                        uint.TryParse(Environment.GetEnvironmentVariable("Game_POE2_MEASURE_SKILL"), out var skillFocus) ? skillFocus : null,
+                        Environment.GetEnvironmentVariable("Game_POE2_MEASURE_VERBOSE") == "1") : null;
+                if (combatRecorder is not null) session.AttachMeasurement(combatRecorder);
                 double? leavingSince = null;
                 bool transferred = false;
                 uint tourSeed = 0;
