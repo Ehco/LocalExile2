@@ -11,7 +11,10 @@ For every variety:
 - slow_animations_go_to_idle: the .ot chain's `Actor { slow_animations_go_to_idle = ... }` (Actor resource +0x102,
   field registration 0x141e4ab50), first value child-first;
 - action_attack_or_cast_time_uses_animation_length: the .ot chain's Stats (Monster.ot sets it to 1);
-- "acts": the ACT's top-level keys (outside stance blocks) as pools of entries {"clip", options...}. The options are the
+- "stance": MonsterVarieties `Stance`, when set: the ACT stance the client creates the monster in (the Mud Burrow's
+  ranged Flesh Larva: "stance2", the only stance its SpellProjectile, static_spell_projectile_01, exists in);
+- "acts": the ACT's top-level keys, with the keys of the variety's stance block over them (other stance blocks are
+  skipped), as pools of entries {"clip", options...}. The options are the
   ACT modifiers the client's ACT parser 0x142934d90 reads: weight, speed, attack_time, min_speed, max_speed,
   min_duration, max_duration, max_slow_time, variation. A key written as `A then B` keeps its parts in "then"; `@Key` is
   resolved to that key's pool; a parent ACT's keys are inherited.
@@ -196,9 +199,82 @@ def pool_of(value):
     return entries
 
 
-def act_keys(path, seen=None):
+def act_statement(toks, i, keys):
+    """Reads the `Key = value;` statement at toks[i] into keys; returns the index after it."""
+    t = toks[i]
+    end = i + 2
+    while end < len(toks) and toks[end] != ";":
+        end += 1
+    expr = toks[i + 2:end]
+    entry = {}
+    parts, cur = [], []
+    for x in expr:
+        if x == "then":
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(x)
+    parts.append(cur)
+    pools = []
+    for p in parts:
+        q = [x for x in p if x.startswith('"')]
+        if q:
+            v = q[0][1:-1]
+            if v.startswith("@"):
+                entry["ref"] = v[1:]
+                pools.append([])
+            elif v == "delete":
+                pools.append(None)
+            else:
+                pools.append(pool_of(v))
+        elif p and p[0].startswith("@"):
+            entry["ref"] = p[0][1:]
+            pools.append([])
+    if pools and pools[0] is None:
+        keys.pop(t, None)
+    elif pools:
+        entry["pool"] = pools[0]
+        if len(pools) > 1:
+            entry["then"] = [p for p in pools[1:] if p]
+        keys[t] = entry
+    return end + 1
+
+
+def act_block(toks, i, keys, stance=None, stance_keys=None):
+    """Reads the statements of the block whose body starts at toks[i] (after its "{") into keys, up to its "}"; returns
+    the index after it. A nested `stance Name ["wildcard"] { ... }` block is read into stance_keys when Name is the
+    stance asked for (its keys apply in that stance only, over the ones outside it); any other nested block is skipped."""
+    while i < len(toks):
+        t = toks[i]
+        if t == "}":
+            return i + 1
+        if t == "{":
+            j = i - 1
+            if j >= 0 and toks[j].startswith('"'):
+                j -= 1
+            name = toks[j] if j >= 1 and toks[j - 1] == "stance" else None
+            if stance is not None and stance_keys is not None and name == stance:
+                i = act_block(toks, i + 1, stance_keys)
+                continue
+            d = 1
+            i += 1
+            while i < len(toks) and d:
+                d += (toks[i] == "{") - (toks[i] == "}")
+                i += 1
+            continue
+        if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9:]*", t) and i + 1 < len(toks) and toks[i + 1] == "=":
+            i = act_statement(toks, i, keys)
+            continue
+        i += 1
+    return i
+
+
+def act_keys(path, seen=None, stance=None):
     """{key: {"pool": [...], "then": [[...], ...] (optional), "ref": "@Key" (optional)}} of an ACT's top-level
-    statements (stance blocks skipped), with its parent ACT's keys under it."""
+    statements, with its parent ACT's keys under it. With a stance (MonsterVarieties `Stance`, the one the client creates
+    the monster in: the Flesh Larva's "stance2"), the keys of that `stance` block replace the top-level ones of the same
+    name; other stance blocks are skipped. The ACT grammar (a stance block inherits the keys outside it) is the client's
+    parser's (0x142937c90; PORTING-POE2.md "Hit timing from animation data", the player's ACTs)."""
     seen = seen or set()
     if path in seen:
         return {}
@@ -210,67 +286,16 @@ def act_keys(path, seen=None):
     toks = tokens(text)
     keys = {}
     if (m := re.search(r'^\s*parent\s+"([^"]+)"', text, re.M)):
-        keys.update(act_keys(m.group(1), seen))
+        keys.update(act_keys(m.group(1), seen, stance))
     # The animated_object's body: the first { after animated_object.
     try:
         start = toks.index("{")
     except ValueError:
         return keys
-    i, depth = start + 1, 1
-    while i < len(toks) and depth > 0:
-        t = toks[i]
-        if t == "{":
-            # a stance or wildcard block: skipped (its keys apply in that stance only)
-            d = 1
-            i += 1
-            while i < len(toks) and d:
-                d += (toks[i] == "{") - (toks[i] == "}")
-                i += 1
-            continue
-        if t == "}":
-            depth -= 1
-            i += 1
-            continue
-        if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9:]*", t) and i + 1 < len(toks) and toks[i + 1] == "=":
-            end = i + 2
-            while end < len(toks) and toks[end] != ";":
-                end += 1
-            expr = toks[i + 2:end]
-            entry = {}
-            parts, cur = [], []
-            for x in expr:
-                if x == "then":
-                    parts.append(cur)
-                    cur = []
-                else:
-                    cur.append(x)
-            parts.append(cur)
-            pools = []
-            for p in parts:
-                q = [x for x in p if x.startswith('"')]
-                if q:
-                    v = q[0][1:-1]
-                    if v.startswith("@"):
-                        entry["ref"] = v[1:]
-                        pools.append([])
-                    elif v == "delete":
-                        pools.append(None)
-                    else:
-                        pools.append(pool_of(v))
-                elif p and p[0].startswith("@"):
-                    entry["ref"] = p[0][1:]
-                    pools.append([])
-            if pools and pools[0] is None:
-                keys.pop(t, None)
-            elif pools:
-                entry["pool"] = pools[0]
-                if len(pools) > 1:
-                    entry["then"] = [p for p in pools[1:] if p]
-                keys[t] = entry
-            i = end + 1
-            continue
-        i += 1
-    # @Key references, resolved against the same ACT.
+    stance_keys = {}
+    act_block(toks, start + 1, keys, stance, stance_keys)
+    keys.update(stance_keys)
+    # @Key references, resolved against the same ACT (in a stance, against its keys over the others).
     for k, e in list(keys.items()):
         ref, hops = e.get("ref"), 0
         while ref and hops < 8:
@@ -463,8 +488,9 @@ def main():
         base = row["BaseMonsterTypeIndex"]
         chain = ot_chain(base)
         acts = {}
+        stance = row.get("Stance") or None
         for act in row["ACTFiles"] or []:
-            for k, e in act_keys(act).items():
+            for k, e in act_keys(act, stance=stance).items():
                 acts.setdefault(k, e)
         aos = list(row["AOFiles"] or [])
         wanted = {x["clip"] for e in acts.values() for p in [e.get("pool", [])] + e.get("then", []) for x in p}
@@ -479,6 +505,7 @@ def main():
                   if effects[e]["Animation"] is not None}
         out["varieties"][vid] = {
             "aos": aos,
+            **({"stance": stance} if stance else {}),
             "skills": skills,
             "slowToIdle": ot_bool(chain, "Actor", "slow_animations_go_to_idle"),
             "usesAnimationLength": ot_stat(chain, "action_attack_or_cast_time_uses_animation_length") == 1,

@@ -7307,11 +7307,11 @@ object, hit and removal, the generated entry).
   `utula_remote_slam` (the Tendril Sentinel's OssuaryWitchRemoteHandSlam, art variation 2,
   `base_skill_effect_duration` 700): its resource list `0x14158aab0` / `0x14158bc30` preloads OssuaryWitchRemoteSlam1/2
   (a travelling upheaval) and OssuaryWitchRemoteSlamImpact (row 2933, radius 90), whose .ao have no `contact`, so the
-  travel time is not in the data read so far; `monster_mortar` (the larva's shell: flight time from our 40 cells/s, it
-  has no projectile variation); the crossbow bursts and rains (`incendiary_shot`, `fragmentation_rounds`,
+  travel time is not in the data read so far; the crossbow bursts and rains (`incendiary_shot`, `fragmentation_rounds`,
   `rain_of_arrows`, `rain_of_spores`: ranged areas at 60 % of the cast, their projectiles not flown); the boss
   framework's delayed blasts (EASWifeMonsterDelayedBlast's 1.2 s is ours; most of their MiscAnimated .ao files are not
-  in the bundles).
+  in the bundles). The larva's mortar is not one: the client draws its shell itself (*Monster projectiles* below); the
+  whole survey is Agents/docs/poe2-monster-skill-delivery.md.
 - *Not known:* the real damage radius (the art's is used); when the server plays the `cancel` clip (the caster's death
   or stun is the likely cause; ours: a dead hag's blast does no damage, the rune stays to its end); ServerEffect.ot's
   LimitedLifespan data (hence PermanentServerEffect and a removal).
@@ -7319,6 +7319,67 @@ object, hit and removal, the generated entry).
   under the player at the `0x1c8`, the gateway log should show `0x2f7` with the `0x1c8`, the `0x1cd` about 1.47 s later
   (with the explosion and screen shake) and `0x2fa` about 2.67 s after the `0x2f7`; standing out of the rune takes no
   damage. If the client drops on the `0x2f7`, set `Game_POE2_RELEASED_EFFECT_OBJECTS=0` and report it.
+
+**Monster projectiles and other delivered effects (2026-12-01).** Live 2026-12-01 (logs\gateway.log, the Mud Burrow
+G1_3 from 06:40): the ranged Flesh Larvae (HuhuGrubLarvaeRanged1) played their ranged attack, but no shell was seen.
+The server sent each mortar as `0x1c8` skill `0x103`, flags `0x0408`, from the larva's cell at the player's cell, a real
+sequence (e.g. 0x102c at 37.723: (825, 758) → (842, 767), sequence 0x8001), nothing on that larva until its `0x1cd`
+1.28 s later (kind 0x01, no sequence); 34 mortars, 27 such hits. What the client does with a monster projectile:
+- *The client draws it; no server sends one.* `Metadata/Projectiles/Projectile.ot` (every projectile's base) has
+  `BaseEvents { no_serialise = true }`; GGG's PoE1 server sent no object for a Sand Spitter's mortar either
+  (Agents/docs/dev/ranged-monster-actions-port.md). The shell is not a Hag-style server effect.
+- *The chain, static, build 26744644.* The action's animation-event handler `0x141a48fd0` calls the action's vtable
+  `+0x7b8` on the clip's `contact` (hash `0x9b8d`, when its `+0x360` is 0). For a projectile action that is
+  ProjectileAction OnContact `0x141b190f0` (MonsterMortar's `+0x7b8` `0x141beb010` first stores
+  `monster_mortar_number_of_forks`): unless `projectiles_rain` (`0x2668`), it takes the event's position
+  (`projectile_uses_contact_position`) and fires (`0x141b19860` → the volley `0x141b19bd0`). The volley's count is
+  `number_of_projectiles_override`, else vtable `+0x918` (MonsterMortar `0x141beae10`: 1 when its MonsterMortar row's
+  byte `+0x38` is set, else `0x141b1b390`): `virtual_base_number_of_projectiles` (`0x142339653`: max(1,
+  `base_number_of_projectiles`) while `skill_fires_projectiles`, else 0), and `skill_fires_projectiles` is virtual
+  (`0x14238fd10`: `skill_projectiles_are_arrows` or `base_is_projectile` or `show_number_of_projectiles`). The larva's
+  stat set 5510 has `base_is_projectile`: one shell. Each projectile is spawned by vtable `+0x958` (`0x141b29550`:
+  the type from the action's `+0x498`, a terrain check of the spawn cell, `0x141b2963c`), the action takes the entity
+  at `0x141b22030`, and MonsterMortar aims it at the cell (`0x141beb230`, slot `+0x8c8`, "mortar_projectile_distance_
+  override"). The firing action is a detached clone (`0x14142b780` / `0x141987cd0`, PORTING's projectile hits of
+  2026-12-01). Nothing on the way reads the network: no check of the sequence, the flags or a target object was found.
+- *The shell's data.* ActionTypes `MonsterMortar` (id `0x8af4`) is registered at `0x141448d25` with the factory
+  `0x14144a770` (vtable `0x143301ae8`; is_trap / is_remote_mine / is_totem / skill_is_deploy_skill pick other
+  classes) and the resource list `0x141538b40`, which, as the row lookup `0x141beb1b0` ("MonsterMortar Variation not
+  recognized"), reads stat `0x1733` `skill_behaviour_variation`. The skill stat builder writes that stat from
+  GrantedEffects `+0x9b` (schema `SkillID`, `0x141e9699f`, next to the art variation's `+0x9f`). HuhuGrubLarvaeMortar's
+  is 1000: MonsterMortar 1000 → Projectiles `Metadata/Projectiles/HuhuGrubLarvaeMortar` (Mortar.ao, 750 units/s,
+  UseTargetLocation). `monster_skills.py` now writes it as the skill's `projectile` (+ `mortar`: 1000).
+- *The stance.* The larva's ACT (HuhuGrubLarvaeLarge.act) has `SpellProjectile` only inside `stance stance2`
+  (`static_spell_projectile_01`, 1300 ms, `contact` 666 ms), and MonsterVarieties gives HuhuGrubLarvaeRanged1 Stance
+  "stance2": the client creates it in that stance (the ranged animation the player saw exists in no other).
+  `animation_clips.py` read top-level keys only, so the server had no clip for the mortar and released it at 60 % of
+  the 1.3 s cast (780 ms). It now reads the variety's stance block over the top-level keys (`act_block`, `"stance"` in
+  the file; 184 of 645 varieties have a Stance, 169 change keys); other stance blocks stay out. The shell now leaves at
+  666 ms.
+
+**Built** (`InstanceSessionPoe2.MonsterProjectileHit`, `KitCircle`'s `projectileSequence`, `MonsterShot.Sequence`):
+- A monster projectile's hit (the wave-45 throw, a kit projectile, a boss shot, a mortar's landing) names the action
+  that fired it: kind 0x31, that `0x1c8`'s sequence, the first detached clone (index 2), as GGG's PoE1 server sent the
+  Sand Spitter's mortar hits (kind 3, skill index 2, the spit's sequence) and as the player's projectile hits do since
+  this morning. Without it the client played the hit with no action at all (no impact of the shell). Same switch as the
+  player's: `Game_POE2_PROJECTILE_HIT_ACTION=0` (or `Game_POE2_ACTION_SEQUENCES=0`) restores kind 0x01.
+- The mortar flies at its projectile's speed (69 cells/s for the larva) instead of our 40 cells/s.
+- `scripts/re/frida/poe2-projectile-trace.js` logs every step of the chain above (contact → OnContact → count →
+  volley → spawn → entity → mortar cell), to find live where the larva's shell stops.
+- The audit of all 303 kit skills by delivery is `Agents/docs/poe2-monster-skill-delivery.md`
+  (`scripts/re/poe2/monster_skill_delivery.py`).
+
+**Not known.** Why the larva's shell was not drawn: the static chain shows no gate our messages fail (the count is 1,
+the variation resolves, the spawn cell is walkable, (825, 758) clearance 5); the projectile hit was unbound and the
+mortar released 114 ms late, neither of which stops a draw. Run the tracer: an `on_contact` without `spawn` points at
+OnContact's own branches (`+0x4b8`, the target terrain check `0x141d1af50` / `0x141d1d070`), a `spawn` without
+`entity` at the spawn's terrain check, no `event` at all at the contact never reaching the action. The mortar's ground
+speed as its arc's (the arc is built in `0x141beb230` from the MonsterMortar row's `+0x4e`, `+0x67`, `+0x3c`, not
+decoded) is assumed. A stance change later in a fight (a boss's ChangeToStance1 with `Game_POE2_BOSS_BASIC_ACTIONS=1`,
+the larva's own HuhuGrubRangedStanceChange, which the kit does not use) is not followed: the clips stay the creation
+stance's. *Live check* (Mud Burrow, `Game_POE2_MONSTER_SKILLS=1`, the regenerated `monster-skills.json` and
+`animation-clips.json`): the larva's `0x1c8` 0x103, its `0x1cd` with kind `0x31` and the same sequence about 0.67 s +
+distance / 69 cells/s later; with the tracer, one `spawn` and one `entity` per mortar.
 
 **Not known (gaps, logged once per variety and key, counted at startup).**
 - The key-frame interpolation is taken as linear: the caller that turns clip time into progress (it calls the listener's
