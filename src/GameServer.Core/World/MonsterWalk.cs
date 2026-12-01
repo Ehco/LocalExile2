@@ -115,26 +115,6 @@ public sealed class MonsterWalk
         _driftAt = (cell.X, cell.Y);
     }
 
-    /// <summary>Where the client has walked on to at <paramref name="now"/> past the leg's end: a 0x64 is a direction,
-    /// not a destination, so the client keeps walking it at <see cref="Speed"/> after the estimate reached
-    /// <see cref="To"/>, until the next move. Null while the leg runs, or when not walking.</summary>
-    public (double X, double Y)? Overrun(double now)
-    {
-        if (!Walking || now <= Arrive || Direction == (0, 0)) return null;
-        double length = Math.Sqrt((double)Direction.X * Direction.X + (double)Direction.Y * Direction.Y), d = Speed * (now - Arrive);
-        return (To.X + Direction.X / length * d, To.Y + Direction.Y / length * d);
-    }
-
-    /// <summary>Puts the estimate where the client walked on to (<see cref="Overrun"/>), still walking the same direction,
-    /// so a walk planned again after the leg's end does not lose the time since (no message).</summary>
-    public void WalkOn((double X, double Y) position, double now)
-    {
-        TrackDrift(now);
-        (int X, int Y) cell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
-        (_fromX, _fromY, To, Start, Arrive) = (position.X, position.Y, cell, now, now);
-        _driftAt = (cell.X, cell.Y);
-    }
-
     /// <summary>Stands where the estimate is at <paramref name="now"/>; the stop to send when it was walking.</summary>
     public Order? Stop(double now)
     {
