@@ -8,12 +8,10 @@ using GameServer.Core.World;
 partial class Program
 {
     /// <summary>Game_POE2_CHESTS=1 sends the area's chests; off (the default) none, so an unverified blob cannot stop the
-    /// area loading. Game_POE2_CHEST_SCATTER=0 keeps only the level's own chests; Game_POE2_CHEST_NEWID=1 creates an
-    /// opened chest under a new entity id; Game_POE2_CHEST_RARITY=1 writes a magic or rare chest's rarity in its
+    /// area loading. Game_POE2_CHEST_SCATTER=0 keeps only the level's own chests; Game_POE2_CHEST_RARITY=1 writes a magic or rare chest's rarity in its
     /// ObjectMagicProperties.</summary>
     static readonly bool Poe2ChestsOn = Environment.GetEnvironmentVariable("Game_POE2_CHESTS") == "1";
     static readonly bool Poe2ChestScatter = Environment.GetEnvironmentVariable("Game_POE2_CHEST_SCATTER") != "0";
-    static readonly bool Poe2ChestNewId = Environment.GetEnvironmentVariable("Game_POE2_CHEST_NEWID") == "1";
     static readonly bool Poe2ChestRarity = Environment.GetEnvironmentVariable("Game_POE2_CHEST_RARITY") == "1";
 
     static readonly Lazy<Poe2Chests.Table> Poe2ChestTable = new(() => Poe2Chests.Load());

@@ -399,6 +399,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
 | `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
 | `0xb2` | same | `0x142165270` (vtable `0x143521b48`; dispatcher case `0x1421337c2`, handler `0x142141b30`): u8, u8 flags, u8, u8, u32 device, u16, u8, u8, u8 n, n × (u32 portal, u16 area; if area: u16 variation, u8, u8, u8, wstr owner, u16-length string) | added with the town portal (PoE1's `0x8f`); not seen live |
+| `0x1e4` | same | `0x141f7b0a0` (world, vtable `0x1435229d8`; handler `0x142143b00` case `0x142145509`): object header, u8 flags (bit 0 opened, bits 1, 2 → Chest `+0x169`, `+0x16b`), u8 → Chest `+0x16e`, u32 opener object. The opened bit turning on calls the Chest's vtable `+0xe8` (ClientChest `0x1416f0940`) with the opener: the open clip plays | added for the chest and breakable opening (PORTING-POE2.md wave 68, "The opening is S→C `0x1e4`"); not seen live |
 | `0x1f2` | same | `0x1421962c0` (world, vtable `0x143522cd8`): object header, u16 NPCs row (speaker), u16 NPCTextAudio row, u32 delay ms, u8 mode, u8 interrupt, u32 bone hash | added with the barks (below); not seen live |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
 

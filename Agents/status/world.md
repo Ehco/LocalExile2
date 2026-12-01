@@ -149,7 +149,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [re/011](../docs/re/011-level-generation.md).
 - PoE2: the other 13 Act 1 areas generate at seed 1 and are served without a capture, but are not checked against a
   live trace; lit checkpoints and waypoints are saved per character (not seen live since the fix); chests and
-  breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours).
+  breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours); the opening is S→C `0x1e4`, which
+  plays the open or shatter animation (decoded from the client, not seen live yet: the earlier re-creation showed the
+  broken figurine with no animation).
   Not seen live: the current checkpoint (S→C `0x6b`, behind `Game_POE2_CHECKPOINT_CURRENT=1`) is saved; checkpoint
   travel the client's way (the destination list S→C wire `0x355`, a click on a lit checkpoint opening the area map with
   `0x98` kind `0x2a`, the map's pick C→S wire `0x356` answered with a teleport beside it while standing at a lit

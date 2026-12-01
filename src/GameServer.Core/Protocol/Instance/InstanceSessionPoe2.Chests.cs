@@ -14,10 +14,12 @@ namespace GameServer.Core.Protocol.Instance;
 /// way and breaks it at the swing's contact; an attack at the ground (a slam) breaks every breakable within its area
 /// when its hit lands. A click on a breakable opens it too. Chests that are no breakable ignore attacks, as the
 /// client's own targeting (Chest.ot's Targetable) keeps them for the interaction.</item>
-/// <item><b>The opening</b>: the Chest component's update reader is empty (ret 0), so the object is removed (0x2fa) and
-/// created again (0x2f7) with the opened bit (and a StateMachine <c>open</c> state at 1), under the same id; with
-/// <see cref="ChestsAgainUnderNewId"/> under a new one (PoE1's way: the same id made its client log "Replacing awake
-/// object"). Then the drops land on the chest's cell (<see cref="RollChestDrops"/>).</item>
+/// <item><b>The opening</b>: S→C 0x1e4 (<see cref="ChestObjectPoe2.OpenedMessage"/>) with the player as the opener: the
+/// client sets the chest opened and plays its open clip (a figurine's shatter, a chest's lid) on the object it has. A
+/// StateMachine (its <c>open</c> state at 1) and a Transitionable (2) follow as component updates (0x2f9), so the chest
+/// matches the one an area entry creates opened. Then the drops land on the chest's cell (<see cref="RollChestDrops"/>).
+/// The object is not created again: a creation with the opened bit shows the clip's end, with no animation (live
+/// 2026-12-01, the figurines).</item>
 /// <item>The opened chests (their order in the area's list) come from and go to the caller (<c>openedChests</c>,
 /// <c>onChests</c>), the Gateway keeping them per area instance: they stay open for the instance.</item>
 /// </list>
@@ -37,7 +39,6 @@ public sealed partial class InstanceSessionPoe2
     public const int ChestGoldPercent = 50;
 
     private ChestObjectPoe2[] _chests = [];
-    private uint[] _chestIds = [];
     private readonly HashSet<int> _openedChests = [];
     private Action<IReadOnlyList<int>>? _onChests;
 
@@ -46,25 +47,19 @@ public sealed partial class InstanceSessionPoe2
 
     private PendingChest? _chestAction;
 
-    /// <summary>Create an opened chest again under a new entity id instead of its own (Gateway:
-    /// <c>Game_POE2_CHEST_NEWID=1</c>).</summary>
-    public bool ChestsAgainUnderNewId { get; init; }
-
     /// <summary>The area's chests as the client has them.</summary>
     public IReadOnlyList<ChestObjectPoe2> Chests { get { lock (_lock) return [.. _chests]; } }
 
     /// <summary>The opened chests (positions in <see cref="Chests"/>), in order.</summary>
     public IReadOnlyList<int> OpenedChests { get { lock (_lock) return [.. _openedChests.Order()]; } }
 
-    /// <summary>The entity id of the area's i-th chest (after the server objects, or the new one once opened with
-    /// <see cref="ChestsAgainUnderNewId"/>).</summary>
-    public uint ChestId(int i) => i < _chestIds.Length ? _chestIds[i] : ServerObjectId(_objects.Length) + (uint)i;
+    /// <summary>The entity id of the area's i-th chest (after the server objects; the chest keeps it when opened).</summary>
+    public uint ChestId(int i) => ServerObjectId(_objects.Length) + (uint)i;
 
     private void InitChests(IReadOnlyList<ChestObjectPoe2>? chests, IEnumerable<int>? opened, Action<IReadOnlyList<int>>? onChests)
     {
         _onChests = onChests;
         _chests = [.. (chests ?? []).Where(c => ChestObjectPoe2.CanSerialize(c.Components))];
-        _chestIds = [.. Enumerable.Range(0, _chests.Length).Select(i => ServerObjectId(_objects.Length) + (uint)i)];
         foreach (int k in opened ?? [])
             if (k >= 0 && k < _chests.Length && _openedChests.Add(k)) _chests[k] = _chests[k].Open();
     }
@@ -75,9 +70,8 @@ public sealed partial class InstanceSessionPoe2
 
     private int? ChestIndex(uint objectId)
     {
-        for (int i = 0; i < _chestIds.Length; i++)
-            if (_chestIds[i] == objectId) return i;
-        return null;
+        long i = (long)objectId - ChestId(0);
+        return i >= 0 && i < _chests.Length ? (int)i : null;
     }
 
     // C→S 0x1a5 on a closed chest: an attack on a breakable breaks it at the swing's contact, anything else walks up
@@ -141,17 +135,16 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // Opens the i-th chest once: the object again with its opened state (0x2fa, 0x2f7), the list to the caller, then
-    // its drops on its cell (0x2f7 WorldItems).
+    // Opens the i-th chest once: 0x1e4 with the player as the opener (the client plays the open clip), its StateMachine
+    // and Transitionable as the opened chest's (0x2f9), the list to the caller, then its drops on its cell (0x2f7
+    // WorldItems).
     private IEnumerable<byte[]> OpenChest(int i)
     {
         if (_chests[i].Opened || !_openedChests.Add(i)) yield break;
-        _chests[i] = _chests[i].Open();
+        var closed = _chests[i];
+        var chest = _chests[i] = closed.Open();
         _onChests?.Invoke([.. _openedChests.Order()]);
-        yield return InstanceProtocolPoe2.RemoveObject(_chestIds[i]);
-        if (ChestsAgainUnderNewId) _chestIds[i] = _nextItemId++;
-        yield return InstanceProtocolPoe2.CreateObject(_chestIds[i], InstanceEntities.ObjectTypeHash(_chests[i].TypePath), _chests[i].Blob());
-        var chest = _chests[i];
+        foreach (var m in ChestOpenedMessages(ChestId(i), closed, chest, PlayerId)) yield return m;
         List<Item> drops = chest.NoLoot ? [] : [.. RollChestDrops(chest)];
         // A quest chest's item (wave 102: the Lute Box's Lute), once, and the flags opening it sets.
         if (chest.QuestDrop is { } quest && !HadQuestItem(quest) && _itemTypes.TryGetValue(quest, out var questType))
@@ -164,6 +157,20 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObjectPoe2.MetadataPath), ground.Blob());
         }
         if (chest.QuestFlags.Count > 0) foreach (var m in SetQuestFlags(chest.QuestFlags)) yield return m;
+    }
+
+    /// <summary>The messages that open a chest the client has (<paramref name="closed"/> → <paramref name="opened"/>):
+    /// 0x1e4 first, which plays the open clip only while the client's Chest is still closed, then the component updates
+    /// (0x2f9) of the StateMachine and the Transitionable when the opening changes them.</summary>
+    public static IEnumerable<byte[]> ChestOpenedMessages(uint chestId, ChestObjectPoe2 closed, ChestObjectPoe2 opened, uint openerId)
+    {
+        yield return ChestObjectPoe2.OpenedMessage(chestId, openerId);
+        int machine = opened.ComponentIndex("StateMachine");
+        if (machine >= 0 && !opened.States.SequenceEqual(closed.States))
+            yield return InstanceProgressionPoe2.ComponentUpdate(chestId, (byte)machine, opened.StateMachineData());
+        int transition = opened.ComponentIndex("Transitionable");
+        if (transition >= 0 && opened.TransitionState != closed.TransitionState)
+            yield return InstanceProgressionPoe2.ComponentUpdate(chestId, (byte)transition, [opened.TransitionState]);
     }
 
     /// <summary>The level a chest's drops roll at: the area's.</summary>
