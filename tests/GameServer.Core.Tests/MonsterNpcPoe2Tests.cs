@@ -121,7 +121,8 @@ public class MonsterNpcPoe2Tests
         var sent = session.Handle(Option(0), 1);
 
         Assert.Contains("FinnHuntingGroundIntroduced", session.QuestFlags);
-        Assert.Equal([0, 1], session.ServerObject(0).SharedStates);    // emerged at its default (the session sets the flags' states)
+        // emerged keeps the server's 1: no quest-flag rule names it, so the flags set with the option do not reset it.
+        Assert.Equal([1, 1], session.ServerObject(0).SharedStates);
         Assert.Contains(sent, m => m.SequenceEqual(InstanceProgressionPoe2.ComponentUpdate(npc, 6,
             session.ServerObject(0).StateMachineData())));
     }

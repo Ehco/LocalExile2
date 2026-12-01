@@ -44,6 +44,22 @@ class NpcRules(unittest.TestCase):
         self.assertEqual({"row": 1, "lifeMultiplier": 100}, varieties["Metadata/Monsters/NPC/BitterGuy"])
         self.assertNotIn("Metadata/NPC/Four_Act1/Finn", varieties)
 
+    def test_an_option_names_its_other_flags_and_whether_it_is_voiced(self):
+        # NPCTalk 208 (Finn in the Hunting Grounds, "Ominous Altars"), cut to the columns read; QuestFlags rows renumbered.
+        flags = ["NEVER_SET", "CanopyQuestReceived", "FinnHuntingGroundIntroduced"]
+        row = {"_1": None, "_3": [], "_4": [1], "_5": [2, 1], "QuestFlags1": [2], "QuestFlag2": 2, "Category": 0,
+               "Script": "triggerer.FinishNPCChat(); SetStateTo(depart, 1);", "NPCTextAudioKeys": [7638],
+               "QuestRewardOffersKey": None}
+        option = so.talk_option(row, ["Quests"], flags, [])
+        self.assertEqual(["CanopyQuestReceived"], option["sets"])
+        self.assertTrue(option["voiced"])
+        self.assertEqual(("FinnHuntingGroundIntroduced", ["FinnHuntingGroundIntroduced"]), (option["finish"], option["start"]))
+        # A story glyph: start and finish NEVER_SET, its Read flag only in _5; no NPCTextAudio, no "voiced".
+        glyph = dict(row, _4=[], _5=[1], QuestFlags1=[0], QuestFlag2=0, Script="", NPCTextAudioKeys=[])
+        option = so.talk_option(glyph, ["Gossip"], flags, [])
+        self.assertEqual((None, [], ["CanopyQuestReceived"]), (option["finish"], option["start"], option["sets"]))
+        self.assertNotIn("voiced", option)
+
 
 if __name__ == "__main__":
     unittest.main()

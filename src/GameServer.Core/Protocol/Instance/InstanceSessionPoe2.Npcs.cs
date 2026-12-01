@@ -19,7 +19,10 @@ public sealed partial class InstanceSessionPoe2
     // once heard (Continue).
     private uint _talkingTo;
     private bool _inNpcTalk;
-    private string? _finishFlag;
+    private IReadOnlyList<string>? _finishFlag;
+
+    // A voiced option whose script ends the chat (NpcTalk.TalksBeforeFinishing): its finish runs at the end of its talk.
+    private (NpcTalk Talk, int Npc)? _finishAfterTalk;
 
     // A quest option's start flags, set only when its talk is accepted (0xa4 at the talk's end): set at the choice, the
     // quest was received at once and the client skipped its accept prompt (live 2026-11-29, Renly's Devourer quest).
@@ -109,7 +112,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value)) yield return m;   // wave 102
             yield break;
         }
-        (_talkingTo, _inNpcTalk, _finishFlag) = (t.Npc, false, null);
+        (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk) = (t.Npc, false, null, null);
         yield return InstanceNpcsPoe2.Talk(t.Npc);
     }
 
@@ -117,7 +120,8 @@ public sealed partial class InstanceSessionPoe2
     // server answers 0x82: the option's start flags are set (0x2f9; the NPCs whose states they change are created again),
     // then BuyItems opens the buy window on the NPC's stock (0xdf, 0xde, 0xaf; InstanceSessionPoe2.Shops.cs), SellItems the
     // sell window (0xdf, 0xd9; InstanceSessionPoe2.Sale.cs), a FinishNPCChat script ends the dialogue (0xa3, object 0)
-    // with the finish flag set too, and any other option plays its talk in the window (0xa3 with the index).
+    // with the finish flag set too (a voiced one after its talk), and any other option plays its talk in the window (0xa3
+    // with the index).
     /// <summary>Whether "Buy or Sell items" also opens the NPC sale (0xd9); off: it brought up the Disenchant panel.</summary>
     public bool SaleWithShop { get; set; }
 
@@ -137,7 +141,7 @@ public sealed partial class InstanceSessionPoe2
         // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
         var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
         if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk));
-        bool quest = talk.Category == "Quests" && !talk.FinishesChat;
+        bool quest = talk.Category == "Quests" && (!talk.FinishesChat || talk.TalksBeforeFinishing);
         _acceptFlags = quest ? [.. talk.StartFlags] : [];
         if (!quest) sent.AddRange(SetQuestFlags(talk.StartFlags));
         if (rewardWindow is not null)
@@ -174,18 +178,22 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
             return sent;
         }
+        else if (talk.TalksBeforeFinishing)
+        {
+            // A voiced option whose script ends the chat (Finn's "Ominous Altars", NPCTextAudio 7638): its talk plays
+            // first; Continue at its end (0xa4) sets its flags and runs the script (FinishAfterTalk).
+            (_inNpcTalk, _finishFlag, _finishAfterTalk) = (true, null, (talk, i));
+            sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
+            return sent;
+        }
         else if (talk.FinishesChat)
         {
-            sent.AddRange(EndDialogue());
-            if (talk.Finish is { } finish) sent.AddRange(SetQuestFlags([finish]));
-            sent.AddRange(RunTalkScript(talk, i));     // wave 97: EnableWaypoint, AreaTransitionTo
-            sent.AddRange(ForceInteract(talk));     // wave 97: ForceInteractWithNPC
-            sent.AddRange(OpenScreen(talk));        // wave 102: SendOpenScreen
+            sent.AddRange(FinishChat(talk, i));
             return sent;
         }
         else
         {
-            (_inNpcTalk, _finishFlag) = (true, talk.Finish);
+            (_inNpcTalk, _finishFlag) = (true, talk.FinishFlags);
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
         }
         sent.AddRange(RunTalkScript(talk, i));
@@ -214,9 +222,28 @@ public sealed partial class InstanceSessionPoe2
         _inNpcTalk = false;
         if (_acceptFlags.Count > 0) sent.AddRange(SetQuestFlags(_acceptFlags));
         _acceptFlags = [];
-        if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags([finish]));
+        if (_finishAfterTalk is var (after, npc))
+        {
+            _finishAfterTalk = null;
+            sent.AddRange(FinishChat(after, npc));
+            return sent;
+        }
+        if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags(finish));
         _finishFlag = null;
         sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
+        return sent;
+    }
+
+    // An option's triggerer.FinishNPCChat(): the dialogue ends (0xa3, object 0), its finish flags are set and the rest of
+    // its script runs (the NPC's own SetStateTo: Finn's depart 1; EnableWaypoint, AreaTransitionTo, ForceInteractWithNPC,
+    // SendOpenScreen).
+    private List<byte[]> FinishChat(NpcTalk talk, int npc)
+    {
+        var sent = new List<byte[]>(EndDialogue());
+        sent.AddRange(SetQuestFlags(talk.FinishFlags));
+        sent.AddRange(RunTalkScript(talk, npc));     // wave 97: EnableWaypoint, AreaTransitionTo
+        sent.AddRange(ForceInteract(talk));          // wave 97: ForceInteractWithNPC
+        sent.AddRange(OpenScreen(talk));             // wave 102: SendOpenScreen
         return sent;
     }
 
@@ -225,7 +252,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> EndDialogue()
     {
         uint npc = _talkingTo;
-        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags) = (0, false, null, []);
+        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk) = (0, false, null, [], null);
         CloseShop();
         CloseRewardWindow();
         foreach (var m in CloseSale()) yield return m;

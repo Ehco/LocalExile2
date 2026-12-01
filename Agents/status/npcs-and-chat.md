@@ -104,6 +104,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   monster's components and the NPC's under their `"<Id>@<level>"` monster type, on the player's team, with their 13 and
   17 options, and an option's `SetStateTo` on the NPC itself is sent (Finn's leaving line); regenerate
   `server-objects.json`, not seen live.
+  Finn in the Hunting Grounds and Freythorn: the "Summon Finn" points beside the ritual altars are served with the quest
+  objects and bring him (Hunting Grounds: "Ominous Altars", which gives the quest and sends him off; Freythorn:
+  "Freythorn", and after the King in the Mists the boss point's "The King in the Mists" and the reward). A voiced
+  option whose script ends the chat now plays its talk first (64 NPCTalk rows), and an option's other flags (NPCTalk
+  `_5`: the glyphs' Read flags, Finn's CanopyQuestReceived) are set; regenerate `server-objects.json` and
+  `quest-objects.json`, not seen live.
   A status per NPC and the comparison: [poe2-npcs.md](../docs/poe2-npcs.md).
 - PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
   `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.

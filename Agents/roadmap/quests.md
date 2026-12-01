@@ -28,8 +28,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Start:** wave 102's live checks (each object's blob, the reward pick `0xa9` or `0xad`, the respec tree's refund
   mode); the Blacksmith's Chest's tools are our own assignment.
   Not served yet: the ritual altars (Buffs and Life components), the memorial gate object (nothing on this build
-  places it), Finn in the Hunting Grounds and Freythorn (the "Summon Finn" points by the ritual altars bring him; what
-  makes a point visible is server logic not in the bundles; [poe2-npcs.md](../docs/poe2-npcs.md) "Per NPC"), the Rust
+  places it), what really shows the "Summon Finn" points by the ritual altars (served from entry while the altars are
+  not; the real server's rule, most likely the altar finishing, is not in the bundles: [poe2-npcs.md](../docs/poe2-npcs.md)
+  "Per NPC"), the Rust
   King fights out of the obelisks, the tree Hooded One's barks (NPCTextAudio 7704–7706: the S→C message that plays an
   NPCTextAudio is not found; poe2-npcs.md "Open" has the leads), Delwyn's encounter lines (client Functions the server
   calls), Lachlann's idle bark timer and the summoned Una's portal exit (the delay before `spawned` 1).
