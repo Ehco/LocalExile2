@@ -47,6 +47,30 @@ public class NpcDialoguePoe2Tests
     }
 
     [Fact]
+    public void The_tree_una_row_of_quest_objects_loads_with_her_talk_timer_and_ot()
+    {
+        // quest_objects.py's row for the Una the Tree of Souls' summon point brings (NPCs row 286), cut to two options.
+        string path = Write("""
+            [
+             {"id":"Metadata/NPC/Four_Act1/UnaTreeSummon","components":["Positioned","Animated","BaseEvents","InteractionAction","NPC","MinimapIcon","Transitionable","StateMachine","Pathfinding","Stats"],"model":"Metadata/NPC/Four_Act1/UnaTreeSummon.ao","sharedStates":[["spawned",0],["walk",0],["visible",1],["usethespikes",0],["spikesused",0]],"questFlagStates":[["visible",0,"TreeOfSoulsReturnToUnaInClearfell"],["usethespikes",1,"TreeOfSoulsRedValeRunesForged"],["spikesused",1,"TreeOfSoulsRuneSpiked"],["walk",1,"TreeOfSoulsMentorReleased"]],"talk":[{"index":0,"category":"Gossip","requires":[],"excludes":["TreeOfSoulsMentorReleased"],"start":["UnaTreeIntroSeen"],"finish":"UnaTreeIntroSeen","script":""},{"index":1,"category":"Quests","requires":[],"excludes":["TreeOfSoulsRedValeAllRunesPickedUp","TreeOfSoulsRedValeRunesForged"],"start":["UnaTreeQuestGiveSeen"],"finish":"UnaTreeQuestGiveSeen","script":"triggerer.FinishNPCChat();"}],"npcRow":286,"sharedTimers":1,"ot":"Metadata/Monsters/NPC/UnaTreeSummon"}
+            ]
+            """);
+        try
+        {
+            var una = Poe2QuestObjects.Load(path)[Poe2QuestObjects.UnaTree];
+            Assert.Equal((1, 286, "Metadata/Monsters/NPC/UnaTreeSummon"), (una.SharedTimers, una.NpcRow, una.Ot));
+            Assert.Equal(2, una.Talks.Count);
+            var o = Poe2ServerObjects.Of(una, 1255, 539);
+            Assert.Equal(Poe2QuestObjects.UnaTreeSummoned, o.AppearFlag);
+            Assert.False(o.Present(new HashSet<string>()));
+            Assert.True(ServerObjectPoe2.CanSerialize(o.TypePath, o.Components));
+            // Released: she walks to the kneeling Una (walk 1; her create_state_walk_1 hides her on a later entry).
+            Assert.Equal(1, o.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased" }).State("walk"));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void A_file_without_talk_sources_keeps_the_name_prefix_rule_until_it_is_regenerated()
     {
         string path = Write($$"""

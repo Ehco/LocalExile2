@@ -58,7 +58,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   inventory, gem rewards come at their reward level with the offer's gold, and the act's end lights G2_1's waypoint
   (and travels there with `Game_POE2_QUEST_TRAVEL=1`).
   Act 1's quest objects are served behind `Game_POE2_QUEST_OBJECTS=1` (not seen live): the Red Vale's obelisks, the
-  Tree of Souls' rune stakes, the Grim Tangle's summon point and Una, Leitis in Ogham Village, the Lute Box, the
+  Tree of Souls' rune stakes, the Tree of Souls' and the Grim Tangle's summon points and the Una each brings (the
+  tree's holds the tree's talk: "The Hooded One", "Gather the Runes" …; [poe2-npcs.md](../docs/poe2-npcs.md)), Leitis in Ogham Village, the Lute Box, the
   Blacksmith's Chest with Renly's tools, and the memorial gate's trigger.
   The quest reward window (S→C `0xa8`) opens for every offer that is not the direct hand-over of one quest item, as
   the official server does for Renly's single gem (on by default, `Game_POE2_REWARD_WINDOW=0` gives the first item;

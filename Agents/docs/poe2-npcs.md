@@ -24,12 +24,39 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     gave him the camp Hooded One's options by the earlier rule (the longest type Id prefixing his), which the client
     does not use; that rule is kept only for a `server-objects.json` written before `"talkFrom"` (the Gateway says so
     at start: rerun `python scripts/re/poe2/server_objects.py`).
-  - The Tree of Souls' dialogue is Una's: the kneeling Una (row 287) the room places beside the tree. She is hidden
-    and untargetable until `TreeOfSoulsMentorReleased` (`spikesused` 1; her `.ot`'s `on_or_create_state_spikesused_*`),
-    then offers "The Wound" (option 4: `TreeOfSoulsReturnToUnaInClearfell`, which makes her and the fallen Hooded One
-    invisible again) and her gossip. Before the release the stakes are the tree's only use (wave 102). Who brings the
-    walking Una (`Metadata/Monsters/NPC/UnaTreeSummon`, row 286, options "Gather the Runes" …) is not in any room or
-    client script found: not placed.
+  - **The Hooded One in the tree: every source searched.** No NPCTalk row has NPCKey 300 or 301 (the fallen one), and
+    neither row has a `_10` base or NPCAudios. Every other Hooded One row (279–282, 351–355, 386–392, 528–533, 578, 579,
+    612, 618, 636, 637, 723, 725, 751, 757, 767) belongs to the camp, a later act or an interlude, and none is placed
+    in the Grelwood (G1_4 capture). His only lines are NPCTextAudio 7704–7706 `HoodedOneHelpWild1–3` ("Mortal!
+    Please...!", "Help me...!", "Free me...!", NPCs [300]); no NPCTalk row, no `.ot` script and no Script2 names them
+    (his `.ot` only plays idle_tree_01, `DisableHighlighting()`, the release interlude, and a ProximityTrigger that shows
+    the "Tree of Souls" title card until the release; build 26744644 has no `.otc` for him; the room's
+    `HoodedMentorController` is server_only with an empty StateMachine). The real server must play them (as barks):
+    which S→C message plays an NPCTextAudio is not known, so they are not sent. 7707–7709 (`HoodedOneReleasedTalk`,
+    `…GiveQuest`, `…OldForestWildDepart`, NPCs [301, 279]) are no NPCTalk row's either. poe2db's Secrets in the Dark
+    lists no Hooded One line; its step 3 is "Find the Tree of Souls … Summon Una and ask her for advice".
+  - **The tree's talk is Una's, summoned there** (wave 102's quest objects, `Game_POE2_QUEST_OBJECTS=1`; since
+    2026-12-01). `tree_of_souls.arm` places the "Summon Una" point `Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly`
+    (G1_4 (1255, 539), model `player_portal/rig.ao`; Render `ControllerObjectDisplayTextSummonUna`, Preload
+    `Metadata/NPC/Four_Act1/UnaTreeSummon`, MinimapIcon `hide_flag = "UnaSummonAllySummoned"`, `visible` 0 with
+    TreeOfSoulsMentorReleased). It was not served. A click sets `UnaSummonAllySummoned` (QuestFlags 3849), the point
+    goes (`activated` 1) and Una (NPCs row 286 `UnaTreeSummon`, created under that Id with
+    `Metadata/Monsters/NPC/UnaTreeSummon.ot`'s components and its one shared timer, `stabthetree`) appears at the
+    point's cell, `spawned` 1 (created for the character only from that flag on: she has no room line and no
+    serialisation_start_flag). Her NPCTalk rows 151–161, each for its flags: "The Hooded One" (151, Gossip,
+    NPCTextAudio 9759 UnaNewTreeQuestGive "This shade... Is it... still alive? … only ancient runes can break it",
+    until the release), "Gather the Runes" (152, Quests, FinishNPCChat: UnaTreeQuestGiveSeen, 9761 the Red Vale),
+    "Gather more Runes" (153, with TreeOfSoulsRedValeRunesPickedUp), "Forge the Runes" (154, with …AllRunesPickedUp),
+    "The Wound" (155, after the release), "The Red Vale" (156), "The Tree of Souls" (157/158 with the spikes, 159
+    family gossip), "Shadowed Dreams" (160, 7537 UnaOnHoodedOneInTree, until the release), "Agnar" (161, after
+    UnaTreeIntroSeen). Her `.ot` then does the rest on the client: `usethespikes` 1 (TreeOfSoulsRedValeRunesForged)
+    calls out after 30 s, `spikesused` 1 (TreeOfSoulsRuneSpiked) "Good. Now the others!", `walk` 1
+    (TreeOfSoulsMentorReleased) walks her to the kneeling Una, who takes over. Not derived: the delay before
+    `spawned` 1 (she is created in it, so her portal_exit_01 is not played).
+  - The kneeling Una (row 287) the room places beside the tree is hidden and untargetable until
+    `TreeOfSoulsMentorReleased` (`spikesused` 1; her `.ot`'s `on_or_create_state_spikesused_*`), then offers "The
+    Wound" (option 4: `TreeOfSoulsReturnToUnaInClearfell`, which makes her and the fallen Hooded One invisible again)
+    and her gossip. Her rows 141–150 are the summoned Una's (the same options and texts).
 - **Flags.** NEVER_SET is the table's "no flag": never set as an option's start flag (the story glyphs' QuestFlags1)
   nor as its finish flag.
 
@@ -68,7 +95,8 @@ state's rule (the client hides the others); "Options" counts the NPCTalk rows by
 | HoodedMentorAfterIronCount, HoodedMentorVisitedAct2 | camp | 280, 282 | HoodedMentor (`_10`) | as HoodedMentor | IronCountKilled; Visited-G2_1 | not seen live |
 | HoodedMentorInjured | camp | 281 | own | Quests 2, Gossip 1, IdentifyItems 1, RespecPassivePoints 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
 | ExecutionerFemaleNPCTown (Leitis) | camp | 317 | own | Gossip 7, Quests 1, QuestReward 1 | ExecutionerFemaleNPCReturnToClearfell | not seen live |
-| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's) | until TreeOfSoulsMentorReleased (transition) | live 2026-12-01: no option, as the data says |
+| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's; barks 7704–7706 not sent) | until TreeOfSoulsMentorReleased (transition) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's |
+| UnaTreeSummon (summoned) | Grelwood, Tree of Souls | 286 | own | Gossip 7, Quests 4 | from UnaSummonAllySummoned (the "Summon Una" point, 1_4 SummonAlly); hidden from TreeOfSoulsMentorReleased (walk 1) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live |
 | HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 with TreeOfSoulsMentorReleased; never targetable (its `.ot`) | not placed: its Preload is not written (the client builds no Preload component; adding it is wave 75's bosses' rule) |
 | UnaTreeSummonKneeling | Grelwood, Tree of Souls | 287 | own | Gossip 6, Quests 4 | TreeOfSoulsMentorReleased until TreeOfSoulsReturnToUnaInClearfell | placed since 2026-12-01 (regenerate `server-objects.json`); not seen live |
 | ClearfellPosting3 ("Notice of Criminality") | Clearfell | 306 | own | Gossip 1 (its text, NPCTextAudio 7619) | always | placed since 2026-12-01; not seen live |
@@ -91,6 +119,7 @@ the later NPCs placed under an Id without an `.ot` of its own.
 
 - What the real server does on a click on an NPC with no option (the tree's Hooded One): we open the dialogue
   (`0xa3` `0xff`) and the client shows it empty. The NPC component's "has dialogue" byte (sent 1) may be what the real
-  server clears; not found in build 26744644.
+  server clears; not found in build 26744644. His barks (NPCTextAudio 7704–7706) need the S→C message that plays an
+  NPCTextAudio on an object, not yet found.
 - `TalkReach` 6 cells is ours; NPC.ot's InteractionAction has `interaction_distance_override = 15` (unit not checked).
 - The IdentifyAll sound and an "items identified" chat line (PoE1 sends ClientStrings `IdentifyItemsChatMessage`).

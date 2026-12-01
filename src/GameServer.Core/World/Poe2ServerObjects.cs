@@ -23,9 +23,10 @@ public static class Poe2ServerObjects
     /// whose options a variant offers (NPCs column _10); null when it has none.</param>
     /// <param name="Ot">The .ot the type is built from when it is not the Id's own: an NPCs row's Metadata column (the
     /// client's object-type register files the Id on that .ot; the kneeling Una of the Tree of Souls).</param>
+    /// <param name="SharedTimers">Its StateMachine's define_shared_timer count (the summoned Una of the Tree of Souls: 1).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
-        int? ShopRow = null, string? TalkFrom = null, string? Ot = null)
+        int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -132,6 +133,7 @@ public static class Poe2ServerObjects
         new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. type.States.Select(s => s.Default)])
             {
                 StateDefaults = type.States, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
+                SharedTimers = type.SharedTimers, AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id),
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
             };
