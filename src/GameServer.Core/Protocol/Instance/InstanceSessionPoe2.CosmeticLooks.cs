@@ -128,8 +128,11 @@ public sealed partial class InstanceSessionPoe2
     // The last time the pets were ticked: where the player is when a pick respawns them.
     private double _petClock;
 
-    // A pet keeps up with the player: Pet.ot's base_speed (the player's default walk speed), or the player's when faster.
-    private double PetSpeed() => Math.Max(DirectionWalk.DefaultSpeed, Walk.Speed) * 1.15;
+    // The estimate walks the pet at the client's speed for it (PetObjectPoe2.Speed). It used to run at the player's speed
+    // × 1.15 (85.1 cells/s with Game_POE2_MOVE_SPEED=100) while the client walked the pet at 37: a 0x64 bends a lagging
+    // object back onto the line but does not close a lag along it, so the gap grew with every second of following until a
+    // 0x64 came 46 cells or more from the client's pet, which the client hard-sets (0x1421593c8): the teleports.
+    private static double PetSpeed() => PetObjectPoe2.Speed;
 
     // Where a pet stands by the player: PetDistance cells to its side, on the walk map; the player's cell when blocked.
     private (int X, int Y) PetSpot((int X, int Y) player, int side)
