@@ -155,6 +155,9 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Where the server estimates the i-th monster is at <paramref name="now"/>.</summary>
     public (int X, int Y) MonsterCell(int i, double now) => _monsterStates[i].Walk.Cell(now);
 
+    /// <summary>The i-th monster's walk estimate (tests walk a monster without its AI).</summary>
+    internal MonsterWalk MonsterWalkOf(int i) => _monsterStates[i].Walk;
+
     /// <summary>The same in fractional cells (a projectile's line is checked against it).</summary>
     public (double X, double Y) MonsterPosition(int i, double now) => _monsterStates[i].Walk.Position(now);
 

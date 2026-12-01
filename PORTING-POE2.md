@@ -6538,6 +6538,16 @@ switch the target never switched, and after the first target died held casting s
 - `0x1cb` stays behind `Game_POE2_HELD_RETARGET=1`, off: it can only move the action in progress (drop its object,
   re-aim its cell), which the next `0x1c8` already does for the next repeat; it cannot move the highlight. Whether the
   official server sends it in lockstep is not known (no capture of the official server).
+- *Why it is worse for ordinary skills* (2026-12-01, a census of the 1,213 action vtables with `0x14197b260` at
+  `+0x50`). `0x141e69710` drops the target object and then calls the action's vtable `+0x128` with the new cell.
+  `+0x128` is the no-op `0x14010c9b0` in 1,173 vtables. SetTargetEntity `0x141988680` calls the action's `+0x580` with
+  the new object before it stores it; that slot is the no-op in 1,204 vtables. Only 2 vtables have `0x141970f00`
+  there, which copies the old target's cell into `+0x150`. So on a Spark or a Chaos Bolt in progress, `0x1cb` makes
+  the action stop following its monster: it aims at its `+0x150`, the `0x1c8` cell from the start of the cast. It
+  never aims at the new monster, and the server's own release still goes at the first one. No log has ever carried a
+  `0x1cb`. `gateway-retarget-session.log`, the session called "worse", has no `0x1aa` at all: its hold stopped at
+  the heavy stun, fixed since. Live 2026-12-01 (`gateway-session-1201-afternoon.log`, switch off), every repeat named
+  the monster the client last named (54 of 54: 30 after a `0x1B` continuation, 24 after a `0x1aa`).
 - Tests: `HeldSkillsPoe2Tests` (two more: the hold through a heavy stun, a continuation during the stun).
 
 **Not settled.** Which selector slot a held left-click's continuation names (the input action's `+0x210` bits), and
@@ -6555,6 +6565,65 @@ reads nor sets them.
    sends no `0x1B` continuation at all while A lives, the bolts staying on A is also the client's choice.
 3. Let A die while holding with the cursor on B: the outline should move to B (the sticky rule ends with the target's
    life) and the client sends a `0x1B` continuation naming B; the next bolt must name B.
+
+## Targeting — what the client names, what its action aims at, what the server did (2026-12-01)
+
+Measured on `gateway-session-1201-afternoon.log` and `logs/combat-20261201-141935/server/` (a level 6 Witch: Spark
+`0x115`, Contagion `0x114`, Bone construct `0x112`, dodge `0x103`; 416 uses, 965 `0x1a8`, 41 `0x1aa`, 366 `0x1ac`).
+Static RE of Steam build 26744644 (capstone, `scripts/re/poe2/fn.py`). Code: `ReleaseAim` in
+`InstanceSessionPoe2.Spells.cs`, `SkillProjectile.Target` in `.Attacks.cs`. Tests: two in `SpellsPoe2Tests`, one in
+`AttackSkillsPoe2Tests`, one log replay in `HeldSkillsPoe2Tests`.
+
+**What the client sends.**
+- *A use on an object.* The input action `0x1401863a0` picks the object from the target selector
+  (`+0xa8` / `+0xb0` / `+0xc0` by its `+0x210` bits). `0x14211ee50` then passes the object's own grid position to the
+  `0x1a5` builder `0x14211ef20`: `[entity +0x98] +0x444`, or for the interaction `0x2000c266` the position of the
+  object's component `0x617d33d0`. So a `0x1a5`'s x, y with a target is where the client shows that monster, not the
+  cursor. Without a target, the builder subtracts the player's grid position (`+0x444`, `+0x448`).
+- *Re-aims.* `0x14211f1b0` sends `0x1aa` when the selector has an object, else `0x1a8`. A `0x1a8` therefore means no
+  object under the aim.
+
+**What the client's action aims at.** The `0x1c8` case stores the message's cell in the action's `+0x150`
+(`0x141988600`, from `0x14215969b`), then its object in `+0x148` (SetTargetEntity `0x141988680`, `0x14215970c`). The
+action's target getter `0x141971330` reads the object's grid position (`[+0x148] +0x98 +0x444`) when it has one, else
+`+0x150`. The turn-to-target `0x14197d4a0` does the same with the object's world position × 0.092 (23/250, world
+units to cells); about 30 action classes call it. So an action with a target object aims at that monster where the
+client shows it, whenever it reads its target. The `0x1c8` cell only matters without an object.
+
+**What the server did, against what the client asked** (per `0x1c8` of the player, the client's last indication
+before it):
+
+| Client named | Server `0x1c8` | Count |
+|---|---|---|
+| a monster (press) | the same monster | 334 |
+| the ground (press) | the ground | 91 |
+| the ground (continuation `0x13`/`0x10`, or `0x1a8`) | the ground | 114 |
+| a monster (continuation `0x1B`, or `0x1aa`) | the same monster | 54 |
+| a monster (press of Bone construct `0x112`) | the ground, at the monster's cell (a minion skill raises at a cell) | 12 |
+
+The target object is never lost or swapped. Two things were wrong instead:
+1. *The release aimed at the cast's start.* A targeted cast took the monster's cell at the use (`CastOf`), and the
+   spell left a release time later (Spark: 2/3 of 0.7 s) towards that old cell. The client's action aims at the
+   monster where it is then. Fixed: at the release the aim is the target monster's cell at that moment (where it fell,
+   once dead), else the use's absolute cell; the aim is taken from the player's cell at the release. A bow or
+   crossbow volley at a monster turns the same way at its release.
+2. *The server's monster positions differ from the client's* (open; monster sync, not targeting). The press's cell is
+   the client's view of the monster. Against the server's estimate at the same moment, for 88 targeted presses of
+   Spark: 10 within a cell, 39 within 4 cells, and 23 off by 10 cells or more. Examples: a fast walker
+   (`0x100f`, 37 cells/s), shown by the client still at the cell of the last `0x64` (14:32:10.621) 0.2 s later, while
+   the server had it 8 cells on. A boss (`0x10c6`, G1_4, 14:35:10–14:35:20), shown by the client at (884, 1278) for
+   13 s while the server had it at (826, 1228), 77 cells away. The server aims and hits on its own estimate, so a hit
+   the server lands can look like a miss on screen, and the other way round. Tools:
+   `scripts/re/poe2/position_drift.py` for the player.
+
+**Also seen, for the hit-timing work.** 73 of the 459 Spark casts in the recorder were never released. A use while a
+cast plays drops the cast's release (`CancelScheduled`), and the new cast starts when the old one would have ended.
+StartAction `0x141e4d4d0` puts a `0x1c8` that arrives during an action into the Actor's queued slot (`+0x248`) and
+processes the queue (`0x141e4ef20`). Whether the client then plays the first cast to its end (and draws its sparks,
+which the server never lands) was not followed.
+
+**Not derived.** The player's melee walk-up still stops at the weapon range plus `ReachSlack` (2 cells), centre to
+centre. The client's rule for bodies (player and monster `ObjectSize`) was not mapped.
 
 ## Held skill and a direction move — the player put forward and back (2026-11-30)
 

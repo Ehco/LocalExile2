@@ -155,6 +155,28 @@ public class AttackSkillsPoe2Tests
     }
 
     [Fact]
+    public void An_arrow_shot_at_a_monster_leaves_towards_where_the_monster_is_at_the_release()
+    {
+        // The monster steps from (210, 200) to (200, 220) before the contact: the volley turns to it there, as the
+        // client's action aims at its target object (ReleaseAim). Shot at the ground towards its first cell, it misses.
+        var session = InWorld(Bow, LightningArrow, 100, (210, 200));
+        var walk = session.MonsterWalkOf(0);
+        walk.Speed = 200;
+        walk.Go((200, 220), 0);
+        session.Handle(UseOn(GemId, session.MonsterId(0), 210, 200), 0);
+        session.Tick(1.5);
+        Assert.Equal(92, session.MonsterLife(0));
+
+        var ground = InWorld(Bow, LightningArrow, 100, (210, 200));
+        walk = ground.MonsterWalkOf(0);
+        walk.Speed = 200;
+        walk.Go((200, 220), 0);
+        ground.Handle(UseAt(GemId, 10, 0), 0);
+        ground.Tick(1.5);
+        Assert.Equal(100, ground.MonsterLife(0));
+    }
+
+    [Fact]
     public void A_piercing_projectile_goes_through_every_monster_on_its_line()
     {
         var pierce = InWorld(Bow, GlacialLance, 100, (210, 200), (220, 200), (230, 200));
