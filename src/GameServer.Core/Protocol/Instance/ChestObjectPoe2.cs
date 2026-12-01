@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol.Login;
+
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
@@ -11,17 +13,18 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Chest: 3 bytes. Build 26744644's ClientChest/Chest vtable <c>0x1434e6be8</c> (factory <c>0x141dc4df0</c>, ctor
 /// <c>0x141dc5220</c>): slot 19 (the creation reader, as for the other components) is <c>0x141dc50d0</c>: u8 flags (bit 0
 /// opened → +0x168, bit 1 → +0x169, bit 2 → +0x16a, bit 3 → +0x16c, bit 4 → +0x16b), u8 → +0x16d, u8 → +0x16e, then the
-/// vtable's +0x108; slot 17 <c>0x141dc4ff0</c> writes exactly those 3 bytes. Slot 20 (the update reader) is <c>ret 0</c>:
-/// a Chest component update carries nothing, so the opening goes as the object created again with bit 0 set (as PoE1's,
-/// Agents/docs/protocol/12-quests.md). Slot 24 <c>0x141dc56c0</c> (the client's own open) refuses while +0x169 or
-/// +0x16b is set: those two are sent 0.</item>
+/// vtable's +0x108; slot 17 <c>0x141dc4ff0</c> writes exactly those 3 bytes. Slots 20 and 22 (the update readers) are <c>ret 0</c>:
+/// a Chest component update (0x2f9) carries nothing. The opening of an existing chest is its own message,
+/// <see cref="OpenedId"/> (<see cref="OpenedMessage"/>), which plays the open animation; a chest created with bit 0 set
+/// shows the animation's end. Slot 24 <c>0x141dc56c0</c> (the client's own open) refuses while +0x169 or +0x16b is set:
+/// those two are sent 0.</item>
 /// <item>Stats: an empty table (7 bytes); ObjectMagicProperties: identified (bit 3, as every object's,
 /// <see cref="MagicProperties.WriteObjectPoe2"/>) with, under <see cref="SendRarity"/>, the rarity bits (unverified);
 /// InteractionAction: u8 0;</item>
 /// <item>StateMachine (CampsiteChest's <c>open</c>): u8 count, u8 0 timers, per state a compact value and u8 2;
 /// MinimapIcon: u8 2 (shown); Transitionable: u8 1 closed, 2 opened (unverified); BaseEvents: nothing.</item>
 /// </list>
-/// Then the tasks byte. Nothing of this has been seen live: the Gateway sends chests only with <c>Game_POE2_CHESTS=1</c>.
+/// Then the tasks byte.
 /// </summary>
 public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IReadOnlyList<string> Components, float Rotation = 0,
     string? Model = null)
@@ -80,6 +83,39 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>The Chest component's 3 bytes (reader 0x141dc50d0).</summary>
     public byte[] ChestData() => [(byte)(Opened ? 1 : 0), 0, 0];
 
+    /// <summary>The StateMachine's data (as in the blob: u8 count, u8 0 timers, per state a compact value and u8 2), for
+    /// its component update (0x2f9, the creation layout, as the checkpoints').</summary>
+    public byte[] StateMachineData()
+    {
+        var w = new BlobWriter();
+        WriteStateMachine(w);
+        return w.ToArray();
+    }
+
+    /// <summary>Transitionable's u8 state, 1 closed and 2 opened (the same mapping as the blob's; unverified).</summary>
+    public byte TransitionState => (byte)(Opened ? 2 : 1);
+
+    /// <summary>S→C 0x1e4: a chest opened (world group; the world factory 0x142197070 builds it, class vtable
+    /// 0x1435229d8).</summary>
+    public const ushort OpenedId = 0x1e4;
+
+    /// <summary>
+    /// S→C <see cref="OpenedId"/>, the opening of a chest the client has (Steam build 26744644). Reader
+    /// <c>0x141f7b0a0</c> (vtable slot 2; the writer <c>0x141f7b000</c> mirrors it): the object header (u32 object id,
+    /// u32, u8, u16), u8 flags (bit 0 opened → message +0x20, bit 1 → +0x21, bit 2 → +0x22), u8 → +0x23, u32 opener
+    /// object id (big-endian, → +0x24). The world handler <c>0x142143b00</c> finds the object by the header's id
+    /// (<c>0x1421444a3</c>), switches on the message id (table at <c>0x142145bc4</c>: 0x1e4 → case <c>0x142145509</c>),
+    /// takes the object's Chest (<c>0x140196dd0</c>) and copies the bytes to Chest +0x168 (opened), +0x169, +0x16e,
+    /// +0x16b. When the opened bit turns on (it was clear), it looks up the opener and calls the chest's vtable +0xe8
+    /// with it: ClientChest's <c>0x1416f0940</c>, which plays the open (Chest +0x110 = <c>0x141dc5810</c>, clip chosen
+    /// by <c>0x141dc5c20</c>: the .ot's own name, else <c>open_front</c> / <c>open_left</c> / <c>open_right</c> /
+    /// <c>open_back</c> by the opener's side when the model has them, else <c>open</c>) with the .ao's SoundEvents for
+    /// that clip (a figurine's shatter sound at 0.41 s). The other bytes are sent as the creation's (0), so the
+    /// handler's change calls (+0xf8, +0x108, +0x38) do not run.
+    /// </summary>
+    public static byte[] OpenedMessage(uint chestId, uint openerId) =>
+        new LoginWriter().U16(OpenedId).U32(chestId).U32(0).U8(0).U16(0).U8(1).U8(0).U32(openerId).ToArray();
+
     public byte[] Blob()
     {
         if (!CanSerialize(Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
@@ -101,15 +137,18 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
                     break;
                 case "InteractionAction": w.U8(0); break;
                 case "MinimapIcon": w.U8(0x02); break;
-                case "Transitionable": w.U8((byte)(Opened ? 2 : 1)); break;
-                case "StateMachine":
-                    w.U8((byte)States.Count).U8(0);
-                    foreach (var (_, v) in States) w.CompactI(v).U8(0x02);
-                    break;
+                case "Transitionable": w.U8(TransitionState); break;
+                case "StateMachine": WriteStateMachine(w); break;
                 // BaseEvents: no data.
             }
         }
         w.U8(0);            // tasks
         return w.ToArray();
+    }
+
+    void WriteStateMachine(BlobWriter w)
+    {
+        w.U8((byte)States.Count).U8(0);
+        foreach (var (_, v) in States) w.CompactI(v).U8(0x02);
     }
 }
