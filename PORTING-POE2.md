@@ -7410,7 +7410,7 @@ penalty), `.Monsters.cs` (Resurrect sends the mana), the Gateway's `Program.Poe2
 | Mana on resurrect | refilled on the server, **not sent** | the client must be told | fixed, always on (only when it changed) |
 | Instance lifetime | Auth's InstanceRegistry: 6 min after the last player leaves | about 5–8 min | kept |
 | Re-entering keeps killed monsters | no: monsters rolled anew on every entry | killed monsters stay dead | fixed, gated (`Poe2InstanceMonsters`: rolled once, the killed ones left out on re-entry, forgotten 6 min after the last player leaves) |
-| Resurrect options; town portals | "Resurrect at Checkpoint" only; no portals | the client also has "Resurrect in Town" (ClientStrings 757), "in Hideout" (758), "Revive at Checkpoint" with revive coins (2600); `BasicTownPortal`, the HUD portal button (7348, 7453), Portal objects 1086 / 1087 | not built |
+| Resurrect options; town portals | "Resurrect at Checkpoint" only; no portals | the client also has "Resurrect in Town" (ClientStrings 757), "in Hideout" (758), "Revive at Checkpoint" with revive coins (2600); `BasicTownPortal`, the HUD portal button (7348, 7453), Portal objects 1086 / 1087 | the resurrect options not built; town portals in "Town portal" below |
 
 **Decoded.** The `0x6d` reader on this build is `0x142163fe0` (wave 93), wave 23's layout (u8 `+0x10`; flags bit 0
 `+0x1a`, bit 1 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). The death panel's click handler `0x1403b42f0`:
@@ -7433,6 +7433,93 @@ killed ones are gone and the Gateway logs "instance …: N monsters left, K kill
 area is fresh. Die with mana spent and resurrect: the mana globe is full. Level up: whether the client plays the
 level-up effect and the passive point hint on the `0x2f9` alone. The death penalty in an endgame area (wave 105): the
 bar drops 10 % of the level. Chests and bosses (already kept) agree with the monster memory after re-entry.
+
+## Town portal — the HUD's "Create a Portal to Town", the portal back and travel both ways (2026-11-30)
+
+Live 2026-11-30: five clicks on the HUD's portal button each sent C→S `00D000` and the Gateway dropped them ("0x00d0
+not framed"). Static work on Steam build 26744644 since, unit-tested, not seen live. On by default
+(`Game_POE2_TOWN_PORTAL=0` turns it off). Code: Core `TownPortalPoe2.cs` (the messages and `PortalObjectPoe2`),
+`InstanceSessionPoe2.TownPortal.cs`, `World/Poe2TownPortals.cs` (the open portals, the act's town, the town's marker);
+Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `InstanceSessionPoe2.cs` (one line in
+`HandleLocked`, one in `Tick`), `Poe2ClientMessages.Framed`, `Poe2Areas.Transfer` (`ByPortal`, `At`) and
+`Program.Poe2.cs` (the session's settings, `Poe2Spawn`, `TransferPoe2`). Tests: Core `TownPortalPoe2Tests` (14).
+
+**Decoded.**
+- **C→S `0xd0`**, route only. Builder `0x1421236f0`: nothing is sent while the local player's byte `+0x8c08` is set or
+  its stat key `0x45f0` is not 0 (`disable_player_portals`, Stats row 17903 + 1); otherwise `0xd0` with the route byte
+  `+0x181`, then a flush (`0x1421a8560`). Callers: the input action handler `0x14016ff10`, action **0x42** (jump
+  table `0x140170bd0` / byte table `0x140170c50`, case `0x140170b84`), and the controller's radial menu `0x140176950`
+  (`0x140176b4c`). It carries no item, no position, no count. ClientStrings 7348 `HUDPortalButtonDescriptionNoKey`
+  "Create a Portal to Town", 7453 `HUDPortalButtonDescription` "Create a Portal to Town ({0})" ({0}: the key, as the
+  NoKey variant shows). The `002B00` dropped in the same log is the item discard, not the portal.
+- **The cast.** Character.ot lists `basic_action = "BasicTownPortal"`; ActionTypes row 512 BasicTownPortal, HASH16
+  38745, so the player's Actor has skill **`0x1759`** (`HASH16 & 0x3fff`, as wave 89's stances). The client registers
+  the action type by name at `0x14146e1e4` ("BasicTownPortal", between "WalkEmerge" and "CaptureMonsterRope").
+  `Metadata/Characters/Timelines/townportal/townportal_base.atl`, `portal_unarmed_01`: `lock_cancelling` 0–2.21 s,
+  `contact` at **1.5 s**, the CombatPortal surge sounds and `portal_summon_boss` charge effects.
+- **S→C `0xb2`: the portal list** (PoE1's `0x8f`). Found from the strings `on_map_portal_opened` /
+  `on_map_portal_closed` (`0x14351ee50` / `0x14351ee38`), referenced only by the handler **`0x142141b30`**, called from
+  the instance dispatcher `0x1421317e0` at `0x14213384a`, its case `0x1421337c2` = id `0xb2` (byte table
+  `0x142135140`, dword table `0x1421350c0`). Factory: size `0x40`, vtable `0x143521b48`, reader **`0x142165270`**:
+  u8 `+0x10` (route), u8 flags (bit 0 → `+0x3a`, bit 1 → `+0x3b`), u8 `+0x36`, u8 `+0x39`, u32 BE device `+0x30`, u16
+  BE `+0x34`, u8 `+0x37`, u8 `+0x38`, u8 n, then n entries of 0x50 bytes: u32 BE object `+0x20`, u16 BE area HASH16
+  `+0x24`; when the area is not 0: u16 BE variation `+0x48`, u8 `+0x4a`, u8 `+0x4c`, u8 `+0x4d`, wstr owner
+  (`0x141d08540`), then a u16 BE length and that many bytes (`0x14087fb30`, `+0x28`). PoE1's layout plus the route
+  byte and the trailing string. The handler finds each object (`0x141e80670`), its Portal component by name
+  (`0x140e6e900`, "Portal" `0x1434e90c4`) and calls its vtable `+0xc8` with the area, the entry and the "opened" flag
+  (new or changed entry); an entry listed before whose area is now 0 closes it (`+0xd0`). With device 0 the device's
+  events are skipped. The handler keeps entries for objects that do not exist yet, as PoE1's.
+- **The object.** `Metadata/MiscellaneousObjects/MultiplexPortal` (extends PortalBase): Positioned (object_size 1, not
+  blocking), BaseEvents (server only), StateMachine (standard_portal 1, portal, map_device_index -1, map_device_large
+  0), Animated (`portal2.ao`), Portal, Transitionable, MinimapIcon (icon 4), InteractionAction
+  (interaction_distance_override 20). The Portal creation reader **`0x141de33e0`** reads one u8, the type, and stores
+  it in the "portal" state (`0x141de3440`, "Tried to set multiplex portal type twice"), as PoE1. MultiplexPortal.ot
+  names the types: 1 Player, 2 Town, 3 Map Device, 4 Map Return, **5 Camp Teleport** (label OwnedPortalDescription
+  "Portal to {0} - {1}" with `portal_owner`, or MyPortalDescription), 6 Return To Parent Area, 7 Return To Child Area.
+  Transitionable (`0x1421908e0`): u8, low 7 bits the state. PlayerPortal.ot (portal_to "town") and TownPortal.ot
+  (`server_only`, `no_serialise`) also exist: **TownPortal is a marker**, placed 6 times in the camp's town_1.arm round
+  the waypoint ((306, 250), (290, 230), (296, 273), (266, 233), (274, 276), (257, 253)) and 6 times in the hub's
+  town.arm (wave 105): where the portals back stand.
+- **Limits.** One rule is the client's: no `0xd0` while `disable_player_portals` is set. A Portal Scroll
+  (`CurrencyPortal`, BaseItemTypes row 27, Usable, stack 40) still exists and drops.
+
+**Built.**
+- `0xd0` is framed (3 bytes). Outside a town it starts the cast: S→C `0x1c8` on the player, skill `0x1759`, flags
+  `0x0408` (the server-started basic action layout of waves 80 and 89); at the contact (1.5 s) a MultiplexPortal opens
+  3 cells east of the player (or at the player), and the character's earlier portal closes (`0xb2` area 0, `0x2fa`).
+  The list goes 0.1 s after the create and again 0.6 s later (PoE1's lesson: a list in the same read as the create is
+  lost). It leads to the town of the area's act (WorldAreas Act; the one with the character's waypoint first).
+- A Portal Scroll right-clicked in the main inventory (C→S `0x70`) spends one and does the same.
+- The camp (or any town the portal leads to) shows the portal back at its first TownPortal marker, listed once before
+  its create (so it stands idle rather than opening), leading to the area it was opened in.
+- A click on a portal (`0x1a5` on its object) walks to it (2 cells); the field portal then changes area to the town
+  and the player arrives beside the marker; the portal back changes area into the **same instance**
+  (`TransferPoe2(instance:)`) and the player arrives at the portal's cell; that closes the portal. An instance that
+  is gone (6 min after its last player) gives a new one of the area.
+- Entering the portal's own area and instance again shows it standing.
+- Saved: the open portal is per character in the Gateway's memory (`Poe2TownPortals`, as PoE1's `OpenPortals`); the
+  client keeps nothing for it.
+- Switches: `Game_POE2_PORTAL_CAST=0` (no cast, the portal at once), `Game_POE2_PORTAL_TYPE=1..7` (default 1),
+  `Game_POE2_PORTAL_SCROLL_COST=1` (the button needs and spends a Portal Scroll; off).
+
+**Not settled statically.** Which portal type the official server creates (1 Player as PoE1's scroll portal, or 5
+Camp Teleport whose label names the area and owner), whether the button spends a Portal Scroll, the flags of the
+cast's `0x1c8`, and whether the portal stays open while the player is in town (PoE1's does; it closes when taken back).
+
+**To check live** (`Game_POE2_TRACE=1`).
+1. In Clearfell, click the HUD portal button once. The log no longer shows "0x00d0 not framed" but "portal: 0xd0:
+   casting a portal to G1_town", `0x1c8 action 0x1000 … 00001759`, then about 1.5 s later "town portal 0x… opens at …", a
+   `0x2f7` of MultiplexPortal and `0xb2` twice. In the client the character plays the portal cast and a portal appears
+   to its right, with the label "Town Portal" (type 1). No "Buffer Underflow" report (`client error report:` lines).
+2. If the cast plays but no portal is drawn, or a report appears: retry with `Game_POE2_PORTAL_TYPE=5`, then with
+   `Game_POE2_PORTAL_CAST=0`, and note which draws.
+3. Click the portal: the player walks to it, the camp loads, the player stands beside the portal back near the
+   waypoint ("arrives at … by the town portal"), and the portal back reads "Clearfell" or "Town Portal".
+4. Click the portal back: Clearfell loads in the same instance (the killed monsters stay dead with
+   `Game_POE2_PROGRESSION_RULES=1`; the log's `0x29 connect to instance N` repeats the first N), the player stands at
+   the portal's cell, and no portal stands any more.
+5. Open a portal, leave by the area's exit and come back by the waypoint: the portal stands again where it was.
+6. In the camp the button does nothing (log "no portal from G1_town").
 
 ## Wave 67 — drops from the game data where it has them (2026-11-29)
 

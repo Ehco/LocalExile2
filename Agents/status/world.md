@@ -167,6 +167,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   The endgame is served behind `Game_POE2_ENDGAME=1` (not seen live): The Ziggurat Refuge, a server-side Atlas with
   saved progress, waystone runs (area level, quantity, rarity, pack size, magic and rare packs) with 6 portals, and
   completion by the map boss or the rares.
+  The town portal (not seen live; on unless `Game_POE2_TOWN_PORTAL=0`): the HUD's "Create a Portal to Town" (C→S
+  `0xd0`) or a Portal Scroll casts BasicTownPortal and opens a MultiplexPortal beside the player, listed in S→C `0xb2`,
+  to the act's town; the town shows the portal back at its TownPortal marker; both ways travel, the way back into the
+  same instance at the portal, which then closes. One portal per character, none from a town.
   Every C→S message of the live logs is named and framed; client error reports are logged, Exit to Character
   Selection closes the connection, and flasks refill in town.
   Every S→C message the server builds matches its client reader; the passive tree's alternative Choose / Confirm are
@@ -174,7 +178,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Salvage Bench's `0x7a` and window close (code `0x36e`, wire `0x371`) are framed too (wave 106), and the quest
   reward window is S→C `0xa8` (wave 102).
   The catalogue is [poe2-client-messages.md](../docs/poe2-client-messages.md).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93, 99, 100, 102, 103, 105, 106.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93, 99, 100, 102, 103, 105, 106, and
+  "Town portal".
 
 ## Not working yet
 
