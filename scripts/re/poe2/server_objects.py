@@ -112,6 +112,11 @@ def main():
         # objects' summoned Una): Lachlann's idle_talking_timer. Before 2026-12-01 such a type was left out.
         if m["shared_timers"]:
             rows[-1]["sharedTimers"] = len(m["shared_timers"])
+        # BaseEvents' serialisation_start_flag (null without one), written for every row since 2026-12-01: the server
+        # sends a type with one only to a character with the flag (the Grelwood's FarrowTreeOfSoulsSummon,
+        # ExpeditionQuestCatacombsUnlocked). Its presence also tells the Gateway the file is new enough to write a type
+        # whose only unwritten component was Preload (the fallen Hooded One, HoodedMentorOldForest).
+        rows[-1]["baseEvents"] = {"serialisationStartFlag": m["base_events"].get("serialisation_start_flag") or None}
         # A monster-shaped NPC (its .ot extends Metadata/Monsters/Monster: Lachlann, NPCs 299 / MonsterVarieties 198;
         # Delwyn, 693 / 2274): its MonsterVarieties row, which the server registers at the area's level (S→C 0x21) and
         # creates the object under ("<Id>@<level>"), and its LifeMultiplier for the life it is sent with.

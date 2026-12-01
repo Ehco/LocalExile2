@@ -26,9 +26,12 @@ public static class Poe2ServerObjects
     /// <param name="SharedTimers">Its StateMachine's define_shared_timer count (the summoned Una of the Tree of Souls: 1).</param>
     /// <param name="Monster">A monster-shaped NPC's MonsterVarieties row (Lachlann, Delwyn; server_objects.py's
     /// "monster"), null for any other type.</param>
+    /// <param name="BaseEvents">The .ot chain's BaseEvents keys (server_objects.py's "baseEvents", written since
+    /// 2026-12-01; null in an older file).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
-        int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0, MonsterVariety? Monster = null)
+        int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0, MonsterVariety? Monster = null,
+        BaseEventsKeys? BaseEvents = null)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -39,6 +42,11 @@ public static class Poe2ServerObjects
         public IReadOnlyList<(string State, int Value, string Flag)> Rules =>
             [.. (QuestFlagStates ?? []).Select(r => (r[0].GetString()!, r[1].GetInt32(), r[2].GetString()!))];
     }
+
+    /// <summary>A type's BaseEvents <c>serialisation_start_flag</c>, or null: the object is sent only to a character
+    /// with that flag (the Grelwood's <c>FarrowTreeOfSoulsSummon</c>: ExpeditionQuestCatacombsUnlocked), as a summoned
+    /// ally's <see cref="ServerObjectPoe2.AppearFlag"/>.</summary>
+    public sealed record BaseEventsKeys(string? SerialisationStartFlag = null);
 
     /// <summary>A monster-shaped NPC's MonsterVarieties row and LifeMultiplier (percent): its type carries the Monster
     /// component, so the client builds it from a <c>"&lt;Id&gt;@&lt;level&gt;"</c> type S→C 0x21 registers
@@ -143,7 +151,9 @@ public static class Poe2ServerObjects
         return new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. defaults.Select(s => s.Default)])
             {
                 StateDefaults = defaults, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
-                SharedTimers = type.SharedTimers, AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id),
+                SharedTimers = type.SharedTimers,
+                AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id) ?? type.BaseEvents?.SerialisationStartFlag,
+                UpdatesInPlace = Poe2QuestTriggers.PlayedInPlace.Contains(type.Id),
                 GoneFlags = Poe2QuestObjects.GoneFlags.GetValueOrDefault(type.Id) ?? [],
                 AwaitsSummon = Poe2QuestObjects.IsSummoned(type.Id),
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
@@ -169,7 +179,15 @@ public static class Poe2ServerObjects
                 if (skipped.Add(t.Id)) notes.Add($"{t.Id}: components {string.Join(", ", t.Components)} not written");
                 continue;
             }
-            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model);
+            // A Preload carries nothing, but a file older than "baseEvents" does not say whether the type waits for a
+            // serialisation_start_flag (FarrowTreeOfSoulsSummon does): such a type is left out until it is regenerated.
+            if (t.Monster is null && t.Components.Contains("Preload") && t.BaseEvents is null)
+            {
+                if (skipped.Add(t.Id)) notes.Add($"{t.Id}: a Preload and no \"baseEvents\" in the file: not written " +
+                                                 "(rerun python scripts/re/poe2/server_objects.py)");
+                continue;
+            }
+            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height };
             placed.Add(t.Monster is { } m ? obj with { Monster = MonsterPart(m, level, levels) } : obj);
         }
         return placed;

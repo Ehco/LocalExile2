@@ -64,6 +64,17 @@ sealed class ServerLevelsPoe2
         return data with { Points = level.Points, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)] };
     }
 
+    /// <summary>A captured area's objects with their room lines' fixed heights, from its generation at the same seed
+    /// (Poe2Areas.WithHeights; a capture records none): the Grelwood's Hooded One hangs 192 units up the Tree of Souls
+    /// (tree_of_souls.arm). Unchanged when the generation is off, fails or differs in size, or when the area is
+    /// generated already (its objects carry their heights).</summary>
+    public async Task<AreaData> WithHeights(AreaData data, string area, uint seed)
+    {
+        if (data.Source != "capture" || data.Objects is null || Policy == Mode.Off) return data;
+        if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
+        return data with { Objects = Poe2Areas.WithHeights(data.Objects, [.. level.Objects.Select(ToArea)]) };
+    }
+
     public const int Kept = 8;
     const string DefaultBundles = @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
 
@@ -182,7 +193,7 @@ sealed class ServerLevelsPoe2
     /// <summary>A file of PoE2's game files (opened on first use), for the tables wave 90 reads (Poe2Campaign).</summary>
     internal static byte[]? ReadGameFile(string path) => GameFiles.Value.Read(path);
 
-    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
+    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation, o.Height);
 
     static Poe2PlacedObject ToData(Poe2Areas.PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
 

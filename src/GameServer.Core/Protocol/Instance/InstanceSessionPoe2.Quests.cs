@@ -104,6 +104,13 @@ public sealed partial class InstanceSessionPoe2
             if (!_objects[i].FollowsQuestFlags || _objects[i].AwaitsSummon) continue;
             var updated = _objects[i].ForFlags(_questFlags);
             if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? []) && updated.TransitionState == _objects[i].TransitionState) continue;
+            if (updated.UpdatesInPlace)
+            {
+                // The Tree of Souls' release (Poe2QuestTriggers.PlayedInPlace): the client plays it from the change.
+                foreach (var m in InPlaceUpdates(i, _objects[i], updated)) yield return m;
+                _objects[i] = updated;
+                continue;
+            }
             _objects[i] = updated;
             // The NPC whose dialogue is open keeps its object until the dialogue ends.
             if (ServerObjectId(i) == _talkingTo) _staleObjects.Add(i);
@@ -123,6 +130,20 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in ObjectAgain(i)) yield return m;
         }
     }
+
+    // A server object's quest flag change in place (S→C 0x2f9): its StateMachine's states (the layout of the creation
+    // blob, as a checkpoint's) and its Transitionable's target state (u8, as an emerging monster's), each only when it
+    // changed. The client runs the on_state_* and on_transition events.
+    internal static IEnumerable<byte[]> InPlaceUpdates(uint objectId, ServerObjectPoe2 before, ServerObjectPoe2 after)
+    {
+        if (!(after.SharedStates ?? []).SequenceEqual(before.SharedStates ?? []) && after.ComponentIndex("StateMachine") is int machine and >= 0)
+            yield return InstanceProgressionPoe2.ComponentUpdate(objectId, (byte)machine, after.StateMachineData());
+        if (after.TransitionState != before.TransitionState && after.ComponentIndex("Transitionable") is int transitionable and >= 0)
+            yield return InstanceProgressionPoe2.ComponentUpdate(objectId, (byte)transitionable, [after.TransitionState]);
+    }
+
+    private IEnumerable<byte[]> InPlaceUpdates(int i, ServerObjectPoe2 before, ServerObjectPoe2 after) =>
+        InPlaceUpdates(ServerObjectId(i), before, after);
 
     private IEnumerable<byte[]> ObjectAgain(int i)
     {

@@ -35,6 +35,36 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     the server now sends one on the approach with S→C `0x1f2` ("Barks" below). 7707–7709 (`HoodedOneReleasedTalk`,
     `…GiveQuest`, `…OldForestWildDepart`, NPCs [301, 279]) are no NPCTalk row's either. poe2db's Secrets in the Dark
     lists no Hooded One line; its step 3 is "Find the Tree of Souls … Summon Una and ask her for advice".
+  - **Bound in the tree, then released** (fixed 2026-12-01: live he stood on the ground by the waypoint, clickable,
+    with only "Goodbye"). `1_4/Rooms/tree_of_souls.arm` places two Hooded Ones. The bound one,
+    `73 56 0 -0.642298 … 0 1 1 -192 1 "…/hoodedmentor.ao" "…/HoodedMentorOldForestInTree"`, is the only line of the
+    room with a fixed height: z −192 (negative is up), 192 units up the trunk, where his idle_tree_01 pose belongs. A
+    walk-map capture records no height and the server sent none, so the client put him on the terrain at (1292, 562),
+    about 40 cells from the waypoint. Now the Gateway takes a captured area's line heights from its generation at the
+    same seed (`ServerLevelsPoe2.WithHeights`, `Poe2Areas.WithHeights`; `RoomDoodad.FixedHeight`), and
+    `ServerObjectPoe2` writes Positioned's fixed height: flags0 bit 2, then i32 −z / 7.8125 and f32 z. Positioned's
+    creation reader on build 26744644 is `0x141de6120` (x `+0x444`, y `+0x448`, rotation `+0x44c`, u16 `+0x1e0`, three
+    flag bytes; flags0 bit 5 adds three i32, flags1 bit 2 four i32, flags0 bit 2 the i32 `+0x440` and the f32
+    `+0x48c`); `0x141df2d40` takes `+0x48c` as the z when `+0x440` is not `0x7fffffff`. His click still opens no
+    option (row 300 has none); `create_untransitioned` only turns his highlight off.
+    The fallen one, `69 52 … "…/HoodedMentorOldForest"` (NPCs row 301, (1288, 558), no fixed height), was not placed:
+    its `.ot` has a Preload, which carries nothing (the client builds no Preload component, wave 75), but the server
+    could not tell it from FarrowTreeOfSoulsSummon, whose BaseEvents `serialisation_start_flag`
+    (ExpeditionQuestCatacombsUnlocked) keeps it away. `server_objects.py` now writes each type's `"baseEvents"` (that
+    flag or null); with it the fallen one is placed and Farrow waits for his flag (its `AppearFlag`). An older
+    `server-objects.json` keeps both out (the Gateway says so). The release, TreeOfSoulsMentorReleased (the third
+    stake), is sent **in place** to both (S→C `0x2f9`, `Poe2QuestTriggers.PlayedInPlace`), not by creating them again:
+    the bound one's Transitionable goes to 2 (`on_transition`: idle_tree_descend_01, the interlude
+    `A1_OldForest_ReleaseSin`, then hidden), the fallen one's `released` to 1 (`on_state_released_1`: shown,
+    idle_tree_descend_01, then idle_laying_01; never targetable). Created again, each would run only its `create_*`
+    events: the bound one hides, the fallen one lies down still hidden by `create_untransitioned`. **After the
+    release** no Hooded One talks in the Grelwood: row 301 has no option and his `.ot` keeps him untargetable; the
+    kneeling Una (287) holds the talk ("The Wound"), and his options are the camp's HoodedMentorInjured (281, from
+    TreeOfSoulsMentorReleased: Quests 2, Gossip 1, Identify Items, Refund Passives). **Not derived:** entering
+    the Grelwood again after the release: the fallen one is created untransitioned (hidden) with `released` 1, whose
+    `create_state_released_1` does not show him; its `create_transitioned` calls `controller.IfState(questcomplete …)`,
+    the server-only HoodedMentorController's global, which the server cannot vouch for. So he is not seen lying there
+    on a later visit.
   - **The tree's talk is Una's, summoned there** (wave 102's quest objects, `Game_POE2_QUEST_OBJECTS=1`; since
     2026-12-01). `tree_of_souls.arm` places the "Summon Una" point `Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly`
     (G1_4 (1255, 539), model `player_portal/rig.ao`; Render `ControllerObjectDisplayTextSummonUna`, Preload
@@ -225,9 +255,9 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | HoodedMentorAfterIronCount, HoodedMentorVisitedAct2 | camp | 280, 282 | HoodedMentor (`_10`) | as HoodedMentor | IronCountKilled; Visited-G2_1 | not seen live |
 | HoodedMentorInjured | camp | 281 | own | Quests 2, Gossip 1, IdentifyItems 1, RespecPassivePoints 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
 | ExecutionerFemaleNPCTown (Leitis) | camp | 317 | own | Gossip 7, Quests 1, QuestReward 1 | ExecutionerFemaleNPCReturnToClearfell | not seen live |
-| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's); bark 7704–7706 on the approach (S→C `0x1f2`, "Barks") | until TreeOfSoulsMentorReleased (transition) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's. The bark is not seen live |
+| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's); bark 7704–7706 on the approach (S→C `0x1f2`, "Barks") | until TreeOfSoulsMentorReleased (transition, sent in place: the descent and the ReleaseSin interlude) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's. He stood on the ground: fixed 2026-12-01 with his line's fixed height (z −192, "Bound in the tree"), not seen live. The bark is not seen live |
 | UnaTreeSummon (summoned) | Grelwood, Tree of Souls | 286 | own | Gossip 7, Quests 4 | from UnaSummonAllySummoned (the "Summon Una" point, 1_4 SummonAlly); hidden from TreeOfSoulsMentorReleased (walk 1) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live |
-| HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 with TreeOfSoulsMentorReleased; never targetable (its `.ot`) | not placed: its Preload is not written (the client builds no Preload component; adding it is wave 75's bosses' rule) |
+| HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 with TreeOfSoulsMentorReleased (sent in place: he descends and lies down); never targetable (its `.ot`) | placed since 2026-12-01 (the Preload carries nothing; regenerate `server-objects.json` for its `"baseEvents"`); not seen live; not shown on a visit after the release ("Bound in the tree") |
 | UnaTreeSummonKneeling | Grelwood, Tree of Souls | 287 | own | Gossip 6, Quests 4 | TreeOfSoulsMentorReleased until TreeOfSoulsReturnToUnaInClearfell | placed since 2026-12-01 (regenerate `server-objects.json`); not seen live |
 | ClearfellPosting3 ("Notice of Criminality") | Clearfell | 306 | own | Gossip 1 (its text, NPCTextAudio 7619) | always | placed since 2026-12-01; not seen live |
 | Story glyphs: HusbandEntranceGlyph "Draven's Dictum", WifeEntranceGlyph "Asinia's Proclamation", LostSonGlyph "Sorrowful Memoriam", LostDaughterGlyph "Grieving Epitaph" | Cemetery (G1_7, generated) | 671, 672, 673, 674 | own | Gossip 1 each | always | placed since 2026-12-01 (regenerate `server-objects.json`): before, no generated area's NPC had a row; not seen live |
