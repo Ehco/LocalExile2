@@ -20,7 +20,7 @@ public class MonsterSkillsPoe2Tests
     {"monsters": [
      {"id":"Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeRanged1","name":"Flesh Larva","immobile":true,"mobileState":{"state":"multistage","value":2},"tags":["melee","monster_barely_moves","monster_summons_adds","ranged"],"skills":[
       {"effect":1195,"id":"MeleeAtAnimationSpeed","active":"melee","castMs":1000,"levels":[[1,21391,26777]],"role":"move"},
-      {"effect":5610,"id":"HuhuGrubLarvaeMortar","active":"monster_mortar","castMs":1300,"levels":[[1,25641,30911]],"animation":"SpellProjectile","cooldownMs":2500,"spell":{"be":2.5,"inc":0.0175,"min":0.8,"max":1.2},"role":"move"},
+      {"effect":5610,"id":"HuhuGrubLarvaeMortar","active":"monster_mortar","castMs":1300,"levels":[[1,25641,30911]],"animation":"SpellProjectile","cooldownMs":2500,"projectile":{"id":"Metadata/Projectiles/HuhuGrubLarvaeMortar","speed":750,"radius":2,"mortar":1000},"spell":{"be":2.5,"inc":0.0175,"min":0.8,"max":1.2},"role":"move"},
       {"effect":7000,"id":"HuhuGrubRangedStanceChange","active":"empty_action_spell","castMs":470,"levels":[[1,27128,32281]],"animation":"SpellAreaOfEffect","role":"move"}]},
      {"id":"Metadata/Monsters/FungusZombie/FungusZombieMedium","name":"Fungal Zombie","tags":["melee","monster_has_on_death_mechanic"],"skills":[
       {"effect":6952,"id":"FungusZombieCausticOnDeathMedium","active":"monster_cast_ground_effect","castMs":1000,"levels":[[1,27080,32234]],"stats":{"base_skill_effect_duration":4000,"active_skill_area_of_effect_radius_+%_final":-50},"role":"death"},
@@ -263,6 +263,71 @@ public class MonsterSkillsPoe2Tests
         var blast = Poe2MonsterSkills.Load().Find(HagId)!.Skills.Single(s => s.Id == "UrchinCollectorDelayedBlast");
         Assert.Equal(new Poe2MonsterSkills.ReleasedData("HagDelayedBlast",
             "Metadata/Effects/Spells/monsters_effects/Act1_FOUR/UrchingCollector/UrchinCollector_Blast_02.ao", 1470, 2670, 300), blast.Released);
+    }
+
+    // The action sequence a 0x1c8 carries (its last three bytes: u16 sequence, u8 0).
+    static ushort SequenceOf(byte[] action) => (ushort)(action[^3] << 8 | action[^2]);
+
+    // Whether m is the 0x1cd from `attacker` on the player whose header, flags, kind, sequence and detach index are the
+    // given ones (the angle and the build-up bytes after them differ per hit).
+    static bool IsProjectileHit(byte[] m, uint attacker, ushort? sequence, byte index)
+    {
+        var probe = InstanceSkillsPoe2.ActionHit(attacker, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, 0,
+            sequence, index);
+        int head = probe.Length - 7;    // up to the target (compact), before u16 0, the angle and the four build-up bytes
+        return m.Length == probe.Length && m.AsSpan(0, head).SequenceEqual(probe.AsSpan(0, head));
+    }
+
+    [Fact]
+    public void The_larva_mortar_flies_at_its_shells_speed()
+    {
+        var mortar = Assert.Single(Monster(LarvaId, 225).Kit!.Moves, m => m.Kind == MonsterMoveKind.Mortar);
+        // MonsterMortar 1000 (the skill's skill_behaviour_variation) → Projectiles HuhuGrubLarvaeMortar, 750 units/s.
+        Assert.Equal("Metadata/Projectiles/HuhuGrubLarvaeMortar", mortar.Shot!.Id);
+        Assert.Equal(750 / InstanceSessionPoe2.UnitsPerCell, mortar.Shot.CellsPerSecond, 6);
+    }
+
+    [Fact]
+    public void A_larva_shell_lands_naming_its_mortars_detached_clone()
+    {
+        var session = InWorld(true, Monster(LarvaId, 225));
+
+        var sent = Run(session, 6);
+
+        var cast = sent.First(s => IsAction(s.Message, First, 0x103));
+        ushort sequence = SequenceOf(cast.Message);
+        Assert.NotEqual(InstanceSessionPoe2.NoActionSequence, sequence);
+        // The landing's 0x1cd: kind 0x31, the mortar's own sequence, the first detached clone (index 2), which owns the
+        // client's shell.
+        Assert.Contains(sent, s => s.At > cast.At && IsProjectileHit(s.Message, First, sequence, InstanceSkillsPoe2.FirstDetachedClone));
+        Assert.DoesNotContain(sent, s => IsProjectileHit(s.Message, First, null, 0));
+    }
+
+    [Fact]
+    public void Without_the_binding_a_shell_lands_as_a_plain_hit()
+    {
+        var session = InWorld(true, Monster(LarvaId, 225));
+        session.ProjectileHitAction = false;
+
+        var sent = Run(session, 6);
+
+        Assert.Contains(sent, s => IsProjectileHit(s.Message, First, null, 0));
+    }
+
+    [Fact]
+    public void An_imps_sling_stone_names_the_throw_that_fired_it()
+    {
+        var sling = new Poe2Monsters.RangedSkill(1732, [[1, 22044, 27480]], "Metadata/Projectiles/SlingUrchinProjectile", 2250, 2, -40);
+        var session = InWorld(true, Monster(ImpId, 220, ranged: sling, attackEffect: 1204, attackLevels: [[1, 21399, 26781, 26782, 26783, 26784, 26785, 26786]]));
+
+        var sent = Run(session, 4);
+
+        var throws = sent.Where(s => IsAction(s.Message, First, 0x102)).ToList();
+        Assert.NotEmpty(throws);
+        var hits = sent.Where(s => s.Message.Length > 2 && s.Message[0] == 0x01 && s.Message[1] == 0xcd).ToList();
+        Assert.NotEmpty(hits);
+        Assert.All(hits, h => Assert.Contains(throws, t => t.At < h.At
+            && IsProjectileHit(h.Message, First, SequenceOf(t.Message), InstanceSkillsPoe2.FirstDetachedClone)));
     }
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));

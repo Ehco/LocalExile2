@@ -467,6 +467,8 @@ public sealed partial class InstanceSessionPoe2
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = rangeCells, Release = now,
+            // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone.
+            Sequence = _monsterStates[i].SwingSequence,
         });
     }
 
