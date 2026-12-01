@@ -104,17 +104,28 @@ def parse_action_body(hexbody):
 
 
 def parse_hit_body(hexbody):
-    """0x1cd after the object header: u16 flags, u8 kind (0x10: u16 sequence follows), compact target, ..."""
+    """0x1cd after the object header: u16 flags, u8 kind (0x10: u16 sequence, 0x20: u8 detach index, 0x40: u8,
+    0x80: u32, 0x02: u8 miss follow, reader 0x1419a3de0), compact target, ..."""
     b = bytes.fromhex(hexbody)
     flags = int.from_bytes(b[0:2], "big")
     kind = b[2]
     i = 3
     seq = None
+    detached = None
     if kind & 0x10:
         seq = int.from_bytes(b[i:i + 2], "big")
         i += 2
+    if kind & 0x20:
+        detached = b[i]
+        i += 1
+    if kind & 0x40:
+        i += 1
+    if kind & 0x80:
+        i += 4
+    if kind & 0x02:
+        i += 1
     target, i = compact_uint(b, i)
-    return {"flags": flags, "kind": kind, "seq": seq, "target": target}
+    return {"flags": flags, "kind": kind, "seq": seq, "detached": detached, "target": target}
 
 
 def read_gateway(path, day):

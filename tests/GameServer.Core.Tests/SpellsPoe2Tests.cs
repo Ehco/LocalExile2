@@ -122,6 +122,64 @@ public class SpellsPoe2Tests
             Assert.Equal(100, s.MonsterLife(1));                             // off every spark's line
         }
 
+        // The kind byte of a 0x1cd (after the header and the u16 flags) and what follows it.
+        const int KindAt = 2 + 4 + 4 + 1 + 2 + 2;
+
+        [Fact]
+        public void A_spark_hit_names_the_casts_detached_clone_so_the_client_plays_it_with_the_projectiles_action()
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            // Apply now (0x01), a sequence (0x10) and a detach index (0x20): the server's action sequence 0xffff and the
+            // first clone, 2; then the target.
+            Assert.Equal(0x31, hit[KindAt]);
+            Assert.Equal(0xffff, hit[KindAt + 1] << 8 | hit[KindAt + 2]);
+            Assert.Equal(InstanceSkillsPoe2.FirstDetachedClone, hit[KindAt + 3]);
+            Assert.Equal(2, InstanceSkillsPoe2.FirstDetachedClone);
+            Assert.Equal(InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5]), hit);
+        }
+
+        [Fact]
+        public void Every_spark_hit_is_bound_even_when_a_later_cast_has_replaced_the_first()
+        {
+            // Two casts 0.75 s apart (each its own action, its own first clone); every hit of both carries the binding.
+            var s = InWorld(Spark, 100000, (230, 200), (236, 200));
+            Cast(s, CastAt(30, 0), 0);
+            var sent = Run(s, 0.033, 0.75);
+            Cast(s, CastAt(30, 0), 0.75);
+            sent.AddRange(Run(s, 0.783, 2.5));
+
+            var hits = sent.Where(m => Convert.ToHexString(m, 0, 2) == "01CD").ToList();
+            Assert.True(hits.Count >= 2);
+            Assert.All(hits, h => Assert.Equal(0x31, h[KindAt]));
+        }
+
+        [Fact]
+        public void Without_the_switch_a_spark_hit_goes_without_an_action_as_before()
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+            s.ProjectileHitAction = false;
+
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x01, hit[KindAt]);
+        }
+
+        [Fact]
+        public void An_area_spell_hit_is_not_bound_to_a_clone()
+        {
+            var s = InWorld(Areas.IceNova, 1000, (205, 200));
+
+            Cast(s, CastAt(0, 0), 0);
+            var hit = Run(s, 0.033, 1.5).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x01, hit[KindAt]);
+        }
+
         [Fact]
         public void Several_projectiles_fan_out_and_each_strikes_once()
         {

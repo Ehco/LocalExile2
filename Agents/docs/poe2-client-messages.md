@@ -448,6 +448,24 @@ m = byte & 31, (1 + m/32) × 2^(e−7), or m × 2^−11 for e = 0; `0xff` full),
 (wave 92). The server sends them with `Game_POE2_STUN_BAR=1` and zeros otherwise, as before; no other message sets
 the stun bar.
 
+**Which action a `0x1cd` plays with** (projectile hits, 2026-12-01). The kind byte (reader `0x1419a3de0`): bit 0 apply
+now (`+0x98`), `0x10` u16 sequence (`+0x90`), `0x20` u8 detach index (`+0x92`), `0x40` u8 (`+0x93`, its top 3 bits the
+skill part `0x141980eb0` reads stats for), `0x80` u32 (`+0x9c`), `0x02` u8 miss (`+0x58`), then the target. The handler
+(`0x141e56ae0`) and ProcessDamagePackageInternal (`0x141e59bb3`) find the action: with an index, the owner Actor's
+detached list `+0x270` entry whose `+0x122` and `+0x124` match; without one, the current action `+0x238` (and `+0x240`
+in the handler) by sequence; no sequence, none. Only with an action does the package get the skill's stats, the
+action's `+0x450` / `+0x458` calls, the hit-dealt signal with the action (`+0x548`) and the action's hit events
+(`0x141e5ebd0` id `0x6876`, script event `0xec622361` on action `+0xa8`). An action detaches by cloning itself
+(vtable `+0x7a0`; base copy constructor `0x14197a7b0` copies the id `+0x120` and sequence `+0x122`, zeroes `+0x124`,
+shares the counter `+0x188`) and `0x141987cd0` (index into `+0x124`, flag `+0x144` |= 2, pushed on `+0x270`), with the
+index from the counter (`0x14142b780` → `0x141987ee0`: created at {1, 0}, returns byte + 1, so 2 for the first clone).
+The clone owns what outlives the cast (a projectile). Live, every player spell hit reached the package with a null
+action (`poe2-hit-timing.js`, the server sent kind `0x01`); GGG's PoE1 server names index 2 on a bow shot's hit. The
+server now sends the player's projectile hits as kind `0x31`, sequence `0xffff`, index 2
+(`InstanceSkillsPoe2.ProjectileHit`; `Game_POE2_PROJECTILE_HIT_ACTION=0` for the old kind `0x01`). Which action class
+the spell projectiles use, and that it is its clone that plays the projectile's `impact_01` (Spark:
+`spark_projectile.ao`, `Projectiles` row 17), is not traced statically: to check live.
+
 **Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
 u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`
 (or a full bar on the client) marks the hit heavy (`+0x55` bit 0, lambda `0x141e58090`), with `+0x50` the target's
