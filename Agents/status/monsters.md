@@ -131,6 +131,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Game_POE2_STUN=1`.
   Monster bodies, routing round them, a drift bound, a resync and body-edge melee reach are written and off by default
   (`Game_POE2_MONSTER_CROWD=1`, `Game_POE2_MONSTER_BODY_REACH=1`, `Game_POE2_MONSTER_RESYNC`).
+  Monster hits land on the clip the client plays: the plain melee of an attack without an Animation is timed by its
+  `Melee` clip (177 of 250 melee varieties were clock gaps before), and a swing timed by its clip's `contact` event
+  sends its hit queued two frames ahead, so the client plays the flinch at its own contact even when it walked the
+  monster into range first (`Game_POE2_MONSTER_HIT_SYNC`, on; PORTING-POE2.md, "Monster hits on the client's contact
+  frame").
   The stun bar fills from the four build-up bytes at the end of `0x1cd` (heavy stun, freeze, electrocute, pin), with
   the client's threshold, freeze and electrocution from spells, behind `Game_POE2_STUN_BAR=1`.
   Regular monsters fight with their whole skill set from `data/poe2/monster-skills.json` (cooldowns, casts,

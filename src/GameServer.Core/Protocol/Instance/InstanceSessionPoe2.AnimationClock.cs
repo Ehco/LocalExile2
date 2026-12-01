@@ -61,6 +61,43 @@ public sealed partial class InstanceSessionPoe2
         (int X, int Y) target, int attackMs, bool melee, ushort sequence) =>
         ClockedSwing(monster, key, at, target, attackMs, melee, sequence) is { } t ? (t.ContactSeconds, t.DurationSeconds) : null;
 
+    /// <summary>The ACT key the client plays for a monster's plain melee whose GrantedEffects row names no Animation
+    /// (the ActiveSkills "melee" effects 1195–1199 and the like: 177 of the 250 varieties with a melee in
+    /// monster-varieties.json): Animation.datc64 row 1, "Melee". Live 2026-12-01 (logs/combat-client-20261201b.log,
+    /// poe2-hit-timing.js on PlayAnimation 0x141e66040): every 0x1c8 of such a skill asked row 1 (307 swings started at
+    /// once; the 280 the client first walked into range asked row 4, Run, then row 1), and the contact or trail the clip
+    /// fired was that variety's Melee pool entry picked by <see cref="Poe2AnimationClock.Select"/> with the action's
+    /// sequence (80 of 80). Before, such a swing had no key, so it was a clock gap timed by the averaged contactMs (a
+    /// Werewolf Prowler's 727 ms where its attack_01 hits at 697 and its attack_02 at 758).</summary>
+    public const string DefaultMeleeKey = "Melee";
+
+    /// <summary>Whether a monster's melee hit on the player goes to the client queued (0x1cd kind bit 0 clear, the swing's
+    /// own sequence: <see cref="InstanceSkillsPoe2.ActionHit"/>) when the swing is timed by its clip's "contact" event,
+    /// two server frames before that contact, so that the client plays it at the frame its own animation reaches the
+    /// contact (0x141a487a0 → 0x14197d780), however late the client started the swing (live 2026-12-01: 280 of 870
+    /// monster actions started only after the client walked the monster into range first, median 230 ms, up to 2 s,
+    /// and their hits played that much before the visible strike). Env Game_POE2_MONSTER_HIT_SYNC=0 turns it off (the
+    /// hit then applies at once at the server's contact, as before).</summary>
+    public static bool MonsterHitSync { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_SYNC") != "0";
+
+    /// <summary>How long before its contact a queued melee hit is decided and sent (seconds): two server frames. The client
+    /// handles a frame's messages before it advances its animations (Agents/docs/protocol/07 §6), and the clip of an action
+    /// read in a frame already advances in that frame, so it runs one frame ahead of the server's count from the 0x1c8:
+    /// live 2026-12-01 the contact events fired 0–8 ms before their clip time after the 0x1c8 was read (a Werewolf
+    /// Prowler's 697 ms contact at 689 ms, the read of the server's next frame 693 ms in). A hit in the server frame two
+    /// before the contact's is therefore read before the frame whose advance fires the contact.</summary>
+    public const double QueuedHitLeadSeconds = 2 * FrameMs / 1000.0;
+
+    // A swing's timing on the clock and whether its hit is the clip's "contact" event (what a queued hit waits for).
+    private (double Contact, double Duration, bool ByContactEvent)? ClockedHit(Poe2Monster monster, string? key, (int X, int Y) at,
+        (int X, int Y) target, int attackMs, bool melee, ushort sequence) =>
+        ClockedSwing(monster, key, at, target, attackMs, melee, sequence) is { } t
+            ? (t.ContactSeconds, t.DurationSeconds, t.Source == "contact") : null;
+
+    // Whether the i-th monster's melee hit on the player, timed as `clocked`, goes queued (MonsterHitSync).
+    private bool QueuesHit(int i, bool byContactEvent, uint? target) =>
+        MonsterHitSync && MonsterHitEvent && byContactEvent && target is null && MeleeHitSequence(i) is { } q && q != NoActionSequence;
+
     // The same with the clip's whole timing (every contact event: a boss barrage's releases).
     private Poe2AnimationClips.SwingTiming? ClockedSwing(Poe2Monster monster, string? key, (int X, int Y) at,
         (int X, int Y) target, int attackMs, bool melee, ushort sequence)
@@ -83,7 +120,9 @@ public sealed partial class InstanceSessionPoe2
 
     // The ACT key of a variety's GrantedEffects row (its melee: Melee; the sling: Snipe).
     private string? AnimationKeyOf(Poe2Monster monster, int effect) =>
-        monster.Variety is { } v && effect >= 0 ? AnimationClips.KeyOf(v.Id, effect) : null;
+        monster.Variety is { } v && effect >= 0
+            ? AnimationClips.KeyOf(v.Id, effect) ?? (effect == v.AttackEffect && AnimationClips.HasVariety(v.Id) ? DefaultMeleeKey : null)
+            : null;
 
     // The i-th monster's swing in progress on the clock: settles its rate (its action speed; 0 while frozen) and
     // derives its hit and its end from the clip's contact and length (the Actor body's progress factor applies to the
