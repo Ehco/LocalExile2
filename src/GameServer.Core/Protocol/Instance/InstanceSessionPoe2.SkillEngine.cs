@@ -88,9 +88,7 @@ public sealed partial class InstanceSessionPoe2
     /// AttackSpeedMultiplier; 0.5 s without either (ours).</summary>
     internal static double ActionSeconds(Poe2Gems.Effect? effect, Poe2Gems.Combat? combat, AttackPoe2? weapon)
     {
-        int cast = combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("base_spell_cast_time_ms") is > 0 and var c ? c
-            : effect?.Sets is [var main, ..] && main.Stats.GetValueOrDefault("base_spell_cast_time_ms") > 0 ? main.Stats["base_spell_cast_time_ms"]
-            : effect?.CastMs ?? 0;
+        int cast = BaseCastMs(effect, combat);
         bool attack = effect?.Is("Attack") == true || (effect?.Is("Spell") != true && weapon is not null);
         if (attack && weapon is { } w)
         {
@@ -100,6 +98,14 @@ public sealed partial class InstanceSessionPoe2
         // K4: the supports' attack / cast speed (Poe2Gems.Combat.ActionTimeMultiplier, 1 without supports).
         return (cast > 0 ? cast / 1000.0 : weapon is { } any ? any.AttackMs / 1000.0 : 0.5) * (combat?.ActionTimeMultiplier ?? 1);
     }
+
+    /// <summary>A spell's base cast time in ms before any speed: base_spell_cast_time_ms of its main set when set, else
+    /// GrantedEffects CastTime (0 without either). The skill record sends it as virtual_base_spell_cast_time_ms
+    /// (<see cref="InstanceGemsPoe2.CastTimeStats"/>), from which the client times the cast's animation.</summary>
+    internal static int BaseCastMs(Poe2Gems.Effect? effect, Poe2Gems.Combat? combat) =>
+        combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("base_spell_cast_time_ms") is > 0 and var c ? c
+        : effect?.Sets is [var main, ..] && main.Stats.GetValueOrDefault("base_spell_cast_time_ms") > 0 ? main.Stats["base_spell_cast_time_ms"]
+        : effect?.CastMs ?? 0;
 
     // The cast of a use: the gem's data with the supports applied, where it goes and when its action runs.
     private SkillCastPoe2 CastOf(GrantedSkillPoe2 skill, string key, ushort flags, uint? target, (int X, int Y) aim, double now,
