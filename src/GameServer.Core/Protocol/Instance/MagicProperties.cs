@@ -40,6 +40,25 @@ public static class MagicProperties
         List(w, sections, ModSection.Explicit, poe2);
     }
 
+    /// <summary>
+    /// A PoE2 object's whole ObjectMagicProperties component (reader 0x141dd5850): the base magic properties, always
+    /// identified, then the component's u8 flags (0: no +0x2d0, no FlavourText). Every object kind that carries the
+    /// component writes it through here: monsters, monster-shaped server objects, chests, area transitions.
+    /// <para>Why identified: the target panel's mod text (0x1403e1960, called by 0x1403e87f0 for the targeted entity,
+    /// and by 0x14029ad20 and 0x1403a8350) looks up the entity's ObjectMagicProperties (0x1401539f0, the
+    /// component name at 0x1434e8f88) and, when the identified byte (+0xc8 + 0x78, set from flags bit 3 by 0x1423d3830)
+    /// is 0, writes "&lt;unmet&gt;{" + ClientStrings id 0x14c (row 331, ItemPopupUnidentified, "Unidentified") under the
+    /// life bar. Identified, it lists the object's mods instead, which is nothing for a normal object without mods. So
+    /// a normal monster is u16 0x0008, never 0x0000 (which drew "Unidentified" under every normal monster, live
+    /// 2026-12-01).</para>
+    /// </summary>
+    public static void WriteObjectPoe2(BlobWriter w, byte rarity = 0, IReadOnlyList<ItemMod>? mods = null,
+        IReadOnlyList<uint>? nameWords = null)
+    {
+        Write(w, rarity, identified: true, mods ?? [], nameWords, poe2: true);
+        w.U8(0);
+    }
+
     static void List(BlobWriter w, Dictionary<ModSection, List<ItemMod>> sections, ModSection s, bool poe2)
     {
         if (!sections.TryGetValue(s, out var mods)) return;

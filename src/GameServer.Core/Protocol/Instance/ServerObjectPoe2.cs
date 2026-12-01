@@ -289,7 +289,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
         {
             // The life bar's maximum, as a monster's.
             case "Stats": w.Stats([(Poe2CharacterStats.MaximumLife, (int)life)]).U32(0).U8(0).U8(0); return true;
-            case "ObjectMagicProperties": w.U16(0).U8(0).U8(0); return true;    // normal, as a normal monster's
+            case "ObjectMagicProperties": MagicProperties.WriteObjectPoe2(w); return true;   // normal, identified
             case "Buffs": w.U16(0); return true;
             case "Life":
                 Pool(w, life); w.Zeros(14);

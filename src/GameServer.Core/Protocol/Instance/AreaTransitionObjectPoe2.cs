@@ -30,7 +30,7 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         w.U8(0).U8(2).U16(DestinationHash16);                            // AreaTransition: state, HASH16 variant
         if (Index is { } index) w.CompactI(index);
         w.Stats(null).U32(0).U8(0).U8(0);                                 // Stats (no player part)
-        w.U16(0).U8(0).U8(0);                                             // ObjectMagicProperties
+        MagicProperties.WriteObjectPoe2(w);                               // ObjectMagicProperties: normal, identified
         // MinimapIcon (0x141d91260): bit1 → shown (+0x39, object +0x8d |= 8), bit2 → +0x38, bit0 → u16 icon, bit3 → variant.
         w.U8(0x02);
         w.U8(0);            // InteractionAction

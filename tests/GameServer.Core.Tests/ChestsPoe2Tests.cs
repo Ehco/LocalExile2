@@ -55,9 +55,10 @@ public class ChestsPoe2Tests
         string b = Hex(chest.Blob());
 
         // Flags 02, no base data; Positioned 17 bytes; Animated 01 + u32 4 + "m.ao"; Chest 00 00 00; Stats 7 bytes;
-        // ObjectMagicProperties 00 00 00 00; InteractionAction 00; tasks 00.
+        // ObjectMagicProperties 08 00 00 00 (normal, identified: a clear bit 3 draws "Unidentified", 0x1403e1960);
+        // InteractionAction 00; tasks 00.
         Assert.Equal("0200" + "88040000" + "44050000" + "00000000" + "0000" + "000000" + "01" + "04000000" + Hex("m.ao"u8.ToArray().SelectMany(c => new[] { c, (byte)0 }).ToArray())
-            + "000000" + "00000000000000" + "00000000" + "00" + "00", b);
+            + "000000" + "00000000000000" + "08000000" + "00" + "00", b);
         Assert.Equal("010000", Hex(chest.Open().ChestData()));
         Assert.Equal(3, chest.ComponentIndex("Chest"));
     }
@@ -68,7 +69,7 @@ public class ChestsPoe2Tests
         var chest = Poe2Chests.Of(Mossy, 0, 0, model: "m.ao", rarity: 1);
         string plain = Hex(chest.Blob()), rarity = Hex((chest with { SendRarity = true }).Blob());
 
-        Assert.EndsWith("00000000" + "00" + "00", plain);
+        Assert.EndsWith("08000000" + "00" + "00", plain);
         // u16 flags 09 00 (magic, identified), u8 0, the component's u8 0, then InteractionAction and tasks.
         Assert.EndsWith("0900" + "00" + "00" + "00" + "00", rarity);
     }

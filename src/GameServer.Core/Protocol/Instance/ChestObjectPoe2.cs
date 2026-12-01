@@ -15,8 +15,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// a Chest component update carries nothing, so the opening goes as the object created again with bit 0 set (as PoE1's,
 /// Agents/docs/protocol/12-quests.md). Slot 24 <c>0x141dc56c0</c> (the client's own open) refuses while +0x169 or
 /// +0x16b is set: those two are sent 0.</item>
-/// <item>Stats: an empty table (7 bytes); ObjectMagicProperties: a normal object's 4 bytes (wave 49), or with
-/// <see cref="SendRarity"/> the rarity bits and the identified bit (unverified); InteractionAction: u8 0;</item>
+/// <item>Stats: an empty table (7 bytes); ObjectMagicProperties: identified (bit 3, as every object's,
+/// <see cref="MagicProperties.WriteObjectPoe2"/>) with, under <see cref="SendRarity"/>, the rarity bits (unverified);
+/// InteractionAction: u8 0;</item>
 /// <item>StateMachine (CampsiteChest's <c>open</c>): u8 count, u8 0 timers, per state a compact value and u8 2;
 /// MinimapIcon: u8 2 (shown); Transitionable: u8 1 closed, 2 opened (unverified); BaseEvents: nothing.</item>
 /// </list>
@@ -95,9 +96,8 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;
                 case "ObjectMagicProperties":
                     // The base magic properties (u16 flags: bits 0-2 rarity, bit 3 identified; u8), then the component's
-                    // own u8 flags, as a monster's (MonsterObjectPoe2.WriteMagicProperties).
-                    if (SendRarity && Rarity != 0) { MagicProperties.Write(w, Rarity, identified: true, [], poe2: true); w.U8(0); }
-                    else w.U16(0).U8(0).U8(0);
+                    // own u8 flags, as a monster's: always identified (MagicProperties.WriteObjectPoe2).
+                    MagicProperties.WriteObjectPoe2(w, SendRarity ? Rarity : (byte)0);
                     break;
                 case "InteractionAction": w.U8(0); break;
                 case "MinimapIcon": w.U8(0x02); break;
