@@ -186,6 +186,8 @@ public sealed partial class InstanceSessionPoe2
             if (!ok || at + 4 > m.Length) continue;
             uint skillId = BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at));
             NoteHeavyStunWindow(skillId, now);   // the action's heavy stun window (InstanceSessionPoe2.Stun.cs)
+            // The client's current action now (PlayerProjectileHit; the engine's echoes note it as they go out).
+            NoteClientAction(skillId, Math.Max(now, _attackFreeAt));
             if (_player.Skills?.Any(s => s.Id == skillId) != true) continue;
             // The client stands where the action starts; other per-frame work may have walked the estimate past the
             // last action's end before the next one was dated back to it (HeldStartTime).
