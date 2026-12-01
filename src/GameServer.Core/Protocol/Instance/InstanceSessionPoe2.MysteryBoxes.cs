@@ -64,7 +64,8 @@ public sealed partial class InstanceSessionPoe2
         MysteryBoxesChanged();
         ShopLog?.Invoke($"bought {purchase.ItemId}: {found.Count} × {found.Box.Name} (MtxTypes row {found.Box.Row}) for {purchase.Price} points; " +
             $"balance {_shopPoints}, {_mysteryBoxes.Count} unopened");
-        return [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success), InstanceShopPoe2.Balance(_shopPoints, GuildPoints), .. added];
+        // The box records before the 0x141, whose handler refreshes the shop's page (InstanceShopPoe2.Completed).
+        return InstanceShopPoe2.Completed(added, _shopPoints, GuildPoints);
     }
 
     // 0x23a, or null for any other message: called from HandleShop.

@@ -109,9 +109,10 @@ public class MysteryBoxesPoe2Tests
         var answers = session.Handle(Purchase("MysteryPackCurseOfTheAllflameBox", 50), 1);
 
         Assert.Equal(3, answers.Count);
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[^1]));
+        // The box's record, the balance, then the result (the 0x141 handler refreshes the shop page at once).
         Assert.Equal(InstanceShopPoe2.BalanceId, (ushort)(answers[1][0] << 8 | answers[1][1]));
-        Assert.Equal(((byte)0, (byte)0, Allflame.Hash, InstanceMysteryBoxesPoe2.FirstBoxRecordId, (byte)0), AddedOf(answers[2]));
+        Assert.Equal(((byte)0, (byte)0, Allflame.Hash, InstanceMysteryBoxesPoe2.FirstBoxRecordId, (byte)0), AddedOf(answers[0]));
         Assert.Equal(70u, session.ShopPoints);
         Assert.Equal([Allflame.Hash], session.UnopenedMysteryBoxes);
         Assert.Empty(session.OwnedMicrotransactions);
@@ -128,7 +129,7 @@ public class MysteryBoxesPoe2Tests
 
         Assert.Equal(2 + 5, answers.Count);
         Assert.Equal(Enumerable.Range(0, 5).Select(i => InstanceMysteryBoxesPoe2.FirstBoxRecordId + (uint)i),
-            answers.Skip(2).Select(a => AddedOf(a).Id));
+            answers.Take(5).Select(a => AddedOf(a).Id));
         Assert.Equal(Enumerable.Repeat(Allflame.Hash, 5), session.UnopenedMysteryBoxes);
         Assert.Equal(50u, session.ShopPoints);
     }

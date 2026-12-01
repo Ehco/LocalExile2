@@ -351,6 +351,6 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
         GuildLog?.Invoke(code == InstanceShopPoe2.Success
             ? $"guild bought {purchase.ItemId} for {purchase.Price} guild points; {before} -> {GuildPoints}"
             : $"guild purchase of {purchase.ItemId} for {purchase.Price} refused: code {code}, guild points {before}");
-        return [InstanceShopPoe2.PurchaseResult(code), .. code == InstanceShopPoe2.Success ? [InstanceShopPoe2.Balance(_shopPoints, GuildPoints)] : Array.Empty<byte[]>(), .. sent];
+        return code == InstanceShopPoe2.Success ? InstanceShopPoe2.Completed(sent, _shopPoints, GuildPoints) : [InstanceShopPoe2.PurchaseResult(code)];
     }
 }

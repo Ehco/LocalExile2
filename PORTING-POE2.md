@@ -5104,12 +5104,27 @@ from the language's BackendErrors table (`0x1425dcef0`) and ends the purchase (`
 every match with the catalogue's `itemHash` as its HASH32 (the 44 others are "Guild..." copies of personal items).
 `scripts/re/poe2/mtx.py` writes those MtxTypes rows that have an MtxTypeGameSpecific row (6193) to
 `data/poe2/mtx.json`; a purchase finds its row there, so the server needs no copy of the web catalogue. Bundles,
-mystery boxes and stash tabs have no MtxTypes row (`itemHash` 0): they are refused (MicrotransactionDoesNotExist; a
-bundle of cosmetics is granted, *Bundles* below), as
-are guild items (no guild, no guild points) and an item already owned. A successful item pays its `cost` (as the client
-sends it) from the account's points and is owned: the server answers `0x141` 0, `0x14a` with the new balance and both
-owned lists (`0x227` records and store owned), and saves the points and the owned list with the account. The owned
-record's id is the MtxTypes row + 1, its hash the HASH32, as PoE1's MtxCatalog.
+mystery boxes and stash tabs have no MtxTypes row (`itemHash` 0): they have their own branches (*Bundles* below, waves
+57–59); guild items are refused (no guild, no guild points), as is an item already owned. A successful item pays its
+`cost` (as the client sends it) from the account's points and is owned: the server answers both owned lists (`0x227`
+records and store owned), `0x14a` with the new balance and `0x141` 0, in that order, and saves the points and the owned
+list with the account. The owned record's id is the MtxTypes row + 1, its hash the HASH32, as PoE1's MtxCatalog.
+
+*The order, and the greyed Equip button* (live 2026-12-01: a cosmetic or a pet bought in the shop showed its Equip
+button greyed). The 0x141 handler (`0x140718d50`), after the cart's last item, plays PurchaseComplete, shows the
+ClientStrings message and at once refreshes the shop's open page: shop panel `0x1407704f0`, its page list `+0x4c8`
+indexed by `+0x388`, the page's vtable `+0x410`. The item page (EquipButton "equip_button_bottom", the button at
+`+0x438`, vtable `0x143087078`, built by `0x1407bf200`) refreshes in `0x1407d0500`: it shows the button when the item is
+the player's (`0x1407d07b0`) and sets it enabled (`0x1427c1cf0`) only when `0x1407d0ac0` is true, that is when the
+catalogue item's `itemHash` (`+0xa8`) has an MTXTypeGameSpecific row (`0x140eb25e0`) whose hash (`+0x10`) is in the owned
+records list (local player `+0x40e0`, the `0x227` list 0). With the server's old order, `0x141` first and the lists
+after it, that refresh ran before the new record was in the list, which explains the greyed button; reopening the page
+refreshes it again (the page's open, `0x1407d33e0`, calls the same `+0x410`), and the cosmetics panel could still
+equip the item, as the 2026-11-30 log shows. Whether anything else refreshes the page on a later `0x227` (its replace,
+`0x1421024d0`, fires the records' events `+0x2e30` / `+0x2cb0` / `+0x2d30`) was not traced.
+Every purchase now sends what it grants first (`InstanceShopPoe2.Completed`: the owned lists, a box's `0x238`, a tab's
+`0xdf` and `0x14e`), then the balance, then `0x141`. The Equip click itself (`0x1407c6a80` → `0x1407c6e20`) finds the
+record by hash with record byte `+0x08` bit 0 clear (sent 0) and opens the "Equip Cosmetic" menu.
 
 *The owned lists.* `0x225` was not framed before (the shop's lists stayed unanswered): now records and store owned get
 the account's owned microtransactions, hideouts and the guild's lists empty. Live 2026-11-29, the first answer to the
@@ -5189,9 +5204,10 @@ contents are only in the web catalogue), mystery boxes, and `0x15b` / `0x145`.
 2. Type `/points 1000` in the chat box: the log shows `shop: /points add 1000: N -> N+1000` and `shop points ... saved`;
    the chat shows the line, the shop's balance changes. If nothing comes back, the trace shows whether `0016 00 ...`
    arrived; if the chat line is not drawn, try S→C `0x0d` (u8 route + wstr, the message box) instead.
-3. Buy a cosmetic of 50 points or less (a pet): C→S `0140 00 <wstr id> 0000 00000032 00`, `=> 0x141 purchase result
-   0`, the balance down, the item shown as owned (ALREADY OWNED) and listed in My Cosmetics. A BackendErrors text
-   instead of PurchaseComplete: note it (the code's + 1 may be off by one).
+3. Buy a cosmetic of 50 points or less (a pet): C→S `0140 00 <wstr id> 0000 00000032 00`, `=> 0x227 owned list 0` /
+   `1`, `=> 0x14a`, `=> 0x141 purchase result 0` (in that order), the balance down, the item shown as owned (ALREADY
+   OWNED), its page's Equip button enabled at once, and listed in My Cosmetics. A BackendErrors text instead of
+   PurchaseComplete: note it (the code's + 1 may be off by one).
 4. Buy it again (refused), a stash tab bundle (refused, "Microtransaction does not exist" if the + 1 holds), and with
    too few points. Buy a cosmetics bundle (an armour pack): one `0140 00 <wstr bundle id> ...`, `shop: bought bundle
    ...: N cosmetics owned`, one `0x141` 0, PurchaseComplete; buy it again: refused as already owned. Relog and change
@@ -5264,50 +5280,95 @@ on PoE2), the social frame, HUD, charm and flask skins, Weapon Added Effect, sha
 (`skill_art_variation`), the footprints' VisualEffect; a level-up's stats update may drop a footprint stat until the
 next pick or area.
 
-## Wave 57 — stash tabs bought in the shop, renamed and recoloured (2026-11-29)
+## Wave 57 — stash tabs bought in the shop, renamed and recoloured (2026-11-29; every tab type 2026-12-01)
 
 Static, on build 26744644 (none of it seen live yet). Code: `InstanceStashTabsPoe2` (the products, sizes, `0xed` /
-`0xee`), `InstanceSessionPoe2.StashTabs.cs` (purchase, rename, colour, the Currency tab's slots), `Poe2StashLayouts`
-(`data/poe2/stash-layouts.json`, `scripts/re/poe2/stash_layouts.py`), `Account.Poe2StashTabs` (Auth's
-`"set_stash_tabs"`), tests in `StashTabsPoe2Tests`.
+`0xee`), `InstanceSessionPoe2.StashTabs.cs` (purchase, rename, colour, the slotted tabs' placement),
+`InstanceSessionPoe2.Bundles.cs` (bundles with tabs), `Poe2StashLayouts` (`data/poe2/stash-layouts.json`,
+`scripts/re/poe2/stash_layouts.py`), `Account.Poe2StashTabs` (Auth's `"set_stash_tabs"`), tests in `StashTabsPoe2Tests`.
 
 **The products.** The cached catalogue (`ShopData/<sha256>.json`, 2026-11-29) has 27 personal stash tab items (tags
-`PoE2StashTabs`) and 16 guild ones; none carries a StashType, and no game table links a shop id to one (they have no
-MtxTypes row either). The mapping is therefore a list in code, from the items' names and descriptions:
-
-| Catalogue id | Cost | Grants | StashType (row) | Inventory |
-|---|---|---|---|---|
-| `StashTab` ("Extra Stash Tab") | 30 | 1 tab | NormalStash (0) | 12 × 12 |
-| `StashTabBundle` | 150 | 6 × `StashTab` | NormalStash | 12 × 12 |
-| `PremiumStashTab` | 40 | 1 tab | PremiumStash (1) | 12 × 12 |
-| `PremiumStashTabBundle` | 200 | 6 × `PremiumStashTab` | PremiumStash | 12 × 12 |
-| `CurrencyTab` | 75 | 1 tab | CurrencyStash (3) | 53 × 4 (slots) |
-| `PremiumQuadTab` | 150 | 1 tab | QuadStash (7) | 24 × 24 |
-| `QuadTabBundle` | 500 | 4 × `PremiumQuadTab` | QuadStash | 24 × 24 |
-
-Refused (DoesNotExist, logged as a stash tab): `MapTab` (MapStash 5, waystone tiers), `FragmentTab` (9), `EssenceTab`
-(8), `GemTab` (18), `FlaskTab` (17), `UniqueTab` (4), `RelicTab` (24), `SocketableTab` ("Augment", 19), `BreachTab`
-(22), `ExpeditionTab` (20), `AbyssTab` (23), `DeliriumTab` (15), `RitualTab` (21), `TradeStashTab` (Merchant's, 2) and
-its bundle, `UpgradeToPremiumStashTab` (which tab it upgrades is not in `0x140`: maybe its second wstr), and the bundles
-that mix tabs and cosmetics (`CurrencyHoardersBundle`, `CurrencyCollectorsBundle`, `SpeedrunnersMappingBundle`,
-`ExilesStashBundleAncients`). Guild tabs are refused like every guild item.
+`PoE2StashTabs`) and 16 guild ones; none carries a StashType and none has an MtxTypes row. The client's own table
+**ShopItemToStashId** (36 rows: `Id2` the catalogue id, `StashId` the StashType row) maps them: `PremiumStashTab` 1,
+`CurrencyTab` 3, `MapTab` 5, `PremiumQuadTab` 7, `EssenceTab` 8, `FragmentTab` 9, `UniqueTab` 4, `FlaskTab` 17,
+`GemTab` 18, `SocketableTab` 19, `ExpeditionTab` 20, `RitualTab` 21, `BreachTab` 22, `AbyssTab` 23, `DeliriumTab` 15,
+`TradeStashTab` 2, the PoE1 leftovers (`BlightTab`, `DivinationTab`, `DelveTab`) and every `Guild…` copy. Two catalogue
+ids have no row and are added by name, the only part not read from a table: `StashTab` (the Extra Stash Tab, NormalStash
+0) and `RelicTab` (RelicStash 24). The bundles of tabs are catalogue bundles (`data/poe2/mtx-bundles.json`, their
+`items`): `StashTabBundle` 6 × `StashTab`, `PremiumStashTabBundle` 6 × `PremiumStashTab`, `QuadTabBundle` 4 ×
+`PremiumQuadTab`, `TradeStashTabBundle` 6 × `TradeStashTab`, and the mixed ones (`ExilesStashBundleAncients`
+thirteen tabs, `CurrencyHoardersBundle` / `CurrencyCollectorsBundle` a Currency tab and cosmetics,
+`SpeedrunnersMappingBundle` / `MappersAzmerianStarterKit` a Map tab and cosmetics). `BuyBundle` appends a bundle's tab parts itself (with its
+cosmetics, in one purchase). Refused: `UpgradeToPremiumStashTab` (no ShopItemToStashId row; which tab it upgrades is
+not in the cart's `0x140`, maybe its second wstr: not derived), guild tabs without a guild (with one: wave 60).
 
 **Sizes.** StashType columns 3 and 4 are the inventory's width and height, as on PoE1 (18-stash §4): Normal, Premium,
-Relic 12 × 12, Quad 24 × 24; the special tabs count slots (Currency 53 × 4, Essence 88 × 4, Fragment 18 × 6, Map 12 × 8,
-Flask 250 × 4, Gem 250 × 2, Socketable 232 × 1, Expedition 24 × 4, Ritual 42 × 1, Breach 13 × 5, Abyss 12 × 3, Delirium
-60 × 1, Unique 146 × 4). A bought tab's inventory is `0xdf` with Inventories row 26 (StashInventoryId, kind 17), the type's
-size, id 0x800 + its index (tabs 4 … after the free four, never moved).
+Merchant's, Relic 12 × 12, Quad 24 × 24; the special tabs count their slots' cells (Currency 53 × 4, Essence 88 × 4,
+Fragment 18 × 6, Map 12 × 8, Flask 250 × 4, Gem 250 × 2, Socketable 232 × 1, Expedition 24 × 4, Ritual 42 × 1, Breach
+13 × 5, Abyss 12 × 3, Delirium 60 × 1, Unique 146 × 4). A bought tab's inventory is `0xdf` with Inventories row 26
+(StashInventoryId, kind 17), the type's size, id 0x800 + its index (tabs 4 … after the free four, never moved). The
+session takes the sizes from the data at construction (`stashLayouts:`), so a saved tab comes back at its size.
 
-**The purchase.** `Buy` gives a stash tab product to `BuyStashTabs` first: refused as a cosmetic is (guild, price above
+**The purchase.** `Buy` gives a stash tab item to `BuyStashTabs` first: refused as a cosmetic is (guild, price above
 the balance; also a stash that would pass 100 tabs); else the price is paid and the server sends, per tab, its `0xdf`,
 then the whole list `0x14e` (the new records loaded, `+0x3e` bit 1, so the panel builds the page on the inventory
-without asking, as wave 47's tabs), then `0x141` 0 and the balance `0x14a`. What the real server sends is not known
-(no capture); this is the smallest set that gives the client a usable tab. PoE1's tab-loaded `0xc8` (the folder wave's
-`0xe8`, u8 route, u8 kind, u16 tab, u32 inventory) is not needed with the loaded bit and is not sent. The folders' indices
-move up by the new tabs (they follow the tabs in the list), which the list tells the client. New tabs are named by their
-number ("5" …), "Currency" or "Quad" (the real names are not known); premium (`+0x3d` 0x02) is every bought type but
-NormalStash. The account saves the tabs and the points in one write (`"set_stash_tabs"` with `StashTabPoints`), so a
-paid tab is never lost nor free; `"resolve"` returns them and the session creates them before it places the saved stash.
+without asking, as wave 47's tabs), then the balance `0x14a` and `0x141` 0 last (wave 56, "The order"). What the real
+server sends is not known (no capture); this is the smallest set that gives the client a usable tab. PoE1's tab-loaded
+`0xc8` (the folder wave's `0xe8`, u8 route, u8 kind, u16 tab, u32 inventory) is not needed with the loaded bit and is not
+sent. The folders' indices move up by the new tabs (they follow the tabs in the list), which the list tells the client.
+New tabs are named by their number for Normal and Premium ("5" …), else by their StashType Id without "Stash"
+("Currency", "Quad", "Essence" …; the real names are not known); premium (`+0x3d` 0x02) is every bought type but
+NormalStash. The account saves the tabs and the points in one write (`"set_stash_tabs"` with `StashTabPoints`, a bundle
+too), so a paid tab is never lost nor free; `"resolve"` returns them and the session creates them before it places the
+saved stash.
+
+**What a tab holds and where** (`Poe2StashLayouts`, `StashPlacement`, `SlotTarget`):
+- *General tabs* (Normal, Premium, Quad, PC-bang Premium: StashTabAffinities lists them in every row's ShowInStashes) and
+  the Merchant's tab hold any item at any cell.
+- *Slotted tabs*: one layout table each, one row per slot, the cell the client shows it at and the item it holds
+  (StoredItem / BaseItemType; none: a spare slot). x is FirstSlotIndex; five tables fill one row (y 0: Currency,
+  Essence, Delirium, Ritual, Socketable), four name the row in a column the shared schema labels otherwise (Abyss `_8`,
+  Expedition and Fragment `SlotSize`, Breach `_6` with x `_5` and the size `_7` / `_8`). The proof is the fit: with those
+  columns all 566 slots lie inside their StashType's width × height and none overlap (`stash_layouts.py` stops
+  otherwise), while FirstSlotIndex alone repeats in those four tables (Abyss 0–11 three times over its 12 × 3). A held
+  item goes into its own slot wherever it is dropped, onto what is there; dropped on a spare slot (Generic rows of
+  Currency and Essence, Delirium's map slots) it stays there; the CraftingSlot (Currency, Essence: 2 × 4) takes any item
+  that fits. Ctrl + click: its own slot, else a spare slot of its type with room, else a free spare slot, else nowhere.
+  Stacks keep the item's own size (the real tabs hold more; the cursor and the inventory would need PoE1's split rules).
+- *Special grid tabs* (Gem, Flask, Relic): any cell, only items whose affinities list the tab: an item's
+  StashTabAffinityByBaseItemType row and its class category's StashtabAffinityByItemClassCategory row, each affinity's
+  StashType rows in StashTabAffinities ShowInStashes (Gem: skill, support, meta and uncut gems, 1238 bases; Flask:
+  flasks and charms; Relic: relics). How the client arranges the Gem and Flask pages (PoE1's gem tab sorts its gems
+  into sub-tabs itself) is not seen on PoE2.
+- *Not laid out* (Map / Waystone, Unique): take nothing. The Map tab groups waystones by tier
+  (WaystoneStashTabSubgroups) and the `0xed` names a sub-stash (u64), PoE1's map tab showed nothing saved at grid cells;
+  the Unique tab keys its slots by unique (UniqueStashLayout). Their pages' protocol is not decoded.
+
+| Tab (catalogue id) | StashType | Size | Purchase | Contents | Not done / unknown |
+|---|---|---|---|---|---|
+| Extra Stash Tab (`StashTab`, bundle ×6) | 0 Normal | 12 × 12 | granted | any item, any cell | not renamable (not premium) |
+| Premium (`PremiumStashTab`, bundle ×6) | 1 | 12 × 12 | granted | any item | — |
+| Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted | any item | prices and selling (trade) not built |
+| Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot | slot stack limits |
+| Unique (`UniqueTab`) | 4 | 146 × 4 | granted | nothing | the per-unique layout |
+| Map (`MapTab`) | 5 | 12 × 8 | granted | nothing | the per-tier sub-stashes |
+| Quad (`PremiumQuadTab`, bundle ×4) | 7 | 24 × 24 | granted | any item | — |
+| Essence (`EssenceTab`) | 8 | 88 × 4 | granted | 82 essence slots, 4 spare, crafting slot | slot stack limits |
+| Fragment (`FragmentTab`) | 9 | 18 × 6 | granted | 22 slots over its 6 rows (2 × 2 keys) | — |
+| Delirium (`DeliriumTab`) | 15 | 60 × 1 | granted | 29 item slots, 31 spare (its map slots) | — |
+| Flask (`FlaskTab`) | 17 | 250 × 4 | granted | flasks and charms, any cell | the client's ordering (FlaskStashBaseTypeOrdering) |
+| Gem (`GemTab`) | 18 | 250 × 2 | granted | gems, any cell | the client's sub-tabs |
+| Augment (`SocketableTab`) | 19 | 232 × 1 | granted | 223 rune / soul core slots | its sub-groups' pages |
+| Expedition (`ExpeditionTab`) | 20 | 24 × 4 | granted | 32 slots in 3 rows | — |
+| Ritual / Omens (`RitualTab`) | 21 | 42 × 1 | granted | 40 slots | — |
+| Breach (`BreachTab`) | 22 | 13 × 5 | granted | 29 slots in 4 rows | — |
+| Abyss (`AbyssTab`) | 23 | 12 × 3 | granted | 21 slots in 3 rows | — |
+| Relic (`RelicTab`, no table row) | 24 | 12 × 12 | granted | relics, any cell | its sub-groups (RelicStashTabSubGroup) |
+| Upgrade to Premium (`UpgradeToPremiumStashTab`) | — | — | refused (DoesNotExist) | — | which tab the cart names |
+
+Not seen live: none of the special pages. Each "granted" row is covered by `StashTabsPoe2Tests` (bought, listed with its
+type and size, saved, back after a relog); the slot cells and the affinities are the data's, the page drawing the
+client's.
 
 **C→S `0xed` and `0xee`** (the tab settings), found as `0xf1` was: the builders near `0x142102fb0` index the tab lists
 the same way (`(kind + 0x276) × 0x18`, records 0x68):
@@ -5325,20 +5386,14 @@ name and colour with the account and answers both with the list `0x14e`, which p
 verified there) closes the settings; a folder's `0xed` renames the folder (wave 53). The free tabs and bought normal
 tabs are not renamed.
 
-**The Currency tab.** CurrencyStashTabLayout (52 rows): slot n is cell (n, 0); 41 slots hold one currency each
-(`StoredItem`, a BaseItemTypes row), Generic1–14 (slots 27–40) any of those, CraftingSlot (slot 25, 2 × 4, the cells
-25–26 × 0–3, which no slot uses) any item. `StashPlacement` (called from `PlaceItem`) puts a held currency in its own
-slot wherever it is dropped, unless dropped on a spare slot; an item without a slot goes only into the crafting slot. A
-Ctrl + click (`0x101`, `0x102`) goes to its own slot, else onto a spare slot of its type, else a free spare slot, or
-nowhere. The stacks keep the item's own size (the real tab holds 5000; the cursor and the inventory would need PoE1's
-split rules first).
-
-**Data.** `scripts/re/poe2/stash_layouts.py` writes `data/poe2/stash-layouts.json` (StashType sizes, the currency
-slots); without it a bought Currency tab takes nothing.
+**Data.** `scripts/re/poe2/stash_layouts.py` writes `data/poe2/stash-layouts.json`: the StashType sizes, the shop's
+tabs (ShopItemToStashId), the nine slotted tabs' slots and what each special tab holds (13 types). Without it no tab can
+be bought; a file of the first version (sizes and the Currency slots only) still loads but has no shop list: run the
+script again.
 
 **To check live** (Gateway with `Game_POE2_TRACE=1`, in the camp, `/points 1000`):
-1. Buy a Premium Stash Tab (40): `=> 0xdf`, `=> 0x14e`, `=> 0x141 purchase result 0`, the balance down by 40, the log
-   `shop: bought PremiumStashTab: 1 tab(s) of StashType 1`. Open the stash: a fifth tab "5". If the panel does not show
+1. Buy a Premium Stash Tab (40): `=> 0xdf`, `=> 0x14e`, `=> 0x14a`, `=> 0x141 purchase result 0`, the balance down by
+   40, the log `shop: bought PremiumStashTab: 1 tab(s) of StashType 1 (PremiumStash)`. Open the stash: a fifth tab "5". If the panel does not show
    it, send `0xe8` (`00E8 00 00 0004 00000804`) after the list; if the client stops on `0x14e`, check the record
    (premium flag, colour u32).
 2. Drop an item in tab 5, relog: it is there, with tab 5.
@@ -5346,7 +5401,14 @@ slots); without it a bought Currency tab takes nothing.
    colour u32's byte order from the bytes. Relog: name and colour kept. Tabs 1–4 offer no rename (not premium).
 4. Buy a Premium Quad Stash Tab: a 24 × 24 page; a Currency Stash Tab: its page with the slots; drop a Scroll of Wisdom
    anywhere on it: it lands in its slot (x 14). Note what a plain click on a currency slot sends (PoE1 sends a split).
-5. Buy a Map Stash Tab: refused ("Microtransaction does not exist").
+5. Each special tab (Essence, Fragment, Delirium, Ritual, Augment, Abyss, Expedition, Breach): bought, its page drawn
+   with its slots; an item of its kind dropped anywhere goes to its slot; for Abyss, Expedition, Fragment and Breach
+   check an item of the second or third row lands in the slot the page draws it in (the y column). Gem and Flask tabs:
+   a gem / flask goes in, a sword does not; note how the page arranges them. Relic tab likewise with a relic.
+6. Map and Unique tabs: bought and listed; they take nothing (note what the client sends when the page opens: the
+   sub-stash requests, `0xe7` with a u64?). Merchant's tab: holds anything.
+7. Buy the Exile's Stash Bundle: thirteen tabs in one purchase, `shop: bought bundle … tabs …`. Relog: every tab and its
+   items back (`saves.db`, the account's `Poe2StashTabs`).
 
 ## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
 

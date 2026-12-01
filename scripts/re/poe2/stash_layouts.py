@@ -1,16 +1,31 @@
-"""Writes data/poe2/stash-layouts.json from PoE2's StashType.datc64 and CurrencyStashTabLayout.datc64 (PORTING-POE2.md,
-wave 57): the size of each stash tab type and the Currency tab's slots, for the tabs the shop sells.
+"""Writes data/poe2/stash-layouts.json from PoE2's stash tables (PORTING-POE2.md, wave 57): the size of each
+stash tab type, which shop item adds which type, the special tabs' slots and what each special tab holds.
 
     python scripts/re/poe2/stash_layouts.py [output path]
 
 StashType: one row per tab type (the tab record's u8 type); columns 3 and 4 are its inventory's width and height as PoE1's
 (Normal and Premium 12 x 12, Quad 24 x 24; the special tabs count slots: Currency 53 x 4).
-CurrencyStashTabLayout: one row per slot of the Currency tab; the client shows slot n as cell (n, 0) of the tab's
-inventory, as PoE1's (Agents/docs/protocol/18-stash.md section 7). A slot with a StoredItem (a BaseItemTypes row) takes
-that item only; the Generic rows (no StoredItem) take any item the tab holds; CraftingSlot is the big cell.
 
-{"types": [{"row", "id", "width", "height"}], "currency": [{"slot", "id", "item": BaseItemTypes Id or null, "width",
-"height"}]}. Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2.
+ShopItemToStashId: the shop's catalogue id of a stash tab item -> its StashType row (PremiumStashTab 1, CurrencyTab 3,
+MapTab 5 ...; the guild's tabs too). "StashTab" (the Extra Stash Tab, a normal tab) and "RelicTab" have no row on build
+26744644: they are added by name (NormalStash, RelicStash), the only two not derived from the table.
+
+The slotted tabs: one layout table each, one row per slot, the cell the client shows the slot at (its x and y) and the
+item it holds (a BaseItemTypes row; none: a slot that takes any item the tab holds). The x is FirstSlotIndex; a table
+whose slots fill one row has y 0, the others name the row in a column the shared schema labels otherwise (Abyss `_8`,
+Expedition and Fragment `SlotSize`, Breach `_6` with its x in `_5` and its size in `_7` / `_8`). Proof: with these
+columns every slot of every table lies inside its StashType's width x height and no two slots overlap (checked below,
+the script stops otherwise), while FirstSlotIndex alone repeats in those four tables.
+
+What a special tab holds (StashTabAffinities): an item's affinities are its StashTabAffinityByBaseItemType row and its
+item class category's StashtabAffinityByItemClassCategory row; each affinity lists the StashType rows that show it
+(`ShowInStashes`: always Normal, Premium, Quad, PC-bang Premium, and its special tab). A slotted tab also holds its
+slots' items.
+
+{"types": [{"row", "id", "width", "height"}], "shop": [{"id", "type"}],
+ "slots": {"<type row>": [{"x", "y", "id", "item": BaseItemTypes Id or null, "width", "height"}]},
+ "holds": {"<type row>": [BaseItemTypes Id ...]}}
+Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2.
 """
 import json
 import os
@@ -20,23 +35,94 @@ import dat
 
 OUT = os.path.join(dat.REPO, "data", "poe2", "stash-layouts.json")
 
+# StashType rows (the table's own row order).
+NORMAL, RELIC = 0, 24
+# The general tabs: every affinity lists them, so they hold anything.
+GENERAL = {0, 1, 7, 10}
+
+# Slotted tabs: (StashType Id, layout table, item column, x column, y column or None, width column, height column).
+LAYOUTS = [
+    ("CurrencyStash", "CurrencyStashTabLayout", "StoredItem", "FirstSlotIndex", None, "Width", "Height"),
+    ("EssenceStash", "EssenceStashTabLayout", "StoredItem", "FirstSlotIndex", None, "Width", "Height"),
+    ("DeliriumStash", "DeliriumStashTabLayout", "StoredItem", "FirstSlotIndex", None, "Width", "Height"),
+    ("RitualStash", "RitualStashTabLayout", "StoredItem", "FirstSlotIndex", None, "Width", "Height"),
+    ("SocketableStash", "SocketableStashTabLayout", "StoredItem", "FirstSlotIndex", None, "Width", "Height"),
+    ("AbyssStash", "AbyssStashTabLayout", "StoredItem", "FirstSlotIndex", "_8", "Width", "Height"),
+    ("ExpeditionStash", "ExpeditionStashTabLayout", "BaseItemType", "FirstSlotIndex", "SlotSize", "Width", "Height"),
+    ("FragmentStash", "FragmentStashTabLayout", "BaseItemType", "FirstSlotIndex", "SlotSize", "Width", "Height"),
+    ("BreachStash", "BreachStashTabLayout", "BaseItemType", "_5", "_6", "_7", "_8"),
+]
+
+
+def slots_of(table, item_col, x_col, y_col, w_col, h_col, bases, width, height):
+    out, taken = [], set()
+    for r in dat.table(table):
+        item = r.get(item_col)
+        s = {"x": r[x_col], "y": r[y_col] if y_col else 0, "id": r["Id"],
+             "item": bases[item]["Id"] if item is not None else None, "width": r[w_col], "height": r[h_col]}
+        cells = {(s["x"] + i, s["y"] + j) for i in range(s["width"]) for j in range(s["height"])}
+        if s["x"] < 0 or s["y"] < 0 or s["x"] + s["width"] > width or s["y"] + s["height"] > height:
+            raise SystemExit(f"{table} {r['Id']}: slot at ({s['x']}, {s['y']}) {s['width']} x {s['height']} outside "
+                             f"its tab's {width} x {height}")
+        if cells & taken:
+            raise SystemExit(f"{table} {r['Id']}: slot at ({s['x']}, {s['y']}) overlaps another")
+        taken |= cells
+        out.append(s)
+    out.sort(key=lambda s: (s["y"], s["x"]))
+    return out
+
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
-    types = [{"row": r["_row"], "id": r["Id"], "width": r["_3"], "height": r["_4"]} for r in dat.table("StashType")]
+    stash_types = dat.table("StashType")
+    by_name = {r["Id"]: r["_row"] for r in stash_types}
+    types = [{"row": r["_row"], "id": r["Id"], "width": r["_3"], "height": r["_4"]} for r in stash_types]
     bases = dat.table("BaseItemTypes")
-    currency = []
-    for r in dat.table("CurrencyStashTabLayout"):
-        stored = r.get("StoredItem")
-        currency.append({"slot": r["FirstSlotIndex"], "id": r["Id"],
-                         "item": bases[stored]["Id"] if stored is not None else None,
-                         "width": r["Width"], "height": r["Height"]})
-    currency.sort(key=lambda s: s["slot"])
+
+    shop = [{"id": r["Id2"], "type": r["StashId"]} for r in dat.table("ShopItemToStashId")]
+    known = {s["id"] for s in shop}
+    for shop_id, type_row in (("StashTab", by_name["NormalStash"]), ("RelicTab", by_name["RelicStash"])):
+        if shop_id not in known:
+            shop.append({"id": shop_id, "type": type_row})
+
+    slots = {}
+    for type_id, table, item_col, x_col, y_col, w_col, h_col in LAYOUTS:
+        t = stash_types[by_name[type_id]]
+        slots[str(t["_row"])] = slots_of(table, item_col, x_col, y_col, w_col, h_col, bases, t["_3"], t["_4"])
+
+    # What each special tab holds: the affinities' StashType rows, by base and by item class category.
+    affinities = {r["StashTabAffinityId"]: set(r["ShowInStashes"]) for r in dat.table("StashTabAffinities")}
+    by_category = {}
+    for r in dat.table("StashtabAffinityByItemClassCategory"):
+        by_category.setdefault(r["ItemClassCategory"], set()).add(r["StashTabAffinityId"])
+    by_base = {}
+    for r in dat.table("StashTabAffinityByBaseItemType"):
+        by_base.setdefault(r["BaseItemType"], set()).update(r["StashTabAffinityId"])
+    classes = dat.table("ItemClasses")
+    holds = {}
+    for b in bases:
+        cls = b.get("ItemClass")
+        found = set(by_base.get(b["_row"], ()))
+        if cls is not None and classes[cls].get("ItemClassCategory") is not None:
+            found |= by_category.get(classes[cls]["ItemClassCategory"], set())
+        for a in found:
+            for t in affinities.get(a, ()):
+                if t not in GENERAL:
+                    holds.setdefault(str(t), set()).add(b["Id"])
+    for t, layout in slots.items():
+        holds.setdefault(t, set()).update(s["item"] for s in layout if s["item"])
+
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write('{"types": [\n' + ",\n".join(" " + json.dumps(t, separators=(",", ":")) for t in types) + "\n],\n")
-        f.write('"currency": [\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in currency) + "\n]}\n")
-    print(f"{len(types)} stash types, {len(currency)} currency slots -> {out}", file=sys.stderr)
+        f.write('"shop": [\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in shop) + "\n],\n")
+        f.write('"slots": {\n' + ",\n".join(
+            f' "{t}": [\n' + ",\n".join("  " + json.dumps(s, separators=(",", ":")) for s in layout) + "\n ]"
+            for t, layout in slots.items()) + "\n},\n")
+        f.write('"holds": {\n' + ",\n".join(f' "{t}": {json.dumps(sorted(ids), separators=(",", ":"))}'
+                                            for t, ids in sorted(holds.items(), key=lambda kv: int(kv[0]))) + "\n}}\n")
+    print(f"{len(types)} stash types, {len(shop)} shop tabs, slots for {len(slots)} types "
+          f"({sum(len(s) for s in slots.values())} in all), holds for {len(holds)} types -> {out}", file=sys.stderr)
 
 
 if __name__ == "__main__":

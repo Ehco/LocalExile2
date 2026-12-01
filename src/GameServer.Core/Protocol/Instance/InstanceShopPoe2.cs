@@ -73,6 +73,20 @@ public static class InstanceShopPoe2
 
     public static byte[] PurchaseResult(ushort code) => new LoginWriter().U16(PurchaseResultId).U8(0).U16(code).ToArray();
 
+    /// <summary>
+    /// The answer to a granted purchase: what it changed (<paramref name="grants"/>: the owned lists, a box's record, a
+    /// tab's inventory and list), then the balance, then <see cref="PurchaseResult"/> 0, last. The order is the client's:
+    /// the 0x141 handler (purchase manager 0x140718d50), after the cart's last item, plays PurchaseComplete and at once
+    /// refreshes the shop's open page (shop panel 0x1407704f0, page list +0x4c8 at +0x388, vtable +0x410). For the item
+    /// page (vtable 0x143087078) that refresh is 0x1407d0500, which shows its Equip button (+0x438) enabled only when
+    /// 0x1407d0ac0 finds the item's hash (catalogue item +0xa8 → MTXTypeGameSpecific row +0x10, 0x140eb25e0) in the
+    /// owned records (local player +0x40e0, the 0x227 list 0). Nothing refreshes the page again when a later 0x227
+    /// arrives, so records sent after the 0x141 left a bought item's Equip greyed until the page was opened again
+    /// (live 2026-12-01).
+    /// </summary>
+    public static IReadOnlyList<byte[]> Completed(IEnumerable<byte[]> grants, uint points, uint guildPoints = 0) =>
+        [.. grants, Balance(points, guildPoints), PurchaseResult(Success)];
+
     /// <summary>The 0x141 results the server uses: 0 and BackendErrors rows (build 26744644) + 1, as PoE1's 0x12d codes
     /// are (Agents/docs/protocol/10-chat-and-commands.md §2; the + 1 is not verified on PoE2).</summary>
     public const ushort Success = 0;
