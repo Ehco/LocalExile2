@@ -182,8 +182,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _playerFrozenUntil = now + Poe2AilmentConstants.FreezeSecondsPlayer;
         _attack = null;
-        var at = Walk.Cell(now);
-        Walk.Place(at.X, at.Y, now);
+        HoldWalk(_playerFrozenUntil, now);
         foreach (var m in ApplyBuff(PlayerId, "frozen", Poe2AilmentConstants.FreezeSecondsPlayer, now)) yield return m;
         foreach (var m in PlayerAilmentNow(PlayerAilmentPoe2.Freeze, now)) yield return m;
     }
@@ -209,6 +208,7 @@ public sealed partial class InstanceSessionPoe2
         {
             case PlayerAilmentPoe2.Freeze:
                 _playerFrozenUntil = Math.Min(_playerFrozenUntil, now);
+                if (!PlayerStunBlocks(now)) HoldWalk(now, now);   // thawed: the held direction walks on at once
                 _playerFreezeBar.Value = 0;
                 sent.AddRange(RemoveBuff(PlayerId, "frozen"));
                 break;

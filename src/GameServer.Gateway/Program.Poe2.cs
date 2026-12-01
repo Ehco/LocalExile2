@@ -1044,6 +1044,10 @@ partial class Program
             $" object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x}",
         InstanceSkillsPoe2.ActionStartedId => $"0x1c8 action 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
             Convert.ToHexString(message, 13, message.Length - 13),
+        // The object and the cell it is put in: scripts/re/poe2/position_drift.py follows the player's teleports.
+        InstanceMovementPoe2.TeleportId when message.Length >= 21 =>
+            $"0x1dd teleport 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
+            $"{System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(message.AsSpan(13))},{System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(message.AsSpan(17))}",
         // The attacker and the hit's body (flags, kind, sequence, target): scripts/re/poe2/hit_timing_report.py.
         InstanceSkillsPoe2.ActionHitId => $"0x1cd hit 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} " +
             Convert.ToHexString(message, 13, message.Length - 13),
