@@ -76,24 +76,91 @@ public static class StunPoe2
 
     /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644) of the player's heavy stun immunity (0x141e578b5):
     /// base_heavy_stun_duration_ms, player_is_not_inherently_immune_to_heavy_stun, all_hits_stun_you, must_sprint,
-    /// cannot_be_heavy_stunned.</summary>
+    /// cannot_be_heavy_stunned, is_player_minion, self_hits_apply_heavy_stun.</summary>
     public const uint BaseHeavyStunDurationKey = 0x432a, PlayerNotInherentlyImmuneKey = 0x6667, AllHitsStunYouKey = 0x5ada,
-        MustSprintKey = 0x579a, CannotBeHeavyStunnedKey = 0x48b6;
+        MustSprintKey = 0x579a, CannotBeHeavyStunnedKey = 0x48b6, IsPlayerMinionKey = 0x482, SelfHitsApplyHeavyStunKey = 0x69c2;
 
     /// <summary>
-    /// The client's heavy stun immunity of a player (0x141e575c0, 0x141e578b5–0x141e57938): an Actor whose type has a Player
-    /// component (ActorType +0xe8, the "Player" index set at 0x141e4ae4d; -1 for a monster) is not heavy-stunned unless it
-    /// has player_is_not_inherently_immune_to_heavy_stun, or all_hits_stun_you without must_sprint, or one of two Actor
-    /// states the server does not see (+0x2a1 bit 0x40, set and cleared by 0x1419eadc0 / 0x1419eadf0, vtable 0x1434148b0;
-    /// +0x2a2 bit 8 with +0x4a0, 0x141e5ef30); cannot_be_heavy_stunned always protects. Immune, the heavy stun bar's lambda
-    /// (0x141e58090) returns before the gain, so the hit neither builds up nor heavy-stuns.
+    /// The client's heavy stun immunity of a player (0x141e575c0; the flag is computed at 0x141e5787e–0x141e5793a and kept
+    /// at [rsp+0x22] for the heavy stun bar's lambda 0x141e58090). Any Actor is protected by a heavy stun in progress (Actor
+    /// +0x2a3 bit 0; the server's <see cref="Poise"/> keeps that), cannot_be_heavy_stunned (0x48b6) and is_player_minion
+    /// (0x482). An Actor whose type has a Player component (ActorType +0xe8, the "Player" index set at 0x141e4ae4d; -1 for a
+    /// monster, 0x141e5763f) is then immune unless one of these lifts it, in the client's order:
+    /// <list type="number">
+    /// <item>player_is_not_inherently_immune_to_heavy_stun (0x6667): no mod or passive grants it, only the buff
+    /// runic_fortress (BuffDefinitions row 3142, with passive_block_does_not_prevent_heavy_stun_build_up) and Queen's
+    /// Procession's stat set (GrantedEffectStatSets row 8281, with self_hits_apply_heavy_stun);</item>
+    /// <item><paramref name="actionWindow"/>: Actor +0x2a1 bit 0x40, set and cleared by the action helper of vtable
+    /// 0x143414810 (slots 20 / 21: 0x1419eadc0 / 0x1419eadf0) that the actions Raise Shield, Kinetic Bash, Parry,
+    /// Shield Charge, Resonating Shield and Runic Reprieve own (<see cref="WindowOf"/>);</item>
+    /// <item><paramref name="mounted"/>: Actor +0x2a2 bit 8 with a mount at +0x4a0 (Actor vtable +0x210 = 0x141e5ef30, the
+    /// Rhoa mount's ride: its type has is_a_mount);</item>
+    /// <item>all_hits_stun_you (0x5ada) without must_sprint (0x579a): only the server's buffs sprint_heavy_stunnable and
+    /// minimum_sprint_period (BuffDefinitions rows 2853, 2758) grant them, for a sprint (Character.ot has
+    /// dodge_roll_sprint_minimum_time_ms = 100 and sprint_end_stun_linger_duration_ms = 200);</item>
+    /// <item><paramref name="ownHit"/> (the attacker is the target) with self_hits_apply_heavy_stun (0x69c2).</item>
+    /// </list>
+    /// Immune, the lambda returns before the gain, so the hit neither builds up nor heavy-stuns, a full byte included.
     /// </summary>
-    public static bool PlayerHeavyStunnable(IEnumerable<(uint Key, int Value)> stats)
+    public static bool PlayerHeavyStunnable(IEnumerable<(uint Key, int Value)> stats, bool actionWindow = false,
+        bool mounted = false, bool ownHit = false)
     {
         int Of(uint key) => stats.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefault();
-        if (Of(CannotBeHeavyStunnedKey) != 0) return false;
-        return Of(PlayerNotInherentlyImmuneKey) != 0 || Of(AllHitsStunYouKey) != 0 && Of(MustSprintKey) == 0;
+        if (Of(CannotBeHeavyStunnedKey) != 0 || Of(IsPlayerMinionKey) != 0) return false;
+        return Of(PlayerNotInherentlyImmuneKey) != 0 || actionWindow || mounted
+            || Of(AllHitsStunYouKey) != 0 && Of(MustSprintKey) == 0
+            || ownHit && Of(SelfHitsApplyHeavyStunKey) != 0;
     }
+
+    /// <summary>
+    /// A player action's heavy stun window: when, after the action starts, the client sets Actor +0x2a1 bit 0x40 and when
+    /// it clears it. <paramref name="ActionType"/> is the ActionTypes Id of the action class (registered by name through
+    /// 0x14198dcd0; the class's base constructor gets the name's 16-bit hash). <paramref name="OpenSeconds"/> and
+    /// <paramref name="CloseSeconds"/> are the gameplay timeline's event times (seconds into the clip at speed 1; null: the
+    /// window lasts to the action's end); the window also ends with the action (its end, vtable +0x168, or the helper's
+    /// destructor 0x1419eaba0 when the action object goes). <paramref name="ClosesAtContact"/>: the action also clears it
+    /// on its contact event (action vtable +0x7b8, called by the base event handler 0x141a48fd0 on hash 0x9b8d), which
+    /// the server does not see for these actions (the shield bash's contact, 0.27 s into GP_shield_bash_base_01).
+    /// </summary>
+    public sealed record HeavyStunWindow(string ActionType, double OpenSeconds, double? CloseSeconds, bool ClosesAtContact);
+
+    /// <summary>
+    /// The heavy stun window of a skill's action, by its ActiveSkills Id (ActiveSkills.ActionType, build 26744644), or null:
+    /// the action lifts no immunity. The action classes that build the window helper (the factory 0x1419efaf0 kept at
+    /// 0x1445f1db8, read by these five constructors only) and where they set and clear it:
+    /// <list type="bullet">
+    /// <item>ShieldBlock (constructor 0x141576ec0; ActiveSkills shield_block "Raise Shield" row 747, hazardous_holdout
+    /// "Kinetic Bash" row 748): set at the action's start (vtable +0x1a0 = 0x141c7a130), cleared at its contact (+0x7b8 =
+    /// 0x141c7a230). The factory 0x1414842d0 builds a mine, trap or totem action instead for a skill with is_remote_mine,
+    /// is_trap or is_totem (no window there).</item>
+    /// <item>Parry (0x1415a1f70; parry row 941): set at the start (0x141a25790), cleared on the event end_parry (hash
+    /// 0xc8e6, +0x200 = 0x141a258e0; 0.3 s into GP_buckler_parry_base_01) or at the action's end (+0x168 = 0x141a25920).</item>
+    /// <item>ChannelShieldCharge (0x141c1e470; channel_shield_charge "Shield Charge" row 6): set on the event begin_block
+    /// (0xc354; 0.416 s into GP_shield_charge_start_base_01), cleared on end_block (0xaab9, in the end clip) through
+    /// +0x888 / +0x890 (0x141c20c10 / 0x141c20c30) from its event handler 0x141c1ec70, and when the action finishes
+    /// (+0x30 = 0x141c1ec10, +0x2c0 = 0x141c1ebc0).</item>
+    /// <item>ShieldDrum (0x141486950; resonating_shield "Resonating Shield" row 749): set at the start (0x141c7e9a0),
+    /// cleared at the end (0x141c7ec00).</item>
+    /// <item>RuneWard (0x141410940; runic_reprieve "Runic Reprieve" row 1138): set at the start (0x1419c3310), cleared at
+    /// its contact (0x1419c33f0).</item>
+    /// </list>
+    /// </summary>
+    public static HeavyStunWindow? WindowOf(string? activeSkill) => activeSkill switch
+    {
+        "shield_block" or "hazardous_holdout" => new("ShieldBlock", 0, null, ClosesAtContact: true),
+        "parry" => new("Parry", 0, 0.3, ClosesAtContact: false),
+        "channel_shield_charge" => new("ChannelShieldCharge", 0.416, null, ClosesAtContact: false),
+        "resonating_shield" => new("ShieldDrum", 0, null, ClosesAtContact: false),
+        "runic_reprieve" => new("RuneWard", 0, null, ClosesAtContact: true),
+        _ => null,
+    };
+
+    /// <summary>The skill stat-set flag and stat (main set) of an action during which the heavy stun bar does not decay
+    /// (the Actor's decay 0x141e50ec0 skips it while the current action has the flag, 0x141e52ff2, key 0x478e) and the
+    /// delay after it (written into the Actor's decay timer +0x4bc when the action ends, 0x141e538fa, key 0x478f). All six
+    /// window skills have both, the delay 2000 ms.</summary>
+    public const string NoDecayDuringActionFlag = "active_skill_does_not_decay_heavy_stun_during_action",
+        DecayAfterActionDelayStat = "active_skill_heavy_stun_decay_after_action_delay_ms";
 
     /// <summary>The 0x1cd hit flag of a stun the hit carries (0x400: reader 0x1419a3fa5 then reads a u16 BE, the stun in
     /// milliseconds, into the hit's +0x50), as PoE1's 0x1af.</summary>
@@ -169,11 +236,15 @@ public static class StunPoe2
         /// Character.ot's, <see cref="PlayerDecayDelaySeconds"/>).</summary>
         public double DecayDelay = DecayDelaySeconds, DecayShare = DecaySharePerSecond;
 
+        /// <summary>No decay before this time: an action with <see cref="NoDecayDuringActionFlag"/> and the delay after
+        /// it. Settle the decay (<see cref="Decay"/>) up to the action's start before setting it.</summary>
+        public double NoDecayUntil = double.NegativeInfinity;
+
         /// <summary>The build-up decays <see cref="DecayShare"/> of the threshold per second, from <see cref="DecayDelay"/>
-        /// after the last hit (as the client's poise decay, Actor +0x4d8).</summary>
+        /// after the last hit (as the client's poise decay, Actor +0x4d8), and not before <see cref="NoDecayUntil"/>.</summary>
         public void Decay(double threshold, double now)
         {
-            double from = Math.Max(LastHit + DecayDelay, StunnedUntil);
+            double from = Math.Max(Math.Max(LastHit + DecayDelay, StunnedUntil), NoDecayUntil);
             if (Buildup <= 0 || now <= from) return;
             double since = now - Math.Max(from, _decayedTo);
             if (since > 0) Buildup = Math.Max(0, Buildup - threshold * DecayShare * since);
