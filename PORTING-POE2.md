@@ -3574,8 +3574,9 @@ Code: `World/Poe2MonsterEmerge.cs`, `InstanceSessionPoe2.Emerge.cs`, two calls i
     (`0x1c8`) replaced the paused clip.
 - *The emerge action (S→C `0x1c8`).* A basic action, not a skill. The `.ot` key parser `0x141e49e50` looks the name
   up in ActionTypes and pushes the row's HASH16 into the type's `+0x120` list; the Actor adds one skill per entry with
-  id `HASH16 & 0x3fff`, as in PoE1. ActionTypes: Emerge HASH16 16641 → skill id **`0x0101`**; Emerge2 → `0x239b`;
-  Emerge3 → `0x239a`. The server starts it with `InstanceSkillsPoe2.ActionStarted(id, cell, cell, 0x0101, 0x0408)`,
+  id HASH16 | `0x20000000` (`0x142198dc0`, corrected 2026-11-30 in "Town portal"; this wave first used PoE1's
+  `& 0x3fff`, which names no PoE2 skill). ActionTypes: Emerge HASH16 16641 → skill id **`0x20004101`**; Emerge2 →
+  `0x2000239b`; Emerge3 → `0x2000239a`. The server starts it with `InstanceSkillsPoe2.ActionStarted(id, cell, cell, 0x0101, 0x0408)`,
   PoE1's layout, which raised Gravel Eaters live on PoE1 (Agents/docs/protocol/10-chat-and-commands.md §5).
 - *The Transitionable update (S→C `0x2f9`).* ClientTransitionable vtable `0x143522078`; creation reader `0x1421908e0`
   (u8: low 7 bits the state, bit 7 a flag); update reader `0x142190700` (u8 target state; it steps the state one at a
@@ -4162,9 +4163,11 @@ its source in a comment.
 | FollowPath | 54564 | `0x1524` |
 
 None collides with the boss skills (`0x102` + k). The `.ot` `basic_action` lines along the extends chain of the 407 boss
-varieties give 238 with stance or emerge actions; they agree with wave 76's hand-made Act 1 list. The `& 0x3fff` of the
-PoE2 Actor constructor was not found statically (no `and r, 0x3fff` in `0x142100000`–`0x142240000`): the id rule
-rests on PoE1 (11-skills.md §2) and on wave 21's note on PoE2's skill ids.
+varieties give 238 with stance or emerge actions; they agree with wave 76's hand-made Act 1 list. **Corrected
+(2026-11-30, "Town portal"):** the PoE2 Actor has no `& 0x3fff`; `0x142198dc0` sets bit 29 (`0x142198f68`), so the ids
+the `0x1c8` must name are HASH16 | `0x20000000` (ChangeToStance1 `0x200016c7`, Emerge `0x20004101`). The table above
+gives PoE1's masked ids; the server now sends the bit-29 ones (`BossBasicActionsPoe2.SkillId`,
+`Poe2MonsterEmerge.Entry.ActionId`).
 - Built: entering phase n plays the phase's `EnterBasicAction`, or ChangeToStance(n+1) when the variety declares it; a
   reset plays ChangeToStance1Immediate, else ChangeToStance1; a woken dormant monster whose type declares Emerge plays
   it. Each is S→C `0x1c8` in place (flags `0x0408`, the action's id, sequence `0xffff`). The Act 1 phases name
@@ -7650,7 +7653,7 @@ not framed"). Static work on Steam build 26744644 since, unit-tested, not seen l
 `InstanceSessionPoe2.TownPortal.cs`, `World/Poe2TownPortals.cs` (the open portals, the act's town, the town's marker);
 Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `InstanceSessionPoe2.cs` (one line in
 `HandleLocked`, one in `Tick`), `Poe2ClientMessages.Framed`, `Poe2Areas.Transfer` (`ByPortal`, `At`) and
-`Program.Poe2.cs` (the session's settings, `Poe2Spawn`, `TransferPoe2`). Tests: Core `TownPortalPoe2Tests` (14).
+`Program.Poe2.cs` (the session's settings, `Poe2Spawn`, `TransferPoe2`). Tests: Core `TownPortalPoe2Tests` (16).
 
 **Decoded.**
 - **C→S `0xd0`**, route only. Builder `0x1421236f0`: nothing is sent while the local player's byte `+0x8c08` is set or
@@ -7661,10 +7664,29 @@ Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `Inst
   "Create a Portal to Town", 7453 `HUDPortalButtonDescription` "Create a Portal to Town ({0})" ({0}: the key, as the
   NoKey variant shows). The `002B00` dropped in the same log is the item discard, not the portal.
 - **The cast.** Character.ot lists `basic_action = "BasicTownPortal"`; ActionTypes row 512 BasicTownPortal, HASH16
-  38745, so the player's Actor has skill **`0x1759`** (`HASH16 & 0x3fff`, as wave 89's stances). The client registers
-  the action type by name at `0x14146e1e4` ("BasicTownPortal", between "WalkEmerge" and "CaptureMonsterRope").
-  `Metadata/Characters/Timelines/townportal/townportal_base.atl`, `portal_unarmed_01`: `lock_cancelling` 0–2.21 s,
+  38745 (`0x9759`), so the player's Actor has skill **`0x20009759`**. The client registers the action type by name at
+  `0x14146e1e4` ("BasicTownPortal", between "WalkEmerge" and "CaptureMonsterRope").
+  `Metadata/Characters/Timelines/townportal/townportal_base.atl`, `portal_unarmed_01`: `lock_cancelling` 0–2.2097 s,
   `contact` at **1.5 s**, the CombatPortal surge sounds and `portal_summon_boss` charge effects.
+- **Basic actions: the skill id is HASH16 | `0x20000000`** (not PoE1's `& 0x3fff`). The .ot parser `0x141e49e50`
+  pushes each `basic_action`'s ActionTypes HASH16 (the row's u16 at +8) into the Actor type's `+0x120` list
+  (`0x141e4a094`–`0x141e4a0c8`). The ClientActor constructor `0x142156ad0` passes that list to `0x142198dc0`
+  (`0x142156b8c`–`0x142156b97`), which builds one skill per entry with the constructor `0x141e93930(skill, owner, u32 id,
+  u16 action)`: id = HASH16 with `bts r15d, 0x1d` (`0x142198f68`) → skill `+0x40` (u32), action = HASH16 → `+0x44`
+  (u16). Granted skills (the record reader `0x1421991a0` → constructor `0x141e92eb0`) take the record's u32 id and their
+  GEPL's action. The `0x1c8` case of the Actor handler (`0x14215953e`) binary-searches the skill manager's sorted
+  `+0x148` list (vtable `+0x168`) for the message's u32 skill (`+0x34`); **no such skill: the action is never built
+  and the message is dropped** (`0x142159674` → `0x142159751`). So the `0x1c8` must name `0x20009759`. Live evidence of
+  the rule: the client's own Interaction is C→S `0x1a5` skill `0x2000C266` (Interaction HASH16 49766), and our echoes of
+  it play. The player's 22 basic actions (Character.ot): Move `0x20002909`, Interaction `0x2000c266`,
+  InteractionChannelled `0x2000d24f`, BasicTownPortal `0x20009759`, RevivePlayer `0x20008ae1`, Emote `0x200066ca`, …
+  No skill-list entry is needed: the Actor has them from its type.
+- **No client-side block during the cast.** The `0xd0` builder's `+0x8c08` is on its game-state object (`+0x188` the
+  local player, `+0x1a8` the connection), not on the action. It is written only by the S→C `0x96` case of the
+  dispatcher `0x1421160a0` (`0x14211618a`, the message's byte `+0x18`) and by `0x14173b2a0` / `0x14173b8f0` /
+  `0x14173bcb0` / `0x14173c1c4`; the skill-use builder `0x14211ef20` checks it too (`0x14211ef60`): an input lock. The
+  client therefore sends `0xd0` for every press, cast or not; the cast's own `lock_cancelling` (0–2.21 s) only keeps
+  another action from cutting it.
 - **S→C `0xb2`: the portal list** (PoE1's `0x8f`). Found from the strings `on_map_portal_opened` /
   `on_map_portal_closed` (`0x14351ee50` / `0x14351ee38`), referenced only by the handler **`0x142141b30`**, called from
   the instance dispatcher `0x1421317e0` at `0x14213384a`, its case `0x1421337c2` = id `0xb2` (byte table
@@ -7692,8 +7714,11 @@ Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `Inst
   (`CurrencyPortal`, BaseItemTypes row 27, Usable, stack 40) still exists and drops.
 
 **Built.**
-- `0xd0` is framed (3 bytes). Outside a town it starts the cast: S→C `0x1c8` on the player, skill `0x1759`, flags
-  `0x0408` (the server-started basic action layout of waves 80 and 89); at the contact (1.5 s) a MultiplexPortal opens
+- `0xd0` is framed (3 bytes). Outside a town it starts the cast: S→C `0x1c8` on the player, skill `0x20009759`, flags
+  `0x0408` (the server-started basic action layout of waves 80 and 89), e.g. `01C8 00001000 00000000 00 0000 0408 <from
+  x y> <same cell> 20009759 FFFF 00`. Live 2026-11-30 the first version named `0x1759`: the client dropped it, no cast
+  played, and the player pressed five more times. Presses until the cast's `lock_cancelling` ends (2.21 s) are ignored
+  (log "ignored, the cast is still locked"); one after it casts again. At the contact (1.5 s) a MultiplexPortal opens
   3 cells east of the player (or at the player), and the character's earlier portal closes (`0xb2` area 0, `0x2fa`).
   The list goes 0.1 s after the create and again 0.6 s later (PoE1's lesson: a list in the same read as the create is
   lost). It leads to the town of the area's act (WorldAreas Act; the one with the character's waypoint first).
@@ -7712,13 +7737,21 @@ Gateway `Program.Poe2TownPortal.cs` (switches, the arrival), with hooks in `Inst
 
 **Not settled statically.** Which portal type the official server creates (1 Player as PoE1's scroll portal, or 5
 Camp Teleport whose label names the area and owner), whether the button spends a Portal Scroll, the flags of the
-cast's `0x1c8`, and whether the portal stays open while the player is in town (PoE1's does; it closes when taken back).
+cast's `0x1c8` (bit `0x08` of `0x0408` is unexplained; the client ORs `0x8000` in and keeps them at action `+0x142`),
+what the official server does with a press during the cast (we ignore it until the lock ends), and whether the portal
+stays open while the player is in town (PoE1's does; it closes when taken back).
 
 **To check live** (`Game_POE2_TRACE=1`).
 1. In Clearfell, click the HUD portal button once. The log no longer shows "0x00d0 not framed" but "portal: 0xd0:
-   casting a portal to G1_town", `0x1c8 action 0x1000 … 00001759`, then about 1.5 s later "town portal 0x… opens at …", a
-   `0x2f7` of MultiplexPortal and `0xb2` twice. In the client the character plays the portal cast and a portal appears
-   to its right, with the label "Town Portal" (type 1). No "Buffer Underflow" report (`client error report:` lines).
+   casting a portal to G1_town", `0x1c8 action 0x1000 … 20009759FFFF00`, then about 1.5 s later "town portal 0x… opens
+   at …", a `0x2f7` of MultiplexPortal and `0xb2` twice. In the client the character plays the portal cast (both hands
+   charging, the surge sound) and the portal appears to its right as the cast peaks, with the label "Town Portal" (type
+   1). No "Buffer Underflow" report (`client error report:` lines). If no cast plays, settle it objectively: run
+   `scripts/re/frida/poe2-hit-timing.js` (it hooks the Actor handler `0x142159130` and StartAction `0x141e4d4d0`) and
+   check that the `0x1c8` read with skill `0x20009759` is followed by a "net" StartAction (none: the skill lookup failed;
+   one returning 0: StartAction refused it).
+   Then press the button 5 times quickly: one cast, one portal; the log shows "ignored, the cast is still locked" for
+   the presses after 1.5 s. A press 3 s later casts a second time and replaces the portal.
 2. If the cast plays but no portal is drawn, or a report appears: retry with `Game_POE2_PORTAL_TYPE=5`, then with
    `Game_POE2_PORTAL_CAST=0`, and note which draws.
 3. Click the portal: the player walks to it, the camp loads, the player stands beside the portal back near the

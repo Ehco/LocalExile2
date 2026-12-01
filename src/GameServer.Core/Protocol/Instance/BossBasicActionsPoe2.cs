@@ -3,9 +3,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// A monster's basic actions (PORTING-POE2.md, wave 89): the actions its type declares in its .ot
 /// (<c>Actor { basic_action = "ChangeToStance2" }</c>) rather than as GrantedEffects. The client's Actor gives each one a
-/// skill when it is created, id = ActionTypes HASH16 &amp; 0x3fff (Agents/docs/protocol/11-skills.md §2; PoE1's Emerge
-/// 16641 → 0x0101, which wave 23's server started with 0x1ab), so the server plays one with the same action start as a
-/// skill, S→C 0x1c8, naming that id in place of a skill id. The bosses' stance changes (Beira, the Miller, the Executioner,
+/// skill when it is created, id = ActionTypes HASH16 with bit 29 set (<see cref="ActorSkillsPoe2.BasicActionId"/>,
+/// <c>0x142198dc0</c>; PoE1's was HASH16 &amp; 0x3fff), so the server plays one with the same action start as a skill,
+/// S→C 0x1c8, naming that id in place of a skill id. The bosses' stance changes (Beira, the Miller, the Executioner,
 /// the Crowbell ... ChangeToStance1–5) and emerges (Emerge, Emerge2, Emerge3) are such actions; the tables come from the
 /// .ot files (<see cref="ByVariety"/>, scripts/re/poe2/boss_basic_actions.py) and ActionTypes (<see cref="Hash16"/>).
 /// The ids do not collide with the boss skills (0x102 + k).
@@ -16,9 +16,9 @@ public static partial class BossBasicActionsPoe2
     /// <summary>Whether the bosses play their basic actions (env <c>Game_POE2_BOSS_BASIC_ACTIONS=1</c>).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_BASIC_ACTIONS") == "1";
 
-    /// <summary>The Actor skill id of a basic action (ActionTypes HASH16 &amp; 0x3fff), or null for a name not in
-    /// <see cref="Hash16"/>.</summary>
-    public static uint? SkillId(string action) => Hash16.TryGetValue(action, out ushort h) ? (uint)(h & 0x3fff) : null;
+    /// <summary>The Actor skill id of a basic action (ActionTypes HASH16 with bit 29, <see cref="ActorSkillsPoe2.BasicActionId"/>),
+    /// or null for a name not in <see cref="Hash16"/>.</summary>
+    public static uint? SkillId(string action) => Hash16.TryGetValue(action, out ushort h) ? ActorSkillsPoe2.BasicActionId(h) : null;
 
     /// <summary>The stance and emerge basic actions a variety declares (its .ot; the Act 1 scripts' own list for the
     /// phase forms bosses.json lacks), empty for none.</summary>

@@ -6,9 +6,9 @@ namespace GameServer.Core.Protocol.Instance;
 public static class InstanceNpcsPoe2
 {
     /// <summary>The action id of C→S 0x1a5 on an NPC or another interactive object (the client's interact action;
-    /// PoE1's 0x0266 with the top bits of PoE2's skill ids). Live 2026-11-04 a click on Una sent
-    /// <c>01A5 00 2000 C266 0400 FF 08 00001009 ...</c>.</summary>
-    public const ushort InteractSkillId = 0xc266;
+    /// the basic action Interaction, HASH16 49766 with bit 29: <see cref="ActorSkillsPoe2.BasicActionId"/>). Live
+    /// 2026-11-04 a click on Una sent <c>01A5 00 2000 C266 0400 FF 08 00001009 ...</c>.</summary>
+    public const uint InteractSkillId = ActorSkillsPoe2.BasicActionFlag | 0xc266;
 
     public const ushort TalkId = 0xa3;
 

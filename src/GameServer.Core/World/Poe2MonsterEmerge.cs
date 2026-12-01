@@ -10,8 +10,8 @@ namespace GameServer.Core.World;
 /// hides or freezes it: the Mud Burrow's HuhuGrubLarvaeEmerge plays <c>mobile_emerge_01_roof</c>, pauses it and disables
 /// its rendering (it waits on the ceiling); HuhuGrubLarvaeRanged's <c>create_state_multistage_0</c> pauses
 /// <c>mobile_burrow_01_emerge</c> (it waits under the ground). It shows when its emerge basic action starts
-/// (<c>on_start_Emerge = { EnableRendering(); ... }</c>): S→C 0x1c8 with the action's skill id, ActionTypes HASH16 &amp;
-/// 0x3fff (Emerge 16641 → 0x0101), as PoE1's 0x1ab.</item>
+/// (<c>on_start_Emerge = { EnableRendering(); ... }</c>): S→C 0x1c8 with the action's skill id, ActionTypes HASH16 with
+/// bit 29 (<see cref="Entry.ActionId"/>: Emerge 16641 → 0x20004101).</item>
 /// <item>An "aggro" variety is not hidden, but its Transitionable's <c>on_transition</c> plays its aggro sound
 /// (<c>Roll( 1, 2, { PlayEffect( '…AggroAudio.ao' ); } )</c>, 60+ types: Clearfell's Lumbering Drowned and Quill Crabs):
 /// the server steps it from 1 to 2 when it aggroes.</item>
@@ -20,7 +20,8 @@ namespace GameServer.Core.World;
 public sealed class Poe2MonsterEmerge
 {
     /// <param name="Action">The emerge basic action's ActionTypes Id (null for an aggro entry).</param>
-    /// <param name="SkillId">Its id in the Actor's skill manager: HASH16 &amp; 0x3fff.</param>
+    /// <param name="SkillId">The table's HASH16 &amp; 0x3fff (PoE1's rule; only a "has an action" mark now, the message
+    /// names <see cref="ActionId"/>).</param>
     /// <param name="Hidden">It waits invisible or untargetable (DisableRendering / DisableTargetable): the server keeps it
     /// out of reach until it rises. Otherwise it waits visible, frozen in the clip's first frame ("lurking") and rises
     /// when hit.</param>
@@ -31,6 +32,12 @@ public sealed class Poe2MonsterEmerge
         string Via = ViaTransitionable, string? State = null, bool OnTransition = false, string? Clip = null, int? EmergeMs = null)
     {
         public bool Emerges => Via is ViaTransitionable or ViaState && Action is not null && SkillId != 0;
+
+        /// <summary>The id the 0x1c8 names: the action's HASH16 with bit 29 (<see
+        /// cref="Protocol.Instance.ActorSkillsPoe2.BasicActionId"/>, Emerge → 0x20004101). The table's
+        /// <see cref="SkillId"/> is PoE1's HASH16 &amp; 0x3fff, which names no skill of a PoE2 Actor.</summary>
+        public uint ActionId => Hash16 is > 0 and <= ushort.MaxValue
+            ? Protocol.Instance.ActorSkillsPoe2.BasicActionId((ushort)Hash16) : SkillId;
 
         /// <summary>How long the monster is busy rising: its clip's last event plus <see cref="ClipTail"/>, at least
         /// <see cref="MinimumRiseSeconds"/> (the clips' own lengths are in the rigs, not read).</summary>
