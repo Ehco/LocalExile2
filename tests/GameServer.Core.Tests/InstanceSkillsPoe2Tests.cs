@@ -80,7 +80,8 @@ public class InstanceSkillsPoe2Tests
         var sent = session.Handle(PunchUse, 1);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 1158, 1326, 0x102, 0x0400, 0x1006), sent.Single());
-        Assert.Empty(session.Handle(DodgeUse, 1));
+        // The dodge roll (no target, a cell relative to the player) gets its own 0x1c8 (InstanceSessionPoe2.Dodge.cs).
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 200, 200, 207, 176, 0x103, 0x0400), session.Handle(DodgeUse, 1).Single());
         Assert.Empty(session.Handle(Convert.FromHexString("01A500000009990400FF0800001006000004860000052E"), 1));
     }
 
@@ -105,13 +106,16 @@ public class InstanceSkillsPoe2Tests
     }
 
     [Fact]
-    public void Dodge_roll_record_has_its_rows_and_no_stats()
+    public void Dodge_roll_record_has_its_rows_and_its_travel_distance()
     {
         var w = new BlobWriter();
         ActorSkillsPoe2.WriteRecord(w, Poe2StartingSkills.For(Accounts.Poe2Classes.Of(Accounts.CharacterClass.Warrior))[1]);
+        // dodge_roll_base_travel_distance (0x457d) and dodge_roll_travel_distance (0x57fa), 46 cells: without them the
+        // client's roll does not move (0x141b9abc4).
+        string stats = Convert.ToHexString(new BlobWriter().Stats([(0x457d, 46), (0x57fa, 46)]).ToArray());
 
         Assert.Equal("03010000" + "00" + "00" + "83030000" + "00" + "89030000" + "00" + "00" + new string('0', 24) + "00"
-            + "00" + "00", Convert.ToHexString(w.ToArray()));
+            + stats + "00", Convert.ToHexString(w.ToArray()));
     }
 
     [Fact]

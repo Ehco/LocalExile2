@@ -99,6 +99,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (_sprinting || _rollHeldSince is not double since || now < since + SprintStartDelay || !Walk.Walking) return [];
         _sprinting = true;
+        EndRollForSprint(now);   // the roll's own movement ends at its sprint_start (InstanceSessionPoe2.Dodge.cs)
         Walk.SetSpeed(SprintSpeed(), now);
         // The sprint tutorial is done once the player sprints: the client never sent its 0x23d 0x63 (live 2026-11-30), so
         // without its flag the hint came back on every load and after each sprint.
