@@ -108,7 +108,10 @@ public static class Poe2Shops
     /// campaign vendors sell normal and magic items, never rare).</summary>
     public const int MagicLinePercent = 40;
 
-    /// <summary>The share (percent) of the rolled lines rerolled at each level up (ours, low confidence: "a portion").</summary>
+    /// <summary>The share (percent) of the rolled lines rerolled at each level up. Not derived: ours, from the public
+    /// "vendors refresh a portion of their stock whenever you level up". The client has no refresh rule (the stock is
+    /// the server's, sent as inventories at each opening), and neither NPCShop nor NPCShops (build 26744644) has a
+    /// level or refresh column (PORTING-POE2.md, "Vendor stock refresh").</summary>
     public const int RefreshPercent = 34;
 
     /// <summary>The supplies (Una's first tab, and any other vendor's): Scrolls of Wisdom and the life and mana flasks of
@@ -243,6 +246,17 @@ public static class Poe2Shops
             tabs.Add(tab with { Offers = [.. tab.Offers.Where(o => o.Restock), .. kept.Concat(added).OrderBy(o => types.TryGetValue(o.TypeId, out var t) ? t.Row : 0)] });
         }
         return tabs;
+    }
+
+    /// <summary>A stock rolled at <paramref name="fromLevel"/> brought to <paramref name="toLevel"/>: one
+    /// <see cref="Refresh"/> per level gained, each at that level (a stock the character has not seen for ten levels has
+    /// been refreshed ten times, not once). Unchanged when the level did not go up.</summary>
+    public static IReadOnlyList<Tab> RefreshTo(IReadOnlyList<Tab> stock, int fromLevel, int toLevel, string npcType,
+        IReadOnlyDictionary<string, Poe2Items.ItemType> types, Random random, Poe2ModTable? mods = null)
+    {
+        for (int level = Math.Max(1, fromLevel) + 1; level <= Math.Min(100, toLevel); level++)
+            stock = Refresh(stock, npcType, types, level, random, mods);
+        return stock;
     }
 
     /// <summary>The disenchant (Una's SellItems): ItemDisenchantValues gives magic items Transmutation Shards, rare items

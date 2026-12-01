@@ -64,9 +64,12 @@ public sealed partial class InstanceSessionPoe2
     // The mana's regeneration since the last tick, in whole points.
     private IEnumerable<byte[]> ManaTick(double now)
     {
-        // In a town the pools are full (PoE2's towns restore everything; live 2026-11-29 a ring's life put on in the camp
-        // was not filled).
-        if (_area is { Town: true } && _playerLife > 0)
+        // Game_POE2_TOWN_REFILL=1 only: in a town the pools and the flasks are kept full (waves 87 and earlier). The client
+        // data names the well, not the town, as what does that: ClientStrings 7528 TutorialHealingWellDescription "Wells are
+        // used to replenish your Life, Mana, and refill your equipped Flasks", 888 / 889 (the flask's and the charm's
+        // description) "Refill at Wells or by killing monsters". So by default the camp's well does it
+        // (InstanceSessionPoe2.Wells.cs).
+        if (TownRefill && _area is { Town: true } && _playerLife > 0)
         {
             if (_playerLife < _maximumLife) { _playerLife = _maximumLife; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife); }
             if (_playerMana < _maximumMana) { _playerMana = _maximumMana; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool); }
@@ -75,7 +78,7 @@ public sealed partial class InstanceSessionPoe2
                 _playerEnergyShield = _maximumEnergyShield;
                 yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
             }
-            // And the flasks' charges (wave 87): PoE2 refills flasks in town, as resurrecting does here.
+            // And the flasks' charges (wave 87).
             foreach (var change in RefillFlaskCharges()) yield return change;
         }
         double elapsed = Math.Max(0, now - _manaRegenFrom);

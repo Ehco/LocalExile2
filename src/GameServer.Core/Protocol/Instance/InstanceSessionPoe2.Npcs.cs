@@ -36,9 +36,9 @@ public sealed partial class InstanceSessionPoe2
 
     private bool IsNpc(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].IsNpc;
 
-    // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints and the stash (wave 47).
+    // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints, the stash (wave 47) and the healing well.
     private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i &&
-        (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash
+        (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
             || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed)
             || Poe2QuestObjects.IsUseObject(_objects[i].TypePath));
 
@@ -82,6 +82,11 @@ public sealed partial class InstanceSessionPoe2
             // A click walks up, activates it and opens the area map for travel (InstanceSessionPoe2.Checkpoints.cs).
             int k = Array.IndexOf(_checkpoints, ServerObjectIndex(t.Npc)!.Value);
             if (k >= 0) foreach (var m in UseCheckpoint(k)) yield return m;
+            yield break;
+        }
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].IsHealingWell)
+        {
+            foreach (var m in UseHealingWell()) yield return m;   // InstanceSessionPoe2.Wells.cs
             yield break;
         }
         if (_objects[ServerObjectIndex(t.Npc)!.Value].IsStash)

@@ -93,32 +93,35 @@ public sealed partial class InstanceSessionPoe2
     // BuyItems: every tab as a manager-1 inventory with its priced items, then the Buyback grid with what the player sold
     // (InstanceNpcsPoe2.BuybackTabId), then 0xaf naming the stock tabs (+0x36 = their count, so the grid after them is the
     // client's "Buyback" tab). Without the item types (or gold's) the window opens empty, as before.
-    // Each vendor's stock this session (wave 71): rolled at the character's level on the first opening, part of it rerolled
-    // after a level up (Poe2Shops.Refresh); a rolled line bought leaves it.
-    private sealed record VendorStock(string NpcType, int Level, IReadOnlyList<Poe2Shops.Tab> Tabs);
-    // By the NPCShop row (wave 99: Act 2's weapon vendor is not Renly; Act 1's rows are one per vendor, as before).
-    private readonly Dictionary<ushort, VendorStock> _stocks = [];
+    // Each vendor's stock (wave 71): rolled at the character's level on the first opening, part of it rerolled at each
+    // level up since (Poe2Shops.RefreshTo, applied when the vendor is next opened: the stock is only seen in the window,
+    // which every opening sends whole); a rolled line bought leaves it. By the NPCShop row (wave 99: Act 2's weapon vendor
+    // is not Renly; Act 1's rows are one per vendor, as before).
+    /// <summary>The character's vendor stocks. The Gateway gives every session of a character the same one, so a stock
+    /// outlives the area visit; left alone it is the session's own.</summary>
+    public Poe2VendorStocks VendorStocks { get; set; } = new();
     private ushort _shopRow;
 
     private IReadOnlyList<Poe2Shops.Tab> StockOf(string npcType)
     {
         var vendor = Poe2Shops.ShopRow(npcType);
         int level = Math.Max(1, _level);
-        var stock = !_stocks.TryGetValue(vendor, out var had) ? new VendorStock(npcType, level, Poe2Shops.Stock(npcType, _itemTypes, level, _random, _modTable))
-            : had.Level < level ? new VendorStock(npcType, level, Poe2Shops.Refresh(had.Tabs, npcType, _itemTypes, level, _random, _modTable))
+        var had = VendorStocks.Get(vendor);
+        var stock = had is null ? new Poe2VendorStocks.Stock(npcType, level, Poe2Shops.Stock(npcType, _itemTypes, level, _random, _modTable))
+            : had.Level < level ? new Poe2VendorStocks.Stock(npcType, level, Poe2Shops.RefreshTo(had.Tabs, had.Level, level, npcType, _itemTypes, _random, _modTable))
             : had;
-        _stocks[vendor] = stock;
+        VendorStocks.Set(vendor, stock);
         return stock.Tabs;
     }
 
     // A rolled line bought: it leaves its vendor's stock (by reference: two lines can be alike).
     private void TakeFromStock(Poe2Shops.Offer offer)
     {
-        if (!_stocks.TryGetValue(_shopRow, out var stock)) return;
-        _stocks[_shopRow] = stock with
+        if (VendorStocks.Get(_shopRow) is not { } stock) return;
+        VendorStocks.Set(_shopRow, stock with
         {
             Tabs = [.. stock.Tabs.Select(t => t with { Offers = [.. t.Offers.Where(o => !ReferenceEquals(o, offer))] }).Where(t => t.Offers.Count > 0)],
-        };
+        });
     }
 
     /// <summary>The unique items a gamble can give (null: none); <see cref="Uniques"/> unless set apart.</summary>

@@ -62,6 +62,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated checks cover native Ruthless shop rows, restricted stock and vendor resource/flask refills.
   Other vendor, quest-reward and pricing cases are covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
+- PoE2 (not yet seen live): a vendor's rolled stock belongs to the character for the Gateway's lifetime, not to one
+  area visit, and gets one partial reroll per level gained at its next opening (the share is the server's own: the
+  client and the shop tables hold no refresh rule). The camp's healing well fills life, mana and the flask bar on a
+  click (ClientStrings 7528); the camp no longer refills them by itself unless `Game_POE2_TOWN_REFILL=1`.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) "Vendor stock refresh" (wave 71) and "The healing well" (wave 87).
 - Quest rewards open the native reward inventory for every `QuestRewardOffers` row whose items the server can build,
   and grant the class-filtered choices (level-one gems, normal flasks; unbuildable magic armour rows are skipped).
   The item and claimed flag are saved together, with duplicate, prerequisite, full-inventory and save-failure guards.

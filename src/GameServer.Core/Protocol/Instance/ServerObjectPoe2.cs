@@ -83,6 +83,13 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>Whether the type is the guild stash: with guilds on, a click opens the guild stash panel.</summary>
     public bool IsGuildStash => string.Equals(TypePath, GuildStashPath, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The healing well's type (HealingWell.ot: Positioned, BaseEvents server_only, InteractionAction, Animated,
+    /// MinimapIcon "HealingWell", StateMachine; the camp has one at (349, 237)).</summary>
+    public const string HealingWellPath = "Metadata/MiscellaneousObjects/HealingWell";
+
+    /// <summary>Whether the type is a healing well (<see cref="HealingWellPath"/>): a click walks up and uses it.</summary>
+    public bool IsHealingWell => string.Equals(TypePath, HealingWellPath, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Whether the type is a checkpoint (<see cref="CheckpointPath"/>).</summary>
     public bool IsCheckpoint => string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase);
 
