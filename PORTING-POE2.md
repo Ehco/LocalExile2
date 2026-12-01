@@ -4618,7 +4618,12 @@ prints the quest tiles and the typed room points; G1_town, G1_2, G1_3 and G1_4 s
    The local player dispatcher `0x1421160a0` handles it at `0x142116d6a`: dialogue state `+0x81d0` = 2, the listeners
    at `+0x12d0` with (inventory, row), and the sound "FourQuestReward" (`0x14351dbd8`). `0xa6` has the same layout but
    the shared class `0x1434fb900` and the dispatcher's default case: not the window. The pick is assumed to be PoE1's
-   (the shop's buy, C→S `0xa9`, or `0xad` with Ctrl).
+   (the shop's buy, C→S `0xa9`, or `0xad` with Ctrl). Follow-up (2026-12-01): the game UI's listener at `+0x12d0` is
+   `0x140ff0780` (registered at `0x140fe2501`), which opens the panel at game UI `+0x860` through `0x140ddbce0`; `0xa9`
+   is built by `0x14047c3c0`, a slot shared by 24 grid vtables (an item held from a manager-1 grid placed into a
+   cell). Live, the official server opened the window for Renly's single gem, so the server now opens it for every
+   offer but the direct hand-over of one quest item (QuestRewardOffers `_6`), by default:
+   [poe2-quests.md](Agents/docs/poe2-quests.md).
 2. *The client's screen table* (24-byte entries: UTF-16 name, length, the `0x98` kind; CharacterPassiveTreeScreen's at
    `0x142f6a900`) confirms WaypointScreen 0, StashScreen 1, GuildStashScreen 2 and gives CharacterPassiveTreeScreen
    **`0x41`**, CurrencyExchangeWindow **`0x44`**, UnifiedCraftingBench `0x2b`, SkillGemPanel `0x46`, SalvageWindow

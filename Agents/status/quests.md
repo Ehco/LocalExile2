@@ -60,13 +60,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1's quest objects are served behind `Game_POE2_QUEST_OBJECTS=1` (not seen live): the Red Vale's obelisks, the
   Tree of Souls' rune stakes, the Grim Tangle's summon point and Una, Leitis in Ogham Village, the Lute Box, the
   Blacksmith's Chest with Renly's tools, and the memorial gate's trigger.
-  The quest reward window (S→C `0xa8`) opens for offers of several items behind `Game_POE2_REWARD_WINDOW=1`, NPC
+  The quest reward window (S→C `0xa8`) opens for every offer that is not the direct hand-over of one quest item, as
+  the official server does for Renly's single gem (on by default, `Game_POE2_REWARD_WINDOW=0` gives the first item;
+  the pick `0xa9` is not seen live yet), NPC
   scripts' SendOpenScreen (the respec tree) behind `Game_POE2_OPEN_SCREENS=1`, and without the boss framework
   `Game_POE2_QUEST_KILLS=1` sets an Act 1 boss's flags at its spot; quest data has no respec points on this build.
   Acts 2 and 3 are audited too (not seen live, behind `Game_POE2_LATER_ACTS=1`): the bosses' seen and kill flags and
   quest item drops, the item hand-overs to Zarka, Shambrin, Oswald and Servi, the held-before flags, Act 3's forced
   dialogues, Oswald's and the Matriarch's transitions and the caravan stops' flags; NEVER_SET and flag-gated visits
   are no longer granted.
+  Per-quest status of Acts 1–3 (works, partial, blocked, what is not derivable):
+  [poe2-quests.md](../docs/poe2-quests.md).
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 71, 76, 97, 102, 103.
 
 ## Not working yet

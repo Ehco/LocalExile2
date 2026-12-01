@@ -480,9 +480,11 @@ SalvageWindow `0x47` and the rest (`Poe2Screens`); sent behind `Game_POE2_OPEN_S
 `0x1421662e0`): u8 route, u32 BE the reward inventory, u16 BE the QuestRewardOffers row, bit 15 a flag (`+0x1e`; the
 row `& 0x7fff` at `+0x1c`), PoE1's `0x87` with the route byte. The local player dispatcher `0x1421160a0` (case
 `0x142116d6a`) sets the dialogue state `+0x81d0` = 2, calls the listeners at `+0x12d0` with (inventory, row) and plays
-"FourQuestReward". The server sends it behind `Game_POE2_REWARD_WINDOW=1` after the choices' inventory (`0x600`,
-manager 1: `0xdf`, `0xde`). `0xa6` has the same layout, but the shared class `0x1434fb900` and the dispatcher's default
-case: not the window.
+"FourQuestReward"; the game UI's listener there is `0x140ff0780`, which opens the panel at game UI `+0x860` through
+`0x140ddbce0`. The server sends it after the choices' inventory (`0x600`, manager 1: `0xdf`, `0xde`) for every offer
+that is not the direct hand-over of one quest item (QuestRewardOffers `_6`; the official server opened it for Renly's
+single gem, live 2026-12-01); `Game_POE2_REWARD_WINDOW=0` gives the first item instead. `0xa6` has the same layout,
+but the shared class `0x1434fb900` and the dispatcher's default case: not the window. See [poe2-quests.md](poe2-quests.md).
 
 `0x6d` (the death panel, wave 107): reader `0x142163fe0`, wave 23's layout (u8 `+0x10`; flags bit 0 `+0x1a`, bit 1
 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). Which flags show "Resurrect in Town" (ClientStrings 757) and "in
@@ -511,8 +513,10 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
   `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
   caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
   plain `0x5b` from the pin is also to see.
-- **The quest reward window's pick (wave 102).** Assumed to be PoE1's: the shop's buy `0xa9`, or `0xad` with Ctrl, on
-  a choice in inventory `0x600`. Log what the client sends, and whether emptying the grid closes the window.
+- **The quest reward window's pick (wave 102).** Taken as `0xa9` (the method `0x14047c3c0`, shared by 24 grid
+  vtables, that places an item held from a manager-1 grid builds it: item, target inventory, cell), or `0xad` with Ctrl,
+  on a choice in inventory `0x600`: PoE1's rule. Log what the client sends, and whether emptying the grid closes the
+  window.
 - **The Atlas panel (wave 105).** `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded statically and not
   framed; which UI action sets each of SelectEndGamePin's modes, the S→C endgame state and the device's activation
   message are not found.
