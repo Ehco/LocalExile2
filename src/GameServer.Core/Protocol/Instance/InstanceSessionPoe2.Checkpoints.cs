@@ -244,7 +244,9 @@ public sealed partial class InstanceSessionPoe2
     {
         foreach (var m in ActivateCheckpoint(k)) yield return m;
         if (!CheckpointTravel || k >= MaxCheckpointNumber) yield break;
-        foreach (var m in DestinationsIfChanged()) yield return m;
+        // The list with every opening, not only when it changed: live 2026-11-30 the map opened after a travel with no
+        // nodes when no list had come since the last one (the screen builds its nodes from the list's event, +0x1cf0).
+        yield return DestinationList();
         yield return InstanceCheckpointsPoe2.OpenMap(ServerObjectId(_checkpoints[k]), (byte)(k + 1));
     }
 
