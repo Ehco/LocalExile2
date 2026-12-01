@@ -5398,6 +5398,16 @@ without asking, as wave 47's tabs), then the balance `0x14a` and `0x141` 0 last 
 server sends is not known (no capture); this is the smallest set that gives the client a usable tab. PoE1's tab-loaded
 `0xc8` (the folder wave's `0xe8`, u8 route, u8 kind, u16 tab, u32 inventory) is not needed with the loaded bit and is not
 sent. The folders' indices move up by the new tabs (they follow the tabs in the list), which the list tells the client.
+With folders that list alone is not enough (live 2026-12-01: a Currency tab bought with four folders was not shown).
+The panel's rebuild `0x140b38d30` groups the records by index (a tab in no folder under its own index, the tabs of a
+folder under the folder's) and creates a button only for an index it has none for (`0x140c90f70` a tab's,
+`0x140c91130` a folder's: button `+0x38` bit 0x02); an index it has a button for is only renamed, moved and recoloured,
+and the buttons of indices that are no longer a group are removed (their tabs' pages kept by index, `0x140c91860`). So
+the new tab at the first folder's old index kept that folder button. The server therefore sends, before the full list,
+one without the folders (every tab out of its folder, the new tabs not in it yet), which removes the folder buttons as
+taking each tab out of its folder would; the full list then builds the new tab's button and the folders' anew. Every
+bought type goes through it (tests: `A_tab_bought_with_folders_gets_its_own_button`). Folder changes never need it: a
+new folder takes the next index, a removed one moves only folders down.
 New tabs are named by their number for Normal and Premium ("5" …), else by their StashType Id without "Stash"
 ("Currency", "Quad", "Essence" …; the real names are not known); premium (`+0x3d` 0x02) is every bought type but
 NormalStash. The account saves the tabs and the points in one write (`"set_stash_tabs"` with `StashTabPoints`, a bundle
@@ -5430,7 +5440,7 @@ saved stash.
 |---|---|---|---|---|---|
 | Extra Stash Tab (`StashTab`, bundle ×6) | 0 Normal | 12 × 12 | granted | any item, any cell | not renamable (not premium) |
 | Premium (`PremiumStashTab`, bundle ×6) | 1 | 12 × 12 | granted | any item | — |
-| Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted | any item | prices and selling (trade) not built |
+| Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted | any item | **no page in the personal list** (below); prices and selling (trade) not built |
 | Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot | slot stack limits |
 | Unique (`UniqueTab`) | 4 | 146 × 4 | granted | nothing | the per-unique layout |
 | Map (`MapTab`) | 5 | 12 × 8 | granted | nothing | the per-tier sub-stashes |
@@ -5451,6 +5461,21 @@ saved stash.
 Not seen live: none of the special pages. Each "granted" row is covered by `StashTabsPoe2Tests` (bought, listed with its
 type and size, saved, back after a relog); the slot cells and the affinities are the data's, the page drawing the
 client's.
+
+**The pages** (the page factory `0x140cbe5a0`, from the page builder `0x140b14200`): for the personal (kind 0), guild
+(1) and kind 3 lists it switches on the record's StashType through the table at `0x140cbf098`: Normal, Premium and
+PC-bang Premium (0, 1, 10) the grid page `0x140c9eb20`; Currency 3 `0x140cb28d0`; Unique 4 `0x140cf1f10`; Map 5
+`0x140cf9d10`; Quad 7 `0x140cbf100`; Essence 8 and 11 `0x140cbb780`; Fragment 9 `0x140ccd130`; Delirium 15
+`0x140cb3c40`; Flask 17 `0x140cc08c0`; Gem 18 `0x140cd09f0`; Augment 19 `0x140cee1c0`; Expedition 20 `0x140cbdc10`;
+Ritual 21 `0x140cec760`; Breach 22 `0x140cae740`; Abyss 23 `0x140ca02d0`; Relic 24 `0x140ce90f0`; the PoE1 types 6,
+12, 13, 14 theirs (a Folder record, 16, takes `0x140ca3260` before the switch). **Type 2 (TradeStash) gets no page
+there**: a Merchant's tab gets its page only in the trade list (kind 2: `0x140ca8b80` when record `+0x3e` bit 0 is
+set, else the grid page), so the Merchant's tab this server lists in the personal stash gets no page (not
+yet moved to the trade list of the `0x23` entry and `0x14e` kind 2). Before the switch, `0x140b42290` looks the type
+up in **StashAvailabilities** (`Id` the StashType row, `_1`, `Message`): `_1` 1 (Divination, Delve, Blight, Ultimatum:
+"currently not supported in this game version") gets the placeholder page `0x140cf0c10`; no row, `_1` 0 (Breach) or 2
+(Augment, Expedition, Ritual, Abyss, Relic) the type's own page. None of the four unsupported types is in the shop's
+catalogue.
 
 **C→S `0xed` and `0xee`** (the tab settings), found as `0xf1` was: the builders near `0x142102fb0` index the tab lists
 the same way (`(kind + 0x276) × 0x18`, records 0x68):
@@ -5488,7 +5513,10 @@ script again.
    check an item of the second or third row lands in the slot the page draws it in (the y column). Gem and Flask tabs:
    a gem / flask goes in, a sword does not; note how the page arranges them. Relic tab likewise with a relic.
 6. Map and Unique tabs: bought and listed; they take nothing (note what the client sends when the page opens: the
-   sub-stash requests, `0xe7` with a u64?). Merchant's tab: holds anything.
+   sub-stash requests, `0xe7` with a u64?). Merchant's tab: no page expected in the personal stash (above).
+8. With stash folders (the live case of 2026-12-01: each free tab in a folder of its own), buy a Currency tab with the
+   stash open: `=> 0xdf`, `=> 0x14e` twice (first with the four tabs only), then the balance and the result; the panel
+   shows a "Currency" tab beside the folders, which opens its slotted page, and the folders still hold their tabs.
 7. Buy the Exile's Stash Bundle: thirteen tabs in one purchase, `shop: bought bundle … tabs …`. Relog: every tab and its
    items back (`saves.db`, the account's `Poe2StashTabs`).
 
