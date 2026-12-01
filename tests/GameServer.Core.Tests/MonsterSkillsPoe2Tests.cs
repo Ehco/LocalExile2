@@ -33,7 +33,12 @@ public class MonsterSkillsPoe2Tests
       {"effect":1732,"id":"UrchinSlingProjectile","active":"monster_projectile_weapon","castMs":1000,"levels":[[1,22044,27480]],"animation":"Snipe","stats":{"monster_projectile_variation":1001,"spell_maximum_action_distance_+%":-40},"projectile":{"id":"Metadata/Projectiles/SlingUrchinProjectile","speed":2250,"radius":2},"role":"move"},
       {"effect":1204,"id":"MeleeAtAnimationSpeedComboTEMP","active":"melee","castMs":1000,"levels":[[1,21399,26781,26782,26783,26784,26785,26786]],"animation":"MeleeCombo","role":"move"}]},
      {"id":"Metadata/Monsters/SkeletonGolemancer/SkeletonGolemancer","name":"Dread Servant","tags":["caster","monster_barely_moves","monster_summons_adds","raises_dead"],"skills":[
-      {"effect":1851,"id":"SSMBoneGolemancerSkeletons","active":"summon_specific_monsters_on_target","castMs":1000,"levels":[[1,23000,27796]],"animation":"SpellAreaOfEffectChaos","cooldownMs":4500,"summon":{"variety":"Metadata/Monsters/Skeletons/Basic/GraveSkeletonUnarmedStance2","count":3},"role":"move"}]}
+      {"effect":1851,"id":"SSMBoneGolemancerSkeletons","active":"summon_specific_monsters_on_target","castMs":1000,"levels":[[1,23000,27796]],"animation":"SpellAreaOfEffectChaos","cooldownMs":4500,"summon":{"variety":"Metadata/Monsters/Skeletons/Basic/GraveSkeletonUnarmedStance2","count":3},"role":"move"}]},
+     {"id":"Metadata/Monsters/Hags/UrchinHag1","name":"Vile Hag","tags":["caster","melee","monster_barely_moves","monster_summons_adds","raises_dead"],"skills":[
+      {"effect":1195,"id":"MeleeAtAnimationSpeed","active":"melee","castMs":1000,"levels":[[1,21391,26777]],"role":"move"},
+      {"effect":1689,"id":"ReviveUrchin","active":"necromancer_revive_skeleton","castMs":1100,"levels":[[1,21997,27436]],"animation":"Revive","role":"move"},
+      {"effect":6936,"id":"UrchinCollectorDelayedBlast","active":"delayed_blast","castMs":2500,"levels":[[1,27064,32218]],"animation":"SpellAreaOfEffect","cooldownMs":5000,"stats":{"ignite_chance_+%":200},"flags":["is_area_damage"],"spell":{"be":10.0,"inc":0.0175,"min":0.8,"max":1.2},"released":{"misc":"HagDelayedBlast","ao":"Metadata/Effects/Spells/monsters_effects/Act1_FOUR/UrchingCollector/UrchinCollector_Blast_02.ao","contactMs":1470,"lengthMs":2670,"artRadius":300},"role":"move"},
+      {"effect":6965,"id":"HagRaiseDeadAoE","active":"execute_corpse_geal","castMs":1670,"levels":[[1,27093,32246]],"animation":"SpellBuff","cooldownMs":5000,"stats":{"spell_maximum_action_distance_+%":-60},"role":"move"}]}
     ]}
     """;
 
@@ -220,6 +225,44 @@ public class MonsterSkillsPoe2Tests
         Assert.True(table.Find(LarvaId)!.Immobile);
         foreach (var id in new[] { LarvaId, ZombieId, WitchId, ImpId, SummonerId })
             Assert.NotNull(Poe2MonsterSkills.Build(table.Find(id), Monster(id, 220)));
+    }
+
+    const string HagId = "Metadata/Monsters/Hags/UrchinHag1";
+
+    [Fact]
+    public void The_hags_delayed_blast_lands_at_its_effects_contact_not_at_the_casts()
+    {
+        var blast = Assert.Single(Monster(HagId, 220).Kit!.Moves, m => m.Effect == "UrchinCollectorDelayedBlast");
+        Assert.Equal(0x104u, blast.SkillId);                                // the 0x1c8 skill the live log shows
+        Assert.Equal(MonsterMoveKind.Area, blast.Kind);
+        Assert.Equal(("HagDelayedBlast", 1470, 2670), (blast.Released!.Misc, blast.Released.ContactMs, blast.Released.LengthMs));
+        Assert.Equal(1.47, blast.LandsAfterSeconds, 6);
+        Assert.Equal(300 / InstanceSessionPoe2.UnitsPerCell, blast.RadiusCells, 6);   // the art's radius, 27.6 cells
+
+        var session = InWorld(true, Monster(HagId, 220));
+        var sent = Run(session, 9);
+
+        var cast = sent.First(s => IsAction(s.Message, First, 0x104));
+        // The blast's effect object (0x2f7) at the release, its hit (0x1cd from the hag) 1.47 s after it, the object
+        // removed (0x2fa) when its 2.67 s clip ends.
+        var created = sent.First(s => s.At >= cast.At && s.Message[0] == 0x02 && s.Message[1] == 0xf7);
+        var hit = InstanceSkillsPoe2.ActionHit(First, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, 0, sequence: null);
+        var landed = sent.First(s => s.At > cast.At && s.Message.AsSpan(0, 6).SequenceEqual(hit.AsSpan(0, 6)));
+        Assert.InRange(landed.At - created.At, 1.47 - 0.05 - 1e-9, 1.47 + 0.05 + 1e-9);   // both on 50 ms ticks
+        Assert.True(landed.At - cast.At >= 1.47);
+        Assert.DoesNotContain(sent, s => s.At > cast.At && s.At < created.At + 1.4 && s.Message.AsSpan(0, 6).SequenceEqual(hit.AsSpan(0, 6)));
+        var removed = InstanceProtocolPoe2.RemoveObject(0);
+        Assert.Contains(sent, s => s.At >= created.At + 2.67 - 0.05 - 1e-9 && s.At <= created.At + 2.67 + 0.05 + 1e-9
+            && s.Message.AsSpan(0, 2).SequenceEqual(removed.AsSpan(0, 2)));
+    }
+
+    [Fact]
+    public void The_generated_hag_carries_its_released_effect()
+    {
+        if (!File.Exists(Poe2MonsterSkills.DefaultPath)) return;            // data/ is not in the repository
+        var blast = Poe2MonsterSkills.Load().Find(HagId)!.Skills.Single(s => s.Id == "UrchinCollectorDelayedBlast");
+        Assert.Equal(new Poe2MonsterSkills.ReleasedData("HagDelayedBlast",
+            "Metadata/Effects/Spells/monsters_effects/Act1_FOUR/UrchingCollector/UrchinCollector_Blast_02.ao", 1470, 2670, 300), blast.Released);
     }
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));

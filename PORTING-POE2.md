@@ -7204,6 +7204,58 @@ Switches: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs`
   middle of the box (Left; Right mirrored) of thickness 1, S = R(c)·offset·scale + R(b)·local_offset·scale, all handed to
   `0x141a2e480` (not read).
 
+**Released effects (a hit that lands after the contact).** Some casts release something at their contact that hits
+later; the contact is then the release, not the hit. Live 2026-11-30 (logs\gateway.log, 19:15): the Vile Hag
+(UrchinHag1, Clearfell) cast skill 0x104 and our `0x1cd` followed 33 ms later (02.639 → 02.672, 04.290 → 04.323,
+07.689 → 07.722), the client applying it at once (hit-timing-session2/3: `now_flag` 1, ~30 ms after StartAction); no
+blast was shown, so the damage read as belonging to nothing, seconds after the 2.67 s cast ended. What the data says:
+- Skill 0x104 is GrantedEffects 6936 `UrchinCollectorDelayedBlast` (ActiveSkills `delayed_blast`, client class
+  "DelayedBlast", CastTime 2500, cooldown 5000, stat set 6715 with no delay, duration or radius stat). The clip is
+  `spellcast_01` (Hag1/Hag2.ao, 2666 ms, `contact` 0): the release at the cast's start.
+- The class: "DelayedBlast" is registered by `0x1413e94e0` (`0x1413e9bfe`, `call 0x14198dcd0`) with the action
+  factory `0x1413f4160` (id 0x7c41, the action id the tracer logged; vtable `0x1431cfbb0`, base `0x141a455a0`) and the
+  resource list `0x1413e72f0`. The action itself only picks the clip (`0x1413e7070`, vt+0x720: art variation 1–3 →
+  Animation 0x2b SpellAreaOfEffectFire, else 0x21 SpellAreaOfEffect, the 33 the tracer saw).
+- The art: GrantedEffects +0x9f (schema `_21`) is the skill's default `skill_art_variation`: the skill stat builder
+  writes it as stat 0x153 when non-zero (`0x141e9696a`; the Mtx skills confirm the column: MtxPolymorphCat1..5 11..15,
+  MtxCoinFlip* 1..3). 6936 has 10. `0x1413e7120` maps the variation (a jump table at `0x1413e72c8` on variation − 1)
+  to a MiscAnimated HASH32 (loaded through `0x1401d59d0` / `0x1423f5da0`): 1 AvariusDelayedBlast, 2–3
+  GoreDelayedBlast, 4 AnkhDelayedBlast, 5 ElderGuardianHolyDelayedBlast, 6 PillarsOfVastiriDelayedBlast, 7
+  BetrayalJanusDelayedBlast, 8 AtlasExileBoss1DelayedBlast, 9 SanctumPurifierDelayedBlast, **10 HagDelayedBlast
+  (`0xab846421`, row 5322)**, else DelayedBlastEffect. No other code names these hashes (an immediate search of the
+  image finds only `0x1413e7280`): the client preloads the art and never plays it; **the server places it**, as a
+  MiscAnimated effect object (11-skills.md, the effect script `0x142087910`).
+- HagDelayedBlast's .ao, `Act1_FOUR/UrchingCollector/UrchinCollector_Blast_02.ao` (rig `flameblast/rig_match.amd`,
+  version 2: `animate` 2670 ms, `cancel` 250 ms): its server-side AnimationController gives `animate` a `contact` at
+  **1.470 s**; the client part agrees (Explode sound 1.419 s, the explode particles and a screen shake at 1.469 s). Its
+  2.67 s matches the cast's 2.666 s clip: the rune is laid at the cast's start, bursts during the cast and fades as it
+  ends. MiscAnimated column 4, the radius its art is drawn for: 300 world units (27.6 cells).
+- So the hit lands 1.47 s after the release, ~1.47 s after the 0x1c8, not 0 ms.
+The server (`Poe2MonsterSkills.ReleasedData`, `MonsterMove.Released` / `LandsAfterSeconds`, `KitUse`'s Area case):
+at the release it creates the .ao as a `Metadata/Effects/PermanentServerEffect` (Positioned, BaseEvents, Animated: the
+NPC objects' layout, `ServerObjectPoe2`) at the target cell, removed (0x2fa) when its 2.67 s clip ends; the hit
+(`0x1cd`, then the damage) goes to the player within the radius at release + 1.47 s, if the hag still lives. The radius
+is the skill's radius stat, else the art's (300 units) instead of the kit's default 12 units. Switch:
+`Game_POE2_RELEASED_EFFECT_OBJECTS=0` drops the object (the timing stays). Data: `monster_skills.py` writes
+`released` (`DELAYED_BLAST_ART` mirrors `0x1413e7120`). Tests: `MonsterSkillsPoe2Tests` (the hag's kit, the session's
+object, hit and removal, the generated entry).
+- *Other kit moves of the same kind* (static survey of the 303 kit skills): only the delayed blast is built. Not done:
+  `utula_remote_slam` (the Tendril Sentinel's OssuaryWitchRemoteHandSlam, art variation 2,
+  `base_skill_effect_duration` 700): its resource list `0x14158aab0` / `0x14158bc30` preloads OssuaryWitchRemoteSlam1/2
+  (a travelling upheaval) and OssuaryWitchRemoteSlamImpact (row 2933, radius 90), whose .ao have no `contact`, so the
+  travel time is not in the data read so far; `monster_mortar` (the larva's shell: flight time from our 40 cells/s, it
+  has no projectile variation); the crossbow bursts and rains (`incendiary_shot`, `fragmentation_rounds`,
+  `rain_of_arrows`, `rain_of_spores`: ranged areas at 60 % of the cast, their projectiles not flown); the boss
+  framework's delayed blasts (EASWifeMonsterDelayedBlast's 1.2 s is ours; most of their MiscAnimated .ao files are not
+  in the bundles).
+- *Not known:* the real damage radius (the art's is used); when the server plays the `cancel` clip (the caster's death
+  or stun is the likely cause; ours: a dead hag's blast does no damage, the rune stays to its end); ServerEffect.ot's
+  LimitedLifespan data (hence PermanentServerEffect and a removal).
+- *Live check:* in Clearfell with `Game_POE2_MONSTER_SKILLS=1`, let a Vile Hag cast: the flame rune should appear
+  under the player at the `0x1c8`, the gateway log should show `0x2f7` with the `0x1c8`, the `0x1cd` about 1.47 s later
+  (with the explosion and screen shake) and `0x2fa` about 2.67 s after the `0x2f7`; standing out of the rune takes no
+  damage. If the client drops on the `0x2f7`, set `Game_POE2_RELEASED_EFFECT_OBJECTS=0` and report it.
+
 **Not known (gaps, logged once per variety and key, counted at startup).**
 - The key-frame interpolation is taken as linear: the caller that turns clip time into progress (it calls the listener's
   slot +8 with p0, p1) was not located; searched: every `call [reg+8]` with xmm2 and xmm3 set before it, the Melee
