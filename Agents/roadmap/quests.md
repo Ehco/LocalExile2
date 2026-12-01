@@ -22,11 +22,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   boss "seen" flags, quest items handed over, gem rewards with gold and the act's end are built, not seen live.
   The client builds the tracker from the flags.
   Wave 102 serves the obelisks, the rune stakes, the summon point and Una, Leitis, the Lute Box, the Blacksmith's Chest
-  and the memorial gate's trigger (`Game_POE2_QUEST_OBJECTS=1`), the reward window `0xa8`
-  (`Game_POE2_REWARD_WINDOW=1`), SendOpenScreen (`Game_POE2_OPEN_SCREENS=1`) and quest kills without bosses
-  (`Game_POE2_QUEST_KILLS=1`), not seen live.
+  and the memorial gate's trigger (`Game_POE2_QUEST_OBJECTS=1`), SendOpenScreen (`Game_POE2_OPEN_SCREENS=1`) and
+  quest kills without bosses (`Game_POE2_QUEST_KILLS=1`), not seen live. The reward window `0xa8` is on for every
+  offer but direct single quest items. Per-quest status: [poe2-quests.md](../docs/poe2-quests.md).
 - **Start:** wave 102's live checks (each object's blob, the reward pick `0xa9` or `0xad`, the respec tree's refund
   mode); the Blacksmith's Chest's tools are our own assignment.
+  Una summoned at the Tree of Souls (UnaTreeSummon / UnaTreeSummonKneeling: their talks set UnaTreeQuestGiveSeen and
+  TreeOfSoulsReturnToUnaInClearfell) is not served.
   Not served yet: the ritual altars (Buffs and Life components), the memorial gate object (nothing on this build
   places it), Lachlann (a monster-shaped NPC), the Rust King fights out of the obelisks, the Hooded One's talks in the
   tree.
@@ -47,7 +49,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   AggoratEntranceSeen, G3_2_2EntranceSeenNoCrystal, TimePortalSeen) and the summon-ally flags (Alva's, Oswald's).
   Act 3's past and present (G3InThePast is never cleared; DoryaniGoToZigguratPresentSeen has no setter).
   The `globals.X.TriggerInteraction` / `SetStateTo` script calls (the Hooded One's reveal chain, the matriarch gate,
-  the relic altar); the reward choice window (the Venom Draughts, the charms, the belts give the first).
+  the relic altar).
   The sources of the Clan Relics, Spirit Draught 2, the Gemcrust Skull, the Burning Heart and the Soul Core
   consumable; the Trial of the Sekhemas and the Trial of Chaos.
   `quests.py`: its first-area rule should skip areas with RequiredFlags and never write NEVER_SET (the server filters

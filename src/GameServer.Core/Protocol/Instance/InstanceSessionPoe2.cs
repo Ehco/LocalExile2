@@ -292,7 +292,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk();
-        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
+        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId, buy.InventoryId, buy.X, buy.Y) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
         if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return ClaimReward(ctrlClick) ?? CtrlClickWithVendor(ctrlClick);
         // Guilds (wave 60): the Guild panel, /myguild, and the guild stash's Ctrl + clicks (before the personal stash's).
         if (InWorld && HandleGuild(message) is { } guild) return guild;

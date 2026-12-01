@@ -7,9 +7,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// <list type="bullet">
 /// <item>The quest objects' uses and the proximity triggers (<see cref="Poe2QuestObjects"/>; the Gateway places them only
 /// with Game_POE2_QUEST_OBJECTS=1, and gives <see cref="QuestTriggers"/> with it or Game_POE2_QUEST_KILLS=1).</item>
-/// <item>The quest reward window (<see cref="RewardWindow"/>, Game_POE2_REWARD_WINDOW=1): an offer of several items
-/// (TheOutcast's three charms) opens S→C 0xa8 on a manager-1 inventory of the choices; the pick (C→S 0xa9 / 0xad on one
-/// of them) gives it. Off: the first item is given (wave 97).</item>
+/// <item>The quest reward window (<see cref="RewardWindow"/>; the Gateway's default since 2026-12-01,
+/// Game_POE2_REWARD_WINDOW=0 turns it off): every offer that is not the direct hand-over of one quest item (Renly's
+/// single gem, TheOutcast's three charms) opens S→C 0xa8 on a manager-1 inventory of the choices; the pick (C→S 0xa9 /
+/// 0xad on one of them) gives it. Off: the first item is given (wave 97).</item>
 /// <item>An NPCTalk script's SendOpenScreen (<see cref="OpenScreens"/>, Game_POE2_OPEN_SCREENS=1): S→C 0x98 with the
 /// screen's kind (<see cref="Poe2Screens"/>): the Hooded One's respec opens the passive tree with 1, Finn's currency
 /// exchange its window.</item>
@@ -90,12 +91,21 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The item ids of the open reward window's choices (empty when none is open).</summary>
     public IReadOnlyCollection<uint> RewardChoices { get { lock (_lock) return [.. _rewardChoices.Keys]; } }
 
-    // A QuestReward option with several items: the choices in the reward inventory (0xdf, 0xde, manager 1), then 0xa8 with
-    // the offer's row. Null when the window is off or the offer is a single item (given at once, as before).
+    /// <summary>Whether a QuestReward option with this offer is taken in the reward window: the window is on and the offer
+    /// is not the direct hand-over of a single quest item (<see cref="Poe2Quests.RewardOffer.Direct"/>), however many
+    /// items it has (Renly's TheMiller, one gem, opens it on the official server). A direct offer of several quest items
+    /// (CleanseTheSnakePit's three Venom Draughts, Act4RescueMedicineWoman's two totems) is a choice too: one of its
+    /// QuestRewards rows is taken, as from any offer, so it opens the window as well (not seen live).</summary>
+    private bool TakenInWindow(Poe2Quests.RewardOffer? offer) =>
+        RewardWindow && offer is { Row: >= 0, Rewards.Count: > 0 } && (!offer.Direct || offer.Rewards.Count > 1);
+
+    // A QuestReward option whose offer is taken in the window: the choices in the reward inventory (0xdf, 0xde, manager 1),
+    // then 0xa8 with the offer's row. Empty when the offer was taken already or none of its items is known; null when
+    // the offer is not taken in the window (a direct hand-over, or the window off: given at once, as before).
     private List<byte[]>? OpenRewardWindow(NpcTalk talk)
     {
-        if (!RewardWindow || _quests.Offer(talk.Offer) is not { Rewards.Count: > 1, Row: >= 0 } offer) return null;
-        if (offer.Taken is { } taken && _questFlags.Contains(taken)) return null;
+        if (_quests.Offer(talk.Offer) is not { } offer || !TakenInWindow(offer)) return null;
+        if (offer.Taken is { } taken && _questFlags.Contains(taken)) return [];
         _rewardChoices.Clear();
         uint inventory = InstanceNpcsPoe2.RewardInventoryId;
         var slot = InstanceNpcsPoe2.ShopTabSlot;
@@ -109,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
             items.Add(new(id, cell.X, cell.Y, item));
             _rewardChoices[id] = (type, item);
         }
-        if (items.Count == 0) return null;
+        if (items.Count == 0) return [];
         _rewardOffer = (talk, offer);
         return
         [
@@ -121,10 +131,19 @@ public sealed partial class InstanceSessionPoe2
 
     // C→S 0xa9 / 0xad on a choice: it goes to the main inventory with the offer's gold and taken flags, the window's
     // inventory is emptied (PoE1's window then finishes and closes) and the dialogue ends. Null for any other item id.
-    private IReadOnlyList<byte[]>? ClaimReward(uint itemId)
+    // The pick: the choices sit in a manager-1 grid like a shop tab's. The method that places a held item taken from such
+    // a grid (0x14047c3c0, a slot of 24 vtables from 0x142feefa8 on) builds 0xa9 with the held item's id (+0x6f0), the
+    // target inventory and cell; the grids' Ctrl + click (0x140476f80) builds 0xad with the item alone. That the reward
+    // panel's grid (game UI +0x860, opened by 0x140ddbce0 from the +0x12d0 listener 0x140ff0780) goes through them is
+    // PoE1's rule (its 0x88 / 0x8a, seen live there), not yet seen on PoE2. 0xa9 places the choice at the chosen cell of
+    // the main inventory when that is free, else (and for 0xad) at the first free cell.
+    private IReadOnlyList<byte[]>? ClaimReward(uint itemId, uint? inventory = null, byte x = 0, byte y = 0)
     {
         if (_rewardOffer is not { } open || !_rewardChoices.TryGetValue(itemId, out var choice)) return null;
-        if (_mainInventory.Add(choice.Item, choice.Type.Width, choice.Type.Height, choice.Type.MaxStack) is not { } added) return [];
+        if (inventory is uint into && into != _mainInventory.InventoryId) return [];
+        byte[]? placed = inventory is not null && choice.Type.MaxStack <= 1
+            ? _mainInventory.Restore(choice.Item, choice.Type.Width, choice.Type.Height, x, y) : null;
+        if ((placed ?? _mainInventory.Add(choice.Item, choice.Type.Width, choice.Type.Height, choice.Type.MaxStack)) is not { } added) return [];
         var sent = new List<byte[]> { added };
         ItemsChanged();
         if (open.Offer.Gold > 0)

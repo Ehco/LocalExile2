@@ -30,8 +30,15 @@ public sealed class Poe2Quests
     /// <summary>A quest reward (QuestRewardOffers and its QuestRewards rows; wave 50): the flag taking it sets (null when
     /// the offer has none: UnaLute), the items it offers (BaseItemTypes Id, level, stack; in RewardOrder) and its gold
     /// (QuestRewardOffers column _14: MudBurrower 100; wave 97). <paramref name="Row"/>: its QuestRewardOffers row, the order of
-    /// quests.json's rewardOffers (quests.py writes every row in order; S→C 0xa8 names it, wave 102), -1 when unknown.</summary>
-    public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards, int Gold = 0, int Row = -1);
+    /// quests.json's rewardOffers (quests.py writes every row in order; S→C 0xa8 names it, wave 102), -1 when unknown.
+    /// <paramref name="Direct"/>: QuestRewardOffers column _6 (the row's +0x3d), quests.json's "direct". On all 139 rows of
+    /// build 26744644 it is set exactly when every reward is a quest item and the offer has no QuestFlag (UnaLute's
+    /// Book of Specialisation, TreeOfSouls' Spikes, FindTheSuicideNote ...): a single item is handed over. Every other
+    /// offer is taken in the reward window (S→C 0xa8), one item or several: live 2026-12-01 the official client showed the
+    /// window for Renly's TheMiller (a single Uncut Skill Gem, _6 false). The client's window code (0x140ddbce0,
+    /// 0x140669be0) reads the row's +0x2c, +0x3c, +0x3e and +0x52 but not +0x3d: the choice is the server's.</summary>
+    public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards, int Gold = 0, int Row = -1,
+        bool Direct = false);
 
     public const string DefaultPath = "data/poe2/quests.json";
 
@@ -115,7 +122,8 @@ public sealed class Poe2Quests
                         ? [.. list.EnumerateArray().Select(r => (r.GetProperty("item").GetString() ?? "",
                             r.TryGetProperty("level", out var l) ? l.GetInt32() : 1, r.TryGetProperty("stack", out var s) ? s.GetInt32() : 1))]
                         : [],
-                    offer.Value.TryGetProperty("gold", out var gold) ? gold.GetInt32() : 0, offers.Count));
+                    offer.Value.TryGetProperty("gold", out var gold) ? gold.GetInt32() : 0, offers.Count,
+                    offer.Value.TryGetProperty("direct", out var direct) && direct.ValueKind == JsonValueKind.True));
         var met = new Dictionary<int, string>();
         if (root.TryGetProperty("npcMetFlags", out var metFlags))
             foreach (var npc in metFlags.EnumerateObject())
