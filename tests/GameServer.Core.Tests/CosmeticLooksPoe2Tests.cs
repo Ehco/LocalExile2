@@ -304,6 +304,40 @@ public class CosmeticLooksPoe2Tests
     }
 
     [Fact]
+    public void A_pet_left_46_cells_behind_is_put_beside_its_owner_and_follows_again()
+    {
+        var (session, _) = Enter([new(18, KiwiHash)], walkSpeed: 2 * DirectionWalk.DefaultSpeed);
+        uint pet = Assert.Single(session.Pets).Id;
+        var w = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        InstanceProtocol.CompactInt(w, 180); InstanceProtocol.CompactInt(w, 0);
+        InstanceProtocol.CompactInt(w, 0); InstanceProtocol.CompactInt(w, 0);
+        session.Handle(w.U8(0).ToArray(), 10);
+        var sent = new List<(double T, byte[] M)>();
+        for (double t = 10; t < 14; t += 1 / 30.0) sent.AddRange(session.Tick(t).Select(m => (t, m)));
+
+        var forPet = sent.Where(s => BinaryPrimitives.ReadUInt16BigEndian(s.M) is InstanceMovementPoe2.DirectionMoveEchoId or InstanceMovementPoe2.TeleportId
+            && BinaryPrimitives.ReadUInt32BigEndian(s.M.AsSpan(2)) == pet).ToList();
+        var teleports = forPet.Where(s => BinaryPrimitives.ReadUInt16BigEndian(s.M) == InstanceMovementPoe2.TeleportId).ToList();
+        Assert.NotEmpty(teleports);
+        foreach (var (t, m) in teleports)
+        {
+            // Beside the player (its spot), never 46 cells off: the player walks +x from (200, 200) at 74 cells/s.
+            int x = (int)BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(13)), y = (int)BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(17));
+            Assert.Equal(200 + InstanceSessionPoe2.PetDistance / 2, y);
+            Assert.InRange(x - 200 - 2 * DirectionWalk.DefaultSpeed * (t - 10), InstanceSessionPoe2.PetDistance - 2, InstanceSessionPoe2.PetDistance + 2);
+            // The walk was stopped right before it, then the pet follows again.
+            int i = forPet.FindIndex(s => s.M == m);
+            Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(pet, 0, 0, 0, 0)[..13], forPet[i - 1].M[..13]);
+            Assert.Equal(0, forPet[i - 1].M[13] | forPet[i - 1].M[14]);
+        }
+        Assert.Contains(forPet, s => s.T > teleports[0].T && BinaryPrimitives.ReadUInt16BigEndian(s.M) == InstanceMovementPoe2.DirectionMoveEchoId
+            && (s.M[13] | s.M[14]) != 0);
+        // No shaking: at most the stop and the teleport in a frame, and at least a second between teleports.
+        Assert.All(forPet.GroupBy(s => s.T), g => Assert.True(g.Count() <= 2));
+        for (int i = 1; i < teleports.Count; i++) Assert.True(teleports[i].T - teleports[i - 1].T > 1);
+    }
+
+    [Fact]
     public void Picking_a_pet_replaces_the_old_one_and_a_skin_is_drawn_at_once()
     {
         var (session, _) = Enter([new(18, KiwiHash)]);

@@ -141,8 +141,28 @@ public sealed partial class InstanceSessionPoe2
         return _walkable is { } walkable && !walkable(spot.X, spot.Y) ? player : spot;
     }
 
-    // Each tick: a pet farther than PetLeash from the player walks (0x64, as a monster) to its spot beside the player,
-    // the route planned again as the player moves; it stops there.
+    /// <summary>A pet this far (cells) from the player is put beside it (<see cref="TeleportPetToOwner"/>). The official
+    /// server teleports a left-behind pet to its owner: five pet .ot files handle Positioned.on_position_set "when
+    /// forced-teleported to owner" / "when teleported to owner" (TriceratopsPet, LightningTriceratopsPet,
+    /// JusticeGriffonFoalPet, GiantRat, OtterPet/Otters). Its distance is not in the client; this one is the client's own
+    /// snap distance for a 0x64 (dist² ≥ 0x844, 0x1421593c8), chosen by the user (2026-12-01).</summary>
+    public const double PetTeleport = 46;
+
+    // A pet left behind put beside its owner: its walk stopped first (a 0x64 stop leaves the position alone; without it the
+    // client would walk on in the stored direction from the new cell), then 0x1dd, Positioned's position set, which the
+    // .ot's on_position_set answers. It follows again from there.
+    private IEnumerable<byte[]> TeleportPetToOwner(SpawnedPet pet, (int X, int Y) spot, double now)
+    {
+        if (pet.Walk.Stop(now) is { } stop) yield return SendWalk(pet.Id, pet.Walk, stop, now);
+        pet.Walk.Place(spot, now);
+        pet.Walk.Synced(now);
+        pet.Goal = null;
+        CosmeticLog?.Invoke($"pet 0x{pet.Id:x}: {PetTeleport} cells or more behind, put beside the player at ({spot.X}, {spot.Y})");
+        yield return InstanceMovementPoe2.Teleport(pet.Id, spot.X, spot.Y);
+    }
+
+    // Each tick: a pet PetTeleport or more from the player is put beside it; one farther than PetLeash walks (0x64, as a
+    // monster) to its spot beside the player, the route planned again as the player moves; it stops there.
     private IEnumerable<byte[]> PetTick(double now)
     {
         _petClock = now;
@@ -152,6 +172,11 @@ public sealed partial class InstanceSessionPoe2
         {
             if (pet.Walk.Tick(now) is { } arrived) { pet.Goal = null; yield return SendWalk(pet.Id, pet.Walk, arrived, now); }
             var at = pet.Walk.Cell(now);
+            if (Distance(at, player) >= PetTeleport)
+            {
+                foreach (var m in TeleportPetToOwner(pet, PetSpot(player, pet.Side), now)) yield return m;
+                continue;
+            }
             if (pet.Goal is null && Distance(at, player) <= PetLeash) continue;
             var goal = PetSpot(player, pet.Side);
             if (pet.Goal is { } g && Distance(g, goal) < 3 && pet.Walk.Walking) continue;
