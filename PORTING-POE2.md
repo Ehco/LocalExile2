@@ -5840,7 +5840,8 @@ walks slower).
   `projectiles_nova`; speed from Projectiles.dat by name for six spells (Spark 1000, Fireball and Firebolt 1040, Frostbolt
   300, Ball Lightning 400, Bonestorm 2700 world units/s), else 1500; range `projectile_maximum_range_override`, else
   the duration at that speed (at most 150 cells), else 70 cells; a wall of the walk map stops one; each strikes the first
-  live monster within 4 cells of its line (`always_pierce`: every one, once); an explosion set (Firebolt, Fireball,
+  live monster within 4 cells of its line (`always_pierce`: every one, once); Spark's sparks fly the client's own
+  wandering paths instead ("Spark's sparks" below); an explosion set (Firebolt, Fireball,
   Frostbolt) bursts where it stops; Ball Lightning discharges at the nearest monster in its radius every
   `ball_lightning_base_hit_frequency_ms`. Areas at the aim (at most 70 cells away), after `base_skill_detonation_time`
   (Frost Bomb) or `comet_fall_time_ms`; novas round the player; chains (Arc): the monster aimed at or nearest the aim,
@@ -5879,8 +5880,50 @@ with one monster at 2.5 m and one at 4 m (the radius); Frost Bomb's burst after 
 burning monsters that walk through it; Contagion spreading on a kill; a freeze after two or three Ice Novas on a weak
 monster; the element bits of `0x1cd` (a cold hit `0x4084`); the chilled / shocked / frozen buffs on a monster.
 
-Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure), Spark's
-wander, knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember
+**Spark's sparks** (2026-12-01, `src/GameServer.Core/World/Poe2SparkPath.cs`, `Poe2TinyMt.cs`). The server flew each
+spark straight and struck the first monster on that line; the client draws them wandering, so damage landed where no
+spark was drawn and drawn sparks went through monsters. The client's sparks are deterministic from data the server
+has, and the server now flies the same paths (`Game_POE2_SPARK_PATHS=0`: straight, as before):
+- *The class.* ActionTypes `0x7859` (constructor `0x141bdc680`, vtable `0x14347c410`; live, every Spark hit's current
+  action had id `0x7859`). Each spark is its own detached clone of the cast (`0x141b2ba50` / `0x141b2af90`: the cast's
+  counter `0x14142b780` gives 2, 3, 4 … in firing order; the default fan `0x141b359d0` fires left to right).
+- *The random source.* A TinyMT32 at the clone's `+0x698` (mat1 `0x8f7011ee`, mat2 `0xfc78ff1f`, tmat `0x3793fdff`;
+  init_by_array `0x1415deb00`, a step shifting the other way round from the reference), seeded in the spark's start
+  (vtable `+0x8c8`, `0x141bdd570`, at `0x141bdd638`) from the action sequence (`+0x122`: `0xffff` for the server's
+  `0x1c8`), the clone index (`+0x124`), the repeats left (`+0x398`: `spell_repeat_count`, `0x141a47f50`) and the
+  caster's object id. Nothing comes from the network or a clock. Draws go through MSVC's `_Rng_from_urng`
+  (`0x1404eec00`) and the client's float distribution (`0x1404fd600` / `0x1404fe230`: k in [0, trunc(max − min + 1) ×
+  1000], k / that × (max − min) + min).
+- *The start.* Duration `+0x6ac` = Uniform(d ± x), d = `skill_effect_duration`, x = min(`spark_random_duration_%`,
+  100) % of d (one draw even at 0); the first leg Uniform(10, 15) cells (at most `spark_pathing_width_bounds` when over
+  4; `0x141bddf50`) straight at the aim; heading `+0x6b0` and base `+0x6c8` = atan2 of the aim; a corridor from the
+  spawn ±500 cells along the aim (`+0x6dc` → `+0x6d4`); each leg at Uniform(0.8, 1.2) × the projectile speed.
+- *Each next leg* (arrival, vtable `+0x840` → `0x141bdccc0` → `0x141bdcd50`, always mode 0, so the wall and bounce
+  branches are not reached from it): a new heading (`0x141bdd9f0`: turns of 30–60° within ±90° of the base,
+  weighted by how far the heading is from the limits; within 0.5 cell of the corridor's edge (`spark_pathing_width_bounds`
+  20) the heading is reset to the base ∓ 50° and turns only back; ±45° without a corridor), a new length, the leg
+  trunc(cos, sin × length); a leg ending beyond the bounds (`0x1421a6830`) is cut to at most one cell.
+- *The end and the hit list* (vtable `+0x1c0`, `0x141bddff0`, every frame): after the duration, or once 150 cells
+  (`0x57e4`) from the start; the spark's own hit list (`+0x570`) is cleared every
+  `spark_min_time_between_target_clearing_ms` (660) since its spawn (100 ms for behaviour variations 1, 2 and 4;
+  Spark's GrantedEffects SkillID, its variation, is 5), so a spark that goes on (pierce) can strike a monster again in
+  a later window. The server keeps one hit list per spark with the same windows.
+- *Checked* against the client's own machine code run under an emulator (unicorn): the seed's state, the first raw
+  draws for three keys, the float and integer distributions, the corridor distance, the vector scale and normalise,
+  and the CRT's cosf / sinf / atan2f within an ulp (`SparkPathPoe2Tests`; the vectors come from
+  `scripts/re/poe2/spark_vectors.py`, which needs `unicorn`).
+- *Not derived yet.* The cell a spark spawns at (Spark has `projectile_uses_contact_position`: the cast's contact bone;
+  the server uses the player's cell, so a path can be off by a cell or so and turn slightly differently); the fan
+  between sparks (`0x141b15b40`: atan(a × (1 + `multiple_projectiles_projectile_spread_+%`) / distance), at most
+  120° / (n − 1), with a the caster's Actor component `+0x1e8`, unread; the server keeps its 70° fan, in the client's
+  left-to-right order, each spark aimed 150 world units out as the client's); what the movement does at a wall (the
+  server ends the leg at the last walkable cell and picks the next leg there); frame timing (a leg ends on the frame
+  that reaches it); the projectile's collision size (`+0x474` = the projectile's scale × 0.8, `0x141b2d510`; the server
+  keeps 4 cells). `scripts/re/frida/poe2-spark-trace.js` logs every spark's seed, generator state, start, legs and
+  arrivals, the caster's Actor `+0x1e8..+0x1f4` and the fan's step, which settles all but the wall.
+
+Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure),
+knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember
 Fusillade's hover, Frost Wall's blocking crystals, corpse targeting (Detonate Dead, Volatile Dead), monster resistances,
 crits, spell damage from passives and the wand, cast speed.
 

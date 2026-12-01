@@ -256,6 +256,11 @@ public sealed partial class InstanceSessionPoe2
         double spread = (c.Def.EffectId == "SparkPlayer" ? SparkSpreadDegrees : SpellSpreadDegrees) * Math.PI / 180;
         double speed = SpellProjectileSpeed(c.Def), range = SpellProjectileRange(c.Def, part, speed);
         n = Math.Max(1, n);
+        if (SparkPaths && !round && c.Def.First.Stat("spark_pathing_width_bounds") > 0)
+        {
+            SparkLaunch(c, part, ((int)Math.Round(origin.X), (int)Math.Round(origin.Y)), angle, spread, n, now);
+            return;
+        }
         for (int k = 0; k < n; k++)
         {
             double step = n == 1 ? 0 : spread / (n - 1), side = k == 0 ? 0 : (k % 2 == 1 ? 1 : -1) * ((k + 1) / 2) * step;
@@ -309,6 +314,84 @@ public sealed partial class InstanceSessionPoe2
         var damage = explosion.Hit.Count > 0 ? explosion : part;
         double blast = SpellRadius(explosion.Radius, c);
         Schedule(now + end / speed, at => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, at, projectile: true));
+    }
+
+    // ---- Spark: the client's own wandering paths ----
+
+    /// <summary>Whether Spark's sparks fly the client's paths (<see cref="Poe2SparkPath"/>: same seed, same legs, same
+    /// end) instead of a straight line; on by default, Game_POE2_SPARK_PATHS=0 flies them straight as before.</summary>
+    public bool SparkPaths { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPARK_PATHS") != "0";
+
+    /// <summary>How far along each spark's fan direction the aim point lies (cells): 150 world units (the default fan
+    /// 0x141b359d0, 0x141b35ae0, when the action's +0xa88 and reverse_projectile_spread are both off). Only its
+    /// direction reaches the spark (0x141bdd8b6), rounded to whole cells as the client's is.</summary>
+    public const double SparkAimCells = 150 / UnitsPerCell;
+
+    /// <summary>The sparks the last cast flew (tests, logs): their seeds and flights.</summary>
+    internal IReadOnlyList<(Poe2SparkPath.Seed Seed, Poe2SparkPath.Flight Flight)> LastSparks { get; private set; } = [];
+
+    // n sparks of a cast, in the client's firing order (0x141b35bd0: left to right over the fan, the clone indices 2, 3,
+    // … from the cast's counter, 0x141b2bbbc). Each flies its own path from the release cell (Poe2SparkPath.Fly); the
+    // fan's spread is still ours (SparkSpreadDegrees: the client's step needs the caster's Actor +0x1e8, not read yet).
+    private void SparkLaunch(SpellCast c, SpellPayload part, (int X, int Y) from, double angle, double spread, int n, double now)
+    {
+        var first = c.Def.First;
+        var stats = new Poe2SparkPath.Stats(
+            DurationMs: part.DurationMs > 0 ? part.DurationMs : first.DurationMs,
+            PathingWidthBounds: first.Stat("spark_pathing_width_bounds"),
+            RandomDurationPercent: first.Stat("spark_random_duration_%"),
+            AlternateSideChancePercent: first.Stat("spark_chance_to_force_alternate_angle_side_%"),
+            AbsoluteAngleOverrideDegrees: first.Stat("spark_projectile_absolute_angle_override_deg"));
+        double clearMs = first.Stat("spark_min_time_between_target_clearing_ms");
+        float speed = (float)(SpellProjectileSpeed(c.Def) * UnitsPerCell);
+        bool pierce = part.Has("always_pierce") || first.Has("always_pierce");
+        var flown = new List<(Poe2SparkPath.Seed, Poe2SparkPath.Flight)>();
+        for (int k = 0; k < n; k++)
+        {
+            double a = angle + (n == 1 ? 0 : (k - (n - 1) / 2.0) * spread / (n - 1));
+            var aim = (from.X + (int)Math.Round(Math.Cos(a) * SparkAimCells), from.Y + (int)Math.Round(Math.Sin(a) * SparkAimCells));
+            var seed = new Poe2SparkPath.Seed(InstanceSkillsPoe2.ServerActionSequence, (byte)(2 + k), 0, PlayerId);
+            var flight = Poe2SparkPath.Fly(seed, from, aim, speed, stats, _walkable);
+            flown.Add((seed, flight));
+            SparkFly(c, part, flight, clearMs > 0 ? clearMs / 1000 : double.PositiveInfinity, pierce, now);
+        }
+        LastSparks = flown;
+    }
+
+    // One spark along its legs: it strikes the first live monster within ProjectileWidth of where it is (a piercing one
+    // goes on); its own hit list forgets the monsters it struck every spark_min_time_between_target_clearing_ms since its
+    // spawn (0x141bddff0: +0x6bc), so a spark that goes on can strike a monster again in a later window. An explosion part
+    // bursts where it stops.
+    private void SparkFly(SpellCast c, SpellPayload part, Poe2SparkPath.Flight flight, double clearSeconds, bool pierce, double now)
+    {
+        double cellsPerSecond = SpellProjectileSpeed(c.Def);
+        double step = cellsPerSecond > 0 ? FlightStep / cellsPerSecond : 0.01;
+        var struck = new Dictionary<int, long>();   // monster → the hit-list window it was struck in
+        double end = flight.End;
+        for (double t = 0; t <= end; t += step)
+        {
+            long window = double.IsInfinity(clearSeconds) ? 0 : (long)(t / clearSeconds);
+            var (bx, by) = Poe2SparkPath.At(flight, t);
+            double at = now + t;
+            int? hit = null;
+            for (int i = 0; i < _monsters.Count && hit is null; i++)
+            {
+                if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window)) continue;
+                var m = MonsterPosition(i, at);
+                if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) hit = i;
+            }
+            if (hit is not int monster) continue;
+            struck[monster] = window;
+            Provoke(monster);
+            var point = (bx, by);
+            Schedule(at, x => SpellHit(c, part, monster, point, x, projectile: true));
+            if (!pierce) { end = t; break; }
+        }
+        if (c.Def.Explosion is not { } explosion) return;
+        var stop = Poe2SparkPath.At(flight, end);
+        var damage = explosion.Hit.Count > 0 ? explosion : part;
+        double blast = SpellRadius(explosion.Radius, c);
+        Schedule(now + end, x => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, x, projectile: true));
     }
 
     // ---- areas, chains, cones ----
