@@ -12,8 +12,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>InteractionAction: u8 0; MinimapIcon: u8, bit 1 shown (as the exits');</item>
 /// <item>NPC: PoE1's two bytes, u8 1 (has dialogue) and u8 0xff (no component must be alive to talk);</item>
 /// <item>Stats: an empty table (7 bytes, as the exits'); Transitionable: u8 state;</item>
-/// <item>StateMachine: u8 shared-state count, u8 timer count 0, per state a compact value and u8 0x02 (the client
-/// keeps the server's value: the states follow the player's quest flags, <see cref="ForFlags"/>);</item>
+/// <item>StateMachine: u8 shared-state count, u8 shared-timer count, per state a compact value and u8 0x02 (the client
+/// keeps the server's value: the states follow the player's quest flags, <see cref="ForFlags"/>), per define_shared_timer
+/// a u32 0 and a u8 0 (reader 0x141e3ee40, as <see cref="StateMachineData"/>; the client throws unless both counts are
+/// the type's: the Tree of Souls' summoned Una has one, stabthetree);</item>
 /// <item>BaseEvents, Pathfinding, Functions: no data. HideoutDoodad: no data outside a hideout (PoE1's reader reads
 /// its u32 + u8 + u8 only for hideout objects).</item>
 /// <item>ControlZone: no data, written for checkpoints only (<see cref="ControlZoneTypes"/>). Its .ot section is empty
@@ -126,9 +128,21 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     void WriteStateMachine(BlobWriter w)
     {
-        w.U8((byte)(SharedStates?.Count ?? 0)).U8(0);
+        w.U8((byte)(SharedStates?.Count ?? 0)).U8((byte)SharedTimers);
         foreach (int v in SharedStates ?? []) w.CompactI(v).U8(0x02);
+        for (int i = 0; i < SharedTimers; i++) w.U32(0).U8(0);
     }
+
+    /// <summary>The type's define_shared_timer count (quest-objects.json "sharedTimers").</summary>
+    public int SharedTimers { get; init; }
+
+    /// <summary>The quest flag that brings the object, or null (always there): an ally the server summons (the Tree of
+    /// Souls' Una, UnaSummonAllySummoned) is not created for a character without it, and is created when the flag is set
+    /// (<see cref="World.Poe2QuestObjects.AppearFlags"/>).</summary>
+    public string? AppearFlag { get; init; }
+
+    /// <summary>Whether the object exists for a character with these flags (<see cref="AppearFlag"/>).</summary>
+    public bool Present(IReadOnlySet<string> questFlags) => AppearFlag is null || questFlags.Contains(AppearFlag);
 
     /// <summary>The StateMachine's shared states with their .ot defaults, in .ot order.</summary>
     public IReadOnlyList<(string Name, int Default)> StateDefaults { get; init; } = [];

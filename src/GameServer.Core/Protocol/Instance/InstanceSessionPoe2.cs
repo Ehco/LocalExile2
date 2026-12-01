@@ -883,8 +883,9 @@ public sealed partial class InstanceSessionPoe2
         .. _exits.Select((exit, i) => InstanceProtocolPoe2.CreateObject(ExitId(i),
             InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), exit.Blob())),
         .. MonsterMessages(),
-        .. _objects.Select((o, i) => InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(o.TypePath),
-            o.Blob())),
+        // A summoned ally (AppearFlag) only once the character has summoned it; its id stays reserved.
+        .. _objects.Select((o, i) => (o, i)).Where(p => p.o.Present(_questFlags)).Select(p => InstanceProtocolPoe2.CreateObject(
+            ServerObjectId(p.i), InstanceEntities.ObjectTypeHash(p.o.TypePath), p.o.Blob())),
         .. ChestMessages(),
         .. QuestMessages(),
         .. CheckpointMessages(),
