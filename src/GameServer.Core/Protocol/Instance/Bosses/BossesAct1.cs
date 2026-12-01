@@ -112,8 +112,11 @@ public static class Act1BossScripts
                     BossMovePoe2.Custom("GTCarrionCroneFrostWaves", (b, cast) => CreepingNova(b, cast, chargeSeconds: 1.0, fromCells: 3,
                         toCells: 30, cellsPerSecond: 9, bandCells: 3, everySeconds: 0.35, damage: SpellDamage(b, 1.0)), weight: 1, cooldown: 11, maxCells: 30),
                     BossMovePoe2.Cone("HagExpandingConeTest", rangeCells: 35, halfAngle: 30, delaySeconds: 0, weight: 1, cooldown: 8).Spell(2.5),
-                    // "Feed!" (My Pets Hunger): the burst that raises the undead wolves deals no damage (a summon move).
-                    BossMovePoe2.Summon("GTCarrionCroneWolfSummon", BeiraWolf, count: 4, cooldown: 25),
+                    // "Feed!" (My Pets Hunger): GTCarrionCroneWolfSummon is GeometryTrigger 1166, whose GrantedEffect is
+                    // SSMCarrionCroneRaiseWolves (alternate_minion 1051, number_of_monsters_to_summon 1, its _3 count 5):
+                    // one wolf at each of raise_freeze_01's five contacts (400–800 ms, fired live 2026-12-01), each rising
+                    // from the ground and revived by her revive wave (RaiseWolf). The burst deals no damage.
+                    BossMovePoe2.Summon("GTCarrionCroneWolfSummon", BeiraWolf, count: 5, cooldown: 25).PerContact() with { OnSummoned = RaiseWolf },
                     // "Be still!" (the .ot plays it on EGCarrionCroneCorpseDetonate: HagBossDetonateDead, 2 s fuse): large
                     // circles that explode after the delay, dodged side to side.
                     BossMovePoe2.Custom("EGCarrionCroneCorpseDetonate", (b, cast) => ScatterCircles(b, cast, b.PlayerCell(cast.Start), count: 3,
@@ -128,6 +131,38 @@ public static class Act1BossScripts
     /// variety's own).</summary>
     static BossMovePoe2 BeiraIceSpears(int weight) =>
         BossMovePoe2.Projectile("HagBossIceSpearBarrage", speedCells: 0, weight: weight).PerContact().Spell(4.25);
+
+    /// <summary>The clip her wolves play for ChangeToStance2 in stance4 (Wolves/WolfZombie.act, <c>stance stance4 {
+    /// ChangeToStance2 = "revive_01"; }</c>: a stance block animation-clips.json does not carry, the creation stance being
+    /// stance5); its length comes from the rig (WolfZombie.ao revive_01, 3000 ms).</summary>
+    public const string WolfReviveClip = "revive_01";
+
+    /// <summary>
+    /// One of Beira's wolves rising (the data's chain; the .ais that drives it is server-side): RottenWolfHagSummonedDead
+    /// is created in its MonsterVarieties Stance "stance5" (WolfZombie.act: Idle underground_idle_01, buried), with
+    /// WolfSummonedDead.ot's shared state <c>raising</c> 1 (its <c>on_or_create_state_raising_1</c> adds the corpse beam
+    /// from her, wolf_corpseBeam.epk), and plays its ChangeToStance4 (stance5's raise_01, 2.5 s: it climbs out) at once.
+    /// Her clip's <c>stop_beams</c> (raise_freeze_01, 2424 ms) ends the beam (<c>raising</c> 0, <c>on_state_raising_0</c>
+    /// removes it); its <c>revive_wave</c> (3634 ms) revives it: ChangeToStance2 (stance4's revive_01, 3 s), into stance2
+    /// (run_01, movement_speed 600). It fights after the revive. Which of these the server's AI sends on which event is
+    /// inferred from the names and the order of the clip's events: the AI file is not in the client.
+    /// </summary>
+    static IEnumerable<byte[]> RaiseWolf(BossContextPoe2 b, BossMoveCastPoe2 cast, int k, double now)
+    {
+        var sent = new List<byte[]>();
+        sent.AddRange(b.SetMonsterState(k, "raising", 1));
+        double raise = b.KeySeconds(k, "ChangeToStance4") ?? InstanceSessionPoe2.BasicActionSeconds;
+        sent.AddRange(b.BasicAction(k, "ChangeToStance4", now, raise));
+        string effect = cast.Move.Effect ?? cast.Move.Name;
+        // Without the clip's events (no animation data) the beam ends and the revive starts when the rise ends.
+        double beamsEnd = b.SkillEventSeconds(effect, "stop_beams") is [var stop, ..] ? cast.Start + stop : now + raise;
+        double reviveAt = Math.Max(now + raise, b.SkillEventSeconds(effect, "revive_wave") is [var wave, ..] ? cast.Start + wave : now + raise);
+        double revive = b.ClipSeconds(k, WolfReviveClip) ?? InstanceSessionPoe2.BasicActionSeconds;
+        b.MonsterBusy(k, reviveAt + revive);
+        b.Schedule(Math.Max(now, beamsEnd), t => b.MonsterAlive(k) ? b.SetMonsterState(k, "raising", 0) : []);
+        b.Schedule(reviveAt, t => b.MonsterAlive(k) ? b.BasicAction(k, "ChangeToStance2", t, revive) : []);
+        return sent;
+    }
 
     /// <summary>One hit per contact event of the move's clip (<see cref="BossMovePoe2.HitPerContact"/>).</summary>
     static BossMovePoe2 PerContact(this BossMovePoe2 m) => m with { HitPerContact = true };
@@ -764,7 +799,8 @@ public static class Act1BossScripts
                     b.Schedule(at, t => b.HitCircle(cast.At, shape.RadiusCells, damage, t));
                     break;
                 case BossShape.Cone:
-                    b.Schedule(at, t => b.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), shape.RadiusCells, shape.AngleDegrees, damage, t));
+                    b.Schedule(at, t => b.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), shape.RadiusCells, shape.AngleDegrees, damage, t,
+                        cast.Shot ? cast.Sequence : null));
                     break;
                 case BossShape.Line:
                     b.Schedule(at, t => b.HitLine(cast.From, Toward(cast.From, cast.At, shape.RadiusCells), shape.WidthCells, damage, t));
@@ -806,6 +842,8 @@ public static class Act1BossScripts
     {
         [Miller] = ["ChangeToStance1", "ChangeToStance2"],
         [Beira] = ["ChangeToStance1", "ChangeToStance2"],
+        // Her wolves' type, Wolves/WolfSummonedDead.ot (extends Wolf.ot: ChangeToStance1, ChangeToStance2).
+        [BeiraWolf] = ["ChangeToStance1", "ChangeToStance2", "Emerge", "ChangeToStance4"],
         [Devourer] = ["Emerge3"],
         [DevourerTail] = ["Emerge", "Emerge2", "Emerge3"],
         [Crowbell] = ["ChangeToStance1", "ChangeToStance1Immediate", "ChangeToStance2", "ChangeToStance2Immediate", "ChangeToStance3",
