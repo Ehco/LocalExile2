@@ -421,8 +421,12 @@ calls StartAction `0x141e4d4d0`, which stores the cell at Actor `+0x3bc` (`0x141
 slot `+0x248`. When the queue promotes it (`0x141e50030`), a lockstep client (network mode 2) is put at that cell whenever
 it differs (`0x141e5008e`–`0x141e50144`, `0x141de8e70`); mode 1 only from 46 cells (`0x844` squared). A cell of
 `0x80000000` skips it, which only the Actor's creation blob uses (`0x142157e8a`); the same cell also becomes the action's
-`+0x180`, so this server does not send it. No flag of the message keeps the current position. A queued action older than
-`action_allowed_queue_time_override_ms` (400 ms when 0) is dropped (`0x141e4efc5`–`0x141e4f02a`). The sequence path
+`+0x180`, so this server does not send it. No flag of the message keeps the current position. The queued slot does not
+hold a `0x1c8`'s action: the case marks it `0x8000` (`+0x142`), the queue's test `0x141e4e340` passes that flag at once
+(`0x141e4e3ed`), and the pass ends the current action and promotes the new one (live: 1,466 of 1,466 became current at
+once). The client's own queue rule (lock_cancelling windows, the same skill waiting, the 400 ms
+`action_allowed_queue_time_override_ms`) is the server's to apply before it sends the `0x1c8` ("The action queue" in
+PORTING-POE2.md). The sequence path
 (`>= 0` with a predicted actor) only corrects from 92 cells (`0x2110` squared) and starts nothing.
 
 The `0x1c8`'s u32 skill (`+0x34`) must be a skill of the Actor's manager (vtable `+0x168`, sorted list `+0x148`,

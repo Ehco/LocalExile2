@@ -198,6 +198,7 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         _attackFreeAt = swing + seconds;
+        NoteActionTiming(skillId, swing, seconds);
         return true;
     }
 
