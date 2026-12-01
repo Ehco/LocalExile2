@@ -36,7 +36,7 @@ not framed" is code `0x351`.
 | Wire id | Code id | Seen | Context | What it is |
 |---|---|---|---|---|
 | `0x1c` | `0x1c` | 173,833 | every 100 ms | Heartbeat: u8 route and a changing u32. Framed and ignored. |
-| `0x354` | `0x351` | 286 (262 dropped reads) | on entering, around the tutorial's `0x23d` | Tutorial hint panel (`0x140f28e30`), route only. Unframed, it also dropped the `0x23d` sent in the same read. |
+| `0x354` | `0x351` | 286 (262 dropped reads) | on entering, around the tutorial's `0x23d` | The checkpoint list request of CheckPointQuickTravelTutorial's start (`0x140f28e30`), route only; answered with S→C wire `0x355` (wave 86 follow-up). Unframed, it also dropped the `0x23d` sent in the same read. |
 | `0x2e8` | `0x2e8` | 143 (156 dropped) | on entering | The option "sprint_continues_with_move_input" (string `0x1430b9990`), u8. Unframed, it also dropped the two `0x14c` after it. |
 | `0x14c` | `0x14c` | 156 (92 dropped) | on entering | Join a chat channel: global (`00`) or trade (`01`), channel `0xffff`. |
 | `0x62` | `0x62` | 210 | on entering | "user_input_mode": u8 mode, then 8 more bytes for mode 2 or 4 for mode 3 (writer `0x141f48d70`). It used to be framed at a fixed 4 bytes. |
@@ -328,8 +328,8 @@ nothing.
 | `0x340` | `0x343` | - | writer: `2 1 4 4` | `0x14030ef90` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x341` | `0x344` | - | writer: `2 1 4` | `0x14030ef90` (+3) |  | Not handled (catalogued, not seen live) |
 | `0x346` | `0x349` | - | writer: `2 1 4` | `0x140310e00` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x351` | `0x354` | TutorialHintPanel | u8 route | `0x140f28e30` | 286 | Ignored (wave 87) |
-| `0x353` | `0x356` | - | writer: `2 1 1` | `0x140d05970` |  | Not handled (catalogued, not seen live) |
+| `0x351` | `0x354` | CheckpointListRequest | u8 route | `0x140f28e30` | 286 | Handled: answered with the checkpoint list, S→C wire `0x355` (wave 86 follow-up) |
+| `0x353` | `0x356` | CheckpointTravel | u8 route, u8 the area map node's number (0 the waypoint, checkpoints 1 and up) | `0x140d05970` |  | Handled: travel beside it (wave 86 follow-up, not seen live) |
 | `0x355` | `0x358` | Leaving | u8 route, then a client report of about 868 bytes (struct 0x1411ece60) | `0x14212f340` | 70 | Handled (only the id is read; the report is dropped with the read) |
 | `0x356` | `0x359` | - | writer: `2 1` | `0x140110480` |  | Not handled (catalogued, not seen live) |
 | `0x357` | `0x35a` | AreaReady | u8 route | `0x140ba82e0` | 143 | Ignored (on entering) |

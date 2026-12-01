@@ -5,8 +5,9 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>PoE2 wave 86: the current checkpoint (S→C 0x6b), travel between lit checkpoints, Resurrect at the current
-/// one, the checkpoints' footprint on the walk estimate, and in-area transitions (Ogham Manor's stairs).</summary>
+/// <summary>PoE2 wave 86: the current checkpoint (S→C 0x6b), travel between lit checkpoints on the area map (the
+/// destination list S→C wire 0x355, the map S→C 0x98 kind 0x2a, the pick C→S wire 0x356), Resurrect at the current one,
+/// the checkpoints' footprint on the walk estimate, and in-area transitions (Ogham Manor's stairs).</summary>
 public class CheckpointTravelPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -28,18 +29,25 @@ public class CheckpointTravelPoe2Tests
     // The player at (x, y) walking 10 cells/s; no monsters or exits unless given, so the first server object is 0x1001.
     static InstanceSessionPoe2 Session(Saved saved, IEnumerable<int>? activated = null, int x = 200, int y = 200,
         IReadOnlyList<Poe2Monster>? monsters = null, IReadOnlyList<AreaTransitionObjectPoe2>? exits = null,
-        bool travel = true, bool current = true, params ServerObjectPoe2[] objects)
+        bool travel = true, bool current = true, IEnumerable<string>? waypoints = null, params ServerObjectPoe2[] objects)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: x, GridY: y, Life: 58,
                 Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
             walkSpeed: 10, serverObjects: objects, monsters: monsters, exits: exits, random: new Random(1),
-            checkpoints: activated, onCheckpoints: list => { saved.Checkpoints = list; saved.Saves++; })
+            checkpoints: activated, onCheckpoints: list => { saved.Checkpoints = list; saved.Saves++; },
+            area: waypoints is null ? null : Poe2Areas.ById("G1_2"), waypoints: waypoints)
         { CheckpointTravel = travel, SendCurrentCheckpoint = current };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
 
     static bool Is(byte[] m, ushort id) => m.Length >= 2 && m[0] == id >> 8 && m[1] == (id & 0xff);
+
+    // C→S wire 0x356 (code 0x353): the area map's node `number` picked.
+    static byte[] Pick(byte number) => [0x03, 0x53, 0x00, number];
+
+    static ServerObjectPoe2 Waypoint(int x, int y) => new("Metadata/MiscellaneousObjects/Waypoint", x, y,
+        ["Positioned", "BaseEvents", "Animated", "HideoutDoodad", "MinimapIcon", "InteractionAction"]);
 
     [Fact]
     public void The_current_checkpoint_message_is_the_route_and_the_object_id()
@@ -91,41 +99,161 @@ public class CheckpointTravelPoe2Tests
     }
 
     [Fact]
-    public void A_click_on_a_far_lit_checkpoint_while_at_one_travels_there()
+    public void The_destination_list_is_the_route_a_count_and_flag_number_x_y_per_entry()
+    {
+        // tuple<u8 number, bool boss, Location>: the boss flag in bit 7 of the number's byte, the cell as two u16 BE.
+        Assert.Equal("0352" + "00" + "03" + "00" + "0249" + "0540" + "02" + "0148" + "03F6" + "85" + "040D" + "0216",
+            Convert.ToHexString(InstanceCheckpointsPoe2.List(
+                [new(0, false, 585, 1344), new(2, false, 328, 1014), new(5, true, 1037, 534)])));
+        Assert.Equal("035200" + "00", Convert.ToHexString(InstanceCheckpointsPoe2.List([])));
+        // The area map opens with 0x98 kind 0x2a: the checkpoint's object, then its number ("You are here").
+        Assert.Equal("0098" + "00" + "2A" + "00001002" + "00000003" + "00000000" + "00000000",
+            Convert.ToHexString(InstanceCheckpointsPoe2.OpenMap(0x1002, 3)));
+        Assert.Equal((byte)2, InstanceCheckpointsPoe2.ReadTravel(Pick(2)));
+        Assert.Null(InstanceCheckpointsPoe2.ReadTravel([0x03, 0x53, 0x00]));
+        Assert.True(InstanceCheckpointsPoe2.IsListRequest(Convert.FromHexString("035100")));
+    }
+
+    [Fact]
+    public void The_client_wire_ids_split_into_the_list_request_and_the_pick()
+    {
+        // Wire 0x354 and 0x356 (build 26744644) are code 0x351 and 0x353; the pick is 4 bytes.
+        var messages = InstanceSessionPoe2.Split(Convert.FromHexString("035400" + "03560002" + "035400"), out int rest,
+            Poe2WireIds.Client055f);
+
+        Assert.Equal(["035100", "03530002", "035100"], messages.Select(Convert.ToHexString));
+        Assert.Equal(10, rest);
+    }
+
+    [Fact]
+    public void Entering_lists_the_lit_checkpoints_and_the_activated_waypoint()
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
+            serverObjects: [Checkpoint(400, 400), Waypoint(300, 300), Checkpoint(600, 610), Checkpoint(800, 800)],
+            checkpoints: [2, 0], area: Poe2Areas.ById("G1_2"), waypoints: ["G1_2"]);
+
+        var sent = session.Handle(AreaGenerated, 0).ToList();
+
+        // Waypoint 0, then checkpoints 1 and 3 (positions 0 and 2 + 1), in number order; checkpoint 2 is unlit.
+        var list = Assert.Single(sent, m => Is(m, InstanceCheckpointsPoe2.ListId));
+        Assert.Equal(InstanceCheckpointsPoe2.List([new(0, false, 300, 300), new(1, false, 400, 400), new(3, false, 800, 800)]), list);
+        Assert.True(sent.IndexOf(list) > sent.FindLastIndex(m => Is(m, 0x2f7)));
+        Assert.Empty(session.Tick(1));                         // unchanged: not again
+    }
+
+    [Fact]
+    public void Without_a_lit_checkpoint_no_list_goes_out_but_a_request_is_answered()
+    {
+        var session = Session(new Saved(), objects: [Checkpoint(400, 400)]);
+        Assert.DoesNotContain(session.Tick(1), m => Is(m, InstanceCheckpointsPoe2.ListId));
+
+        Assert.Equal([InstanceCheckpointsPoe2.List([])], session.Handle(Convert.FromHexString("035100"), 1));
+
+        // An area without checkpoints, or with the travel off: nothing to answer.
+        Assert.Empty(Session(new Saved()).Handle(Convert.FromHexString("035100"), 1));
+        Assert.Empty(Session(new Saved(), activated: [0], travel: false, objects: [Checkpoint(205, 200)])
+            .Handle(Convert.FromHexString("035100"), 1));
+    }
+
+    [Fact]
+    public void Lighting_a_checkpoint_sends_the_list_again()
+    {
+        var session = Session(new Saved(), activated: [1], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+
+        var lit = session.Tick(0);
+
+        Assert.Equal(InstanceCheckpointsPoe2.List([new(1, false, 205, 200), new(2, false, 600, 600)]),
+            Assert.Single(lit, m => Is(m, InstanceCheckpointsPoe2.ListId)));
+    }
+
+    [Fact]
+    public void A_click_on_a_lit_checkpoint_walks_up_and_opens_the_area_map_there()
+    {
+        var session = Session(new Saved(), activated: [0, 1], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+        session.Tick(0);
+
+        // The far one: the player walks up first (0x1c8), no travel on the click itself.
+        var click = session.Handle(Click(0x1002), 1);
+        Assert.Equal("01C8", Convert.ToHexString(Assert.Single(click), 0, 2));
+        Assert.DoesNotContain(click, m => Is(m, InstanceMovementPoe2.TeleportId));
+
+        // The near one: once there, the map opens with it as "You are here" (number 1).
+        session = Session(new Saved(), activated: [1, 0], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+        session.Handle(Click(0x1001), 1);
+        var arrived = Enumerable.Range(11, 20).SelectMany(i => session.Tick(i * 0.1)).ToList();
+        Assert.Contains(InstanceCheckpointsPoe2.OpenMap(0x1001, 1), arrived);
+
+        // With the travel off a click only activates, as before.
+        var off = Session(new Saved(), activated: [0], travel: false, objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+        off.Handle(Click(0x1001), 1);
+        Assert.DoesNotContain(Enumerable.Range(11, 20).SelectMany(i => off.Tick(i * 0.1)), m => Is(m, InstanceWaypointsPoe2.OpenUiId));
+    }
+
+    [Fact]
+    public void A_pick_on_the_map_while_at_a_lit_checkpoint_travels_there()
     {
         var saved = new Saved();
+        var logged = new List<string>();
         var session = Session(saved, activated: [1, 0], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+        session.CheckpointLog = logged.Add;
 
-        var sent = session.Handle(Click(0x1002), 1);
+        var sent = session.Handle(Pick(2), 1);
 
         // Beside it, on the side the player came from (4 cells toward (200, 200)), then named current.
-        Assert.Equal(2, sent.Count);
-        Assert.Equal(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 597, 597), sent[0]);
-        Assert.Equal(InstanceCheckpointsPoe2.CurrentCheckpoint(0x1002), sent[1]);
+        Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 597, 597),
+            InstanceCheckpointsPoe2.CurrentCheckpoint(0x1002)], sent);
         Assert.Equal((597, 597), session.Walk.Cell(1));
         Assert.Equal(1, session.LastCheckpoint);
         Assert.Equal([0, 1], saved.Checkpoints);
+        Assert.Equal(["checkpoint travel to checkpoint 1 at (600, 600)"], logged);
         Assert.Empty(session.Tick(1.5));                       // already current there
     }
 
     [Fact]
-    public void A_click_walks_up_instead_when_the_travel_does_not_apply()
+    public void A_pick_of_number_0_travels_to_the_activated_waypoint()
     {
-        // The target is not lit.
+        var session = Session(new Saved(), activated: [0], waypoints: ["G1_2"],
+            objects: [Checkpoint(205, 200), Waypoint(600, 600)]);
+
+        var sent = session.Handle(Pick(0), 1);
+
+        Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 597, 597)], sent);
+        Assert.Equal(0, session.LastCheckpoint);               // a waypoint is no checkpoint: the current one stays
+
+        // Not activated: refused.
+        var unlit = Session(new Saved(), activated: [0], waypoints: ["G1_town"], objects: [Checkpoint(205, 200), Waypoint(600, 600)]);
+        Assert.Empty(unlit.Handle(Pick(0), 1));
+    }
+
+    [Fact]
+    public void A_pick_is_refused_unless_at_a_lit_checkpoint_and_to_another_lit_one()
+    {
+        var logged = new List<string>();
+
+        // The target is not lit, or not a checkpoint of the area.
         var unlit = Session(new Saved(), activated: [0], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
-        Assert.Equal("01C8", Convert.ToHexString(unlit.Handle(Click(0x1002), 1).Single(), 0, 2));
+        unlit.CheckpointLog = logged.Add;
+        Assert.Empty(unlit.Handle(Pick(2), 1));
+        Assert.Empty(unlit.Handle(Pick(9), 1));
 
         // The player stands at no lit checkpoint.
         var away = Session(new Saved(), activated: [0, 1], x: 300, y: 300, objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
-        Assert.Equal("01C8", Convert.ToHexString(away.Handle(Click(0x1002), 1).Single(), 0, 2));
+        away.CheckpointLog = logged.Add;
+        Assert.Empty(away.Handle(Pick(2), 1));
 
-        // The switch is off.
-        var off = Session(new Saved(), activated: [0, 1], travel: false, objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
-        Assert.Equal("01C8", Convert.ToHexString(off.Handle(Click(0x1002), 1).Single(), 0, 2));
+        // The travel is off.
+        Assert.Empty(Session(new Saved(), activated: [0, 1], travel: false, objects: [Checkpoint(205, 200), Checkpoint(600, 600)])
+            .Handle(Pick(2), 1));
 
-        // The target is in reach: the click on it is a plain use.
-        var near = Session(new Saved(), activated: [0, 1], objects: [Checkpoint(205, 200), Checkpoint(210, 205)]);
-        Assert.DoesNotContain(near.Handle(Click(0x1002), 1), m => Is(m, InstanceMovementPoe2.TeleportId));
+        // "You are here": the one the player stands at.
+        var here = Session(new Saved(), activated: [0, 1], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+        here.CheckpointLog = logged.Add;
+        Assert.Empty(here.Handle(Pick(1), 1));
+
+        Assert.Equal(["checkpoint travel to number 2 refused: not a lit checkpoint",
+            "checkpoint travel to number 9 refused: not a lit checkpoint",
+            "checkpoint travel to number 2 refused: the player at (300, 300) stands at no lit checkpoint",
+            "checkpoint travel to number 1 refused: already at it"], logged);
     }
 
     [Fact]
@@ -153,7 +281,7 @@ public class CheckpointTravelPoe2Tests
         // The monster's id comes first: the checkpoints are 0x1002 and 0x1003. The zombie waits by the second one.
         var session = Session(new Saved(), activated: [1, 0], monsters: [Killer(603, 600)],
             objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
-        Assert.Contains(session.Handle(Click(0x1003), 0), m => Is(m, InstanceMovementPoe2.TeleportId));
+        Assert.Contains(session.Handle(Pick(2), 0), m => Is(m, InstanceMovementPoe2.TeleportId));
         for (int i = 0; i <= 40 && session.PlayerLife > 0; i++) session.Tick(i * 0.25);
         Assert.Equal(0, session.PlayerLife);
 
