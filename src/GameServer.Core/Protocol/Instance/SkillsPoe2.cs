@@ -1,8 +1,8 @@
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>A skill the server grants a PoE2 Actor. Id is the instance's u32 (PoE1's was a u16); it shares the skill
-/// manager with the type's basic actions, whose ids are ActionTypes HASH16 &amp; 0x3fff as in PoE1, so the server's ids
-/// start at <see cref="ActorSkillsPoe2.FirstSkillId"/>. Rows are GrantedEffectsPerLevel (0x74-byte rows) and
+/// manager with the type's basic actions, whose ids are ActionTypes HASH16 with bit 29 set
+/// (<see cref="ActorSkillsPoe2.BasicActionId"/>); the server's ids start at <see cref="ActorSkillsPoe2.FirstSkillId"/>. Rows are GrantedEffectsPerLevel (0x74-byte rows) and
 /// GrantedEffectStatSetsPerLevel (0xb9-byte rows) indices.</summary>
 /// <param name="AdditionalStatSetRows">The GESSPL rows of the effect's AdditionalStatSets at the gem level (a slam's
 /// first and second slam, wave 30): one more stat-set reference and one more (empty) stats list each.</param>
@@ -30,8 +30,24 @@ public sealed record SkillSupportPoe2(uint EffectsPerLevelRow, IReadOnlyList<uin
 /// </summary>
 public static class ActorSkillsPoe2
 {
-    /// <summary>No ActionTypes HASH16 masks to it (0.5.5e), as in PoE1.</summary>
+    /// <summary>The first id the server numbers its granted skills from. The type's basic actions cannot collide with
+    /// it: their ids carry <see cref="BasicActionFlag"/>.</summary>
     public const uint FirstSkillId = 0x0102;
+
+    /// <summary>
+    /// Bit 29 of a basic action's skill id (PORTING-POE2.md "Town portal", "Basic actions"). The ClientActor constructor
+    /// <c>0x142156ad0</c> passes the Actor type's <c>+0x120</c> list (the .ot's <c>basic_action</c> names as ActionTypes
+    /// HASH16, pushed by the .ot parser <c>0x141e49e50</c>) to <c>0x142198dc0</c>, which builds one skill per entry
+    /// with the constructor <c>0x141e93930</c>: id (u32 <c>+0x40</c>) = HASH16 with bit 29 set (<c>bts r15d, 0x1d</c> at
+    /// <c>0x142198f68</c>), action (u16 <c>+0x44</c>) = HASH16. Not PoE1's <c>&amp; 0x3fff</c>. The 0x1c8 case of the Actor
+    /// handler (<c>0x14215953e</c>) binary-searches the skill manager's <c>+0x148</c> list for the message's u32 skill id
+    /// and drops the message when no skill has it, so a basic action plays only under this id. Live: the client's own
+    /// Interaction is C→S 0x1a5 skill <c>0x2000C266</c> (Interaction HASH16 49766).
+    /// </summary>
+    public const uint BasicActionFlag = 0x20000000;
+
+    /// <summary>The Actor skill id of the basic action with ActionTypes HASH16 <paramref name="hash16"/>.</summary>
+    public static uint BasicActionId(ushort hash16) => BasicActionFlag | hash16;
 
     /// <summary>The list (0x14218a9d0, PoE1's 0x142197b10):
     /// u8 n × skill record (0x14218b130 → 0x142188d50);

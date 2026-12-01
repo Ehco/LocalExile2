@@ -12,8 +12,9 @@ read for:
 - the basic action that ends the wait: the Actor's `on_start_<action>` whose script undoes the hiding
   (EnableRendering, EnableTargetable, PlayAnimation, ...), the closest file first; else `Emerge` when it is one of the
   type's basic actions; else the last `Emerge*` basic action. Its ActionTypes HASH16 (u16 at the row's +8, read by
-  the .ot's basic_action parser 0x141e49e50 on build 26744644 into the type's +0x120 list) masked with 0x3fff is the
-  Actor's skill id that S->C 0x1c8 names (as PoE1's 0x1ab, Agents/docs/protocol/10-chat-and-commands.md section 5);
+  the .ot's basic_action parser 0x141e49e50 on build 26744644 into the type's +0x120 list) is `hash16`; the Actor's
+  skill id that S->C 0x1c8 names is hash16 | 0x20000000 (0x142198dc0; the server derives it, Poe2MonsterEmerge
+  Entry.ActionId). `skillId` (hash16 & 0x3fff, PoE1's rule) is kept as written for the data manifest;
 - `hidden`: the wait is invisible or untargetable (DisableRendering / DisableTargetable / `targetable = false`): the
   server keeps it out of reach until it rises; otherwise it is "lurking" (frozen but visible, hittable);
 - `onTransition`: the type has an `on_transition` script (the server then also steps the Transitionable to 2);

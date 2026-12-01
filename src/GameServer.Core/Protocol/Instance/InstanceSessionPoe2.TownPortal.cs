@@ -66,6 +66,7 @@ public sealed partial class InstanceSessionPoe2
 
     private StandingPortal? _portal;
     private double? _portalContactAt;
+    private double _portalCastUntil;   // presses before this are ignored (the cast's lock_cancelling end)
     private bool _portalEntered;
     private readonly List<(double At, uint Id)> _portalLists = [];
     private (uint Id, (int X, int Y) Stop, double Arrive)? _portalWalk;
@@ -94,6 +95,11 @@ public sealed partial class InstanceSessionPoe2
     {
         string how = scroll is null ? "0xd0" : "Portal Scroll";
         if (LeavingTo is not null || _playerLife <= 0 || _portalContactAt is not null) return [];
+        if (now < _portalCastUntil)
+        {
+            PortalLog?.Invoke($"{how}: ignored, the cast is still locked ({_portalCastUntil - now:0.00} s left)");
+            return [];
+        }
         if (Poe2TownPortals.TownFor(_area, _waypoints) is not { } town)
         {
             PortalLog?.Invoke($"{how}: no portal from {_area?.Id ?? "this area"} (a town, or no town of its act is served)");
@@ -117,6 +123,7 @@ public sealed partial class InstanceSessionPoe2
         var (x, y) = Walk.Cell(now);
         Walk.Place(x, y, now);
         _portalContactAt = now + (TownPortalCast ? TownPortalPoe2.ContactSeconds : 0);
+        _portalCastUntil = TownPortalCast ? now + TownPortalPoe2.CastLockSeconds : 0;
         PortalLog?.Invoke($"{how}: casting a portal to {town.Id} at ({x}, {y})");
         if (TownPortalCast)
             sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x, y, TownPortalPoe2.CastSkillId, MonsterActionFlags));

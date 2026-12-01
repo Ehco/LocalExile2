@@ -19,6 +19,12 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>The cast: the player's basic action BasicTownPortal (Character.ot <c>basic_action</c>, ActionTypes row 512,
 /// HASH16 38745 → Actor skill <see cref="CastSkillId"/>), its timeline townportal_base.atl "portal_unarmed_01":
 /// lock_cancelling 0–2.21 s, the event "contact" at 1.5 s.</item>
+/// <item>The C→S 0xd0 builder <c>0x1421236f0</c> checks <c>+0x8c08</c> of its object (the game-state object whose
+/// <c>+0x188</c> is the local player and <c>+0x1a8</c> the connection); that byte is written by the S→C 0x96 case of
+/// the dispatcher <c>0x1421160a0</c> (<c>0x14211618a</c>) and by <c>0x14173b2a0</c> / <c>0x14173b8f0</c> /
+/// <c>0x14173bcb0</c> / <c>0x14173c1c4</c>, and also gates the skill-use builder <c>0x14211ef20</c>
+/// (<c>0x14211ef60</c>): an input lock, never set by an action. So the client sends 0xd0 for every press during the
+/// cast.</item>
 /// </list>
 /// </summary>
 public static class TownPortalPoe2
@@ -30,11 +36,18 @@ public static class TownPortalPoe2
     /// <summary>S→C 0xb2: the portal list.</summary>
     public const ushort ListId = 0xb2;
 
-    /// <summary>The player's BasicTownPortal basic action as an Actor skill id: ActionTypes HASH16 38745 &amp; 0x3fff.</summary>
-    public const uint CastSkillId = 38745 & 0x3fff;
+    /// <summary>The player's BasicTownPortal basic action as an Actor skill id: ActionTypes HASH16 38745 (0x9759) with
+    /// bit 29 (<see cref="ActorSkillsPoe2.BasicActionId"/>), 0x20009759. The earlier 0x1759 (PoE1's &amp; 0x3fff) named no
+    /// skill of the Actor, and the client dropped the 0x1c8: no cast played (live 2026-11-30).</summary>
+    public const uint CastSkillId = ActorSkillsPoe2.BasicActionFlag | 38745;
 
     /// <summary>When the cast's "contact" event plays (townportal_base.atl), in seconds: the portal opens then.</summary>
     public const double ContactSeconds = 1.5;
+
+    /// <summary>The end of the cast's lock_cancelling window (townportal_base.atl, 0 to 2.2097 s): no other action cuts
+    /// the cast before it. The client's 0xd0 builder has no cast check of its own (its <c>+0x8c08</c> is an input lock
+    /// set by S→C 0x96, not by the cast), so the server ignores a press until then.</summary>
+    public const double CastLockSeconds = 2.2097136974334719;
 
     /// <summary>The portal's item: a Portal Scroll used from the inventory opens the same portal (one is spent).</summary>
     public const string PortalScrollType = "Metadata/Items/Currency/CurrencyPortal";
