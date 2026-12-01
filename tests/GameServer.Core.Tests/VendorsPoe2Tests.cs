@@ -18,12 +18,15 @@ public class VendorsPoe2Tests
     static readonly Poe2Items.ItemType Plate = Gear("Metadata/Items/Armours/BodyArmours/FourBodyStr2", 5, "Body Armour", 11, 60);
     static readonly Poe2Items.ItemType Hybrid = Gear("Metadata/Items/Armours/BodyArmours/FourBodyStrDex1", 6, "Body Armour", 4, 55);
     static readonly Poe2Items.ItemType Ring = new("Metadata/Items/Rings/FourRing1", 7, "Iron Ring", 0x2007, 1, 1, 1, 7, ["Base", "Mods"], ClassName: "Ring", Gold: 1000);
+    // The gamble bases as the data has them: BaseItemTypes InheritsFrom Metadata/Items/Item, whose .it is Base alone (no
+    // .it of their own), so Base is their only component.
     static readonly Poe2Items.ItemType BodyGamble = new("Metadata/Items/Armours/BodyArmours/FourBodyStrGamble", 8, "Random Body Armour", 0x2008, 2, 3, 1, 8,
-        ["Base", "Mods"], ClassName: "HiddenItem", Gold: 350, Unsellable: true);
+        ["Base"], ClassName: "HiddenItem", Gold: 350, Unsellable: true);
     static readonly Poe2Items.ItemType RingGamble = new("Metadata/Items/Rings/FourRingGamble", 9, "Random Ring", 0x2009, 1, 1, 1, 9,
-        ["Base", "Mods"], ClassName: "HiddenItem", Gold: 1000, Unsellable: true);
+        ["Base"], ClassName: "HiddenItem", Gold: 1000, Unsellable: true);
     static readonly Poe2Items.ItemType SwordGamble = new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSwordGamble", 10, "Random One Handed Sword",
-        0x200a, 1, 3, 1, 10, ["Base", "Mods"], ClassName: "HiddenItem", Gold: 300, Unsellable: true);
+        0x200a, 1, 3, 1, 10, ["Base"], ClassName: "HiddenItem", Gold: 300, Unsellable: true);
+    static readonly Poe2Items.ItemType Gold = new(Poe2Items.GoldCoin, 15, "Gold", 0x200f, 1, 1, 1, 15, ["Base", "Stack"], MaxStack: 1000000);
     static readonly Poe2Items.ItemType Wisdom = new(Poe2Shops.ScrollOfWisdom, 11, "Scroll of Wisdom", 0x200b, 1, 1, 1, 11, ["Base", "Usable", "Stack"], MaxStack: 40, Gold: 25);
     static readonly Poe2Items.ItemType Life1 = new("Metadata/Items/Flasks/FourFlaskLife1", 12, "Lesser Life Flask", 0x200c, 1, 2, 1, 12, ["Base", "Mods", "Flask", "Charges"],
         Flask: new(1, 50, 0, 30, 60, 10), Gold: 30);
@@ -95,6 +98,27 @@ public class VendorsPoe2Tests
         // FourBodyStrGamble becomes FourBodyStr1/2, never the Str/Dex hybrid; Plate (11) needs the level.
         Assert.Equal([Cuirass.Id], Poe2Shops.GambleBases(Types, BodyGamble, 5).Select(t => t.Id));
         Assert.Equal([Cuirass.Id, Plate.Id], Poe2Shops.GambleBases(Types, BodyGamble, 11).Select(t => t.Id));
+    }
+
+    // Finn's window shows each gamble base as the data defines it (live 2026-12-01: "no stats, no requirements"): a
+    // HiddenItem with Base alone carries no Mods (item level, requirement, rarity, mods) and no Armour / Weapon values,
+    // so the client's tooltip has its name, art and price and nothing else. The blob is the type, the flags and the
+    // Base component with its price (Item.Payload), byte for byte.
+    [Fact]
+    public void A_gamble_line_is_its_base_alone_with_the_price()
+    {
+        var offer = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Finn", Types, 5, new Random(1), Mods).Single().Offers
+            .Single(o => o.TypeId == RingGamble.Id);
+        var priced = Poe2Shops.Priced(RingGamble, offer, Gold);
+
+        var amount = new GameServer.Core.Protocol.Login.LoginWriter();
+        InstanceProtocol.CompactUInt(amount, 1000);
+        var expected = new BlobWriter().U32(RingGamble.Hash).U16(0)
+            .U16(RingGamble.VisualIdentity).U8(0).U8(0).U16(0x80).U8(0)   // Base: art, flags (bit 7: a price)
+            .U8(0).U32(0).U8(1).U32(Gold.Hash)                             // PoE2's price record, one price: gold
+            .ToArray().Concat(amount.ToArray()).ToArray();
+        Assert.Equal(expected, priced.Payload());
+        Assert.Equal(["Base"], priced.Components);
     }
 
     [Fact]
@@ -186,5 +210,37 @@ public class VendorsPoe2Tests
                         Assert.NotEmpty(Poe2Shops.Gamble(types, type, level, new Random(1), mods)!.Payload());
                 }
             }
+    }
+
+    // With the real tables: Finn's lines are the HiddenItem gamble bases, Base alone (so their tooltips have no stats,
+    // as the data has it), while Renly's and Una's rolled lines are whole items like a drop: Mods (item level and
+    // requirement) and their base values (Armour or Weapon), the same items ground loot is made of.
+    [Fact]
+    public void Real_gamble_lines_are_base_only_and_the_other_vendors_lines_are_whole_items()
+    {
+        if (RealData() is not { } dir) return;
+        var types = Poe2Items.Load(Path.Combine(dir, "item-types.json"));
+        var mods = Poe2ModTable.Load(Path.Combine(dir, "mods.json"));
+
+        var gamble = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Finn", types, 10, new Random(1), mods).SelectMany(t => t.Offers).ToList();
+        Assert.NotEmpty(gamble);
+        Assert.All(gamble, o =>
+        {
+            Assert.Equal("HiddenItem", types[o.TypeId].ClassName);
+            Assert.Equal(["Base"], types[o.TypeId].Components);
+        });
+
+        var rolled = new[] { "Metadata/NPC/Four_Act1/Renly", "Metadata/NPC/Four_Act1/Una" }
+            .SelectMany(npc => Poe2Shops.Stock(npc, types, 10, new Random(1), mods)).SelectMany(t => t.Offers).Where(o => !o.Restock).ToList();
+        Assert.NotEmpty(rolled);
+        Assert.All(rolled, o =>
+        {
+            var type = types[o.TypeId];
+            Assert.Contains("Mods", type.Components);
+            Assert.Equal((byte)10, o.Item!.ItemLevel);
+            Assert.True(o.Item.RequiredLevel >= type.DropLevel);   // a magic line's mods can raise it
+        });
+        Assert.Contains(rolled, o => types[o.TypeId].Armour is not null);
+        Assert.Contains(rolled, o => types[o.TypeId].Weapon is not null);
     }
 }
