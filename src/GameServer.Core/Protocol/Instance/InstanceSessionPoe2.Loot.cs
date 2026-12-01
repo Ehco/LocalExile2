@@ -5,8 +5,12 @@ namespace GameServer.Core.Protocol.Instance;
 // Monster drops: items on the ground and their pickup into the main inventory (PORTING-POE2.md, wave 25).
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>How near (cells) the player walks to an item before it is picked up.</summary>
-    public const int PickupReach = 2;
+    /// <summary>How near (cells) the player walks to an item before it is picked up: the client's interaction distance of
+    /// a WorldItem target, 20 (0x14198e180: a target with the WorldItem component gets 0x14, 0x14198e1fb; WorldItem.ot's
+    /// InteractionAction sets no interaction_distance_override, which would raise it, 0x14198e233-0x14198e255). Live the
+    /// client picked items up from where it stood up to 17.9 cells away and stopped 19.4-19.9 cells short of farther
+    /// ones (PORTING-POE2.md, "The player's from-cell"); with 2 the server's estimate walked on to the item.</summary>
+    public const int PickupReach = 20;
 
     /// <summary>The main inventory's Inventories row (12 × 5).</summary>
     public const byte MainInventoryRow = 0;
@@ -73,19 +77,15 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A click on a ground item (C→S 0x1a5 with the interaction 0x2000c266 and the item as the target): echoed at once, as
-    // PoE1's server does, so that the client walks to it; the item is taken on arrival.
-    /// <summary>The leeway (cells) on the pick-up reach for the server's estimate of the player's cell.</summary>
-    public const double PickupSlack = 5;
-
+    // PoE1's server does, so that the client walks to it; the item is taken on arrival. The client walks only when the
+    // item is farther than its interaction distance, and only up to it: so does the estimate.
     private IReadOnlyList<byte[]> BeginPickup(uint id, UseSkillPoe2 use, double now)
     {
         CancelAttack(now);
         var ground = _groundItems[id];
         var from = Walk.Cell(now);
         double dx = ground.GridX - from.X, dy = ground.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
-        // The server's cell of the player can be a few off the client's: within PickupSlack more the client is taken to be
-        // in reach (a first click on an item right beside the player picked up nothing, live 2026-11-29).
-        double walk = distance <= PickupReach + PickupSlack ? 0 : distance - PickupReach;
+        double walk = Math.Max(0, distance - PickupReach);
         var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
         _pickup = new(id, from, stop, now, now + walk / _walkSpeed);
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, ground.GridX, ground.GridY, use.SkillId, use.Flags, id)];

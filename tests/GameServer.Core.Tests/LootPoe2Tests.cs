@@ -200,8 +200,8 @@ public class LootPoe2Tests
 
         var echo = session.Handle(Pick(id), 2);
         session.Handle(InstanceCombatPoe2Tests.Release, 2);   // the client lets go at once
-        // 3 cells from the item (the punch brought the player there): in reach with the slack for the server's estimate,
-        // so taken at once (live 2026-11-29 a first click beside an item took nothing).
+        // 3 cells from the item (the punch brought the player there): inside the client's interaction distance, so taken
+        // at once without a step (live 2026-11-29 a first click beside an item took nothing).
         var taken = session.Tick(2.01);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, start.X, start.Y, 210, 200, 0x2000C266, 0x0400, id),
@@ -212,6 +212,49 @@ public class LootPoe2Tests
             InstanceInventoriesPoe2.InventoryChange(1, 1, [], [new InventoryItem(entry.Id, 0, 0, ground.Item)])], taken);
         Assert.Equal("02FA" + id.ToString("X8") + "00000000" + "00" + "0000", Convert.ToHexString(taken[0]));
         Assert.Empty(session.GroundItems);
+    }
+
+    // A C→S 0x63 of the patched client: the direction and the client's own cell.
+    static byte[] Move(int dx, int dy, int x, int y)
+    {
+        var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
+        foreach (int v in new[] { dx, dy, x, y }) InstanceProtocol.CompactInt(w, v);
+        return w.U8(0).ToArray();
+    }
+
+    [Fact]
+    public void A_click_on_an_item_farther_than_the_interaction_distance_walks_only_up_to_it()
+    {
+        // The client's interaction distance of a WorldItem is 20 cells (0x14198e1fb): from 30 cells away it walks 10 and
+        // takes the item there (live: it stopped 19.4-19.9 cells short), so the estimate ends 20 cells from the item.
+        var (session, id, _) = Dropped();
+        session.Handle(Move(0, 0, 240, 200), 2);   // the client reports it stands at (240, 200)
+
+        var echo = session.Handle(Pick(id), 2);
+        session.Handle(InstanceCombatPoe2Tests.Release, 2);
+
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 240, 200, 210, 200, 0x2000C266, 0x0400, id),
+            echo.Single());
+        Assert.Empty(session.Tick(2.2));                     // 10 cells at 37 cells/s: on the way
+        var taken = session.Tick(2.3);
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(id), taken[0]);
+        Assert.Equal((230, 200), session.Walk.Cell(2.3));
+    }
+
+    [Fact]
+    public void A_click_on_an_item_within_the_interaction_distance_takes_it_where_the_player_stands()
+    {
+        // 15 cells: the client does not walk (live: items taken from up to 17.9 cells, the next report in the same cell),
+        // so the next action's from-cell stays the client's (before: the estimate walked to 2 cells from the item).
+        var (session, id, _) = Dropped();
+        session.Handle(Move(0, 0, 225, 200), 2);
+
+        session.Handle(Pick(id), 2);
+        session.Handle(InstanceCombatPoe2Tests.Release, 2);
+        var taken = session.Tick(2.01);
+
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(id), taken[0]);
+        Assert.Equal((225, 200), session.Walk.Cell(3));
     }
 
     [Fact]
