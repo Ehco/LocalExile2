@@ -103,12 +103,20 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>Whether a re-aim onto another monster during the held skill's action answers with S→C 0x1cb (env
-    /// <c>Game_POE2_HELD_RETARGET</c>; off unless "1"). Off by default: the message reaches the same Actor function as the
-    /// client's own re-aim outside lockstep, and changes only the action in progress (its target object dropped, its
-    /// cell moved). It cannot move the target highlight: the outline is drawn from the client's input target selector
+    /// <c>Game_POE2_HELD_RETARGET</c>; off unless "1"). Off, and it should stay off: the message reaches the same Actor
+    /// function as the client's own re-aim outside lockstep (0x141e69710), which drops the action's target object
+    /// (SetTargetEntity 0x141988680 with null) and hands the new cell to the action's vtable +0x128. For an ordinary
+    /// attack or spell that slot is the no-op 0x14010c9b0 (1,173 of the 1,213 action vtables, those with 0x14197b260 at
+    /// +0x50), and the target-dropped hook +0x580 is the no-op too (1,204 of 1,213; 0x141970f00, which keeps the old
+    /// target's position, is in 2). So the cast in progress stops following its monster and aims at its 0x1c8 cell (the
+    /// monster's cell when the cast began), and never at the new monster: worse on screen, while the server's own
+    /// release still goes at the first monster. The retarget that is real client behaviour is the next action's: the
+    /// next 0x1c8 names the new monster (SetTargetEntity from the 0x1c8 case, 0x14215970c), which the hold already
+    /// sends (live 2026-12-01: 54 of 54 repeats after a 0x1aa or a 0x1B continuation named the monster the client
+    /// named). It cannot move the target highlight either: the outline is drawn from the client's input target selector
     /// (<c>[[+0x1d0]+0x3f0]+0xa8</c>, SetTarget 0x1401a3510 → its vtable +0x168 0x1401a55f0 → Targetable 0x1417e96e0 /
-    /// 0x1417e9b00), which no server message sets. Not seen to fire live (gateway-retarget-session.log has no 0x1aa);
-    /// see PORTING-POE2.md, "Held retarget".</summary>
+    /// 0x1417e9b00), which no server message sets. No log has ever carried a 0x1cb (the 2026-11-30 "worse" session had
+    /// no 0x1aa at all: its stopped hold was the heavy stun, fixed since); see PORTING-POE2.md, "Held retarget".</summary>
     public static bool RetargetHeldActions { get; } = Environment.GetEnvironmentVariable("Game_POE2_HELD_RETARGET") == "1";
 
     /// <summary>This session's <see cref="RetargetHeldActions"/> (tests turn it on for one session).</summary>

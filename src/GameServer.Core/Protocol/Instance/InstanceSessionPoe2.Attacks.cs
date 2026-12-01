@@ -47,6 +47,10 @@ public sealed partial class InstanceSessionPoe2
         public double X, Y, Ux, Uy, Release, Flown, Length, Radius;
         public int PierceLeft, ChainsLeft, Minimum, Maximum, Stun;
         public bool FromPlayer = true;
+        // The monster the use named, and this arrow's place in its volley: at the release the volley turns to where
+        // the monster is then (ReleaseAim, InstanceSessionPoe2.Spells.cs).
+        public int? Target;
+        public int VolleyIndex, VolleyCount = 1;
         public readonly HashSet<int> Struck = [];
     }
 
@@ -146,12 +150,14 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var hit in hits.Take(1))
                 {
                     var (min, max) = AttacksPoe2.Damage(weapon, hit);
-                    foreach (var (ux, uy) in AttacksPoe2.Volley(aim, hit.Projectiles))
+                    var volley = AttacksPoe2.Volley(aim, hit.Projectiles);
+                    for (int k = 0; k < volley.Count; k++)
                         _skillProjectiles.Add(new SkillProjectile
                         {
-                            Ux = ux, Uy = uy, Release = contact, Length = AttackPoe2.RangedAttackRange,
+                            Ux = volley[k].X, Uy = volley[k].Y, Release = contact, Length = AttackPoe2.RangedAttackRange,
                             Radius = AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains,
                             Minimum = min, Maximum = max, Stun = hit.Stun,
+                            Target = monster, VolleyIndex = k, VolleyCount = volley.Count,
                         });
                 }
                 break;
@@ -294,6 +300,14 @@ public sealed partial class InstanceSessionPoe2
                 // It leaves from where the player is at its release.
                 var origin = Walk.Cell(p.Release);
                 (p.X, p.Y, p.FromPlayer) = (origin.X, origin.Y, false);
+                // A volley at a monster leaves towards where the monster is at the release, as the client's action
+                // aims at its target object (ReleaseAim).
+                if (p.Target is int t && t >= 0 && t < _monsters.Count)
+                {
+                    var at = MonsterCell(t, p.Release);
+                    var (ux, uy) = AttacksPoe2.Volley((at.X - origin.X, at.Y - origin.Y), p.VolleyCount)[p.VolleyIndex];
+                    (p.Ux, p.Uy) = (ux, uy);
+                }
             }
             double reach = Math.Min(p.Length, (now - p.Release) * ProjectileCellsPerSecond);
             bool done = reach >= p.Length;
