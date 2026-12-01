@@ -133,7 +133,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   the client's threshold, freeze and electrocution from spells, behind `Game_POE2_STUN_BAR=1`.
   Regular monsters fight with their whole skill set from `data/poe2/monster-skills.json` (cooldowns, casts,
   projectiles, mortars, slams, leaps, teleports, summons, Detonate Dead, curses; immobile monsters stay put, ranged
-  ones keep their range and step back; on-death explosions), behind `Game_POE2_MONSTER_SKILLS=1`.
+  ones keep their range and step back; on-death explosions), behind `Game_POE2_MONSTER_SKILLS=1`. How each skill's
+  effect is delivered (client-drawn projectiles and mortars, whose hits now name the firing action's clone; the Vile
+  Hag's server-placed blast; grounds; spawned objects still missing) is tabled in
+  [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md); the Flesh Larva's shell was not seen live
+  and is traced with `poe2-projectile-trace.js`.
   Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
   `Game_POE2_MONSTER_MODS=1` the allied auras, grounds on death and trails roll and act, and the magic and rare glow
   and a rare's size are sent.
