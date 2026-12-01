@@ -110,6 +110,7 @@ public sealed partial class InstanceSessionPoe2
     private void ArriveBosses()
     {
         _bosses.Clear();
+        _addObjects.Clear();
         if (BossTable.Count == 0 && _bossOverrides.Count == 0) return;
         for (int i = 0; i < _monsters.Count; i++)
         {
@@ -121,7 +122,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The creation blob of the i-th monster: a boss's with its current states.
-    private MonsterObjectPoe2 CurrentObject(int i) => _bosses.TryGetValue(i, out var b) ? b.Object : _monsters[i].Object;
+    private MonsterObjectPoe2 CurrentObject(int i) =>
+        _bosses.TryGetValue(i, out var b) ? b.Object : _addObjects.TryGetValue(i, out var add) ? add : _monsters[i].Object;
 
     // ---- The fight ---------------------------------------------------------------------------------------------------
 
@@ -284,7 +286,11 @@ public sealed partial class InstanceSessionPoe2
         }
         uint skillId = SkillIdOf(b, move.Effect);
         var hitTimes = contacts ?? [.. Enumerable.Range(0, Math.Max(1, move.Hits)).Select(h => now + delay + h * move.RepeatSeconds)];
-        var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move)) { HitTimes = hitTimes };
+        var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move))
+        {
+            HitTimes = hitTimes, Sequence = s.SwingSequence,
+            Shot = skill?.Flags?.Contains("base_is_projectile", StringComparer.Ordinal) == true,
+        };
         b.Current = cast;
         b.Ready[move] = now + move.CooldownSeconds;
         s.FreeAt = s.NextDecision = now + seconds;
@@ -295,7 +301,17 @@ public sealed partial class InstanceSessionPoe2
         foreach (double hitAt in cast.HitTimes) ScheduleBossHit(i, b, cast, hitAt);
         BossMoveLeavesGround(i, b, cast);   // wave 81: a ground skill's ground (InstanceSessionPoe2.GroundEffects.cs)
         if (move.Shape == BossShape.Summon && move.Variety is { } variety)
-            foreach (var m in ctx.Summon(variety, move.Count, aim, 8, now)) yield return m;
+        {
+            // A skill that summons at each contact of its clip (GeometryTrigger → its triggered summon, one monster each):
+            // one woken per contact, at that contact, handed to the move's OnSummoned.
+            if (move.HitPerContact && contacts is { Count: > 0 })
+                foreach (double contactAt in contacts.Take(Math.Max(1, move.Count)))
+                    ctx.Schedule(contactAt, t => MonsterAlive(i) && b.Fighting
+                        ? ctx.Summon(variety, 1, aim, 8, t, move.OnSummoned is { } woken ? (k, wt) => woken(ctx, cast, k, wt) : null)
+                        : []);
+            else foreach (var m in ctx.Summon(variety, move.Count, aim, 8, now,
+                move.OnSummoned is { } woken ? (k, wt) => woken(ctx, cast, k, wt) : null)) yield return m;
+        }
         if (move.Use is { } use) foreach (var m in use(ctx, cast)) yield return m;
     }
 
@@ -325,7 +341,8 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case BossShape.Cone:
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
-                    ? ctx.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), move.RadiusCells, move.AngleDegrees, cast.Damage, t) : []);
+                    ? ctx.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), move.RadiusCells, move.AngleDegrees, cast.Damage, t,
+                        cast.Shot ? cast.Sequence : null) : []);
                 break;
             case BossShape.Line:
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
@@ -464,6 +481,7 @@ public sealed partial class InstanceSessionPoe2
             _dormant[k] = true;
             _monsterLife[k] = 0;
             _usedCorpses.Add(k);
+            _addObjects.Remove(k);   // the next attempt creates it with its type's states again
             var s = _monsterStates[k];
             (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
             s.Walk.Stop(now);
@@ -485,8 +503,8 @@ public sealed partial class InstanceSessionPoe2
         variety is null ? [] : [.. Enumerable.Range(0, _monsters.Count).Where(k => _dormant[k] && string.Equals(_monsters[k].VarietyId, variety, StringComparison.OrdinalIgnoreCase))];
 
     // Wakes the k-th dormant monster at a cell: alive at full life, created (0x2f7, its hands), aggro; its own boss state
-    // when it is a boss.
-    internal IEnumerable<byte[]> WakeDormant(int k, (int X, int Y) cell, double now)
+    // when it is a boss; its Emerge unless the caller plays its entrance itself (emerge false).
+    internal IEnumerable<byte[]> WakeDormant(int k, (int X, int Y) cell, double now, bool emerge = true)
     {
         if (k < 0 || k >= _monsters.Count || !_dormant[k]) yield break;
         _dormant[k] = false;
@@ -501,7 +519,7 @@ public sealed partial class InstanceSessionPoe2
         (s.Aggro, s.NextDecision, s.FreeAt) = (true, now + DecisionSeconds, now);
         yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
         if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), InstanceSkillsPoe2.UnarmedType);
-        foreach (var m in WakeBasicAction(k, now)) yield return m;
+        if (emerge) foreach (var m in WakeBasicAction(k, now)) yield return m;
     }
 
     internal IEnumerable<byte[]> SetBossState(int i, string state, int value)
@@ -521,8 +539,10 @@ public sealed partial class InstanceSessionPoe2
     internal IEnumerable<byte[]> BossQuestFlags(IEnumerable<string> flags) => SetQuestFlags(flags);
 
     // A boss hit on the player when it stands in the area at time t: the action hit (0x1cd from the boss) and the damage
-    // (energy shield, life, the death screen).
-    internal IEnumerable<byte[]> BossHitPlayer(int i, Func<(int X, int Y), bool> inside, (int Min, int Max) damage, double now)
+    // (energy shield, life, the death screen). With shotSequence (a projectile skill's hit) the 0x1cd names that action's
+    // first detached clone (MonsterProjectileHit), else no action (kind 0x01).
+    internal IEnumerable<byte[]> BossHitPlayer(int i, Func<(int X, int Y), bool> inside, (int Min, int Max) damage, double now,
+        ushort? shotSequence = null)
     {
         if (_playerLife <= 0 || !MonsterAlive(i)) yield break;
         var player = Walk.Cell(now);
@@ -532,9 +552,31 @@ public sealed partial class InstanceSessionPoe2
         {
             MinimumDamage = damage.Min, MaximumDamage = Math.Max(damage.Min, damage.Max),
         };
-        foreach (var m in HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags,
-            InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: null),
-            DamagePlayer(Weakened(i, attack, now), now, i))) yield return m;
+        byte angle = InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y);
+        var hit = shotSequence is ushort sequence
+            ? MonsterProjectileHit(i, sequence, angle)
+            : InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, angle, sequence: null);
+        foreach (var m in HitOnPlayer(hit, DamagePlayer(Weakened(i, attack, now), now, i))) yield return m;
+    }
+
+    // ---- Monsters a fight woke that are no boss (a summon's adds): their states and basic actions ----------------------
+
+    // The creation object of a woken add whose states the fight set (Beira's wolves' "raising"); a boss keeps its own.
+    private readonly Dictionary<int, MonsterObjectPoe2> _addObjects = [];
+
+    /// <summary>Sets a StateMachine shared state of the k-th monster (a boss's through <see cref="SetBossState"/>): kept for
+    /// its creation blob while it is dormant, sent as a component update (0x2f9) once it is in the world. Nothing when its
+    /// type lacks the state or the value is unchanged. Eager: the state is set when called.</summary>
+    internal List<byte[]> SetMonsterState(int k, string state, int value)
+    {
+        if (_bosses.ContainsKey(k)) return [.. SetBossState(k, state, value)];
+        var o = _addObjects.TryGetValue(k, out var own) ? own : _monsters[k].Object;
+        if (o.State(state) is not int old || old == value && o.ServerSet.Contains(o.SharedStates!.ToList().IndexOf(state))) return [];
+        o = o.WithState(state, value);
+        _addObjects[k] = o;
+        int component = o.ComponentIndex("StateMachine");
+        if (component < 0 || _dormant[k]) return [];
+        return [InstanceProgressionPoe2.ComponentUpdate(MonsterId(k), (byte)component, o.StateMachineData())];
     }
 
     internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
@@ -566,6 +608,12 @@ public sealed partial class InstanceSessionPoe2
     internal (int X, int Y) BossSpawnOf(int i) => _bosses.TryGetValue(i, out var b) ? b.Spawn : MonsterCell(i, 0);
     internal uint BossSkillId(int i, string? effect) => _bosses.TryGetValue(i, out var b) ? SkillIdOf(b, effect) : ActorSkillsPoe2.FirstSkillId;
     internal bool WalkableCell(int x, int y) => _walkable?.Invoke(x, y) ?? true;
+    internal bool MonsterAliveInWorld(int k) => k >= 0 && k < _monsters.Count && !_dormant[k] && MonsterAlive(k);
+
+    // The named event's times (ms) in the clip the i-th boss plays for one of its skills (bosses.json Animation key).
+    internal int[]? BossSkillEventMs(int i, string effect, string eventName) =>
+        _bosses.TryGetValue(i, out var b) && b.Data?.Skills.FirstOrDefault(s => s.Id == effect)?.Animation is { } key
+            ? AnimationClips.KeyEventMs(_monsters[i].VarietyId, key, eventName) : null;
     internal void BossBusy(int i, double until)
     {
         var s = _monsterStates[i];
@@ -624,8 +672,10 @@ public sealed class BossContextPoe2
         _session.BossHitPlayer(Index, p => Dist(p, centre) <= radiusCells + InstanceSessionPoe2.AreaSlack, damage, at);
 
     /// <summary>The same in a cone from <paramref name="from"/> along <paramref name="direction"/>.</summary>
+    /// <paramref name="shotSequence"/>: the cone is a projectile skill's volley (<see cref="BossMoveCastPoe2.Shot"/>), whose
+    /// hit names that action's detached clone.
     public IEnumerable<byte[]> HitCone((int X, int Y) from, (double X, double Y) direction, double rangeCells, double halfAngle,
-        (int Min, int Max) damage, double at)
+        (int Min, int Max) damage, double at, ushort? shotSequence = null)
     {
         double cos = Math.Cos(halfAngle * Math.PI / 180), length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
         return _session.BossHitPlayer(Index, p =>
@@ -633,7 +683,7 @@ public sealed class BossContextPoe2
             double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy);
             if (d > rangeCells + InstanceSessionPoe2.AreaSlack) return false;
             return d <= InstanceSessionPoe2.AreaSlack || length == 0 || (dx * direction.X + dy * direction.Y) / (d * length) >= cos;
-        }, damage, at);
+        }, damage, at, shotSequence);
     }
 
     /// <summary>The same on the segment <paramref name="from"/> â†’ <paramref name="to"/>, <paramref name="widthCells"/> either side.</summary>
@@ -653,8 +703,10 @@ public sealed class BossContextPoe2
         _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now);
 
     /// <summary>Wakes up to <paramref name="count"/> dormant monsters of <paramref name="variety"/> (pre-placed by the
-    /// Gateway from <see cref="BossScriptPoe2.Adds"/>) on walkable cells round <paramref name="around"/>.</summary>
-    public IEnumerable<byte[]> Summon(string variety, int count, (int X, int Y) around, double radiusCells, double now)
+    /// Gateway from <see cref="BossScriptPoe2.Adds"/>) on walkable cells round <paramref name="around"/>. With
+    /// <paramref name="onWoken"/> each woken monster (its index, the time) is handed to it in place of its Emerge.</summary>
+    public IEnumerable<byte[]> Summon(string variety, int count, (int X, int Y) around, double radiusCells, double now,
+        Func<int, double, IEnumerable<byte[]>>? onWoken = null)
     {
         var pool = _session.DormantOf(variety);
         var sent = new List<byte[]>();
@@ -667,11 +719,39 @@ public sealed class BossContextPoe2
                 var c = ((int)Math.Round(around.X + Math.Cos(angle) * r), (int)Math.Round(around.Y + Math.Sin(angle) * r));
                 if (Walkable(c.Item1, c.Item2)) { cell = c; break; }
             }
-            sent.AddRange(_session.WakeDormant(pool[n], cell, now));
+            sent.AddRange(_session.WakeDormant(pool[n], cell, now, emerge: onWoken is null));
             _session.NoteWoken(Index, pool[n]);
+            if (onWoken is not null) sent.AddRange(onWoken(pool[n], now));
         }
         return sent;
     }
+
+    /// <summary>A shared state of the k-th monster (a woken add's; see <see cref="InstanceSessionPoe2.SetMonsterState"/>).</summary>
+    public IEnumerable<byte[]> SetMonsterState(int k, string state, int value) => _session.SetMonsterState(k, state, value);
+
+    /// <summary>A basic action (an .ot <c>basic_action</c>: a stance change) of the k-th monster, which is busy for
+    /// <paramref name="seconds"/>; nothing when its variety does not declare it.</summary>
+    public IEnumerable<byte[]> BasicAction(int k, string action, double now, double seconds) =>
+        _session.PlayBasicAction(k, action, now, seconds).ToList();
+
+    /// <summary>Keeps the k-th monster from deciding until <paramref name="until"/>.</summary>
+    public void MonsterBusy(int k, double until) => _session.BossBusy(k, until);
+
+    /// <summary>Whether the k-th monster is alive and in the world.</summary>
+    public bool MonsterAlive(int k) => _session.MonsterAliveInWorld(k);
+
+    /// <summary>The times (seconds after the action's start, at the clip's own rate) of a named event of the clip the boss
+    /// plays for one of its skills (GrantedEffects Id), from data/poe2/animation-clips.json; null when the data has none.</summary>
+    public IReadOnlyList<double>? SkillEventSeconds(string effect, string eventName) =>
+        _session.BossSkillEventMs(Index, effect, eventName) is { } ms ? [.. ms.Select(t => t / 1000.0)] : null;
+
+    /// <summary>The length (seconds) of a named clip of the k-th monster's variety (all its AOFiles agreeing), or null.</summary>
+    public double? ClipSeconds(int k, string clip) =>
+        _session.AnimationClips.ClipLengthMs(_session.MonsterAt(k).VarietyId, clip) is int ms ? ms / 1000.0 : null;
+
+    /// <summary>The length (seconds) of the clip the k-th monster plays for an ACT key of its creation stance, or null.</summary>
+    public double? KeySeconds(int k, string key) =>
+        _session.AnimationClips.KeyLengthMs(_session.MonsterAt(k).VarietyId, key) is int ms ? ms / 1000.0 : null;
 
     /// <summary>Wakes the variety the fight continues with (<see cref="BossScriptPoe2.NextVariety"/>, or
     /// <paramref name="variety"/>) at the boss's cell.</summary>

@@ -8986,6 +8986,53 @@ only the arm lift and "Rotten!" of the rune field (Revive → `raise_01`) while 
 cone and the expanding cone now time from their clips' first contact (charged_cleave_01 1210 ms, ice_nova_01 641 ms). Her hits should Chill and Freeze: the framework's hits carry no ailment on the player yet (needs player
 ailments). Where the client draws the runes, and whether it matches the server's random spots, is to see live.
 
+**How Beira's skills reach the client** (her second live fight, 2026-12-01 14:26, `logs\gateway.log` and the observer
+`logs\combat-client-20261201b.log`: she moved and played every clip, but no runes, shards, spears or rising wolves were
+seen). Her Actor skill ids are bosses.json order from `0x102` (`0x104` HagBossIceShard, `0x105` the barrage, `0x110`
+GTCarrionCroneWolfSummon, `0x115` the targeted spike field, `0x117` CTS1BossFightStart). What each one is in the data
+and what the client did with it:
+- *Ice shards* (`0x104`, `monster_projectile_spell`, stat set 6746: `base_number_of_projectiles` 13,
+  `monster_projectile_variation` 1006, `distribute_projectiles_over_contact_points`): the client built its
+  MonsterProjectileSpell action (id `0x8227`, factory at `0x14144a49f`, vtable `0x143486888`: `+0x7b8` OnContact →
+  `0x141b190f0`, the same ProjectileAction path as the larva's mortar) and fired all 13 `contact` events of
+  charged_cleave_01 (1210–1318 ms), yet no shard was drawn: the same gap as the Flesh Larva's shell, where the static
+  chain shows no gate on our messages. The server now names the volley's detached clone on the shard hit (kind `0x31`,
+  the action's sequence, index 2: `BossMoveCastPoe2.Shot` from the skill's `base_is_projectile`), as every monster
+  projectile's hit; the drawing needs `poe2-projectile-trace.js` live.
+- *Ice spears* (`0x105`, HagBossIceSpearBarrage, `empty_action_spell`, stat set 6747 empty): the clip and its
+  `on_IceSpearCombo.ao` play; the spears are HagBossIceSpear (6967, `monster_projectile_spell`, no Animation), which no
+  stat of the barrage triggers, so the server's AI fires them. How a server makes a client draw a triggered projectile is
+  not found: the candidate S→C `0x1fb` (reader `0x141f795a0`: object header, u16 ActionTypes id `+0x20`, u32 skill id
+  `+0x24`, u16 sequence `+0x28`, u8 detach index `+0x2a`, u16-length byte blob `+0x30` via `0x141f5bfa0`; Actor case
+  `0x14215a39b`) finds the actor's detached action with that sequence and index (list `+0x270`) or creates one for the
+  skill (`0x141e97b30`, flags `+0x142` |= `0x80`), detaches it (`0x141987cd0`) and hands it the blob (vtable `+0x418`),
+  but MonsterProjectileSpell's `+0x418` is the empty `0x14010c9b0`: it would create the clone the spear hits name, not
+  the spears. Not sent.
+- *Spike fields* (`0x10c` / `0x115`, `geometry_trigger`): GrantedEffects `+0x9b` (skill_behaviour_variation) 1164 /
+  1175 are GeometryTrigger rows 508 / 519, whose GrantedEffect is SOCarrionCroneIceSpike (5936, `spawn_object`,
+  variation 1044 → SpawnObject row 66, register name `my_icicles` → MiscObjects 428 `CarrionCroneIceSpike`, type
+  `Metadata/Effects/Spells/monsters_effects/Act1_FOUR/CarrionCrone/IceSpike`: its MiscObjects EffectHASH32 0x756196c7 is
+  that path's type hash). The rows' further columns (1164: 10, 1000, 4, 2, 125, 20; 1175: 6, 1000, 1, 4, 45, 0) are not
+  decoded (the schema's names stop matching after GrantedEffect). IceSpike.ot `extends "nothing"` with only Animated
+  (`serialise_animation_progress`, IceSpike.ao `offering_start_01`, contact 0.2 s) and StateMachine (`define_timer
+  thrust`): no Positioned, so the creation blob's place is not known, and the client has its own
+  `SpawnObject::PlaceObject` (its error string `0x143450c60`, used by `0x141afad50` / `0x141afb070`). Not sent; the runes'
+  hits stay the server's circles (`ScatterCircles`).
+- *Wolves rising* (`0x110`, GeometryTrigger 1166 → SSMCarrionCroneRaiseWolves, `alternate_minion` 1051,
+  `number_of_monsters_to_summon` 1; the row's first count 5): raise_freeze_01 has five `contact`s (400–800 ms, all fired
+  live), `stop_beams` 2424 and `revive_wave` 3634 ms. RottenWolfHagSummonedDead is created in its Stance `stance5`
+  (WolfZombie.act: Idle `underground_idle_01`), whose `ChangeToStance4` is `raise_01` (2.5 s); stance4's
+  `ChangeToStance2` is `revive_01` (3 s) into stance2 (run_01). WolfSummonedDead.ot declares Emerge, ChangeToStance2 and
+  ChangeToStance4 and the shared state `raising` (`on_or_create_state_raising_1` adds the corpse beam from her,
+  `wolf_corpseBeam.epk`; `_0` removes it). Live, all four wolves were created at the action's start with no action:
+  they appeared buried. Now (`RaiseWolf`, `BossMovePoe2.OnSummoned`): one wolf per contact (5 of the 6 kept back),
+  each with `raising` 1 and ChangeToStance4 at once, `raising` 0 at her `stop_beams`, ChangeToStance2 at her
+  `revive_wave`, and it fights after revive_01. Which event the server's AI ties each step to is inferred from the
+  event names and order (the AI file is server-side).
+- *Not traced*: HagExpandingConeTest (`expanding_cone_waves`), GTCarrionCroneFrostWaves (GeometryTrigger 1174 →
+  MDCarrionCroneWave, `move_daemon`: `InvisibleFireMoveDaemonCarrionCroneWave.ot`), EGCarrionCroneCorpseDetonate
+  (`execute_geal`); none was used in this fight.
+
 **Spell damage.** The spell moves (Beira's spear, shards, cone, runes, nova and detonation; the Brambleghast's orb; the
 Rotten Druid's mortars; Asinia's runes, bone cone and bone storm; the King's projectiles and spore bomb; Candlemass's
 breath and candle mortar; the Putrid Wolf's breath and moonbeams) hit for the monster spell formula B3 matched against

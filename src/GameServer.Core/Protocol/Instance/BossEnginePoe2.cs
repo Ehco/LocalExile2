@@ -51,6 +51,12 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>Summon: the variety woken (pre-placed dormant by the Gateway from <see cref="BossScriptPoe2.Adds"/>) and how many.</summary>
     public string? Variety { get; init; }
     public int Count { get; init; } = 1;
+    /// <summary>
+    /// A summon move whose skill triggers its summon once per "contact" of its clip (with <see cref="HitPerContact"/>:
+    /// Beira's GTCarrionCroneWolfSummon, raise_freeze_01's five contacts, each summoning one wolf) hands each woken
+    /// monster (its index) to this at its contact time, instead of the woken monster's Emerge (the framework's default).
+    /// </summary>
+    public Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? OnSummoned { get; init; }
     /// <summary>Custom (or extra) behaviour after the action is sent; its messages go out at once.</summary>
     public Func<BossContextPoe2, BossMoveCastPoe2, IEnumerable<byte[]>>? Use { get; init; }
 
@@ -93,6 +99,14 @@ public sealed record BossMoveCastPoe2(BossMovePoe2 Move, uint SkillId, (int X, i
     /// <summary>When each of its hits lands: <see cref="HitAt"/> + k × the move's RepeatSeconds for its Hits, or the
     /// clip's contact events for a <see cref="BossMovePoe2.HitPerContact"/> move.</summary>
     public IReadOnlyList<double> HitTimes { get; init; } = [HitAt];
+
+    /// <summary>The action sequence the move's 0x1c8 carried (the hits of a projectile skill name its detached clone).</summary>
+    public ushort Sequence { get; init; } = InstanceSkillsPoe2.ServerActionSequence;
+
+    /// <summary>Whether the move's skill fires projectiles (its stat set's <c>base_is_projectile</c>: Beira's
+    /// HagBossIceShard): its hits name the action's first detached clone, as every monster projectile's
+    /// (<c>MonsterProjectileHit</c>), so the client plays them with the action that fired the shards.</summary>
+    public bool Shot { get; init; }
 }
 
 /// <summary>A phase of a fight: entered when the boss's life falls to <paramref name="EnterBelow"/> of its maximum (the
