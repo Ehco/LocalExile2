@@ -6,10 +6,15 @@ signature (PORTING-POE2.md, wave 30).
 Every C->S message class is built by a caller of 0x14211fa00 (the send helper) that stores the message id in a u16 of
 the class and its vtable in the class's first qword (HANDOFF-POE2.md, "RE notes"). For each call site this walks back
 through the builder's code for the last u16 store of an immediate (the id) and the last vtable `lea` (an .rdata
-address), then finds the vtable's writer: the slot whose code starts with `movzx ecx, word ptr [rcx+8]; call htons`
-(the id goes out first), and lists its writes in code order: a number is a raw write of that many bytes (0x142197fb0,
+address), then takes the vtable's writer: slot 1, the one the send helper calls (`call [rax+8]` in 0x14212f0f0 on
+build 26744644), and lists its writes in code order: a number is a raw write of that many bytes (0x142197fb0,
 r8d bytes), `u32` the big-endian u32 writer (0x141cfc050), `wstr` the UTF-16 string writer, `c<addr>` another call.
 Writers that loop or branch show their writes once, in code order.
+
+Wave 108: the writer used to be the first slot whose first 8 instructions load the id and call htons. A writer with a
+longer prologue was missed and another slot taken (slot 5 for wire 0x358 and 0x362: "2 1 4 1" and "2 1 4 1 1", while
+the client sends u16-counted blobs); 0x2a, 0x55, 0x67, 0x74, 0x102, 0x2c4 and wire 0x306 / 0x313 had the same fault.
+The addresses below are build 26744644's (PoE2 0.5.5e had send 0x14211fa00, raw 0x142197fb0, htons 0x142e89fa0).
 """
 import struct
 import sys
@@ -18,9 +23,9 @@ import numpy as np
 
 from pe2 import BASE, SECTIONS, _text, _tv, _tvs, disasm, func_bounds, md, read, rip_target
 
-SEND = 0x14211fa00
-RAW, U32W = 0x142197fb0, 0x141cfc050
-HTONS = 0x142e89fa0   # the import slot the writers call first (ntohs/htons)
+SEND = 0x14212f0f0
+RAW, U32W = 0x1421a8400, 0x141cfc050
+HTONS = 0x142e9dfa0   # the import slot the writers call first (ntohs/htons)
 RDATA_LO, RDATA_HI = BASE + SECTIONS['.rdata'][0], BASE + SECTIONS['.rdata'][0] + SECTIONS['.rdata'][1]
 TEXT_LO, TEXT_HI = BASE + _tv, BASE + _tv + _tvs
 
@@ -59,6 +64,9 @@ def builder_facts(site):
 
 
 def writer_of(vtable):
+    # The send helper serialises through slot 1.
+    f = struct.unpack('<Q', read(vtable + 8, 8))[0]
+    if TEXT_LO <= f < TEXT_HI: return f
     for slot in range(16):
         f = struct.unpack('<Q', read(vtable + slot * 8, 8))[0]
         if not TEXT_LO <= f < TEXT_HI: continue
