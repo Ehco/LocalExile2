@@ -400,6 +400,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
 | `0xb2` | same | `0x142165270` (vtable `0x143521b48`; dispatcher case `0x1421337c2`, handler `0x142141b30`): u8, u8 flags, u8, u8, u32 device, u16, u8, u8, u8 n, n × (u32 portal, u16 area; if area: u16 variation, u8, u8, u8, wstr owner, u16-length string) | added with the town portal (PoE1's `0x8f`); not seen live |
 | `0x1f2` | same | `0x1421962c0` (world, vtable `0x143522cd8`): object header, u16 NPCs row (speaker), u16 NPCTextAudio row, u32 delay ms, u8 mode, u8 interrupt, u32 bone hash | added with the barks (below); not seen live |
+| `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
 
 `0x1cb` (a new aim for the action in progress, "held retarget" in PORTING-POE2.md): reader `0x141f789d0` (vtable
 `0x1434fe530`): object header, u16 action sequence, i32 x, i32 y (absolute cell), big-endian. The Actor handler's case
@@ -518,6 +519,13 @@ row's chance (`_14`, +0x7a, percent), a line with a priority (`_7`, +0x3a) waits
 (`0x14168c7a0`) and is dropped instead in mode 1 when it would have to wait, interrupt set fades out lower-priority
 lines (`0x14168ca70`), and the row's Id is kept for its `_8` ms (+0x3e, `0x14168dbb5`; the barks' 100000) so that a
 repeat within that time is dropped (`0x14168d5b4`). See [poe2-npcs.md](poe2-npcs.md) ("Barks").
+
+`0x2e5` (a vendor says its line for an event; the vendor lines in [poe2-npcs.md](poe2-npcs.md) "Barks"): the per-player
+dispatcher `0x1421160a0` (case `0x14211a41e`, its third jump table `0x14211aa40` / `0x14211ab38` from `0x261`) looks the object
+up (0: the NPC in dialogue, `+0x81d8`) and calls the instance's slot `+0x230` (`0x14168e570`, at `0x1430f7458` /
+`0x1433b2838`) with the u16 kind, which plays the NPC's NPCVendorDialogue row for it. The client plays the open, close
+and buy kinds (the vendor window `0x140612f30` / `0x140613160`, the buy callback `0x14064f640`); the server sends sell (1)
+and buyback (7).
 
 `0x6d` (the death panel, wave 107): reader `0x142163fe0`, wave 23's layout (u8 `+0x10`; flags bit 0 `+0x1a`, bit 1
 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). Which flags show "Resurrect in Town" (ClientStrings 757) and "in

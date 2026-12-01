@@ -49,8 +49,14 @@ public sealed partial class InstanceSessionPoe2
         _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)Math.Max(0, gold));
         ItemsChanged();
         ProgressChanged();
-        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, Math.Max(0, gold))])];
+        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, Math.Max(0, gold))]), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Sell)];
     }
+
+    // The vendor's line for a sale or a buyback (S→C 0x2e5; the client plays open, close and buy itself): the NPC's
+    // NPCVendorDialogue row for the event, picked by the client (Renly 2 Sell 12205, Finn 21 Sell 13313, Una 26 Sell 13414;
+    // no Act 1 vendor has a Buyback row, the client then says nothing). With the barks (Game_POE2_BARKS=0 turns both off).
+    private IEnumerable<byte[]> VendorLine(InstanceNpcsPoe2.VendorEvent kind) =>
+        Barks && _talkingTo != 0 ? [InstanceNpcsPoe2.VendorDialogue(_talkingTo, kind)] : [];
 
     // Sold items join the Buyback list (the oldest past BuybackLimit go); with the window open its Buyback tab is laid
     // out again (0xde manager 1).
@@ -215,7 +221,8 @@ public sealed partial class InstanceSessionPoe2
         }
         ProgressChanged();
         ItemsChanged();
-        return [shown, change, GoldMessage()];
+        return line.Sold is not null ? [shown, change, GoldMessage(), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Buyback)]
+            : [shown, change, GoldMessage()];
     }
 
     // The dialogue's end closes the buy window too (the Buyback list stays for the next one).
