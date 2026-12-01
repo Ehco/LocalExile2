@@ -1369,6 +1369,16 @@ player walk to the monster and punch. Nothing is hit yet (wave 22).
   case `0x142106d28`). Without it the picker is empty whatever the Actor has.
   - u8 route, u8 merge (0 replaces the list `0x1421386c0`; else updates
     `0x142138af0`), u8 count;
+  - on build 26744644 the local player's case is `0x142116218`: merge 0 →
+    `0x142148000` (clears the list at `+0x140`, inserts each entry in id
+    order), else `0x142148430`, which binary-searches each entry by id and
+    only overwrites the one it finds. An id the list lacks is copied to the
+    vector's end without growing it: lost. Both then refresh the bar
+    (`0x1421246e0`). So a skill learned in a session (a cut gem, a weapon's
+    first skill) needs the full list; with a merge it stayed off the bar and
+    the picker until the next area (live 2026-11-30). The session keeps the
+    ids the client's list holds (`SkillListUpdate`): a merge when it has them
+    all, else the full list with the new ones added;
   - count × 64-byte entries: u32 id, u8, five bytes of slot bits (bit n = bar
     slot n; slot 0 is the left mouse button), u8 × 3, 3 bytes, 24, 24.
 
@@ -2188,12 +2198,16 @@ Auth op `set_gems` (`Character.Gems`), `scripts/re/poe2/gems.py`,
   u8. **Open:** what `+0x8c` is (`Poe2Gems.Resolve` tries the BaseItemTypes
   row, the HASH32, the SkillGems row and the GemEffects row, in that order) and
   the field order on the wire (the builders' store order is assumed).
-- **The server** (`CutGem`): the uncut gem leaves the inventory (`0xde`), the
+- **The server** (`CutGem`): the uncut gem leaves its inventory (`0xde`; the
+  main inventory or a stash tab: the window sends the inventory of the item it
+  was opened on, live 2026-11-30 `005F 00 900D0738 00000800 00000005` from
+  stash tab 0, which the server ignored while it took the main inventory only), the
   gem becomes an item of the skill slots (`0xde` to inventory 63; SkillGem
   data as PoE1's: i32 experience, u32 variant, u8 flags, u16 — not verified on
   the PoE2 reader), its skill joins the Actor (**S→C `0x2f9` to component 8,
   the Actor: u8 flags `0x08` then the whole skill list**, the update path of
-  `0x142149510`, wave 21; not seen live) and the picker (`0x66` merge). Skill
+  `0x142149510`, wave 21; not seen live) and the picker (`0x66` in full: a
+  merge cannot add an entry, see "The skill picker's list" above). Skill
   ids: `0x112` + slot. The gems are saved (`set_gems`, row | level << 16 |
   slot << 24) and come back as skills on entering. Supports and spirit gems
   are refused (no socket model yet). **A new character starts with its class's

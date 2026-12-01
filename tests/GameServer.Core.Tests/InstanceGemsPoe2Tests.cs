@@ -159,11 +159,63 @@ public class InstanceGemsPoe2Tests
         var reply = session.Handle(Cut((uint)RollingSlam.Row, MainInventory, item), 0);
 
         Assert.Equal(["00DE", "00DE", "02F9", "0066"], Ids(reply));
-        Assert.Equal(InstanceProtocolPoe2.SkillList([(InstanceGemsPoe2.FirstGemSkillId, 0)], merge: true), reply[^1]);
+        Assert.Equal(FullListWithGem(), reply[^1]);
         Assert.Empty(session.MainInventory);
         Assert.Equal(RollingSlam.Hash, Assert.Single(session.SkillSlots).Item.TypeHash);
         Assert.Equal([Poe2Gems.Encode(589, 1, 0)], session.Gems);
         Assert.Equal([Poe2Gems.Encode(589, 1, 0)], Assert.Single(saved));
+    }
+
+    // The skill list the client holds after the gem's skill joined it: the starting skills and the gem's, in full.
+    static byte[] FullListWithGem() => InstanceProtocolPoe2.SkillList(
+        [.. WarriorSkills.Select(s => s.Id).Append(InstanceGemsPoe2.FirstGemSkillId).Order().Select(id => (id, 0UL))]);
+
+    // A 0x66 merge only updates entries the client's list has (0x142148430 on build 26744644): a learned skill needs the
+    // full list, or it stays off the skill bar and the picker until the next area (live 2026-11-30). Once listed, its
+    // changes (a bind, C→S 0x5c) are merges again.
+    [Fact]
+    public void A_learned_skill_reaches_the_skill_list_in_full_then_by_merges()
+    {
+        var session = InWorld();
+        var entering = session.EnterWorld();
+        Assert.Equal(InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => s.Id).Order().Select(id => (id, 0UL))]),
+            entering.Single(m => Convert.ToHexString(m, 0, 2) == "0066"));
+
+        var cut = session.Handle(Cut((uint)RollingSlam.Row, MainInventory, session.MainInventory.Single().Id), 0);
+        var list = cut.Single(m => Convert.ToHexString(m, 0, 2) == "0066");
+        Assert.Equal(0, list[3]);   // merge byte 0: the full list
+        Assert.Equal(FullListWithGem(), list);
+
+        uint gem = InstanceGemsPoe2.FirstGemSkillId;
+        var bind = session.Handle(Convert.FromHexString("005C0003" + gem.ToString("X8")), 1);
+        Assert.Equal(InstanceProtocolPoe2.SkillList([(gem, 1UL << 3)], merge: true), Assert.Single(bind));
+    }
+
+    // Engraving an uncut gem kept in the stash: the window sends the stash tab's inventory (live 2026-11-30:
+    // 005F 00 900D0738 00000800 00000005, unanswered then). The gem leaves the tab, the stash is saved with the
+    // inventory, and the skill is granted as from the main inventory.
+    [Fact]
+    public void An_uncut_gem_in_the_stash_is_cut()
+    {
+        const uint Tab0 = 0x800;
+        var moves = new List<IReadOnlyList<SavedItem>>();
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: WarriorSkills);
+        var saved = new List<IReadOnlyCollection<int>>();
+        var session = new InstanceSessionPoe2(player, itemTypes: Types, gemTable: Table, onGems: saved.Add,
+            stash: [new(Tab0, 2, 3, UncutOne.Hash, 1)], onStashMove: (_, stash) => moves.Add(stash));
+        session.Handle(AreaGenerated, 0);
+        uint item = session.StashTab(0).Single().Id;
+
+        var reply = session.Handle(Cut((uint)RollingSlam.Row, Tab0, item), 0);
+
+        Assert.Equal(["00DE", "00DE", "02F9", "0066"], Ids(reply));
+        Assert.Equal(FullListWithGem(), reply[^1]);
+        Assert.Empty(session.StashTab(0));
+        Assert.Empty(session.SavedStash);
+        Assert.Empty(Assert.Single(moves));
+        Assert.Equal(RollingSlam.Hash, Assert.Single(session.SkillSlots).Item.TypeHash);
+        Assert.Equal([Poe2Gems.Encode(589, 1, 0)], Assert.Single(saved));
+        Assert.Contains(session.PlayerSkills, s => s.Id == InstanceGemsPoe2.FirstGemSkillId);
     }
 
     // Gemcutting a socketed gem sends 0x60 with the skill slots' inventory and the gem's item (live 2026-11-29: Unearth's

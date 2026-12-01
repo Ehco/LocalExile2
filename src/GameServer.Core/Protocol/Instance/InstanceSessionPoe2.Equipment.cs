@@ -217,7 +217,8 @@ public sealed partial class InstanceSessionPoe2
     // An item went into or out of an equipment row: the Actor's hands (0x324), the skills whose record changed (an Actor
     // update removing them, then one adding them again: an update's removals run after its additions, 0x14219bbd0), what
     // the model wears with every skill's weapon check run again (0x2f9 to Inventories), the skill bar's entries for the
-    // changed skills (0x66 merge), and the stats (0x1d3, with the energy shield pool when its maximum moved).
+    // changed skills (0x66: a merge, or the full list for a new one), and the stats (0x1d3, with the energy shield pool
+    // when its maximum moved).
     private IReadOnlyList<byte[]> EquipmentChanged()
     {
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
@@ -254,7 +255,8 @@ public sealed partial class InstanceSessionPoe2
         if (SendEquipmentLook) messages.Add(InstanceEquipmentPoe2.Worn(PlayerId, WornLooks(empty: true, hands: true), [.. _clientSkills.Order()]));
         // A skill that is gone keeps its place on the skill bar (the client keeps the skill, greyed): the wand's Chaos Bolt
         // was missing from the bar after the wand came off and went back on (live 2026-11-29).
-        if (changed.Count > 0) messages.Add(InstanceProtocolPoe2.SkillList([.. changed.Select(s => (s.Id, SlotMask(s.Id)))], merge: true));
+        // A skill new to the client's list (the first time a weapon's skill comes) needs the full list (SkillListUpdate).
+        if (changed.Count > 0) messages.Add(SkillListUpdate(changed.Select(s => s.Id)));
         messages.AddRange(EquipmentStatsMessages());
         return messages;
     }

@@ -102,23 +102,28 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> GemMessages() => _gemChanges;
 
-    // C→S 0x5f / 0x60: the uncut gem named leaves the inventory, the chosen gem takes the first free slot (or the one
-    // asked for) at the uncut gem's tier, and its skill goes to the client (Actor update, 0x66 merge). A support gem cut
-    // from an uncut support gem goes to the main inventory instead (wave 46), to be socketed. Nothing goes out when the
-    // request names no uncut gem of ours or no gem of its kind, or there is no room: the client's window stays as it is.
+    // C→S 0x5f / 0x60: the uncut gem named leaves its inventory, the chosen gem takes the first free slot (or the one
+    // asked for) at the uncut gem's tier, and its skill goes to the client (Actor update, then the skill list: 0x66 in
+    // full, as the skill is new to it, SkillListUpdate). A support gem cut from an uncut support gem goes to the main
+    // inventory instead (wave 46), to be socketed. Nothing goes out when the request names no uncut gem of ours or no gem
+    // of its kind, or there is no room: the client's window stays as it is.
+    // The uncut gem may be in the main inventory or a stash tab (any inventory a click may name but the cursor): the
+    // window keeps the inventory of the item it was opened on (+0x424) and sends it as is. Live 2026-11-30 an uncut gem
+    // engraved in stash tab 0 sent 005F 00 900D0738 00000800 00000005, and the server, which took the main inventory
+    // only, answered nothing; the same gem moved to the inventory (00000001 00000012) was cut.
     private IReadOnlyList<byte[]> CutGem(InstanceGemsPoe2.CutGem cut)
     {
-        if (cut.InventoryId != _mainInventory.InventoryId || _mainInventory.Items.FirstOrDefault(e => e.Id == cut.ItemId) is not { } entry) return [];
+        if (InventoryOf(cut.InventoryId) is not { } from || from == _cursor || from.Find(cut.ItemId) is not { } entry) return [];
         if (_gemTable.UncutByHash(entry.Item.TypeHash) is not { } uncut) return [];
         // 0x60 naming the skill slots and a gem item there is an upgrade, not a cut: live 2026-11-29 Gemcutting Unearth to
         // level 2 sent 0060 00 00000001 00000002 0000003F 00000001 FF (main inventory, the uncut gem, the skill slots'
         // inventory, Unearth's item), and reading the last u32 as the gem to cut made a Leap Slam.
-        if (cut.Target == _skillSlots.InventoryId) return UpgradeGem(entry, uncut, cut.Key);
+        if (cut.Target == _skillSlots.InventoryId) return UpgradeGem(from, entry, uncut, cut.Key);
         if (_gemTable.Resolve(cut.Key) is not { } gem) return [];
         // A support cuts from an Uncut Support Gem of at least its SkillGems CraftingLevel (Level 1 in Act 1: the 84 of
         // level 1); one of level 0 (lineage supports) is never cut (wave 46 follow-up).
         if (gem.Kind == Poe2Gems.SupportKind && uncut.Kind == Poe2Gems.SupportKind)
-            return gem.SupportData is { } data && (data.CraftingLevel == 0 || (uncut.Tier > 0 && data.CraftingLevel > uncut.Tier)) ? [] : CutSupport(entry, gem);
+            return gem.SupportData is { } data && (data.CraftingLevel == 0 || (uncut.Tier > 0 && data.CraftingLevel > uncut.Tier)) ? [] : CutSupport(from, entry, gem);
         // A skill gem from an uncut skill gem, a spirit gem (Demon Magus ...) from an uncut spirit gem (ReservationGemUncut);
         // the Spirit it reserves is the persistent skills' (InstanceSessionPoe2.Buffs.cs, wave 64).
         if (!(gem.Kind == Poe2Gems.SkillKind && uncut.Kind == Poe2Gems.SkillKind)
@@ -130,13 +135,13 @@ public sealed partial class InstanceSessionPoe2
         int level = Math.Max(1, uncut.Tier);
         if (InstanceGemsPoe2.Skill(gem, level, slot, InstanceGemsPoe2.HandOf(_player.Skills)) is not { } skill) return [];
         var messages = new List<byte[]>();
-        if (_mainInventory.Take(entry.Id, 1) is { } taken) messages.Add(taken);
+        if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);
         _supports.Remove(slot);
         if (SocketItem(slot) is { } socketed) messages.Add(socketed);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
-        messages.Add(InstanceProtocolPoe2.SkillList([(skill.Id, 0)], merge: true));
+        messages.Add(SkillListUpdate([skill.Id]));
         _onGems?.Invoke(EncodedGems());
         ItemsChanged();
         return messages;
@@ -144,7 +149,7 @@ public sealed partial class InstanceSessionPoe2
 
     // An uncut skill gem used on a socketed skill gem: the gem goes to the uncut gem's level (only upward), the uncut gem
     // is spent, and the gem item, the skill (an Actor update adding the same id replaces it) and the save follow.
-    private IReadOnlyList<byte[]> UpgradeGem(Poe2Inventory.Entry uncutEntry, Poe2Gems.Uncut uncut, uint gemItemId)
+    private IReadOnlyList<byte[]> UpgradeGem(Poe2Inventory from, Poe2Inventory.Entry uncutEntry, Poe2Gems.Uncut uncut, uint gemItemId)
     {
         if (uncut.Kind != Poe2Gems.SkillKind || _skillSlots.Find(gemItemId) is not { } target
             || !_gems.TryGetValue(target.X, out var socketed)) return [];
@@ -152,7 +157,7 @@ public sealed partial class InstanceSessionPoe2
         int level = Math.Max(1, uncut.Tier);
         if (level <= socketed.Level) return [];
         var messages = new List<byte[]>();
-        if (_mainInventory.Take(uncutEntry.Id, 1) is not { } taken) return [];
+        if (from.Take(uncutEntry.Id, 1) is not { } taken) return [];
         messages.Add(taken);
         _gems[slot] = (socketed.Gem, level);
         if (_skillSlots.Replace(target.Id, SlotItem(slot)) is { } renewed) messages.Add(renewed);
@@ -167,12 +172,12 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A support gem cut: the uncut gem's stack loses one, the support gem joins the main inventory (where the room is
-    // checked first: nothing is spent without it).
-    private IReadOnlyList<byte[]> CutSupport(Poe2Inventory.Entry uncut, Poe2Gems.Gem gem)
+    // checked first: nothing is spent without it; the cell of a last uncut gem of the main inventory is room).
+    private IReadOnlyList<byte[]> CutSupport(Poe2Inventory from, Poe2Inventory.Entry uncut, Poe2Gems.Gem gem)
     {
-        if (_mainInventory.FreeCell(1, 1) is null && uncut.Item.StackSize > 1) return [];
+        if (_mainInventory.FreeCell(1, 1) is null && (from != _mainInventory || uncut.Item.StackSize > 1)) return [];
         var messages = new List<byte[]>();
-        if (_mainInventory.Take(uncut.Id, 1) is not { } taken) return [];
+        if (from.Take(uncut.Id, 1) is not { } taken) return [];
         messages.Add(taken);
         if (_mainInventory.Add(GemItem(gem, 1, ["Base", "SkillGem", "Quality"]), 1, 1, 1) is { } added) messages.Add(added);
         ItemsChanged();
