@@ -54,21 +54,50 @@ public static class InstanceSkillsPoe2
     /// S→C 0x1cd "action hit", PoE1's 0x1af (reader 0x141f785e0 → 0x1419a3de0; Actor handler case 0x14215a7c3 →
     /// 0x141e56ae0 → the attacker's ProcessDamagePackageInternal, vtable +0x318 = 0x141e58fa0): the client plays the hit
     /// on the target (its flinch, and the hit's effects). Object header (the attacker), u16 flags, u8 kind (bit 0: apply
-    /// now, else it waits for an action of that sequence; 0x10: a u16 action sequence follows; 0x02: a miss byte, left
-    /// out), the target as a compact uint, then u16 0, u8 hit angle (0..255 a full turn) and the four build-up bytes
+    /// now, else it waits for an action of that sequence; 0x10: a u16 action sequence follows; 0x20: a u8 detach index
+    /// follows, <see cref="FirstDetachedClone"/>; 0x40: a u8 (its top 3 bits the skill part, 0x141980eb0); 0x80: a u32;
+    /// 0x02: a miss byte, left out), the target as a compact uint, then u16 0, u8 hit angle (0..255 a full turn) and the four build-up bytes
     /// (heavy stun, freeze, electrocute, pin: <see cref="HitBuildupPoe2"/>, wave 92; sent 0, filled in place). With a
     /// sequence the hit is matched to the attacker's current action (0xffff, as the server's 0x1c8 sends), which runs the
     /// action's own hit events. Decoded statically on Steam build 26744644 (2026-11-29); 0x1fb, noted as the hit before,
     /// is "clone detached action".
     /// </summary>
-    public static byte[] ActionHit(uint attacker, uint target, ushort flags, byte angle, ushort? sequence = 0xffff)
+    public static byte[] ActionHit(uint attacker, uint target, ushort flags, byte angle, ushort? sequence = 0xffff,
+        byte detachedClone = 0)
     {
-        var w = new LoginWriter().U16(ActionHitId).U32(attacker).U32(0).U8(0).U16(0)
-            .U16(flags).U8((byte)(sequence is null ? 0x01 : 0x11));
+        byte kind = (byte)(sequence is null ? 0x01 : detachedClone != 0 ? 0x31 : 0x11);
+        var w = new LoginWriter().U16(ActionHitId).U32(attacker).U32(0).U8(0).U16(0).U16(flags).U8(kind);
         if (sequence is { } s) w.U16(s);
+        if ((kind & 0x20) != 0) w.U8(detachedClone);
         CompactUInt(w, target);
         return w.U16(0).U8(angle).U32(0).ToArray();
     }
+
+    /// <summary>
+    /// The detach index of the first detached clone of an action: what a projectile's hit names (kind bit 0x20). A
+    /// projectile skill's action, at its release, clones itself (vtable +0x7a0; the base copy constructor 0x14197a7b0
+    /// copies the action id +0x120 and the sequence +0x122 and shares the counter at +0x188) and detaches the clone
+    /// (0x141987cd0: +0x124 = the index, pushed on the owner Actor's list +0x270) with the index from the counter
+    /// (0x14142b780 → 0x141987ee0: created at {1, 0}, it returns its byte + 1, so 2 for the first clone, then 3 …).
+    /// The clone owns the projectiles and outlives the cast. A 0x1cd with kind 0x20 is matched against that list by
+    /// (+0x122, +0x124) (handler 0x141e56b2d, ProcessDamagePackageInternal 0x141e59bb3), with 0x20 clear only against
+    /// the current action +0x238. GGG's own server names index 2 on a bow shot's hit (PoE1 live capture 2026-10-29).
+    /// </summary>
+    public const byte FirstDetachedClone = 2;
+
+    /// <summary>The sequence of an action the server started (0x1c8 with 0xffff, <see cref="ActionStarted"/>): the
+    /// client keeps it at the action's +0x122 (live, poe2-hit-timing.js: the player's casts carry 65535).</summary>
+    public const ushort ServerActionSequence = 0xffff;
+
+    /// <summary>
+    /// The action hit of a projectile (a spell's or an attack's): applied now, bound to the cast's first detached clone
+    /// (<see cref="FirstDetachedClone"/>), the action that owns the client's projectiles, so the client plays the hit
+    /// with that action (its skill's stats, the action's hit events and listeners) whether or not the cast is still
+    /// the player's current action. Without the binding (kind 0x01, no sequence) the client plays it with no action at
+    /// all (live: every player spell hit reached ProcessDamagePackageInternal with a null action).
+    /// </summary>
+    public static byte[] ProjectileHit(uint attacker, uint target, ushort flags, byte angle) =>
+        ActionHit(attacker, target, flags, angle, ServerActionSequence, FirstDetachedClone);
 
     // The client's compact unsigned int (0x1408746f0): 7 bits in one byte, then 0x80 + 14 bits, 0xC0 + 21, 0xE0 + 28,
     // else 0xF0 and the four bytes.
