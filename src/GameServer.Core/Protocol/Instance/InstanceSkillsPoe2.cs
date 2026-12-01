@@ -60,12 +60,16 @@ public static class InstanceSkillsPoe2
     /// (heavy stun, freeze, electrocute, pin: <see cref="HitBuildupPoe2"/>, wave 92; sent 0, filled in place). With a
     /// sequence the hit is matched to the attacker's current action (0xffff, as the server's 0x1c8 sends), which runs the
     /// action's own hit events. Decoded statically on Steam build 26744644 (2026-11-29); 0x1fb, noted as the hit before,
-    /// is "clone detached action".
+    /// is "clone detached action". With <paramref name="applyNow"/> false (a sequence required) bit 0 is clear: the
+    /// client keeps the hit in the attacker's Actor +0x288 (0x141e56ccb) and plays it when that action reaches its own
+    /// hit (0x14197d780, from the contact event's 0x141a487a0 or the damage pattern's step 0x141a20110), else when the
+    /// action ends (0x141e53890) or its detached clone goes (0x141e5a7c0).
     /// </summary>
     public static byte[] ActionHit(uint attacker, uint target, ushort flags, byte angle, ushort? sequence = 0xffff,
-        byte detachedClone = 0)
+        byte detachedClone = 0, bool applyNow = true)
     {
-        byte kind = (byte)(sequence is null ? 0x01 : detachedClone != 0 ? 0x31 : 0x11);
+        if (sequence is null && !applyNow) throw new ArgumentException("a queued hit names its action's sequence", nameof(applyNow));
+        byte kind = (byte)((sequence is null ? 0x01 : detachedClone != 0 ? 0x31 : 0x11) & (applyNow ? 0xff : 0xfe));
         var w = new LoginWriter().U16(ActionHitId).U32(attacker).U32(0).U8(0).U16(0).U16(flags).U8(kind);
         if (sequence is { } s) w.U16(s);
         if ((kind & 0x20) != 0) w.U8(detachedClone);
