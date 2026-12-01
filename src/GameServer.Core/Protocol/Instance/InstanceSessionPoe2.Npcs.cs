@@ -157,6 +157,18 @@ public sealed partial class InstanceSessionPoe2
             (_inNpcTalk, _finishFlag) = (false, null);
             sent.AddRange(OpenSale(i, disenchant: true));
         }
+        else if (talk.IdentifiesItems)
+        {
+            // "Identify Items" (the Hooded One; NPCTalkCategory IdentifyItems): its Script is triggerer.IdentifyItems()
+            // and no FinishNPCChat, and the row has no NPCTextAudio, so there is no talk to play: the items are
+            // identified and the window shows the options again, as PoE1's server answers the same row (0x84 0xff,
+            // Agents/docs/protocol/17-npcs.md §3). The script's SendSoundEffect(IdentifyAll) is not sent (its PoE2
+            // message is not known).
+            (_inNpcTalk, _finishFlag) = (false, null);
+            sent.AddRange(IdentifyItems());
+            sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
+            return sent;
+        }
         else if (talk.FinishesChat)
         {
             sent.AddRange(EndDialogue());
@@ -172,6 +184,19 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
         }
         sent.AddRange(RunTalkScript(talk));
+        return sent;
+    }
+
+    // triggerer.IdentifyItems(): every unidentified item of the main inventory that a Scroll of Wisdom would identify
+    // (magic, rare or unique; Poe2Currency.Identify) becomes identified, each as a replacement (0xde); nothing is charged
+    // (the script names no cost). The number identified is the script's items_ided.
+    private List<byte[]> IdentifyItems()
+    {
+        var sent = new List<byte[]>();
+        foreach (var entry in _mainInventory.Items.ToList())
+            if (Poe2Currency.Identify(entry.Item) is { } identified && _mainInventory.Replace(entry.Id, identified) is { } change)
+                sent.Add(change);
+        if (sent.Count > 0) ItemsChanged();
         return sent;
     }
 

@@ -896,7 +896,18 @@ partial class Program
         return monsters;
     }
 
-    static readonly Lazy<IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType>> Poe2ObjectTypes = new(() => Poe2LaterObjectTypes(Poe2ServerObjects.Load()));
+    static readonly Lazy<IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType>> Poe2ObjectTypes = new(() => Poe2LaterObjectTypes(Poe2Act1ObjectTypes()));
+
+    // A file written before server_objects.py named each NPC's option source ("talkFrom") misses the NPCs placed under an
+    // Id without an .ot of its own (the Tree of Souls' kneeling Una) and keeps the old variant rule: say so.
+    static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Poe2Act1ObjectTypes()
+    {
+        var types = Poe2ServerObjects.Load();
+        if (types.Count > 0 && !Poe2ServerObjects.HasTalkSources([.. types.Values]))
+            Console.WriteLine($"[gateway] {Poe2ServerObjects.DefaultPath} has no \"talkFrom\": rerun python scripts/re/poe2/server_objects.py " +
+                              "(NPCs placed under an Id without an .ot, the variants' options by NPCs column _10)");
+        return types;
+    }
 
     // The NPCs, waypoint and other server objects the area's capture places, of the types in
     // data/poe2/server-objects.json (the session sets their states for the player's quest flags).

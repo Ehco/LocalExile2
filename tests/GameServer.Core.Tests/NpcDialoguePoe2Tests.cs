@@ -1,0 +1,156 @@
+using System.Text.Json;
+using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+namespace GameServer.Core.Tests;
+
+/// <summary>Which options an NPC has and what they do (Agents/docs/poe2-npcs.md): the options' source (the NPCs row's own
+/// NPCTalk rows, else its column _10 base, else none), NPCs Ids built from their Metadata .ot (the Tree of Souls'
+/// kneeling Una), NEVER_SET never set, and the Hooded One's "Identify Items".</summary>
+public class NpcDialoguePoe2Tests
+{
+    static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+    static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
+    static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
+
+    static string Write(string json)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"server-objects-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, json);
+        return path;
+    }
+
+    const string Npc = "\"components\":[\"Positioned\",\"Animated\",\"BaseEvents\",\"InteractionAction\",\"NPC\",\"MinimapIcon\"],\"model\":null,\"sharedStates\":[],\"questFlagStates\":[]";
+    const string HoodedTalk = "\"talk\":[{\"index\":0,\"category\":\"Gossip\",\"requires\":[],\"excludes\":[],\"start\":[],\"finish\":\"HoodedOneSeedOfCorruptionGossipSeen\",\"script\":\"\"}]";
+
+    [Fact]
+    public void With_talk_sources_a_variant_has_its_base_rows_and_the_tree_hooded_one_has_none()
+    {
+        // server_objects.py's output: the camp Hooded One's own rows, AfterIronCount's from its _10 base, and the Grelwood's
+        // Hooded One in the tree (NPCs row 300: no rows, no base) with none, though his Id starts with the camp one's.
+        string path = Write($$"""
+            [
+             {"id":"Metadata/NPC/Four_Act1/HoodedMentor",{{Npc}},{{HoodedTalk}},"npcRow":279,"talkFrom":"Metadata/NPC/Four_Act1/HoodedMentor"},
+             {"id":"Metadata/NPC/Four_Act1/HoodedMentorAfterIronCount",{{Npc}},{{HoodedTalk}},"npcRow":280,"talkFrom":"Metadata/NPC/Four_Act1/HoodedMentor"},
+             {"id":"Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree",{{Npc}},"talk":[],"npcRow":300,"talkFrom":null}
+            ]
+            """);
+        try
+        {
+            var types = Poe2ServerObjects.Load(path);
+            Assert.True(Poe2ServerObjects.HasTalkSources([.. types.Values]));
+            Assert.Single(types["Metadata/NPC/Four_Act1/HoodedMentorAfterIronCount"].Talks);
+            Assert.Empty(types["Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree"].Talks);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void A_file_without_talk_sources_keeps_the_name_prefix_rule_until_it_is_regenerated()
+    {
+        string path = Write($$"""
+            [
+             {"id":"Metadata/NPC/Four_Act1/HoodedMentor",{{Npc}},{{HoodedTalk}},"npcRow":279},
+             {"id":"Metadata/NPC/Four_Act1/HoodedMentorAfterIronCount",{{Npc}},"talk":[],"npcRow":280}
+            ]
+            """);
+        try
+        {
+            var types = Poe2ServerObjects.Load(path);
+            Assert.False(Poe2ServerObjects.HasTalkSources([.. types.Values]));
+            Assert.Single(types["Metadata/NPC/Four_Act1/HoodedMentorAfterIronCount"].Talks);
+        }
+        finally { File.Delete(path); }
+    }
+
+    // The Grelwood's kneeling Una, as server_objects.py writes her: the room places the NPCs Id, the components are
+    // Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot's ("ot").
+    static readonly Poe2ServerObjects.ObjectType KneelingUna = JsonSerializer.Deserialize<Poe2ServerObjects.ObjectType>("""
+        {"id":"Metadata/NPC/Four_Act1/UnaTreeSummonKneeling","components":["Positioned","Animated","BaseEvents","InteractionAction","NPC","MinimapIcon","StateMachine","Pathfinding","Stats"],
+         "model":"Metadata/NPC/Four_Act1/UnaTreeSummon.ao","sharedStates":[["visible",1],["spikesused",0]],
+         "questFlagStates":[["visible",0,"TreeOfSoulsReturnToUnaInClearfell"],["spikesused",1,"TreeOfSoulsMentorReleased"]],
+         "talk":[{"index":0,"category":"Gossip","requires":[],"excludes":["TreeOfSoulsMentorReleased"],"start":["UnaTreeIntroSeen"],"finish":"UnaTreeIntroSeen","script":""},
+                 {"index":4,"category":"Quests","requires":["TreeOfSoulsMentorReleased"],"excludes":[],"start":["TreeOfSoulsReturnToUnaInClearfell"],"finish":"TreeOfSoulsReturnToUnaInClearfell","script":""}],
+         "npcRow":287,"ot":"Metadata/Monsters/NPC/UnaTreeSummonKneeling","talkFrom":"Metadata/NPC/Four_Act1/UnaTreeSummonKneeling"}
+        """, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+    [Fact]
+    public void The_kneeling_una_is_placed_and_shows_once_the_hooded_one_is_released()
+    {
+        var notes = new List<string>();
+        var placed = Poe2ServerObjects.InArea(
+            [new(KneelingUna.Id, "Metadata/NPC/Four_Act1/UnaTreeSummon.ao", "tree_of_souls.arm", 1286, 557, 2.11f)],
+            new Dictionary<string, Poe2ServerObjects.ObjectType> { [KneelingUna.Id] = KneelingUna }, notes);
+
+        var una = Assert.Single(placed);
+        Assert.Empty(notes);
+        Assert.Equal("Metadata/Monsters/NPC/UnaTreeSummonKneeling", KneelingUna.Ot);
+        Assert.NotEmpty(una.Blob());
+        // spikesused 0 hides her (on_or_create_state_spikesused_0: DisableTargetable); TreeOfSoulsMentorReleased shows
+        // her, and TreeOfSoulsReturnToUnaInClearfell (her "The Wound") makes her invisible again.
+        Assert.Equal([1, 0], una.ForFlags(new HashSet<string>()).SharedStates);
+        Assert.Equal([1, 1], una.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased" }).SharedStates);
+        Assert.Equal([0, 1], una.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased", "TreeOfSoulsReturnToUnaInClearfell" }).SharedStates);
+        Assert.False(una.Talks[4].Available(new HashSet<string>()));
+        Assert.True(una.Talks[4].Available(new HashSet<string> { "TreeOfSoulsMentorReleased" }));
+        Assert.False(una.Talks[0].Available(new HashSet<string> { "TreeOfSoulsMentorReleased" }));
+    }
+
+    [Fact]
+    public void Never_set_is_never_set()
+    {
+        var glyph = new NpcTalk(0, "Gossip", Start: [NpcTalk.NeverSet]);
+        Assert.Empty(glyph.StartFlags);
+        Assert.Equal(["A", "B"], new NpcTalk(0, "Gossip", Start: ["A", NpcTalk.NeverSet], Script: "SetQuestFlag( B );").StartFlags);
+    }
+
+    // ---- Identify Items --------------------------------------------------------------------------------------------
+
+    static readonly Poe2Items.ItemType Wand = new("Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand1", 2154, "Withered Wand",
+        303032520, 1, 3, 1, 35395, ["Base", "LocalStats", "Mods", "AttributeRequirements", "Wieldable", "Quality", "Sockets"],
+        ItemClass: 8, Stance: 2, Wieldable: 2, StartingClasses: [1], Tags: ["default", "wand", "onehand"]);
+    static readonly Poe2ModTable.Mod SpellDamage = new("SpellDamageOnWeapon1", 45478, "SpellDamageOnWeapon1", Poe2ModTable.Prefix, 1, 0,
+        ["SpellDamage"], [new Poe2ModTable.ModStat("spell_damage_+%", 25, 34)], [("wand", 1)]);
+    const uint Main = 1;
+
+    // The camp Hooded One's NPCTalk rows 287 (index 9) and 278 (index 0), as server-objects.json has them.
+    static ServerObjectPoe2 HoodedOne(int x, int y) => new("Metadata/NPC/Four_Act1/HoodedMentor", x, y,
+        ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "StateMachine"], SharedStates: [1, 0])
+    {
+        StateDefaults = [("visible", 1), ("hide", 0)],
+        Talks = new Dictionary<int, NpcTalk>
+        {
+            [0] = new(0, "Gossip", Finish: "HoodedOneSeedOfCorruptionGossipSeen"),
+            [9] = new(9, "IdentifyItems", Script: "triggerer.items_ided = triggerer.IdentifyItems();\r\nIf(triggerer.items_ided > 0, (){ SendSoundEffect(IdentifyAll, 0, false, triggerer); }, (){SendSoundEffect(IdentifyAllClick , 0, false, triggerer);});"),
+        },
+    };
+
+    [Fact]
+    public void Identify_items_identifies_the_inventory_and_goes_back_to_the_options()
+    {
+        var saved = new List<IReadOnlyList<SavedItem>>();
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wand.Id] = Wand }, weapon: Wand,
+            items: [new SavedItem(Main, 0, 0, Wand.Hash, 1, Rarity: 1, Mods: [new(SpellDamage.Hash, [30])], Unidentified: true),
+                    new SavedItem(Main, 2, 0, Wand.Hash, 1, Rarity: 1, Mods: [new(SpellDamage.Hash, [31])]),
+                    new SavedItem(Main, 4, 0, Wand.Hash, 1)],
+            onItems: saved.Add, mods: new Poe2ModTable([SpellDamage]), serverObjects: [HoodedOne(210, 200)]);
+        session.Handle(AreaGenerated, 0);
+        uint npc = session.ServerObjectId(0);
+        session.Handle(Click(npc), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        Assert.Equal(npc, session.TalkingTo);
+
+        var sent = session.Handle(Option(9), 1);
+
+        // One replacement (the unidentified magic wand; the identified one and the normal one stay), then the options.
+        Assert.Equal(["00DE", "00A3"], sent.Select(m => Convert.ToHexString(m, 0, 2)));
+        Assert.Equal(InstanceNpcsPoe2.Talk(npc), sent[^1]);
+        Assert.DoesNotContain(saved[^1], s => s.Unidentified);
+        Assert.Equal(npc, session.TalkingTo);
+        // Nothing left to identify: only the options again.
+        Assert.Equal([InstanceNpcsPoe2.Talk(npc)], session.Handle(Option(9), 2));
+    }
+}

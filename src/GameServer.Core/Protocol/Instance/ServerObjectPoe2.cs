@@ -211,6 +211,15 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// <summary>Whether the Script ends the dialogue at once (triggerer.FinishNPCChat()).</summary>
     public bool FinishesChat => (Script ?? "").Contains("FinishNPCChat(", StringComparison.Ordinal);
 
-    /// <summary>Every flag picking the option sets: <see cref="Start"/> and the Script's.</summary>
-    public IEnumerable<string> StartFlags => (Start ?? []).Concat(ScriptFlags);
+    /// <summary>Every flag picking the option sets: <see cref="Start"/> and the Script's. NEVER_SET is the table's "no
+    /// flag" (the story glyphs' QuestFlags1, as in the finish column) and is never set: options that require it stay
+    /// hidden.</summary>
+    public IEnumerable<string> StartFlags => (Start ?? []).Concat(ScriptFlags).Where(f => f != NeverSet);
+
+    /// <summary>QuestFlags' sentinel row for "no flag".</summary>
+    public const string NeverSet = "NEVER_SET";
+
+    /// <summary>Whether the Script identifies the player's items (<c>triggerer.IdentifyItems()</c>: the Hooded One's
+    /// "Identify Items", NPCTalkCategory IdentifyItems).</summary>
+    public bool IdentifiesItems => (Script ?? "").Contains("IdentifyItems(", StringComparison.Ordinal);
 }
