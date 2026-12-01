@@ -51,9 +51,11 @@ public class MonsterRarityPoe2Tests
     }
 
     [Fact]
-    public void A_normal_monster_keeps_its_four_zero_bytes()
+    public void A_normal_monster_is_identified_so_no_unidentified_line_shows_under_its_life_bar()
     {
-        Assert.Equal(new byte[] { 0, 0, 0, 0 }, MagicProperties(Object()));
+        // flags 0x0008: rarity 0, bit 3 identified (0x1403e1960 draws ClientStrings 0x14c "Unidentified" while it is
+        // clear); u8 +0x7a; the component's u8 flags.
+        Assert.Equal(new byte[] { 0x08, 0, 0, 0 }, MagicProperties(Object()));
         Assert.Equal(191, Object().Blob().Length);
     }
 

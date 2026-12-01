@@ -166,17 +166,13 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// <summary>
     /// ObjectMagicProperties (component reader 0x141dd5850 on build 26744644): the base magic properties at the
     /// component's +0xc8 (0x1423d3830, <see cref="MagicProperties"/> with poe2: true), then a u8 of flags (bit 0 →
-    /// +0x2d0; bit 1 → a u16 FlavourText row, not sent). A normal monster keeps the four zero bytes it has always had.
-    /// A magic or rare one is identified (bit 3; the name and the explicit list are read only then), its rarity in bits
-    /// 0–2, its affixes in the explicit list (bit 5: u8 n, per mod u16 HASH16, u8, a compact per stat), a rare's name as
-    /// Words keys (bit 8: u8 n × u32; resolved by 0x142413e40 in Data/Balance/Words.dat's key index).
+    /// +0x2d0; bit 1 → a u16 FlavourText row, not sent). Every monster is identified (bit 3; the name and the explicit
+    /// list are read only then): a clear bit draws "Unidentified" under its life bar (0x1403e1960,
+    /// <see cref="MagicProperties.WriteObjectPoe2"/>), so a normal monster is 08 00 00 00. Its rarity in bits 0–2, its
+    /// affixes in the explicit list (bit 5: u8 n, per mod u16 HASH16, u8, a compact per stat), a rare's name as Words keys
+    /// (bit 8: u8 n × u32; resolved by 0x142413e40 in Data/Balance/Words.dat's key index).
     /// </summary>
-    public void WriteMagicProperties(BlobWriter w)
-    {
-        if (Rarity == MonsterRarity.Normal && Mods.Count == 0) { w.U16(0).U8(0).U8(0); return; }
-        MagicProperties.Write(w, (byte)Rarity, identified: true, Mods, NameWords, poe2: true);
-        w.U8(0);
-    }
+    public void WriteMagicProperties(BlobWriter w) => MagicProperties.WriteObjectPoe2(w, (byte)Rarity, Mods, NameWords);
 
     private static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
 }
