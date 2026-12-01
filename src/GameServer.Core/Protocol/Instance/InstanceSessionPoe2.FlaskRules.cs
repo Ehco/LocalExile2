@@ -218,7 +218,12 @@ public sealed partial class InstanceSessionPoe2
     /// ailments' code to ask before it applies one).</summary>
     public bool PlayerAilmentImmune(PlayerAilmentPoe2 ailment, double now)
     {
-        lock (_lock) return _ailmentImmuneUntil.TryGetValue(ailment, out double until) && now < until;
+        lock (_lock)
+        {
+            bool immune = _ailmentImmuneUntil.TryGetValue(ailment, out double until) && now < until;
+            if (immune) measure?.Emit("immunity", now, null, PlayerId, new { ailment = ailment.ToString(), until });
+            return immune;
+        }
     }
 
     /// <summary>A charm's immunity has just started while the player has <paramref name="ailment"/>: the ailments' code

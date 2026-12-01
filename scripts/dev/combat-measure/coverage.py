@@ -6,7 +6,7 @@ from pathlib import Path
 
 def generate(root):
     events = {}
-    for folder in ("archive", "baseline", "held"):
+    for folder in ("archive", "baseline", "held", "extras", "held-support"):
         for p in (root / folder).glob("*.jsonl"):
             for no, line in enumerate(p.open(encoding="utf8"), 1):
                 e = json.loads(line)
@@ -28,10 +28,10 @@ def generate(root):
     observed("incoming.client_hit", "archive-client", "client_hit", "archived client handler; delivery only",
              lambda e:e["target"]==4096, "client HUD delta and independent formula",True)
     observed("gateway.wire_hit", "archive-gateway","gateway_hit","archived local gateway, emitted action-hit packet",live=True)
-    observed("timing.client_contact timing.client_skill_start", "archive-client","client_contact","archived client QPC; animation contact or trail",live=True)
+    observed("timing.client_contact", "archive-client","client_contact","archived client QPC; animation contact or trail",live=True)
     observed("timing.client_skill_start_hook","archive-client","client_action","archived client action handler",live=True)
     observed("timing.client_receipt","archive-client","client_received_hit","archived net_hit hook",live=True)
-    observed("timing.clock_resolution","archive-client","client_hit","QPC count and frequency",live=True)
+    observed("timing.clock_resolution","archive-client","client_hit","QPC converted by probe to rounded microseconds; original frequency retained",live=True)
     observed("monster.identity player.identity","recovery","initial","entity id scoped to encounter, two same-variety monsters")
     for pool,key,case,cause in [("life","life","recovery","damage"),("es","energy_shield","recovery","recharge"),("mana","mana","A","cost")]:
         observed(f"resource.{key}.current resource.{key}.maximum resource.{key}.delta resource.{key}.timestamp",
@@ -65,7 +65,7 @@ def generate(root):
     observed("defence.resistance defence.penetration defence.curse_inputs","A","resistance","recorded path had zero penetration and curse; recorded element differs from cold roll")
     observed("defence.evasion_check","recovery","evasion_check","eligible attacker, high accuracy; this hit landed")
     observed("defence.block_check","recovery","block_check","zero block chance; roll legitimately absent")
-    observed("defence.buffs defence.equipment_state defence.passives_state","recovery","loadout","initial empty loadout; see defences for hitter snapshot")
+    observed("defence.equipment_state defence.passives_state","recovery","loadout","initial empty loadout; see defences for hitter snapshot")
     observed("defence.active_buffs","A","buff","on-target buff instance, stacks, expiry and replacement")
     observed("defence.debuff_ailment","A","buff","Ice Nova target buff")
     observed("dot.application dot.duration","B","dot_apply","Contagion per-target key, nominal rate and expiration")
@@ -84,11 +84,20 @@ def generate(root):
     pending("flask.instant_recovery flask.mana_recovery",obs+"FlaskRules.cs#UseFlaskWithRules","instant mod or missing mana on flask use; fractional shared carry must be retained")
     pending("damage.added damage.conversion",obs+"Supports.cs#SupportsCast","per-type pre/post conversion ledger across equipped weapon and support; aggregate DamageMore loses per-roll breakdown",True)
     pending("damage.positive_critical","src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs#PlayerAttackRoll","critical roll that succeeds")
-    pending("defence.miss defence.blocked defence.fully_mitigated defence.fully_absorbed_by_es",obs+"Monsters.cs#DamagePlayer","match avoidance outcome or zero post-mitigation damage against positive hit, or damage <= available ES")
-    pending("defence.immunity",obs+"PlayerAilments.cs#AilmentsOnPlayer","instrument the actual immunity rejection and capture a positive control",True)
+    observed("defence.miss","miss","avoid","seeded Punch against high evasion",lambda e:e["data"]["outcome"]=="miss")
+    observed("defence.blocked","shield","defence_outcome","Splintered Tower Shield, successful block roll",lambda e:e["data"]["outcome"]=="Blocked")
+    observed("defence.fully_mitigated","armoured","mitigation","positive incoming roll, Rusted Cuirass, final zero",lambda e:e["data"]["damage"]==0)
+    observed("defence.fully_absorbed_by_es","absorbed","pool","positive hit fully charged to ES; linked hit has no life loss",lambda e:e["data"]["pool"]=="es" and e["data"]["cause"]=="damage")
+    observed("damage.support_projection","A-projection","support_projection","conditional verbose capture of actual intermediate type vectors on mean ranges; base, after conversion, gain and final",gap="nonzero conversion fixture and per-hit allocation remain unverified")
+    observed("damage.random_samples","rolls","hit","each seeded raw roll; rolls CLI gives descriptive statistics")
+    observed("support.held_out_spell","spark-held","damage_roll","Spark level 1, Controlled Destruction, rounded per-hit amounts; preregistration and verdict in support-prediction.json and support-verdict.json")
+    observed("defence.equipment_armour","armoured","defences","active item table and aggregated player armour",lambda e:e["data"]["armour"]>0)
+    pending("defence.immunity",obs+"FlaskRules.cs#PlayerAilmentImmune","positive immunity test during an otherwise eligible ailment application")
     pending("defence.equipment_modifiers defence.nonzero_passives defence.nonzero_curse",obs+"CombatRules.cs","equipped stat and allocated node and cursed target changing the calculation")
     pending("owner.minion",obs+"Minions.cs","compare a spawned minion hit with its owner and instance id")
-    pending("owner.projectile",obs+"Monsters.cs#MonsterShotsTick","capture an overlapping projectile from its release until impact")
+    observed("owner.projectile","spark-held","spell_impact","Spark impacts retain player, target, cast and release parent",
+             gap="distinct simultaneous projectile instances from different casters remain untested")
+    pending("owner.monster_projectile",obs+"Monsters.cs#MonsterShotsTick","capture an overlapping monster projectile from its release until impact")
     pending("owner.trigger",obs+"Spells.cs#SpellBombTick","Living Bomb timer or death trigger; other triggers need their own source links")
     pending("owner.reflect","","identify a PoE2 reflected-damage execution path and capture original and reflected applications",True)
     pending("owner.ground",obs+"GroundEffects.cs#AddGround","friendly and hostile grounds with overlapping coverage; hostile spec exposes side but not always caster identity")
@@ -96,6 +105,7 @@ def generate(root):
     pending("dot.multi_source_postmitigation_total",obs+"Spells.cs#SpellDotTick","aggregate damage can round or cap at death; there is no unique per-source final allocation",True)
     pending("resource.monster_mana resource.monster_es","","monster pool implementation and actor state capture",True)
     pending("resource.mana_damage_removed","","a mechanic that removes mana as damage rather than paying a cost",True)
+    pending("client.pool_component_observation","scripts/re/frida/poe2-pool-observe.js","guard and fields verified against build 26744644 client code; observe one 0x1cf with decoded/before/after in a new client run")
     pending("client.hud_resource_change client.resource_update_timestamp","scripts/re/frida/poe2-hit-timing.js","targeted pool/HUD observation in same encounter; hit hook does not expose HUD amount",True)
     pending("evidence.game_text evidence.official_reference","","versioned item text or matched independent capture of these exact stats and rolled values",True)
     pending("timing.cross_clock_uncertainty","","synchronization samples bracketing the server and client events; QPC resolution alone is insufficient",True)

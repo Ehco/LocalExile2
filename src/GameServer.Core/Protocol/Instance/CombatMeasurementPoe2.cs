@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using GameServer.Core.World;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -12,6 +13,7 @@ public sealed class CombatMeasurementPoe2 : IDisposable
     public sealed record Link(long Id, long? Action, uint? Actor, uint? Skill);
     public Link? Current { get; private set; }
     public string Encounter { get; } = Guid.NewGuid().ToString("N");
+    public static string ProcessRun { get; } = Guid.NewGuid().ToString("N");
     private readonly string run;
     private readonly Channel<object> queue;
     private readonly Task consumer;
@@ -34,12 +36,19 @@ public sealed class CombatMeasurementPoe2 : IDisposable
         consumer = Task.Run(async () =>
         {
             using var writer = new StreamWriter(file);
-            await foreach (var row in queue.Reader.ReadAllAsync())
-                await writer.WriteLineAsync(JsonSerializer.Serialize(row, Options));
+            while (await queue.Reader.WaitToReadAsync())
+            {
+                while (queue.Reader.TryRead(out var row))
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(row, Options));
+                await writer.FlushAsync();
+            }
         });
+        long beforeUtc = Stopwatch.GetTimestamp();
+        long utc = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long afterUtc = Stopwatch.GetTimestamp();
         Emit("run", null, null, null, new { mode, build, core_mvid = typeof(InstanceSessionPoe2).Module.ModuleVersionId,
             clock = "session_seconds", timestamp_unit = "s", host_clock = "Stopwatch", frequency_hz = Stopwatch.Frequency,
-            origin, utc_anchor_ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), sync_error_s = (double?)null,
+            origin, utc_anchor_ms = utc, utc_bracket_host_ticks = new[] { beforeUtc, afterUtc }, sync_error_s = (double?)null,
             units = new { pools = "points", rate = "points/s", delay = "s", armour = "rating" },
             capacity, focusEntity, focusSkill, focusEncounter });
     }
@@ -128,7 +137,14 @@ public sealed partial class InstanceSessionPoe2
     {
         if (measure is null) return;
         var state = new { weapon_set = _weaponSet, weapon = MainHand?.Id, passives = Passives, gems = Gems,
-            gear = ActiveRows.SelectMany(row => Equipment[row].Items.Select(e => new { row, e.Item })).ToArray(),
+            gear = ActiveRows.SelectMany(row => Equipment[row].Items.Select(e =>
+            {
+                var type = _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash);
+                return new { row, e.Item, type = type?.Id, weapon_base = type?.Weapon,
+                    weapon_local = type is null ? null : Poe2ItemProperties.Weapon(e.Item, type, _modTable, Poe2Uniques.Current),
+                    local_stats = type is null ? null : Poe2ItemProperties.Stats(e.Item, type, _modTable, Poe2Uniques.Current)
+                        .Select(s => new { s.Id, s.Value }).ToArray() };
+            })).ToArray(),
             sockets = _gems.Select(g => new { slot = g.Key, gem = g.Value.Gem.Effect.Id, g.Value.Level,
                 supports = SupportsOf(g.Key).Select(s => new { gem = s.Gem.Effect.Id, s.Level }).ToArray() }).ToArray(),
             maxLife = _maximumLife, maxMana = _maximumMana, maxEs = _maximumEnergyShield };

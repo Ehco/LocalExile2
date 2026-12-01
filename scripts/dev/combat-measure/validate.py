@@ -7,6 +7,7 @@ import math
 import os
 import statistics
 import subprocess
+import zipfile
 from pathlib import Path
 
 PROJECT = "scripts/dev/combat-measure"
@@ -139,7 +140,21 @@ def summarize(root, cases, direct, verdict, error):
     write_new(root / "overhead.json", {"scope": benchmark["scope"], "pairs": len(off), "off_median_ms": statistics.median(off),
         "on_median_ms": statistics.median(on), "paired_delta_median_ms": statistics.median(y-x for x,y in zip(off,on)),
         "raw": "benchmark/benchmark.json", "client_frame_cost_ms": None})
+    pack_benchmark(root / "benchmark")
+    command("extras", root / "extras")
     if error: raise AssertionError(verdict)
+
+
+def pack_benchmark(folder):
+    # Keep benchmark replicas out of the agent query index; retain every raw recorder event.
+    streams = sorted(folder.glob("*.jsonl"))
+    with zipfile.ZipFile(folder/"streams.zip", "x", zipfile.ZIP_DEFLATED) as out:
+        for p in streams:
+            out.write(p,p.name)
+    with zipfile.ZipFile(folder/"streams.zip") as check:
+        assert check.testzip() is None
+    for p in streams:
+        p.unlink()
 
 
 if __name__ == "__main__":
