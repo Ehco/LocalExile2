@@ -195,7 +195,7 @@ static class Poe2
                 }
                 {
                     uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
-                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed);
+                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed, tileSetNpcs: true);
                     foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
                         Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
                     // LEVELGEN_OBJECTS_OF=<type regex>: every object of the matching types in placing order (wave 99: the
@@ -205,6 +205,10 @@ static class Poe2
                             Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y})");
                     // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
                     foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
+                    // The NPCs the tiles place (the story glyphs no room line places), and every NPC type a tile of the
+                    // level's TileSets can place with another seed: server_objects.py reads both.
+                    foreach (var o in level.TileNpcs) Console.WriteLine($"   tile npc {o.Type} ({o.X}, {o.Y})");
+                    foreach (var t in level.TileSetNpcTypes) Console.WriteLine($"   tileset npc {t}");
                     foreach (var p in level.Points.Where(p => p.Name.StartsWith("Metadata/", StringComparison.Ordinal)))
                         Console.WriteLine($"   typed point {p.Name} ({p.X}, {p.Y})");
                 }

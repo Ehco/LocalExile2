@@ -152,6 +152,43 @@ public class NpcDialoguePoe2Tests
         Assert.Equal([InstanceNpcsPoe2.Talk(npc)], session.Handle(Convert.FromHexString("00A400"), 2));
     }
 
+    // The Grelwood's "Count's Sentencing" (NPCs row 307): a record of the tile GrimtangleTransitionDown_02.tmd, not a room
+    // line, so no capture had it and nothing placed it before the tile NPCs (Poe2Level.TileNpcs, 2026-12-01).
+    static readonly Poe2ServerObjects.ObjectType OldForestGlyph = JsonSerializer.Deserialize<Poe2ServerObjects.ObjectType>("""
+        {"id":"Metadata/NPC/Four_Act1/OldForestGlyph1","components":["Positioned","Animated","BaseEvents","InteractionAction","NPC","MinimapIcon"],
+         "model":null,"sharedStates":[],"questFlagStates":[],"talk":[{"index":0,"category":"Gossip","requires":[],"excludes":[],"start":[],"finish":null,"script":""}],
+         "npcRow":307,"ot":"Metadata/NPC/Info/StoryGlyphBase","talkFrom":"Metadata/NPC/Four_Act1/OldForestGlyph1"}
+        """, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+    [Fact]
+    public void A_tiles_story_glyph_joins_the_areas_objects_once_and_reads_its_text()
+    {
+        const string Notice = "Metadata/Terrain/Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02_notice.ao";
+        Poe2Areas.PlacedObject[] rooms = [new("Metadata/MiscellaneousObjects/Waypoint", "w.ao", "r.arm", 10, 10, 0)];
+        Poe2Areas.PlacedObject tile = new(OldForestGlyph.Id, Notice, null, 1266, 598, 0.5f);
+
+        var objects = Poe2Areas.WithTileNpcs(rooms, [tile, tile]);
+        Assert.Equal([rooms[0], tile], objects);
+        Assert.Equal(rooms, Poe2Areas.WithTileNpcs(rooms, []));
+        Assert.Equal([rooms[0], tile], Poe2Areas.WithTileNpcs(objects, [tile]));   // already there: not again
+
+        var notes = new List<string>();
+        var glyph = Assert.Single(Poe2ServerObjects.InArea(objects,
+            new Dictionary<string, Poe2ServerObjects.ObjectType> { [OldForestGlyph.Id] = OldForestGlyph }, notes));
+        Assert.Empty(notes);
+        Assert.Equal((OldForestGlyph.Id, 1266, 598), (glyph.TypePath, glyph.GridX, glyph.GridY));
+
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1263, GridY: 598, Life: 58), walkSpeed: 10,
+            serverObjects: [glyph]);
+        session.Handle(AreaGenerated, 0);
+        uint npc = session.ServerObjectId(0);
+        session.Handle(Click(npc), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+        Assert.Equal(npc, session.TalkingTo);
+        Assert.Equal([InstanceNpcsPoe2.Talk(npc, 0)], session.Handle(Option(0), 1));
+    }
+
     [Fact]
     public void The_grim_tangle_una_is_created_under_her_npcs_id()
     {

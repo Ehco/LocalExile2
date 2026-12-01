@@ -39,6 +39,26 @@ partial class Program
         return added.Count == 0 ? objects : [.. objects, .. added];
     }
 
+    /// <summary>Game_POE2_TILE_NPCS (on unless "0"): the NPCs the level's tiles place, which no room line and so no
+    /// capture holds: the Act 1 story glyphs of the camp (ClearfellPosting1 "Proclamation", Woods/Lumbermill/Encampment_01),
+    /// the Grelwood (OldForestGlyph1 "Count's Sentencing", GrimtangleTransitionDown_02) and Root Hollow (GrimTangleGlyph1
+    /// "The Way Out", GrimTangle/thickwall/CcSS_glyph_01). Served as the room-placed glyphs are, from server-objects.json
+    /// (Agents/docs/poe2-npcs.md).</summary>
+    internal static readonly bool Poe2TileNpcsOn = Environment.GetEnvironmentVariable("Game_POE2_TILE_NPCS") != "0";
+
+    /// <summary>The objects plus the level's tile NPCs (<see cref="Poe2TileNpcsOn"/>), each once
+    /// (<see cref="Poe2Areas.WithTileNpcs"/>).</summary>
+    static IReadOnlyList<Poe2Areas.PlacedObject> Poe2WithTileNpcs(string remote, ushort hash, IReadOnlyList<Poe2Areas.PlacedObject> objects,
+        ServerLevelsPoe2.AreaData layout)
+    {
+        if (!Poe2TileNpcsOn || layout.TileNpcs.Count == 0) return objects;
+        var all = Poe2Areas.WithTileNpcs(objects, layout.TileNpcs);
+        if (all.Count != objects.Count)
+            Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: tile NPCs " +
+                string.Join(", ", all.Skip(objects.Count).Select(o => $"{o.Type.Split('/')[^1]} ({o.X}, {o.Y})")));
+        return all;
+    }
+
     /// <summary>The area's quest chests at their rooms' named points (the Lute Box, the Blacksmith's Chest).</summary>
     static IReadOnlyList<ChestObjectPoe2> Poe2QuestChests(string remote, ushort hash, ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> flags)
     {

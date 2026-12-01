@@ -32,6 +32,14 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// wave 102), apart from <see cref="Objects"/>, which a capture is compared with.</summary>
     public IReadOnlyList<Poe2PlacedObject> QuestTiles { get; init; } = [];
 
+    /// <summary>The NPCs the level's tiles place (<see cref="AreaObjects.Poe2TileNpcs"/>: the Act 1 story glyphs of the
+    /// camp, the Grelwood and the Grim Tangle), apart from <see cref="Objects"/> as <see cref="QuestTiles"/>.</summary>
+    public IReadOnlyList<Poe2PlacedObject> TileNpcs { get; init; } = [];
+
+    /// <summary>Every NPC type a tile of the level's TileSets can place (<see cref="AreaObjects.Poe2TileSetNpcTypes"/>),
+    /// for `lg.ps1 poe2 objects` (server_objects.py's type list); only when <see cref="Generate"/> is asked for them.</summary>
+    public IReadOnlyCollection<string> TileSetNpcTypes { get; init; } = [];
+
     /// <summary>Every placed room's "entranceK" descriptions, several per room included (<see cref="Poe2Exits"/>).</summary>
     public IReadOnlyDictionary<string, Poe2EntranceSet> EntranceSets { get; init; } = new Dictionary<string, Poe2EntranceSet>();
 
@@ -62,7 +70,7 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// pre-pass included), the walk grid with the doodads' collision, the objects and the exit rooms. Throws where the
     /// port stops (the stage is in the message); a doodad stage that stops leaves the walk grid without the rest of the
     /// doodads, with a note.</summary>
-    public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed)
+    public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed, bool tileSetNpcs = false)
     {
         var clock = Stopwatch.StartNew();
         var area = LoadArea(read, areaId);
@@ -80,7 +88,9 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
         { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
           EntranceSets = Poe2Exits.Sets(result),
-          QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))] };
+          QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          TileSetNpcTypes = tileSetNpcs ? AreaObjects.Poe2TileSetNpcTypes(files, result) : [] };
     }
 
     /// <summary>The generated level against a capture (its walk grid of <paramref name="width"/> × <paramref name="height"/>

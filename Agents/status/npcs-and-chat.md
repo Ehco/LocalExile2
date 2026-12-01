@@ -110,6 +110,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   option whose script ends the chat now plays its talk first (64 NPCTalk rows), and an option's other flags (NPCTalk
   `_5`: the glyphs' Read flags, Finn's CanopyQuestReceived) are set; regenerate `server-objects.json` and
   `quest-objects.json`, not seen live.
+  Story glyphs that tiles place (a tile's `.tmd` record, which no capture holds) are served
+  (`Game_POE2_TILE_NPCS`, on): the camp's "Proclamation", the Grelwood's "Count's Sentencing", Root Hollow's "The Way
+  Out"; Ogham Village's "Count's Decree" comes from its pre-unique room, now placed by the dungeon generation.
+  Regenerate `server-objects.json`; not seen live. Six Act 1 glyphs are in no game file but their tables.
   A status per NPC and the comparison: [poe2-npcs.md](../docs/poe2-npcs.md).
 - PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
   `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.
