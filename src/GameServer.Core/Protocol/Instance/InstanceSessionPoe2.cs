@@ -244,6 +244,7 @@ public sealed partial class InstanceSessionPoe2
         // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
         // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (code 0x36e, wire 0x371).
         if (InWorld && HandleBench(message) is { } bench) return bench;
+        if (InWorld && HandleTownPortal(message, now) is { } townPortal) return townPortal;   // C→S 0xd0, a Portal Scroll, a portal's click
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
         if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
@@ -743,6 +744,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(WaypointTick(now));
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));
+            sent.AddRange(TownPortalTick(now));   // the town portal: its cast, lists and the walk to it
             sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));

@@ -238,8 +238,9 @@ public static class Poe2Areas
 
     /// <summary>How a transfer's ticket left its area: <paramref name="From"/> (its HASH16) by an exit, or
     /// <paramref name="ByWaypoint"/> from the World panel (wave 27): the new connection arrives by the exit back, or by
-    /// the destination's waypoint.</summary>
-    public sealed record Transfer(ushort From, bool ByWaypoint = false);
+    /// the destination's waypoint. Through a town portal (Poe2TownPortals): <paramref name="ByPortal"/>, arriving at
+    /// <paramref name="At"/> (the portal's cell, back in its instance) or else by the town's portal back.</summary>
+    public sealed record Transfer(ushort From, bool ByWaypoint = false, bool ByPortal = false, (int X, int Y)? At = null);
 
     /// <summary>The area each transfer's ticket left; the new connection arrives accordingly. In memory: a Gateway
     /// restart drops the client to the login anyway.</summary>
