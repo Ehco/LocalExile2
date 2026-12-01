@@ -32,7 +32,7 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     (his `.ot` only plays idle_tree_01, `DisableHighlighting()`, the release interlude, and a ProximityTrigger that shows
     the "Tree of Souls" title card until the release; build 26744644 has no `.otc` for him; the room's
     `HoodedMentorController` is server_only with an empty StateMachine). The real server must play them (as barks):
-    which S→C message plays an NPCTextAudio is not known, so they are not sent. 7707–7709 (`HoodedOneReleasedTalk`,
+    the server now sends one on the approach with S→C `0x1f2` ("Barks" below). 7707–7709 (`HoodedOneReleasedTalk`,
     `…GiveQuest`, `…OldForestWildDepart`, NPCs [301, 279]) are no NPCTalk row's either. poe2db's Secrets in the Dark
     lists no Hooded One line; its step 3 is "Find the Tree of Souls … Summon Una and ask her for advice".
   - **The tree's talk is Una's, summoned there** (wave 102's quest objects, `Game_POE2_QUEST_OBJECTS=1`; since
@@ -149,7 +149,7 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | HoodedMentorAfterIronCount, HoodedMentorVisitedAct2 | camp | 280, 282 | HoodedMentor (`_10`) | as HoodedMentor | IronCountKilled; Visited-G2_1 | not seen live |
 | HoodedMentorInjured | camp | 281 | own | Quests 2, Gossip 1, IdentifyItems 1, RespecPassivePoints 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
 | ExecutionerFemaleNPCTown (Leitis) | camp | 317 | own | Gossip 7, Quests 1, QuestReward 1 | ExecutionerFemaleNPCReturnToClearfell | not seen live |
-| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's; barks 7704–7706 not sent) | until TreeOfSoulsMentorReleased (transition) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's |
+| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's); bark 7704–7706 on the approach (S→C `0x1f2`, "Barks") | until TreeOfSoulsMentorReleased (transition) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's. The bark is not seen live |
 | UnaTreeSummon (summoned) | Grelwood, Tree of Souls | 286 | own | Gossip 7, Quests 4 | from UnaSummonAllySummoned (the "Summon Una" point, 1_4 SummonAlly); hidden from TreeOfSoulsMentorReleased (walk 1) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live |
 | HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 with TreeOfSoulsMentorReleased; never targetable (its `.ot`) | not placed: its Preload is not written (the client builds no Preload component; adding it is wave 75's bosses' rule) |
 | UnaTreeSummonKneeling | Grelwood, Tree of Souls | 287 | own | Gossip 6, Quests 4 | TreeOfSoulsMentorReleased until TreeOfSoulsReturnToUnaInClearfell | placed since 2026-12-01 (regenerate `server-objects.json`); not seen live |
@@ -179,6 +179,36 @@ Act 3's FriendlyCauldronCrone and glyphs, Act 4's arena totems, the interlude's 
 caravan's map table (NPCs row 329 `2_town/Objects/MapTable`, 18 Quests options with no script: served as talks; what
 its options do in the real game is not known).
 
+## Barks
+
+A bark is an NPCTextAudio line an NPC says on its own (voice, speech bubble, subtitle). The client plays one from a
+script (`PlayTextAudio` / `QueueTextAudio` in an `.ot` or `.ao`) or from the server's **S→C `0x1f2`** (object, NPCs row
+of the speaker, NPCTextAudio row, delay, mode, interrupt, bone; layout and handler in
+[poe2-client-messages.md](poe2-client-messages.md), `InstanceNpcsPoe2.TextAudio`). The client keeps each played line's
+Id for the row's `_8` ms (the Act 1 barks' 100000) and drops a repeat within that time, so the server may send on
+every trigger. `Game_POE2_BARKS=0` turns the server's barks off (on by default; `Poe2Barks`,
+`InstanceSessionPoe2.Barks.cs`).
+
+Act 1's barks (NPCTextAudio rows of the Act 1 NPCs that no NPCTalk row plays; build 26744644), by who plays them:
+
+| Lines | Speaker | Played by | Status |
+|---|---|---|---|
+| 7704–7706 HoodedOneHelpWild1–3 "Mortal! Please...!" / "Help me...!" / "Free me...!" | the Hooded One in the Tree of Souls (G1_4 Grelwood, NPCs 300; not the Riverbank or Clearfell) | the server: no client file names them | **sent** (`0x1f2`, mode Play) when the player comes within 50 cells of him until TreeOfSoulsMentorReleased, one of the three at random. The 50 cells, the circle and the flag are his `.ot`'s client ProximityTrigger (radius in grid cells around the object's grid position: `0x141dbb8c0`, circle test `0x141dbb164`), which shows the "Tree of Souls" title card on the same approach; that the real server's bark uses it, and its pick among the three, are not in the client files. Not seen live |
+| 9513–9515 LeitisWildShout_Random | Leitis (ExecutionerFemaleNPC) | her `.ot`: ProximityTrigger radius 250, "players, alive", once, unless awakened or transitioned | the client's; served with her quest object |
+| 9516–9517 LeitisWildAtExecutioner(_2) | Leitis | the Executioner's `.ot` (GuillotineExecutioner) | the client's, with his fight |
+| 7548 UnaTreeIdleCallOut, 7549 UnaTreeKeepGoing | the Tree's Una (UnaTreeSummon) | her `.ot`: `on_timer_stabthetree` (a 30 s state timer) and `on_state_spikesused_1` | the client's |
+| 7683–7694 LachlannWildGetOnWithIt_Random | Lachlann (BitterGuy) | his client `on_timer_idle_talking_timer` while the shared state `idle_talking` is 1 | not played: no file says when the server sets `idle_talking` or starts the shared timer |
+| 8277–8281 RustKingSpecialA, …SpecialBRandom, …Obelisk, …SwordSummon; every Act 1 boss's move and death lines | the bosses | their `.ot` skill events (`on_effect_start_<effect>`, Life `on_death`) | the client's: the server sends the move (wave 75). A boss's intro line is its `.ot`'s `on_effect_start_CTS1BossFightStart`, played when the server starts that action (BossBase's introsequence, wave 89); Count Geonor's script leaves CTS1BossFightStart out (`BossesAct1.GeonorScript`), so his "No noose this time..." does not play |
+| 7707 HoodedOneReleasedTalk, 7708 HoodedOneGiveQuest, 7709 HoodedOneOldForestWildDepart (`_8` 1000000), 9781 HoodedOneNewReleaseThanks, 9783 HoodedOneNewTravelEast | the released Hooded One (NPCs 301, 279) | the server (no client file names them) | not sent: no file says when (the release sequence after the third stake is server logic) |
+| 7662 LachlannWildShout_Random, 7664 …OpeningGate, 7668 …WalkToGraves, 7669 …FindGraves, 7670 …ReturnToFight, 7695–7696 …ReturnWithKeys | Lachlann | the server | not sent: their triggers (his walk to the gate and the graves, the keys' return) are not in the files |
+| 7637 FinnWildHuntingGrounds, 7661 FinnWildLeavingHuntingGrounds | Finn in the Hunting Grounds | the server | not sent: Finn there is not served (the ritual altars' summon points) |
+| 8276 RustKingEmerge | the Rust King | no `.ot` names it | not sent: the Rust King's fights out of the obelisks are not served |
+| 9530–9541 CountessA1 (openers, PlayerDies, Encouraging1–6, Letter), 11722–11732 HusbandBoss / WifeBoss Glyph2–3 | the Countess; the LostDaughterGlyph | the server | not sent: no file says when |
+| 7528, 7545, 7551, 7556–7569, 7652, 7673–7677, 7710–7724, 8012–8013, 8200–8201, 9758, 9771–9772 (gossip and story lines) | Una, Renly, Finn, Lachlann, the Hooded One, the Clearfell guards, Mortimer | no NPCTalk row, no script | not sent: no trigger in the files |
+
+The vendors' lines (Renly_Vendor_*, FinnVendor_*: OpenShop, BuyWeapon, BuyArmour, Sell, Gamble…, Buyback,
+CloseShopNoBuy, each a `_Random` group) are not checked: which client code plays them (the vendor window) is not traced.
+
 ## Against the wiki (2026-12-01)
 
 Each NPC page of poe2wiki.net (wikitext through its `api.php`; the HTML pages are behind a bot check) and poe2db.tw's
@@ -196,7 +226,7 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 | Finn | Introduction, Renly, Survival (+ after Devourer), Home, The Red Vale, Count Geonor, The Hooded One, Ominous Altars | 291: t187–t207; 294 (injured Hooded One): t168–t185 | yes | complete |
 | Finn (Hunting Grounds, Freythorn) | Ominous Altars start / Freythorn ("Talk to Finn … in Hunting Grounds") | 292: t208–t209; 293: t210–t212 | **fixed** (2026-12-01): summoned at the "Summon Finn" points (see "Per NPC"); his options play their talk (7638/7639, 7658) before FinishNPCChat and `SetStateTo(depart, 1)`, and t208 gives the quest (its `_5` CanopyQuestReceived) | the points' real show condition is not in the bundles (shown from entry; the boss point after the King) |
 | The Hooded One (camp) | Identify Items, Refund Passives (function); Act 2–3 options under the later NPCs | 279: t278–t289; 281: t290–t294 | yes; Refund Passives opens the tree (`Game_POE2_OPEN_SCREENS`) | complete |
-| The Hooded One (Grelwood tree) | "first met in The Grelwood"; poe2db: barks HoodedOneHelpWild1–3, HoodedOneReleasedTalk | 300: none; NPCTextAudio 7704–7709 | no option, as the data; the barks are not sent | the Hooded One fix (the tree's talk is the summoned Una's); the S→C message that plays an NPCTextAudio is still unknown |
+| The Hooded One (Grelwood tree) | "first met in The Grelwood"; poe2db: barks HoodedOneHelpWild1–3, HoodedOneReleasedTalk | 300: none; NPCTextAudio 7704–7709 | no option, as the data; 7704–7706 sent as a bark (`0x1f2`) | the Hooded One fix (the tree's talk is the summoned Una's); the bark not seen live |
 | Leitis | (no options listed) | 317: t226–t234; 318 (Ogham Village): t224–t225 | yes (camp; quest object in G1_13_2) | complete |
 | Mortimer | Lurking Creatures, Introduction, The Mad Wolf, Thanes (the Rise of the Abyssal league) | 295 DogTrader: t213–t223 | no: the wiki says he is no longer in Clearfell; the camp's `DogTrader_Entrance` is client-only | matches the wiki |
 | Lachlann the Lost | Introduction, Praetor Draven, Uprising, Ogham, Before Phaaryl, Asinia The Consort, Draven Defeated, Asinia Defeated | 299 `Metadata/Monsters/NPC/BitterGuy`: t251–t263 (and The Gate, Family Reunion) | **fixed** (2026-12-01): placed by G1_7 and written as a monster-shaped NPC ("Which object, which options") | regenerate `server-objects.json`; check live that his 13 options show and a click talks |
@@ -219,15 +249,9 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
   byte against the component's `+0x20` (built 1, `0x141da3930`; a change calls its vtable `+0xc8` / `+0xc0`), the
   second against `+0x21`, seeded from the type's `marker_enabled` (vtable `+0xd0` on a change); what `+0xc0`/`+0xc8`
   do (talkable?) was not followed.
-- **Barks: the S→C message that plays an NPCTextAudio on an object is not found** (searched 2026-12-01). What the
-  client files show: the barks the task named are client script calls — Lachlann's `PlayTextAudio(
-  LachlannWildGetOnWithIt_Random, …)` in his client `on_timer_idle_talking_timer` (the server owns the `idle_talking`
-  state and the shared timer, and starts neither in any file), Delwyn's in client Functions the server calls with the
-  player (`PlayFirstEncounterLineStory` …; the Functions call message is not known), Finn's leaving line in his
-  `on_state_depart_1` (now sent: an option's own `SetStateTo`), the bosses' in their skill events (wave 75). The tree
-  Hooded One's 7704–7706 are in no script of the bundles, so the real server must play them with its own message.
-  Leads in the client: `0x141716660` queues text audio for an entity (from the dialogue code `0x14012a2f0` /
-  `0x14012e700`), `0x141746f60` resolves an NPCTextAudio Id or a `_Random` group; the world handler's case that calls
-  either was not found.
+- **Barks whose trigger is the server's** ("Barks" above): the released Hooded One's lines, Lachlann's walk and
+  `idle_talking`, the Countess', Finn's in the Hunting Grounds. The message is known (`0x1f2`); when the real server
+  sends each is not in the client files. Delwyn's lines are client Functions the server calls with the player
+  (`PlayFirstEncounterLineStory` …); the Functions call message is not known.
 - `TalkReach` 6 cells is ours; NPC.ot's InteractionAction has `interaction_distance_override = 15` (unit not checked).
 - The IdentifyAll sound and an "items identified" chat line (PoE1 sends ClientStrings `IdentifyItemsChatMessage`).

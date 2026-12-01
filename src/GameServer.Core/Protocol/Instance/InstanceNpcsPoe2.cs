@@ -39,6 +39,39 @@ public static class InstanceNpcsPoe2
     public static byte[] Talk(uint npcObjectId, byte mode = OpenDialogue, byte playerSlot = 0) =>
         new LoginWriter().U16(TalkId).U32(npcObjectId).U32(0).U8(0).U16(0).U8(mode).U8(playerSlot).ToArray();
 
+    public const ushort TextAudioId = 0x1f2;
+
+    /// <summary>How 0x1f2 queues its line (+0x28, the 6th argument of the instance's text audio slot <c>+0x220</c>). The
+    /// client's own GEAL calls pass these values: PlayTextAudio (<c>0x1418d3560</c>) 1, QueueTextAudio (<c>0x1418d2a50</c>)
+    /// 2. In the player <c>0x14168d460</c> (slot <c>+0x228</c>) a line with a priority (NPCTextAudio <c>_7</c>, row
+    /// +0x3a) waits for the lines playing (<c>0x14168c7a0</c>); with mode 1 (or 3) a line that would have to wait is
+    /// dropped instead (<c>0x14168dcf1</c>), with mode 2 it is queued.</summary>
+    public enum TextAudioMode : byte { Play = 1, Queue = 2 }
+
+    /// <summary>
+    /// S→C <b>0x1f2</b>: an NPC says an NPCTextAudio line (voice, speech bubble and subtitle) at an object, the server's
+    /// SendTextAudio. World group (factory <c>0x142197070</c>; vtable <c>0x143522cd8</c>, reader <c>0x1421962c0</c>): the
+    /// object header (<c>0x141f5a300</c>: u32 BE object → +0x10, u32, u8, u16), u16 BE NPCs row (+0x20, the speaker),
+    /// u16 BE NPCTextAudio row (+0x22), u32 BE delay in ms (+0x24), u8 <see cref="TextAudioMode"/> (+0x28), u8 bool
+    /// (+0x2c), u32 BE bone (+0x30).
+    /// <para>The world handler <c>0x142143b00</c> (case <c>0x142143bb1</c>: id − 0xa3 − 0xde − 0x71 = 0) looks both rows up
+    /// ("Data/Balance/NPCs.dat", row size 0xbf; NPCTextAudio, row size 0x8f at <c>0x142143d07</c>; a row past the table is
+    /// read as none) and calls the instance's slot <c>+0x220</c> (<c>0x14168e240</c> in the game's instance vtables
+    /// <c>0x1430f7228</c> / <c>0x1433b2608</c>) with (speaker, line, object, delay, mode, 0, the bool, 1, bone). Object 0
+    /// plays the line without an object; an object the client does not have yet is kept with the delay ÷ 1000 until it
+    /// is created (the handler's list at instance +0x878). The bone is the hash of a bone of the object's
+    /// ClientAnimationController (<c>0x14286f260</c>); 0 plays the line at the object itself. The bool is the client's
+    /// interrupt (<c>0x14168d765</c> → <c>0x14168ca70</c>: lines of a lower priority playing are faded out); the
+    /// client's own PlayTextAudio and QueueTextAudio pass 0. The player (<c>0x14168d460</c>) rolls the row's chance
+    /// (<c>_14</c>, +0x7a, percent), drops a line whose Id it keeps from an earlier play (<c>0x14168d5b4</c>, the list at
+    /// +0x1328), and keeps the Id for the row's <c>_8</c> ms (+0x3e, <c>0x14168dbb5</c>; the barks' 100000): a repeat
+    /// within that time is not played.</para>
+    /// </summary>
+    public static byte[] TextAudio(uint objectId, ushort npcRow, ushort textAudioRow, uint delayMs = 0,
+        TextAudioMode mode = TextAudioMode.Play, bool interrupt = false, uint bone = 0) =>
+        new LoginWriter().U16(TextAudioId).U32(objectId).U32(0).U8(0).U16(0)
+            .U16(npcRow).U16(textAudioRow).U32(delayMs).U8((byte)mode).U8((byte)(interrupt ? 1 : 0)).U32(bone).ToArray();
+
     public const ushort QuestRewardWindowId = 0xa8;
 
     /// <summary>
