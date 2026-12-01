@@ -399,6 +399,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
 | `0x2fa` / `0x2fc` / `0x2fd` | `0x2f7` / `0x2f9` / `0x2fa` | header + u32 + compact blob / compact length + bytes / header | match |
 | `0xb2` | same | `0x142165270` (vtable `0x143521b48`; dispatcher case `0x1421337c2`, handler `0x142141b30`): u8, u8 flags, u8, u8, u32 device, u16, u8, u8, u8 n, n × (u32 portal, u16 area; if area: u16 variation, u8, u8, u8, wstr owner, u16-length string) | added with the town portal (PoE1's `0x8f`); not seen live |
+| `0x1f2` | same | `0x1421962c0` (world, vtable `0x143522cd8`): object header, u16 NPCs row (speaker), u16 NPCTextAudio row, u32 delay ms, u8 mode, u8 interrupt, u32 bone hash | added with the barks (below); not seen live |
 
 `0x1cb` (a new aim for the action in progress, "held retarget" in PORTING-POE2.md): reader `0x141f789d0` (vtable
 `0x1434fe530`): object header, u16 action sequence, i32 x, i32 y (absolute cell), big-endian. The Actor handler's case
@@ -503,6 +504,20 @@ row `& 0x7fff` at `+0x1c`), PoE1's `0x87` with the route byte. The local player 
 that is not the direct hand-over of one quest item (QuestRewardOffers `_6`; the official server opened it for Renly's
 single gem, live 2026-12-01); `Game_POE2_REWARD_WINDOW=0` gives the first item instead. `0xa6` has the same layout,
 but the shared class `0x1434fb900` and the dispatcher's default case: not the window. See [poe2-quests.md](poe2-quests.md).
+
+`0x1f2` (an NPC says an NPCTextAudio line: voice, speech bubble and subtitle; the server's SendTextAudio) was found by
+the NPCTextAudio row size: `imul rcx, rdi, 0x8f` at `0x142143d07` is in the world handler `0x142143b00`, case
+`0x142143bb1`. The case looks up the NPCs row (`Data/Balance/NPCs.dat`, row size `0xbf`) and the NPCTextAudio row (a row
+past a table is read as none) and calls the instance's vtable `+0x220` (`0x14168e240` in the game's instance vtables
+`0x1430f7228` / `0x1433b2608`) with (speaker, line, object, delay, mode, 0, interrupt, 1, bone). Object 0 plays the
+line with no object; an object the client does not have yet keeps the line until it is created (instance `+0x878`).
+The bone is a hash looked up in the object's ClientAnimationController (`0x14286f260`); 0 is the object itself. The
+client's own GEAL PlayTextAudio (`0x1418d3560`) and QueueTextAudio (`0x1418d2a50`) reach the same `+0x220` with
+mode 1 and 2 and interrupt 0, so the server sends mode 1 (Play) and 0. The player (`0x14168d460`, slot `+0x228`): the
+row's chance (`_14`, +0x7a, percent), a line with a priority (`_7`, +0x3a) waits for the lines playing
+(`0x14168c7a0`) and is dropped instead in mode 1 when it would have to wait, interrupt set fades out lower-priority
+lines (`0x14168ca70`), and the row's Id is kept for its `_8` ms (+0x3e, `0x14168dbb5`; the barks' 100000) so that a
+repeat within that time is dropped (`0x14168d5b4`). See [poe2-npcs.md](poe2-npcs.md) ("Barks").
 
 `0x6d` (the death panel, wave 107): reader `0x142163fe0`, wave 23's layout (u8 `+0x10`; flags bit 0 `+0x1a`, bit 1
 `+0x1b`, bit 2 `+0x18`, bit 3 `+0x19`, bit 4 `+0x1c`). Which flags show "Resurrect in Town" (ClientStrings 757) and "in

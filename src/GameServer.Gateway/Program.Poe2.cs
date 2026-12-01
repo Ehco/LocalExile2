@@ -280,6 +280,8 @@ partial class Program
                     // Wave 102: the quest objects' triggers, the reward window, SendOpenScreen.
                     QuestObjectsOn = Poe2QuestObjectsOn, QuestTriggers = Poe2QuestTriggers(remote, area, objects, layout),
                     RewardWindow = Poe2RewardWindowOn, OpenScreens = Poe2OpenScreensOn,
+                    // The server's NPC barks (S→C 0x1f2, Poe2Barks): on unless Game_POE2_BARKS=0.
+                    Barks = Environment.GetEnvironmentVariable("Game_POE2_BARKS") != "0",
                     // The town portal (Program.Poe2TownPortal.cs): C→S 0xd0, Portal Scrolls, the portal back in town.
                     TownPortalOn = Poe2TownPortalOn, TownPortalCast = Poe2TownPortalCast, TownPortalType = Poe2TownPortalType,
                     TownPortalCostsScroll = Poe2TownPortalCost, PortalCharacter = ticket.Character, PortalInstance = instance,
