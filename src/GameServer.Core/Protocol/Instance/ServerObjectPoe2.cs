@@ -10,7 +10,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Positioned: the player's 17 bytes (i32 x, i32 y, f32 rotation, u16 team, three u8);</item>
 /// <item>Animated: u8 bit 0, then the `WStr32` .ao the room places;</item>
 /// <item>InteractionAction: u8 0; MinimapIcon: u8, bit 1 shown (as the exits');</item>
-/// <item>NPC: PoE1's two bytes, u8 1 (has dialogue) and u8 0xff (no component must be alive to talk);</item>
+/// <item>NPC: two bytes, u8 1 and u8 0xff (below);</item>
 /// <item>Stats: an empty table (7 bytes, as the exits'); Transitionable: u8 state;</item>
 /// <item>StateMachine: u8 shared-state count, u8 shared-timer count, per state a compact value and u8 0x02 (the client
 /// keeps the server's value: the states follow the player's quest flags, <see cref="ForFlags"/>), per define_shared_timer
@@ -25,6 +25,15 @@ namespace GameServer.Core.Protocol.Instance;
 /// the creation and update readers included. Not yet seen live.</item>
 /// </list>
 /// Then the tasks byte. The flags byte 0x02 puts the object in the wake zone (wave 20).
+/// <para>NPC's second byte is the component's <c>+0x21</c>, which the NPC type data's <c>marker_enabled</c> (default 1)
+/// seeds (component builder <c>0x141da3930</c>, key parser <c>0x141da3a80</c>); the reader <c>0x141da3f80</c> (slot 22 of
+/// the component vtable <c>0x1434df430</c>) passes a different value to the component's vtable <c>+0xd0</c>. The 0xff the
+/// NPCs have been sent since wave 27 (PoE1's reading, "no component must be alive") is a non-zero marker value, live
+/// with every NPC; the type's own value would be 1. The "component that must be alive" is the type data's <c>+0x21</c>:
+/// the index of the type's Life component (<c>0x141da3a20</c>), not sent.</para>
+/// <para>A monster-shaped NPC (<see cref="Monster"/>: Lachlann in the Cemetery, Delwyn in the Hunting Grounds) is created
+/// as the monsters are, under <c>"&lt;MonsterVarieties Id&gt;@&lt;level&gt;"</c> (<see cref="CreationPath"/>; S→C 0x21
+/// registers it), with the monster components' layouts (<see cref="MonsterObjectPoe2"/>) and the NPC's.</para>
 /// </summary>
 public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IReadOnlyList<string> Components, float Rotation = 0,
     string? Model = null, IReadOnlyList<int>? SharedStates = null, byte TransitionState = 1)
@@ -32,6 +41,42 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     static readonly HashSet<string> Supported =
         ["Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Pathfinding",
          "Transitionable", "StateMachine", "Functions", "HideoutDoodad"];
+
+    /// <summary>
+    /// The components a monster-shaped NPC adds to <see cref="Supported"/>: the monster's (written as
+    /// <see cref="MonsterObjectPoe2.Blob"/> writes them) and three without creation data, each checked on build 26744644
+    /// by its component vtable's slot 22, the creation reader (ObjectMagicProperties' <c>0x1434e7bb8</c> has its reader
+    /// <c>0x141dd5850</c> there, MinimapIcon's <c>0x1434e0440</c> its <c>0x141d9e920</c>):
+    /// <list type="bullet">
+    /// <item>SectorEvents: built by its type data's slot 1 (<c>0x141df8770</c>, a 0x28-byte component, vtable
+    /// <c>0x1434e8610</c>), whose slot 22 is <c>ret 0</c> (<c>0x14010c9b0</c>): it takes a component index and no
+    /// bytes.</item>
+    /// <item>ControlZone: no data (wave 27; its component vtable <c>0x1434e6f80</c> has <c>ret 0</c> at slot 22 too).</item>
+    /// <item>Preload: the client builds none (wave 75): no bytes, no index (<see cref="ComponentIndex"/>).</item>
+    /// </list>
+    /// </summary>
+    static readonly HashSet<string> MonsterSupported =
+        ["Positioned", "Stats", "ObjectMagicProperties", "BaseEvents", "Pathfinding", "Buffs", "Life", "Animated", "Inventories",
+         "Actor", "Monster", "Functions", "Transitionable", "StateMachine", "NPC", "MinimapIcon", "InteractionAction",
+         "ControlZone", "SectorEvents", "Preload"];
+
+    /// <summary>Components the client does not build (MonsterObjectPoe2's NotBuilt): no bytes, no index.</summary>
+    static readonly HashSet<string> NotBuilt = ["Preload"];
+
+    /// <summary>The monster part of a monster-shaped NPC, or null for any other object.</summary>
+    public NpcMonsterPoe2? Monster { get; init; }
+
+    /// <summary>The path whose hash the 0x2f7 names: the type's own, or for a monster-shaped NPC its type registered by
+    /// S→C 0x21 (<see cref="MonsterObjectPoe2.TypePath"/>; the NPCs Id and the MonsterVarieties Id of these NPCs are the
+    /// same string: <c>Metadata/Monsters/NPC/BitterGuy</c> is NPCs row 299 and MonsterVarieties row 198).</summary>
+    public string CreationPath => Monster is { } m ? MonsterObjectPoe2.TypePath(TypePath, m.Level) : TypePath;
+
+    /// <summary>Whether <see cref="Blob"/> can write a monster-shaped NPC with these components: the monster's base list
+    /// first (as <see cref="MonsterObjectPoe2.CanSerialize"/> wants it), the rest from <see cref="MonsterSupported"/>.</summary>
+    public static bool CanSerializeMonster(IReadOnlyList<string> components) =>
+        components.Count >= MonsterObjectPoe2.BaseComponents.Length &&
+        components.Take(MonsterObjectPoe2.BaseComponents.Length).SequenceEqual(MonsterObjectPoe2.BaseComponents) &&
+        components.All(MonsterSupported.Contains);
 
     /// <summary>The checkpoint type (CheckpointBase.ot), which the level places 5 times in Clearfell and 6 in the Grelwood.</summary>
     public const string CheckpointPath = "Metadata/MiscellaneousObjects/Checkpoint";
@@ -96,8 +141,19 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     public bool IsCheckpoint => string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
-    /// index a component update (S→C 0x2f9) names; -1 without it.</summary>
-    public int ComponentIndex(string component) => Components.ToList().IndexOf(component);
+    /// index a component update (S→C 0x2f9) names, the ones the client does not build (Preload) not counted; -1 without
+    /// it.</summary>
+    public int ComponentIndex(string component)
+    {
+        if (NotBuilt.Contains(component)) return -1;
+        int index = 0;
+        foreach (string c in Components)
+        {
+            if (c == component) return index;
+            if (!NotBuilt.Contains(c)) index++;
+        }
+        return -1;
+    }
 
     /// <summary>The object with one shared state set (by its .ot name); unchanged without that state.</summary>
     public ServerObjectPoe2 WithState(string name, int value)
@@ -182,14 +238,18 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     public byte[] Blob()
     {
-        if (!CanSerialize(TypePath, Components)) throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
+        if (Monster is null ? !CanSerialize(TypePath, Components) : !CanSerializeMonster(Components))
+            throw new ArgumentException($"unsupported components: {string.Join(", ", Components)}");
         var w = new BlobWriter();
         w.U8(0x02);         // object flags: in the wake zone
         w.U8(0);            // base data entry count
         foreach (string c in Components)
         {
+            if (Monster is { } m && WriteMonsterPart(w, c, m.Life)) continue;
             switch (c)
             {
+                // Team 0, the player's: NPCMonsterBase.ot and TormentNPC.ot set team = 1, Character.ot's team, where
+                // Monster.ot has 0 (the Gateway sends the player 0 and the monsters 1).
                 case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0); break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "InteractionAction": w.U8(0); break;
@@ -198,13 +258,48 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;
                 case "Transitionable": w.U8((byte)(TransitionState & 0x7f)); break;
                 case "StateMachine": WriteStateMachine(w); break;
-                // BaseEvents, Pathfinding, Functions, ControlZone, HideoutDoodad (outside a hideout): no data.
+                // BaseEvents, Pathfinding, Functions, ControlZone, SectorEvents, HideoutDoodad (outside a hideout): no
+                // data; Preload: not built.
             }
         }
         w.U8(0);            // tasks
         return w.ToArray();
     }
+
+    /// <summary>A monster component of a monster-shaped NPC, in <see cref="MonsterObjectPoe2.Blob"/>'s layout for a
+    /// normal monster without skills; false for the components the NPC writes as any server object does.</summary>
+    static bool WriteMonsterPart(BlobWriter w, string component, uint life)
+    {
+        switch (component)
+        {
+            // The life bar's maximum, as a monster's.
+            case "Stats": w.Stats([(Poe2CharacterStats.MaximumLife, (int)life)]).U32(0).U8(0).U8(0); return true;
+            case "ObjectMagicProperties": w.U16(0).U8(0).U8(0); return true;    // normal, as a normal monster's
+            case "Buffs": w.U16(0); return true;
+            case "Life":
+                Pool(w, life); w.Zeros(14);
+                Pool(w, 0); w.Zeros(14);
+                Pool(w, 0);
+                w.Zeros(3 * 6).Zeros(6).U8(0);
+                return true;
+            case "Inventories": w.U8(0).U8(0); return true;
+            case "Actor": w.Zeros(18).U8(0); ActorSkillsPoe2.WriteList(w, []); w.Zeros(14); return true;
+            case "Monster": return true;
+            default: return false;
+        }
+    }
+
+    private static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
 }
+
+/// <summary>
+/// The monster part of a monster-shaped NPC (<see cref="ServerObjectPoe2.Monster"/>): its MonsterVarieties row and the
+/// level its type is registered at (S→C 0x21, <c>"&lt;Id&gt;@&lt;level&gt;"</c>), and its life (the level's
+/// DefaultMonsterStats life × the variety's LifeMultiplier, as <see cref="World.Poe2Monsters.Life"/>). The NPC types set
+/// <c>set_cannot_die</c> (NPCMonsterBase.ot, TormentNPC.ot); the NPC type data names the Life component as the one that
+/// must be alive to talk (<c>0x141da3a20</c>), so the life is sent full.
+/// </summary>
+public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
 
 /// <summary>
 /// An NPC's dialogue option, an NPCTalk row (data/poe2/server-objects.json "talk"; PORTING-POE2.md, wave 27). The
@@ -228,6 +323,16 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// <summary>The flags the Script sets with SetQuestFlag(flag).</summary>
     public IReadOnlyList<string> ScriptFlags =>
         [.. Regex.Matches(Script ?? "", @"SetQuestFlag\(\s*([\w\-]+)\s*\)").Select(m => m.Groups[1].Value)];
+
+    /// <summary>The shared states the Script sets on the NPC itself, in order: <c>SetStateTo( state, value )</c> with no
+    /// object or with <c>this.</c> (Finn in the Hunting Grounds: <c>SetStateTo(depart, 1)</c>, whose client
+    /// <c>on_state_depart_1</c> plays his FinnWildLeavingHuntingGrounds line and leaves through his portal). Calls on
+    /// other objects (<c>globals.x.SetStateTo</c>, inside <c>.Do({ … })</c>) are not the NPC's.</summary>
+    public IReadOnlyList<(string State, int Value)> OwnStates =>
+        [.. Regex.Matches(Regex.Replace(Script ?? "", @"\.Do\(\s*\{[^}]*\}\s*\)", ""),
+                @"(?<prefix>[\w.]*)SetStateTo\(\s*(?<state>\w+)\s*,\s*(?<value>-?\d+)\s*\)")
+            .Where(m => m.Groups["prefix"].Value is "" or "this.")
+            .Select(m => (m.Groups["state"].Value, int.Parse(m.Groups["value"].Value)))];
 
     /// <summary>Whether the Script ends the dialogue at once (triggerer.FinishNPCChat()).</summary>
     public bool FinishesChat => (Script ?? "").Contains("FinishNPCChat(", StringComparison.Ordinal);

@@ -19,6 +19,8 @@ that drive their shared states (PORTING-POE2.md, wave 27).
   IronCountKilled, the injured Hooded One's to 1 with TreeOfSoulsMentorReleased).
 - An NPCs row's Id is built from the .ot its Metadata column names (ot_of: the client's object-type register), and
   "ot" says which when it is not the Id's own (the Grelwood's kneeling Una).
+- A type's define_shared_timer count ("sharedTimers"), and for a monster-shaped NPC (a Monster component: Lachlann,
+  Delwyn) its MonsterVarieties row and LifeMultiplier ("monster"; since 2026-12-01, poe2-npcs.md).
 - The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id, or of its base row (NPCs column
   _10) when it has none of its own; "talkFrom" names the row they are keyed on (null: no options). Each: index (what C→S 0xa1 sends),
   category (NPCTalkCategory Id: BuyItems opens the buy window), requires / excludes (the QuestFlags Ids of columns _3 /
@@ -113,12 +115,23 @@ def main():
             continue
         if "InteractionAction" not in m["components"][:m["read"]]:
             continue
-        if m["shared_timers"]:
-            print(f"{t}: shared timers {m['shared_timers']} not written", file=sys.stderr)
-            continue
         rows.append({"id": t, "components": m["components"][:m["read"]], "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
                      "talk": talk.get(npc_rows.get(t), []), "npcRow": npc_rows.get(t)})
+        # The StateMachine's define_shared_timer count (ServerObjectPoe2 writes a u32 + u8 per timer, as the quest
+        # objects' summoned Una): Lachlann's idle_talking_timer. Before 2026-12-01 such a type was left out.
+        if m["shared_timers"]:
+            rows[-1]["sharedTimers"] = len(m["shared_timers"])
+        # A monster-shaped NPC (its .ot extends Metadata/Monsters/Monster: Lachlann, NPCs 299 / MonsterVarieties 198;
+        # Delwyn, 693 / 2274): its MonsterVarieties row, which the server registers at the area's level (S→C 0x21) and
+        # creates the object under ("<Id>@<level>"), and its LifeMultiplier for the life it is sent with.
+        if "Monster" in m["components"][:m["read"]]:
+            variety = monster_rows().get(t)
+            if variety is None:
+                print(f"{t}: a Monster component but no MonsterVarieties row: left out", file=sys.stderr)
+                rows.pop()
+                continue
+            rows[-1]["monster"] = variety
         if ot != t:
             rows[-1]["ot"] = ot
         if t in npc_rows:
@@ -154,6 +167,21 @@ def generated_types(which=None):
               file=sys.stderr)
         return set()
     return types
+
+
+_MONSTER_ROWS = None
+
+
+def monster_rows(table=None):
+    """MonsterVarieties Id -> {"row", "lifeMultiplier"}: the client's object-type register files every MonsterVarieties
+    row (0x406 bytes) under its Id as it does the NPCs rows (GameObjectRegister 0x141e83130), and the monster-shaped NPCs'
+    NPCs Id is their MonsterVarieties Id. `table` (the rows) is for the self-check; else the game's, read once."""
+    global _MONSTER_ROWS
+    if table is not None:
+        return {r["Id"]: {"row": i, "lifeMultiplier": r["LifeMultiplier"]} for i, r in enumerate(table)}
+    if _MONSTER_ROWS is None:
+        _MONSTER_ROWS = monster_rows(dat.table("MonsterVarieties"))
+    return _MONSTER_ROWS
 
 
 def npc_shops():
