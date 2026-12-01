@@ -50,6 +50,11 @@ public static class Poe2StartingSkills
     public const uint MainHandMinimumPhysicalDamage = 0x10f, MainHandMaximumPhysicalDamage = 0x110;
     public const uint MainHandMinimumTotalDamage = 0x291, MainHandMaximumTotalDamage = 0x292;
     public const uint MainHandBaseWeaponAttackDurationMs = 0x138;
+
+    /// <summary>main_hand_total_base_attack_duration_ms (Stats row 8058 + 1): the base the client's attack action times
+    /// its animation from (0x141a4e260 reads it for an attack, vt+0x740, of the main hand, action +0x395; 0 there makes
+    /// the client log "missing attack d…" and ask for 1.0 s). The weapon's own time is what the server's attack uses.</summary>
+    public const uint MainHandTotalBaseAttackDurationMs = 0x1f7b;
     public const uint HundredTimesAttacksPerSecond = 0x2b3, HundredTimesDamagePerSecond = 0x2b4;
     public const uint DisplayHundredTimesDamagePerSkillUse = 0x7c1, SkillUsesMainHand = 0x1c0e;
     public const uint MainHandBaseMaximumAttackDistance = 0x13c, MainHandMaximumAttackDistance = 0x4cd;
@@ -68,12 +73,14 @@ public static class Poe2StartingSkills
 
     /// <summary>The unarmed weapon's final stats: in the player's Stats and in the attack's.</summary>
     public static IReadOnlyList<(uint Key, int Value)> UnarmedStats(Poe2Classes.Row row) =>
-        WeaponStats(UnarmedMinimumDamage, UnarmedMaximumDamage(row), UnarmedAttackMs, UnarmedAttackDistance);
+        [.. WeaponStats(UnarmedMinimumDamage, UnarmedMaximumDamage(row), UnarmedAttackMs, UnarmedAttackDistance),
+            (MainHandTotalBaseAttackDurationMs, UnarmedAttackMs)];
 
     /// <summary>The main hand's final stats: the weapon's when it has values, else unarmed.</summary>
     public static IReadOnlyList<(uint Key, int Value)> MainHandStats(Poe2Classes.Row row, Poe2Items.ItemType? weapon) =>
         weapon?.Weapon is { } v
-            ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range), (MainHandWeaponType, weapon.Wieldable ?? 0)]
+            ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range), (MainHandTotalBaseAttackDurationMs, v.AttackMs),
+                (MainHandWeaponType, weapon.Wieldable ?? 0)]
             : UnarmedStats(row);
 
     /// <summary>An attack's final stats as a main hand's: damage, attack time (ms) and reach (cells). Monsters' attacks
@@ -107,10 +114,13 @@ public static class Poe2StartingSkills
     ];
 
     /// <summary>The skill a weapon grants by itself at level 1 (the Withered Wand's Chaos Bolt), of weapon set I, with
-    /// its spell damage and cast time for the server's hits; null for a weapon without one.</summary>
+    /// its spell damage and cast time for the server's hits; null for a weapon without one. Its record carries the cast
+    /// time as virtual_base_spell_cast_time_ms (<see cref="InstanceGemsPoe2.CastTimeStats"/>): without it the client
+    /// asked for 1.0 s (Chaos Bolt's contact at clip 0.5 s about 495 ms in, logs/hit-timing-session1).</summary>
     public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon) =>
         weapon?.Grants is { Levels: [var first, ..] } g
-            ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2], Source: WeaponSetOneSource,
+            ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2],
+                Stats: g.CastMs > 0 ? [(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, g.CastMs)] : null, Source: WeaponSetOneSource,
                 Spell: new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
                     Projectile: true))
             : null;

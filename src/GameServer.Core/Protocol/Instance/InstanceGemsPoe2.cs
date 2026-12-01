@@ -224,9 +224,43 @@ public static class InstanceGemsPoe2
         if (cooldown.HasCooldown)
             stats = [.. (stats ?? []).Where(s => s.Key is not SkillCooldownPoe2.BaseCooldownCountStat and not SkillCooldownPoe2.TotalCooldownCountStat
                 and not SkillCooldownPoe2.CooldownSpeedStat), .. cooldown.RecordStats()];
+        if (CastTimeStats(gem.Effect, Supported(rows.Combat, modifiers), modifiers) is { Count: > 0 } cast)
+            stats = [.. (stats ?? []).Where(s => !cast.Any(c => c.Key == s.Key)), .. cast];
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs));
+    }
+
+    /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows
+    /// 8677, 7344, 7345 + 1), build 26744644.</summary>
+    public const uint VirtualBaseSpellCastTimeMsStat = 0x21e6, CombinedCastSpeedStat = 0x1cb1, CombinedCastSpeedFinalStat = 0x1cb2;
+
+    /// <summary>
+    /// The stats a spell's record carries for the client to time its cast (PORTING-POE2.md, "Hit timing from animation
+    /// data", "The player", *The requested duration*). The generic action's request 0x141a48000 asks the animation for
+    /// duration = base × vt+0x6f0 + vt+0x730. For a spell (action vt+0x738: the action's kind, vt+0x10, is 1) the base
+    /// 0x141a4e260 is the skill's virtual_base_spell_cast_time_ms / 1000 (0x141a4e4e9), and when that is 0 the client logs
+    /// "Skill {} missing attack d…" (0x143425000) and takes 1.0 s; vt+0x6f0 (0x141a4e8e0) is
+    /// 1 / max(0.01, (1 + combined_cast_speed_+% / 100) × (1 + combined_cast_speed_+%_final / 100) × the action speed);
+    /// vt+0x730 (0x141a4eb90) adds total_cast_time_+_ms. Without these stats every spell asked for 1.0 s: live
+    /// (logs/combat-client-20261201b) Spark (CastTime 700), Unearth (950) and Contagion (1000) all played their
+    /// 1000 ms `_01` clip with the contact at clip 0.425 s about 395 ms in, while the server timed Spark's `_02` (750 ms,
+    /// contact 386 ms) at 0.7 s: release 360 ms. The values are the server's own (<see
+    /// cref="InstanceSessionPoe2.BaseCastMs"/>, <see cref="SkillModifiers.CastSpeedIncrease"/> / <see
+    /// cref="SkillModifiers.CastSpeedMore"/>), so the client's cast and the server's agree. Empty for a non-spell.
+    /// </summary>
+    public static IReadOnlyList<(uint Key, int Value)> CastTimeStats(Poe2Gems.Effect effect, Poe2Gems.Combat? combat, SkillModifiers m)
+    {
+        if (!effect.Is("Spell") || effect.Is("Attack")) return [];
+        int ms = InstanceSessionPoe2.BaseCastMs(effect, combat);
+        if (ms <= 0) return [];
+        var stats = new List<(uint Key, int Value)> { (VirtualBaseSpellCastTimeMsStat, ms) };
+        if (m.CastSpeedIncrease != 0) stats.Add((CombinedCastSpeedStat, m.CastSpeedIncrease));
+        // The client takes one final factor; the supports' "more" multipliers are their product (an integer percent,
+        // rounded: the server's own factor is the unrounded product, which differs by under 0.5 %).
+        int final = (int)Math.Round((m.CastSpeedMore - 1) * 100, MidpointRounding.AwayFromZero);
+        if (final != 0) stats.Add((CombinedCastSpeedFinalStat, final));
+        return stats;
     }
 
     /// <summary>Whether the gem skills' records carry their cooldowns (wave 83): on unless <c>Game_POE2_COOLDOWN_BAR=0</c>.

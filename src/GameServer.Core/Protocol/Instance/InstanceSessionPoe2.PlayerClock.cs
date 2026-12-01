@@ -22,15 +22,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!Poe2AnimationClips.Enabled || effectId is null) return null;
         string what = $"player {ClassRow.ObjectType} {effectId}";
-        // A skill the weapon grants by itself: its requested duration is not the cast time the server knows. Live
-        // (logs/hit-timing-session1, Withered Wand's Chaos Bolt, CastTime 750 ms): the contact at clip 0.5 s of the
-        // 1000 ms clip fired 489-503 ms in, so the client asked about 1 s; where that comes from (0x141a48000's base
-        // time vt+0x6f0 / added time vt+0x730 for this skill) is not decoded.
-        if (skillId == Poe2StartingSkills.WeaponGrantedSkillId)
-        {
-            Poe2AnimationClips.NoteGap(what, "a weapon-granted skill's requested duration is not decoded (measured: not its cast time)");
-            return null;
-        }
+        // The client asks for the duration its skill's stats give (0x141a48000; InstanceGemsPoe2.CastTimeStats): the
+        // records now carry the cast time and speed the server's `seconds` is made of. Before, a record without
+        // virtual_base_spell_cast_time_ms made every spell (and the weapon-granted Chaos Bolt) ask for 1.0 s.
         var (t, gap) = PlayerClips.Contact(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, seconds);
         if (t is null)
         {

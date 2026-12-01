@@ -193,7 +193,8 @@ public sealed partial class InstanceSessionPoe2
     // The stat keys a main hand's values use, and the defences: an update after an equipment change sends each, 0 for one
     // the new equipment no longer gives.
     private static readonly uint[] HandKeys =
-        [.. Poe2StartingSkills.WeaponStats(1, 1, 1000, 1).Select(s => s.Key), Poe2StartingSkills.MainHandWeaponType];
+        [.. Poe2StartingSkills.WeaponStats(1, 1, 1000, 1).Select(s => s.Key), Poe2StartingSkills.MainHandTotalBaseAttackDurationMs,
+            Poe2StartingSkills.MainHandWeaponType];
     private static readonly uint[] DefenceKeys = [Poe2CharacterStats.Armour, Poe2CharacterStats.EvasionRating, Poe2CharacterStats.MaximumEnergyShield,
         BaseSpiritKey];
 

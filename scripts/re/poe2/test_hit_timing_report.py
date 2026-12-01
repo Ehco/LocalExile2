@@ -171,6 +171,21 @@ class HitTimingReportTests(unittest.TestCase):
         body = report.parse_action_body("04880000100084D1827484D7826C00000102FFFF00")
         self.assertEqual((0x1000, 0x102, 0xffff), (body["target"], body["skill"], body["seq"]))
 
+    def test_requested_durations(self):
+        # Spark's Wand clips (player-clips.json): _01 1000 ms contact 425, _02 750 ms contact 386. Live 2026-12-01 the
+        # contact fired at clip 0.425 s some 395 ms in: the 1000 ms clip, asked for 0.395 × 1.0 / 0.425 = 0.929 s.
+        clips = {"animations": {"SparkAdditive": [299, True]},
+                 "characters": {"IntFour.act": {"Wand": {"SparkAdditive": 0}}},
+                 "chains": [[[{"clip": "a|01"}, {"clip": "a|02"}]]],
+                 "clips": {"a|01": {"length": 1000, "contact": [425]}, "a|02": {"length": 750, "contact": [386]}}}
+        def act(contact_ms, clip_s):
+            return {"obj": PLAYER, "type": "Metadata/Characters/Int/IntFour", "source": "net", "skill": "0x115",
+                    "contact": "contact", "contact_ms": contact_ms, "contact_clip_s": clip_s, "contact_anim": 299}
+        got = report.requested_durations([act(395.0, 0.425), act(395.0, 0.425), act(360.0, 0.386)], clips)["0x115"]
+        self.assertAlmostEqual(0.929, got["median_s"], places=3)
+        self.assertEqual([750, 1000], got["clip_lengths_ms"])
+        self.assertAlmostEqual(0.6995, got["duration_s"]["min"], places=3)   # the 750 ms clip at 0.7 s
+
 
 if __name__ == "__main__":
     unittest.main()
