@@ -102,7 +102,7 @@ public class CosmeticLooksPoe2Tests
         CharacterPreviewPoe2.Record(w, Mace with { SkinVisual = 0x0b02, SkinHash = MaceSkin, EffectVisual = 0x0c03, EffectHash = Flames });
 
         // Type, (u16 ItemVisualIdentity, u32 MTXTypeGameSpecific HASH32, u8) skin, (u16 ItemVisualEffect, u32, u8) effect,
-        // stance, the item's own art, three u8s (0x1426d6940 → 0x1426d6520 / 0x1426d66f0).
+        // stance, the item's own art, three u8s (0x1426d6940 â†’ 0x1426d6520 / 0x1426d66f0).
         Assert.Equal("0D" + "020B" + "22222222" + "00" + "030C" + "33333333" + "00" + "FF" + "85CE" + "000000",
             Convert.ToHexString(w.ToArray()));
     }
@@ -203,13 +203,13 @@ public class CosmeticLooksPoe2Tests
         new("Steps", 13, Steps, ""), new("BanditOtterPet", 6215, OtterHash, ""), new("Kiwi", 14, KiwiHash, ""),
         new("Odd", 15, OddHash, "")]);
 
-    static (InstanceSessionPoe2 Session, IReadOnlyList<byte[]> Entered) Enter(IEnumerable<SavedCosmeticPoe2> worn, bool draw = true)
+    static (InstanceSessionPoe2 Session, IReadOnlyList<byte[]> Entered) Enter(IEnumerable<SavedCosmeticPoe2> worn, bool draw = true, double walkSpeed = DirectionWalk.DefaultSpeed)
     {
         var classRow = Poe2Classes.Of(CharacterClass.Warrior);
         var player = new PlayerObjectPoe2(200, 200, 58, ClassRow: classRow.Index,
             Skills: Poe2StartingSkills.For(classRow, WoodenClub), Visible: [Poe2Items.Visible(WoodenClub)]);
         var session = new InstanceSessionPoe2(player, itemTypes: new Dictionary<string, Poe2Items.ItemType> { [WoodenClub.Id] = WoodenClub },
-            weapon: WoodenClub) { SendEquipmentLook = true, SendHandLooks = true };
+            weapon: WoodenClub, walkSpeed: walkSpeed) { SendEquipmentLook = true, SendHandLooks = true };
         session.SetUpShop(0, [MaceSkin, Flames, Wings, Steps, OtterHash, KiwiHash, OddHash], Shop, null);
         session.SetUpCosmetics(worn, null);
         if (draw) session.CosmeticLooks = Table;
@@ -280,6 +280,27 @@ public class CosmeticLooksPoe2Tests
         Assert.Equal(InstanceProtocolPoe2.CreateObject(id, InstanceEntities.ObjectTypeHash(Otter.Type),
             new PetObjectPoe2(200 + InstanceSessionPoe2.PetDistance, 200 + InstanceSessionPoe2.PetDistance / 2, session.PlayerId,
                 Otter.Components, SharedStates: [0]).Blob()), create);
+    }
+
+    [Fact]
+    public void A_pet_follows_a_faster_player_at_the_speed_the_client_walks_it()
+    {
+        // Live 2026-12-01 (Game_POE2_MOVE_SPEED=100, the player at 74 cells/s): the estimate ran at 74 × 1.15 = 85.1 while
+        // the client walked the pet at Pet.ot's base_speed 37, so the gap grew until a 0x64 came 46 cells or more from the
+        // client's pet and the client hard-set it (a teleport). The estimate now walks at the client's 37.
+        var (session, _) = Enter([new(18, KiwiHash)], walkSpeed: 2 * DirectionWalk.DefaultSpeed);
+        var moves = new List<string>();
+        session.MonsterTrace = moves.Add;
+        uint pet = Assert.Single(session.Pets).Id;
+        var w = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        InstanceProtocol.CompactInt(w, 180); InstanceProtocol.CompactInt(w, 0);
+        InstanceProtocol.CompactInt(w, 0); InstanceProtocol.CompactInt(w, 0);
+        session.Handle(w.U8(0).ToArray(), 10);
+        for (double t = 10; t < 13; t += 1 / 30.0) session.Tick(t);
+
+        var petMoves = moves.Where(m => m.StartsWith($"move {pet} ")).ToList();
+        Assert.Contains(petMoves, m => !m.Contains(" 0,0 at "));
+        Assert.All(petMoves, m => Assert.EndsWith($"speed {PetObjectPoe2.Speed}", m[..m.LastIndexOf(" in ")]));
     }
 
     [Fact]
