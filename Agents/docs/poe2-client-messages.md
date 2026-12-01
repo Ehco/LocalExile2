@@ -492,7 +492,9 @@ So the server binds a player projectile's hit to the cast while a cast of that s
 index 2, `InstanceSkillsPoe2.ProjectileHit`) once the action has ended or a move has dropped it
 (`Game_POE2_PROJECTILE_HIT_CAST=0`: always the clone; `Game_POE2_PROJECTILE_HIT_ACTION=0`: kind `0x01`). A hit after
 both the cast and the clone have ended still plays with no action. Not decoded: what the projectile itself draws on
-contact (Spark's `impact_01`, `spark_projectile.ao`), and Spark's own action class (its clone's 110–160 ms life).
+contact (Spark's `impact_01`, `spark_projectile.ao`). Spark's own action class (`0x7859`, vtable `0x14347c410`) makes one
+clone per spark (indices 2, 3, … from the cast's counter) and flies each on a path seeded from the sequence, the index,
+the repeats and the caster's id (PORTING-POE2.md, "Spark's sparks"); no message carries a seed.
 
 **Stuns ride on `0x1cd`** (the player's stun, wave 82). Flag `0x400` makes the reader (`0x1419a3fa5`) read one more
 u16 BE after the four bytes, the stun in milliseconds (hit `+0x50`), as PoE1's `0x1af`. A heavy stun byte of `0xff`
