@@ -164,8 +164,11 @@ public class NpcDialoguePoe2Tests
     public void A_tiles_story_glyph_joins_the_areas_objects_once_and_reads_its_text()
     {
         Poe2Areas.PlacedObject[] rooms = [new("Metadata/MiscellaneousObjects/Waypoint", "w.ao", "r.arm", 10, 10, 0)];
-        // A tile NPC has no model (Poe2Level.TileNpcs: the .tmd record's _notice.ao is not a client file).
-        Poe2Areas.PlacedObject tile = new(OldForestGlyph.Id, null, null, 1266, 598, 0.5f);
+        // A tile NPC's model is the one the client built for its .tmd record: "<mesh>;<.ao>" (TileObject.ClientModel);
+        // its type (StoryGlyphBase) has none, and the record's .ao alone is no file.
+        const string Notice = "Art/Models/Terrain/Woods/Tiles/GrimTangle/areatransitions/GrimtangleTransitionDown_02_notice.fmt;" +
+            "Metadata/Terrain/Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02_notice.ao";
+        Poe2Areas.PlacedObject tile = new(OldForestGlyph.Id, Notice, null, 1266, 598, 0.5f);
 
         var objects = Poe2Areas.WithTileNpcs(rooms, [tile, tile]);
         Assert.Equal([rooms[0], tile], objects);
@@ -177,6 +180,11 @@ public class NpcDialoguePoe2Tests
             new Dictionary<string, Poe2ServerObjects.ObjectType> { [OldForestGlyph.Id] = OldForestGlyph }, notes));
         Assert.Empty(notes);
         Assert.Equal((OldForestGlyph.Id, 1266, 598), (glyph.TypePath, glyph.GridX, glyph.GridY));
+        // Animated (after Positioned's 17 bytes): flags bit 0 and the name as a WStr32, which the client's Animated
+        // reader (0x141db3d80) looks up in its resource cache (0x140bcfc00).
+        Assert.Equal(Notice, glyph.Model);
+        byte[] animated = [0x01, .. BitConverter.GetBytes((uint)Notice.Length), .. System.Text.Encoding.Unicode.GetBytes(Notice)];
+        Assert.True(glyph.Blob().AsSpan().IndexOf(animated) >= 0);
 
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1263, GridY: 598, Life: 58), walkSpeed: 10,
             serverObjects: [glyph]);

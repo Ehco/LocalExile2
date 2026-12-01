@@ -107,7 +107,41 @@ What places them, searched 2026-12-01 over every `.arm`, `.tmd`, `.tgt`, `.tgr`,
   `Encampment_01_notice.ao`, or a `…_REPLACE_storyglyph` mesh fragment). The server creates them as it creates a
   tile's area transitions (`AreaObjects.Poe2TileNpcs`, placed like `AreaObjects.Transitions`; `Poe2Level.TileNpcs`).
   The walk-map recorder captures room lines only, so no capture has them and the earlier search (`.arm` / `.tgr` /
-  `.tdt`) missed them:
+  `.tdt`) missed them.
+  - *The model* (`TileObject.ClientModel`). A story glyph's type has no model of its own: it is a virtual `.ot` that
+    GameObjectRegister (`0x141e83130`) files under the NPCs Id, with parent `StoryGlyphBase`, and that has no
+    `animated_object`. The glyph's look is the record's model, which the server sends in Animated. The client's
+    Animated creation reader (`0x141db3d80`; flags bit 0 without bit 1, a WStr32) loads that string with the plain
+    loader `0x140bcfc00`, a lookup in the resource cache by name (hash `0x1421a55c0`). On a miss it builds the .ao from
+    its file (`0x140c0fb50` → `0x141d3afa0`); the parser `0x142638250` then looks for a registered virtual file and
+    otherwise stops with "… is non-virtual and does not have a physical file". This is what happened live with
+    `Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao`: the bundles have no such file. Sending no model left
+    the glyph clickable but not drawn (live 2026-12-01).
+  - *Where the client gets the model.* When the client loads a tile's `.tmd`, the record callback `0x141d0ec60`
+    keeps each record's model handle in its 0x58-byte entry (+0x38), whatever the record's type. For a record with
+    a mesh it goes through `0x141d3b4b0`, which names the model mesh + `;` + .ao. That function builds the model as
+    a virtual .ao: parent `Metadata/FmtParent`, `fmt_table` the mesh. The virtual file is registered under the name
+    less `.ao` in the registry `0x1426de9b0` only while `0x141d3a920` constructs it, and then unregistered
+    (`0x1426deb80`). The handle is cached under the full name in the same cache as `0x140bcfc00`'s, the same
+    manager with the same hash seed `0xde59dbf86f8bd67c` (`0x141d6cb70`). The walk-map captures list these names
+    for the client's own doodads: G1_2 seed 1 has
+    `Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao`,
+    Clearfell's copy of the camp's record typed `Doodad`. The camp's own record is typed ClearfellPosting1, so it
+    places no doodad there (`0x1420415e0`'s type filter).
+  - The server therefore sends `<mesh>;<.ao>` for a record with a mesh (the camp's notice, the Grelwood's
+    `GrimtangleTransitionDown_02_notice`), and the record's own .ao for one without (Root Hollow's
+    `GraveEdge04.ao`, a file).
+  - **To check live**: the notice is drawn, which needs the tile loaded before the object arrives. The cache
+    keeps the handle while the tile's entry holds it.
+  - Not traced: what the client's record +0x30 holds for a record without an .ao of its own (the binary form, the
+    Grim Tangle's `boss_01_REPLACE_storyglyph`, placed in no Act 1 area). `ClientModel` takes it to be the virtual
+    `<.tdt folder>/<name>.ao`.
+  - The room-line glyphs keep their line's .ao, a file in every Act 1 case (`LEVELGEN_OBJECTS_OF=Glyph lg.ps1 poe2
+    objects` prints each model, "(no file)" when the bundles lack it): `Lumbermill/notice01.ao` (ClearfellPosting3,
+    CanopyGlyph1, VillageGlyph1, ManorGlyph2/3), `PrisonIsland/StatueofJustice_Plaque_01.ao` (the Cemetery's four),
+    `HuntingGrounds/MainPost01.ao`, `Manor/CaptainNote.ao`, `WardenOffice/LoreObject01.ao`, `Manor/ReadingStand_05.ao`.
+
+  The tile glyphs:
   - ClearfellPosting1 "Proclamation" (304, NPCTextAudio 7618 IronCountStory3Glyph): `Woods/Lumbermill/Encampment_01.tmd`
     cell (277, 203), a tile of `1_town_ExileEncampment/tiles.tst` (`"…/Encampment_01.tdt" FI R270`): the camp. Seed 1
     (272, 205).

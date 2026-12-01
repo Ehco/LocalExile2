@@ -113,7 +113,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Story glyphs that tiles place (a tile's `.tmd` record, which no capture holds) are served
   (`Game_POE2_TILE_NPCS`, on): the camp's "Proclamation", the Grelwood's "Count's Sentencing", Root Hollow's "The Way
   Out"; Ogham Village's "Count's Decree" comes from its pre-unique room, now placed by the dungeon generation.
-  Regenerate `server-objects.json`; not seen live. Six Act 1 glyphs are in no game file but their tables.
+  Live 2026-12-01: the camp's notice opens its text and plays its line. It is drawn with the model the client built
+  for the tile record, `<mesh>;<.ao>`; that drawing is not seen live yet. Six Act 1 glyphs are in no game file but
+  their tables.
   A status per NPC and the comparison: [poe2-npcs.md](../docs/poe2-npcs.md).
 - PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
   `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.

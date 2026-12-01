@@ -199,10 +199,12 @@ static class Poe2
                     foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
                         Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
                     // LEVELGEN_OBJECTS_OF=<type regex>: every object of the matching types in placing order (wave 99: the
-                    // caravan's ExitTransition objects, whose order is their connection index).
+                    // caravan's ExitTransition objects, whose order is their connection index), with the model each is
+                    // created with and whether the bundles have it as a file ("virtual": a tile record's "<mesh>;<.ao>").
                     if (Environment.GetEnvironmentVariable("LEVELGEN_OBJECTS_OF") is { Length: > 0 } of)
-                        foreach (var (o, i) in level.Objects.Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
-                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y})");
+                        foreach (var (o, i) in level.Objects.Concat(level.TileNpcs).Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
+                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}) {o.Model ?? "(type's model)"}" +
+                                (o.Model is { } m && Open().Read(m) is null ? " (no file)" : ""));
                     // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
                     foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
                     // The NPCs the tiles place (the story glyphs no room line places), and every NPC type a tile of the
