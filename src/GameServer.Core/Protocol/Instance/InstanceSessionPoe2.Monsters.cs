@@ -40,6 +40,7 @@ public sealed partial class InstanceSessionPoe2
         public double ClockContact, ClockDuration;
         // The action sequence of the swing or throw in progress (its 0x1c8's; its melee hit 0x1cd carries it).
         public ushort SwingSequence = NoActionSequence;
+        public CombatMeasurementPoe2.Link? Trace;
     }
 
     /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
@@ -100,7 +101,11 @@ public sealed partial class InstanceSessionPoe2
         int gain = (int)((now - from) * rate);
         if (gain <= 0) yield break;
         _rechargeFrom = from + gain / rate;
-        _playerEnergyShield = Math.Min(_maximumEnergyShield, _playerEnergyShield + gain);
+        int before = _playerEnergyShield;
+        _playerEnergyShield = Math.Min(_maximumEnergyShield, before + gain);
+        measure?.Emit("pool", now, null, PlayerId, new { pool = "es", cause = "recharge", before, after = _playerEnergyShield,
+            maximum = _maximumEnergyShield, rate, eligible = double.IsFinite(start) ? (double?)start : null, integrated_from = from,
+            interruption = interruption?.Id });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
     }
 
@@ -185,6 +190,7 @@ public sealed partial class InstanceSessionPoe2
             }
             if (s.Hit is double hitAt && now >= hitAt)
             {
+                using var ancestry = measure?.Enter(s.Trace);
                 s.Hit = null;
                 if (s.Throw && ranged is not null) Throw(i, ranged, hitAt);
                 else if (attack is not null)
@@ -229,6 +235,8 @@ public sealed partial class InstanceSessionPoe2
                 // Temporal Chains slows its actions (InstanceSessionPoe2.Curses.cs).
                 double slow = MonsterActionSpeed(i, now);
                 s.SwingSequence = NextActionSequence(MonsterId(i));
+                s.Trace = measure?.Emit("monster_action", now, MonsterId(i), s.Target ?? PlayerId,
+                    new { sequence = s.SwingSequence }, attack.SkillId, action: true);
                 if (ClockedAction(monster, AnimationKeyOf(monster, variety.AttackEffect), at, foe, attack.AttackMs, melee: true,
                         s.SwingSequence) is { } clocked)
                 {
@@ -260,6 +268,8 @@ public sealed partial class InstanceSessionPoe2
                 // The shot leaves at the throw's contact (the clip's "contact" event), else half-way.
                 double slowThrow = MonsterActionSpeed(i, now);
                 s.SwingSequence = NextActionSequence(MonsterId(i));
+                s.Trace = measure?.Emit("monster_action", now, MonsterId(i), PlayerId,
+                    new { sequence = s.SwingSequence }, ranged.SkillId, action: true);
                 if (variety.Ranged is { } shot
                     && ClockedAction(monster, AnimationKeyOf(monster, shot.Effect), at, player, ranged.AttackMs, melee: false,
                         s.SwingSequence) is { } clocked)
@@ -435,6 +445,7 @@ public sealed partial class InstanceSessionPoe2
         public required double X, Y, Ux, Uy, Length;
         public double Release, Flown;
         public ushort Sequence = NoActionSequence;
+        public CombatMeasurementPoe2.Link? Trace;
     }
 
     /// <summary>
@@ -467,6 +478,7 @@ public sealed partial class InstanceSessionPoe2
         {
             Monster = i, Attack = ranged, X = s.SwingFrom.X, Y = s.SwingFrom.Y, Ux = dx / length, Uy = dy / length,
             Length = ranged.Reach + ShotOvershootCells, Release = release, Sequence = s.SwingSequence,
+            Trace = measure?.Emit("release", release, MonsterId(i), PlayerId, new { s.AimAt, ranged.EffectsPerLevelRow }),
         });
     }
 
@@ -496,6 +508,7 @@ public sealed partial class InstanceSessionPoe2
             if (!done) continue;
             _monsterShots.RemoveAt(k--);
             if (!struck) continue;
+            using var shotSource = measure?.Enter(shot.Trace);
             byte angle = InstanceSkillsPoe2.HitAngle((int)Math.Round(player.X - shot.X), (int)Math.Round(player.Y - shot.Y));
             foreach (var m in HitOnPlayer(MonsterProjectileHit(shot.Monster, shot.Sequence, angle),
                 DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster))) yield return m;
@@ -521,15 +534,28 @@ public sealed partial class InstanceSessionPoe2
     {
         int rolled = _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1);
         // Wave 104 (Game_POE2_COMBAT_RULES): an evaded or blocked hit deals nothing.
+        uint? actor = monster < 0 ? null : MonsterId(monster);
+        using var hit = measure?.Enter(measure.Emit("hit", now, actor, PlayerId, new { rolled, minimum = attack.MinimumDamage,
+            maximum = attack.MaximumDamage, attack.EffectsPerLevelRow }, attack.SkillId));
         LastDefence = CombatRules ? AvoidHit(monster, now) : DefenceOutcome.Hit;
+        measure?.Emit("defence_outcome", now, actor, PlayerId, new { outcome = LastDefence.ToString() });
         if (LastDefence != DefenceOutcome.Hit) yield break;
         // The energy shield takes the hit first, the rest goes to life.
         int damage = PlayerHitTaken(monster, attack, rolled, now);
+        measure?.Emit("mitigation", now, actor, PlayerId, new { damage,
+            raw = _playerHitRaw.Select(p => new { type = p.Type.ToString(), p.Amount }).ToArray(),
+            mitigated = _playerHitParts.Select(p => new { type = p.Type.ToString(), p.Amount }).ToArray() });
+        if (measure?.Detail(actor, PlayerId, measure.Current?.Skill) == true && CombatRules)
+            measure.Emit("defences", now, actor, PlayerId, new { armour = PlayerArmour(now), evasion = PlayerEvasion(now),
+                block = PlayerBlockChance(now), resistances = Enum.GetValues<Poe2DamageType>().ToDictionary(t => t.ToString(), t => PlayerResistanceLocked(t, now)),
+                player_buffs = BuffsOn(PlayerId), stats = new Dictionary<string, int>(CombatStatsLocked(now)) });
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
+        interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
         if (shield > 0)
         {
             _playerEnergyShield -= shield;
+            measure?.Emit("pool", now, null, PlayerId, new { pool = "es", cause = "damage", before = _playerEnergyShield + shield, after = _playerEnergyShield, maximum = _maximumEnergyShield });
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         }
         if (damage == shield)
@@ -537,7 +563,9 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in AilmentsOnPlayer(now)) yield return m;
             yield break;
         }
+        int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
+        measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)
         {

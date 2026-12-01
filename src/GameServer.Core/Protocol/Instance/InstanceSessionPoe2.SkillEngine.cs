@@ -133,6 +133,9 @@ public sealed partial class InstanceSessionPoe2
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
         // from building after the first one.
+        using var source = measure?.Enter(measure.Emit("cast_attempt", now, PlayerId, target,
+            new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
+                cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = Poe2SpellKeys.Channels.Contains(key);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (!SpendMana(skillId, out var spent)) { if (repeat) _held = null; return []; }
@@ -208,7 +211,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- The scheduler -----------------------------------------------------------------------------------------------
 
-    private sealed record Scheduled(double At, long Order, Func<double, IEnumerable<byte[]>> Run, bool Cancellable);
+    private sealed record Scheduled(double At, long Order, Func<double, IEnumerable<byte[]>> Run, bool Cancellable, CombatMeasurementPoe2.Link? Trace);
 
     private readonly List<Scheduled> _scheduled = [];
     private long _scheduleOrder;
@@ -218,7 +221,7 @@ public sealed partial class InstanceSessionPoe2
     /// that tick. <paramref name="cancellable"/>: dropped by
     /// the next use or by a dodge (a cast not released yet; a released projectile's flight must not be).</summary>
     internal void Schedule(double at, Func<double, IEnumerable<byte[]>> run, bool cancellable = false) =>
-        _scheduled.Add(new(at, _scheduleOrder++, run, cancellable));
+        _scheduled.Add(new(at, _scheduleOrder++, run, cancellable, measure?.Current));
 
     /// <summary>The same for an action without messages.</summary>
     internal void ScheduleAction(double at, Action<double> run, bool cancellable = false) =>
@@ -246,6 +249,7 @@ public sealed partial class InstanceSessionPoe2
             var next = _scheduled.Where(s => s.At <= now).OrderBy(s => s.At).ThenBy(s => s.Order).FirstOrDefault();
             if (next is null) yield break;
             _scheduled.Remove(next);
+            using var source = measure?.Enter(next.Trace);
             foreach (var m in next.Run(next.At)) yield return m;
         }
     }
@@ -282,10 +286,15 @@ public sealed partial class InstanceSessionPoe2
     {
         var sent = new List<byte[]>();
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
+        using var source = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(monster),
+            new { input = damage, cast.Key, weapon = MainHand?.Id }, cast.SkillId));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Damage is { } change) damage = change(cast, monster, damage);
+        int supported = damage;
         damage = PassiveDamage(cast, damage);   // wave 101, Game_POE2_PASSIVE_DAMAGE
+        int afterPassives = damage;
         BeforeSkillHit(cast, monster, ref damage);
+        measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);
@@ -406,7 +415,11 @@ public sealed partial class InstanceSessionPoe2
         Func<int, double, IEnumerable<byte[]>>? OnHit = null, Func<(double X, double Y), double, IEnumerable<byte[]>>? OnEnd = null);
 
     /// <summary>Launches a projectile (<see cref="ProjectilePoe2"/>): its flight is worked out at its release.</summary>
-    internal void LaunchProjectile(ProjectilePoe2 p) => ScheduleAction(p.Release, _ => FlyProjectile(p, p.Release, [], p.Pierce, p.Chains));
+    internal void LaunchProjectile(ProjectilePoe2 p) => ScheduleAction(p.Release, t =>
+    {
+        using var shot = measure?.Enter(measure.Emit("release", t, PlayerId, p.Cast.Target, new { p.Speed, p.Range, p.Pierce, p.Chains }, p.Cast.SkillId));
+        FlyProjectile(p, p.Release, [], p.Pierce, p.Chains);
+    });
 
     /// <summary><paramref name="count"/> projectiles of a cast spread evenly over <paramref name="spreadDegrees"/>
     /// around the aim (one goes straight at it), as Spark's and a bow's volley.</summary>
@@ -530,6 +543,8 @@ public sealed partial class InstanceSessionPoe2
                 skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
             state.Sent = true;
         }
+        measure?.Emit("buff", now, sourceId == 0 ? null : sourceId, objectId, new { buffId, instance = state.Instance, old_instance = old?.Instance,
+            stacks, ends = double.IsFinite(state.Ends) ? (double?)state.Ends : null, values = values?.ToArray() }, skillId == 0 ? null : skillId);
         // The end: at the buff's own time (a pause moves it on, ShiftSkillEngine), unless refreshed or removed since.
         IEnumerable<byte[]> Expire(double t)
         {
@@ -551,6 +566,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> RemoveBuffNow(uint objectId, int row)
     {
         if (!_buffs.Remove((objectId, row), out var s)) return [];
+        measure?.Emit("buff_end", observationTime, null, objectId, new { row, instance = s.Instance });
         return s.Sent ? [InstanceBuffsPoe2.RemoveBuff(objectId, s.Instance)] : [];
     }
 
@@ -598,6 +614,7 @@ public sealed partial class InstanceSessionPoe2
     /// 0x1cf every <see cref="DotTickSeconds"/> (whole points, the remainder carried), stopping at its death.</summary>
     internal void DamageOverTime(int monster, double perSecond, double seconds, double now)
     {
+        using var dot = measure?.Enter(measure.Emit("dot_apply", now, null, MonsterId(monster), new { perSecond, seconds }));
         double carried = 0, end = now + seconds;
         void Next(double from)
         {
@@ -609,6 +626,7 @@ public sealed partial class InstanceSessionPoe2
                 int whole = (int)carried;
                 carried -= whole;
                 if (at < end) Next(at);
+                measure?.Emit("dot_tick", t, null, MonsterId(monster), new { whole, carried, end = at == end });
                 return whole > 0 ? DamageMonsterQuietly(monster, whole, t) : [];
             });
         }

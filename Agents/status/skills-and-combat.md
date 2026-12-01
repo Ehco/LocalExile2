@@ -614,6 +614,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- PoE2 combat measurement records server roll stages and pool mutations. The local session scenarios cover both hit directions, flask recovery, recharge, skill order and a held-out Spark prediction. Archived patched-client hits provide delivery evidence. Fresh client pool observation is pending. [Agent commands and evidence](../../scripts/dev/combat-measure/handoff.json)
+
 - Selected supported-spell panel: final linked-support damage replaces both spell and inherited hand ranges,
   clearing removed types and updating pre-critical average/DPS from the supported cast time.
   Eight pipeline controls cover damage, projectiles, added damage, gem level, type prohibition, link lifecycle

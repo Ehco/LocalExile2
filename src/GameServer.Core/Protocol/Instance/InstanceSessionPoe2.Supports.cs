@@ -117,7 +117,14 @@ public sealed partial class InstanceSessionPoe2
             var split = d is { Count: > 0 }
                 ? DamagePoe2.From(t => d.Where(e => TypeOf(e.Key) == t).Sum(e => (e.Value.Min + e.Value.Max) / 2.0))
                 : DamagePoe2.Of(MainType(cast), 1);
-            more = split.Total > 0 ? m.Apply(split).Total / split.Total : 1;
+            Action<string, DamagePoe2>? observe = null;
+            if (measure?.Detail(PlayerId, cast.Target, cast.SkillId) == true)
+            {
+                observe = (stage, values) => measure.Emit("support_projection", cast.Now, PlayerId, cast.Target,
+                    new { stage, values, basis = "level_set_range_midpoints_or_unit_fallback", cast.Key }, cast.SkillId);
+                observe("base", split);
+            }
+            more = split.Total > 0 ? m.ApplyObserved(split, false, null, observe).Total / split.Total : 1;
         }
         int legacy = cast.Supports.Sum(s => s.Gem.At(s.Level)?.Combat?.Support?.AreaIncrease ?? 0);
         double area = m.RadiusMultiplier / Math.Sqrt(Math.Max(0.01, 100 + legacy) / 100.0);
@@ -158,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Life or mana back to the player (whole points, the fractions kept for later, up to the maximum): the pool's
     // update, or nothing.
-    private byte[][] RecoverPlayer(byte pool, double amount)
+    private byte[][] RecoverPlayer(byte pool, double amount, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
         bool life = pool == InstanceCombatPoe2.LifePool;
         double kept = (life ? _lifeRecovered : _manaRecovered) + amount;
@@ -167,12 +174,16 @@ public sealed partial class InstanceSessionPoe2
         if (give <= 0 || _playerLife <= 0) return [];
         if (life && _playerLife < _maximumLife)
         {
+            int before = _playerLife;
             _playerLife = Math.Min(_maximumLife, _playerLife + give);
+            measure?.Emit("pool", observationTime, null, PlayerId, new { pool = "life", cause, before, after = _playerLife, maximum = _maximumLife, amount, give });
             return [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)];
         }
         if (!life && _playerMana < _maximumMana)
         {
+            int before = _playerMana;
             _playerMana = Math.Min(_maximumMana, _playerMana + give);
+            measure?.Emit("pool", observationTime, null, PlayerId, new { pool = "mana", cause, before, after = _playerMana, maximum = _maximumMana, amount, give });
             return [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
         }
         return [];
