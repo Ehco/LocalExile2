@@ -13,6 +13,14 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
   - ExecutionerFemaleNPC (Leitis in Ogham Village): Woods/Village/Huts/villagearena_02.tmd, a tile's objects;
   - 1_6 SummonAlly (the Grim Tangle's summon point): a room line;
   - Metadata/Monsters/NPC/UnaGrimTangleSummon: no level line; the server summons her at the SummonAlly;
+  - 1_4 SummonAlly (the Tree of Souls' "Summon Una" point, ControllerObjectDisplayTextSummonUna): a room line of
+    1_4/Rooms/tree_of_souls.arm (the G1_4 capture: (1255, 539), model player_portal/rig.ao). Its .ot preloads
+    Metadata/NPC/Four_Act1/UnaTreeSummon and its MinimapIcon hides with UnaSummonAllySummoned;
+  - Metadata/NPC/Four_Act1/UnaTreeSummon (NPCs row 286, Una with "The Hooded One", "Gather the Runes" ...): no level
+    line; the server summons her at that point. Created under the NPCs Id (the client keys her dialogue on it, and her
+    .ot's scripts name it: PlayTextAudio( …, 'Metadata/NPC/Four_Act1/UnaTreeSummon' )) with the components of the .ot
+    her Metadata column names (Metadata/Monsters/NPC/UnaTreeSummon.ot; server_objects.ot_of). Her shared timer
+    (stabthetree) is written as StateMachine's u32 + u8 (client reader 0x141e3ee40; "sharedTimers");
   The quest chests (Una/Lutebox and 1_13_2 BlacksmithChest: named points of 1_13_1's Road/feature_una_quest_01.arm and
   1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
   data/poe2/chests.json with their models; the Gateway takes them from there.
@@ -39,6 +47,7 @@ sys.argv = sys.argv[:1] + ([BUNDLES] if BUNDLES else [])
 import dat  # noqa: E402
 import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402
+from server_objects import ot_of  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "quest-objects.json")
 TYPES = [
@@ -50,6 +59,8 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_6/Objects/SummonAlly",
     "Metadata/Monsters/NPC/UnaGrimTangleSummon",
     "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC",
+    "Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly",
+    "Metadata/NPC/Four_Act1/UnaTreeSummon",
 ]
 LEFT_OUT = {
     "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyRitualAltar": "Buffs and Life components",
@@ -63,8 +74,10 @@ WRITABLE = {"Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", 
 
 
 def main():
-    files = monster_varieties.load(TYPES + list(LEFT_OUT))
     npcs = dat.table("NPCs")
+    npc_ids = {r["Id"]: i for i, r in enumerate(npcs)}
+    ots = {t: ot_of(npcs, npc_ids, t) for t in TYPES}
+    files = monster_varieties.load(sorted(set(TYPES) | set(ots.values()) | set(LEFT_OUT)))
     npc_rows = {}
     for i, r in enumerate(npcs):
         for key in (r["Id"], r.get("Metadata")):
@@ -92,19 +105,25 @@ def main():
         print(f"{t}: left out ({why})", file=sys.stderr)
     rows = []
     for t in TYPES:
-        m = ot_components.merge(t, files, {})
+        m = ot_components.merge(ots[t], files, {})
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
             continue
         components = [c for c in m["components"][:m["read"]] if c != "Preload"]
         unknown = [c for c in components if c not in WRITABLE]
-        if unknown or m["shared_timers"]:
-            print(f"{t}: left out (components {unknown}, shared timers {m['shared_timers']})", file=sys.stderr)
+        if unknown:
+            print(f"{t}: left out (components {unknown})", file=sys.stderr)
             continue
         row = npc_rows.get(t)
         rows.append({"id": t, "components": components, "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
                      "talk": talk.get(row, []) if "NPC" in components else [], "npcRow": row if "NPC" in components else None})
+        if m["shared_timers"]:
+            # define_shared_timer entries: StateMachine's data carries a u32 + u8 per timer after the states (the client
+            # throws unless the counts match the type; reader 0x141e3ee40, InstanceEntities.StateMachineData).
+            rows[-1]["sharedTimers"] = len(m["shared_timers"])
+        if ots[t] != t:
+            rows[-1]["ot"] = ots[t]
         print(f"{t}: {', '.join(components)}", file=sys.stderr)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:

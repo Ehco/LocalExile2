@@ -37,7 +37,7 @@ public sealed partial class InstanceSessionPoe2
     private bool IsNpc(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].IsNpc;
 
     // The objects a click walks to and uses: NPCs, the waypoint, the checkpoints, the stash (wave 47) and the healing well.
-    private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i &&
+    private bool IsUsable(uint objectId) => ServerObjectIndex(objectId) is int i && _objects[i].Present(_questFlags) &&
         (_objects[i].IsNpc || _objects[i].IsWaypoint || _objects[i].IsCheckpoint || _objects[i].IsStash || _objects[i].IsHealingWell
             || _objects[i].IsGuildStash && GuildStashUsable || IsSalvageBench(i) && _questFlags.Contains(World.Poe2Benches.ToolsUsed)
             || Poe2QuestObjects.IsUseObject(_objects[i].TypePath));

@@ -87,6 +87,17 @@ public sealed partial class InstanceSessionPoe2
         if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
         for (int i = 0; i < _objects.Length; i++)
         {
+            // A summoned ally (the Tree of Souls' Una): created when its flag comes, for the flags the character has then.
+            if (_objects[i].AppearFlag is { } appear)
+            {
+                if (!_questFlags.Contains(appear)) continue;
+                if (added.Contains(appear))
+                {
+                    _objects[i] = _objects[i].ForFlags(_questFlags);
+                    yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].TypePath), _objects[i].Blob());
+                    continue;
+                }
+            }
             // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value. A
             // transition flag (wave 97: Renly to the forge with Met-Renly) creates the object again too.
             if (!_objects[i].FollowsQuestFlags) continue;
