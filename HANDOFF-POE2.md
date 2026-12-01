@@ -496,6 +496,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_MONSTER_CROWD` | off | `1` turns on the routing round bodies and the separation of the estimates | 85 |
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
 | `Game_POE2_MONSTER_RESYNC` | 0 | the drift (cells) from which a stopping monster is hard-set with `0x1dd`; 0 never | 85 |
+| `Game_POE2_MONSTER_ANCHOR` | on | `0` stops taking a targeted use's cell (`0x1a5`, the client's own view of the monster) as the server's monster position | monster positions on the client's view |
 | `Game_POE2_CHECKPOINT_CURRENT` | off | `1` sends the current checkpoint (S→C `0x6b`) | 86 |
 | `Game_POE2_CHECKPOINT_TRAVEL` | on | `0` turns off checkpoint travel on the area map (the list `0x355`, the map `0x98` kind `0x2a`, the pick `0x356`) | 86 |
 | `Game_POE2_CHECKPOINT_BLOCK` | on | `0` lets the walk estimate pass through checkpoints | 86 |

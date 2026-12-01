@@ -192,7 +192,9 @@ public sealed partial class InstanceSessionPoe2
             (seconds, delay, byContactEvent) = (clocked.Duration / slow, Math.Min(clocked.Contact, clocked.Duration) / slow, clocked.ByContactEvent);
         if (move.CooldownSeconds > 0) k.Ready[move] = now + move.CooldownSeconds;
         (s.SwingFrom, s.Throw, s.Hit) = (at, false, null);
-        s.FreeAt = s.NextDecision = now + seconds;
+        // The client's action lasts its clip even when the clip times no hit (Monster.ot's
+        // action_attack_or_cast_time_uses_animation_length; a walk before its end is not walked: Bosses.cs StartMove).
+        s.FreeAt = s.NextDecision = now + Math.Max(seconds, ClipSecondsOf(i, move.Animation, move.ActionSeconds, s.SwingSequence) / slow);
         var aim = move.FromReach ? foe : player;
         uint? target = move.Kind == MonsterMoveKind.Melee ? s.Target ?? PlayerId : null;
         var damage = (move.Damage.Min, Math.Max(move.Damage.Min, move.Damage.Max));

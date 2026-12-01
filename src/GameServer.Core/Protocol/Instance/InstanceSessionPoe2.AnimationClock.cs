@@ -118,6 +118,12 @@ public sealed partial class InstanceSessionPoe2
         return t;
     }
 
+    // How long the i-th monster's action that plays ACT key `key` lasts on the client (seconds at action speed 1), its clip
+    // timed or not (Poe2AnimationClips.ActionSeconds); 0 when the clock is off or the clips do not know it.
+    private double ClipSecondsOf(int i, string? key, double seconds, ushort sequence) =>
+        Poe2AnimationClips.Enabled && key is not null && _monsters[i].Variety is { } v
+            && AnimationClips.ActionSeconds(v.Id, key, sequence, _monsters[i].Object.Model, seconds) is double s ? s : 0;
+
     // The ACT key of a variety's GrantedEffects row (its melee: Melee; the sling: Snipe).
     private string? AnimationKeyOf(Poe2Monster monster, int effect) =>
         monster.Variety is { } v && effect >= 0

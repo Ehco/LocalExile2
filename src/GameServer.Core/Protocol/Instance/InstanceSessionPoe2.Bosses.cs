@@ -284,6 +284,15 @@ public sealed partial class InstanceSessionPoe2
             delay = Math.Min(clocked.ContactSeconds / slow, seconds);
             if (move.HitPerContact) contacts = [.. clocked.ContactsSeconds.Select(c => now + Math.Min(c / slow, seconds))];
         }
+        // The action lasts at least its clip on the client: Metadata/Monsters/Monster.ot sets
+        // action_attack_or_cast_time_uses_animation_length = 1. A walk sent before the clip ends is not walked: with an
+        // action current, a direction that does not turn back leaves the object where it is (Actor 0x141e5e000, the
+        // dot-product test at 0x141e5e341) and the next stop clears it (live 2026-12-01: the Carnivorous Plant Eater
+        // stood at (884, 1278) while the server walked it 30 cells, its 0x105 clip still playing).
+        // (A skill whose GrantedEffects row names no Animation plays Melee, row 1: DefaultMeleeKey.)
+        string? clipKey = skill?.Animation ?? (skill is not null && move.Shape == BossShape.Melee ? DefaultMeleeKey : null);
+        double clip = ClipSecondsOf(i, clipKey, seconds * slow, s.SwingSequence) / slow;
+        double busy = Math.Max(seconds, clip);
         uint skillId = SkillIdOf(b, move.Effect);
         var hitTimes = contacts ?? [.. Enumerable.Range(0, Math.Max(1, move.Hits)).Select(h => now + delay + h * move.RepeatSeconds)];
         var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move))
@@ -293,7 +302,7 @@ public sealed partial class InstanceSessionPoe2
         };
         b.Current = cast;
         b.Ready[move] = now + move.CooldownSeconds;
-        s.FreeAt = s.NextDecision = now + seconds;
+        s.FreeAt = s.NextDecision = now + busy;
         (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
             move.Aim == BossAim.Target ? PlayerId : null, s.SwingSequence);

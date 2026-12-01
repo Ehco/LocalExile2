@@ -185,13 +185,11 @@ public sealed class Poe2AnimationClips
         return (first, null);
     }
 
-    (SwingTiming?, string?) SwingOn(Variety v, string ao, string key, Entry[] pool, ushort sequence, int? entryIndex, (double X, double Y) facing,
-        (double X, double Y) target, double attackSeconds, bool melee)
+    // The pool entry the client plays: the requested duration is the clip's own length when the actor times its actions
+    // by the animation (Monster.ot's action_attack_or_cast_time_uses_animation_length), else the attack time; the entries
+    // whose duration and speed limits pass are drawn with the action's sequence. -1 when none passes.
+    static int PickEntry(Variety v, Entry[] pool, Clip?[] clips, ushort sequence, double attackSeconds)
     {
-        var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
-        if (clips.Any(c => c is null)) return (null, $"{key}: clip missing in {ao}");
-        // The requested duration: the clip's own length when the actor times its actions by the animation (Monster.ot's
-        // action_attack_or_cast_time_uses_animation_length), else the attack time.
         var allowed = new (uint, bool)[pool.Length];
         for (int n = 0; n < pool.Length; n++)
         {
@@ -202,7 +200,40 @@ public sealed class Poe2AnimationClips
                 && !(e.MinSpeed is { } c && c > speed) && !(e.MaxSpeed is { } d && speed >= d);
             allowed[n] = ((uint)Math.Max(0, Math.Round(e.Weight ?? 1)), ok);
         }
-        int pick = entryIndex ?? Poe2AnimationClock.Select(sequence, allowed);
+        return Poe2AnimationClock.Select(sequence, allowed);
+    }
+
+    /// <summary>
+    /// How long the action that plays ACT key <paramref name="key"/> lasts on the client (seconds at action speed 1),
+    /// whether or not its clip can time a hit: the picked clip's length when the variety times its actions by the
+    /// animation, else <paramref name="attackSeconds"/>. Null when the variety, the key or a clip is unknown, or when the
+    /// AOFiles disagree and <paramref name="model"/> names none.
+    /// </summary>
+    public double? ActionSeconds(string varietyId, string key, ushort sequence, string? model, double attackSeconds)
+    {
+        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool
+            || k.Then is { Length: > 0 }) return null;
+        var aos = model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos;
+        double? seconds = null;
+        foreach (var ao in aos)
+        {
+            var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
+            if (clips.Any(c => c is null)) return null;
+            int pick = PickEntry(v, pool, clips, sequence, attackSeconds);
+            if (pick < 0) return null;
+            double s = v.UsesAnimationLength ? clips[pick]!.Length / 1000.0 : attackSeconds;
+            if (seconds is double first && Math.Abs(first - s) > 1e-6) return null;
+            seconds = s;
+        }
+        return seconds;
+    }
+
+    (SwingTiming?, string?) SwingOn(Variety v, string ao, string key, Entry[] pool, ushort sequence, int? entryIndex, (double X, double Y) facing,
+        (double X, double Y) target, double attackSeconds, bool melee)
+    {
+        var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
+        if (clips.Any(c => c is null)) return (null, $"{key}: clip missing in {ao}");
+        int pick = entryIndex ?? PickEntry(v, pool, clips, sequence, attackSeconds);
         if (pick < 0) return (null, $"{key}: no pool entry passes");
         var entry = pool[pick];
         var clip = clips[pick]!;
