@@ -133,7 +133,8 @@ public class BossesPoe2Tests
         var o = new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: ["a", "b"]);
         Assert.Equal([2, 0, 0, 0, 0, 0], o.StateMachineData());               // no values: the old bytes
         var set = o.WithState("b", 1);
-        Assert.Equal(new BlobWriter().U8(2).U8(0).CompactI(0).U8(2).CompactI(1).U8(2).ToArray(), set.StateMachineData());
+        // Only the state the server set is flagged 0x02; "a" keeps the type's default (flag 0).
+        Assert.Equal(new BlobWriter().U8(2).U8(0).CompactI(0).U8(0).CompactI(1).U8(2).ToArray(), set.StateMachineData());
         Assert.Equal(1, set.State("b"));
         Assert.Null(set.State("c"));
         Assert.Same(o, o.WithState("c", 1));
@@ -176,9 +177,10 @@ public class BossesPoe2Tests
         Assert.Equal(1, session.BossStateValue(0, "boss_life_bar"));
         Assert.Equal(1, session.BossStateValue(0, "first_aggro"));
         var bar = sent.First(IsComponentUpdate);
-        // 0x2f9 on the boss, the StateMachine's index (12) and its data with boss_life_bar 1 (flags 0x02).
+        // 0x2f9 on the boss, the StateMachine's index (12) and its data with boss_life_bar 1 (flags 0x02); the states the
+        // server did not set go with flag 0 (the type's .ot default).
         var data = new BlobWriter().U8(6).U8(0).CompactI(1).U8(2);
-        for (int k = 1; k < 6; k++) data.CompactI(0).U8(2);
+        for (int k = 1; k < 6; k++) data.CompactI(0).U8(0);
         Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(BossId, 12, data.ToArray()), bar);
     }
 

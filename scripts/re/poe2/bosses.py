@@ -17,6 +17,7 @@ The session gives a boss every skill in this order (its Actor skill ids 0x102 + 
 them. Files come from the Steam bundles (dat.py's POE2_BUNDLES) and are cached in Tools/re/out/poe2.
 """
 import json
+import re
 import os
 import sys
 
@@ -37,6 +38,43 @@ EXTRA_VARIETIES = {
 }
 
 
+def ot_text(path):
+    """An .ot file's text from the bundles (cached), or None."""
+    dat.fetch([path])
+    f = dat.cached(path)
+    if not os.path.exists(f):
+        return None
+    b = open(f, "rb").read()
+    if b[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return b.decode("utf-16")
+    if len(b) > 3 and b[1] == 0 and b[3] == 0:
+        return b.decode("utf-16-le")
+    return b.decode("utf-8", "replace")
+
+
+def starting_effects(type_path):
+    """The GrantedEffects Ids the type's .ot chain grants through its server Actor's `leveled_starting_effects`
+    (BossBase.ot: "CTS1BossFightStart", the ChangeToStance1BossFightStart effect its introsequence uses, "added through
+    the actor component in here"), child first, each once; the client blocks are not read."""
+    out, todo, seen = [], [type_path], set()
+    while todo:
+        p = todo.pop(0)
+        if p in seen:
+            continue
+        seen.add(p)
+        text = ot_text(p + ".ot")
+        if text is None:
+            continue
+        server = re.split(r"(?m)^\s*client\s*$", text)[0]
+        for m in re.finditer(r'leveled_starting_effects\s*=\s*"([^"]*)"', server):
+            for e in re.split(r"[;,\s]+", m.group(1)):
+                if e and e not in out:
+                    out.append(e)
+        todo += [n for line in re.findall(r'(?m)^\s*extends\s+(.+)$', text) for n in re.findall(r'"([^"]+)"', line)
+                 if n != "nothing"]
+    return out
+
+
 def main():
     varieties = dat.table("MonsterVarieties")
     areas = dat.table("WorldAreas")
@@ -54,6 +92,7 @@ def main():
     for i, r in enumerate(gesspl):
         stat_sets.setdefault(r["StatSet"], {})[r["GemLevel"]] = i
     by_id = {r["Id"]: r["_row"] for r in varieties}
+    effect_rows = {r["Id"]: r["_row"] for r in effects}
     area_by_id = {a["Id"]: a for a in areas}
 
     def row_of(stat_set, level):
@@ -115,7 +154,11 @@ def main():
                        "killFlag": flags[v["Questflag"]]["Id"] if v["Questflag"] is not None else None,
                        "bar": bool(v["BossHealthBar"]), "lifeMultiplier": v["LifeMultiplier"],
                        "damageMultiplier": v["DamageMultiplier"],
-                       "skills": [skill(e) for e in v["GrantedEffects"] or []]})
+                       "skills": [skill(e) for e in v["GrantedEffects"] or []]
+                       # The .ot's starting effects after the variety's own (ids 0x102 + k go on unchanged), unless
+                       # MonsterVarieties already grants them.
+                       + [dict(skill(effect_rows[s]), starting=True) for s in starting_effects(v["BaseMonsterTypeIndex"])
+                          if s in effect_rows and effect_rows[s] not in (v["GrantedEffects"] or [])]})
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("{\"bosses\": [\n" + ",\n".join(" " + json.dumps(b, separators=(",", ":"), ensure_ascii=False) for b in bosses) + "\n]}\n")

@@ -61,6 +61,8 @@ GEAR_PREFIXES = ("Metadata/Items/Weapons/", "Metadata/Items/Armours/", "Metadata
                  "Metadata/Items/Belts/", "Metadata/Items/Quivers/")
 # The quest items (wave 50): Base and Quest (AbstractQuestItem.it), no stack.
 QUEST_PREFIX = "Metadata/Items/QuestItems/"
+# The .it the client gives every quest item with a QuestItems Script (see main).
+USABLE_QUEST_ITEM = "Metadata/Items/QuestItems/AbstractUsableQuestItem"
 # Wave 70: runes, soul cores and talismans (Base, Stack, SoulCore; SoulCores / SoulCoreStats values), jewels (Base,
 # LocalStats, Mods), waystones (Metadata/Items/Maps/MapKeyTier*: Base, LocalStats, Mods, Quality, Map), precursor
 # tablets (Metadata/Items/TowerAugment/) and relics (Metadata/Items/Relics/).
@@ -334,10 +336,18 @@ def main():
     # The vendor price (Poe2Shops.ItemValue): GoldBaseTypePrices Cost, and BaseItemTypes' unnamed bool at +0x102 (column
     # 25), which the client's sell price 0x1426fb8e0 reads as "not sellable" (GoldCoin, the gamble bases).
     gold = {r["BaseItemType"]: r["Cost"] for r in dat.table("GoldBaseTypePrices")}
-    files = load([r["Id"] for r in rows] + [r["InheritsFrom"] for r in rows if r["InheritsFrom"]])
+    # A quest item with a QuestItems Script (skill_book, consume_quest_item_create_item ...: one the player uses) is built
+    # by the client from AbstractUsableQuestItem (Base, Quest, Usable, Stack), not from its row's InheritsFrom: the
+    # QuestItems pass 0x1426de0e0 (from 0x1421fe240) walks the 0xc2-byte rows and, for each whose Script (+0x66) is not
+    # empty, registers the row's base with "Metadata/Items/QuestItems/AbstractUsableQuestItem" (0x1426de3e5 ->
+    # 0x1426de9b0). So its item data carries the Stack's u16: Beira's head (CroneDrop) sent as Base, Quest left the
+    # WorldItem two bytes short and the client threw BufferUnderflow in the next component, InteractionAction
+    # (0x141d8eb30), at the kill (live 2026-12-01, client-beira-kill.dmp).
+    usable = {r["BaseItemType"] for r in dat.table("QuestItems") if r["BaseItemType"] is not None and r["Script"]}
+    files = load([r["Id"] for r in rows] + [r["InheritsFrom"] for r in rows if r["InheritsFrom"]] + [USABLE_QUEST_ITEM])
     out = []
     for r in rows:
-        own = r["Id"] if r["Id"] in files else r["InheritsFrom"]
+        own = r["Id"] if r["Id"] in files else USABLE_QUEST_ITEM if r["_row"] in usable else r["InheritsFrom"]
         if own not in files:
             print(f"{r['Id']}: no .it in its chain", file=sys.stderr)
             continue

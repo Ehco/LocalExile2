@@ -70,11 +70,20 @@ public static class Act1BossScripts
     public const string Beira = "Metadata/Monsters/Hags/UrchinHagBoss";
     public const string BeiraWolf = "Metadata/Monsters/Wolves/RottenWolfHagSummonedDead";
 
+    // Her moves are the skills with an Animation (the clip the client plays): HagBossIceSpear (6967) has none, it is the
+    // part HagBossIceSpearBarrage (6969, empty_action_spell, Animation SpellProjectileCold → ice_spear_combo_01 with its
+    // on_IceSpearCombo.ao effect, Carrion_Crone.act) releases at each of its clip's five contacts; sent as a move, 6967
+    // played no clip at all (live 2026-12-01: "she only lifted her arm"). The ice shards time from charged_cleave_01's
+    // first contact (Puncture, 1210 ms), the expanding cone from ice_nova_01's (641 ms). She is created in stance2
+    // (MonsterVarieties Stance; its ACT block is her pre-emerge Idle) and starts the fight with ChangeToStance1 (the
+    // framework's intro, BossBase.ot introsequence): stance2 is no phase form, so phase 2 plays no stance change.
     public static BossScriptPoe2 BeiraScript => new()
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1 },
         Arena = new BossArenaPoe2 { RadiusCells = 70, ResetAfterSeconds = 8 },
         Adds = [(BeiraWolf, 6)],
+        // HagBoss.ot: on_state_intro_2 plays her aggro line (CarrionCroneAggroRandom); 1 is the lullaby before it.
+        OnAggro = (b, now) => b.SetState("intro", 2),
         Phases =
         [
             new BossPhasePoe2("one", EnterBelow: 1.0)
@@ -82,28 +91,27 @@ public static class Act1BossScripts
                 Moves =
                 [
                     BossMovePoe2.Melee("MeleeAtAnimationSpeedUnique", weight: 2),
-                    BossMovePoe2.Projectile("HagBossIceSpear", weight: 4).Spell(4.25),
-                    BossMovePoe2.Cone("HagBossIceShard", rangeCells: 40, halfAngle: 90, delaySeconds: 0.8, weight: 2, cooldown: 6.5).Spell(2.5),
+                    BeiraIceSpears(weight: 4),
+                    BossMovePoe2.Cone("HagBossIceShard", rangeCells: 40, halfAngle: 90, delaySeconds: 0, weight: 2, cooldown: 6.5).Spell(2.5),
                     // "Rotten!": runes scattered round the player, spikes impale them; stand where they are fewest.
                     BeiraRunes("GTCarrionCroneIceSpikeFieldEnemyTargeted", around: BossAim.Target, count: 9, spreadCells: 16, cooldown: 10, weight: 2),
                 ],
             },
             new BossPhasePoe2("two", EnterBelow: 0.8)
             {
-                EnterBasicAction = "ChangeToStance2",
                 States = [("raising_wolves", 1)],
                 Moves =
                 [
                     BossMovePoe2.Melee("MeleeAtAnimationSpeedUnique", weight: 2),
-                    BossMovePoe2.Projectile("HagBossIceSpear", weight: 3).Spell(4.25),
-                    BossMovePoe2.Cone("HagBossIceShard", rangeCells: 40, halfAngle: 90, delaySeconds: 0.8, weight: 2, cooldown: 6.5).Spell(2.5),
+                    BeiraIceSpears(weight: 3),
+                    BossMovePoe2.Cone("HagBossIceShard", rangeCells: 40, halfAngle: 90, delaySeconds: 0, weight: 2, cooldown: 6.5).Spell(2.5),
                     BeiraRunes("GTCarrionCroneIceSpikeFieldEnemyTargeted", around: BossAim.Target, count: 9, spreadCells: 16, cooldown: 10, weight: 2),
                     // "Rotten!" over the whole arena (Rotting Chill): many small runes round her, with gaps.
                     BeiraRunes("GTCarrionCroneIceSpikeField", around: BossAim.Self, count: 18, spreadCells: 32, cooldown: 15, weight: 1),
                     // "Swell!" (Creeping Frost Nova): about 1 s of charge, then a ring crawling outward, several cold hits.
                     BossMovePoe2.Custom("GTCarrionCroneFrostWaves", (b, cast) => CreepingNova(b, cast, chargeSeconds: 1.0, fromCells: 3,
                         toCells: 30, cellsPerSecond: 9, bandCells: 3, everySeconds: 0.35, damage: SpellDamage(b, 1.0)), weight: 1, cooldown: 11, maxCells: 30),
-                    BossMovePoe2.Cone("HagExpandingConeTest", rangeCells: 35, halfAngle: 30, delaySeconds: 1.2, weight: 1, cooldown: 8).Spell(2.5),
+                    BossMovePoe2.Cone("HagExpandingConeTest", rangeCells: 35, halfAngle: 30, delaySeconds: 0, weight: 1, cooldown: 8).Spell(2.5),
                     // "Feed!" (My Pets Hunger): the burst that raises the undead wolves deals no damage (a summon move).
                     BossMovePoe2.Summon("GTCarrionCroneWolfSummon", BeiraWolf, count: 4, cooldown: 25),
                     // "Be still!" (the .ot plays it on EGCarrionCroneCorpseDetonate: HagBossDetonateDead, 2 s fuse): large
@@ -114,6 +122,15 @@ public static class Act1BossScripts
             },
         ],
     };
+
+    /// <summary>Beira's ice spears: the barrage's action, one spear (HagBossIceSpear's hit: BaseEffectiveness 4.25) at
+    /// each contact of ice_spear_combo_01, flying at her projectile's speed (CarrionCroneIceSpear, speed 0: the
+    /// variety's own).</summary>
+    static BossMovePoe2 BeiraIceSpears(int weight) =>
+        BossMovePoe2.Projectile("HagBossIceSpearBarrage", speedCells: 0, weight: weight).PerContact().Spell(4.25);
+
+    /// <summary>One hit per contact event of the move's clip (<see cref="BossMovePoe2.HitPerContact"/>).</summary>
+    static BossMovePoe2 PerContact(this BossMovePoe2 m) => m with { HitPerContact = true };
 
     /// <summary>Beira's "Rotten!" ice spikes: <paramref name="count"/> small runes (4 cells) scattered within
     /// <paramref name="spreadCells"/> of the player or of her, impaling 2.7 s after the action (the .ot's line delay, the
@@ -729,9 +746,8 @@ public static class Act1BossScripts
 
     static IEnumerable<byte[]> SpellHits(BossContextPoe2 b, BossMoveCastPoe2 cast, BossMovePoe2 shape, (int Min, int Max) damage)
     {
-        for (int h = 0; h < Math.Max(1, shape.Hits); h++)
+        foreach (double at in cast.HitTimes)
         {
-            double at = cast.HitAt + h * shape.RepeatSeconds;
             switch (shape.Shape)
             {
                 case BossShape.Circle:
@@ -769,9 +785,10 @@ public static class Act1BossScripts
 
     /// <summary>
     /// The basic actions the bosses' .ot files declare (<c>basic_action = "…"</c>): stance changes and emerges the client
-    /// plays as actions of their own, not GrantedEffects. Beira's phase 2 most likely plays ChangeToStance2 (stance 1 at the
-    /// start or a reset), the Miller's enrage the same, the Executioner's 2h switch a stance, the Devourer and the Putrid
-    /// Wolf their Emerge. Wave 89 plays them (<see cref="BossBasicActionsPoe2"/>, a phase's <c>EnterBasicAction</c>,
+    /// plays as actions of their own, not GrantedEffects. A boss created in a stance of its own (MonsterVarieties Stance:
+    /// Beira's stance2 is her pre-emerge Idle, Carrion_Crone.act) leaves it at the fight's start (the framework's intro) and
+    /// returns to it on a reset; no phase changes into it. The Miller's enrage plays ChangeToStance2, the Executioner's 2h
+    /// switch a stance, the Devourer and the Putrid Wolf their Emerge. Wave 89 plays them (<see cref="BossBasicActionsPoe2"/>, a phase's <c>EnterBasicAction</c>,
     /// Game_POE2_BOSS_BASIC_ACTIONS=1); its table, from every boss's .ot, agrees with this one, which stays for the
     /// Devourer's tail (no bosses.json row).
     /// </summary>

@@ -61,12 +61,20 @@ public sealed partial class InstanceSessionPoe2
         public required Poe2Bosses.Boss? Data;
         public required (int X, int Y) Spawn;
         public MonsterObjectPoe2 Object = null!;
+        // The object as the client created it (its start states): a reset sets every shared state back to it.
+        public MonsterObjectPoe2 Initial = null!;
         public bool Fighting, Dead;
         public int Phase;
         public int? PendingPhase;
         public double UntargetableUntil = double.NegativeInfinity, OutSince = double.NaN;
         public readonly Dictionary<BossMovePoe2, double> Ready = [];
         public BossMoveCastPoe2? Current;
+        // Bumped by a reset: a hit or a script step scheduled in an earlier attempt finds it changed and does nothing.
+        public int Attempt;
+        // The monsters this fight woke (summons, a hand-over): a reset puts the living ones back (dormant, removed).
+        public readonly List<int> Woken = [];
+        // The fight left the stance the variety is created in (its intro stance change was sent).
+        public bool LeftCreationStance;
     }
 
     private readonly Dictionary<int, BossState> _bosses = [];
@@ -108,7 +116,7 @@ public sealed partial class InstanceSessionPoe2
             if (ScriptFor(_monsters[i].VarietyId) is not { } script) continue;
             var o = _monsters[i].Object;
             foreach (var (state, value) in script.Intro?.StartStates ?? []) o = o.WithState(state, value);
-            _bosses[i] = new BossState { Script = script, Data = BossTable.Find(_monsters[i].VarietyId), Spawn = (o.GridX, o.GridY), Object = o };
+            _bosses[i] = new BossState { Script = script, Data = BossTable.Find(_monsters[i].VarietyId), Spawn = (o.GridX, o.GridY), Object = o, Initial = o };
         }
     }
 
@@ -179,11 +187,18 @@ public sealed partial class InstanceSessionPoe2
         s.Aggro = true;
         var ctx = Context(i);
         if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
+        // BossBase.ot's introsequence: a boss created in a stance of its own (MonsterVarieties Stance: Beira's "stance2",
+        // whose ACT block holds only her pre-emerge Idle) "does change to stance1 when a proximity trigger is
+        // triggered": the ChangeToStance1 basic action its .ot declares (HagBoss.ot).
+        foreach (var m in BossIntroStanceChange(i, b, now)) yield return m;
         if (b.Script.Intro is { Effect: { } intro } start)
         {
             foreach (var m in ctx.Action(intro, player, now, start.Seconds)) yield return m;
             foreach (var (state, _) in start.StartStates) foreach (var m in ctx.SetState(state, 0)) yield return m;
         }
+        // BossBase.ot: boss_life_bar 1 shows the bar (on_state_boss_life_bar_1); a reset hid it with disable_life_bar 1
+        // (on_state_disable_life_bar_1), which 0 undoes (on_state_disable_life_bar_0 shows it again).
+        if (b.Object.State("disable_life_bar") == 1) foreach (var m in ctx.SetState("disable_life_bar", 0)) yield return m;
         if (b.Script.ShowBar) foreach (var m in ctx.SetState("boss_life_bar", 1)) yield return m;
         foreach (var m in ctx.SetState("first_aggro", 1)) yield return m;
         foreach (var m in BossSeenFlags(b.Data?.KillFlag is { } k ? [k, .. b.Script.KillFlags] : b.Script.KillFlags)) yield return m;   // wave 97
@@ -255,15 +270,18 @@ public sealed partial class InstanceSessionPoe2
         // A move without a telegraph read from its clips by hand: the animation clock of its skill's clip (its contact,
         // its melee sweep), which also gives its length when the move has none. The action's own sequence seeds the clip.
         s.SwingSequence = NextActionSequence(MonsterId(i));
+        IReadOnlyList<double>? contacts = null;
         if (move.DelaySeconds is not > 0 && skill?.Animation is { } key
-            && ClockedAction(_monsters[i], key, at, aim, (int)Math.Round(seconds * slow * 1000), move.Shape == BossShape.Melee,
+            && ClockedSwing(_monsters[i], key, at, aim, (int)Math.Round(seconds * slow * 1000), move.Shape == BossShape.Melee,
                 s.SwingSequence) is { } clocked)
         {
-            if (move.ActionSeconds is null) seconds = clocked.Duration / slow;
-            delay = Math.Min(clocked.Contact / slow, seconds);
+            if (move.ActionSeconds is null) seconds = clocked.DurationSeconds / slow;
+            delay = Math.Min(clocked.ContactSeconds / slow, seconds);
+            if (move.HitPerContact) contacts = [.. clocked.ContactsSeconds.Select(c => now + Math.Min(c / slow, seconds))];
         }
         uint skillId = SkillIdOf(b, move.Effect);
-        var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move));
+        var hitTimes = contacts ?? [.. Enumerable.Range(0, Math.Max(1, move.Hits)).Select(h => now + delay + h * move.RepeatSeconds)];
+        var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move)) { HitTimes = hitTimes };
         b.Current = cast;
         b.Ready[move] = now + move.CooldownSeconds;
         s.FreeAt = s.NextDecision = now + seconds;
@@ -271,8 +289,7 @@ public sealed partial class InstanceSessionPoe2
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
             move.Aim == BossAim.Target ? PlayerId : null, s.SwingSequence);
         var ctx = Context(i);
-        for (int h = 0; h < Math.Max(1, move.Hits); h++)
-            ScheduleBossHit(i, b, cast, cast.HitAt + h * move.RepeatSeconds);
+        foreach (double hitAt in cast.HitTimes) ScheduleBossHit(i, b, cast, hitAt);
         BossMoveLeavesGround(i, b, cast);   // wave 81: a ground skill's ground (InstanceSessionPoe2.GroundEffects.cs)
         if (move.Shape == BossShape.Summon && move.Variety is { } variety)
             foreach (var m in ctx.Summon(variety, move.Count, aim, 8, now)) yield return m;
@@ -291,32 +308,45 @@ public sealed partial class InstanceSessionPoe2
     {
         var ctx = Context(i);
         var move = cast.Move;
+        // Through the context: dropped when the fight was reset since the move started; and only while the boss lives
+        // and fights.
         switch (move.Shape)
         {
             case BossShape.Melee:
-                Schedule(at, t => b.Current == cast && MonsterAlive(i) && !IsMonsterFrozen(i, t)
+                ctx.Schedule(at, t => b.Current == cast && MonsterAlive(i) && !IsMonsterFrozen(i, t)
                     ? BossHitPlayer(i, p => Distance(cast.From, p) <= MonsterReach(i) + DodgeSlack, cast.Damage, t)
                     : []);
                 break;
             case BossShape.Circle:
-                Schedule(at, t => MonsterAlive(i) && b.Fighting ? ctx.HitCircle(cast.At, move.RadiusCells, cast.Damage, t) : []);
+                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting ? ctx.HitCircle(cast.At, move.RadiusCells, cast.Damage, t) : []);
                 break;
             case BossShape.Cone:
-                Schedule(at, t => MonsterAlive(i) && b.Fighting
+                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
                     ? ctx.HitCone(cast.From, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), move.RadiusCells, move.AngleDegrees, cast.Damage, t) : []);
                 break;
             case BossShape.Line:
-                Schedule(at, t => MonsterAlive(i) && b.Fighting
+                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
                     ? ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t) : []);
                 break;
             case BossShape.Projectile:
-                Schedule(at, t =>
+                ctx.Schedule(at, t =>
                 {
                     if (MonsterAlive(i) && b.Fighting) ctx.Shoot(move.Effect ?? move.Name, cast.At, move.SpeedCells, move.WidthCells, move.RadiusCells, cast.Damage, t);
                     return [];
                 });
                 break;
         }
+    }
+
+    // Whether a step scheduled in attempt `attempt` of the i-th boss's fight still applies: the fight not reset since.
+    internal bool BossAttemptLive(int i, int attempt) => !_bosses.TryGetValue(i, out var b) || b.Attempt == attempt;
+
+    internal int BossAttempt(int i) => _bosses.TryGetValue(i, out var b) ? b.Attempt : 0;
+
+    // A monster a boss's fight woke (a summon, a hand-over): a reset puts it back.
+    internal void NoteWoken(int boss, int k)
+    {
+        if (_bosses.TryGetValue(boss, out var b) && !b.Woken.Contains(k)) b.Woken.Add(k);
     }
 
     // Damage on a boss before it lands (from DamageMonster): none while it is untargetable or dormant, and not past the
@@ -376,26 +406,74 @@ public sealed partial class InstanceSessionPoe2
         var s = _monsterStates[i];
         var ctx = Context(i);
         int phaseBefore = b.Phase;
+        bool leftStance = b.LeftCreationStance;
         (b.Fighting, b.Phase, b.PendingPhase, b.OutSince, b.Current) = (false, 0, null, double.NaN, null);
+        (b.UntargetableUntil, b.LeftCreationStance) = (double.NegativeInfinity, false);
+        b.Attempt++;   // what the attempt scheduled (hits, telegraphs, script steps) is dropped
         b.Ready.Clear();
-        (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge) = (false, null, now, null, null, null);
+        (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, now, null, null, null, null);
+        // The monsters the fight woke go back (removed, dormant again: the next attempt summons them afresh).
+        foreach (var m in PutBackWoken(b, now)) yield return m;
         if (_monsterLife[i] > 0)
         {
+            if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
             s.Walk.Place(b.Spawn, now);
             yield return InstanceMovementPoe2.Teleport(MonsterId(i), b.Spawn.X, b.Spawn.Y);
             int full = (int)b.Object.Life;
             if (_monsterLife[i] != full) { _monsterLife[i] = full; yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), full); }
-            foreach (var m in BossResetBasicAction(i, phaseBefore, now)) yield return m;
+            foreach (var m in BossResetBasicAction(i, phaseBefore, leftStance, now)) yield return m;
         }
-        foreach (var m in ctx.SetState("boss_life_bar", 0)) yield return m;
-        foreach (var (state, value) in b.Script.Intro?.StartStates ?? []) foreach (var m in ctx.SetState(state, value)) yield return m;
+        // The big bar goes: BossBase.ot has no handler for boss_life_bar 0 (the client keeps the bar it showed: live
+        // 2026-12-01, Beira's bar stayed after the player's death); disable_life_bar 1 runs
+        // SetStaticLifeBarVisibilty( False ). Every other shared state goes back to its value at the creation (the
+        // phases' states, first_aggro, door_type, the intro states); the checkpoint state "dead" stays as it is.
+        foreach (var m in RestoreBossStates(i, b)) yield return m;
     }
 
-    // Resurrect at Checkpoint resets every live boss's fight.
+    // A reset's states: the creation's (the server's start states; every other one back to the type's .ot default), with
+    // disable_life_bar 1 and the checkpoint state "dead" as it is; one StateMachine update.
+    private IEnumerable<byte[]> RestoreBossStates(int i, BossState b)
+    {
+        var restored = b.Initial with { GridX = b.Object.GridX, GridY = b.Object.GridY };
+        if (b.Object.State("dead") is int dead && dead != 0) restored = restored.WithState("dead", dead);
+        restored = restored.WithState("disable_life_bar", 1);
+        b.Object = restored;
+        int component = restored.ComponentIndex("StateMachine");
+        if (component < 0 || _dormant[i] || restored.SharedStates is not { Count: > 0 }) yield break;
+        yield return InstanceProgressionPoe2.ComponentUpdate(MonsterId(i), (byte)component, restored.StateMachineData());
+    }
+
+    // A reset's woken monsters: the living ones are removed (0x2fa) and kept back again; a woken boss's own fight is
+    // cleared with them (Count Geonor's wolf form goes back, and Geonor fights again).
+    private IEnumerable<byte[]> PutBackWoken(BossState b, double now)
+    {
+        foreach (int k in b.Woken)
+        {
+            if (_dormant[k] || _monsterLife[k] <= 0) continue;
+            if (_bosses.TryGetValue(k, out var own))
+            {
+                foreach (var m in PutBackWoken(own, now)) yield return m;
+                (own.Fighting, own.Phase, own.PendingPhase, own.Current, own.LeftCreationStance) = (false, 0, null, null, false);
+                own.Attempt++;
+                own.Ready.Clear();
+                own.Woken.Clear();
+            }
+            _dormant[k] = true;
+            _monsterLife[k] = 0;
+            _usedCorpses.Add(k);
+            var s = _monsterStates[k];
+            (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
+            s.Walk.Stop(now);
+            yield return InstanceProtocolPoe2.RemoveObject(MonsterId(k));
+        }
+        b.Woken.Clear();
+    }
+
+    // Resurrect at Checkpoint resets every live boss's fight (a kept-back one's is cleared by its waker's reset).
     private IEnumerable<byte[]> ResetBosses(double now)
     {
         foreach (var (i, b) in _bosses.ToList())
-            if (!b.Dead && b.Fighting) foreach (var m in ResetBoss(i, b, now)) yield return m;
+            if (!b.Dead && b.Fighting && !_dormant[i]) foreach (var m in ResetBoss(i, b, now)) yield return m;
     }
 
     // ---- What the context does -----------------------------------------------------------------------------------------
@@ -411,9 +489,9 @@ public sealed partial class InstanceSessionPoe2
         _dormant[k] = false;
         _usedCorpses.Remove(k);
         var o = CurrentObject(k) with { GridX = cell.X, GridY = cell.Y };
-        if (_bosses.TryGetValue(k, out var own)) { own.Object = o; own.Spawn = cell; }
+        if (_bosses.TryGetValue(k, out var own)) { own.Object = o; own.Initial = o; own.Spawn = cell; }
         else if (ScriptFor(_monsters[k].VarietyId) is { } script)
-            _bosses[k] = new BossState { Script = script, Data = BossTable.Find(_monsters[k].VarietyId), Spawn = cell, Object = o };
+            _bosses[k] = new BossState { Script = script, Data = BossTable.Find(_monsters[k].VarietyId), Spawn = cell, Object = o, Initial = o };
         _monsterLife[k] = (int)o.Life;
         var s = _monsterStates[k];
         s.Walk.Place(cell, now);
@@ -462,6 +540,10 @@ public sealed partial class InstanceSessionPoe2
         var from = MonsterCell(i, now);
         double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (length == 0) (dx, dy, length) = (0, 1, 1);
+        // No speed of its own: the variety's projectile (its monster_projectile_variation's Projectiles row: Beira's
+        // CarrionCroneIceSpear, 2100 units/s, CollisionRadius 2).
+        if (speedCells <= 0 && _monsters[i].Ranged?.Projectile is { } own)
+            (projectile, speedCells, widthCells) = (own.Id, own.CellsPerSecond, own.Width);
         var attack = new Poe2Monsters.Attack(damage.Min, Math.Max(damage.Min, damage.Max), 1000, (int)rangeCells, 0, 0,
             Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells)));
         _monsterShots.Add(new MonsterShot
@@ -583,6 +665,7 @@ public sealed class BossContextPoe2
                 if (Walkable(c.Item1, c.Item2)) { cell = c; break; }
             }
             sent.AddRange(_session.WakeDormant(pool[n], cell, now));
+            _session.NoteWoken(Index, pool[n]);
         }
         return sent;
     }
@@ -592,7 +675,10 @@ public sealed class BossContextPoe2
     public IEnumerable<byte[]> HandOver(double now, string? variety = null)
     {
         var pool = _session.DormantOf(variety ?? Monster.VarietyId);
-        return pool.Count == 0 ? [] : _session.WakeDormant(pool[0], Cell(now), now);
+        if (pool.Count == 0) return [];
+        var sent = _session.WakeDormant(pool[0], Cell(now), now).ToList();
+        _session.NoteWoken(Index, pool[0]);
+        return sent;
     }
 
     /// <summary>A StateMachine shared state of the boss (0x2f9 component update); nothing when its type lacks the state
@@ -602,8 +688,13 @@ public sealed class BossContextPoe2
     /// <summary>Sets quest flags (saved, sent; the server objects they move are created again).</summary>
     public IEnumerable<byte[]> SetQuestFlags(params string[] flags) => _session.BossQuestFlags(flags);
 
-    /// <summary>Runs <paramref name="run"/> at time <paramref name="at"/> (the session's scheduler).</summary>
-    public void Schedule(double at, Func<double, IEnumerable<byte[]>> run) => _session.Schedule(at, run);
+    /// <summary>Runs <paramref name="run"/> at time <paramref name="at"/> (the session's scheduler), unless the fight was
+    /// reset in between (a telegraph or a script step of an attempt the player's death ended does nothing).</summary>
+    public void Schedule(double at, Func<double, IEnumerable<byte[]>> run)
+    {
+        int attempt = _session.BossAttempt(Index);
+        _session.Schedule(at, t => _session.BossAttemptLive(Index, attempt) ? run(t) : []);
+    }
 
     /// <summary>No damage taken for <paramref name="seconds"/>.</summary>
     public void Untargetable(double seconds, double now) => _session.MakeUntargetable(Index, seconds, now);

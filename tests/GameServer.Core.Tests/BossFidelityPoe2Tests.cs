@@ -115,7 +115,12 @@ public class BossFidelityPoe2Tests
     [Fact]
     public void The_Act_1_phases_name_their_stance_change()
     {
-        Assert.Equal("ChangeToStance2", Act1BossScripts.BeiraScript.Phases[1].EnterBasicAction);
+        // Beira is created in stance2 (her pre-emerge Idle, Carrion_Crone.act): her phase 2 is no stance change.
+        Assert.Null(Act1BossScripts.BeiraScript.Phases[1].EnterBasicAction);
+        Assert.Null(BossBasicActionsPoe2.ForPhase(Act1BossScripts.Beira, Act1BossScripts.BeiraScript.Phases[1], 1, "stance2"));
+        Assert.Equal("ChangeToStance1", BossBasicActionsPoe2.ForIntro(Act1BossScripts.Beira, "stance2"));
+        Assert.Null(BossBasicActionsPoe2.ForIntro(Act1BossScripts.Beira, null));
+        Assert.Equal("ChangeToStance2", BossBasicActionsPoe2.ToStance(Act1BossScripts.Beira, "stance2"));
         Assert.Equal("ChangeToStance2", Act1BossScripts.MillerScript.Phases[1].EnterBasicAction);
         Assert.Equal("ChangeToStance2", Act1BossScripts.ExecutionerScript.Phases[1].EnterBasicAction);
         Assert.Equal("ChangeToStance2", Act1BossScripts.CrowbellScript.Phases[1].EnterBasicAction);
