@@ -197,8 +197,20 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// (<see cref="World.Poe2QuestObjects.AppearFlags"/>).</summary>
     public string? AppearFlag { get; init; }
 
-    /// <summary>Whether the object exists for a character with these flags (<see cref="AppearFlag"/>).</summary>
-    public bool Present(IReadOnlySet<string> questFlags) => AppearFlag is null || questFlags.Contains(AppearFlag);
+    /// <summary>Whether the object exists for a character with these flags: its <see cref="AppearFlag"/> (if any) is set,
+    /// none of its <see cref="GoneFlags"/> is, and it is not waiting for a summon point's click
+    /// (<see cref="AwaitsSummon"/>).</summary>
+    public bool Present(IReadOnlySet<string> questFlags) =>
+        !AwaitsSummon && (AppearFlag is null || questFlags.Contains(AppearFlag)) && !GoneFlags.Any(questFlags.Contains);
+
+    /// <summary>The flags after which the object is no longer created (Finn in the Hunting Grounds once he has said his
+    /// piece and left: the finish flags of his two options, whose SetStateTo(depart, 1) sends him through his portal;
+    /// <see cref="World.Poe2QuestObjects.GoneFlags"/>).</summary>
+    public IReadOnlyList<string> GoneFlags { get; init; } = [];
+
+    /// <summary>An ally a summon point brings (<see cref="World.Poe2QuestObjects.Summons"/>: Finn at the "Summon Finn"
+    /// points) that has not been summoned yet in this instance: not created until the point's click.</summary>
+    public bool AwaitsSummon { get; init; }
 
     /// <summary>The StateMachine's shared states with their .ot defaults, in .ot order.</summary>
     public IReadOnlyList<(string Name, int Default)> StateDefaults { get; init; } = [];
@@ -214,11 +226,14 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// sell panel only for an NPC row it knows (without one it showed the disenchant panel, live 2026-11-29).</summary>
     public int? NpcRow { get; init; }
 
-    /// <summary>The object with its shared states for a player with these quest flags: each state's default, then every
-    /// rule whose flag the player has, in .ot order (a later rule wins).</summary>
+    /// <summary>The object with its shared states for a player with these quest flags: each state a rule names starts
+    /// from its default, then every rule whose flag the player has, in .ot order (a later rule wins). A state no rule
+    /// names keeps the value the server gave it (a summon point's activated 1 after its click, an option's
+    /// SetStateTo): only quest flag rules move states here.</summary>
     public ServerObjectPoe2 ForFlags(IReadOnlySet<string> questFlags)
     {
-        var values = StateDefaults.Select(s => s.Default).ToArray();
+        var values = StateDefaults.Select((s, i) =>
+            SharedStates is not null && i < SharedStates.Count && !StateRules.Any(r => r.State == s.Name) ? SharedStates[i] : s.Default).ToArray();
         foreach (var (state, value, flag) in StateRules)
         {
             int i = StateDefaults.ToList().FindIndex(s => s.Name == state);
@@ -310,12 +325,29 @@ public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
 /// <param name="Start">The flags set when the option is picked (QuestFlags1, PoE1's QuestFlag4).</param>
 /// <param name="Finish">The flag set once its talk has been heard (Continue; QuestFlag2, PoE1's QuestFlag5), or null.</param>
 /// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag (its delay is ignored),
-/// <c>triggerer.FinishNPCChat()</c> ends the dialogue at once instead of playing the talk in the window.</param>
+/// <c>triggerer.FinishNPCChat()</c> ends the dialogue: at once, or after the talk when it is voiced
+/// (<see cref="TalksBeforeFinishing"/>).</param>
 /// <param name="Offer">A QuestReward option's QuestRewardOffers Id (NPCTalk QuestRewardOffersKey: Una's "UnaLute", the
 /// Book of Specialisation; wave 50), or null.</param>
+/// <param name="Sets">The other flags the option sets (NPCTalk column _5 beyond the start and finish columns): Finn in the
+/// Hunting Grounds' "Ominous Altars" (row 208) gives the quest, CanopyQuestReceived; a story glyph its Read* flag.</param>
+/// <param name="Voiced">The row has NPCTextAudio: its talk plays in the window.</param>
 public sealed record NpcTalk(int Index, string Category, string[]? Requires = null, string[]? Excludes = null,
-    string[]? Start = null, string? Finish = null, string? Script = null, string? Offer = null)
+    string[]? Start = null, string? Finish = null, string? Script = null, string? Offer = null, string[]? Sets = null,
+    bool Voiced = false)
 {
+    /// <summary>The flags set once the talk has been heard: the finish flag and <see cref="Sets"/>. A QuestReward
+    /// option's _5 extras (A Crown of Stone Reward's EyeOfTheTitanUsed: the item handed in) are left to the reward
+    /// paths, which hand items over themselves.</summary>
+    public IReadOnlyList<string> FinishFlags =>
+        [.. new[] { Finish }.OfType<string>().Concat(Category == "QuestReward" ? [] : Sets ?? []).Where(f => f != NeverSet).Distinct()];
+
+    /// <summary>Whether the option's talk plays before its FinishNPCChat() ends the chat: a voiced Quests or Gossip row
+    /// (64 NPCTalk rows have both NPCTextAudio and FinishNPCChat: Finn's "Ominous Altars" 208/209 with
+    /// NPCTextAudio 7638/7639, Una's "Gather the Runes" 152). Ended at the choice, their lines were never heard. Music
+    /// (the songs, live with the chat ended at once: the client's Script2 plays them) keeps that.</summary>
+    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip";
+
     /// <summary>Whether the client offers the option to a player with these flags.</summary>
     public bool Available(IReadOnlySet<string> questFlags) =>
         (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains);

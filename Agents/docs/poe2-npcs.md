@@ -100,8 +100,8 @@ By NPCTalkCategory and the row's Script (`ChooseTalk`):
 
 | Category | Server |
 |---|---|
-| Gossip | sets the start flags, plays the talk (`0xa3` with the index); Continue (`0xa4`) sets the finish flag and lists the options |
-| Quests | as Gossip, but the start flags are set when the talk is accepted (`0xa4` at its end); a Script with `FinishNPCChat()` ends the chat at once with both flags and runs `EnableWaypoint`, `AreaTransitionTo` (`Game_POE2_QUEST_TRAVEL=1`) and `ForceInteractWithNPC` |
+| Gossip | sets the start flags, plays the talk (`0xa3` with the index); Continue (`0xa4`) sets the finish flag (and the row's other `_5` flags, below) and lists the options |
+| Quests | as Gossip, but the start flags are set when the talk is accepted (`0xa4` at its end); a Script with `FinishNPCChat()` ends the chat with both flags and runs `EnableWaypoint`, `AreaTransitionTo` (`Game_POE2_QUEST_TRAVEL=1`) and `ForceInteractWithNPC`: after its talk (on Continue) when the row has NPCTextAudio (as for a Gossip row), else at once |
 | QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); the quest waves |
 | BuyItems | the buy window (`0xaf`) on the NPCShop's stock (waves 41, 71) |
 | SellItems | "Disenchant Items": the NPC sale (`0xd9`), paid in shards (wave 71) |
@@ -114,6 +114,19 @@ Any option's `SetStateTo( state, value )` on the NPC itself (no object, or `this
 shared state and sends it (StateMachine component update `0x2f9`, as the checkpoints'), so the client runs the NPC's
 `on_state_<state>_<value>`: Finn in the Hunting Grounds and Freythorn (`SetStateTo(depart, 1)`) says his leaving line
 and goes through his portal. Calls on other objects (`globals.x.SetStateTo`, `.Do({ … })`) are not carried out.
+
+**A voiced option whose script ends the chat** (since 2026-12-01): 64 NPCTalk rows have both NPCTextAudio and
+`triggerer.FinishNPCChat()` (Quests 36, Gossip 22, Music 6: Finn's "Ominous Altars" 208/209 with 7638/7639, Una's
+"Gather the Runes" 152, Lachlann's options, the Hooded One's end of act). Ended at the choice, as before, their lines were
+never heard; the server now plays the talk and ends the chat on its Continue. Music keeps ending at once (live: the
+client's Script2 plays the song).
+
+**An option's other flags** (NPCTalk column `_5`, since 2026-12-01: server_objects.py's "sets"): `_5` lists every flag
+the option sets (the finish flag on 1458 of the 1464 rows that fill it); 166 rows have more. They are set with the
+finish flag: Finn's "Ominous Altars" in the Hunting Grounds gives the quest, CanopyQuestReceived (the camp Finn's row 202
+does it through QuestFlags1); the story glyphs set their Read flag (ReadClearfellPosting1 …, whose start and finish
+are NEVER_SET); "Follow the Beast's trail" TravelledToPlainsOfVastiri. A QuestReward row's extras (A Crown of Stone
+Reward's EyeOfTheTitanUsed) are left to the reward paths, which hand the items over themselves.
 
 ## Per NPC
 
@@ -147,7 +160,7 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | from UnaGrimTangleSummonAllySummoned | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json` |
 | BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | served since 2026-12-01 as a monster-shaped NPC (above: MonsterVarieties row 198 at the area's level, the player's team, his shared timer); regenerate `server-objects.json`; not seen live. "The Gate" (option 12) sets BitterGuyGraveyardGateOpened; option 7's transformation is the boss framework's. His idle bark (`LachlannWildGetOnWithIt_Random`) is his client timer `idle_talking_timer` while `idle_talking` is 1: when the server starts either is not in the client files, so neither is sent |
 | TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines are client Functions (`PlayFirstEncounterLineStory` …, `arg1` the player) the server calls: that message is not known |
-| FinnHuntingGrounds, FinnCanopy | Hunting Grounds (G1_11), Freythorn (G1_12) | 292, 293 | own | Quests 2; Quests 2, QuestReward 1 | his `emerged` 1 | **not served**: brought by the "Summon Finn" points `1_11/Objects/SummonFinn` (Preload FinnHuntingGrounds; the generation places one by the Hunting Grounds' ritual altar, (969, 862) with seed 1) and `1_12/Objects/SummonFinn` / `SummonFinnBoss` (Preload FinnCanopy; three by the Freythorn altars, one by the boss altar), as `1_4/Objects/SummonAlly` brings the Tree's Una. Their `visible` starts at 0 with no quest-flag rule: what shows them (the ritual altars' server logic, `current_state` 3 "finished"?) is not in the client files |
+| FinnHuntingGrounds, FinnCanopy | Hunting Grounds (G1_11), Freythorn (G1_12) | 292, 293 | own | Quests 2; Quests 2, QuestReward 1 | summoned (`emerged` 1); Hunting Grounds: until he has spoken (t208/t209 finish flags) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live. Brought by the "Summon Finn" points, room lines of the ritual rooms beside their altar: `1_11/Objects/SummonFinn` (1_11 ritual_01..05.arm, tagged "finn_summon"; (969, 862) with seed 1, the altar at (1000, 862)), `1_12/Objects/SummonFinn` (ritual_1..3_0N.arm, one per CanopyRitualAltar) and `1_12/Objects/SummonFinnBoss` (arena_bloodsparrow.arm, by CanopyBossRitualAltar); each .ot's Preload names its Finn. A click sets `activated` 1 (the portal) and Finn is created at the point in `emerged` 1; the Hunting Grounds click also sets SummonedFinnHuntingGround (QuestFlags 4537: named as the other summon points' hide_flags, SummonedAlvaWaterways …; no client file names it), so he is there on a later entry until he has spoken; Freythorn has no flag, a summon lasts the instance. **Shown:** the points' `visible` starts at 0 with no quest-flag rule (the 1_4 / 1_6 SummonAlly have `visible = 1` and a rule); no client file or string (`finn_summon`, `SummonedFinn`) says what sets it, and the altars' StateMachine (`current_state` 3 "finished") is server_only. The boss point shows with CanopyQuestBossDefeated (QuestStates 94: defeating the King "cleanses the altar"); the others from entry, because the ritual altars are not served. **Not proven:** that the real server shows them when the altar beside them finishes; the delay before `emerged` 1 (his emerge_portal_01 is not played) |
 
 Not in this file: the townspeople (Doodads the client draws itself), DogTrader_Entrance (client-only),
 `FarrowTreeOfSoulsSummon` (an Expedition object with a Preload, serialised only from `ExpeditionQuestCatacombsUnlocked`).
@@ -181,7 +194,7 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 | Una (Tree of Souls) | The Red Vale, The Tree of Souls, The Wound, Secrets in the Dark (The Hooded One) | 286 (summoned): t151–t161; 287 (kneeling): t141–t150 | yes (quest objects; the kneeling one by the capture) | complete since the summon point (Hooded One fix) |
 | Una (Grim Tangle) | Fey Spirits, The Grim Tangle, Spirits of the Grelwood, Ervig | 288: t162–t167 | **fixed**: created under the `.ot` path, which is no NPCs Id, so the client had no options; now under her Id `Metadata/NPC/Four_Act1/UnaGrimTangleSummon` (her `.ot`'s PlayTextAudio names it) | regenerate `quest-objects.json` |
 | Finn | Introduction, Renly, Survival (+ after Devourer), Home, The Red Vale, Count Geonor, The Hooded One, Ominous Altars | 291: t187–t207; 294 (injured Hooded One): t168–t185 | yes | complete |
-| Finn (Hunting Grounds, Freythorn) | Ominous Altars start / Freythorn ("Talk to Finn … in Hunting Grounds") | 292: t208–t209; 293: t210–t212 | **no**: summoned at the "Summon Finn" points by the ritual altars (see "Per NPC"), which start hidden and no client file shows | what makes a point visible is server logic not in the bundles; his `SetStateTo(depart, 1)` is carried out once he is served; the camp Finn's t202 still gives the quest |
+| Finn (Hunting Grounds, Freythorn) | Ominous Altars start / Freythorn ("Talk to Finn … in Hunting Grounds") | 292: t208–t209; 293: t210–t212 | **fixed** (2026-12-01): summoned at the "Summon Finn" points (see "Per NPC"); his options play their talk (7638/7639, 7658) before FinishNPCChat and `SetStateTo(depart, 1)`, and t208 gives the quest (its `_5` CanopyQuestReceived) | the points' real show condition is not in the bundles (shown from entry; the boss point after the King) |
 | The Hooded One (camp) | Identify Items, Refund Passives (function); Act 2–3 options under the later NPCs | 279: t278–t289; 281: t290–t294 | yes; Refund Passives opens the tree (`Game_POE2_OPEN_SCREENS`) | complete |
 | The Hooded One (Grelwood tree) | "first met in The Grelwood"; poe2db: barks HoodedOneHelpWild1–3, HoodedOneReleasedTalk | 300: none; NPCTextAudio 7704–7709 | no option, as the data; the barks are not sent | the Hooded One fix (the tree's talk is the summoned Una's); the S→C message that plays an NPCTextAudio is still unknown |
 | Leitis | (no options listed) | 317: t226–t234; 318 (Ogham Village): t224–t225 | yes (camp; quest object in G1_13_2) | complete |
