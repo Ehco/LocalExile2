@@ -58,6 +58,11 @@ public sealed partial class InstanceSessionPoe2
     /// the data has a gap (noted once per variety and key).
     /// </summary>
     private (double Contact, double Duration)? ClockedAction(Poe2Monster monster, string? key, (int X, int Y) at,
+        (int X, int Y) target, int attackMs, bool melee, ushort sequence) =>
+        ClockedSwing(monster, key, at, target, attackMs, melee, sequence) is { } t ? (t.ContactSeconds, t.DurationSeconds) : null;
+
+    // The same with the clip's whole timing (every contact event: a boss barrage's releases).
+    private Poe2AnimationClips.SwingTiming? ClockedSwing(Poe2Monster monster, string? key, (int X, int Y) at,
         (int X, int Y) target, int attackMs, bool melee, ushort sequence)
     {
         if (!Poe2AnimationClips.Enabled || monster.Variety is not { } v) return null;
@@ -73,7 +78,7 @@ public sealed partial class InstanceSessionPoe2
             Poe2AnimationClips.NoteGap($"{v.Id} {key}", gap!);
             return null;
         }
-        return (t.ContactSeconds, t.DurationSeconds);
+        return t;
     }
 
     // The ACT key of a variety's GrantedEffects row (its melee: Melee; the sling: Snipe).

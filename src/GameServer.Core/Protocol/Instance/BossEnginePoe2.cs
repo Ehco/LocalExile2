@@ -42,6 +42,10 @@ public sealed record BossMovePoe2(string Name)
     /// <summary>Repeated hits (a barrage) <see cref="RepeatSeconds"/> apart.</summary>
     public int Hits { get; init; } = 1;
     public double RepeatSeconds { get; init; } = 0.3;
+    /// <summary>One hit at each "contact" event of the clip the client plays for the move's skill (a barrage whose clip
+    /// releases several times: Beira's HagBossIceSpearBarrage, ice_spear_combo_01's five contacts), instead of
+    /// <see cref="Hits"/> × <see cref="RepeatSeconds"/>; without a timed clip, <see cref="Hits"/> as before.</summary>
+    public bool HitPerContact { get; init; }
     /// <summary>A projectile's speed in cells per second.</summary>
     public double SpeedCells { get; init; } = 80;
     /// <summary>Summon: the variety woken (pre-placed dormant by the Gateway from <see cref="BossScriptPoe2.Adds"/>) and how many.</summary>
@@ -84,7 +88,12 @@ public sealed record BossMovePoe2(string Name)
 /// <summary>One use of a move: the move, the skill id the action named, where it came from and was aimed, its times and
 /// the damage range of one hit.</summary>
 public sealed record BossMoveCastPoe2(BossMovePoe2 Move, uint SkillId, (int X, int Y) From, (int X, int Y) At, double Start,
-    double HitAt, double Seconds, (int Min, int Max) Damage);
+    double HitAt, double Seconds, (int Min, int Max) Damage)
+{
+    /// <summary>When each of its hits lands: <see cref="HitAt"/> + k × the move's RepeatSeconds for its Hits, or the
+    /// clip's contact events for a <see cref="BossMovePoe2.HitPerContact"/> move.</summary>
+    public IReadOnlyList<double> HitTimes { get; init; } = [HitAt];
+}
 
 /// <summary>A phase of a fight: entered when the boss's life falls to <paramref name="EnterBelow"/> of its maximum (the
 /// first phase: 1.0).</summary>

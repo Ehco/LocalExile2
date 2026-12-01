@@ -64,6 +64,12 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// creation blob and <see cref="StateMachineData"/> send them (wave 75: a boss's <c>introsequence</c>).</summary>
     public IReadOnlyList<int>? StateValues { get; init; }
 
+    /// <summary>The states the server set (<see cref="WithState"/>), the only ones sent with flag 0x02. Any other goes
+    /// with flag 0, for which the StateMachine reader (0x141e3f4a0) takes the type's .ot default: BossBase's
+    /// <c>arena_sector_id = 1</c>, <c>am_final_boss_in_fight = 1</c>, <c>bb_visible = 1</c> ... (they were all sent as a
+    /// set 0 once any state was set).</summary>
+    public IReadOnlySet<int> ServerSet { get; init; } = new HashSet<int>();
+
     /// <summary>A shared state's value by its .ot name (0 when not set), or null when the type has no such state.</summary>
     public int? State(string name)
     {
@@ -80,7 +86,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
         var values = new int[SharedStates!.Count];
         for (int k = 0; k < values.Length; k++) values[k] = StateValues is { } v && k < v.Count ? v[k] : 0;
         values[i] = value;
-        return this with { StateValues = values };
+        return this with { StateValues = values, ServerSet = new HashSet<int>(ServerSet) { i } };
     }
 
     /// <summary>The index of a component in the client's list (the component update 0x2f9 names it): its place among
@@ -111,8 +117,8 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
         for (int k = 0; k < (SharedStates?.Count ?? 0); k++)
         {
             int v = StateValues is { } values && k < values.Count ? values[k] : 0;
-            // 0x02 keeps the sent value (ServerObjectPoe2); a monster with all states at 0 keeps its old bytes.
-            w.CompactI(v).U8((byte)(StateValues is null ? 0 : 0x02));
+            // 0x02 keeps the sent value (ServerObjectPoe2) of a state the server set; 0 leaves the type's default.
+            w.CompactI(v).U8((byte)(ServerSet.Contains(k) ? 0x02 : 0));
         }
     }
 

@@ -37,8 +37,10 @@ public sealed class Poe2AnimationClips
 
     public sealed record Key(Entry[]? Pool = null, Entry[][]? Then = null, string? Ref = null);
 
+    /// <summary>A variety's clips. <paramref name="Stance"/> is its MonsterVarieties Stance (the ACT stance the client
+    /// creates it in, e.g. Beira's "stance2", whose only key is her pre-emerge Idle); null: the ACT's top level.</summary>
     public sealed record Variety(string[] Aos, bool? SlowToIdle, bool UsesAnimationLength, Dictionary<string, Key> Acts,
-        Dictionary<string, string>? Skills = null);
+        Dictionary<string, string>? Skills = null, string? Stance = null);
 
     /// <summary>The ACT key a variety's GrantedEffects row plays (its Animation row's Id), or null.</summary>
     public string? KeyOf(string varietyId, int effect) =>
@@ -86,10 +88,32 @@ public sealed class Poe2AnimationClips
 
     public Clip? ClipOf(string ao, string clip) => _rigs.TryGetValue(ao, out var r) ? r.Clips.GetValueOrDefault(clip) : null;
 
+    /// <summary>The length (ms) of the clip a variety plays for an ACT key (its pool's entries must agree on every
+    /// AOFile), or null when the data does not say (a stance change's emerge: Draven's ChangeToStance1 = emerge_01).</summary>
+    public int? KeyLengthMs(string varietyId, string key)
+    {
+        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return null;
+        int? length = null;
+        foreach (var ao in v.Aos)
+            foreach (var e in pool)
+            {
+                if (ClipOf(ao, e.Clip) is not { } c) return null;
+                if (length is int l && l != c.Length) return null;
+                length = c.Length;
+            }
+        return length;
+    }
+
     /// <summary>A swing as the client plays it: the clip, its length, when its hit lands and how long it lasts (seconds
     /// after the action starts, before the action-speed factor, which <see cref="ActionClock"/> applies), and the event
     /// that gave the hit ("sweep" for a damage pattern, else the event's name).</summary>
-    public sealed record SwingTiming(string Ao, string Clip, int LengthMs, double ContactSeconds, double DurationSeconds, string Source);
+    public sealed record SwingTiming(string Ao, string Clip, int LengthMs, double ContactSeconds, double DurationSeconds, string Source)
+    {
+        /// <summary>Every "contact" event of the clip in order (seconds, as <see cref="ContactSeconds"/>): a clip that
+        /// releases several times (Beira's ice_spear_combo_01: five spears at 502, 950, 1400, 1704, 2171 ms) has one per
+        /// release; a sweep-timed swing has its contact only.</summary>
+        public IReadOnlyList<double> ContactsSeconds { get; init; } = [ContactSeconds];
+    }
 
     /// <summary>
     /// The timing of a monster's action <paramref name="key"/> (an ACT key: Melee, Snipe, a skill's Animation), or the
@@ -149,6 +173,7 @@ public sealed class Poe2AnimationClips
         var clip = clips[pick]!;
         double period = v.UsesAnimationLength ? clip.Length / 1000.0 : attackSeconds;
         int? contactMs = null;
+        int[] allContacts = [];
         string source;
         // The clip's "contact" event first: the strike frame the animator set, which the client fires as the swing's
         // gameplay event (live 2026-11-30, scripts/re/frida/poe2-hit-timing.js: UrchinHag1's attack_01 contact at 697 ms,
@@ -156,6 +181,7 @@ public sealed class Poe2AnimationClips
         if (clip.Events?.GetValueOrDefault("contact") is { Length: > 0 } contacts)
         {
             contactMs = contacts[0];
+            allContacts = contacts;
             source = "contact";
         }
         else if (melee && clip.Patterns is { Length: > 0 } patterns)
@@ -182,7 +208,11 @@ public sealed class Poe2AnimationClips
                 entry.MaxSlowTime) is not { } contact)
             return (null, $"{key}: {entry.Clip} cannot be timed");
         double busy = clamped && period < clip.Length / 1000.0 ? clip.Length / 1000.0 : period;
-        return (new SwingTiming(ao, entry.Clip, clip.Length, contact, Math.Max(busy, period), source), null);
+        var each = new List<double> { contact };
+        foreach (int ms in allContacts.Skip(1))
+            if (Poe2AnimationClock.EventSeconds(clip.Length, ms, period, clamped, slowBegin, slowEnd, entry.AttackTime, entry.MaxSlowTime) is { } t)
+                each.Add(t);
+        return (new SwingTiming(ao, entry.Clip, clip.Length, contact, Math.Max(busy, period), source) { ContactsSeconds = each }, null);
     }
 
     /// <summary>
