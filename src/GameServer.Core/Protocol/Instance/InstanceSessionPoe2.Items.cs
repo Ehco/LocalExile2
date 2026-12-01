@@ -65,6 +65,7 @@ public sealed partial class InstanceSessionPoe2
     private void ItemsChanged()
     {
         if (!SaveWithGuildStash() && !SaveWithStash()) _onItems?.Invoke(SaveItems());
+        if (measure is not null) MeasureLoadout();
     }
 
     /// <summary>The inventories a click may name: the main inventory, the cursor, the equipment and the open sell window's

@@ -114,6 +114,8 @@ public sealed partial class InstanceSessionPoe2
             ?? [.. types.Where(_ => spec.PerSecond > 0).Select(t => (t, spec.PerSecond / types.Count))];
         var g = new Ground { Serial = ++_groundSerial, Spec = spec, Dot = dot, Ailment = ailment, Ends = now + spec.Seconds };
         _grounds.Add(g);
+        measure?.Emit("ground_apply", now, spec.Hostile ? null : PlayerId, null, new { g.Serial, spec.Type, spec.Key, spec.Hostile,
+            spec.RadiusCells, spec.Seconds, spec.Limit, dot = dot.Select(d => new { type = d.Type.ToString(), d.PerSecond }).ToArray() });
         if (GroundObjects && GroundEffectTable.Art(spec.Type, spec.Variation) is { } art)
         {
             var obj = new GroundEffectObjectPoe2((int)Math.Round(spec.Centre.X), (int)Math.Round(spec.Centre.Y), (ushort)art.Row,
@@ -131,6 +133,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> EndGround(Ground g, double now, bool fade)
     {
         _grounds.Remove(g);
+        measure?.Emit("ground_end", now, null, null, new { g.Serial, reason = fade ? "expired" : "replaced" });
         if (g.ObjectId is not uint id) return [];
         if (!fade) return [InstanceProtocolPoe2.RemoveObject(id)];
         Schedule(now + GroundFadeSeconds, _ => [InstanceProtocolPoe2.RemoveObject(id)]);
@@ -151,6 +154,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> GroundTick(double now)
     {
         var sent = new List<byte[]>();
+        using var globalTick = measure?.Enter(null);
         double dt = Math.Clamp(now - _groundLastTick, 0, 1);
         _groundLastTick = now;
         sent.AddRange(GroundOnPlayer(dt, now));
@@ -185,23 +189,33 @@ public sealed partial class InstanceSessionPoe2
         _groundPlayerDue += perSecond * dt;
         int whole = (int)_groundPlayerDue;
         _groundPlayerDue -= whole;
-        if (whole > 0) sent.AddRange(GroundDamagePlayer(whole, now));
+        if (whole > 0)
+        {
+            using var shared = measure?.Enter(measure.Emit("ground_tick", now, null, PlayerId, new { candidates = inside.Select(g => g.Serial).ToArray(),
+                perSecond, whole, dt, remainder = _groundPlayerDue }));
+            sent.AddRange(GroundDamagePlayer(whole, now));
+        }
         return sent;
     }
 
     // Damage over time on the player: the energy shield first, then life (0x1cf), the death screen at 0; no hit.
-    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now)
+    private IEnumerable<byte[]> GroundDamagePlayer(int damage, double now, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
         if (_playerLife <= 0 || damage <= 0) yield break;
+        using var dot = measure?.Enter(measure.Emit("player_dot", now, null, PlayerId, new { cause, damage }));
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
+        interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
         if (shield > 0)
         {
             _playerEnergyShield -= shield;
+            measure?.Emit("pool", now, null, PlayerId, new { pool = "es", cause = "damage", before = _playerEnergyShield + shield, after = _playerEnergyShield, maximum = _maximumEnergyShield });
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         }
         if (damage == shield) yield break;
+        int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
+        measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0) yield break;
         _attack = null;

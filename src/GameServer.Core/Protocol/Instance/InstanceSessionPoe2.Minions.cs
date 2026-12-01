@@ -317,7 +317,9 @@ public sealed partial class InstanceSessionPoe2
         // Enfeeble on the monster, Bone Offering on the minion (InstanceSessionPoe2.Curses.cs / .MinionSkills.cs).
         int damage = (int)Math.Round(_random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) * MonsterDamageMore(i, now)
             * MinionTakenMore(m, now), MidpointRounding.AwayFromZero);
+        int before = m.Life;
         m.Life = Math.Max(0, m.Life - damage);
+        measure?.Emit("pool", now, MonsterId(i), m.Id, new { pool = "life", cause = "damage", before, after = m.Life, maximum = m.MaximumLife, rolled = damage, owner = PlayerId });
         if (m.Life > 0)
         {
             yield return InstanceCombatPoe2.LifeUpdate(m.Id, m.Life);
@@ -379,6 +381,8 @@ public sealed partial class InstanceSessionPoe2
         };
         setup?.Invoke(minion);
         _minions.Add(minion);
+        measure?.Emit("minion_spawn", now, PlayerId, minion.Id, new { type = type.VarietyId, maximum = minion.MaximumLife,
+            expires = double.IsFinite(minion.Expires) ? (double?)minion.Expires : null }, skillId);
         var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = 0 };
         sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), obj.Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, InstanceSkillsPoe2.UnarmedType));

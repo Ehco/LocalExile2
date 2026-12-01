@@ -158,7 +158,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Life or mana back to the player (whole points, the fractions kept for later, up to the maximum): the pool's
     // update, or nothing.
-    private byte[][] RecoverPlayer(byte pool, double amount)
+    private byte[][] RecoverPlayer(byte pool, double amount, [System.Runtime.CompilerServices.CallerMemberName] string cause = "")
     {
         bool life = pool == InstanceCombatPoe2.LifePool;
         double kept = (life ? _lifeRecovered : _manaRecovered) + amount;
@@ -167,12 +167,16 @@ public sealed partial class InstanceSessionPoe2
         if (give <= 0 || _playerLife <= 0) return [];
         if (life && _playerLife < _maximumLife)
         {
+            int before = _playerLife;
             _playerLife = Math.Min(_maximumLife, _playerLife + give);
+            measure?.Emit("pool", observationTime, null, PlayerId, new { pool = "life", cause, before, after = _playerLife, maximum = _maximumLife, amount, give });
             return [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)];
         }
         if (!life && _playerMana < _maximumMana)
         {
+            int before = _playerMana;
             _playerMana = Math.Min(_maximumMana, _playerMana + give);
+            measure?.Emit("pool", observationTime, null, PlayerId, new { pool = "mana", cause, before, after = _playerMana, maximum = _maximumMana, amount, give });
             return [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
         }
         return [];

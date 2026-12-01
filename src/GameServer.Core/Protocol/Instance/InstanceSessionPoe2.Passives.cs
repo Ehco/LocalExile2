@@ -170,6 +170,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> PassivesChanged()
     {
         _onPassives?.Invoke(SavedPassives());
+        if (measure is not null) MeasureLoadout();
         return [PassivesMessage(), .. PassiveStatsMessages()];
     }
 

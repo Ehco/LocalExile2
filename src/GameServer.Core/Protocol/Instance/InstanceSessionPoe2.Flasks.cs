@@ -17,6 +17,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public byte Pool = pool;
         public int Amount = amount, Applied;
+        public CombatMeasurementPoe2.Link? Trace;
         public double Start = start, Seconds = Math.Max(0.1, seconds);
     }
 
@@ -57,6 +58,8 @@ public sealed partial class InstanceSessionPoe2
         if (GemCombat(skillId) is not { Mana: > 0 } combat) return true;
         if (_playerMana < combat.Mana) return false;
         _playerMana -= combat.Mana;
+        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + combat.Mana,
+            after = _playerMana, maximum = _maximumMana, cost = combat.Mana }, skillId);
         sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
         return true;
     }
@@ -85,7 +88,9 @@ public sealed partial class InstanceSessionPoe2
         int gain = (int)_manaFraction;
         if (gain <= 0) yield break;
         _manaFraction -= gain;
+        int before = _playerMana;
         _playerMana = Math.Min(_maximumMana, _playerMana + gain);
+        measure?.Emit("pool", now, PlayerId, PlayerId, new { pool = "mana", cause = "regeneration", before, after = _playerMana, maximum = _maximumMana, gain });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
     }
 
@@ -113,10 +118,15 @@ public sealed partial class InstanceSessionPoe2
             int give = due - r.Applied;
             if (give <= 0) continue;
             r.Applied = due;
+            int before = r.Pool == InstanceCombatPoe2.LifePool ? _playerLife : _playerMana;
             if (r.Pool == InstanceCombatPoe2.LifePool && _playerLife > 0 && _playerLife < _maximumLife)
                 (_playerLife, life) = (Math.Min(_maximumLife, _playerLife + give), true);
             else if (r.Pool == InstanceCombatPoe2.ManaPool && _playerMana < _maximumMana)
                 (_playerMana, mana) = (Math.Min(_maximumMana, _playerMana + give), true);
+            bool isLife = r.Pool == InstanceCombatPoe2.LifePool;
+            int after = isLife ? _playerLife : _playerMana;
+            measure?.Emit("pool", now, PlayerId, PlayerId, new { pool = isLife ? "life" : "mana", cause = "flask", before, after,
+                maximum = isLife ? _maximumLife : _maximumMana, due = give, cap_loss = isLife && _playerLife <= 0 ? (int?)null : give - (after - before) }, parent: r.Trace);
         }
         _recoveries.RemoveAll(r => r.Applied >= r.Amount || _playerLife <= 0);
         EndFullRecoveries();   // wave 95: at full life (mana) the flask's effect ends

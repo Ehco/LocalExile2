@@ -202,9 +202,13 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock)
         {
             RollTick(now);   // the walk estimate along a dodge roll (InstanceSessionPoe2.Dodge.cs)
+            observationTime = now;
+            using var input = measure is not null && message.Length >= 2 && message[0] == 1 && message[1] is >= 0xa5 and <= 0xad
+                ? measure.Enter(measure.Emit("input", now, PlayerId, null, new { bytes = Convert.ToHexString(message) }, action: true)) : null;
             var sprint = SprintInput(message, now);
             var answers = HandleLocked(message, now);
             NotePlayerActions(answers, now);
+            if (measure is not null) MeasurePackets(answers, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
         }
     }
@@ -542,7 +546,7 @@ public sealed partial class InstanceSessionPoe2
     // The attack in progress on a monster: the player walks from From (at Start) to Stop (at Arrive), and the hit lands
     // at Hit. A projectile leaves at Released: from then a move no longer takes the hit back.
     private sealed record PendingAttack(int Monster, AttackPoe2 Attack, (int X, int Y) From, (int X, int Y) Stop,
-        double Start, double Arrive, double Hit, double Released, uint SkillId = 0);
+        double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null);
 
     private PendingAttack? _attack;
     private double _attackFreeAt;
@@ -619,7 +623,9 @@ public sealed partial class InstanceSessionPoe2
         double released = swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, attack.Projectile ? SpellReleasePoint : ContactPoint);
         // A projectile then flies to the monster.
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
-        _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId);
+        _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,
+            measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
+                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true));
         _attackFreeAt = swing + seconds;
     }
 
@@ -673,6 +679,9 @@ public sealed partial class InstanceSessionPoe2
         int damage = _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1);
         // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour.
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
+        using var ancestry = measure?.Enter(a.Trace);
+        using var hit = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(a.Monster),
+            new { rolled = damage, minimum = a.Attack.MinimumDamage, maximum = a.Attack.MaximumDamage, weapon = MainHand?.Id }, a.SkillId));
         if (CombatRules && attack && !PlayerAttackRoll(a.Monster, a.SkillId, from, now, ref damage)) yield break;
         yield return TrackHit(a.Attack.Projectile
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster),
@@ -686,13 +695,19 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
+        int before = _monsterLife[i], input = damage;
         damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
+        int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
         damage = AdjustHit(i, damage, now);
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
+        int afterModifiers = damage;
         damage = BossAdjustDamage(i, damage, now);
         int overkill = damage - _monsterLife[i];
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
+        measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
+            maximum = _monsters[i].Object.Life, input, afterShock, afterModifiers, afterBoss = damage, owner = _hitBy is null ? (uint?)null : PlayerId,
+            elements_used_by_adjust_hit = (_hitSourceSet ? _hitElements : _playerHitElements).ToString() });
         if (_monsterLife[i] == 0 && overkill < damage) OnMonsterKilled(i, overkill, now);
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
@@ -735,6 +750,7 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            observationTime = now;
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
             ApproachTick(now);
@@ -763,6 +779,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(SprintTick(now));
             if (ExitTick(now) is { } change) sent.Add(change);
             NotePlayerActions(sent, now);
+            if (measure is not null) MeasurePackets(sent, now);
             return sent;
         }
     }

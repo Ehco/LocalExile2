@@ -79,6 +79,9 @@ public sealed partial class InstanceSessionPoe2
         bool kept = Roll(stats.GetValueOrDefault("flasks_%_chance_to_not_consume_charges"));
         // The charges go (or stay, on the chance): the flask goes out again either way, which the client waits for.
         if (_flasks.Replace(entry.Id, entry.Item with { Charges = entry.Item.Charges - (kept ? 0 : use.PerUse) }) is not { } change) return [];
+        using var source = measure?.Enter(measure.Emit("flask", now, PlayerId, PlayerId, new { item = type.Id, item_id = entry.Id,
+            charges_before = entry.Item.Charges, spent = kept ? 0 : use.PerUse, life = use.Life, mana = use.Mana,
+            instant = use.Instant, duration = use.Seconds }, action: true));
         var sent = new List<byte[]> { change };
         foreach (var (pool, amount) in new[] { (InstanceCombatPoe2.LifePool, use.Life), (InstanceCombatPoe2.ManaPool, use.Mana) })
         {
@@ -86,7 +89,7 @@ public sealed partial class InstanceSessionPoe2
             double instant = amount * use.Instant, rest = amount - instant;
             if (instant > 0) sent.AddRange(RecoverPlayer(pool, instant));
             int over = (int)Math.Round(rest, MidpointRounding.AwayFromZero);
-            if (over > 0) _recoveries.Add(new(pool, over, now, use.Seconds));
+            if (over > 0) _recoveries.Add(new(pool, over, now, use.Seconds) { Trace = measure?.Current });
             if (FlaskEffectBuff && over > 0)
                 sent.AddRange(ApplyBuff(PlayerId, pool == InstanceCombatPoe2.LifePool ? "flask_effect_life" : "flask_effect_mana", use.Seconds, now,
                     values: [(int)Math.Round(over * 60 / Math.Max(0.1, use.Seconds))]));
@@ -174,7 +177,12 @@ public sealed partial class InstanceSessionPoe2
         var stats = PlayerStatBag();
         bool keepLife = stats.GetValueOrDefault("life_flask_effects_are_not_removed_at_full_life") != 0;
         bool keepMana = stats.GetValueOrDefault("mana_flask_effects_are_not_removed_at_full_mana") != 0;
-        _recoveries.RemoveAll(r => r.Pool == InstanceCombatPoe2.LifePool ? lifeFull && !keepLife : manaFull && !keepMana);
+        _recoveries.RemoveAll(r =>
+        {
+            bool end = r.Pool == InstanceCombatPoe2.LifePool ? lifeFull && !keepLife : manaFull && !keepMana;
+            if (end) measure?.Emit("flask_cap_end", observationTime, PlayerId, PlayerId, new { remaining = r.Amount - r.Applied, pool_id = r.Pool }, parent: r.Trace);
+            return end;
+        });
     }
 
     // ---- Charms ------------------------------------------------------------------------------------------------------

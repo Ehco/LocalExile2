@@ -166,10 +166,18 @@ public sealed partial class InstanceSessionPoe2
     {
         if (monster < 0 || monster >= _monsters.Count) return DefenceOutcome.Hit;
         int accuracy = _monsters[monster].LevelStats?.Accuracy ?? 0;
-        if (accuracy > 0 && !_playerEvasion.Hits(Poe2CombatRules.HitChance(accuracy, PlayerEvasion(now)), now, CombatRandom))
-            return DefenceOutcome.Evaded;
+        if (accuracy > 0)
+        {
+            double evasion = PlayerEvasion(now);
+            int chance = Poe2CombatRules.HitChance(accuracy, evasion);
+            bool landed = _playerEvasion.Hits(chance, now, CombatRandom);
+            measure?.Emit("evasion_check", now, MonsterId(monster), PlayerId, new { accuracy, evasion, chance_percent = chance, landed });
+            if (!landed) return DefenceOutcome.Evaded;
+        }
         int block = PlayerBlockChance(now);
-        if (block > 0 && CombatRandom.Next(100) < block) return DefenceOutcome.Blocked;
+        int? roll = block > 0 ? CombatRandom.Next(100) : null;
+        measure?.Emit("block_check", now, MonsterId(monster), PlayerId, new { chance_percent = block, roll_percent = roll });
+        if (roll < block) return DefenceOutcome.Blocked;
         return DefenceOutcome.Hit;
     }
 
@@ -248,20 +256,25 @@ public sealed partial class InstanceSessionPoe2
             var entropy = _monsterEvasion.TryGetValue(i, out var e) ? e : _monsterEvasion[i] = new EvasionEntropy();
             if (!entropy.Hits(Poe2CombatRules.HitChance(accuracy, evasion), now, CombatRandom))
             {
+                measure?.Emit("avoid", now, PlayerId, MonsterId(i), new { outcome = "miss", accuracy, evasion, units }, skillId);
                 LastAttackMissed = true;
                 return false;
             }
         }
         double chance = PlayerAttackCriticalChance(skillId, now);
-        if (chance > 0 && CombatRandom.NextDouble() * 100 < chance)
+        double? critRoll = chance > 0 ? CombatRandom.NextDouble() * 100 : null;
+        if (critRoll < chance)
         {
             LastAttackCritical = true;
             damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(PlayerAttackCriticalBonus(now)), MidpointRounding.AwayFromZero);
         }
+        int afterCritical = damage;
         int armour = level?.Armour ?? 0;
         if (armour > 0 && damage > 0)
             damage = Math.Max(1, (int)Math.Round(damage * (1 - Poe2CombatRules.ArmourReduction(armour, damage, Poe2CombatRules.MonsterMaxPhysicalReduction)),
                 MidpointRounding.AwayFromZero));
+        measure?.Emit("attack_defence", now, PlayerId, MonsterId(i), new { armour, evasion, critical = LastAttackCritical,
+            chance_percent = chance, roll_percent = critRoll, afterCritical, afterArmour = damage }, skillId);
         return true;
     }
 
@@ -298,7 +311,11 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var (element, value) in d.Resist)
                     if (Poe2MonsterModEffects.Types(element).Contains(t) && element != Poe2SkillKinds.Element.Physical) lowered = Math.Min(lowered, value);
             resistance = Math.Max(Poe2CombatRules.ResistanceFloor, resistance + (int)Math.Round(lowered * share, MidpointRounding.AwayFromZero));
-            if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, PlayerPenetration(t, now));
+            int afterCurse = resistance;
+            int penetration = byPlayer ? PlayerPenetration(t, now) : 0;
+            if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
+            measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = lowered,
+                curse_share = share, afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });
             return Poe2CombatRules.ResistFactor(resistance);
         });
     }
@@ -321,7 +338,9 @@ public sealed partial class InstanceSessionPoe2
         int gain = (int)_lifeRegenFraction;
         if (gain <= 0) yield break;
         _lifeRegenFraction -= gain;
+        int before = _playerLife;
         _playerLife = Math.Min(_maximumLife, _playerLife + gain);
+        measure?.Emit("pool", now, PlayerId, PlayerId, new { pool = "life", cause = "regeneration", before, after = _playerLife, maximum = _maximumLife, gain });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
     }
 
@@ -340,6 +359,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public required byte Pool;
         public double Left;
+        public CombatMeasurementPoe2.Link? Trace;
     }
 
     private readonly List<LeechInstance> _leech = [];
@@ -361,7 +381,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (amount <= 0) return [];
         if (!CombatRules) return RecoverPlayer(pool, amount);
-        _leech.Add(new LeechInstance { Pool = pool, Left = amount });
+        _leech.Add(new LeechInstance { Pool = pool, Left = amount,
+            Trace = measure?.Emit("leech_start", observationTime, null, PlayerId, new { pool_id = pool, amount }) });
         return [];
     }
 
@@ -380,6 +401,7 @@ public sealed partial class InstanceSessionPoe2
             bool isLife = l.Pool == InstanceCombatPoe2.LifePool;
             double give = Math.Min(l.Left, Poe2CombatRules.LeechRatePerSecond * (isLife ? _maximumLife : _maximumMana) * dt);
             l.Left -= give;
+            if (give > 0) measure?.Emit("leech_contribution", now, null, PlayerId, new { pool_id = l.Pool, give, remaining = l.Left, dt }, parent: l.Trace);
             if (isLife) life += give; else mana += give;
         }
         if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool);

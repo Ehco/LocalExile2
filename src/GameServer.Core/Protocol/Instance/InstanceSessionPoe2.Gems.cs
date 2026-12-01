@@ -138,6 +138,7 @@ public sealed partial class InstanceSessionPoe2
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
         messages.Add(InstanceProtocolPoe2.SkillList([(skill.Id, 0)], merge: true));
         _onGems?.Invoke(EncodedGems());
+        if (measure is not null) MeasureLoadout();
         ItemsChanged();
         return messages;
     }
@@ -162,6 +163,7 @@ public sealed partial class InstanceSessionPoe2
             messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
         }
         _onGems?.Invoke(EncodedGems());
+        if (measure is not null) MeasureLoadout();
         ItemsChanged();
         return messages;
     }
@@ -226,6 +228,7 @@ public sealed partial class InstanceSessionPoe2
             messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
         }
         _onGems?.Invoke(EncodedGems());
+        if (measure is not null) MeasureLoadout();
         ItemsChanged();
         return messages;
     }
