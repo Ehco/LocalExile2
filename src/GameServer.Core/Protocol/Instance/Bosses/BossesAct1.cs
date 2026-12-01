@@ -167,12 +167,78 @@ public static class Act1BossScripts
     /// <summary>One hit per contact event of the move's clip (<see cref="BossMovePoe2.HitPerContact"/>).</summary>
     static BossMovePoe2 PerContact(this BossMovePoe2 m) => m with { HitPerContact = true };
 
-    /// <summary>Beira's "Rotten!" ice spikes: <paramref name="count"/> small runes (4 cells) scattered within
-    /// <paramref name="spreadCells"/> of the player or of her, impaling 2.7 s after the action (the .ot's line delay, the
-    /// runes' time on the ground).</summary>
+    /// <summary>
+    /// Beira's "Rotten!" ice spikes. With the data (bosses.json "trigger" and "spawn", <see cref="TriggeredSpawns"/>):
+    /// GTCarrionCroneIceSpikeField (GeometryTrigger 508: ten waves over 1 s from her, three to seven spikes each on a ring
+    /// widening from 20 to 125 cells) and …EnemyTargeted (519: six waves over 1 s, one spike each, from the player's cell
+    /// out to 45 cells) create a CarrionCroneIceSpike at each point, which hits at its clip's contact; the hit is
+    /// GSCarrionCroneSpikeExplode's spell damage (BaseEffectiveness 4.5). Without the data: <paramref name="count"/>
+    /// circles within <paramref name="spreadCells"/> of the player or of her, 2.7 s after the action (a guide's numbers).
+    /// The hit radius, 4 cells, is ours either way: the explosion's GeometryAttack row (10685) is not decoded.
+    /// </summary>
     static BossMovePoe2 BeiraRunes(string effect, BossAim around, int count, double spreadCells, double cooldown, int weight) =>
-        BossMovePoe2.Custom(effect, (b, cast) => ScatterCircles(b, cast, around == BossAim.Self ? cast.From : b.PlayerCell(cast.Start),
+        BossMovePoe2.Custom(effect, (b, cast) => TriggeredSpawns(b, cast, effect, radiusCells: 4, SpellDamage(b, 4.5))
+            ?? ScatterCircles(b, cast, around == BossAim.Self ? cast.From : b.PlayerCell(cast.Start),
             count, spreadCells, radiusCells: 4, delaySeconds: 2.7, onTarget: around == BossAim.Target, damage: SpellDamage(b, 4.5)), weight: weight, cooldown: cooldown, maxCells: 45);
+
+    /// <summary>Whether a GeometryTrigger move whose part is a SpawnObject skill creates its objects (env
+    /// <c>Game_POE2_SPAWNED_OBJECTS=0</c> turns them off: the move falls back to the script's circles).</summary>
+    public static bool SpawnedObjects { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPAWNED_OBJECTS") != "0";
+
+    /// <summary>
+    /// A GeometryTrigger move whose part is a server-spawned SpawnObject skill, as the data and the client say
+    /// (PORTING-POE2.md wave 76, "How Beira's skills reach the client"): the waves fire from the action's first contact
+    /// event by the row's mode (<see cref="GeometryTriggerData.WaveSeconds"/>), each at the points
+    /// <see cref="GeometryTriggerRun"/> places (cells the walkable map refuses are skipped, standing in for the client's
+    /// reachability test 0x141d1d070, which is not decoded), plus the row's delay; at each the part is used: the server
+    /// creates one of its MiscObjects types at the point (the placement reference 4 is the part's target location, the
+    /// trigger point) with its orientation, which plays its .ao's default clip and is removed when that clip ends
+    /// (ours: the type's StateMachine timer and its other clips are server-side), and the player within
+    /// <paramref name="radiusCells"/> of it takes <paramref name="damage"/> at the clip's first contact. Null when the
+    /// data lacks the rows, a row uses what <see cref="GeometryTriggerData.Supported"/> excludes, or the switch is off.
+    /// </summary>
+    public static IEnumerable<byte[]>? TriggeredSpawns(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
+        (int Min, int Max) damage)
+    {
+        if (!SpawnedObjects || b.SkillData(effect)?.Trigger is not { Supported: true } trigger
+            || b.SkillData(trigger.Effect)?.Spawn is not { ServerSpawns: true, Objects.Length: > 0 } spawn)
+            return null;
+        // The action's contact events (the GeometryTrigger action's vtable +0x7b8 runs on them); without the clip's data,
+        // the move's own hit time.
+        var contacts = b.SkillEventSeconds(effect, "contact") is { Count: > 0 } c ? c : [cast.HitAt - cast.Start];
+        // Her facing as she casts: towards her target (the server does not track a boss's facing apart from it).
+        var run = new GeometryTriggerRun(trigger, cast.From, cast.At, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), b.Random);
+        for (int w = 0; w < trigger.Waves; w++)
+        {
+            int contact = trigger.WaveContact(w);
+            if (contact >= contacts.Count) break;
+            double at = cast.Start + contacts[contact] + trigger.WaveSeconds(w) + trigger.DelayMs / 1000.0;
+            foreach (var p in run.Wave(w))
+            {
+                if (!trigger.NoReachCheck && !b.Walkable(p.X, p.Y)) continue;
+                var point = p;
+                b.Schedule(at, t => SpawnAt(b, spawn, point, radiusCells, damage, t));
+            }
+        }
+        return [];
+    }
+
+    // One use of the spawn part at a point: the object (0x2f7, removed after its default clip) and the hit at its contact.
+    static IEnumerable<byte[]> SpawnAt(BossContextPoe2 b, SpawnObjectData spawn, (int X, int Y) at, double radiusCells,
+        (int Min, int Max) damage, double now)
+    {
+        var o = spawn.Objects[spawn.Objects.Length == 1 ? 0 : b.Random.Next(spawn.Objects.Length)];
+        double hitAt = now + (o.ContactMs is [var ms, ..] ? ms / 1000.0 : 0);
+        b.Schedule(hitAt, t => b.HitCircle(at, radiusCells, damage, t));
+        if (o.Components is not { } components || !ServerObjectPoe2.CanSerialize(o.Type, components)) return [];
+        // Orientation 7: a random turn in [0, 2π) (0x141afb1d9); the other orientations are not built (0).
+        float rotation = spawn.Orientation == 7 ? (float)(b.Random.NextDouble() * Math.Tau) : 0;
+        var obj = new ServerObjectPoe2(o.Type, at.X, at.Y, components, Rotation: rotation, SharedStates: o.SharedStates)
+        {
+            SharedTimers = o.SharedTimers,
+        };
+        return [b.CreateObject(o.Type, obj.Blob(), now, o.ClipMs is int length ? length / 1000.0 : double.PositiveInfinity)];
+    }
 
     /// <summary>
     /// Circles scattered round <paramref name="centre"/> (uniform over the disc, the session's random), each hitting after
