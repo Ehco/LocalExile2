@@ -25,6 +25,12 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
     .ot's scripts name it: PlayTextAudio( …, 'Metadata/NPC/Four_Act1/UnaTreeSummon' )) with the components of the .ot
     her Metadata column names (Metadata/Monsters/NPC/UnaTreeSummon.ot; server_objects.ot_of). Her shared timer
     (stabthetree) is written as StateMachine's u32 + u8 (client reader 0x141e3ee40; "sharedTimers");
+  - 1_11 SummonFinn, 1_12 SummonFinn, 1_12 SummonFinnBoss (the "Summon Finn" points, display_text
+    ControllerObjectDisplayTextSummonFinn, model player_portal/rig.ao): room lines of the ritual rooms, each beside its
+    ritual altar (1_11 ritual_01..05.arm, which tags it "finn_summon"; 1_12 ritual_N_0M.arm; the boss point in
+    arena_bloodsparrow.arm beside CanopyBossRitualAltar). Their .ot preloads the Finn they bring;
+  - Metadata/NPC/Four_Act1/FinnHuntingGrounds and FinnCanopy (NPCs rows 292, 293; NPCTalk 208-209 and 210-212): no
+    level line; the server summons each at its point (Poe2QuestObjects.Summons);
   The quest chests (Una/Lutebox and 1_13_2 BlacksmithChest: named points of 1_13_1's Road/feature_una_quest_01.arm and
   1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
   data/poe2/chests.json with their models; the Gateway takes them from there.
@@ -32,7 +38,8 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
   is left out: its .ot type's builder (slot 19) is `ret 0` on build 26744644, so the client builds no Preload component and
   it has no place in the creation data or in the component indexes (MonsterObjectPoe2, wave 75).
 - "talk": an NPC's NPCTalk rows, by the NPCs row whose Id or Metadata is the type (UnaGrimTangleSummon's row Id is
-  Metadata/NPC/Four_Act1/UnaGrimTangleSummon, its Metadata the Monsters/NPC type).
+  Metadata/NPC/Four_Act1/UnaGrimTangleSummon, its Metadata the Monsters/NPC type); each option as server_objects.py's
+  talk_option writes it ("sets", "voiced").
 
 Left out, with the reason printed: the ritual altars (Buffs and Life components, which no server object writes), Lachlann
 (Monsters/NPC/BitterGuy: a monster with NPC, Transitionable, SectorEvents and a shared timer) and the memorial gate
@@ -51,7 +58,7 @@ sys.argv = sys.argv[:1] + ([BUNDLES] if BUNDLES else [])
 import dat  # noqa: E402
 import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402
-from server_objects import ot_of  # noqa: E402
+from server_objects import ot_of, talk_option  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "quest-objects.json")
 TYPES = [
@@ -65,6 +72,11 @@ TYPES = [
     "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC",
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly",
     "Metadata/NPC/Four_Act1/UnaTreeSummon",
+    "Metadata/Terrain/Gallows/Act1/1_11/Objects/SummonFinn",
+    "Metadata/Terrain/Gallows/Act1/1_12/Objects/SummonFinn",
+    "Metadata/Terrain/Gallows/Act1/1_12/Objects/SummonFinnBoss",
+    "Metadata/NPC/Four_Act1/FinnHuntingGrounds",
+    "Metadata/NPC/Four_Act1/FinnCanopy",
 ]
 LEFT_OUT = {
     "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyRitualAltar": "Buffs and Life components",
@@ -91,20 +103,10 @@ def main():
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
 
-    def flags(v):
-        return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
-
     talk = {}
     for r in dat.table("NPCTalk"):
         if r["NPCKey"] is not None and r["Category"] is not None:
-            finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
-            option = {
-                "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
-                "excludes": flags(r["_4"]), "start": flags(r["QuestFlags1"]),
-                "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
-            if r["QuestRewardOffersKey"] is not None:
-                option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
-            talk.setdefault(r["NPCKey"], []).append(option)
+            talk.setdefault(r["NPCKey"], []).append(talk_option(r, categories, flag_ids, offer_ids))
     for t, why in LEFT_OUT.items():
         print(f"{t}: left out ({why})", file=sys.stderr)
     rows = []

@@ -50,6 +50,20 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in SetQuestFlags([Poe2QuestObjects.ObeliskFlags[k]])) yield return m;
             yield break;
         }
+        if (Poe2QuestObjects.Summons.GetValueOrDefault(o.TypePath) is { } summon)
+        {
+            // A "Summon Finn" point: it goes (activated 1, its StateMachine update 0x2f9 runs on_state_activated_1, the
+            // portal), its ally is created at its cell, shown, and the point's flag (if any) is set.
+            int ally = Poe2QuestObjects.AllyOf(_objects, i);
+            if (!Poe2QuestObjects.CanSummon(o) || ally < 0 || !_objects[ally].AwaitsSummon) yield break;
+            (_objects[i], _objects[ally]) = Poe2QuestObjects.Summoned(o, _objects[ally]);
+            if (_objects[i].ComponentIndex("StateMachine") is >= 0 and var component)
+                yield return InstanceProgressionPoe2.ComponentUpdate(ServerObjectId(i), (byte)component, _objects[i].StateMachineData());
+            if (_objects[ally].Present(_questFlags))
+                yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(ally), InstanceEntities.ObjectTypeHash(_objects[ally].CreationPath), _objects[ally].Blob());
+            if (summon.Flag is { } flag) foreach (var m in SetQuestFlags([flag])) yield return m;
+            yield break;
+        }
         if (Poe2QuestObjects.Uses.GetValueOrDefault(o.TypePath) is not { } use
             || !use.Requires.All(_questFlags.Contains) || use.Excludes.Any(_questFlags.Contains)) yield break;
         foreach (var m in SetQuestFlags(use.Sets)) yield return m;

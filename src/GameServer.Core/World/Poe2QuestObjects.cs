@@ -26,6 +26,10 @@ namespace GameServer.Core.World;
 /// tree's talk: "The Hooded One" (NPCTalk 151, NPCTextAudio 9759 UnaNewTreeQuestGive), "Gather the Runes" … The Hooded
 /// One in the tree (NPCs row 300) has no NPCTalk row, no _10 base and no NPCAudios: only the barks HoodedOneHelpWild1–3
 /// (NPCTextAudio 7704–7706, "Mortal! Please...!", "Help me...!", "Free me...!"), which no client script plays.</item>
+/// <item>The "Summon Finn" points of the Hunting Grounds and Freythorn and the Finn each brings (<see cref="Summons"/>):
+/// the click sets activated 1 and Finn (NPCs row 292 FinnHuntingGrounds / 293 FinnCanopy) appears at the point in
+/// emerged 1 with his options ("Ominous Altars", NPCTalk 208/209, which gives the quest and sends him through his portal;
+/// "Freythorn" 210, "The King in the Mists" 211, the reward 212).</item>
 /// <item>Leitis in Ogham Village (NPC/Four_Act1/ExecutionerFemaleNPC, villagearena_02.tmd): released 3 (idle, targetable)
 /// once ExecutionerSlain is set; her option 1 (ReturnToClearfell, DirtyTransition) transitions her away.</item>
 /// <item>The camp's crafting bench (CraftingBenchEzomyte) is <see cref="Poe2Benches"/>' (wave 106, Game_POE2_BENCHES=1):
@@ -58,6 +62,22 @@ public static class Poe2QuestObjects
 
     /// <summary>The flag the Tree of Souls' summon point sets (its MinimapIcon hide_flag).</summary>
     public const string UnaTreeSummoned = "UnaSummonAllySummoned";
+
+    public const string SummonFinnHuntingGrounds = "Metadata/Terrain/Gallows/Act1/1_11/Objects/SummonFinn";
+    public const string SummonFinnFreythorn = "Metadata/Terrain/Gallows/Act1/1_12/Objects/SummonFinn";
+    public const string SummonFinnBoss = "Metadata/Terrain/Gallows/Act1/1_12/Objects/SummonFinnBoss";
+    public const string FinnHuntingGrounds = "Metadata/NPC/Four_Act1/FinnHuntingGrounds";
+    public const string FinnCanopy = "Metadata/NPC/Four_Act1/FinnCanopy";
+
+    /// <summary>QuestFlags row 4537, the Hunting Grounds summon's flag. No client file names it; the name follows the
+    /// summon points' own hide_flags (3_2_1 SummonAlly SummonedAlvaWaterways, 3_2_2 SummonedServiWaterways, 4_2_2
+    /// SummonedTujenJourneysEnd, 4_13 Act4DannigSummonedTreasureIsland), and it is the only Finn summon flag.</summary>
+    public const string FinnHuntingGroundsSummoned = "SummonedFinnHuntingGround";
+
+    /// <summary>The flag CanopyBossRitualAltar is cleansed with: QuestStates 94 (Ominous Altars) "You have found the King
+    /// in the Mists guarding the final Ritual Altar in Freythorn. Defeat him to cleanse the altar.", 93 "You have
+    /// defeated the King in the Mists and cleansed the Ritual Altars in Freythorn"; the treant's kill flag.</summary>
+    public const string FreythornBossDefeated = "CanopyQuestBossDefeated";
     public const string Leitis = "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC";
     public const string Lutebox = "Metadata/Chests/QuestChests/Una/Lutebox";
     public const string BlacksmithChest = "Metadata/Terrain/Gallows/Act1/1_13_2/Objects/BlacksmithChest";
@@ -125,7 +145,78 @@ public static class Poe2QuestObjects
             [Stakes[0]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[0])],
             [Stakes[1]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[1])],
             [Stakes[2]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[2])],
+            // Summoned already (on a later entry): the point stays gone (create_state_activated_1 hides it).
+            [SummonFinnHuntingGrounds] = [("activated", 1, FinnHuntingGroundsSummoned)],
+            // The boss altar is cleansed with the King's death (QuestStates 93/94): the point by it shows then.
+            [SummonFinnBoss] = [("visible", 1, FreythornBossDefeated)],
         };
+
+    /// <summary>A summon point's ally: the NPC type the point brings (its .ot's Preload preload_object), the state that
+    /// shows the NPC once it is there, and the flag the click sets (null: none, the summon lasts the instance).</summary>
+    public sealed record Summon(string Npc, string State, string? Flag);
+
+    /// <summary>
+    /// The "Summon Finn" points (served since 2026-12-01). Each is a room line of a ritual room, beside the room's ritual
+    /// altar: 1_11 ritual_01..05.arm (HuntingGroundsRitualAltar, the point tagged "finn_summon"), 1_12 ritual_1..3_0N.arm
+    /// (CanopyRitualAltar), and SummonFinnBoss in 1_12 arena_bloodsparrow.arm (CanopyBossRitualAltar). Their .ot preloads
+    /// the Finn they bring (Preload preload_object FinnHuntingGrounds / FinnCanopy: NPCs rows 292 / 293); a click sets
+    /// activated 1 (on_state_activated_1 plays the portal) and Finn is created at the point's cell in emerged 1
+    /// (on_or_create_state_emerged_1: minimap icon, targetable, idle).
+    /// <para>What shows a point is the server's: its visible starts at 0 and, unlike the other summon points
+    /// (1_4 / 1_6 SummonAlly: visible = 1 and a per_player_quest_flag_state_visible_0 rule), has no quest-flag rule;
+    /// the altars' own StateMachine (current_state 0 inactive, 1 ready, 2 active, 3 finished, 4 finished and bought) is
+    /// server_only, and no client file or client string (finn_summon, SummonedFinn) names the link. The boss point is
+    /// shown with the boss altar's cleansing (<see cref="FreythornBossDefeated"/>). The ritual altars themselves are not
+    /// served (their Buffs and Life components): their points are shown from the start (<see cref="ServerDefaults"/>),
+    /// the closest condition this server can meet, where the real server most likely shows them when the altar beside
+    /// them finishes (current_state 3): not proven.</para>
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, Summon> Summons = new Dictionary<string, Summon>(StringComparer.OrdinalIgnoreCase)
+    {
+        [SummonFinnHuntingGrounds] = new(FinnHuntingGrounds, "emerged", FinnHuntingGroundsSummoned),
+        [SummonFinnFreythorn] = new(FinnCanopy, "emerged", null),
+        [SummonFinnBoss] = new(FinnCanopy, "emerged", null),
+    };
+
+    /// <summary>Whether the type is an ally a summon point brings (created only by the click).</summary>
+    public static bool IsSummoned(string type) =>
+        Summons.Values.Any(s => string.Equals(s.Npc, type, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The state values the server starts a type with over its .ot defaults: the ritual altars' "Summon Finn"
+    /// points shown (see <see cref="Summons"/>: the altars are not served, so nothing else would show them).</summary>
+    public static readonly IReadOnlyDictionary<string, (string State, int Value)[]> ServerDefaults =
+        new Dictionary<string, (string, int)[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            [SummonFinnHuntingGrounds] = [("visible", 1)],
+            [SummonFinnFreythorn] = [("visible", 1)],
+        };
+
+    /// <summary>A type's shared states with <see cref="ServerDefaults"/> over the .ot defaults.</summary>
+    public static IReadOnlyList<(string Name, int Default)> StatesWithServerDefaults(string type, IReadOnlyList<(string Name, int Default)> states) =>
+        ServerDefaults.GetValueOrDefault(type) is not { } set ? states
+            : [.. states.Select(s => set.FirstOrDefault(d => d.State == s.Name) is { State: not null } d ? (s.Name, d.Value) : s)];
+
+    /// <summary>The flags after which an NPC is no longer created (<see cref="ServerObjectPoe2.GoneFlags"/>): Finn in the
+    /// Hunting Grounds has two options (NPCTalk 208 without CanopyQuestReceived, 209 with it), each
+    /// <c>triggerer.FinishNPCChat(); SetStateTo(depart, 1);</c>, and leaves through his portal after either. Freythorn's
+    /// Finn has no flag of his own: each summon lasts the instance.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> GoneFlags = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        [FinnHuntingGrounds] = ["FinnHuntingGroundIntroduced", "FinnHuntingGroundsQuestSummonIfHaveQuestSeen"],
+    };
+
+    /// <summary>The allies of the area's summon points, each at its point's cell and angle (Finn steps out of the point's
+    /// portal), waiting for the click (<see cref="ServerObjectPoe2.AwaitsSummon"/>).</summary>
+    public static IEnumerable<Poe2Areas.PlacedObject> SummonedAllies(IReadOnlyList<Poe2Areas.PlacedObject> objects) =>
+        objects.Where(o => Summons.ContainsKey(o.Type))
+            .Select(o => new Poe2Areas.PlacedObject(Summons[o.Type].Npc, null, null, o.X, o.Y, o.Rotation));
+
+    /// <summary>The ally of the summon point at index <paramref name="point"/>: the object of its type at the point's cell
+    /// (<see cref="SummonedAllies"/>), or -1.</summary>
+    public static int AllyOf(IReadOnlyList<ServerObjectPoe2> objects, int point) =>
+        Summons.GetValueOrDefault(objects[point].TypePath) is not { } s ? -1
+            : objects.ToList().FindIndex(o => string.Equals(o.TypePath, s.Npc, StringComparison.OrdinalIgnoreCase)
+                && o.GridX == objects[point].GridX && o.GridY == objects[point].GridY);
 
     /// <summary>The server rules of a type (none for others).</summary>
     public static IReadOnlyList<(string State, int Value, string Flag)> ServerRulesFor(string type) =>
@@ -155,7 +246,16 @@ public static class Poe2QuestObjects
 
     /// <summary>Whether a click on the type is a quest object's use (not a dialogue).</summary>
     public static bool IsUseObject(string type) =>
-        Uses.ContainsKey(type) || string.Equals(type, Obelisk, StringComparison.OrdinalIgnoreCase);
+        Uses.ContainsKey(type) || Summons.ContainsKey(type) || string.Equals(type, Obelisk, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a summon point can be used now: shown (visible 1) and not used (activated 0), as its client part
+    /// is targetable only then (on_state_visible_1 enables it while activated is 0; on_state_activated_1 disables it).</summary>
+    public static bool CanSummon(ServerObjectPoe2 point) =>
+        Summons.ContainsKey(point.TypePath) && point.State("visible") == 1 && point.State("activated") == 0;
+
+    /// <summary>A summon point used: activated 1, and its ally created in its shown state (<see cref="Summon.State"/> 1).</summary>
+    public static (ServerObjectPoe2 Point, ServerObjectPoe2 Ally) Summoned(ServerObjectPoe2 point, ServerObjectPoe2 ally) =>
+        (point.WithState("activated", 1), (ally with { AwaitsSummon = false }).WithState(Summons[point.TypePath].State, 1));
 
     /// <summary>The flags that follow once a use's flags are set: the third stake releases the Hooded One.</summary>
     public static IReadOnlyList<string> AfterUse(IReadOnlySet<string> flags) =>
@@ -169,12 +269,20 @@ public static class Poe2QuestObjects
     public static ServerObjectPoe2 ObeliskUsed(ServerObjectPoe2 o, int k) =>
         o.WithState("activate", 1).WithState("quest_drop", k == 0 ? 1 : 2).WithState("unclickable", 1) with { TransitionState = 2 };
 
-    /// <summary>The area's objects as created for the character: the first <see cref="ObelisksDone"/> obelisks used.</summary>
+    /// <summary>The area's objects as created for the character: the first <see cref="ObelisksDone"/> obelisks used, and
+    /// the allies of the summon points whose flag the character has (Finn in the Hunting Grounds, summoned on an earlier
+    /// entry and still there until he has spoken: <see cref="GoneFlags"/>).</summary>
     public static ServerObjectPoe2[] Prepare(ServerObjectPoe2[] objects, IReadOnlySet<string> flags)
     {
         int done = ObelisksDone(flags), k = 0;
         for (int i = 0; i < objects.Length && k < done; i++)
             if (string.Equals(objects[i].TypePath, Obelisk, StringComparison.OrdinalIgnoreCase)) objects[i] = ObeliskUsed(objects[i], k++);
+        for (int i = 0; i < objects.Length; i++)
+        {
+            if (Summons.GetValueOrDefault(objects[i].TypePath) is not { Flag: { } flag } || !flags.Contains(flag)) continue;
+            int ally = AllyOf(objects, i);
+            if (ally >= 0) (objects[i], objects[ally]) = Summoned(objects[i], objects[ally]);
+        }
         return objects;
     }
 
