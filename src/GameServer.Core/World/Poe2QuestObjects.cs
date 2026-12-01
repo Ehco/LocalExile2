@@ -17,6 +17,14 @@ namespace GameServer.Core.World;
 /// <item>The Grim Tangle's summon point (1_6 SummonAlly) and Una there (Monsters/NPC/UnaGrimTangleSummon, BaseEvents
 /// serialisation_start_flag UnaHoodedOneInjuredGoToGrimTangle): the click sets UnaGrimTangleSummonAllySummoned and Una
 /// appears (spawned 1); her option 0 sets UnaGrimTangleOpenRoots (her "sing").</item>
+/// <item>The Tree of Souls' "Summon Una" point (1_4 SummonAlly, a room line of tree_of_souls.arm; Render display_text
+/// ControllerObjectDisplayTextSummonUna, Preload Metadata/NPC/Four_Act1/UnaTreeSummon, MinimapIcon hide_flag
+/// UnaSummonAllySummoned) and the Una it summons (NPCs row 286, created under that Id with Monsters/NPC/UnaTreeSummon.ot's
+/// components): the click sets UnaSummonAllySummoned, the point goes (activated 1) and Una steps out of its portal
+/// (the point's model is player_portal/rig.ao, her spawned 0 plays portal_exit_01) at its cell, spawned 1. She holds the
+/// tree's talk: "The Hooded One" (NPCTalk 151, NPCTextAudio 9759 UnaNewTreeQuestGive), "Gather the Runes" … The Hooded
+/// One in the tree (NPCs row 300) has no NPCTalk row, no _10 base and no NPCAudios: only the barks HoodedOneHelpWild1–3
+/// (NPCTextAudio 7704–7706, "Mortal! Please...!", "Help me...!", "Free me...!"), which no client script plays.</item>
 /// <item>Leitis in Ogham Village (NPC/Four_Act1/ExecutionerFemaleNPC, villagearena_02.tmd): released 3 (idle, targetable)
 /// once ExecutionerSlain is set; her option 1 (ReturnToClearfell, DirtyTransition) transitions her away.</item>
 /// <item>The camp's crafting bench (CraftingBenchEzomyte) is <see cref="Poe2Benches"/>' (wave 106, Game_POE2_BENCHES=1):
@@ -44,6 +52,11 @@ public static class Poe2QuestObjects
     public const string Obelisk = "Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase";
     public const string SummonAllyGrimTangle = "Metadata/Terrain/Gallows/Act1/1_6/Objects/SummonAlly";
     public const string UnaGrimTangle = "Metadata/Monsters/NPC/UnaGrimTangleSummon";
+    public const string SummonAllyTree = "Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly";
+    public const string UnaTree = "Metadata/NPC/Four_Act1/UnaTreeSummon";
+
+    /// <summary>The flag the Tree of Souls' summon point sets (its MinimapIcon hide_flag).</summary>
+    public const string UnaTreeSummoned = "UnaSummonAllySummoned";
     public const string Leitis = "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC";
     public const string Lutebox = "Metadata/Chests/QuestChests/Una/Lutebox";
     public const string BlacksmithChest = "Metadata/Terrain/Gallows/Act1/1_13_2/Objects/BlacksmithChest";
@@ -92,6 +105,10 @@ public static class Poe2QuestObjects
             [Leitis] = [("released", 3, "ExecutionerSlain")],
             [UnaGrimTangle] = [("spawned", 1, "UnaGrimTangleSummonAllySummoned")],
             [SummonAllyGrimTangle] = [("activated", 1, "UnaGrimTangleSummonAllySummoned")],
+            // Created with the flag, so straight in spawned 1 (idle, targetable: on_or_create_state_spawned_1). The
+            // portal exit (spawned 0) would need the server's own delay before spawned 1, which no data gives.
+            [UnaTree] = [("spawned", 1, UnaTreeSummoned)],
+            [SummonAllyTree] = [("activated", 1, UnaTreeSummoned)],
             [Stakes[0]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[0])],
             [Stakes[1]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[1])],
             [Stakes[2]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[2])],
@@ -111,6 +128,16 @@ public static class Poe2QuestObjects
         [Stakes[1]] = new(["TreeOfSoulsRunesTakenFromRenly"], [SpikedFlags[1], "TreeOfSoulsMentorReleased"], [SpikedFlags[1], "TreeOfSoulsRuneSpiked"]),
         [Stakes[2]] = new(["TreeOfSoulsRunesTakenFromRenly"], [SpikedFlags[2], "TreeOfSoulsMentorReleased"], [SpikedFlags[2], "TreeOfSoulsRuneSpiked"]),
         [SummonAllyGrimTangle] = new(["UnaHoodedOneInjuredGoToGrimTangle"], ["UnaGrimTangleSummonAllySummoned"], ["UnaGrimTangleSummonAllySummoned"]),
+        // No required flag: the point shows (visible 1) until TreeOfSoulsMentorReleased.
+        [SummonAllyTree] = new([], [UnaTreeSummoned, "TreeOfSoulsMentorReleased"], [UnaTreeSummoned]),
+    };
+
+    /// <summary>The objects the server creates only once the character has a flag (an ally summoned by a click), by type:
+    /// <see cref="ServerObjectPoe2.AppearFlag"/>. The Tree of Souls' Una has no serialisation_start_flag (the Grim
+    /// Tangle's has one and is there from the start) and no room line: the summon point's click brings her.</summary>
+    public static readonly IReadOnlyDictionary<string, string> AppearFlags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        [UnaTree] = UnaTreeSummoned,
     };
 
     /// <summary>Whether a click on the type is a quest object's use (not a dialogue).</summary>
@@ -145,6 +172,14 @@ public static class Poe2QuestObjects
         if (!flags.Contains("UnaHoodedOneInjuredGoToGrimTangle")) return null;
         var point = objects.FirstOrDefault(o => string.Equals(o.Type, SummonAllyGrimTangle, StringComparison.OrdinalIgnoreCase));
         return point is null ? null : new Poe2Areas.PlacedObject(UnaGrimTangle, null, null, point.X + 4, point.Y + 4, point.Rotation);
+    }
+
+    /// <summary>The Tree of Souls' Una at its summon point's cell and angle (she steps out of the point's portal), or null
+    /// without the point. Always placed: she is created only with <see cref="UnaTreeSummoned"/> (<see cref="AppearFlags"/>).</summary>
+    public static Poe2Areas.PlacedObject? UnaTreeSummon(IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    {
+        var point = objects.FirstOrDefault(o => string.Equals(o.Type, SummonAllyTree, StringComparison.OrdinalIgnoreCase));
+        return point is null ? null : new Poe2Areas.PlacedObject(UnaTree, null, null, point.X, point.Y, point.Rotation);
     }
 
     /// <summary>A quest chest: its item, the flags opening it sets, the flags that mean it was opened already, and

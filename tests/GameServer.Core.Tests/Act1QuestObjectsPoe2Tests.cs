@@ -35,6 +35,7 @@ public class Act1QuestObjectsPoe2Tests
         "TreeOfSoulsRunesTakenFromRenly", "TreeOfSoulsMentorReleased", "TreeOfSoulsRuneSpiked", .. Poe2QuestObjects.SpikedFlags,
         .. Poe2QuestObjects.ObeliskFlags, "GraveyardKey1Held", "GraveyardKey2Held", "GraveyardKeysUsed", "BitterGuyGraveyardGateOpened",
         "UnaHoodedOneInjuredGoToGrimTangle", "UnaGrimTangleSummonAllySummoned", "ExecutionerSlain", "ExecutionerFemaleNPCReturnToClearfell",
+        Poe2QuestObjects.UnaTreeSummoned, "UnaTreeIntroSeen", "UnaTreeQuestGiveSeen",
     ];
 
     static readonly Poe2Quests Quests = new(Flags, [new("G1_town", 0x3f70, 1, true)],
@@ -241,6 +242,78 @@ public class Act1QuestObjectsPoe2Tests
         var una = Poe2QuestObjects.UnaSummon(objects, new HashSet<string> { "UnaHoodedOneInjuredGoToGrimTangle" });
         Assert.Equal(Poe2QuestObjects.UnaGrimTangle, una!.Type);
         Assert.InRange(Math.Abs(una.X - 418) + Math.Abs(una.Y - 292), 1, 10);
+    }
+
+    // quest-objects.json's Tree of Souls rows (quest_objects.py, build 26744644): the 1_4 summon point and the Una it
+    // summons (NPCs row 286 under its Id, Monsters/NPC/UnaTreeSummon.ot's components, one shared timer), with her
+    // NPCTalk rows 151 ("The Hooded One", Gossip) and 152 ("Gather the Runes", Quests, FinishNPCChat).
+    static readonly Poe2ServerObjects.ObjectType TreeSummonType = new(Poe2QuestObjects.SummonAllyTree,
+        ["Positioned", "InteractionAction", "Animated", "StateMachine", "MinimapIcon", "BaseEvents"], null,
+        [State("activated", 0), State("visible", 1)],
+        [[.. State("visible", 0), System.Text.Json.JsonSerializer.SerializeToElement("TreeOfSoulsMentorReleased")]]);
+
+    static readonly Poe2ServerObjects.ObjectType UnaTreeType = new(Poe2QuestObjects.UnaTree,
+        ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine", "Pathfinding", "Stats"],
+        "Metadata/NPC/Four_Act1/UnaTreeSummon.ao",
+        [State("spawned", 0), State("walk", 0), State("visible", 1), State("usethespikes", 0), State("spikesused", 0)],
+        Talk:
+        [
+            new(0, "Gossip", Excludes: ["TreeOfSoulsMentorReleased"], Start: ["UnaTreeIntroSeen"], Finish: "UnaTreeIntroSeen"),
+            new(1, "Quests", Excludes: ["TreeOfSoulsRedValeAllRunesPickedUp", "TreeOfSoulsRedValeRunesForged"],
+                Start: ["UnaTreeQuestGiveSeen"], Finish: "UnaTreeQuestGiveSeen", Script: "triggerer.FinishNPCChat();"),
+        ],
+        NpcRow: 286, TalkFrom: Poe2QuestObjects.UnaTree, Ot: "Metadata/Monsters/NPC/UnaTreeSummon", SharedTimers: 1);
+
+    [Fact]
+    public void The_tree_of_souls_summon_point_brings_una_with_the_tree_talk()
+    {
+        var session = Session([], [TreeSummonType, UnaTreeType]);
+        var entered = session.Handle(AreaGenerated, 0);
+        uint una = 0x1002;
+        Assert.DoesNotContain(InstanceProtocolPoe2.CreateObject(una, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.UnaTree),
+            session.ServerObjects[1].Blob()), entered);
+        Assert.Contains(InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.SummonAllyTree),
+            session.ServerObjects[0].Blob()), entered);
+        Assert.Empty(Use(session, una));         // not there yet: no talk
+
+        var summoned = Use(session, 0x1001, 5);
+        Assert.Contains(Poe2QuestObjects.UnaTreeSummoned, session.QuestFlags);
+        Assert.Equal(1, session.ServerObjects[0].State("activated"));
+        Assert.Equal(1, session.ServerObjects[1].State("spawned"));
+        Assert.Contains(InstanceProtocolPoe2.CreateObject(una, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.UnaTree),
+            session.ServerObjects[1].Blob()), summoned);
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(una), summoned);
+
+        Assert.Contains(InstanceNpcsPoe2.Talk(una), Use(session, una, 10));
+        Assert.Contains(InstanceNpcsPoe2.Talk(una, 0), session.Handle(Option(0), 14));   // "The Hooded One"
+        session.Handle(Convert.FromHexString("00A400"), 15);
+        Assert.Contains("UnaTreeIntroSeen", session.QuestFlags);
+        session.Handle(Option(1), 16);                                                     // "Gather the Runes"
+        Assert.Contains("UnaTreeQuestGiveSeen", session.QuestFlags);
+    }
+
+    [Fact]
+    public void The_tree_una_is_there_on_entry_once_summoned_and_writes_her_shared_timer()
+    {
+        var session = Session([Poe2QuestObjects.UnaTreeSummoned], [TreeSummonType, UnaTreeType]);
+        var una = session.ServerObjects[1];
+        Assert.Contains(InstanceProtocolPoe2.CreateObject(0x1002, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.UnaTree), una.Blob()),
+            session.Handle(AreaGenerated, 0));
+        Assert.Equal(1, una.State("spawned"));
+        Assert.Equal(1, session.ServerObjects[0].State("activated"));
+        // StateMachine: 5 states, 1 timer, 5 × (compact value, 0x02), then the timer's u32 0 and u8 0; then Pathfinding
+        // (none), Stats (7 bytes) and the tasks byte.
+        Assert.Equal(Convert.FromHexString("0501" + "0102" + "0002" + "0102" + "0002" + "0002" + "00000000" + "00"),
+            una.StateMachineData());
+    }
+
+    [Fact]
+    public void The_tree_una_stands_at_the_summon_point()
+    {
+        Poe2Areas.PlacedObject[] objects = [new(Poe2QuestObjects.SummonAllyTree, null, null, 1255, 539, 2.14f)];
+        var una = Poe2QuestObjects.UnaTreeSummon(objects);
+        Assert.Equal((Poe2QuestObjects.UnaTree, 1255, 539, 2.14f), (una!.Type, una.X, una.Y, una.Rotation));
+        Assert.Null(Poe2QuestObjects.UnaTreeSummon([]));
     }
 
     [Fact]
