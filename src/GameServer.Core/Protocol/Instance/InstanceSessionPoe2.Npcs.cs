@@ -129,7 +129,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (!talk.Available(_questFlags)) return [];
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
-        // Wave 102: an offer of several items opens the reward window (RewardWindow) instead.
+        // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
         var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
         if (talk.Category == "QuestReward" && rewardWindow is null) sent.AddRange(GiveQuestReward(talk));
         bool quest = talk.Category == "Quests" && !talk.FinishesChat;

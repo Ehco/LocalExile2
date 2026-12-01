@@ -4,13 +4,15 @@ using GameServer.Core.World;
 // Wave 102, Act 1's missing quest pieces (Poe2QuestObjects; none seen live, each behind a switch, off by default):
 // Game_POE2_QUEST_OBJECTS=1 serves the quest objects (data/poe2/quest-objects.json, scripts/re/poe2/quest_objects.py; the
 // quest chests from data/poe2/chests.json) and the memorial gate's trigger; Game_POE2_QUEST_KILLS=1 (without the boss
-// framework) lets reaching an Act 1 boss's spot set its kill flags; Game_POE2_REWARD_WINDOW=1 opens the reward window
-// (S→C 0xa8) for offers of several items; Game_POE2_OPEN_SCREENS=1 opens an NPC script's SendOpenScreen (S→C 0x98).
+// framework) lets reaching an Act 1 boss's spot set its kill flags; Game_POE2_OPEN_SCREENS=1 opens an NPC script's
+// SendOpenScreen (S→C 0x98). The reward window (S→C 0xa8) is on by default since 2026-12-01 for every offer that is not
+// a direct quest item hand-over (the official server opens it for Renly's single gem); Game_POE2_REWARD_WINDOW=0 gives
+// the first item at once instead.
 partial class Program
 {
     static readonly bool Poe2QuestObjectsOn = Poe2QuestObjects.Enabled;
     static readonly bool Poe2QuestKillsOn = Environment.GetEnvironmentVariable("Game_POE2_QUEST_KILLS") == "1";
-    static readonly bool Poe2RewardWindowOn = Environment.GetEnvironmentVariable("Game_POE2_REWARD_WINDOW") == "1";
+    static readonly bool Poe2RewardWindowOn = Environment.GetEnvironmentVariable("Game_POE2_REWARD_WINDOW") != "0";
     static readonly bool Poe2OpenScreensOn = Environment.GetEnvironmentVariable("Game_POE2_OPEN_SCREENS") == "1";
 
     static readonly Lazy<IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType>> Poe2QuestObjectTypes = new(() =>

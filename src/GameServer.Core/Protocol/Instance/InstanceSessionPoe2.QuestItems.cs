@@ -17,6 +17,7 @@ public sealed partial class InstanceSessionPoe2
         // Wave 97: an offer of several items (TheOutcast's Ruby, Sapphire and Topaz Charms) is a choice in the game's
         // reward window, whose PoE2 message is not found yet: the first in RewardOrder is given rather than nothing.
         if (_quests.Offer(talk.Offer) is not { Rewards: [var reward, ..] } offer) yield break;
+        if (offer.Taken is { } done && _questFlags.Contains(done)) yield break;
         if (RewardItem(reward) is not var (type, item)) yield break;
         // A quest item (Una's book) sets its held flag too; any other reward (the Miller's Uncut Skill Gem, the
         // MudBurrower's Uncut Support Gem) is a plain item: live 2026-11-29 the Miller's reward gave nothing.
