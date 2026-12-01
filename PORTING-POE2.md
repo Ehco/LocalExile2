@@ -5324,8 +5324,12 @@ the same (protocol/23 §3, `Program.Equipment.cs` `Looks`); the PoE2 record is P
   local and hold none); no `.ot` key, stat or GameConstants row gives a follow distance, so the 14 / 6 cells stay ours.
   Five pet `.ot`s (TriceratopsPet, LightningTriceratopsPet, JusticeGriffonFoalPet, GiantRat, OtterPet/Otters) handle
   `Positioned.on_position_set` with GGG's comments "when forced-teleported to owner" / "when teleported to owner": the
-  official server puts a pet that is left behind beside its owner. At what distance is not in the client; that
-  teleport is not built.
+  official server puts a pet that is left behind beside its owner. At what distance is not in the client. Built: a pet
+  whose estimate (at 37) is 46 cells or more from the player is stopped (`0x64` 0, 0) and put on its spot beside the
+  player with `0x1dd` (Positioned's position set, which those hooks answer), then follows again (`PetTeleport`,
+  `TeleportPetToOwner`; log `cosmetics: pet 0x…: 46 cells or more behind, put beside the player at …`). The 46 is the
+  client's own `0x64` snap distance (`0x1421593c8`), the user's choice of trigger, not GGG's. With the player at 74
+  cells/s the pet is put beside it about once a second of running; at 37 it does not fall behind.
   *The reverted try (0cd52ec):* it sent the pet the player's `movement_velocity_+permyriad` and, worse, let the estimate
   run on past each waypoint (`MonsterWalk.Overrun`/`WalkOn`) without a stop: at its spot the estimate overshot the
   goal by a cell each 33 ms frame, so every frame went a `0x64` of the opposite diagonal (`gateway-pet-shaking.log`
@@ -5342,8 +5346,7 @@ attachments (visual slots 7, 20), and gone on unequip. 4. A pet (the Bandit Otte
 no life bar, does not block; gone on unequip; if the create stops the client, try a plain pet (the Kiwi). 5. Footprints
 and apparitions. 6. The character screen after logging out. 7. Armour off and on with a skin worn.
 
-**Not done.** The teleport of a pet left behind to its owner (its distance is not in the client); a pet at 37 cells/s
-does not keep up with a faster player meanwhile. The pets' idle-relaxed animation and talking-pet audio (PoE1's `pet_slot1` / `pet_slot2`), their second
+**Not done.** The official distance of the teleport to the owner (46 is ours). The pets' idle-relaxed animation and talking-pet audio (PoE1's `pet_slot1` / `pet_slot2`), their second
 PetAi u32 (sent 0), Positioned's "not blocking" flag, the pause; the portrait (the Player component's u16 is not decoded
 on PoE2), the social frame, HUD, charm and flask skins, Weapon Added Effect, shapeshift skins, skill gem effects
 (`skill_art_variation`), the footprints' VisualEffect; a level-up's stats update may drop a footprint stat until the
