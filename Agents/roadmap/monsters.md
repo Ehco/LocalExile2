@@ -74,13 +74,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   body-edge reach are written and off by default.
   Measure them live (`track_monsters.py` with `Game_POE2_MONSTER_CROWD=1`, then body reach and resync), then turn on
   what helps.
-  Map the client's PoE2 body test (PoE1's `0x141e61540` equivalent) to replace the circle radii, and check whether the
-  PoE2 Move action uses the 100-expansion pathfinder; knockback is not sent yet.
-  Live 2026-12-01 the client walked 280 of 870 monster swings into range before swinging (StartAction left them not
-  current and asked Run; median 230 ms, up to 2 s): map the client's attack range test (StartAction `0x141e4d4d0`, its
-  queue `0x141e4ef20`) so the server swings only where the client does; until then those hits' life update is early
-  (PORTING-POE2.md, "Monster hits on the client's contact frame", Open). The queue's `+0x1f0` test is the can-use test
-  (its failure shows message `0x2ba`/`0x30c`, `0x141e6beb0`), not the range; the walk-in is still unmapped.
-  The client's monster walk goes idle 40–200 ms after a `0x64` in 8 % of moves (11 % of the server's walking time,
-  more in crowds) until the next `0x64`; why (most likely the Move action's path round bodies) is not decoded, and the
-  server cannot see it except through a targeted use (PORTING-POE2.md, "Monster positions on the client's view").
+  Map the client's PoE2 body test for paths (`CanPushObjectsOutOfMovement` `0x141dee9e0`, pushiness, called from the A*
+  `0x141edeb10`) to replace the circle radii; knockback is not sent yet.
+  The client's monster walk goes idle in 8 % of moves (11 % of walking time, more in crowds and by walls): decoded, it
+  is the Move's path (re-planned every 0.25 s from where the monster got to, to the cell 16.6 cells along the
+  direction) ending short of an aim it cannot reach, and the monster standing until the next re-path or `0x64`
+  (PORTING-POE2.md, "Monster positions on the client's view"). This drift also causes the 280 of 870 swings the client
+  walked into range first (its range test is now mapped and the server's swings met it). To end it, port the PoE2 A*
+  and its object test and walk each estimate as the client does; capture first with `scripts/re/frida/poe2-move-path.js`
+  (every client path, stop and re-path per monster) and check the port path for path, as PoE1's was. Also settle with it
+  that a monster's attack-distance stats are its MonsterVarieties distances.
