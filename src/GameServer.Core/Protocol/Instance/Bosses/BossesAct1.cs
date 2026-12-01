@@ -641,9 +641,19 @@ public static class Act1BossScripts
 
     public static BossScriptPoe2 GeonorScript => new()
     {
-        // His .ot plays "No noose this time..." on CTS1BossFightStart, which is not among his MonsterVarieties effects (B0:
-        // whether the Actor list needs it is unknown), so the intro action is left out until that is seen live.
-        Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 3, StartStates = [("sitting", 1)] },
+        // His fight starts as every BossBase boss's: with BossBase.ot's starting effect CTS1BossFightStart (Actor
+        // leveled_starting_effects; GrantedEffects 2735, bosses.json's "starting" skill after his 35 MonsterVarieties
+        // effects, so it is in his Actor list). BaronHumanForm.ot's client Actor plays his intro line on it:
+        // on_effect_start_CTS1BossFightStart = { QueueTextAudio( Count_NoNooseThisTime, …, 0, 0, 977, 400 );
+        // PlayCharacterAudioEvent( IronCountRemoveHeadReply ); }. BossIntroStanceChange sends it only for a variety created
+        // in stance n > 1 (MonsterVarieties Stance), and his Stance is "" (row 1542), so his script names it. His ACT does
+        // have the pre-fight stance2 (Idle sit_idle_01, ChangeToStance1 = emerge_01, 7066 ms in Human_Phase2/rig.amd) and his
+        // .ot tests GetStance() == 'stance2' "pre emerge"; what puts him in stance2 is not in the client files (BossBase's
+        // introsequence is server-side), so he is created standing and emerge_01 is not played: the 3 s are ours.
+        Intro = new BossIntroPoe2
+        {
+            TriggerCells = 45, Effect = InstanceSessionPoe2.IntroStanceEffect, Seconds = 3, StartStates = [("sitting", 1)],
+        },
         Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
         Adds = [(CourtWerewolf, 6), (TendrilProwler, 2)],
         NextVariety = PutridWolf,

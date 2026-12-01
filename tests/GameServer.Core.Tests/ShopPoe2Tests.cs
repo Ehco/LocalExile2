@@ -39,11 +39,11 @@ public class ShopPoe2Tests
 
     // In the camp before Una with her buy window open, with 100 gold.
     static InstanceSessionPoe2 AtVendor(string type, out IReadOnlyList<byte[]> opened, uint gold = 100, Action<IReadOnlyList<SavedItem>>? onItems = null,
-        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0)
+        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, Experience: experience), walkSpeed: 10,
             itemTypes: Types, serverObjects: [Npc(type)], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: gold,
-            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed)) { SaleWithShop = true };
+            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed)) { SaleWithShop = true, Barks = barks };
         if (stocks is not null) session.VendorStocks = stocks;
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
@@ -268,6 +268,31 @@ public class ShopPoe2Tests
         Assert.Equal(gold - (uint)price, session.Gold);
         Assert.Empty(session.Buyback);
         Assert.Empty(session.Handle(Buy(0x10002, 0, 0), 5));   // gone: nothing to buy twice
+    }
+
+    [Fact]
+    public void A_sale_and_a_buyback_have_the_vendor_say_its_line()
+    {
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, barks: true);
+        session.Handle(Buy(0x10000, 0, 0), 2);
+
+        var sold = session.Handle(CtrlBuy(Assert.Single(session.MainInventory).Id), 3);
+        var back = session.Handle(Buy(0x10002, 3, 1), 4);
+
+        // S→C 0x2e5: route 0, the event (NPCVendorDialogueConditions _5: 1 Sell, 7 Buyback), the vendor's object.
+        Assert.Equal("02E5" + "00" + "0001" + "00001001", Convert.ToHexString(sold[^1]));
+        Assert.Equal(InstanceNpcsPoe2.VendorDialogue(0x1001, InstanceNpcsPoe2.VendorEvent.Buyback), back[^1]);
+    }
+
+    [Fact]
+    public void A_buy_has_no_vendor_line_from_the_server_and_the_barks_switch_turns_them_off()
+    {
+        // The client plays a buy's line itself (0x14064f640, with the item); with the barks off a sale sends none either.
+        var on = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, barks: true);
+        Assert.DoesNotContain(on.Handle(Buy(0x10000, 0, 0), 2), m => Ids([m]).Single() == "02E5");
+        var off = AtVendor("Metadata/NPC/Four_Act1/Renly", out _);
+        off.Handle(Buy(0x10000, 0, 0), 2);
+        Assert.DoesNotContain(off.Handle(CtrlBuy(Assert.Single(off.MainInventory).Id), 3), m => Ids([m]).Single() == "02E5");
     }
 
     [Fact]

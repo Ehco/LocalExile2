@@ -202,6 +202,56 @@ public class BossesAct1Poe2Tests
         Assert.Contains("IronCountKilled", session.QuestFlags);
     }
 
+    [Fact]
+    public void Count_Geonor_starts_his_fight_with_BossBases_starting_effect_which_plays_his_intro_line()
+    {
+        // bosses.py's Count Geonor: his melee, then BossBase.ot's starting effect (his .ot's on_effect_start_CTS1BossFightStart
+        // queues Count_NoNooseThisTime). He is created standing (MonsterVarieties Stance ""), so only his script sends it.
+        var table = Poe2Bosses.Parse("""
+            {"bosses": [
+             {"id":"Metadata/Monsters/Baron/BaronBossHumanForm","row":1542,"name":"Count Geonor","areas":[{"area":"G1_15","level":15}],
+              "killFlag":null,"bar":true,"skills":[{"effect":1199,"id":"MeleeAtAnimationSpeedBoss","active":"melee","castMs":1000,"levels":[[1,500,600]]},
+               {"effect":2735,"id":"CTS1BossFightStart","active":"change_to_stance1","castMs":1000,"levels":[[1,22701,28137]],"starting":true}]}
+            ]}
+            """);
+        string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
+        var v = new Poe2Monsters.Variety(Act1BossScripts.Geonor, 1542, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: human,
+            AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 30, ObjectSize: 4, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
+        var attack = Poe2Monsters.AttackOf(v, Level15);
+        var geonor = new Poe2Monster(Act1BossScripts.Geonor, 1542, 15, new MonsterObjectPoe2(205, 200, 9000, v.Components, SharedStates: human,
+            Skills: Poe2Bosses.SkillsFor(table.Find(Act1BossScripts.Geonor)!, 15, attack)), v, Level15, attack);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [geonor], random: new Random(1)) { BossTable = table };
+        session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        var start = Run(session, 0, 0.1);
+
+        Assert.True(session.BossFighting(0));
+        uint skill = table.Find(Act1BossScripts.Geonor)!.SkillId(InstanceSessionPoe2.IntroStanceEffect)!.Value;
+        Assert.Equal(0x103u, skill);   // after his own skill (0x102)
+        Assert.Contains(start, m => m.SequenceEqual(InstanceSkillsPoe2.ActionStarted(0x1001, 205, 200, 205, 200, skill,
+            InstanceSessionPoe2.MonsterActionFlags)));
+        Assert.Equal(0, session.BossStateValue(0, "sitting"));
+    }
+
+    [Fact]
+    public void An_intro_effect_the_boss_does_not_have_is_not_sent_as_its_first_skill()
+    {
+        // The test table's Count Geonor has his melee only: no action may name 0x102 (the melee) as the intro.
+        string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(Act1BossScripts.Geonor, 1542, human, 230, 9000)], random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        var start = Run(session, 0, 0.1);
+
+        Assert.True(session.BossFighting(0));
+        Assert.DoesNotContain(start, m => m.SequenceEqual(InstanceSkillsPoe2.ActionStarted(0x1001, 230, 200, 230, 200, 0x102,
+            InstanceSessionPoe2.MonsterActionFlags)));
+    }
+
     static InstanceSessionPoe2 BeiraWith(BossMovePoe2 move, int bossX)
     {
         string[] states = [.. BossBase, "generic1", "intro", "raising_wolves"];
