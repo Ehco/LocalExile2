@@ -46,10 +46,12 @@ public sealed class Poe2Bosses
     /// ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL row per AdditionalStatSets
     /// entry]), the first level's cooldown and BaseMultiplier (1/10000 more damage), the main stat set's constant stats
     /// and implicit flags, whether it has a MinionType, and whether its .ot grants it (<c>Starting</c>: BossBase.ot's
-    /// <c>leveled_starting_effects = "CTS1BossFightStart"</c>, after the MonsterVarieties effects).</summary>
+    /// <c>leveled_starting_effects = "CTS1BossFightStart"</c>, after the MonsterVarieties effects). A geometry_trigger
+    /// skill carries its GeometryTrigger row (<c>Trigger</c>) and a spawn_object skill its SpawnObject row
+    /// (<c>Spawn</c>), as the client reads them (scripts/re/poe2/spawned_objects.py).</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
-        bool Minion = false, bool Starting = false)
+        bool Minion = false, bool Starting = false, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null)
     {
         /// <summary>A constant stat of the main set, or <paramref name="fallback"/>.</summary>
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;

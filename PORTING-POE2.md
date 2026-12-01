@@ -9206,7 +9206,8 @@ damage. *The ice spears* are `HagBossIceSpearBarrage` (6969, `empty_action_spell
 `HagBossIceSpear` (6967), which has no Animation: live 2026-12-01 her most frequent move played no clip, and the user saw
 only the arm lift and "Rotten!" of the rune field (Revive → `raise_01`) while invisible spears and shards hit. The shard
 cone and the expanding cone now time from their clips' first contact (charged_cleave_01 1210 ms, ice_nova_01 641 ms). Her hits should Chill and Freeze: the framework's hits carry no ailment on the player yet (needs player
-ailments). Where the client draws the runes, and whether it matches the server's random spots, is to see live.
+ailments). The runes are server-created IceSpike objects at the GeometryTrigger's points (*How Beira's skills reach the
+client*, *Spike fields*).
 
 **How Beira's skills reach the client** (her second live fight, 2026-12-01 14:26, `logs\gateway.log` and the observer
 `logs\combat-client-20261201b.log`: she moved and played every clip, but no runes, shards, spears or rising wolves were
@@ -9230,16 +9231,51 @@ and what the client did with it:
   skill (`0x141e97b30`, flags `+0x142` |= `0x80`), detaches it (`0x141987cd0`) and hands it the blob (vtable `+0x418`),
   but MonsterProjectileSpell's `+0x418` is the empty `0x14010c9b0`: it would create the clone the spear hits name, not
   the spears. Not sent.
-- *Spike fields* (`0x10c` / `0x115`, `geometry_trigger`): GrantedEffects `+0x9b` (skill_behaviour_variation) 1164 /
-  1175 are GeometryTrigger rows 508 / 519, whose GrantedEffect is SOCarrionCroneIceSpike (5936, `spawn_object`,
-  variation 1044 → SpawnObject row 66, register name `my_icicles` → MiscObjects 428 `CarrionCroneIceSpike`, type
-  `Metadata/Effects/Spells/monsters_effects/Act1_FOUR/CarrionCrone/IceSpike`: its MiscObjects EffectHASH32 0x756196c7 is
-  that path's type hash). The rows' further columns (1164: 10, 1000, 4, 2, 125, 20; 1175: 6, 1000, 1, 4, 45, 0) are not
-  decoded (the schema's names stop matching after GrantedEffect). IceSpike.ot `extends "nothing"` with only Animated
-  (`serialise_animation_progress`, IceSpike.ao `offering_start_01`, contact 0.2 s) and StateMachine (`define_timer
-  thrust`): no Positioned, so the creation blob's place is not known, and the client has its own
-  `SpawnObject::PlaceObject` (its error string `0x143450c60`, used by `0x141afad50` / `0x141afb070`). Not sent; the runes'
-  hits stay the server's circles (`ScatterCircles`).
+- *Spike fields* (`0x10c` / `0x115`, `geometry_trigger`): GrantedEffects `+0x9b` (SkillID, matched against the table's
+  first column, not the row index) 1164 / 1175 are GeometryTrigger rows 508 / 519, whose GrantedEffect is
+  SOCarrionCroneIceSpike (5936, `spawn_object`, SkillID 1044 → SpawnObject row 66, register name `my_icicles` →
+  MiscObjects 428 `CarrionCroneIceSpike`, type `Metadata/Effects/Spells/monsters_effects/Act1_FOUR/CarrionCrone/IceSpike`:
+  its EffectHASH32 0x756196c7 is that path's type hash). Decoded statically (2026-12-01, `scripts/re/poe2/spawned_objects.py`):
+  - *Who places the spikes: the server.* The client's SpawnObject action (class "SpawnObject" registered at
+    `0x141ce3a78`, creator `0x141cea660`, vtable `0x14344e9f0`, row at `+0x418`) spawns at its contact (vtable `+0x7b8`
+    `0x141afa3d0` → `0x141afa680`: the type from the MiscObjects list `0x141afa410`, a client-local entity `0x14197cc00`,
+    the place from `SpawnObject::GetPlacementReference` `0x141afad50` and the turn from `0x141afb070`) only when its
+    `+0x800` `0x141afa320` agrees: with the client flag `0x1445e25c5` set (the start-up `0x140118400` sets it at
+    `0x14011842d`) it refuses SpawnObject `+0x4d` = 2, and all 171 rows have 2. So `PlaceObject` is dead code for this
+    build's data, the server creates the object (0x2f7), and IceSpike's type is like any other: Positioned first
+    (`ot_components.py`'s merge: the object-type constructor creates Positioned before it loads any .ot, so an `extends
+    "nothing"` type has one too; the live NPC objects follow the same merge), Animated, StateMachine (no shared states
+    or timers).
+    `serialise_animation_progress` (type `+0xc2` → component `+0x185`) only adds a field when the Animated flags byte's
+    0x08 is set (the writer `0x141db38d0`); the server sends 0.
+  - *SpawnObject's columns*: `+0x24` the placement reference (4: the action's target location `+0x150`; 2 the owner,
+    5 the target object, 11 the current action's target, 12 the start position), `+0x40` the orientation (7: a random turn
+    in [0, 2π), `0x141afb1d9`), `+0x4d` who spawns (above), `+0x04` the MiscObjects list (weighted by `+0x14`, empty: even).
+  - *GeometryTrigger's columns* (the class "GeometryTrigger", creator `0x1413fbfa0`, base vtable `0x14341bc88` →
+    `0x14322e4b8`; the shared schema is misaligned from `+0x65`, so the row is read raw): `+0x24` waves, `+0x28` duration
+    ms, `+0x2c` shape (1, 2, 4 polar, 3 a line; `0x141a0bbe0`), `+0x30` origin (2 the caster, 4 the target location),
+    `+0x34` / `+0x38` outer / inner distance in grid cells (the origin is a grid position and `0x14016cc10` adds the
+    offset unscaled), `+0x3c` arc (0 → 360°), `+0x44` direction (4: target − caster), `+0x4c` / `+0x50` the angle's and
+    distance's generators (`0x141a0cd50`: 1 a random walk ±½·u^0.4, 2 the wave's share, 3 one minus it, 4 evenly spread;
+    counts `+0x54` / `+0x6b`, their growth per wave `+0xd2` / `+0xd6`, steps `+0x58` / `+0x6f`, mirrors `+0x65` /
+    `+0x66`), `+0x61` mode (`0x141a0a3e0` at the contact: 1 all waves at once, 2 a detached clone firing wave k at
+    k × duration / waves (tick `0x141a0a570`, ceil `0x14019fc50`), 3 one wave per contact event), `+0x67` the distance
+    exponent, `+0x83` a per-trigger delay, `+0x73` the GroundMarker art the client draws at each point (empty for 508 /
+    519: the client draws nothing there). The client's slots at a point (`+0x810` `0x141471aa0`, `+0x818`
+    `0x1414721d0`) only draw that marker: the part itself is the server's to use.
+  - *So*: 508 fires ten waves 0.1 s apart from her first `contact` (Revive's, 0.32 s live), wave w has 3 + ⌊w/2⌋ spikes
+    at random angles on a ring 20 + 10.5 w cells from her; 519 fires six waves 1/6 s apart, one spike each, the first on
+    the player's cell and then 7.5 w cells from it. `Act1BossScripts.TriggeredSpawns` (on by default,
+    `Game_POE2_SPAWNED_OBJECTS=0` falls back to `ScatterCircles`) creates an IceSpike at each walkable point (the client's
+    reachability test `0x141d1d070` is not decoded), removes it when `offering_start_01` ends (2000 ms; ours: the type's
+    `thrust` timer and its idle / end clips are server-side) and hits a player within 4 cells (ours: the explosion's
+    GeometryAttack row 10685 is not decoded) at the clip's contact (200 ms) for GSCarrionCroneSpikeExplode's spell damage
+    (BaseEffectiveness 4.5). Needs bosses.json regenerated (`python scripts/re/poe2/bosses.py`: its "trigger" /
+    "spawn"); without them the move keeps the circles.
+  - *S→C `0x1f9`* "instant / triggered action" (reader `0x141f78d50`, Actor case `0x142159f0e` → `0x14215b000`) is how a
+    server makes a client run a triggered part: u32 skill id, u16 sequence, u16 flags (0x20 target object, 0x2000 start
+    position, 0x200 an undecoded structure), then the target location (`InstanceSkillsPoe2.TriggeredAction`). Not sent:
+    the SpawnObject part draws nothing on the client.
 - *Wolves rising* (`0x110`, GeometryTrigger 1166 → SSMCarrionCroneRaiseWolves, `alternate_minion` 1051,
   `number_of_monsters_to_summon` 1; the row's first count 5): raise_freeze_01 has five `contact`s (400–800 ms, all fired
   live), `stop_beams` 2424 and `revive_wave` 3634 ms. RottenWolfHagSummonedDead is created in its Stance `stance5`
@@ -9249,8 +9285,9 @@ and what the client did with it:
   `wolf_corpseBeam.epk`; `_0` removes it). Live, all four wolves were created at the action's start with no action:
   they appeared buried. Now (`RaiseWolf`, `BossMovePoe2.OnSummoned`): one wolf per contact (5 of the 6 kept back),
   each with `raising` 1 and ChangeToStance4 at once, `raising` 0 at her `stop_beams`, ChangeToStance2 at her
-  `revive_wave`, and it fights after revive_01. Which event the server's AI ties each step to is inferred from the
-  event names and order (the AI file is server-side).
+  `revive_wave`, and it fights after revive_01. One wave per contact is the data's: GeometryTrigger 510 has mode 3
+  (one wave per contact event, `0x141a0a3e0`) and five waves; which event the server's AI ties the beam and revive
+  steps to is inferred from the event names and order (the AI file is server-side).
 - *Not traced*: HagExpandingConeTest (`expanding_cone_waves`), GTCarrionCroneFrostWaves (GeometryTrigger 1174 →
   MDCarrionCroneWave, `move_daemon`: `InvisibleFireMoveDaemonCarrionCroneWave.ot`), EGCarrionCroneCorpseDetonate
   (`execute_geal`); none was used in this fight.

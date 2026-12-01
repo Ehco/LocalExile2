@@ -13,7 +13,8 @@ The delivery kinds:
 - ground effect: a GroundEffect object the server creates (wave 81, Game_POE2_GROUND_EFFECTS=1).
 - cast area: the client plays the cast and whatever its action class draws; the server hits a circle.
 - body move, summon, curse/buff/action: no projectile or object of the skill's own.
-- spawned object: an object the server must create (spawn_object); not built.
+- spawned object: an object the server creates (spawn_object: every SpawnObject row is server-spawned); built for the
+  boss framework's GeometryTrigger parts only (Beira's spike fields), not for the regular monsters.
 """
 import json
 import os

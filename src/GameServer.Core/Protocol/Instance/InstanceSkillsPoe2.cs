@@ -44,6 +44,33 @@ public static class InstanceSkillsPoe2
         return w.ToArray();
     }
 
+    public const ushort TriggeredActionId = 0x1f9;
+
+    /// <summary>
+    /// S→C 0x1f9, "instant / triggered action" (reader 0x141f78d50, class vtable 0x1434fe708; Actor handler case
+    /// 0x142159f0e → 0x14215b000, whose failure logs "Instant/Triggered actionwas serialized to the client, but the client
+    /// failed to execute the action." with skill_instance_id, action_id, object_id, target_id and flags): the server makes
+    /// the actor run one of its skills at once, as a triggered part. Object header (0x141f5a300), u32 the Actor's skill
+    /// id (+0x20, looked up in its skill list +0xb08), u16 the action's sequence (+0x24 → action +0x122), u16 flags
+    /// (+0x3c → action +0x142); flags 0x20: a u32 target object (+0x28, else the location is the target, action +0x150);
+    /// 0x2000: two compact ints (+0x34, a start position, action +0x158); 0x200: a structure 0x141a4fa40 reads (not
+    /// decoded, never set here); then two compact ints, the target location (+0x2c). Bit 4 goes to +0x3e (the handler
+    /// then skips the actor's "can start" check) and the reader clears 0x10, 0x20 and 0x200. The handler creates the
+    /// action (0x141e97b30, or 0x141e97870 with bit 8), detaches it and starts it (0x141e5d780). Decoded statically on
+    /// Steam build 26744644; not sent yet: the parts built so far (SpawnObject) are the server's to create
+    /// (<see cref="SpawnObjectData"/>), so the client's action would draw nothing.
+    /// </summary>
+    public static byte[] TriggeredAction(uint objectId, uint skillId, ushort sequence, int x, int y, ushort flags = 0,
+        uint? targetObjectId = null)
+    {
+        flags = (ushort)(flags & ~(0x20 | 0x200 | 0x2000));
+        if (targetObjectId is not null) flags |= 0x20;
+        var w = new LoginWriter().U16(TriggeredActionId).U32(objectId).U32(0).U8(0).U16(0).U32(skillId).U16(sequence).U16(flags);
+        if (targetObjectId is { } t) w.U32(t);
+        InstanceProtocol.CompactInt(w, x); InstanceProtocol.CompactInt(w, y);
+        return w.ToArray();
+    }
+
     public const ushort ActionHitId = 0x1cd;
 
     /// <summary>Action hit flags: a hit that dealt damage (0x4000, with bit 0), from the main hand (0x0200), a spell

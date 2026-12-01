@@ -623,6 +623,11 @@ public sealed partial class InstanceSessionPoe2
     internal int[]? BossSkillEventMs(int i, string effect, string eventName) =>
         _bosses.TryGetValue(i, out var b) && b.Data?.Skills.FirstOrDefault(s => s.Id == effect)?.Animation is { } key
             ? AnimationClips.KeyEventMs(_monsters[i].VarietyId, key, eventName) : null;
+    // One of the i-th boss's skills (bosses.json), by GrantedEffects Id or row.
+    internal World.Poe2Bosses.Skill? BossSkillData(int i, string effect) =>
+        _bosses.TryGetValue(i, out var b) ? b.Data?.Skills.FirstOrDefault(s => s.Id == effect) : null;
+    internal World.Poe2Bosses.Skill? BossSkillData(int i, int effectRow) =>
+        _bosses.TryGetValue(i, out var b) ? b.Data?.Skills.FirstOrDefault(s => s.Effect == effectRow) : null;
     internal void BossBusy(int i, double until)
     {
         var s = _monsterStates[i];
@@ -753,6 +758,17 @@ public sealed class BossContextPoe2
     /// plays for one of its skills (GrantedEffects Id), from data/poe2/animation-clips.json; null when the data has none.</summary>
     public IReadOnlyList<double>? SkillEventSeconds(string effect, string eventName) =>
         _session.BossSkillEventMs(Index, effect, eventName) is { } ms ? [.. ms.Select(t => t / 1000.0)] : null;
+
+    /// <summary>One of the boss's skills (data/poe2/bosses.json), by GrantedEffects Id, or null.</summary>
+    public World.Poe2Bosses.Skill? SkillData(string effect) => _session.BossSkillData(Index, effect);
+
+    /// <summary>One of the boss's skills by GrantedEffects row (a trigger's part), or null.</summary>
+    public World.Poe2Bosses.Skill? SkillData(int effectRow) => _session.BossSkillData(Index, effectRow);
+
+    /// <summary>Creates a server object (0x2f7) of <paramref name="typePath"/> with its creation blob, removed (0x2fa)
+    /// after <paramref name="seconds"/>; the message to send now.</summary>
+    public byte[] CreateObject(string typePath, byte[] blob, double now, double seconds) =>
+        _session.SpawnObject(typePath, blob, now, seconds).Create;
 
     /// <summary>The length (seconds) of a named clip of the k-th monster's variety (all its AOFiles agreeing), or null.</summary>
     public double? ClipSeconds(int k, string clip) =>
