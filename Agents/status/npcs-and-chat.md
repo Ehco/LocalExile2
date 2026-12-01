@@ -87,6 +87,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   (their areas are not reachable/captured yet).
   Shops send one inventory per tab and their names in 0x8c.
   See [17](../docs/protocol/17-npcs.md) §5.
+- PoE2 dialogue (2026-12-01): an NPC placed under an NPCs Id without an .ot of its own is built from its Metadata .ot
+  (the Tree of Souls' kneeling Una with "The Wound", Clearfell's notice), a variant's options are its NPCs `_10`
+  base's or none (the Grelwood's Hooded One in the tree has none, as the client showed live), and the Hooded One's
+  "Identify Items" identifies the inventory; needs `server-objects.json` regenerated, not seen live.
+  A status per NPC: [poe2-npcs.md](../docs/poe2-npcs.md).
 - PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
   `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.
   The later acts' and interludes' vendors sell from their own NPCShop rows behind `Game_POE2_LATER_ACTS=1` (wave 99),

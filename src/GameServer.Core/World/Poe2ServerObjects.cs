@@ -19,10 +19,13 @@ public static class Poe2ServerObjects
     /// <param name="QuestFlagStates">[state, value, quest flag] rules, in .ot order.</param>
     /// <param name="Talk">The NPC's dialogue options (the NPCTalk rows of the NPCs row with the type's Id).</param>
     /// <param name="Shop">Past Act 1 (wave 99): the NPC's NPCShops Id (G2_Weapons ...), <paramref name="ShopRow"/> its
-    /// NPCShop row; <paramref name="TalkFrom"/> the base NPC whose options a variant offers (NPCs column _10).</param>
+    /// NPCShop row; <paramref name="TalkFrom"/> the NPCs Id the options are keyed on: the row's own, or the base NPC's
+    /// whose options a variant offers (NPCs column _10); null when it has none.</param>
+    /// <param name="Ot">The .ot the type is built from when it is not the Id's own: an NPCs row's Metadata column (the
+    /// client's object-type register files the Id on that .ot; the kneeling Una of the Tree of Souls).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
-        int? ShopRow = null, string? TalkFrom = null)
+        int? ShopRow = null, string? TalkFrom = null, string? Ot = null)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -87,12 +90,27 @@ public static class Poe2ServerObjects
     public static IReadOnlyList<ObjectType> LoadLater(string path = LaterPath) =>
         File.Exists(path) ? JsonSerializer.Deserialize<ObjectType[]>(File.ReadAllText(path), JsonOptions) ?? [] : [];
 
-    // An NPC's variants (RenlyIntro, RenlyAfterIronCount, UnaAfterIronCount, ...) have NPCs rows of their own with no
-    // NPCTalk rows: the client offers the base NPC's options (the longest type id that prefixes the variant's, with
-    // options) and sends their indices (live 2026-11-29: RenlyIntro's "Devourer" quest was option 16, Renly's
-    // MudBurrower; with no options the server set no flags and the Miller's reward did nothing).
+    /// <summary>Whether a file names where its NPCs' options come from (<see cref="ObjectType.TalkFrom"/>, written by
+    /// server_objects.py since 2026-12-01): then each row's Talk is the client's own choice and is taken as it is.</summary>
+    public static bool HasTalkSources(IReadOnlyList<ObjectType> rows) => rows.Any(t => t.TalkFrom is not null);
+
+    /// <summary>
+    /// An NPC's options as the client picks them. An NPC's variants (RenlyIntro, RenlyAfterIronCount, UnaAfterIronCount,
+    /// ...) have NPCs rows of their own with no NPCTalk rows: the client offers the base row's options (NPCs column _10)
+    /// and sends their indices (live 2026-11-29: RenlyIntro's "Devourer" quest was option 16, Renly's MudBurrower).
+    /// server_objects.py writes that base's rows into the variant ("talkFrom"); a row without either has none (the
+    /// Grelwood's Hooded One in the tree, NPCs row 300: the client offered nothing live on 2026-12-01).
+    /// <para>A file older than "talkFrom" keeps the earlier rule until it is regenerated: the longest type id that
+    /// prefixes the variant's, with options. It agrees with _10 for every camp variant but gives the Grelwood's Hooded
+    /// Ones the camp Hooded One's options, which the client does not offer.</para>
+    /// </summary>
     public static IEnumerable<ObjectType> WithBaseTalks(IReadOnlyList<ObjectType> rows)
     {
+        if (HasTalkSources(rows))
+        {
+            foreach (var t in rows) yield return t;
+            yield break;
+        }
         foreach (var t in rows)
         {
             if (t.Talk is { Length: > 0 } || !t.Components.Contains("NPC")) { yield return t; continue; }

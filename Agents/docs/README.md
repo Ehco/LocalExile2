@@ -43,6 +43,7 @@ Protocol reference and reverse-engineering notes for the Path of Exile 3.29.3b c
 | [../../HANDOFF-POE2.md](../../HANDOFF-POE2.md) | the PoE2 port's handoff: where it stands, setting up, live tests, switches, next steps, the wave index |
 | [../../PORTING-POE2.md](../../PORTING-POE2.md) | the wave-by-wave findings: addresses, message layouts, live results |
 | [poe2-client-messages.md](poe2-client-messages.md) | every C→S message of the PoE2 client: code and wire ids, layout, builder, live counts, how the Gateway handles it |
+| [poe2-npcs.md](poe2-npcs.md) | PoE2 NPCs: which object a room's NPC is, where its dialogue options come from, what each option does, a status per NPC |
 
 ## Generated references
 | Doc | Content |

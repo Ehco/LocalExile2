@@ -29,8 +29,7 @@ public static class Poe2Currency
     {
         if (!target.Components.Contains("Mods") || target.Corrupted || target.Mirrored || mods.Count == 0) return null;
         // A Scroll of Wisdom identifies a magic or rare item; the orbs leave an unidentified item alone (as the game's).
-        if (currency == ScrollOfWisdom)
-            return target.Identified || target.Rarity == ItemRarity.Normal ? null : target with { Identified = true };
+        if (currency == ScrollOfWisdom) return Identify(target);
         if (!target.Identified) return null;
         return currency switch
         {
@@ -40,6 +39,11 @@ public static class Poe2Currency
             _ => Poe2Crafting.Apply(currency, target, targetType, new(mods, random)) is { Kind: Poe2Crafting.OutcomeKind.Changed } o ? o.Item : null,
         };
     }
+
+    /// <summary>The item identified, or null when there is nothing to identify (identified already, or normal): a Scroll
+    /// of Wisdom's effect and an NPC's IdentifyItems().</summary>
+    public static Item? Identify(Item target) =>
+        target.Identified || target.Rarity == ItemRarity.Normal ? null : target with { Identified = true };
 
     /// <summary>Normal → magic with one mod (prefix or suffix).</summary>
     public static Item? Transmute(Item target, Poe2Items.ItemType type, Poe2ModTable mods, Random random)
