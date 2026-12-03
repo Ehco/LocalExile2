@@ -223,6 +223,64 @@ public sealed partial class InstanceSessionPoe2
         MonsterTrace?.Invoke(FormattableString.Invariant($"anchor {id} pos {bx:0.##},{by:0.##} at {use.X},{use.Y}"));
     }
 
+    /// <summary>A walking monster's estimate is the client's own walk (<see cref="MonsterWalk.ClientPath"/>): its path
+    /// search (<see cref="Poe2Pathfinder"/>, 0x141edeb10) from the monster's cell to the Move's aim, re-pathed every
+    /// 0.25 s, standing at a short path's end, round the player's and the minions' bodies (not the other monsters':
+    /// the client's filter leaves its own team out). Needs <see cref="WalkArea"/>. On by default; env
+    /// Game_POE2_MONSTER_CLIENT_PATH=0 turns it off (the straight leg to the server's next corner, as before).</summary>
+    public bool MonsterClientPathEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_CLIENT_PATH") != "0";
+
+    private Poe2Pathfinder.Area? _walkArea;
+
+    /// <summary>The area's walk grid with its walk values, for the client's path search (the Gateway sets it from the
+    /// level's cells). Setting it lets the monsters walk the client's paths (<see cref="MonsterClientPathEnabled"/>).</summary>
+    public Poe2Pathfinder.Area? WalkArea
+    {
+        get => _walkArea;
+        set
+        {
+            lock (_lock)
+            {
+                _walkArea = value;
+                if (value is not null)
+                    // Terrain +0x138: at least 3 (0x141d18111), raised by every blocking object to its largest size + 1
+                    // (0x141d1ccf0); the player's is 5 (Character.ot: secondary_object_size 4).
+                    value.LargestBody = Math.Max(Math.Max(value.LargestBody, Poe2ClientReach.Player.Size + 1),
+                        _monsters.Count == 0 ? 0 : _monsters.Max(m => (m.Variety?.ObjectSize ?? 0) + 1));
+                for (int i = 0; i < _monsterStates.Length; i++)
+                    _monsterStates[i].Walk.ClientPath = value is not null && MonsterClientPathEnabled ? ClientPathOf(i, value) : null;
+            }
+        }
+    }
+
+    // The i-th monster's path as the client computes it: a monster's Move from `from` to `aim` (min/max range 0), its
+    // size MonsterVarieties ObjectSize, blocked by the player and the minions where the estimates have them at `t`.
+    private Func<double, (int X, int Y), (int X, int Y), IReadOnlyList<(int X, int Y)>> ClientPathOf(int i, Poe2Pathfinder.Area area) =>
+        (t, from, aim) =>
+        {
+            int size = _monsters[i].Variety?.ObjectSize ?? 0;
+            var bodies = new List<Poe2Pathfinder.Body>(_minions.Count + 1);
+            if (_playerLife > 0)
+            {
+                var (px, py) = Walk.Cell(t);
+                bodies.Add(new(px, py, Poe2ClientReach.Player.Size));
+            }
+            foreach (var m in _minions)
+            {
+                var c = m.Walk.Cell(t);
+                int ms = m.Monster.Variety?.ObjectSize ?? 0;
+                bodies.Add(new(c.X, c.Y, ms));
+                if (ms + 1 > area.LargestBody) area.LargestBody = ms + 1;
+            }
+            // A unique monster's older search may take 1000 expansions (ObjectMagicProperties rarity 3), another's 100.
+            int limit = _monsters[i].Object.Rarity == MonsterRarity.Unique ? 1000 : 100;
+            var path = Poe2Pathfinder.Find(area, from, aim, size, size, bodies, monster: true,
+                fallback: (a, s, g, sz, bs, b, coarse) => Poe2Pathfinder.Older(a, s, g, sz, bs, b, coarse, limit));
+            MonsterTrace?.Invoke(FormattableString.Invariant(
+                $"path {MonsterId(i)} from {from.X},{from.Y} to {aim.X},{aim.Y} end {path.End(from).X},{path.End(from).Y} n {path.Waypoints.Count} reached {(path.Reached ? 1 : 0)}{(path.Fallback ? " older" : "")}"));
+            return path.Waypoints;
+        };
+
     // Centre distance from the i-th monster's estimate (fractional) to a cell.
     private double DistanceFrom(int i, (int X, int Y) to, double now)
     {

@@ -74,13 +74,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   body-edge reach are written and off by default.
   Measure them live (`track_monsters.py` with `Game_POE2_MONSTER_CROWD=1`, then body reach and resync), then turn on
   what helps.
-  Map the client's PoE2 body test for paths (`CanPushObjectsOutOfMovement` `0x141dee9e0`, pushiness, called from the A*
-  `0x141edeb10`) to replace the circle radii; knockback is not sent yet.
-  The client's monster walk goes idle in 8 % of moves (11 % of walking time, more in crowds and by walls): decoded, it
-  is the Move's path (re-planned every 0.25 s from where the monster got to, to the cell 16.6 cells along the
-  direction) ending short of an aim it cannot reach, and the monster standing until the next re-path or `0x64`
-  (PORTING-POE2.md, "Monster positions on the client's view"). This drift also causes the 280 of 870 swings the client
-  walked into range first (its range test is now mapped and the server's swings met it). To end it, port the PoE2 A*
-  and its object test and walk each estimate as the client does; capture first with `scripts/re/frida/poe2-move-path.js`
-  (every client path, stop and re-path per monster) and check the port path for path, as PoE1's was. Also settle with it
-  that a monster's attack-distance stats are its MonsterVarieties distances.
+  The crowd's circle radii and its routing round other monsters are not the client's: its path search leaves the
+  mover's own team out and stamps only enemies as rings (PORTING-POE2.md, "The client's monster path search"); the
+  crowd could take that rule. Knockback is not sent yet.
+  Check the walk on the client's paths live (`Game_POE2_MONSTER_CLIENT_PATH`, on): `scripts/re/frida/poe2-move-path.js`
+  logs every client path, stop and re-path per monster, to compare with the server's `path` trace lines; settle with it
+  the layer and the Pathfinding bytes taken as 0, and that a monster's attack-distance stats are its MonsterVarieties
+  distances.

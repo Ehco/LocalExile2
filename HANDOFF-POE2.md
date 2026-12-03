@@ -129,7 +129,9 @@ dotnet test tests/GameServer.Data.Tests -c Debug
   - `scripts/re/frida/poe2-move-path.js`: how the client walks each monster between our messages (every path it
     computes: start, goal, waypoints, reached or not; its stops; the 0.25 s re-path) and the walk-in range test's real
     inputs and verdicts (sizes, min/max, d²). Run it like the hit-timing tool (`--log logs/move-path.log`).
-    PORTING-POE2.md, *Monster positions on the client's view* and *The client's walk-in range test*.
+    PORTING-POE2.md, *Monster positions on the client's view* and *The client's walk-in range test*. Its paths can be
+    compared with `Poe2Pathfinder` (*The client's monster path search*), which matches the client's code run under an
+    emulator (`scripts/re/poe2/pathfind_vectors.py`).
   - `scripts/re/frida/poe2-crash.js`: the crash catcher. Where the client dies (the faulting VA, registers, a
     backtrace) and the last 200 S→C messages it took, the buff messages with their decoded fields (step 7 below).
   - `scripts/re/poe2/position_drift.py`: from the Gateway logs alone (`Game_POE2_TRACE=1`, the position patch on), how
@@ -509,6 +511,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
 | `Game_POE2_MONSTER_RESYNC` | 0 | the drift (cells) from which a stopping monster is hard-set with `0x1dd`; 0 never | 85 |
 | `Game_POE2_MONSTER_ANCHOR` | on | `0` stops taking a targeted use's cell (`0x1a5`, the client's own view of the monster) as the server's monster position | monster positions on the client's view |
+| `Game_POE2_MONSTER_CLIENT_PATH` | on | `0` goes back to the straight leg to the server's next route corner for a walking monster's estimate, instead of the client's own path search (`0x141edeb10`, `Poe2Pathfinder`: re-pathed every 0.25 s to the Move's aim, standing at a short path's end) | the client's monster path search |
 | `Game_POE2_MONSTER_CLIENT_REACH` | on | `0` goes back to MaximumAttackDistance + 2 cells (centre to centre) for a monster's melee swing, instead of the client's own walk-in range test (`0x141dd8ed0`: whole cells, the bodies' sizes, the minimum distance) | the client's walk-in range test |
 | `Game_POE2_PLAYER_CLIENT_REACH` | on | `0` goes back to the weapon range in world units + 2 cells for the player's melee walk-up and reach, instead of the client's range test with the player's Melee maximum (hands' distance + `attack_maximum_action_distance_+`), the step distance and the bodies (player 0/4/3, the monster's ObjectSize) | PORTING-POE2.md, "The player", *The player's melee reach* |
 | `Game_POE2_CHECKPOINT_CURRENT` | off | `1` sends the current checkpoint (S→C `0x6b`) | 86 |

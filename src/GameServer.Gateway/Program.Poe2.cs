@@ -256,6 +256,8 @@ partial class Program
                     stashLayouts: Poe2StashLayoutTable.Value)
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
+                    // The walk values for the client's monster path search (Poe2Pathfinder; Game_POE2_MONSTER_CLIENT_PATH).
+                    WalkArea = layout.Cells is { } walkCells ? Poe2Pathfinder.Area.FromGrid(walkCells, layout.Width, layout.Height) : null,
                     RecreateCheckpoints = Poe2CheckpointRecreate,
                     SendCurrentCheckpoint = Poe2CheckpointCurrent, CheckpointTravel = Poe2CheckpointTravel,   // wave 86
                     LaterActsTravel = Poe2LaterActsOn,   // wave 90: the caravan's stops, the towns' connections
