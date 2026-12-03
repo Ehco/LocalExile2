@@ -159,12 +159,14 @@ public sealed class Poe2AnimationClips
     /// that does not time its actions by the clip (action_attack_or_cast_time_uses_animation_length unset).
     /// </summary>
     public (SwingTiming? Timing, string? Gap) Swing(string varietyId, string key, ushort sequence, string? model,
-        (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee) =>
-        Swing(varietyId, key, sequence, null, model, facing, target, attackSeconds, melee);
+        (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee,
+        Poe2AnimationClock.Reach? reach = null) =>
+        Swing(varietyId, key, sequence, null, model, facing, target, attackSeconds, melee, reach);
 
     // The same with the pool entry chosen by the caller (entry), instead of by the selector (the coverage report).
     (SwingTiming? Timing, string? Gap) Swing(string varietyId, string key, ushort sequence, int? entry, string? model,
-        (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee)
+        (double X, double Y) facing, (double X, double Y) target, double attackSeconds, bool melee,
+        Poe2AnimationClock.Reach? reach = null)
     {
         if (!_varieties.TryGetValue(varietyId, out var v)) return (null, "no clips for the variety");
         if (!v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return (null, $"no ACT key {key}");
@@ -176,7 +178,7 @@ public sealed class Poe2AnimationClips
         SwingTiming? first = null;
         foreach (var ao in aos)
         {
-            var (t, gap) = SwingOn(v, ao, key, pool, sequence, entry, facing, target, attackSeconds, melee);
+            var (t, gap) = SwingOn(v, ao, key, pool, sequence, entry, facing, target, attackSeconds, melee, reach ?? Poe2AnimationClock.Reach.Default);
             if (t is null) return (null, gap);
             if (first is null) first = t;
             else if (Math.Abs(first.ContactSeconds - t.ContactSeconds) > 1e-6 || Math.Abs(first.DurationSeconds - t.DurationSeconds) > 1e-6)
@@ -229,7 +231,7 @@ public sealed class Poe2AnimationClips
     }
 
     (SwingTiming?, string?) SwingOn(Variety v, string ao, string key, Entry[] pool, ushort sequence, int? entryIndex, (double X, double Y) facing,
-        (double X, double Y) target, double attackSeconds, bool melee)
+        (double X, double Y) target, double attackSeconds, bool melee, Poe2AnimationClock.Reach reach)
     {
         var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
         if (clips.Any(c => c is null)) return (null, $"{key}: clip missing in {ao}");
@@ -243,7 +245,9 @@ public sealed class Poe2AnimationClips
         string source;
         // The clip's "contact" event first: the strike frame the animator set, which the client fires as the swing's
         // gameplay event (live 2026-11-30, scripts/re/frida/poe2-hit-timing.js: UrchinHag1's attack_01 contact at 697 ms,
-        // fired 697-698 ms into the action). Without one, a melee clip's Circle sweep reaching the target.
+        // fired 697-698 ms into the action). Without one, a melee clip's sweep reaching the target. The offsets scale by
+        // the action's +0x588 (0x141a18e21: the Melee component data's own scale when its .ot sets one, else the actor's
+        // scale), taken as the actor's.
         if (clip.Events?.GetValueOrDefault("contact") is { Length: > 0 } contacts)
         {
             contactMs = contacts[0];
@@ -258,7 +262,7 @@ public sealed class Poe2AnimationClips
                 return (null, $"{key}: {entry.Clip}'s damage pattern {unported}");
             double? best = null;
             foreach (var p in patterns)
-                if (Poe2AnimationClock.SweepProgress(p, facing, target) is { } progress
+                if (Poe2AnimationClock.SweepProgress(p, facing, target, reach.ActorScale, reach) is { } progress
                     && Poe2AnimationClock.FractionAt(p.Keys, progress) is { } fraction)
                     best = Math.Min(best ?? double.MaxValue, fraction);
             if (best is null) return (null, $"{key}: {entry.Clip}'s sweep does not cover the target's bearing");
