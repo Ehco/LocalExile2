@@ -48,11 +48,18 @@ public sealed class Poe2Bosses
     /// and implicit flags, whether it has a MinionType, and whether its .ot grants it (<c>Starting</c>: BossBase.ot's
     /// <c>leveled_starting_effects = "CTS1BossFightStart"</c>, after the MonsterVarieties effects). A geometry_trigger
     /// skill carries its GeometryTrigger row (<c>Trigger</c>) and a spawn_object skill its SpawnObject row
-    /// (<c>Spawn</c>), as the client reads them (scripts/re/poe2/spawned_objects.py).</summary>
+    /// (<c>Spawn</c>), as the client reads them (scripts/re/poe2/spawned_objects.py). <c>SkillId</c>, <c>ArtVariation</c>
+    /// and <c>HitEffect</c> are GrantedEffects +0x9b / +0x9f / +0xa3 (0 in a file written before them), which the
+    /// record's stats carry (<see cref="Poe2SkillRecordStats"/>).</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
-        bool Minion = false, bool Starting = false, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null)
+        bool Minion = false, bool Starting = false, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null,
+        int SkillId = 0, int ArtVariation = 0, int HitEffect = 0)
     {
+        /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>).</summary>
+        public IReadOnlyList<(uint Key, int Value)> RecordStats() =>
+            Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect);
+
         /// <summary>A constant stat of the main set, or <paramref name="fallback"/>.</summary>
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;
 
@@ -132,8 +139,9 @@ public sealed class Poe2Bosses
     /// The boss's Actor skill records at a level: every skill of <see cref="Boss.Skills"/>, in order, from
     /// <see cref="ActorSkillsPoe2.FirstSkillId"/> (0x102) on, each with its rows (the GESSPL row per AdditionalStatSets
     /// entry, the minion list for a MinionType: a record missing either stopped the client, wave 23), the first carrying
-    /// <paramref name="attack"/>'s numbers as a monster's melee does. A skill without level rows is skipped but keeps its
-    /// number (its id is never used for an action).
+    /// <paramref name="attack"/>'s numbers as a monster's melee does, and a projectile skill its stat set (<see
+    /// cref="Poe2SkillRecordStats"/>: without it the client fires no projectile). A skill without level rows is skipped
+    /// but keeps its number (its id is never used for an action).
     /// </summary>
     public static IReadOnlyList<GrantedSkillPoe2> SkillsFor(Boss boss, int level, Poe2Monsters.Attack? attack)
     {
@@ -144,7 +152,8 @@ public sealed class Poe2Bosses
             var stats = attack is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null;
             skills.Add(new GrantedSkillPoe2(ActorSkillsPoe2.FirstSkillId + (uint)k, (uint)row[1], (uint)Math.Max(0, row[2]),
                 AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(r => (uint)Math.Max(0, r))] : null,
-                Minion: boss.Skills[k].Minion, Stats: skills.Count == 0 ? stats : null));
+                Minion: boss.Skills[k].Minion, Stats: skills.Count == 0 ? stats : null,
+                SkillStats: boss.Skills[k].RecordStats() is { Count: > 0 } own ? own : null));
         }
         return skills;
     }
