@@ -20,14 +20,19 @@ public sealed record GeometryTriggerData(int Row, int Effect, string? EffectId, 
     bool NoReachCheck, bool Retry, int[]? Offset, int RandomOffset, bool FollowsSpeed)
 {
     /// <summary>Whether <see cref="GeometryTriggerRun"/> places this row as the client does: the polar shapes (1, 2, 4:
-    /// 0x141a0bbe0 sends them to the same branch), the origins 2 / 4 / 5, the directions 3 / 4 / 12 and the caster's
-    /// facing, the modes 1 to 3, and none of the features not decoded here (a random jitter +0x5c, a stat scaling +0x60 /
-    /// +0xa4, the fixed or random origin offset +0xdb / +0xe3, the retrying placement +0xda, a duration that follows the
-    /// caster's speed +0xe8).</summary>
+    /// 0x141a0bbe0 sends them to the same branch) and the line (3, its branch at 0x141a0bc61), the origins 2 / 3 / 4 / 5 /
+    /// 12 (0x141a0a7e0's table), the directions 3 / 4 / 7 / 12 and the caster's facing, the modes 1 to 3, the random
+    /// jitter (+0x5c, 0x141a0b4ba) and the retrying placement (+0xda, 0x141a0b042), and none of the features not decoded
+    /// here (a stat scaling +0x60 / +0xa4, the fixed or random origin offset +0xdb / +0xe3, a duration that follows the
+    /// caster's speed +0xe8, the origins 6 and 8, mode 4).</summary>
     public bool Supported =>
-        Shape is 1 or 2 or 4 && Origin is 2 or 4 or 5 && Mode is 1 or 2 or 3 && Waves > 0 && Jitter == 0 && !StatScaled
-        && !Retry && RandomOffset == 0 && Offset is null or [0, 0] && !FollowsSpeed && Angle.Type is >= 1 and <= 4
+        Shape is 1 or 2 or 3 or 4 && Origin is 2 or 3 or 4 or 5 or 12 && Mode is 1 or 2 or 3 && Waves > 0 && !StatScaled
+        && RandomOffset == 0 && Offset is null or [0, 0] && !FollowsSpeed && Angle.Type is >= 1 and <= 4
         && Distance.Type is >= 1 and <= 4;
+
+    /// <summary>The part this row triggers (GrantedEffects row +0x04); null when the row names none (the
+    /// 0xfefefefe null key: Geonor's frost walls, the King's vine cascade), whose points only time the action.</summary>
+    public bool HasPart => Effect >= 0 && EffectId is not null;
 
     /// <summary>
     /// When wave <paramref name="wave"/> fires, in seconds after the action's first contact event (the action's vtable
@@ -82,14 +87,19 @@ public sealed class GeometryTriggerRun
         _random = random;
         // The origin (+0x45c, 0x141a0a7e0's table at 0x141a0aef0 on row +0x30 − 2): 2 the caster's cell (0x141a0a9ad),
         // 4 the target location (0x141a0a933), 5 the target object's cell, else that location (0x141a0a8fa: the server's
-        // boss actions name no target object).
-        _origin = data.Origin == 2 ? caster : target;
-        // The direction (+0x464, row +0x44): 3 target − origin, 4 target − caster (kept when they are equal), 12 caster −
-        // origin; otherwise the caster's facing, which 0x141a0ab1a stored first.
+        // boss actions name no target object), 12 the action's start position, else the caster's cell (0x141a0a9a1: the
+        // server's 0x1c8 flags 0x0408 carry no start position, bit 0x2000). 3 is the position of the contact event's
+        // locator on the caster (0x141a0a8a3 → 0x141df3bb0 with the event the action's +0x800 receives): a point of its
+        // rig, which the server does not have; it stands at the caster's cell here.
+        _origin = data.Origin is 2 or 3 or 12 ? caster : target;
+        // The direction (+0x464, row +0x44): 3 target − origin, 4 target − caster (kept when they are equal), 7 a random
+        // turn of a fixed vector (0x141a0ac06: an angle uniform in [0, 2π) from the action's random), 12 caster − origin;
+        // otherwise the caster's facing, which 0x141a0ab1a stored first.
         (double X, double Y) v = data.Direction switch
         {
             3 => (target.X - _origin.X, target.Y - _origin.Y),
             4 => (target.X - caster.X, target.Y - caster.Y),
+            7 => RandomUnit(random),
             12 => (caster.X - _origin.X, caster.Y - _origin.Y),
             _ => (0, 0),
         };
@@ -104,26 +114,91 @@ public sealed class GeometryTriggerRun
         }
     }
 
+    static (double X, double Y) RandomUnit(Random random)
+    {
+        double r = random.NextDouble() * Math.Tau;
+        return (Math.Cos(r), Math.Sin(r));
+    }
+
     public (int X, int Y) Origin => _origin;
 
-    /// <summary>The arc the angle values span (+0x488, degrees): row +0x3c, 360 when it is 0 (0x141a0ae84).</summary>
-    public double ArcDegrees => _d.Arc != 0 ? _d.Arc : 360;
+    /// <summary>The extent the angle values span (+0x488): for the polar shapes the arc in degrees, row +0x3c, 360 when
+    /// it is 0 (0x141a0ae84); for the line its width, row +0x38 (0x141a0ae3e).</summary>
+    public double ArcDegrees => _d.Shape == 3 ? _d.Inner : _d.Arc != 0 ? _d.Arc : 360;
 
-    /// <summary>The distance values' span (+0x4a4): outer − inner for the polar shapes (0x141a0aeb9).</summary>
-    public double SpanCells => _d.Outer - _d.Inner;
+    /// <summary>The distance values' span (+0x4a4): outer − inner for the polar shapes (0x141a0aeb9), the outer distance
+    /// (the line's length) for the line (0x141a0ae6f).</summary>
+    public double SpanCells => _d.Shape == 3 ? _d.Outer : _d.Outer - _d.Inner;
+
+    /// <summary>The attempts of the retrying placement (row +0xda): the first pass and ten more (0x141a0b3f6 counts
+    /// to 10), the last taking every point when the row skips the reachability test.</summary>
+    public const int RetryAttempts = 10;
 
     /// <summary>The trigger points of wave <paramref name="wave"/>: every pair of an angle value and a distance value
-    /// (0x141a0af20 runs the two generators, then 0x141a0bbe0 on each pair).</summary>
-    public IReadOnlyList<(int X, int Y)> Wave(int wave)
+    /// (0x141a0af20 runs the two generators, then 0x141a0bbe0 on each pair), each moved by the row's jitter, without
+    /// the reachability test.</summary>
+    public IReadOnlyList<(int X, int Y)> Wave(int wave) => Wave(wave, null);
+
+    /// <summary>
+    /// The trigger points of wave <paramref name="wave"/> that pass <paramref name="reachable"/> (the client's test
+    /// 0x141d1d070 from the origin; null: every point). Without the retrying placement (0x141a0b446): each pair's point,
+    /// moved by the jitter (+0x5c: a turn uniform in [0, 2π) of √n cells, n uniform in [0, jitter], rounded half up),
+    /// kept when the row skips the test (+0x92) or the point passes it. With it (+0xda, 0x141a0b04f): a slot per pair;
+    /// the first pass places the pairs that pass; then up to <see cref="RetryAttempts"/> times the random generators
+    /// (type 1) draw their values again and the empty slots are tried with them (0x141a0b660), the last attempt taking
+    /// every point when the row skips the test; slots still empty fire nothing. The retrying placement adds no jitter.
+    /// </summary>
+    public IReadOnlyList<(int X, int Y)> Wave(int wave, Func<(int X, int Y), bool>? reachable)
     {
         var angles = Values(_d.Angle, wave, ArcDegrees, ref _anglePrevious);
         var distances = Values(_d.Distance, wave, SpanCells, ref _distancePrevious);
-        var points = new List<(int X, int Y)>(angles.Count * distances.Count);
-        foreach (double a in angles)
-            foreach (double b in distances)
-                points.Add(Point(a, b));
-        return points;
+        bool Passes((int X, int Y) p) => reachable is null || reachable(p);
+        if (!_d.Retry)
+        {
+            var points = new List<(int X, int Y)>(angles.Count * distances.Count);
+            foreach (double a in angles)
+                foreach (double b in distances)
+                {
+                    var p = Point(a, b);
+                    if (_d.Jitter > 0)
+                    {
+                        double r = Math.Sqrt(_random.Next(_d.Jitter + 1)), turn = _random.NextDouble() * Math.Tau;
+                        p = (p.X + RoundHalfUp(r * Math.Cos(turn)), p.Y + RoundHalfUp(r * Math.Sin(turn)));
+                    }
+                    if (_d.NoReachCheck || Passes(p)) points.Add(p);
+                }
+            return points;
+        }
+        int pairs = angles.Count * distances.Count;
+        var slots = new (int X, int Y)?[pairs];
+        bool Fill(List<double> av, List<double> bv, bool force)
+        {
+            bool all = true;
+            int k = 0;
+            foreach (double a in av)
+                foreach (double b in bv)
+                {
+                    if (k < pairs && slots[k] is null)
+                    {
+                        var p = Point(a, b);
+                        if (force || Passes(p)) slots[k] = p;
+                        else all = false;
+                    }
+                    k++;
+                }
+            return all;
+        }
+        bool done = Fill(angles, distances, force: false);
+        for (int attempt = 1; !done && attempt <= RetryAttempts; attempt++)
+        {
+            if (_d.Angle.Type == 1) angles = Values(_d.Angle, wave, ArcDegrees, ref _anglePrevious);
+            if (_d.Distance.Type == 1) distances = Values(_d.Distance, wave, SpanCells, ref _distancePrevious);
+            done = Fill(angles, distances, force: _d.NoReachCheck && attempt == RetryAttempts);
+        }
+        return [.. slots.Where(s => s is not null).Select(s => s!.Value)];
     }
+
+    static int RoundHalfUp(double v) => (int)Math.Floor(v + 0.5);
 
     /// <summary>
     /// One generator's values for a wave (0x141a0cd50): t = wave / waves, an offset of wave × step / extent (the step in
@@ -181,13 +256,26 @@ public sealed class GeometryTriggerRun
     (int X, int Y) Point(double a, double b)
     {
         double e = _d.Exponent, outer = _d.Outer, inner = _d.Inner, d;
+        if (_d.Shape == 3)
+        {
+            // The line (0x141a0bc61): the distance value b^(1/e) (e not 0 or 1), less ½ when row +0x87 is set (the line
+            // centred on the origin), times the length along the direction; the angle value's (a − ½) × the width
+            // across it, (−dy, dx). Each part is the direction scaled to that length and rounded half up (0x14016cc10).
+            if (e != 0 && e != 1) b = Math.Pow(b, 1 / e);
+            if (!_d.AddOuter) b -= 0.5;
+            if (_unit.X == 0 && _unit.Y == 0) return _origin;
+            double along = b * SpanCells, across = (a - 0.5) * ArcDegrees;
+            return (_origin.X + RoundHalfUp(_unit.X * along) + RoundHalfUp(-_unit.Y * across),
+                _origin.Y + RoundHalfUp(_unit.Y * along) + RoundHalfUp(_unit.X * across));
+        }
         if (e == 0 || e == 1) d = b * SpanCells + inner;
         else if (inner == 0) d = Math.Pow(b, 1 / e) * outer;
         else d = Math.Pow(Math.Pow(inner, e) + b * (Math.Pow(outer, e) - Math.Pow(inner, e)), 1 / e);
         if (_d.AddOuter) d += outer;
-        double vx = _unit.X * d, vy = _unit.Y * d;
+        // The direction scaled to the distance is a grid vector (0x14016cc10 rounds it half up) before the turn.
+        double vx = RoundHalfUp(_unit.X * d), vy = RoundHalfUp(_unit.Y * d);
         double r = (a - 0.5) * ArcDegrees * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
         double x = vx * c - vy * s, y = vy * c + vx * s;
-        return (_origin.X + (int)Math.Floor(x + 0.5), _origin.Y + (int)Math.Floor(y + 0.5));
+        return (_origin.X + RoundHalfUp(x), _origin.Y + RoundHalfUp(y));
     }
 }
