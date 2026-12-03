@@ -51,8 +51,11 @@ public class SpellsPoe2Tests
         int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48,
             Skills: [.. WitchSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WitchSkills))]);
+        // The Rotting Guard's body: MonsterVarieties ObjectSize 3 (monster-varieties.json), which a projectile's touch
+        // test reads (Poe2Projectiles.Touches).
         var list = monsters.Select(m => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
-            new MonsterObjectPoe2(m.X, m.Y, (uint)life, MonsterObjectPoe2.BaseComponents))).ToList();
+            new MonsterObjectPoe2(m.X, m.Y, (uint)life, MonsterObjectPoe2.BaseComponents),
+            new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [], ObjectSize: 3))).ToList();
         var session = new InstanceSessionPoe2(player, monsters: list, random: new Random(1), gems: gems, gemTable: table);
         session.Handle(AreaGenerated, 0);
         return session;
@@ -231,15 +234,21 @@ public class SpellsPoe2Tests
         }
 
         [Fact]
-        public void Several_projectiles_fan_out_and_each_strikes_once()
+        public void Several_projectiles_fan_out_as_the_clients_fan()
         {
-            // 4 sparks over 70°: along the aim, +23°, −23°, +47°.
-            var s = InWorld(Spark, 1000, (240, 200), (237, 216), (237, 184));
+            // 4 sparks at a target 40 cells away (Spark's row aims at the target's distance): the client's step
+            // atan(60 / D) between neighbours, symmetric round the aim, left to right (Poe2Projectiles.Fan).
+            var s = InWorld(Spark, 1000, (300, 300));
 
             Cast(s, CastAt(40, 0), 0);
-            Run(s, 0.033, 2);
+            Run(s, 0.033, 1);
 
-            Assert.All([0, 1, 2], i => Assert.True(s.MonsterLife(i) < 1000));
+            var (release, points) = s.LastRelease!.Value;
+            Assert.Equal(4, points.Length);
+            var v = release.Target - release.Spawn;
+            double aim = Math.Atan2(v.Y, v.X), step = Math.Atan(60.0 / v.Length);
+            double[] angles = [.. points.Select(p => Math.Atan2(p.Y - release.Spawn.Y, p.X - release.Spawn.X) - aim)];
+            Assert.Equal([-1.5 * step, -0.5 * step, 0.5 * step, 1.5 * step], angles, (a, b) => Math.Abs(a - b) < 1e-4);
         }
 
         [Fact]

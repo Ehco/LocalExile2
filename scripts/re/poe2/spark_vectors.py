@@ -1,5 +1,6 @@
 """Runs the client's own RNG and geometry functions (Steam build 26744644) under unicorn and prints the test vectors of
-tests/GameServer.Core.Tests/SparkPathPoe2Tests.cs (PORTING-POE2.md, "Spark's sparks"). Needs unicorn and pefile; the exe
+tests/GameServer.Core.Tests/SparkPathPoe2Tests.cs (PORTING-POE2.md, "Spark's sparks") and ProjectilesPoe2Tests.cs (the
+fan step, the facing and the line stepper: "Projectile flight and collision"). Needs unicorn and pefile; the exe
 is POE2_EXE (default: the Steam install).
 
     python scripts/re/poe2/spark_vectors.py > vectors.json
@@ -122,5 +123,43 @@ for y, x in [(3.0, 4.0), (-5.0, 2.0), (0.0, -1.0), (-7.0, -9.0), (0.4, 0.9)]:
         out['atan2'].append({'y': f32bits(y), 'x': f32bits(x), 'r': call(0x142c54b08, xmm=(y, x))[2]})
     except UcError as e:
         out['atan2'].append({'y': f32bits(y), 'x': f32bits(x), 'error': str(e)})
+
+# The fan's step 0x141b15b40(xmm0 a, xmm1 m, xmm3 distance, n, fixed degrees, minimum radians) (Poe2Projectiles.FanStep).
+out['fanstep'] = []
+for a, m, d, n, fixed, minimum in [(60.0, 1.0, 150.0, 4, 0, 0.0), (60.0, 1.0, 652.0, 5, 0, 0.0), (60.0, 1.5, 40.0, 3, 0, 0.0),
+                                   (60.0, 1.0, 1000.0, 2, 0, 0.5235988), (80.0, 1.0, 150.0, 7, 0, 0.0), (60.0, 1.0, 150.0, 5, 30, 0.0),
+                                   (60.0, 1.0, 150.0, 5, -1, 0.0), (60.0, 3.0, 10.0, 12, 0, 0.0)]:
+    try:
+        bits = call(0x141b15b40, xmm=(a, m, None, d), stack_args=[n, fixed & 0xffffffff, f32bits(minimum)])[2]
+        out['fanstep'].append({'a': f32bits(a), 'm': f32bits(m), 'd': f32bits(d), 'n': n, 'fixed': fixed, 'min': f32bits(minimum), 'step': bits})
+    except UcError as e:
+        out['fanstep'].append({'a': f32bits(a), 'n': n, 'error': str(e)})
+
+# The facing 0x141de9a10's arithmetic: atan2f (0x142c54b08) + π/2, fmodf 0x1409d3650 by 2π (Poe2Projectiles.Facing).
+out['facing'] = []
+for dy, dx in [(0, 30), (5, -7), (-12, -3), (40, 1), (-1, 25), (0, -9)]:
+    try:
+        r = call(0x142c54b08, xmm=(float(dy), float(dx)))[1]
+        r = struct.unpack('<f', struct.pack('<f', r + struct.unpack('<f', struct.pack('<I', 0x3fc90fdb))[0]))[0]
+        f = call(0x1409d3650, xmm=(r, struct.unpack('<f', struct.pack('<I', 0x40c90fdb))[0]))[2]
+        out['facing'].append({'dx': dx, 'dy': dy, 'fmod': f})
+    except UcError as e:
+        out['facing'].append({'dx': dx, 'dy': dy, 'error': str(e)})
+
+# The line stepper: 0x141ed6ca0(state, start cell, no z, end cell, no z, speed) then 0x141ed72b0 once per cell, the
+# state's time forced to one step (+0x88 = +0x84) (Poe2Projectiles.LineCells).
+STEP = HEAP + 0x800
+out['line'] = []
+for (sx, sy), (ex, ey) in [((100, 100), (114, 103)), ((100, 100), (97, 112)), ((50, 60), (40, 55)), ((7, 7), (7, 20)),
+                           ((200, 200), (189, 211)), ((30, 30), (45, 38)), ((300, 120), (286, 106))]:
+    mu.mem_write(STEP, b'\0' * 0x100)
+    call(0x141ed6ca0, STEP, (sx & 0xffffffff) | (sy & 0xffffffff) << 32, 0x7fffffff, (ex & 0xffffffff) | (ey & 0xffffffff) << 32,
+         stack_args=[0x7fffffff, f32bits(92.0), 0])
+    cells = []
+    for _ in range(max(abs(ex - sx), abs(ey - sy))):
+        mu.mem_write(STEP + 0x88, bytes(mu.mem_read(STEP + 0x84, 4)))
+        call(0x141ed72b0, STEP, PT, PT + 8)
+        cells.append(list(struct.unpack('<2i', mu.mem_read(PT, 8))))
+    out['line'].append({'from': [sx, sy], 'to': [ex, ey], 'cells': cells})
 
 json.dump(out, sys.stdout, indent=1)

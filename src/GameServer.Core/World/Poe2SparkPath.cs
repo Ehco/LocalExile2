@@ -32,11 +32,10 @@ namespace GameServer.Core.World;
 /// 150 cells (0x57e4 = 150²) from where it started. The same update clears the spark's own hit list (+0x570) every
 /// spark_min_time_between_target_clearing_ms (660; 100 ms for variations 1, 2 and 4), so a spark that goes on after a
 /// hit can strike the same monster again.</para>
-/// <para>Not derived here: the cell the spark spawns at (the cast's contact position, a bone, Spark has
-/// projectile_uses_contact_position), the fan of several sparks (0x141b359d0 / 0x141b15b40: the step between sparks
-/// is atan(a × (1 + spread%) / distance) clamped to 120° / (n − 1), with a the caster's Actor component +0x1e8, not
-/// read yet), what the movement does at a wall (the client's leg ends where the projectile stops; the arrival
-/// callback is the same) and frame timing (a leg ends on the frame that reaches it).</para>
+/// <para>The spawn cell and the aim of each spark come from <see cref="Poe2Projectiles"/> (the contact position turned
+/// by the caster's facing, the client's fan); the session steps each leg's cells and tests the monsters with the
+/// client's touch rule. Not derived here: what Spark does after a wall stops a leg (the move does not enter the blocked
+/// cell; the next leg is taken from there) and frame timing (a leg ends on the frame that reaches it).</para>
 /// </summary>
 public static class Poe2SparkPath
 {
@@ -175,18 +174,17 @@ public static class Poe2SparkPath
         return leg.Start + u * (leg.End - leg.Start);
     }
 
-    // A leg cut at the first blocked cell (half-cell steps), when the server knows the terrain.
+    // A leg cut before the first blocked cell, when the server knows the terrain: the client's move steps the leg's
+    // cells (Poe2Projectiles.LineCells, the stepper 0x141ed72b0) and does not enter a cell its terrain test refuses
+    // (0x141dea740 result 2: the position stays). What Spark does next is not derived; the next leg starts there.
     private static (int X, int Y) Walk((int X, int Y) from, (int X, int Y) to, Func<int, int, bool>? walkable)
     {
         if (walkable is null) return to;
-        double vx = to.X - from.X, vy = to.Y - from.Y, len = Math.Sqrt(vx * vx + vy * vy);
         var last = from;
-        for (double along = 0.5; along < len + 0.25; along += 0.5)
+        foreach (var cell in Poe2Projectiles.LineCells(from, to))
         {
-            double u = Math.Min(1, along / len);
-            int cx = (int)Math.Round(from.X + vx * u), cy = (int)Math.Round(from.Y + vy * u);
-            if (!walkable(cx, cy)) return last;
-            last = (cx, cy);
+            if (!walkable(cell.X, cell.Y)) return last;
+            last = cell;
         }
         return to;
     }
