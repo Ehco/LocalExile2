@@ -266,6 +266,7 @@ public sealed partial class InstanceSessionPoe2
         if (HandleClientMessage(message, now) is { } wave87) return wave87;
         if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
         if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
+        if (InWorld && HandleGeal(message, now) is { } geal) return geal;      // /geal: a client Function (S→C 0x2ba)
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
             // The player's own action in progress and a direction the client does not let cancel it (Actor 0x141e5e000,

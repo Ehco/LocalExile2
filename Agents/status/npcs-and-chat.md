@@ -108,6 +108,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   monster's components and the NPC's under their `"<Id>@<level>"` monster type, on the player's team, with their 13 and
   17 options, and an option's `SetStateTo` on the NPC itself is sent (Finn's leaving line); regenerate
   `server-objects.json`, not seen live.
+  The server's call of an object's client Function (GEAL `CallOnClient`) is S→C `0x2ba` and an object's GEAL variables
+  S→C `0x304` (`InstanceGealPoe2`); Count Geonor's pre-fight Functions, the Countess' `interloper` and Delwyn's lines
+  are catalogued (`Poe2ClientFunctions`), but their triggers are server scripts, so only the `/geal <Function>` test
+  command sends them; not seen live ([poe2-npcs.md](../docs/poe2-npcs.md) "The server's call of a client Function").
   Finn in the Hunting Grounds and Freythorn: the "Summon Finn" points beside the ritual altars are served with the quest
   objects and bring him (Hunting Grounds: "Ominous Altars", which gives the quest and sends him off; Freythorn:
   "Freythorn", and after the King in the Mists the boss point's "The King in the Mists" and the reward). A voiced
