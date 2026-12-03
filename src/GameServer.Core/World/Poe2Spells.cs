@@ -126,6 +126,26 @@ public static class Poe2Spells
     /// <summary>A projectile speed for the spells not in <see cref="ProjectileSpeeds"/> (world units per second; ours).</summary>
     public const int DefaultProjectileSpeed = 1500;
 
+    /// <summary>A Projectiles.datc64 row's collision values: CollisionRadius (+0x3d, the projectile's Positioned
+    /// object_size, written by the clone 0x141b2bcf2) and UseTargetLocation (+0x3c, the action's vtable +0xa88,
+    /// 0x141b22010: a fan aims at the target's distance instead of 150 units).</summary>
+    public sealed record ProjectileRow(string Id, int CollisionRadius, bool UseTargetLocation);
+
+    /// <summary>The Projectiles rows of the spells whose projectile is known by name (as <see cref="ProjectileSpeeds"/>).</summary>
+    public static readonly IReadOnlyDictionary<string, ProjectileRow> ProjectileRows = new Dictionary<string, ProjectileRow>
+    {
+        ["SparkPlayer"] = new("Metadata/Projectiles/Spark", 1, true),                    // row 17
+        ["FireballPlayer"] = new("Metadata/Projectiles/Fireball", 2, false),             // row 0
+        ["FrostboltPlayer"] = new("Metadata/Projectiles/FrostBolt", 2, false),           // row 207
+        ["BallLightningPlayer"] = new("Metadata/Projectiles/BallLightningPlayer", 2, false), // row 111
+        ["BonestormPlayer"] = new("Metadata/Projectiles/BoneSpikePlayer", 2, false),     // row 1667
+    };
+
+    /// <summary>The collision radius of a projectile whose Projectiles row is not known: the object_size of
+    /// Metadata/Projectiles/Projectile.ot (Positioned, 1), which every player projectile row inherits; the row's own
+    /// CollisionRadius replaces it on the client, so for these spells it is not derived.</summary>
+    public const int BaseProjectileCollisionRadius = 1;
+
     /// <summary>The cast range of a spell aimed at the ground and of a projectile without projectile_maximum_range_override
     /// (cells; ours).</summary>
     public const int DefaultRange = 70;

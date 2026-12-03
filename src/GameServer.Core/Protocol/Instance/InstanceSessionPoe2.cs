@@ -585,6 +585,10 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The step (cells) at which a bolt's flight is checked against the monsters.</summary>
     public const double FlightStep = 0.5;
 
+    // The earlier touch: a monster within ProjectileWidth of the point (ProjectileGeometry off).
+    private static bool WithinProjectileWidth((double X, double Y) m, double bx, double by) =>
+        (m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth;
+
     // The bolts that have left by now: each flies from where the player stood at its release towards its aim, and
     // strikes the first live monster it passes within ProjectileWidth, where that monster is when the bolt gets there.
     private void ReleaseBolts(double now)
@@ -605,8 +609,8 @@ public sealed partial class InstanceSessionPoe2
                 for (int i = 0; i < _monsters.Count && struck is null; i++)
                 {
                     if (_monsterLife[i] <= 0) continue;
-                    var m = MonsterPosition(i, t);
-                    if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) struck = i;
+                    if (ProjectileGeometry ? ProjectileTouches(i, ((int)Math.Round(bx), (int)Math.Round(by)), Poe2Spells.BaseProjectileCollisionRadius, t)
+                        : WithinProjectileWidth(MonsterPosition(i, t), bx, by)) struck = i;
                 }
                 if (struck is not int hit) continue;
                 Provoke(hit);

@@ -44,8 +44,9 @@ Out:
   "chains": [[[{"clip": "timeline|clip", "min_duration", ..., "hand": 1|2|3 when the part names one}, ...] per chain
   part (`then`)], ...],
   "stanceParents": {ACT file: {stance: parent stance}},
-  "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...]}} (lock: the clip's
-  lock_cancelling windows, within which the client does not let another action cancel this one),
+  "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...], "contactAt": [x, y, z]}}
+  (lock: the clip's lock_cancelling windows, within which the client does not let another action cancel this one;
+  contactAt: the first contact event's model-space "position", where a projectile skill's projectiles start),
   "gaps": [...].
 Nothing is guessed: what this cannot resolve is listed in "gaps".
 """
@@ -386,7 +387,15 @@ def clip_timing(timeline, clip):
     for e in events:
         if e.get("name") == "lock_cancelling" and not isinstance(e.get("end_time"), (int, float)):
             GAPS.append({"where": f"{timeline}|{clip}", "reason": "a lock_cancelling event without an end_time"})
-    return {"length": end - begin, **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {})}, None
+    # Where the contact is (model space, world units): the StandardEventType's "position", which the client's projectile
+    # contact (0x141b193e3) reads as the event's +0x48 vector, turns by the caster's facing and adds to its cell centre
+    # when the skill has projectile_uses_contact_position (0x141b19860 → 0x141b19bd0). The first timed contact's.
+    first = min((e for e in events if e.get("name") == "contact" and isinstance(e.get("time"), (int, float))),
+                key=lambda e: float(e["time"]), default=None)
+    at = first.get("position") if first is not None else None
+    contact_at = [float(v) for v in at] if isinstance(at, list) and len(at) == 3 else None
+    return {"length": end - begin, **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {}),
+            **({"contactAt": contact_at} if contact_at is not None else {})}, None
 
 
 # ---- main ---------------------------------------------------------------------------------------------------------

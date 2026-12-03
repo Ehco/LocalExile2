@@ -1227,8 +1227,13 @@ and can require explicit recipes.
   server's estimate on the client's own cell of it (PORTING-POE2.md, "Monster positions on the client's view").
   Spark's sparks fly the client's own wandering paths (the client seeds each from the action sequence, the spark's
   clone index, the repeats and the player's id, so the server draws the same legs), each with its own hit list cleared
-  every 660 ms; the generator and geometry match the client's code under an emulator, not yet seen live. The spawn cell
-  (the hand) and the fan between sparks are not derived yet (PORTING-POE2.md, "Spark's sparks").
+  every 660 ms; the generator and geometry match the client's code under an emulator, not yet seen live. The player's
+  spell projectiles (sparks included) now start where the client starts them (the clip's contact position turned by
+  the player's facing: 65 units ahead for Spark), fan as the client fans them (atan(60 / distance) between
+  neighbours), step cell by cell along the client's line and strike a monster by the client's touch test (its
+  ObjectSize plus the projectile's CollisionRadius) instead of a 4-cell width; the wand and bow projectiles use the
+  same touch test. Fan steps, facings and stepped cells match the client's code under an emulator; not yet seen live
+  (`Game_POE2_PROJECTILE_GEOMETRY`, PORTING-POE2.md, "Projectile flight and collision").
   The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
   distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
   (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.
