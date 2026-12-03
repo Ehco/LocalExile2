@@ -291,6 +291,7 @@ public sealed class Poe2MonsterSkills
         {
             Basic = cooldown == 0,
             Animation = s.Animation,
+            MeleeAction = a == "melee",
             FromReach = fromReach,
             SummonVariety = s.Summon?.Variety,
             SummonCount = s.Summon?.Count ?? 0,
@@ -366,6 +367,9 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     public string? Animation { get; init; }
     /// <summary>The variety's own melee (MonsterVarieties' attack effect): the generic swing plays it.</summary>
     public bool Generic { get; init; }
+    /// <summary>The client plays it with the Melee action class (ActiveSkills "melee", ActionTypes 28, vtable 0x14321e7c0),
+    /// whose swing plays a queued hit for each target its own sweep reaches (0x141a16550 → 0x141a162a0 → 0x14197d6b0).</summary>
+    public bool MeleeAction { get; init; }
     /// <summary>Used from the monster's melee reach: <see cref="MaxCells"/> is added to it (a melee, a slam).</summary>
     public bool FromReach { get; init; }
     public string? SummonVariety { get; init; }
