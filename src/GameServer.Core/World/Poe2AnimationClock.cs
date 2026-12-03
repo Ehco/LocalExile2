@@ -114,6 +114,63 @@ public static class Poe2AnimationClock
     /// <summary>The world units per grid cell the melee code converts with (0.092 = 1 / 10.87 at 0x141a2ede8).</summary>
     public const double CellsPerUnit = 0.092;
 
+    /// <summary>The world units of one grid cell the other way (10.869565 at 0x14362334c: a cell's centre, 0x1421a3680,
+    /// and the melee range, 0x141a18e60).</summary>
+    public const double UnitsPerCell = 10.8695650100708;
+
+    /// <summary>
+    /// What the melee range R of a swing depends on besides its pattern (0x141a18e60, the Melee action's vtable +0x800):
+    /// the actor's scale (Positioned data +0x74, which the Monster component sets to MonsterVarieties ModelSizeMultiplier /
+    /// 100 at 0x141da101e, times Positioned +0x474, 1 unless the creation data's flag 0x20 sends a scale, which the server
+    /// does not), the attacker's object size and the target's body (Poe2ClientReach.Body).
+    /// </summary>
+    public readonly record struct Reach(double ActorScale, int AttackerSize, Poe2ClientReach.Body Target)
+    {
+        /// <summary>A monster of scale 1 and size 0 swinging at the player.</summary>
+        public static readonly Reach Default = new(1, 0, Poe2ClientReach.Player);
+    }
+
+    /// <summary>
+    /// The melee range R (cells) of a monster's swing whose damage pattern has <paramref name="patternLength"/> world units,
+    /// 0x141a18e60 as the swing driver 0x141a1ade0 calls it (r8b 1). Monster.ot's Stats set use_melee_pattern_range,
+    /// scale_melee_range_to_actor_scale and melee_swing_not_scaled_by_area_modifiers for every monster, so:
+    /// <list type="number">
+    /// <item>use_melee_pattern_range (stat key 0x2355): the pattern's length (+0x24) / 10.87 plus
+    /// virtual_main_hand_total_attack_distance_+ (0x2361 for the main hand, action +0x395 set; 0x2360 the off hand). That
+    /// virtual stat (0x1423255c0) sums only conditional range stats (melee_range_+, the weapon-type and the
+    /// killed-recently / fortified / frenzy / dual-wield / shield / nearby-enemies range stats); no Act 1 variety's mods and no
+    /// monster kit skill of the data carries one, so it is 0 here;</item>
+    /// <item>melee_swing_not_scaled_by_area_modifiers (0x4356): no area scaling;</item>
+    /// <item>plus the attacker's object size (Positioned +0x1f8), unless its MonsterVarieties row's byte +0x2cd is set
+    /// (0x141a18eb7, through the Monster component +0x18 → +0x10): it is for every Act 1 variety, so nothing is added;</item>
+    /// <item>scale_melee_range_to_actor_scale (0x2356): times the actor's scale;</item>
+    /// <item>with a Monster component and a target whose body (the larger of its two sizes) is larger than its targeting
+    /// size (the player: 4 against 3), at least body + the attacker's larger size − targeting size + 2 (0x141a19050).</item>
+    /// </list>
+    /// </summary>
+    public static double MeleeRange(double patternLength, Reach reach)
+    {
+        double range = (float)(patternLength / UnitsPerCell) * reach.ActorScale;
+        var t = reach.Target;
+        if (t.Size > t.TargetingSize) range = Math.Max(range, t.Size + reach.AttackerSize - t.TargetingSize + 2);
+        return range;
+    }
+
+    /// <summary>
+    /// The facing a monster's swing sweeps from (the swing state's +0x18/+0x1c, action +0x438, set by 0x141a15a20): the
+    /// 0x1c8's target cell minus the attacker's cell, scaled to the attacker's melee maximum distance (vtable +0x808,
+    /// 0x141a18c20: main_hand_maximum_attack_distance + melee_strike_bonus_attack_distance; the object size is not added
+    /// when the MonsterVarieties byte +0x2cd is set) over its length, each axis floor(x·k + 0.5) (0x14016cb70). The
+    /// hand's maximum distance is taken as the variety's MaximumAttackDistance, as Poe2ClientReach does.
+    /// </summary>
+    public static (double X, double Y) SwingFacing((int X, int Y) toTarget, int maximumAttackDistance)
+    {
+        double length = Math.Sqrt((double)toTarget.X * toTarget.X + (double)toTarget.Y * toTarget.Y);
+        if (length <= 0 || maximumAttackDistance <= 0) return toTarget;
+        float k = (float)(maximumAttackDistance / length);
+        return (Math.Floor(toTarget.X * k + 0.5f), Math.Floor(toTarget.Y * k + 0.5f));
+    }
+
     /// <summary>
     /// Why the server cannot time a damage pattern, or null when <see cref="SweepProgress"/> ports it. The swing driver
     /// 0x141a1ade0 dispatches on the pattern's shape (+0): 2 Circle → 0x141a1c290 → PushSwingCircle 0x141a2eaa0, 0 Cone and
@@ -124,15 +181,15 @@ public static class Poe2AnimationClock
     {
         { Angle: <= 0, Shape: "Circle" or "Cone" } => $"{p.Shape} with no angle",
         { Shape: "Circle", Direction: "Left" or "Right" } => null,
-        { Shape: "Cone", Direction: "Left" or "Right", Width: 0 } => null,
         // 0x141a19ad0: m = min(width·0.092, R·sin(angle/2) − 1), R' = R / (1 − m / (R·sin(angle/2))), the apex moved back by
-        // R' − R: it needs the range R.
-        { Shape: "Cone", Direction: "Left" or "Right" } =>
-            "Cone with a width (its apex moves back by the melee range R, 0x141a19ad0; R is 0x141a18e60, not ported)",
+        // R' − R, R the melee range (MeleeRange).
+        { Shape: "Cone", Direction: "Left" or "Right" } => null,
+        // 0x141a1bbb0: a segment pushed forward from the actor's cell by R·p, tested against the target's square (RectangleProgress).
+        { Shape: "Rectangle", Direction: "Forward" } => null,
         // Forward: a Cone covers its whole sector from its first call (0x141a1b6db), a Circle grows its ring to R·p
-        // (0x141a2f018), a Rectangle its segment to R·p forward (0x141a1bd28): all need the range R (0x141a18e60).
-        { Direction: "Forward" } => $"{p.Shape}/Forward (it reaches by the melee range R, 0x141a18e60: not ported)",
-        { Shape: "Rectangle" } => $"Rectangle/{p.Direction} (its segment test 0x141a2e480 is not read)",
+        // (0x141a2f018, the ring test not read).
+        { Direction: "Forward" } => $"{p.Shape}/Forward (its ring or sector test is not read)",
+        { Shape: "Rectangle" } => $"Rectangle/{p.Direction} (its lateral line, 0x141a1be01, is not ported)",
         _ => $"{p.Shape}/{p.Direction} is not ported",
     };
 
@@ -154,10 +211,13 @@ public static class Poe2AnimationClock
     /// server's monsters are not mirrored. The scale is the action's +0x588 (0x141a18e21).
     /// </summary>
     public static double? SweepProgress(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target,
-        double scale = 1)
+        double scale = 1, Reach? reach = null)
     {
         if (Unported(p) is not null) return null;
         if (facing.X == 0 && facing.Y == 0) facing = target;
+        var r = reach ?? Reach.Default;
+        if (p.Shape == "Rectangle")
+            return RectangleProgress(p, facing, target, MeleeRange(p.Length, r), scale, r.Target.TargetingSize);
         double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), centre = p.Rotation + baseAngle;
         var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
         var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
@@ -165,13 +225,93 @@ public static class Poe2AnimationClock
         if (p.Shape == "Circle")
             (cx, cy) = (Math.Truncate((ox + lx) * CellsPerUnit), Math.Truncate((oy + ly) * CellsPerUnit));
         else
-            (cx, cy) = (Math.Floor((ox + lx) * CellsPerUnit + 0.5), Math.Floor((oy + ly) * CellsPerUnit + 0.5));
+        {
+            // 0x141a19ad0: a cone with a width has its apex moved back along the centre line, by R' − R with
+            // m = min(width·0.092, R·sin h − 1) and R' = R / (1 − m / (R·sin h)) (the cone's sides then pass the width's
+            // ends at the range). With width 0, m = 0 and the apex stays.
+            double ax = (ox + lx) * CellsPerUnit, ay = (oy + ly) * CellsPerUnit;
+            if (p.Width > 0)
+            {
+                double range = MeleeRange(p.Length, r), side = range * Math.Sin(p.Angle / 2);
+                double m = Math.Min(p.Width * CellsPerUnit, side - 1);
+                double back = range / (1 - m / side) - range;
+                var (bx, by) = Rotate(0, -back, centre + Math.PI);
+                (ax, ay) = (ax + bx, ay + by);
+            }
+            (cx, cy) = (Math.Floor(ax + 0.5), Math.Floor(ay + 0.5));
+        }
         double tx = target.X - cx, ty = target.Y - cy;
         if (tx == 0 && ty == 0) return 0;
         double bearing = Math.PI - Math.Atan2(tx, ty), half = p.Angle / 2;
         double from = p.Direction == "Left" ? Wrap(bearing - (centre - half)) : Wrap(centre + half - bearing);
         double progress = from / p.Angle;
         return progress <= 1 ? progress : null;
+    }
+
+    /// <summary>
+    /// The sweep progress (0..1) at which a Forward Rectangle pattern first touches a target (cells from the actor's cell),
+    /// or null when it never does. 0x141a1bbb0 (not mirrored, direction Forward): b = π − atan2(facing), c = rotation + b,
+    /// f = the unit of R(c)·(0, −L) with L = R × 10.87 world units (R the melee range, <see cref="MeleeRange"/>); the actor's
+    /// cell centre O = (cell + 0.5) × 10.87 (0x1421a3680); S = R(c)·offset·scale + R(b)·local_offset·scale. A call with the
+    /// progress range [p0, p1] tests the segment from O + S + f·L·p0 to O + S + f·L·p1 with the pattern's width (+0x20)
+    /// (0x141a2e480, everything × 0.092 into cells): a quad of the segment ± n·width/2 (n = (−u.y, u.x), u the segment's
+    /// unit; none when it is shorter than 1e-4), whose bounding box picks the candidates (0x14016cd20), each kept by a
+    /// separating-axis test (0x141a2e860) against the square of half side T (the target's targeting size, Positioned
+    /// +0x1fa) round its cell (+0x444, not its centre) on the x, y, u and n axes (0x141535550 projects the corners;
+    /// touching counts). The calls' ranges follow each other, so the first one that touches the target is the one whose
+    /// sweep from 0 first reaches it.
+    /// </summary>
+    public static double? RectangleProgress(Poe2AnimationClips.Pattern p, (double X, double Y) facing, (double X, double Y) target,
+        double range, double scale, int targetSize)
+    {
+        double baseAngle = Math.PI - Math.Atan2(facing.X, facing.Y), centre = p.Rotation + baseAngle;
+        double length = range * UnitsPerCell;
+        var (vx, vy) = Rotate(0, -length, centre);
+        double norm = Math.Sqrt(vx * vx + vy * vy);
+        if (norm <= 0) return null;
+        (double X, double Y) f = (vx / norm, vy / norm);
+        var (ox, oy) = Rotate(p.Offset[0] * scale, p.Offset[1] * scale, centre);
+        var (lx, ly) = Rotate(p.LocalOffset[0] * scale, p.LocalOffset[1] * scale, baseAngle);
+        double sx = 0.5 * UnitsPerCell + ox + lx, sy = 0.5 * UnitsPerCell + oy + ly;
+        double half = p.Width * CellsPerUnit / 2;
+        bool Touches(double progress)
+        {
+            (double X, double Y) a = (sx * CellsPerUnit, sy * CellsPerUnit);
+            (double X, double Y) b = ((sx + f.X * length * progress) * CellsPerUnit, (sy + f.Y * length * progress) * CellsPerUnit);
+            double dx = b.X - a.X, dy = b.Y - a.Y, d = Math.Sqrt(dx * dx + dy * dy);
+            if (d <= 1e-4) return false;
+            (double X, double Y) u = (dx / d, dy / d), n = (-u.Y, u.X);
+            (double X, double Y)[] quad = [(a.X + n.X * half, a.Y + n.Y * half), (a.X - n.X * half, a.Y - n.Y * half),
+                (b.X - n.X * half, b.Y - n.Y * half), (b.X + n.X * half, b.Y + n.Y * half)];
+            (double X, double Y)[] square = [(target.X + targetSize, target.Y + targetSize), (target.X - targetSize, target.Y + targetSize),
+                (target.X - targetSize, target.Y - targetSize), (target.X + targetSize, target.Y - targetSize)];
+            foreach (var axis in ((double X, double Y)[])[(1, 0), (0, 1), u, n])
+            {
+                var (qMin, qMax) = Project(quad, axis);
+                var (tMin, tMax) = Project(square, axis);
+                if (qMax < tMin || tMax < qMin) return false;
+            }
+            return true;
+        }
+        if (!Touches(1)) return null;
+        double lo = 0, hi = 1;
+        for (int i = 0; i < 40; i++)
+        {
+            double mid = (lo + hi) / 2;
+            if (Touches(mid)) hi = mid; else lo = mid;
+        }
+        return hi;
+    }
+
+    static (double Min, double Max) Project((double X, double Y)[] corners, (double X, double Y) axis)
+    {
+        double min = double.MaxValue, max = double.MinValue;
+        foreach (var c in corners)
+        {
+            double v = c.X * axis.X + c.Y * axis.Y;
+            (min, max) = (Math.Min(min, v), Math.Max(max, v));
+        }
+        return (min, max);
     }
 
     static (double X, double Y) Rotate(double x, double y, double a) =>

@@ -7864,19 +7864,42 @@ Switches: `Game_POE2_ANIMATION_CLOCK` (on; `0` restores the averaged `contactMs`
   (its melee trail 521–611 ms; the averaged `contactMs` was 604). Fungal zombies (attack_01, Cone Left, rotation −27°,
   142°): the target straight ahead at p 0.690, 0.5837 of the clip, 797 ms (trail 716–824 ms); attack_02 (Right) 814 ms.
   Fungal rattlers: sword(_shield)_01 787 ms, _02 698 ms.
-- **The range R** (`0x141a18e60`, the action's vtable +0x800), which the Forward shapes and a cone's width need: with
-  `use_melee_pattern_range` (client stat key 0x2355 = Stats row 9044 + 1) length / 10.87 + `virtual_main_hand` (0x2360)
-  or `off_hand_total_attack_distance_+` (0x2361); else vtable +0x808 (`0x141a18c20`): `main_hand`/`off_hand_maximum_
-  attack_distance` (0x4cd / 0x4ce) + `melee_strike_bonus_attack_distance` (0x26fc); then × the area modifier / 100
-  (`0x14197cec0`) unless `melee_swing_not_scaled_by_area_modifiers` (0x4356), and the actor scale with
-  `scale_melee_range_to_actor_scale` (0x2356, `0x141a19100`). Monster melee skills (MeleeAtAnimationSpeed) do not set
-  `use_melee_pattern_range`, so R is the actor's attack distance stats, which the server does not model.
-- **Forward and Rectangle (not ported).** A Forward Cone covers its whole sector from its first call (`0x141a1b6db`); a
-  Forward Circle tests the ring [lerp(width', R, p0), R·p1] (`0x141a2f018`, width' = scaled width / 10.87); a Rectangle
-  (`0x141a1bbb0`, world units: L = R × 10.87 along f = R(c)·(0, −1)) is a segment from origin + S + f·L·p0 to
-  origin + S + f·L·p1 with the pattern's width (Forward), or a lateral line from −w/2 + w·p0 to −w/2 + w·p1 across the
-  middle of the box (Left; Right mirrored) of thickness 1, S = R(c)·offset·scale + R(b)·local_offset·scale, all handed to
-  `0x141a2e480` (not read).
+- **The range R** (`0x141a18e60`, the action's vtable +0x800; ported as `Poe2AnimationClock.MeleeRange`), which the
+  Forward shapes and a cone's width need: with `use_melee_pattern_range` (client stat key 0x2355) the pattern's length
+  (+0x24) / 10.87 + `virtual_main_hand_total_attack_distance_+` (0x2361 when the action's +0x395, "main hand", is set;
+  `virtual_off_hand_…` 0x2360 else); else vtable +0x808 (`0x141a18c20`): `main_hand`/`off_hand_maximum_attack_distance`
+  (0x4cd / 0x4ce) + `melee_strike_bonus_attack_distance` (0x26fc); then × the area modifier / 100 (`0x14197cec0`)
+  unless `melee_swing_not_scaled_by_area_modifiers` (0x4356); + the attacker's object size (Positioned +0x1f8) unless
+  its MonsterVarieties byte +0x2cd is set (`0x141a18eb7`, read through the Monster component +0x18 → +0x10; set for
+  every Act 1 variety); × the actor scale with `scale_melee_range_to_actor_scale` (0x2356: Positioned data +0x74 ×
+  Positioned +0x474); and, for an attacker with a Monster component, at least the target's body + the attacker's
+  size − the target's targeting size + 2 when that body is larger than the targeting size (the player: size + 3,
+  `0x141a19050`). **This corrects the note that monsters do not set `use_melee_pattern_range`:** Monster.ot's Stats set
+  it, `scale_melee_range_to_actor_scale` and `melee_swing_not_scaled_by_area_modifiers` for every monster (only
+  `MonsterIgnoreMeleePatternRange.ot` clears it). So a monster's R is its pattern's length / 10.87 × its
+  ModelSizeMultiplier / 100 (the Monster component writes it to Positioned data +0x74, `0x141da101e`; +0x474 is 1
+  unless the Positioned creation data's flag 0x20 sends a scale, which the server does not), at least size + 3 against
+  the player. The virtual stat (`0x1423255c0`, registered by `0x1400b3d60`) is a sum of conditional range stats only
+  (melee_range_+, main_hand_weapon_range_+, melee_weapon_range_+, the weapon-type table `0x14444e430`, killed-recently,
+  fortified, max-frenzy, one-handed, two-handed, dual-wielding, shield, five-nearby-enemies, projectile-hit-recently);
+  no Act 1 variety's mods carry one (`MonsterVarieties` Mods, Mods2 and the rest), so it is 0 for them.
+- **The swing's facing** (`0x141a15a20`, vtable +0x818): the action's +0x438 (the swing state's +0x18) is the 0x1c8's
+  target cell (+0x150/+0x154) less the actor's cell, scaled to (vtable +0x808 + the object size unless +0x2cd) / its
+  length and rounded floor(x + 0.5) per axis (`0x14016cb70`); +0x430 is the actor's cell. The sweeps turn from this
+  rounded vector (`Poe2AnimationClock.SwingFacing`, the hand's maximum distance taken as MaximumAttackDistance).
+- **Forward Rectangle (ported, `Poe2AnimationClock.RectangleProgress`).** `0x141a1bbb0` (Forward, not mirrored):
+  L = R × 10.87 world units, f = the unit of R(c)·(0, −L), the cell centre O = (cell + 0.5) × 10.87 (`0x1421a3680`),
+  S = R(c)·offset·scale + R(b)·local_offset·scale; a call with [p0, p1] hands `0x141a2e480` the segment
+  O + S + f·L·p0 → O + S + f·L·p1 and the width (+0x20). There, everything × 0.092 into cells, a segment under 1e-4 is
+  skipped, the quad is the segment ± n·width/2 (n = (−u.y, u.x)), its bounding box picks candidates (`0x14016cd20`)
+  and `0x141a2e860` keeps one whose square of half side T (targeting size +0x1fa) round its cell (+0x444: the cell,
+  not its centre) overlaps the quad on the x, y, u and n axes (a separating-axis test, `0x141535550` projecting the
+  corners; touching counts). The progress ranges of successive calls follow each other, so the hit is the progress at
+  which the sweep from 0 first touches the target. The Rotten Wolf's attack_02 (156.069 units, 121.387 wide, scale
+  0.9): R = 12.92 cells, a player 4 cells ahead is touched at 1.5 / 12.92 = 0.116 of the sweep, 223 ms into the 866 ms
+  clip. A lateral (Left/Right) Rectangle crosses the box with a line of thickness 1 (`0x141a1be01`): not ported.
+- **A Cone with a width (ported).** As read before (`0x141a19ad0`), the apex moves back by R' − R along the centre line,
+  now with R known; Forward Cones and Circles (`0x141a1b6db`, the ring `0x141a2f018`) stay gaps.
 
 **Released effects (a hit that lands after the contact).** Some casts release something at their contact that hits
 later; the contact is then the release, not the hit. Live 2026-11-30 (logs\gateway.log, 19:15): the Vile Hag
@@ -8263,9 +8286,13 @@ over). A swing timed by its clip's `contact` event sends it queued instead (next
 **Monster hits on the client's contact frame (2026-12-01).** Measured on the live session of 2026-12-01
 (`logs/combat-client-20261201b.log`: poe2-hit-timing.js and poe2-pool-observe.js; `logs/gateway.log`), static work on
 Steam build 26744644. Code: `InstanceSessionPoe2.AnimationClock.cs` (`DefaultMeleeKey`, `MonsterHitSync`,
-`QueuedHitLeadSeconds`, `ClockedHit`, `QueuesHit`), `Monsters.cs` and `MonsterSkills.cs` (the plain and the kit melee),
-`InstanceSkillsPoe2.ActionHit` (`applyNow`). Tests: `MonsterHitSyncPoe2Tests`. Offline check:
-`scripts/re/poe2/monster_hit_sync_check.py`.
+`QueuedHitLeadSeconds`, `ClockedHit`, `ClientPlaysQueued`, `QueuesHit`), `Monsters.cs` (`MeleeHitOnPlayer`,
+`DeferredDamage`, `DeferredDamageLeadSeconds`, `RefreshPlayerPools`) and `MonsterSkills.cs` (the plain and the kit
+melee), `Poe2AnimationClock` (`MeleeRange`, `SwingFacing`, `RectangleProgress`, the wide cone), `Poe2MonsterSkills`
+(`MonsterMove.MeleeAction`), `InstanceSkillsPoe2.ActionHit` (`applyNow`). Tests: `MonsterHitSyncPoe2Tests`,
+`Poe2AnimationClockTests`. Offline checks: `scripts/re/poe2/monster_hit_sync_check.py` and the per-skill audit
+`scripts/re/poe2/monster_hit_timing_audit.py`. Data: `monster_varieties.py` writes `modelSizeMultiplier` (rerun it;
+without it the scale is 1).
 - *The plain melee had no clip.* 177 of the 250 varieties with a melee in monster-varieties.json attack with a
   GrantedEffects row that has no Animation (the ActiveSkills `melee` rows 1195–1199). `animation_clips.py` leaves such
   rows out of a variety's `skills`, so the server found no ACT key: a clock gap, timed by the averaged `contactMs` (a
@@ -8276,13 +8303,27 @@ Steam build 26744644. Code: `InstanceSessionPoe2.AnimationClock.cs` (`DefaultMel
   `AnimationKeyOf` now gives the attack effect the `Melee` key, so these swings are timed by their clip (its contact
   event, else its sweep).
 - *The client's queue.* The 0x1cd handler `0x141e56ae0` applies a hit at once when the kind's bit 0 (hit `+0x98`) is
-  set. Otherwise (`0x141e56ccb`) it inserts the hit into the attacker's Actor `+0x288` (0xe0-byte entries), sorted by
-  sequence `+0x90`, detach index `+0x92`, part and count `+0x93` and target `+0x94`. `0x14197d780` plays the entries of
-  the action's sequence and index whose count is at most the action's hit counter (`+0x141`, then incremented): this is
-  the action's hit, called from `0x141a487a0` (the contact-event path, in the attack actions' vtables) and from the damage
-  pattern's step (`0x141a20110`, after `0x14197d6b0` for each target). The action's end (`0x141e53890`) and its detached
-  clone's removal (`0x141e5a7c0`) play what is left, each through `0x141e57020` and the Actor's vtable `+0x320`. A queued
-  hit that arrives after its action's contact therefore waits for the action's end.
+  set. Otherwise (`0x141e56ccb`) it inserts a copy of the hit (`0x141e6cd90`) into the attacker's Actor `+0x288`
+  (0xe0-byte entries), kept sorted by sequence `+0x90`, detach index `+0x92` and the low five bits of `+0x93` (the
+  count; the compare `0x141993040` ignores the target). Two players:
+  - `0x14197d780` (the action's hit) takes the equal range of the action's sequence, index and hit counter (`+0x141`;
+    lower and upper bound `0x141e6d0d0` / `0x141e6d1a0`), plays every entry of it for every target (`0x141e56e20`) and
+    increments the counter. It is called from `0x141a487a0` (the contact-event path, vtable `+0x7b0` of the Melee class
+    `0x14321e7c0` and the other attack actions) and from many skills' own steps.
+  - `0x14197d6b0` (one target) looks the same key up with the target `+0x94` too (`0x14198d720`, which refuses while
+    the Actor is already playing that key, `+0x9b0`), plays that one entry through the Actor's vtable `+0x318` and
+    removes it, leaving the counter. The Melee class reaches it from its sweep: the swing driver (`0x141a1ade0`, the
+    `+0x418` interface) hands each pattern the frame's progress range; the shape functions (Circle `0x141a2eaa0`, Cone
+    `0x141a1b5d0`, Rectangle `0x141a1bbb0`, Crescent `0x141a1c350`) collect the entities their shape takes and give each
+    to `0x141a166c0`, which records it once per pattern (`0x141a17b60`, an 0x18-byte entry, `+0xe` set once handled)
+    and calls vtable `+0x838` (`0x141a16550`) → `+0x840` (`0x141a162a0`) → `0x141a4d810` (the base action's `+0x480`)
+    → `0x14197d6b0`, twice for a swing with both hands (`0x141a4ecb0` = 3).
+  So a swept swing's queued hit plays in the frame the client's own sweep takes the player, and a contact-timed one at
+  the contact; a queued hit its action never reaches (the sweep missed, or it came after the contact) waits for the
+  action's end (`0x141e53890`) or its detached clone's removal (`0x141e5a7c0`), each through `0x141e57020` and the
+  Actor's vtable `+0x320`. **This corrects the earlier note** that `0x141a20110` is the damage pattern's step: that
+  function (only caller `0x14159f810`, one skill's) queries a square round a cell (`0x141a41d90`), plays `0x14197d6b0`
+  for each entity in it and then `0x14197d780`; `0x141a1fcf0` (caller `0x14159f5f0`) is its sibling.
 - *Why the opt-in was early.* `Game_POE2_MONSTER_HIT_SYNC=1` sent the hit with the swing's 0x1c8 as kind 0x11 with
   sequence 0xffff. Bit 0 was set, so the client applied it on arrival, about 0.7 s before the strike.
 - *What was off live.* Of 870 monster actions, 280 were not current when StartAction returned: the client asked Run,
@@ -8293,25 +8334,59 @@ Steam build 26744644. Code: `InstanceSessionPoe2.AnimationClock.cs` (`DefaultMel
   averaged contact) came a median 61 ms after its contact (n 3; 65 max). The sling's shots arrived 126–136 ms after the
   release, which is their flight (14–30 cells at 207 cells/s, in whole frames).
 - *The rule now* (`MonsterHitSync`, on; `Game_POE2_MONSTER_HIT_SYNC=0` turns it off). A melee swing at the player that
-  its clip times by a `contact` event decides its hit (reach, evasion, block, damage) two server frames before the
-  contact and sends the 0x1cd queued: kind 0x10, with the swing's sequence. The client handles a frame's messages before
-  it advances its animations, and a clip started in a frame already advances in that frame. So the contact event can
-  fire one frame earlier than the server's count says (live: the events fired 0–8 ms before their clip time, counted
-  from the 0x1c8's read), and a hit read two frames ahead is queued before it. The client then plays the flinch, the
-  sound and the stun at its own contact frame, however late it started the swing. The life update goes with the hit:
-  two frames before the contact when the swing started at once. Swept swings (no `contact` event), throws and the gap
-  fallbacks keep kind 0x11 at the server's contact. The pattern's step plays a sweep's queued hits, and its frames were
-  not measured, so a queued hit could miss it and wait for the action's end.
-- *Offline check* (`monster_hit_sync_check.py logs/combat-client-20261201b.log`). For the contact-timed plain melee in
-  that log (the Werewolf Prowlers, n 3), the hit went from a median 61 ms after the client's contact to 0, with none
-  stuck. `logs/hit-timing-session3.log` gives the same (67 → 0). The log's other monsters are swept or kit swings.
+  its clip times by a `contact` event, or that the Melee class times by its damage pattern's sweep
+  (`ClientPlaysQueued`; a kit move only when its ActiveSkills row is `melee`, `MonsterMove.MeleeAction`), decides its hit
+  (reach, evasion, block, damage) two server frames before that moment and sends the 0x1cd queued: kind 0x10, with the
+  swing's sequence. The client handles a frame's messages before it advances its animations, and a clip started in a
+  frame already advances in that frame; an event fires in the frame whose advance crosses it. So the contact event or
+  the sweep can come up to a client frame earlier than the server's count (live: contact events 0–28 ms before their
+  clip time counted from the 0x1c8's read; the "rate ~1.03" of the swept monsters' trails below is the same step, not a
+  rate), and a hit read two frames ahead is queued before it. The client then plays the flinch, the sound and the stun
+  at its own contact or sweep, however late it started the swing. Throws and the gap fallbacks keep kind 0x11 at the
+  server's contact (a throw's hit belongs to the shot's clone; where the client's projectile plays a queued hit was not
+  found).
+- *The life update* (`DeferredDamage`, on; `Game_POE2_MONSTER_HIT_DAMAGE_AT_STRIKE=0` sends it with the hit again). It
+  cannot ride in the hit: the 0x1cd carries no amount (reader `0x1419a3de0`: flags, kind, sequence, detach index,
+  part/count, the `0x80` u32, miss, target, the build-up bytes), and the 0x1cf handler (`0x141d9c120` →
+  `0x141d965e0`) sets the pool when it is read, queued hits or not. Sent with the queued hit it dropped the life two
+  frames before the strike. The damage's messages (energy shield, life, ailments, death screen) now go one server frame
+  before the server's strike (`DeferredDamageLeadSeconds`: the client's clip runs up to a client frame ahead of the
+  server's count, so that frame is read in the client's strike frame), the pools re-read when they go out
+  (`RefreshPlayerPools`: a later hit may have taken more).
+- *Offline check* (`monster_hit_sync_check.py logs/combat-client-20261201b.log`; a sweep's moment is the model placed
+  on the client's clock by the clip's `melee_trail` event, the player straight ahead). The contact-timed plain melee
+  (the Werewolf Prowlers, n 3): the hit from a median 61 ms after the client's contact to 0, none stuck. The swept
+  plain melee (fungal zombies, n 6): from 17 ms after the client's sweep (started at once, n 4) and 268–302 ms before it
+  (walked in, n 2) to 0, none stuck. The life update against the client's moment, swings started at once: with the
+  queued hit −19 ms median (−15 to −33), in the server's strike frame +47 (31–51), one frame before it +14 (0 to 18).
+  `logs/hit-timing-session3.log`: hits 67 → 0 (prowler) and −119 → 0 (a walked-in zombie), the life −35 → −2.
+- *The Werewolf Prowler's 760 ms* (settled). Before the Melee key, its plain melee was a clock gap timed by the averaged
+  `contactMs` 727; the server sends a hit in the first frame at or after its deadline, frames 33 ms apart from the
+  0x1c8's, so 727 went out in frame 23 at 759 ms (frame 22 is 726). The client read it 753–755 ms after the 0x1c8
+  (attack_01's contact fired at 689–693): that is the 61–65 ms "after the contact" above. Now timed by its own clip and
+  queued, it plays at 697 or 758 (attack_02), whichever the sequence picks.
 - *Also fixed.* A kit melee's damage named no monster, so the player's evasion and block never applied to it, and its
   hit types and ailments were lost. `KitUse` now passes the monster to `DamagePlayer`.
+- *Skill coverage* (`monster_hit_timing_audit.py`, the 109 varieties of the Act 1 packs, the plain melee and every move
+  skill). Melee: 23 timed by contact events and 70 by sweeps the server ports, all queued. Melee gaps (fallback
+  timing, apply-now): PictBigMale's attack_01 (Circle/Forward), StatueWretchElite's GroundSlam clip (no event, no
+  pattern), 15 plain melees whose `MeleeCombo` / `MeleeFire` key the variety's ACT lacks (BloodCarrier1, five Picts,
+  three Incinerator mercenaries, two Burned Lumberjacks, Stalker, CorruptedEliteRanger_, MeleeUrchin1, SlingUrchin1;
+  the live trace shows the client asking Animation row 1, `Melee`, for MeleeUrchin1's and SlingUrchin1's MeleeCombo,
+  and Animation.dat's fourth column names row 1 for both keys, but the code that falls back was not found, so the
+  server keeps the fallback), and three keys with no ACT entry (PitifulFabrication02's and CorruptedEliteGuard's
+  Melee, FarmerZombieGood_'s OffFrenzy). The other kit moves (66: areas, slams, projectiles, the mortar, detonations,
+  a teleport, a summon, actions) land at their clips' contact events; with no event (fallback time): five dashes and
+  leaps, the Courtesan's blood draw, the Burdened Wretch's slam, the Reaper's submerge; with no clip: the werewolves'
+  howl_01b, the two skeleton casters' and the Rusted Soldier bow's clips, and three kit projectiles whose key the ACT
+  lacks (InfectedMercenaryCrossbow, SkeletalKnight, RustedSoldierCrossbow).
 - *Open.* Why the client walked 32 % of the swings into range: its range test is now mapped ("The client's walk-in
   range test"), and the server's swings met it on the server's own cells (229 of 251 in the session log; the old reach
   was the same rule for 281 of 283 varieties), so the walk-ins are the client's view drifting from the estimate
-  ("Monster positions on the client's view"). Until that drift is fixed, those swings' life update stays early, though
-  their flinch now waits for the strike.
+  ("Monster positions on the client's view"). Until that drift is fixed, those swings' life update stays early by the
+  walk, though their flinch now waits for the strike. Also open: a sweep the client's view misses (the player beside
+  the line on the client) plays its queued hit only at the action's end; the throws' queued play; the Forward Circle
+  and Cone and the lateral Rectangle; the MeleeCombo fallback's code.
 
 **Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`
 `KitUse`: melee, projectile, area, mortar, detonate, dash, teleport, summon all wait the clip's contact), boss moves
@@ -8330,10 +8405,10 @@ event is the first contact-like event the client fired):
 | SlingUrchin1 | Snipe | 896 (contact) | 885–903 (n 40) | frame lead |
 | FungusZombieFungalmancer | SpellAreaOfEffect | 766 (contact) | 752–767 (n 24) | frame lead |
 | UrchinHag1 | SpellAreaOfEffect | 0 (contact) | 0.05–0.36 (n 18) | |
-| FungusZombie Large/Medium/Fungalmancer | Melee | 797 (attack_01 sweep, straight ahead) | trail start 690–697 at clip 716 (n 20) | the sweep has no event; rate ~1.024 unexplained |
-| FungalZombieOneHandSword(Shield) | Melee | 787 (_01 sweep) | trail start 686–700 at clip 719–724 (n 4) | rate ~1.033 unexplained |
+| FungusZombie Large/Medium/Fungalmancer | Melee | 797 (attack_01 sweep, straight ahead) | trail start 690–697 at clip 716 (n 20) | the sweep has no event; the frame step, not a rate |
+| FungalZombieOneHandSword(Shield) | Melee | 787 (_01 sweep) | trail start 686–700 at clip 719–724 (n 4) | the frame step |
 | WerewolfProwler1 | OffMelee | 397 (approach_attack_01 sweep) | no event fired | |
-| BoneConstructPlayerSummoned | Melee | gap (Rectangle/Forward) | footsteps only, rate ~1.13 | |
+| BoneConstructPlayerSummoned | Melee | 667 (Rectangle/Forward, 6 cells ahead, now ported) | footsteps only | |
 | Werewolf Prowler/Pack | Frenzy | gap (clip missing in the rig) | no event fired | |
 
 A sweep's hit fires no animation event, so the swept monsters' hits are checked only against their trails here; a

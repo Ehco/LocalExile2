@@ -200,7 +200,7 @@ public sealed partial class InstanceSessionPoe2
                 s.Hit = null;
                 if (s.Throw && ranged is not null) Throw(i, ranged, hitAt);
                 else if (attack is not null)
-                    foreach (var m in s.SwingTarget is uint minion ? MonsterHitMinion(i, attack, minion, now) : MonsterHit(i, attack, player, now))
+                    foreach (var m in s.SwingTarget is uint minion ? MonsterHitMinion(i, attack, minion, now) : MonsterHit(i, attack, player, now, hitAt))
                         yield return m;
             }
             if (s.Walk.Tick(now) is { } arrived)
@@ -251,7 +251,7 @@ public sealed partial class InstanceSessionPoe2
                     (s.Clock, s.ClockContact, s.ClockDuration) = (new ActionClock(now, slow), clocked.Contact, clocked.Duration);
                     s.Hit = s.Clock.Deadline(clocked.Contact);
                     s.FreeAt = s.NextDecision = s.Clock.Deadline(clocked.Duration);
-                    s.HitQueued = QueuesHit(i, clocked.ByContactEvent, s.Target);
+                    s.HitQueued = QueuesHit(i, clocked.Queueable, s.Target);
                 }
                 else
                 {
@@ -386,11 +386,11 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The swing lands if the player is still in reach: the damage roll off the player's life (S→C 0x1cf on the player).
-    private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player, double now)
+    private IEnumerable<byte[]> MonsterHit(int i, World.Poe2Monsters.Attack attack, (int X, int Y) player, double now, double strikeAt)
     {
         if (_playerLife <= 0 || Distance(_monsterStates[i].SwingFrom, player) > MonsterReach(i) + DodgeSlack) return [];
         return MeleeHitOnPlayer(i, _monsterStates[i].SwingFrom, player, DamagePlayer(Weakened(i, attack, now), now, i),
-            queued: _monsterStates[i].HitQueued);
+            queued: _monsterStates[i].HitQueued, strikeAt: strikeAt);
     }
 
     /// <summary>Whether a monster's melee hit on the player also sends the action hit (S→C 0x1cd from the monster), which
@@ -399,9 +399,10 @@ public sealed partial class InstanceSessionPoe2
     public static bool MonsterHitEvent { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_EVENT") != "0";
 
     // The action hit before the damage, when the hit landed (not evaded or blocked: DamagePlayer then sends nothing).
-    // Queued (MonsterHitSync), the client holds it for the swing's own contact frame.
+    // Queued (MonsterHitSync), the client holds it for the swing's own contact frame, and the damage's messages wait for
+    // the server's strike (`strikeAt`, DeferredDamage).
     private IEnumerable<byte[]> MeleeHitOnPlayer(int i, (int X, int Y) from, (int X, int Y) player, IEnumerable<byte[]> damage,
-        bool queued = false)
+        bool queued = false, double? strikeAt = null)
     {
         var sent = DamageCarryingStun(damage);
         if (MonsterHitEvent && sent.Count > 0)
@@ -409,12 +410,62 @@ public sealed partial class InstanceSessionPoe2
             // The hit carries the stun the damage put on the player (InstanceSessionPoe2.Stun.cs) and the swing's own
             // action sequence (real monster sequences, Game_POE2_ACTION_SEQUENCES).
             var sequence = MeleeHitSequence(i);
-            sent.InsertRange(0, CarryPlayerStun(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
+            bool held = queued && sequence is not null;
+            var hit = CarryPlayerStun(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, InstanceSkillsPoe2.MeleeHitFlags,
                 InstanceSkillsPoe2.HitAngle(player.X - from.X, player.Y - from.Y), sequence: sequence,
-                applyNow: !(queued && sequence is not null))));
+                applyNow: !held)).ToList();
+            if (held && DeferredDamage && strikeAt is double strike)
+            {
+                var later = sent;
+                Schedule(strike - DeferredDamageLeadSeconds, _ => RefreshPlayerPools(later));
+                return hit;
+            }
+            sent.InsertRange(0, hit);
         }
         return sent;
     }
+
+    /// <summary>
+    /// Whether the damage of a queued monster hit (the player's life and energy shield updates, the ailments, the death
+    /// screen) waits for the strike instead of going with the hit two frames before it (env
+    /// Game_POE2_MONSTER_HIT_DAMAGE_AT_STRIKE=0: with the hit, as before). The life update cannot ride in the hit: the
+    /// 0x1cd carries no amount (reader 0x1419a3de0: flags, kind, sequence, index, part, miss, target, build-ups), and the
+    /// 0x1cf handler (0x141d9c120 → 0x141d965e0) sets the pool when it is read, whatever hits are queued. So the life
+    /// update sent with a queued hit dropped the life two frames before the strike. It now goes
+    /// <see cref="DeferredDamageLeadSeconds"/> before the server's strike. A swing the client first walked into range
+    /// still strikes later than that: the server cannot see the walk (PORTING-POE2.md, "Monster hits on the client's
+    /// contact frame").
+    /// </summary>
+    public static bool DeferredDamage { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_HIT_DAMAGE_AT_STRIKE") != "0";
+
+    /// <summary>How long before the server's strike a queued hit's damage goes (seconds): one server frame. The client's
+    /// clip runs ahead of the server's count from the 0x1c8 by up to a client frame (it already advances in the frame that
+    /// reads the 0x1c8, and an event fires in the frame whose advance crosses it: live 2026-12-01 contact events 0–28 ms
+    /// before their clip time), so the server frame before the strike's is read in the client's strike frame.
+    /// scripts/re/poe2/monster_hit_sync_check.py on logs/combat-client-20261201b.log, swings started at once: the life read
+    /// 0–18 ms after the client's contact or sweep (n 6; hit-timing-session3 −3 to −2 ms, n 2), where the strike's own
+    /// frame was 31–51 ms after it and the hit's, two frames ahead, 15–35 ms before.</summary>
+    public const double DeferredDamageLeadSeconds = FrameMs / 1000.0;
+
+    // The deferred damage messages with the player's life and energy shield updates taken at the time they go out (a
+    // later hit may have changed them since the damage was decided).
+    internal IEnumerable<byte[]> RefreshPlayerPools(List<byte[]> messages)
+    {
+        var life = InstanceCombatPoe2.LifeUpdate(PlayerId, 0);
+        var shield = InstanceCombatPoe2.LifeUpdate(PlayerId, 0, InstanceCombatPoe2.EnergyShieldPool);
+        foreach (var m in messages)
+            yield return SamePoolUpdate(m, life) ? InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)
+                : SamePoolUpdate(m, shield) ? InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool)
+                : m;
+    }
+
+    // Whether `m` is a 0x1cf of the same object and pool as `template` (the bytes before the value: id, object, header,
+    // flags and pool, reason).
+    private static bool SamePoolUpdate(byte[] m, byte[] template) =>
+        m.Length >= LifeUpdateHeader && template.Length >= LifeUpdateHeader && m.AsSpan(0, LifeUpdateHeader).SequenceEqual(template.AsSpan(0, LifeUpdateHeader));
+
+    // InstanceCombatPoe2.LifeUpdate's bytes before the compact value: u16 id, u32 object, u32, u8, u16, u8 flags | pool, u8 reason.
+    private const int LifeUpdateHeader = 2 + 4 + 4 + 1 + 2 + 1 + 1;
 
     /// <summary>A ranged monster out of its range walks until the player is this share of its range away.</summary>
     public const double ShotApproach = 0.8;

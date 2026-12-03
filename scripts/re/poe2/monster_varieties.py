@@ -10,7 +10,8 @@ client deserializes for them (PORTING-POE2.md, wave 20).
   keeping its first place; client blocks are not deserialized), checked live on CourtGuardZombie (14 components).
 - The StateMachine's shared states: define_shared_state and PoE2's define_shared_checkpoint_state, in .ot order.
 - The variety's combat columns (dat.py): Name, LifeMultiplier, DamageMultiplier, ExperienceMultiplier (percent),
-  AttackSpeed (ms), Minimum/MaximumAttackDistance, MovementSpeed, ObjectSize (wave 22), MaxAgroRange and its
+  AttackSpeed (ms), Minimum/MaximumAttackDistance, MovementSpeed, ObjectSize (wave 22), MaxAgroRange, ModelSizeMultiplier
+  (the actor scale the melee range and swing offsets scale by: Poe2AnimationClock.MeleeRange) and its
   MonsterTypes DamageSpread (wave 23).
 - Its attack (wave 23): the first GrantedEffects entry, with its GrantedEffectsPerLevel and
   GrantedEffectStatSetsPerLevel rows by level ([level, GEPL row, GESSPL row]; the monster takes the highest level
@@ -68,7 +69,7 @@ MINIONS = ["Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned",
            "Metadata/Monsters/Hellhound/HellhoundPlayerSummoned",
            "Metadata/Monsters/RagingSpirit/RagingSpiritPlayerSummoned"]
 COMBAT = ["Name", "LifeMultiplier", "DamageMultiplier", "ExperienceMultiplier", "AttackSpeed", "MinimumAttackDistance",
-          "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange"]
+          "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange", "ModelSizeMultiplier"]
 LEVEL_FIELDS = {"MonsterLife": "life", "Damage": "damage", "Experience": "experience", "Accuracy": "accuracy",
                 "Evasion": "evasion", "Armour": "armour"}
 VARIETIES = "Data/Balance/MonsterVarieties.datc64"

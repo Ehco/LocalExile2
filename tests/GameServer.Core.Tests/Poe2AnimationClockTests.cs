@@ -162,15 +162,69 @@ public class Poe2AnimationClockTests
     [Fact]
     public void Unported_patterns_are_gaps()
     {
+        Assert.Null(Clips.Swing("Metadata/Monsters/Nobody", "Melee", 0xffff, null, (0, 6), (0, 6), 1, true).Timing);
+        // A Forward circle (its growing ring, 0x141a2f018) and a sideways rectangle (its lateral line) are not read.
+        var ring = new Poe2AnimationClips.Pattern("Circle", "Forward", 0, Math.PI, 135, 0, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        Assert.Contains("Circle/Forward", Poe2AnimationClock.Unported(ring));
+        Assert.Null(Poe2AnimationClock.SweepProgress(ring, (0, 6), (0, 6)));
+        var lateral = new Poe2AnimationClips.Pattern("Rectangle", "Left", 0, 0, 100, 20, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        Assert.Contains("Rectangle/Left", Poe2AnimationClock.Unported(lateral));
+    }
+
+    [Fact]
+    public void A_forward_rectangle_times_the_bone_construct()
+    {
+        // attack_01 (138 units, 46.243 wide, offset (0, -15) units turned by c: 15 units, 1.38 cells, further ahead):
+        // R = 138 / 10.87 = 12.70 cells (above the size + 3 floor), the segment starts at the cell centre + 1.38 cells and
+        // touches the player's square (3 cells round (0, 6)) when its tip reaches y = 3.
         var (timing, gap) = Clips.Swing("Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned", "Melee", 0xffff, null,
             (0, 6), (0, 6), 1, true);
-        Assert.Null(timing);
-        Assert.Contains("Rectangle/Forward", gap);
-        Assert.Null(Clips.Swing("Metadata/Monsters/Nobody", "Melee", 0xffff, null, (0, 6), (0, 6), 1, true).Timing);
-        // A cone with a width moves its apex back by the range: a gap too.
-        var wide = new Poe2AnimationClips.Pattern("Cone", "Left", 0, 1, 100, 20, 1, [0, 0], [0, 0], [[0, 0], [1, 1]]);
-        Assert.Contains("width", Poe2AnimationClock.Unported(wide));
-        Assert.Null(Poe2AnimationClock.SweepProgress(wide, (0, 6), (0, 6)));
+        Assert.True(timing is not null, gap);
+        Assert.Equal("sweep", timing!.Source);
+        double range = 138 / Poe2AnimationClock.UnitsPerCell, start = 0.5 + 15 * Poe2AnimationClock.CellsPerUnit;
+        double progress = (3 - start) / range;
+        Assert.Equal(Math.Round(1166 * (0.5698 + progress * (0.5946 - 0.5698))) / 1000, timing.ContactSeconds, 9);
+    }
+
+    [Fact]
+    public void The_melee_range_follows_the_pattern_the_scale_and_the_body_floor()
+    {
+        // use_melee_pattern_range (Monster.ot): the pattern's length / 10.87, times the actor scale
+        // (scale_melee_range_to_actor_scale), at least size + 4 - 3 + 2 against the player (0x141a19050).
+        Assert.Equal(138 / Poe2AnimationClock.UnitsPerCell * 1.2,
+            Poe2AnimationClock.MeleeRange(138, new(1.2, 2, Poe2ClientReach.Player)), 4);
+        Assert.Equal(5, Poe2AnimationClock.MeleeRange(20, new(1, 2, Poe2ClientReach.Player)));
+        // No floor against a target whose body is its targeting size (a monster).
+        Assert.Equal(20 / Poe2AnimationClock.UnitsPerCell, Poe2AnimationClock.MeleeRange(20, new(1, 2, Poe2ClientReach.Body.Monster(3))), 4);
+    }
+
+    [Fact]
+    public void The_swing_faces_the_target_scaled_to_the_attack_distance()
+    {
+        // 0x141a15a20 / 0x14016cb70: (3, 7) scaled to 9 / |(3, 7)| = 1.1818 and rounded: (4, 8), 26.6 degrees where the
+        // exact direction is 23.2.
+        Assert.Equal((4.0, 8.0), Poe2AnimationClock.SwingFacing((3, 7), 9));
+        Assert.Equal((-9.0, 0.0), Poe2AnimationClock.SwingFacing((-4, 0), 9));
+        Assert.Equal((0.0, 0.0), Poe2AnimationClock.SwingFacing((0, 0), 9));
+    }
+
+    [Fact]
+    public void A_cone_with_a_width_moves_its_apex_back()
+    {
+        // 0x141a19ad0: R = 80.925 / 10.87 = 7.445 (TwigMonster attack_01, scale 1 here), h = 62.5 degrees,
+        // R sin h = 6.604, m = min(28.902 x 0.092, 5.604) = 2.659, R' = R / (1 - m / 6.604) = 12.46: the apex 5.0 cells
+        // behind. A target 6 cells ahead is still at the middle of the sweep: straight ahead stays straight ahead.
+        var wide = new Poe2AnimationClips.Pattern("Cone", "Left", 0, 2.1816599369049072, 80.92500305175781, 28.902000427246094, 1,
+            [0, 0], [0, 0], [[0, 0], [1, 1]]);
+        Assert.Null(Poe2AnimationClock.Unported(wide));
+        Assert.Equal(0.5, Poe2AnimationClock.SweepProgress(wide, (0, 6), (0, 6))!.Value, 6);
+        // Off to the side the moved apex changes the bearing: 3 cells aside of the line 6 ahead is seen from the apex
+        // floor(-5.0 + 0.5) cells behind, not from the monster's cell.
+        double range = 80.92500305175781 / Poe2AnimationClock.UnitsPerCell, h = 2.1816599369049072 / 2, side = range * Math.Sin(h);
+        double back = range / (1 - Math.Min(28.902000427246094 * Poe2AnimationClock.CellsPerUnit, side - 1) / side) - range;
+        double apex = Math.Floor(-back + 0.5);
+        double fromLeft = h + Math.Atan2(3, 6 - apex);
+        Assert.Equal(fromLeft / (2 * h), Poe2AnimationClock.SweepProgress(wide, (0, 6), (-3, 6))!.Value, 6);
     }
 
     [Fact]
@@ -191,11 +245,11 @@ public class Poe2AnimationClockTests
     [Fact]
     public void Coverage_counts_the_gaps()
     {
-        // Every entry of a pool counts (any can play): the zombie and the guard by their sweeps, the hag and the
-        // werewolf by contacts, the bone construct's Rectangle/Forward a gap.
+        // Every entry of a pool counts (any can play): the zombie, the guard and the bone construct (its Forward
+        // rectangle) by their sweeps, the hag and the werewolf by contacts.
         var (n, sweep, contact, gaps) = Clips.MeleeCoverage();
-        Assert.Equal((5, 2, 2), (n, sweep, contact));
-        Assert.Equal(1, gaps.Values.Sum());
+        Assert.Equal((5, 3, 2), (n, sweep, contact));
+        Assert.Equal(0, gaps.Values.Sum());
     }
 
     [Fact]
