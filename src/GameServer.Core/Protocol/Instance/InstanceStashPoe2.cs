@@ -68,27 +68,73 @@ public static class InstanceStashPoe2
     /// folders up one, which the list sent with it tells the client.</summary>
     public static ushort FolderIndex(int folder, int tabCount = TabCount) => (ushort)(tabCount + folder);
 
-    /// <summary>The tab records the 0x23 entry and S→C 0x14e carry: the normal tabs loaded (+0x3e bit 1), so the panel
-    /// builds each page on the inventory it already has, each with its folder's index as parent; then the tabs bought in
-    /// the shop (<see cref="InstanceStashTabsPoe2.Record"/>, wave 57); then one Folder record per folder (no inventory, not
-    /// loaded: the panel asks no contents for a folder), placed where its first tab was.</summary>
+    /// <summary>StashType row 2, TradeStash: a Merchant's tab. It belongs in the trade list (kind <see cref="TradeKind"/>),
+    /// never in the personal one: the page factory 0x140cbe5a0 builds no page for type 2 in the personal list, and for
+    /// the trade list builds the Merchant's page (wave 57, "The Merchant's tab").</summary>
+    public const byte TradeStash = 2;
+
+    /// <summary>The trade list's stash kind (0x14e / 0xe7 / 0xed / 0x101 kind 2): the async trade stash, whose records the
+    /// 0x23 entry's second list and 0x14e kind 2 carry (local player stash manager +0x3b10 + kind × 0x18: the entry's
+    /// handler 0x1420fd140 copies its first list to +0x3b10, kind 0, and its second to +0x3b40, kind 2).</summary>
+    public const byte TradeKind = 2;
+
+    /// <summary>
+    /// The storage indices (0 … the free tabs, then the bought ones in order; inventory 0x800 + storage index) of the tabs
+    /// a list shows, in list order. The personal list (kind 0) shows the free tabs and every bought tab but the
+    /// Merchant's; the trade list (<see cref="TradeKind"/>) only the Merchant's. A list's index is a record's place in
+    /// its own list: the index C→S 0xe7, 0xed, 0xee, 0xf1, 0x101 and 0x106 name for that kind.
+    /// </summary>
+    public static IReadOnlyList<int> ListedTabs(IReadOnlyList<SavedStashTab>? bought, byte kind)
+    {
+        bought ??= [];
+        var ofKind = Enumerable.Range(0, bought.Count).Where(i => (bought[i].Type == TradeStash) == (kind == TradeKind)).Select(i => TabCount + i);
+        return kind == TradeKind ? [.. ofKind] : [.. Enumerable.Range(0, TabCount), .. ofKind];
+    }
+
+    /// <summary>The tab records the 0x23 entry's first list and S→C 0x14e kind 0 carry: the normal tabs loaded (+0x3e bit
+    /// 1), so the panel builds each page on the inventory it already has, each with its folder's index as parent; then the
+    /// tabs bought in the shop but the Merchant's (<see cref="InstanceStashTabsPoe2.Record"/>, wave 57); then one Folder
+    /// record per folder (no inventory, not loaded: the panel asks no contents for a folder), placed where its first tab
+    /// was. Folders hold storage indices (<see cref="ListedTabs"/>), which are the list's while no Merchant's tab was
+    /// bought.</summary>
     public static IReadOnlyList<InstanceStash.Tab> Tabs(IReadOnlyList<SavedStashFolder>? folders = null,
         IReadOnlyList<SavedStashTab>? bought = null)
     {
         folders ??= [];
         bought ??= [];
-        int tabCount = TabCount + bought.Count;
+        List<int> listed = [.. ListedTabs(bought, InstanceStash.Personal)];
+        int tabCount = listed.Count;
         ushort ParentOf(int tab)
         {
             for (int f = 0; f < folders.Count; f++)
                 if (folders[f].Tabs.Contains(tab)) return FolderIndex(f, tabCount);
             return NoFolder;
         }
-        return [.. Enumerable.Range(0, TabCount).Select(i => new InstanceStash.Tab((ushort)i, $"{i + 1}", TabInventoryId(i), NormalStash,
-                0x7c, 0x54, 0x36, Position: (ushort)i, Parent: ParentOf(i), Loaded: true)),
-            .. bought.Select((t, i) => InstanceStashTabsPoe2.Record(TabCount + i, t, ParentOf(TabCount + i))),
+        return [.. listed.Select((s, i) => s < TabCount
+                ? new InstanceStash.Tab((ushort)i, $"{s + 1}", TabInventoryId(s), NormalStash, 0x7c, 0x54, 0x36, Position: (ushort)i,
+                    Parent: ParentOf(s), Loaded: true)
+                : InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], ParentOf(s))),
             .. folders.Select((f, i) => new InstanceStash.Tab(FolderIndex(i, tabCount), f.Name, 0, Folder, 0x7c, 0x54, 0x36,
-                Position: (ushort)f.Tabs.DefaultIfEmpty(0).Min()))];
+                Position: (ushort)f.Tabs.Select(t => listed.IndexOf(t)).Where(t => t >= 0).DefaultIfEmpty(0).Min()))];
+    }
+
+    /// <summary>
+    /// The trade list's records (the 0x23 entry's second list, S→C 0x14e kind 2): the Merchant's tabs, loaded, each on its
+    /// own inventory of manager 0 (a kind-2 page looks its inventory up in local player +0x1b8 as the personal one does,
+    /// 0x140c9ee40). On each trade list (0x1420fd140 for the entry, 0x1420fecf0 for 0x14e) the client runs 0x1420fb8c0,
+    /// which sets every record's parent to the list's length and appends two records of its own: a Folder (type 16) named
+    /// ClientStrings AsyncTradeStashTabName, so the Merchant's tabs show in one folder, and the seller's currency stash
+    /// (type 0xcb, inventory 0xffffffff, position 0xfffd, +0x3d |= 1, +0x3e |= 3). The page factory (0x140cbe5a0, kind
+    /// 2) builds the seller's currency page 0x140ca8b80 for a record with +0x3e bit 0 and the Merchant's grid page (grid
+    /// 0x140c9eb20, vtable 0x1431104f8) for any other: so these records leave bit 0 clear. The panel itself is the async
+    /// trade stash (game UI +0x700, container 0x140b182b0 kind 2, title AsyncTradeStashPanelTitle), opened by S→C 0x98
+    /// kind 0x49 (local player listeners +0x1050 → 0x140ff1820), the "Manage Shop" talk option's
+    /// <c>SendOpenScreen( AsyncTradeStashWindow )</c> (NPCTalk rows 1649 Ange, 1984 Man In The Box).
+    /// </summary>
+    public static IReadOnlyList<InstanceStash.Tab> TradeTabs(IReadOnlyList<SavedStashTab>? bought)
+    {
+        bought ??= [];
+        return [.. ListedTabs(bought, TradeKind).Select((s, i) => InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], NoFolder))];
     }
 
     public const ushort TabListId = 0x14e;

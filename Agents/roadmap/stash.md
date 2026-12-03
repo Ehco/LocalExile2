@@ -27,11 +27,11 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
 - **Known:** every PoE2 tab type the shop sells can be bought (ShopItemToStashId), renamed and recoloured; the
   slotted tabs' slots and the special tabs' affinities come from the data (PORTING-POE2.md wave 57, per-type table);
   stash folders work (wave 53). None of the special pages is seen live.
-- **Start:** check each special page live (the y column of the Abyss, Expedition, Fragment and Breach slots; how the
-  Gem and Flask pages arrange their items); the Map tab's per-tier sub-stashes and the Unique tab's layout (both take
-  nothing yet); which tab an "Upgrade to Premium" purchase targets; the special slots' stack limits; the Merchant's
-  tab in the trade list (`0x23`'s second list, `0x14e` kind 2: the page factory `0x140cbe5a0` builds no page for
-  StashType 2 in the personal list); save the tab order
+- **Start:** check each special page live (the slot columns are the client's, checked statically; how the Gem and
+  Flask pages arrange their items); the Map tab's per-tier sub-stashes and the Unique tab's layout (both take nothing
+  yet); which tab an "Upgrade to Premium" purchase targets; the special slots' stack limits (CurrencyItems
+  CurrencyTab_StackSize into `item-types.json`, with a withdrawal that takes one inventory stack); the Merchant's tab
+  live in the async trade stash (`/merchant`), then what the client sends to price an item; save the tab order
   C→S `0xec` (decoded and kept per session, wave 87); the flag message `0xef`.
 - **Done when:** every PoE2 tab type can be bought and used, and tabs can be reordered.
 
