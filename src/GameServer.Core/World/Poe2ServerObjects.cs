@@ -153,13 +153,20 @@ public static class Poe2ServerObjects
                 StateDefaults = defaults, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
                 SharedTimers = type.SharedTimers,
                 AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id) ?? type.BaseEvents?.SerialisationStartFlag,
-                UpdatesInPlace = Poe2QuestTriggers.PlayedInPlace.Contains(type.Id),
+                InPlaceParts = Poe2QuestTriggers.PlayedInPlace.GetValueOrDefault(type.Id) ?? [],
+                DirtyFlags = DirtyFlagsOf(type.Talk),
                 GoneFlags = Poe2QuestObjects.GoneFlags.GetValueOrDefault(type.Id) ?? [],
                 AwaitsSummon = Poe2QuestObjects.IsSummoned(type.Id),
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
             };
     }
+
+    /// <summary>The flags of the options whose script sends their NPC's change in place
+    /// (<see cref="Poe2QuestTriggers.DirtyScript"/>): each such option's start, script and finish flags.</summary>
+    public static IReadOnlySet<string> DirtyFlagsOf(IEnumerable<NpcTalk>? talk) =>
+        (talk ?? []).Where(t => Poe2QuestTriggers.DirtyScript(t.Script))
+            .SelectMany(t => t.StartFlags.Concat(t.FinishFlags)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
     /// sets them for the player's flags); one note per type left out. A monster-shaped NPC (<see cref="ObjectType.Monster"/>)

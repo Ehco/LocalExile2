@@ -79,10 +79,28 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// </summary>
     public float? Height { get; init; }
 
-    /// <summary>Whether a quest flag change is sent to the object in place (S→C 0x2f9 to its StateMachine and
-    /// Transitionable) instead of creating it again, so the client plays its on_transition / on_state_* events
+    /// <summary>The parts (shared states by name, or <see cref="World.Poe2QuestTriggers.Transition"/>) whose quest flag
+    /// change is sent to the object in place (S→C 0x2f9 to its StateMachine and Transitionable) instead of creating it
+    /// again, so the client plays its on_transition / on_state_* events
     /// (<see cref="World.Poe2QuestTriggers.PlayedInPlace"/>: the Tree of Souls' release).</summary>
-    public bool UpdatesInPlace { get; init; }
+    public IReadOnlyList<string> InPlaceParts { get; init; } = [];
+
+    /// <summary>The flags of the object's own dialogue options whose script sends the NPC's change in place
+    /// (<see cref="World.Poe2QuestTriggers.DirtyScript"/>: DirtyStateMachine() / DirtyTransition()).</summary>
+    public IReadOnlySet<string> DirtyFlags { get; init; } = new HashSet<string>();
+
+    /// <summary>Whether the change from this object to <paramref name="after"/>, made by the flags
+    /// <paramref name="added"/>, is sent in place: one of the flags is a <see cref="DirtyFlags"/> one, or a changed
+    /// part is one of <see cref="InPlaceParts"/>.</summary>
+    public bool UpdatesInPlace(ServerObjectPoe2 after, IEnumerable<string> added)
+    {
+        if (added.Any(DirtyFlags.Contains)) return true;
+        if (InPlaceParts.Count == 0) return false;
+        if (after.TransitionState != TransitionState && InPlaceParts.Contains(World.Poe2QuestTriggers.Transition)) return true;
+        for (int i = 0; i < StateDefaults.Count; i++)
+            if (InPlaceParts.Contains(StateDefaults[i].Name) && after.State(StateDefaults[i].Name) != State(StateDefaults[i].Name)) return true;
+        return false;
+    }
 
     /// <summary>The monster part of a monster-shaped NPC, or null for any other object.</summary>
     public NpcMonsterPoe2? Monster { get; init; }

@@ -67,6 +67,9 @@ public class FinnSummonPoe2Tests
     static byte[] StatesSent(InstanceSessionPoe2 session, int i) => InstanceProgressionPoe2.ComponentUpdate((uint)(0x1001 + i),
         (byte)session.ServerObjects[i].ComponentIndex("StateMachine"), session.ServerObjects[i].StateMachineData());
 
+    static byte[] StatesSentWith(InstanceSessionPoe2 session, int i, string state, int value) => InstanceProgressionPoe2.ComponentUpdate((uint)(0x1001 + i),
+        (byte)session.ServerObjects[i].ComponentIndex("StateMachine"), session.ServerObjects[i].WithState(state, value).StateMachineData());
+
     [Fact]
     public void Finn_rows_load_with_the_talk_the_client_offers()
     {
@@ -130,10 +133,17 @@ public class FinnSummonPoe2Tests
         var summoned = Use(session, 0x1001, 5);
         Assert.Equal(1, session.ServerObjects[0].State("activated"));
         Assert.Contains(StatesSent(session, 0), summoned);                 // on_state_activated_1: the portal
-        Assert.Equal(1, session.ServerObjects[1].State("emerged"));
+        // Created coming out of the portal (emerged 0: on_or_create_state_emerged_0 plays emerge_portal_01) ...
+        Assert.Equal(0, session.ServerObjects[1].State("emerged"));
         Assert.Contains(Created(session, 1), summoned);
         Assert.Contains(Poe2QuestObjects.FinnHuntingGroundsSummoned, session.QuestFlags);
-        Assert.Empty(Use(session, 0x1001, 10));                            // used: no second Finn
+        // ... and emerged 1 in place at the clip's end (rig.amd emerge_portal_01, 2666 ms after the click at 5 + 3).
+        Assert.DoesNotContain(StatesSentWith(session, 1, "emerged", 1), session.Tick(8 + 2.6));
+        var emerged = session.Tick(8 + Poe2QuestObjects.FinnEmergeMs / 1000.0);
+        Assert.Equal(1, session.ServerObjects[1].State("emerged"));
+        Assert.Contains(StatesSent(session, 1), emerged);
+        Assert.DoesNotContain(Created(session, 1), emerged);
+        Assert.Empty(Use(session, 0x1001, 12));                            // used: no second Finn
 
         Assert.Contains(InstanceNpcsPoe2.Talk(finn), Use(session, finn, 15));
         var talk = session.Handle(Option(0), 20);                          // "Ominous Altars"
@@ -187,6 +197,8 @@ public class FinnSummonPoe2Tests
 
         var summoned = Use(session, 0x1001, 5);
         Assert.Contains(Created(session, 2), summoned);                    // Finn at the first point
+        Assert.Equal(0, session.ServerObjects[2].State("emerged"));
+        session.Tick(8 + Poe2QuestObjects.FinnEmergeMs / 1000.0);
         Assert.Equal(1, session.ServerObjects[2].State("emerged"));
         Assert.DoesNotContain(session.QuestFlags, f => f.Contains("Summon", StringComparison.Ordinal));   // no flag of its own
 
@@ -225,7 +237,7 @@ public class FinnSummonPoe2Tests
     {
         var point = Poe2ServerObjects.Of(Types.Value[Poe2QuestObjects.SummonFinnHuntingGrounds], 0, 0);
         Assert.Equal(new (string, int)[] { ("activated", 0), ("visible", 1) }, point.StateDefaults);
-        Assert.True(Poe2QuestObjects.CanSummon(point));
-        Assert.False(Poe2QuestObjects.CanSummon(point.ForFlags(new HashSet<string> { Poe2QuestObjects.FinnHuntingGroundsSummoned })));
+        Assert.True(Poe2QuestObjects.CanSummon(point, new HashSet<string>()));
+        Assert.False(Poe2QuestObjects.CanSummon(point.ForFlags(new HashSet<string> { Poe2QuestObjects.FinnHuntingGroundsSummoned }), new HashSet<string>()));
     }
 }
