@@ -96,9 +96,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   cell of it; the server takes it as its estimate (`Game_POE2_MONSTER_ANCHOR`, on), so a cast aims where the monster
   is drawn. A boss's or a kit monster's action now lasts its clip, as the client plays it; a walk sent before was
   ignored by the client (a boss stood 30 cells from the server's estimate). `scripts/re/poe2/monster_sync.py` measures
-  the server against the client's view from a Gateway log. Why the client's monster walk goes idle is decoded (the
-  Move's path, re-planned every 0.25 s, ends short of an aim it cannot reach); the server does not simulate it yet, so
-  monsters the player does not target still drift.
+  the server against the client's view from a Gateway log. A walking monster's estimate is the client's own walk
+  (PORTING-POE2.md, "The client's monster path search"; `Game_POE2_MONSTER_CLIENT_PATH`, on; not seen live): the
+  client's path search (`0x141edeb10`, a jump-point search with PoE1's A* behind it, `Poe2Pathfinder`) ported and
+  matched path for path against the client's code run under an emulator, re-pathed every 0.25 s to the Move's aim,
+  round the player's and the minions' bodies, standing at a short path's end.
 - PoE2 monster melee swings start on the client's own walk-in range test (PORTING-POE2.md, "The client's walk-in range
   test"; `Game_POE2_MONSTER_CLIENT_REACH`, on; unit-tested and checked on the 2026-12-01 log, not seen live): whole
   cells, the two bodies' sizes (the player 0/4/3, a monster its ObjectSize), MinimumAttackDistance and
