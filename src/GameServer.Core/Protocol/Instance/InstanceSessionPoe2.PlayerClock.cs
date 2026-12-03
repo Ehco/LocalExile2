@@ -18,14 +18,15 @@ public sealed partial class InstanceSessionPoe2
     /// GrantedEffects Id) reaches its contacts, the action lasting <paramref name="seconds"/> (its requested duration);
     /// null when the clock is off or the data has a gap (noted once per class, effect and stance).
     /// </summary>
-    private double[]? PlayerContacts(string? effectId, uint skillId, double seconds)
+    private double[]? PlayerContacts(string? effectId, uint skillId, double seconds,
+        Func<Poe2AttackTime.HandTag, double>? durationOfHand = null)
     {
         if (!Poe2AnimationClips.Enabled || effectId is null) return null;
         string what = $"player {ClassRow.ObjectType} {effectId}";
         // The client asks for the duration its skill's stats give (0x141a48000; InstanceGemsPoe2.CastTimeStats): the
         // records now carry the cast time and speed the server's `seconds` is made of. Before, a record without
         // virtual_base_spell_cast_time_ms made every spell (and the weapon-granted Chaos Bolt) ask for 1.0 s.
-        var (t, gap) = PlayerClips.Contact(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, seconds);
+        var (t, gap) = PlayerClips.Contact(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, seconds, durationOfHand);
         if (t is null)
         {
             Poe2AnimationClips.NoteGap(what, gap!);
@@ -35,8 +36,9 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The first contact, or the share of the action time the earlier rule used.
-    private double PlayerContact(string? effectId, uint skillId, double seconds, double share) =>
-        PlayerContacts(effectId, skillId, seconds) is [var first, ..] ? first : seconds * share;
+    private double PlayerContact(string? effectId, uint skillId, double seconds, double share,
+        Func<Poe2AttackTime.HandTag, double>? durationOfHand = null) =>
+        PlayerContacts(effectId, skillId, seconds, durationOfHand) is [var first, ..] ? first : seconds * share;
 
     // The GrantedEffects Id of a player skill: a gem's effect, else the basic attack's (Punch: MeleeUnarmedPlayer; with a
     // weapon Default Attack: MeleePlayer, Poe2StartingSkills).

@@ -61,8 +61,10 @@ public class NpcDialoguePoe2Tests
             Assert.Equal((1, 286, "Metadata/Monsters/NPC/UnaTreeSummon"), (una.SharedTimers, una.NpcRow, una.Ot));
             Assert.Equal(2, una.Talks.Count);
             var o = Poe2ServerObjects.Of(una, 1255, 539);
-            Assert.Equal(Poe2QuestObjects.UnaTreeSummoned, o.AppearFlag);
-            Assert.False(o.Present(new HashSet<string>()));
+            // The summon point's ally: not there until its click (or an earlier entry's, Poe2QuestObjects.Prepare).
+            Assert.True(o.AwaitsSummon);
+            Assert.False(o.Present(new HashSet<string> { Poe2QuestObjects.UnaTreeSummoned }));
+            Assert.Equal(["spikesused", "walk"], o.InPlaceParts);
             Assert.True(ServerObjectPoe2.CanSerialize(o.TypePath, o.Components));
             // Released: she walks to the kneeling Una (walk 1; her create_state_walk_1 hides her on a later entry).
             Assert.Equal(1, o.ForFlags(new HashSet<string> { "TreeOfSoulsMentorReleased" }).State("walk"));

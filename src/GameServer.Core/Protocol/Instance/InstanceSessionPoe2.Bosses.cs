@@ -224,7 +224,8 @@ public sealed partial class InstanceSessionPoe2
             if (move.Weight <= 0 || (b.Ready.TryGetValue(move, out double ready) && now < ready)) continue;
             double max = move.Shape == BossShape.Melee && double.IsPositiveInfinity(move.MaxCells) ? MonsterReach(i) : move.MaxCells;
             if (distance < move.MinCells || distance > max) continue;
-            if (move.Shape == BossShape.Summon && DormantOf(move.Variety).Count == 0) continue;
+            // A summon (or a triggered move that wakes monsters) with none of its variety left kept back.
+            if (move.Variety is not null && DormantOf(move.Variety).Count == 0) continue;
             choices.Add(move);
         }
         if (choices.Count == 0) return null;
@@ -547,6 +548,16 @@ public sealed partial class InstanceSessionPoe2
 
     internal IEnumerable<byte[]> BossQuestFlags(IEnumerable<string> flags) => SetQuestFlags(flags);
 
+    /// <summary>The flags of a boss's triggered part (S→C 0x1f9): the server's action flags and 0x10, which the reader
+    /// moves to +0x3e so the Actor handler (0x14215b000) skips its "can start" check: the part runs while the boss's own
+    /// action is current, as the client's GeometryTrigger action uses its part.</summary>
+    public const ushort TriggeredPartFlags = MonsterActionFlags | 0x10;
+
+    // The i-th boss runs one of its skills as a triggered part at a point (S→C 0x1f9 with a sequence of its own).
+    internal byte[] BossTriggeredPart(int i, string effect, (int X, int Y) at) =>
+        InstanceSkillsPoe2.TriggeredAction(MonsterId(i), BossSkillId(i, effect), NextActionSequence(MonsterId(i)), at.X, at.Y,
+            TriggeredPartFlags);
+
     // A boss hit on the player when it stands in the area at time t: the action hit (0x1cd from the boss) and the damage
     // (energy shield, life, the death screen). With shotSequence (a projectile skill's hit) the 0x1cd names that action's
     // first detached clone (MonsterProjectileHit), else no action (kind 0x01).
@@ -788,6 +799,10 @@ public sealed class BossContextPoe2
         _session.NoteWoken(Index, pool[0]);
         return sent;
     }
+
+    /// <summary>The boss runs one of its skills (GrantedEffects Id: a GeometryTrigger's part) as a triggered action at
+    /// <paramref name="at"/> (S→C 0x1f9); the message to send now.</summary>
+    public byte[] TriggeredPart(string effect, (int X, int Y) at) => _session.BossTriggeredPart(Index, effect, at);
 
     /// <summary>A StateMachine shared state of the boss (0x2f9 component update); nothing when its type lacks the state
     /// or the value is unchanged.</summary>

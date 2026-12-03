@@ -6662,8 +6662,8 @@ The target object is never lost or swapped. Two things were wrong instead:
 **Also seen, for the hit-timing work.** 73 of the 459 Spark casts in the recorder were never released: a use while a
 cast plays was answered at once, its cast dated to the old one's end. Followed in "The action queue" below.
 
-**Not derived.** The player's melee walk-up still stops at the weapon range plus `ReachSlack` (2 cells), centre to
-centre. The client's rule for bodies (player and monster `ObjectSize`) was not mapped.
+**The player's melee walk-up** now ends where the client's own range test holds ("The client's walk-in range test",
+*The player's melee reach*); before it stopped at the weapon range in world units plus `ReachSlack` (2 cells).
 
 ## Monster positions on the client's view (2026-12-01)
 
@@ -6813,6 +6813,31 @@ estimate (previous section), not a different rule.
 **Built.** A monster's melee swing starts when this test holds on the estimate's whole cell (`MonsterSwingInRange`,
 the line of sight not replayed: the server does not have `0x141d1d4f0`); too close, it still swings (its chase would
 not step it out). `MonsterReach` (the chase's stop, the hit's check) is the test's farthest distance.
+
+**The player's melee reach** (2026-12-03; code `Poe2ClientReach.PlayerMeleeMaximumDistance`, `HandMaximumDistance`,
+`MeleeStepDistance`, the step in `InRange` / `Reach`; `InstanceSessionPoe2.PlayerAttackTime.cs` `PlayerMeleeReach`,
+`WalkUp`, used by `BeginAttack` and the gem strikes; tests `PlayerAttackTimePoe2Tests`, `InstanceCombatPoe2Tests`; switch
+`Game_POE2_PLAYER_CLIENT_REACH`, on).
+- *Max* (Melee +0x228 = +0x220 − +0x258, `0x1413d33c0`). The player has neither melee_swing_not_scaled_by_area_modifiers
+  nor use_melee_pattern_range_for_maximum_action_distance (0x2dcb), so +0x220 is the branch at `0x141a1763f`:
+  attack_maximum_action_distance_+ − trunc(A / −100 × H) + step, H the hands' maximum attack distance (`0x141a4ecb0`:
+  off alone 0x4ce, both min(0x4ce, 0x4cd), else 0x4cd), A `0x14197cec0` = 100 + total_skill_area_of_effect_radius_+%_
+  including_final (≥ 0) for an action without its own area terms (vt+0x4b8/+0x4c0); the step cancels in +0x228. The
+  body clamp (`0x141a1777c`) is for an owner with a Monster component only. The records send no area stat: A = 100.
+- *Step* (+0x258, `0x141a4de40`, attacks only): melee_conditional_step_distance (0x3e30) / s rounded (`0x1405258b0`)
+  when s = 1 + main_hand_attack_speed_+% × vt+0x758 / 100 > 1. The queue (`0x141e4ec57`) and MoveTo pass it as the range
+  test's fourth argument; past (max − 1 + T)² the test (`0x141dd9439`) still holds within (max − 1 + S + T)² when the
+  stepped point's terrain lets it (`0x141d1d4f0`, `0x141d1d070`, `0x141dfc230`; not replayed: taken as in range). Gem stat
+  sets in gems.json carry values of 10–17.
+- *Bodies:* the player's Positioned 0/4/3 (A = 4), the monster's ObjectSize (T).
+- *Live check* (logs 2026-11-29, `gateway-held/release/speed/combat3.log`, `track-combat2.log`; Punch, max 8, Rotting
+  Guards of ObjectSize 3, the client's `0x63` cells): 9 walk-ins stopped at d² 58–100, none past (8 − 1 + 3)² = 100; the
+  two tracked frame by frame stopped on the first frame inside after frames at d² 121 and 106. The server stopped them
+  ~3 cells from the guard (8 / 10.87 + 2) where the client stood ~10.
+- *Not derived:* whether the local player's queue walks at all: `0x14197b170` lets an action start where it stands
+  for an owner whose Player component has +0x20c set and whose action answers no to +0x78 (Melee: +0x70, false), and the
+  queue's walk-up branch (`0x141e4ec03`–`0x141e4ed1c`, d² > 400) runs only with +0x20c clear; what sets +0x20c was not
+  traced. The live walk-ins show the client walking. A ground attack (no target object, T unknown) keeps the old reach.
 
 **Not derived.** That a monster's `main_hand_maximum/minimum_attack_distance` are its MonsterVarieties
 MaximumAttackDistance / MinimumAttackDistance (the client's stat source for a monster was not traced); the server used
@@ -7882,7 +7907,7 @@ turns them off for the kits too. Decoded statically (build 26744644):
   arc slot `+0x488` takes the row's inner (the width) and the span `+0x4a4` its outer (the length) (`0x141a0ae3e`); a
   point is the origin + the direction (`+0x464`) scaled to b′ × the length + its perpendicular (−dy, dx) scaled to
   (a − ½) × the width (`0x14016cc10`: each component floor(x + ½)), b′ the distance value (b^(1/e) for an exponent
-  other than 0 and 1) minus ½ when `+0x87` is set. So the cascade is a line of six mushrooms 8 cells apart, the first
+  other than 0 and 1) minus ½ when `+0x87` is set. (The Act 1 boss audit decoded the same line independently; the merged `GeometryTriggerRun` keeps one: the client's integer direction `+0x464` scaled in single precision by `0x14016cc10`, which a double unit vector misses at the ½ boundaries, e.g. after the `+0x48` turn, which the client rounds per component.) So the cascade is a line of six mushrooms 8 cells apart, the first
   9 cells in front of the caster, along target − that point, one every 83 ms. The mushrooms' type
   (FungalBurstCascade.ot: Positioned, StateMachine `burst`, BaseEvents, Animated, Transitionable) grows over its
   default clip `animate` (1000 ms); its only scripted change is `on_state_burst_1` (animate_01, then hidden). Neither
@@ -8037,9 +8062,51 @@ from `scripts/re/poe2/player_clips.py` (new file; `animation-clips.json` is unch
 - *Gaps* (logged once per class, effect and stance, `[poe2] animation clock gap: player …`): the `then` chain's order (a
   chain whose parts time alike is timed: Chaos Bolt's a/b, Melee's a/b mostly), more than one passing entry that time
   differently (the client's use counter, action +0x398, is not the server's), the slow clamp, a gem's hit count against
-  the clip's contact count (the gem's hits keep the even shares then). An attack's gem attack speed and the attack
-  branch's vt+0x758 factor are not sent (the record carries the base attack duration only): a gem attack with its own
-  attack speed asks the client for its weapon's time, not the server's (not measured live).
+  the clip's contact count (the gem's hits keep the even shares then). The attack's own duration: next entry.
+- *The attack duration* (decoded 2026-12-03; code `World/Poe2AttackTime.cs`, `InstanceSessionPoe2.PlayerAttackTime.cs`,
+  `InstanceGemsPoe2.AttackTimeStats`, `Poe2StartingSkills.OffHandStats`; tests `PlayerAttackTimePoe2Tests`). For an
+  attack (kind 0) d = base / 1000 / max(0.01, (1 + hand_attack_speed_+% / 100) × vt+0x758) + total_attack_time_+_ms /
+  1000 (+ stat 0x45e1 / 1000 under vt+0x4f8's condition, `0x141a4eb90`):
+  - *the base* (`0x141a4e260`): main_hand_total_base_attack_duration_ms (0x1f7b) when the action's +0x395 is set, else
+    off_hand_total_base_attack_duration_ms (0x1f7c); halved together when vt+0x748 (alternating; false for the Melee
+    class, ActionTypes 28) and both hands can use the skill (`0x141a4ecb0` = 3). 0 logs "missing attack d…" and takes 1.0 s.
+  - *the speed* (vt+0x6f0 `0x141a4e8e0`, attack branch `0x141a4ea0a`): main_hand_attack_speed_+% (0x11c) or
+    off_hand_attack_speed_+% (0x11d) by the same +0x395. vt+0x758 (base `0x141a4f380`) = max(0, action speed × (1 +
+    action +0x3e0 / 100)); the action speed `0x141a4f260` = max(0, 1 + action +0x3d8 / 100) (× a totem term,
+    `skill_is_totemified`); +0x3d8 is skill_consume_frenzy_charge_to_gain_skill_speed_+%_final when a charge was consumed
+    (`0x141a4b501`), +0x3e0 support_measured_speed_attack_speed_+%_final_per_stack × the stacks (`0x141a4a2e1`). The Melee
+    class's vt+0x758 (`0x141a18860`) multiplies 1 + support_crescendo_non_final_strike_attack_speed_+%_final / 100 in
+    (not on the final strike, `0x141a187a0`). So 1 for an attack without those supports. (The earlier note "the action
+    speed, Actor +0x3d8" is the action's own +0x3d8; the Actor's action speed moves the clip apart from the request.)
+  - *the hand, +0x395* (set at the action's start `0x141a4a500` → `0x141a48200` → `0x141a4ef50`): the clip key part the
+    action plays (`0x141e63160`) decides when it names a hand: +0x224, set by the ACT modifiers `with_main_hand` (1),
+    `with_off_hand` (2), `with_both_hands` (3) (value parser `0x1429364e7`/`0x14293652b`/`0x14293656e` → the part's vt+0x48
+    `0x141d35f50`); +0x395 = (tag ≠ 2). Untagged: by the hands that pass the skill's weapon test (`0x141a4ecb0`, per hand
+    `0x141a4ed30` → `0x141e94880`; no item, 0x77, never passes): main alone or neither → main; off alone → off; both →
+    (low byte of sequence + hit counter +0x141, 0 at the start) even → main (`not bl; and bl, 1`). The player's 0x1c8
+    carries sequence 0xffff, so a dual-wielded untagged attack is timed by the **off hand**. The only tagged key in the
+    class ACTs is `Melee::dual_alternating` (a `with_main_hand`, then b `with_off_hand`; the DaggerDagger,
+    OneHandSwordOneHandSword, ThrownOneHandAxe* stances); `player_clips.py` now writes the part's `"hand"`.
+  - *What the client computes*: none of these virtual stats (a spell record without virtual_base_spell_cast_time_ms
+    asked for 1.0 s although the builder `0x141e96660` writes base_spell_cast_time_ms), and the builder writes no attack
+    speed from the GEPL row. So the server sends the whole speed.
+  **Built.** A gem attack's record carries main_hand_attack_speed_+% (and off_hand_attack_speed_+% with a weapon in the
+  off hand) = the GEPL AttackSpeedMultiplier × the supports' increased and more attack speed, as one whole percent
+  (`AttacksPoe2.SpeedPercent`; the PoE1 server folds "more" in the same way); the player's and the attacks' stats carry
+  off_hand_base_weapon_attack_duration_ms, off_hand_total_base_attack_duration_ms and off_hand_maximum_attack_distance
+  for a weapon in the off hand (a shield, buckler or focus has no weapon values, so none). Before, a dual-wielded attack
+  found 0 in 0x1f7c and asked for 1.0 s, and a gem attack asked for its weapon's time (Boneshatter's −40 % ignored). The
+  server times every player attack with the same numbers (`PlayerAttackClock`: the hand by `UsesMainHand` with sequence
+  0xffff, the base of that hand, the record's percent, total_attack_time_+_ms after the speed), in the gem strikes, the
+  basic attack, the area attacks and the skill engine; before, these took four different formulas (the gem path ignored
+  the supports' speed, the skill engine sped up the added time). The dual Melee chain's parts are timed each with its
+  hand (`Poe2PlayerClips.Contact`'s `durationOfHand`); parts that then time differently stay a gap (which part plays,
+  `0x141e63160`'s index from the Player component's +0x8b8, is not decoded).
+  *Not ported:* the client's weapon test `0x141e94880` (skill types 1/3/0x14/0x74-0x76, stats 0x26ca/0x26cb/0x52a7/
+  0x53e7/0x53e8, the class table `0x142f79a00`): the server takes "the off hand holds a weapon its gem allows"
+  (`OffHandUsable`); the crescendo, measured-speed and consumed-frenzy factors (the server models none of those
+  supports); total_attack_time_+_ms is taken from the gem's stat set as the client's own (the server does not send it).
+  Not measured live: no log has a player attack with a Frida trace (the logs' player skills are spells, Punch, the roll).
 - *The hit message*: unchanged. The player's melee 0x1cd already carries kind 0x11 with the player's 0x1c8 sequence
   (0xffff); spell hits come after the release (projectile flight, delays) with kind 0x01.
 
@@ -9548,8 +9615,21 @@ and what the client did with it:
     "spawn"); without them the move keeps the circles.
   - *S→C `0x1f9`* "instant / triggered action" (reader `0x141f78d50`, Actor case `0x142159f0e` → `0x14215b000`) is how a
     server makes a client run a triggered part: u32 skill id, u16 sequence, u16 flags (0x20 target object, 0x2000 start
-    position, 0x200 an undecoded structure), then the target location (`InstanceSkillsPoe2.TriggeredAction`). Not sent:
-    the SpawnObject part draws nothing on the client.
+    position, 0x200 an undecoded structure), then the target location (`InstanceSkillsPoe2.TriggeredAction`). Not sent
+    for a SpawnObject part (it draws nothing on the client); sent (flags `0x0418`: bit 0x10 makes the handler skip the
+    actor's "can start" check, the part running inside the boss's own action) at each trigger point of a part the
+    client draws itself (GeometryAttack / GeometrySpell, projectile, mortar): `Act1BossScripts.TriggeredParts`,
+    `Game_POE2_BOSS_TRIGGERED_PARTS` (on). Not yet seen live.
+  - *The rest of the placement* (decoded 2026-12-03 for the other Act 1 bosses): the line (shape 3, 0x141a0bc61:
+    +0x488 the width, row +0x38, +0x4a4 the length, row +0x34; the distance value b^(1/e), less ½ when +0x87 is set,
+    × the length along the direction, (a − ½) × the width across it, each rounded half up by 0x14016cc10); direction
+    7 (0x141a0ac06: a turn uniform in [0, 2π)); origin 12 (0x141a0a9a1: the start position, else the caster: the
+    server's 0x1c8 has none) and 3 (0x141a0a8a3: the contact event's locator on the caster's rig, taken as its cell);
+    the jitter (+0x5c, 0x141a0b4ba: a turn of √n cells, n uniform in [0, jitter], only without retrying); the retrying
+    placement (+0xda, 0x141a0b04f / 0x141a0b660: one slot per pair, the unreachable ones tried again with fresh random
+    generator values up to ten times, the last taking every point when +0x92 is set). Still not decoded: origin 6
+    (ahead by row +0x40 × a factor from the action's +0x530), the stat scaling, the origin offsets, +0xe8, mode 4.
+    Per boss: Agents/docs/poe2-act1-bosses.md.
 - *Wolves rising* (`0x110`, GeometryTrigger 1166 → SSMCarrionCroneRaiseWolves, `alternate_minion` 1051,
   `number_of_monsters_to_summon` 1; the row's first count 5): raise_freeze_01 has five `contact`s (400–800 ms, all fired
   live), `stop_beams` 2424 and `revive_wave` 3634 ms. RottenWolfHagSummonedDead is created in its Stance `stance5`

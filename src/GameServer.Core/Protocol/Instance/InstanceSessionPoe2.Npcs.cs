@@ -109,7 +109,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (Poe2QuestObjects.IsUseObject(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath))
         {
-            foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value)) yield return m;   // wave 102
+            foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;   // wave 102
             yield break;
         }
         (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk) = (t.Npc, false, null, null);
