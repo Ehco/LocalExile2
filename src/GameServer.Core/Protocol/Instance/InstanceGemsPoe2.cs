@@ -226,6 +226,8 @@ public static class InstanceGemsPoe2
                 and not SkillCooldownPoe2.CooldownSpeedStat), .. cooldown.RecordStats()];
         if (CastTimeStats(gem.Effect, Supported(rows.Combat, modifiers), modifiers) is { Count: > 0 } cast)
             stats = [.. (stats ?? []).Where(s => !cast.Any(c => c.Key == s.Key)), .. cast];
+        if (AttackTimeStats(gem.Effect, Supported(rows.Combat, modifiers), stats) is { Count: > 0 } speed)
+            stats = [.. (stats ?? []).Where(s => !speed.Any(c => c.Key == s.Key)), .. speed];
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs));
@@ -261,6 +263,27 @@ public static class InstanceGemsPoe2
         int final = (int)Math.Round((m.CastSpeedMore - 1) * 100, MidpointRounding.AwayFromZero);
         if (final != 0) stats.Add((CombinedCastSpeedFinalStat, final));
         return stats;
+    }
+
+    /// <summary>
+    /// The stats an attack's record carries for the client to time its swing (<see cref="Poe2AttackTime"/>; PORTING-POE2.md,
+    /// "The player", *The attack duration*): the hand's base duration is already in the hand's stats
+    /// (main_hand_total_base_attack_duration_ms, and off_hand_total_base_attack_duration_ms with a weapon in the off hand,
+    /// <see cref="Poe2StartingSkills.OffHandStats"/>); the speed is main_hand_attack_speed_+% (and off_hand_attack_speed_+%
+    /// when the off hand's base is there), the gem's AttackSpeedMultiplier and its supports' attack speed folded into one
+    /// whole percent (<see cref="AttacksPoe2.SpeedPercent"/>), which the server times the attack with too. Before, the
+    /// record carried no speed: a gem attack asked the client for its weapon's time (Boneshatter's −40 % ignored).
+    /// total_attack_time_+_ms is a constant stat of the gem's stat set, which the client reads itself. Empty for a
+    /// non-attack and for an attack at its weapon's speed.
+    /// </summary>
+    public static IReadOnlyList<(uint Key, int Value)> AttackTimeStats(Poe2Gems.Effect effect, Poe2Gems.Combat? combat,
+        IReadOnlyList<(uint Key, int Value)>? handStats)
+    {
+        if (!effect.Is("Attack") || AttacksPoe2.SpeedPercent(combat) is not (not 0 and var pct)) return [];
+        bool offHand = handStats?.Any(s => s.Key == Poe2AttackTime.OffHandTotalBaseAttackDurationStat) == true;
+        return offHand
+            ? [(Poe2AttackTime.MainHandAttackSpeedStat, pct), (Poe2AttackTime.OffHandAttackSpeedStat, pct)]
+            : [(Poe2AttackTime.MainHandAttackSpeedStat, pct)];
     }
 
     /// <summary>Whether the gem skills' records carry their cooldowns (wave 83): on unless <c>Game_POE2_COOLDOWN_BAR=0</c>.

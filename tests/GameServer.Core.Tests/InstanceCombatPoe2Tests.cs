@@ -47,17 +47,18 @@ public class InstanceCombatPoe2Tests
 
         session.Handle(PunchZombie, 0);
         session.Handle(Release, 0);   // the client lets go at once
-        // Punch's reach is 8 world units, under a cell: the player walks up to the monster's body (reach + 2 cells
-        // slack), 7.3 of the 10 cells at 37 cells/s, then swings for half of 606 ms: the hit at 0.5 s.
-        var early = session.Tick(0.45);
-        var hit = session.Tick(0.55);
+        // The client walks until its range test holds (Poe2ClientReach: Punch's maximum distance 8, the zombie's
+        // targeting size 0, the player's body 4): within max(8 − 1 + 0, 0 + 1 + 4) = 7 cells, so 3 of the 10 cells at
+        // 37 cells/s, then swings for half of 606 ms: the hit at 0.384 s (before: 7.3 cells to 2.7 apart, 0.5 s).
+        var early = session.Tick(0.37);
+        var hit = session.Tick(0.40);
 
         Assert.Empty(early);
         // The action hit (0x1cd: the punch's effects on the zombie, east of the player), then its life.
         Assert.Equal([InstanceSkillsPoe2.ActionHit(0x1000, 0x1001, InstanceSkillsPoe2.MeleeHitFlags, 64),
             InstanceCombatPoe2.LifeUpdate(0x1001, 20 - damage)], hit);
         Assert.Equal(20 - damage, session.MonsterLife(0));
-        Assert.Equal((207, 200), session.Walk.Cell(0.55));
+        Assert.Equal((203, 200), session.Walk.Cell(0.40));
         Assert.Empty(session.Tick(1));
     }
 

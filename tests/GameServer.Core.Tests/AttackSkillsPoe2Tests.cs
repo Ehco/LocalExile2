@@ -89,9 +89,9 @@ public class AttackSkillsPoe2Tests
     [Fact]
     public void The_attack_speed_divides_the_weapon_time_and_the_multiplier_scales_its_damage()
     {
-        Assert.Equal(1150, AttacksPoe2.AttackMs(690, new(0, 0, [], AttackSpeed: -40)));      // 60 % of the speed
-        Assert.Equal(1690, AttacksPoe2.AttackMs(690, new(1000, 0, [])));                    // Rolling Slam's added second
-        Assert.Equal(493, AttacksPoe2.AttackMs(690, new(0, 0, [], AttackSpeed: 40)));       // Ice Strike's 140 %
+        Assert.Equal(1.15, AttacksPoe2.AttackSeconds(690, new(0, 0, [], AttackSpeed: -40)), 6);     // 60 % of the speed
+        Assert.Equal(1.69, AttacksPoe2.AttackSeconds(690, new(1000, 0, [])), 6);                   // Rolling Slam's added second
+        Assert.Equal(0.69 / 1.4, AttacksPoe2.AttackSeconds(690, new(0, 0, [], AttackSpeed: 40)), 6); // Ice Strike's 140 %
         Assert.Equal((8, 8), AttacksPoe2.Damage(new AttackPoe2(10, 10, 800, 60), new(-2000, 0)));
         Assert.Equal((2, 2), AttacksPoe2.Damage(new AttackPoe2(10, 10, 800, 60), new(-8000, 0)));
         Assert.True(AttacksPoe2.WeaponAllows(Boneshatter, 5));
