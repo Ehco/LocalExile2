@@ -106,7 +106,8 @@ public class Act1BossDeliveryPoe2Tests
     [Fact]
     public void Rows_with_what_is_not_decoded_stay_unplaced()
     {
-        Assert.False((VineCascade with { Origin = 6 }).Supported);       // ahead by row +0x40 (the Devourer's goop)
+        Assert.False((VineCascade with { Origin = 6 }).Supported);       // ahead by row +0x40: not without the row's +0x40
+        Assert.True((VineCascade with { Origin = 6, Ahead = 9 }).Supported);
         Assert.False((VineCascade with { StatScaled = true }).Supported); // the Rust King's cascades
         Assert.False((VineCascade with { FollowsSpeed = true }).Supported); // the Putrid Wolf's icicles
         Assert.False((VineCascade with { Mode = 4 }).Supported);
