@@ -15,8 +15,10 @@ This script evaluates it as the files are written:
 - `Template::name = value;` defines a template; `Key = Template::name replace A "b" ...;` copies it, replacing the text A
   by b in the clip names and the timeline path; `Key = Key::variant;` copies a variant; `"@Key"` refers to a key of the
   same stance; `"delete"` removes the key; `value; then value;` is a chain (`Melee`: the a / b swings).
-- modifiers: `timeline "path"`, `tag Name`, `replace A "b"`, and the ones that do not change the timing (poses, visual
-  hands, base-layer overrides) are read and dropped.
+- modifiers: `timeline "path"`, `tag Name`, `replace A "b"`, the hand a part is timed by (`with_main_hand`,
+  `with_off_hand`, `with_both_hands`: the value parser 0x142936380 calls the part's vt+0x48 0x141d35f50 with 0 / 1 / 2,
+  which stores 1 / 2 / 3 in its +0x224, read by the hand choice 0x141a4ef50), and the ones that do not change the timing
+  (poses, visual hands, base-layer overrides) are read and dropped.
 - `stance Name ["wildcard"] { ... }` nests: a stance starts from its parent's keys and wildcard; `*` in a clip name is
   the stance's wildcard ("wand_unarmed"); the file's own first block is the default stance ("unarmed").
 - `with_tag T timeline "p"` / `with_tag T replace A "b"` change the keys tagged T; `with_tag T::variant` makes each
@@ -39,7 +41,8 @@ Out:
   "stances": [ItemStances rows: [Id, off-hand flag (+8), alternative row (+9) or null]],
   "classes": {Characters Id: ACT file},
   "characters": {ACT file: {stance: {key: index into "chains"}}},
-  "chains": [[[{"clip": "timeline|clip", "min_duration", ...}, ...] per chain part (`then`)], ...],
+  "chains": [[[{"clip": "timeline|clip", "min_duration", ..., "hand": 1|2|3 when the part names one}, ...] per chain
+  part (`then`)], ...],
   "stanceParents": {ACT file: {stance: parent stance}},
   "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...]}} (lock: the clip's
   lock_cancelling windows, within which the client does not let another action cancel this one),
@@ -72,6 +75,8 @@ TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"[^"]*"|::\w+|[A-Za-z_][A-Za-z_0-9]*(?::
 # replace change what is timed.
 MODIFIER_ARGS = {"timeline": 1, "tag": 1, "replace": 2, "base_layer_override": 2, "fixed_run_muting": 1,
                  "moving_animation": 1}
+# The hand modifiers and the part's +0x224 they set (0x1429364e7, 0x14293652b, 0x14293656e -> 0x141d35f50).
+HANDS = {"with_main_hand": 1, "with_off_hand": 2, "with_both_hands": 3}
 
 
 def tokens(text):
@@ -90,11 +95,11 @@ def tokens(text):
 class Part:
     """One part of a key's chain: an animation string (a pool), its timeline and its tags."""
 
-    def __init__(self, pool, timeline=None, tags=(), ref=None, delete=False):
-        self.pool, self.timeline, self.tags, self.ref, self.delete = pool, timeline, set(tags), ref, delete
+    def __init__(self, pool, timeline=None, tags=(), ref=None, delete=False, hand=0):
+        self.pool, self.timeline, self.tags, self.ref, self.delete, self.hand = pool, timeline, set(tags), ref, delete, hand
 
     def copy(self):
-        return Part(self.pool, self.timeline, self.tags, self.ref, self.delete)
+        return Part(self.pool, self.timeline, self.tags, self.ref, self.delete, self.hand)
 
     def replace(self, a, b):
         if self.pool is not None:
@@ -137,10 +142,14 @@ def parse_value(toks, i, keys, where):
             for p in parts:
                 p.tags.add(toks[i + 1])
             i += 2
+        elif m in HANDS:
+            for p in parts:
+                p.hand = HANDS[m]
+            i += 1
         elif m in MODIFIER_ARGS:
             i += 1 + MODIFIER_ARGS[m]
         else:
-            i += 1   # with_main_hand, start_pose_..., end_pose_...: no argument, no timing
+            i += 1   # start_pose_..., end_pose_..., with_visual_...: no argument, no timing
     return parts, i + 1
 
 
@@ -437,6 +446,8 @@ def main():
                         break
                     entries = pool_entries(p.pool, s["wildcard"])
                     for e in entries:
+                        if p.hand:
+                            e["hand"] = p.hand
                         if p.timeline:
                             clip = e["clip"]
                             ckey = e["clip"] = f"{p.timeline}|{clip}"

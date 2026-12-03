@@ -75,13 +75,22 @@ public static class AttacksPoe2
     public static bool WeaponAllows(Poe2Gems.Gem gem, int wieldable) =>
         gem.Weapons is not { Count: > 0 } weapons || weapons.Contains(wieldable);
 
-    /// <summary>The attack time (ms): the weapon's at the gem's attack speed (AttackSpeedMultiplier −40: 60 % of the speed,
-    /// the time / 0.6), plus the gem's added time (total_attack_time_+_ms).</summary>
-    public static int AttackMs(int weaponMs, Poe2Gems.Combat? combat)
-    {
-        int speed = Math.Max(-90, combat?.AttackSpeed ?? 0);
-        return (int)Math.Round(weaponMs * 100.0 / (100 + speed), MidpointRounding.AwayFromZero) + (combat?.AddedAttackMs ?? 0);
-    }
+    /// <summary>
+    /// The attack's whole speed as the one hand_attack_speed_+% its skill record carries (<see
+    /// cref="Poe2AttackTime"/>): the gem level's AttackSpeedMultiplier (−40: 60 % of the speed, Boneshatter) times the
+    /// supports' increased and more attack speed (<see cref="Poe2Gems.Combat.ActionTimeMultiplier"/>, 1 / that product),
+    /// to the nearest whole percent. 0 without either.
+    /// </summary>
+    public static int SpeedPercent(Poe2Gems.Combat? combat) =>
+        combat is null ? 0 : Poe2AttackTime.SpeedPercent((1 + combat.AttackSpeed / 100.0) / combat.ActionTimeMultiplier);
+
+    /// <summary>
+    /// The attack's time (seconds) as the client asks its animation for it (<see cref="Poe2AttackTime.Seconds"/>): the
+    /// hand's base attack duration <paramref name="baseMs"/> over the speed the record carries (<see cref="SpeedPercent"/>),
+    /// plus the gem's total_attack_time_+_ms (not sped up: vt+0x730 adds it after the speed).
+    /// </summary>
+    public static double AttackSeconds(int baseMs, Poe2Gems.Combat? combat) =>
+        Poe2AttackTime.Seconds(baseMs, SpeedPercent(combat), combat?.AddedAttackMs ?? 0);
 
     /// <summary>A hit's damage range: the weapon's times the hit's multiplier (1/10000 more or less).</summary>
     public static (int Minimum, int Maximum) Damage(AttackPoe2 attack, Poe2Gems.Hit hit)

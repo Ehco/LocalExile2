@@ -633,12 +633,18 @@ public sealed partial class InstanceSessionPoe2
         // projectile is cast from where the player stands: the client does not walk (live 2026-11-29, a Chaos Bolt at a
         // far monster put the server's player 60 cells short of it, and the next action moved the client there, into
         // a pile of logs).
-        double walk = attack.Projectile ? 0 : Math.Max(0, distance - (attack.Range / UnitsPerCell + ReachSlack));
-        var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        double arrive = now + walk / _walkSpeed, swing = Math.Max(arrive, _attackFreeAt);
-        double seconds = attack.AttackMs * (GemCombat(skillId)?.ActionTimeMultiplier ?? 1) / 1000.0;   // the supports' speed (wave 46 follow-up)
+        // A melee one walks until the client's range test holds (InstanceSessionPoe2.PlayerAttackTime.cs).
+        var combat = GemCombat(skillId);
+        double reach = attack.Projectile ? double.PositiveInfinity : PlayerMeleeReach(skillId, attack, combat, monster);
+        var (stop, arrive, _) = WalkUp(from, m, reach, now);
+        double swing = Math.Max(arrive, _attackFreeAt);
+        // The time the client asks the animation for: a melee attack's by its hand and speed (PlayerAttackClock); a
+        // weapon's spell (the wand's Chaos Bolt) its cast time, with the supports' speed.
+        var clock = attack.Projectile && !attack.Ranged ? null : PlayerAttackClock(skillId, attack, combat);
+        double seconds = clock?.Seconds ?? attack.AttackMs * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
         // The contact of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier share.
-        double released = swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, attack.Projectile ? SpellReleasePoint : ContactPoint);
+        double released = swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, attack.Projectile ? SpellReleasePoint : ContactPoint,
+            clock?.ByHand);
         // A projectile then flies to the monster.
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
         _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,

@@ -12,9 +12,11 @@ public sealed class Poe2PlayerClips
 {
     public const string DefaultPath = "data/poe2/player-clips.json";
 
-    /// <summary>A pool entry: the clip ("timeline|clip") and its ACT modifiers (the parser 0x142934d90).</summary>
+    /// <summary>A pool entry: the clip ("timeline|clip") and its ACT modifiers (the parser 0x142934d90); Hand the hand its
+    /// chain part names (<see cref="Poe2AttackTime.HandTag"/>: with_main_hand 1, with_off_hand 2, with_both_hands 3; 0
+    /// none or a file written before the tags).</summary>
     public sealed record Entry(string Clip, double? Weight, double? MinDuration, double? MaxDuration, double? MinSpeed,
-        double? MaxSpeed, bool Other);
+        double? MaxSpeed, bool Other, int Hand = 0);
 
     /// <summary>A clip: its length, its contact events and its lock_cancelling windows (ms from its start; null when the
     /// file predates them).</summary>
@@ -101,7 +103,8 @@ public sealed class Poe2PlayerClips
     {
         double? N(string key) => e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
         return new(e.GetProperty("clip").GetString()!, N("weight"), N("min_duration"), N("max_duration"), N("min_speed"), N("max_speed"),
-            e.TryGetProperty("other", out _) || N("speed") is not null || N("variation") is not null || N("attack_time") is not null);
+            e.TryGetProperty("other", out _) || N("speed") is not null || N("variation") is not null || N("attack_time") is not null,
+            (int)(N("hand") ?? 0));
     }
 
     /// <summary>Key chains, and those whose every clip has a contact event.</summary>
@@ -150,8 +153,11 @@ public sealed class Poe2PlayerClips
     /// differently is a gap; so is a pool where more than one entry passes and they differ (the use counter, action
     /// +0x398, is the client's own and not known here).
     /// </summary>
+    /// <param name="durationOfHand">For an attack, the duration the client asks for when the played part names a hand
+    /// (<see cref="Poe2AttackTime.UsesMainHand"/>: the dual-wield Melee's a / b swings, with_main_hand then with_off_hand),
+    /// by the part's tag; null takes <paramref name="durationSeconds"/> for every part.</param>
     public (ActionTiming? Timing, string? Gap) Contact(string classId, string effectId, int? mainStance, int? offStance,
-        double durationSeconds)
+        double durationSeconds, Func<Poe2AttackTime.HandTag, double>? durationOfHand = null)
     {
         var (chain, where, chainGap) = ChainOf(classId, effectId, mainStance, offStance);
         if (chain is null) return (null, chainGap);
@@ -159,7 +165,10 @@ public sealed class Poe2PlayerClips
         ActionTiming? first = null;
         foreach (var part in chain)
         {
-            var (t, gap) = PartTiming(part, durationSeconds);
+            double d = part is [{ Hand: > 0 and var hand }, ..] && durationOfHand is not null
+                ? durationOfHand((Poe2AttackTime.HandTag)hand) : durationSeconds;
+            if (!(d > 0) || !double.IsFinite(d)) return (null, "no action duration");
+            var (t, gap) = PartTiming(part, d);
             if (t is null) return (null, $"{where}: {gap}");
             if (first is null) first = t;
             else if (!first.Contacts.SequenceEqual(t.Contacts, Close))
