@@ -9495,8 +9495,21 @@ and what the client did with it:
     "spawn"); without them the move keeps the circles.
   - *S→C `0x1f9`* "instant / triggered action" (reader `0x141f78d50`, Actor case `0x142159f0e` → `0x14215b000`) is how a
     server makes a client run a triggered part: u32 skill id, u16 sequence, u16 flags (0x20 target object, 0x2000 start
-    position, 0x200 an undecoded structure), then the target location (`InstanceSkillsPoe2.TriggeredAction`). Not sent:
-    the SpawnObject part draws nothing on the client.
+    position, 0x200 an undecoded structure), then the target location (`InstanceSkillsPoe2.TriggeredAction`). Not sent
+    for a SpawnObject part (it draws nothing on the client); sent (flags `0x0418`: bit 0x10 makes the handler skip the
+    actor's "can start" check, the part running inside the boss's own action) at each trigger point of a part the
+    client draws itself (GeometryAttack / GeometrySpell, projectile, mortar): `Act1BossScripts.TriggeredParts`,
+    `Game_POE2_BOSS_TRIGGERED_PARTS` (on). Not yet seen live.
+  - *The rest of the placement* (decoded 2026-12-03 for the other Act 1 bosses): the line (shape 3, 0x141a0bc61:
+    +0x488 the width, row +0x38, +0x4a4 the length, row +0x34; the distance value b^(1/e), less ½ when +0x87 is set,
+    × the length along the direction, (a − ½) × the width across it, each rounded half up by 0x14016cc10); direction
+    7 (0x141a0ac06: a turn uniform in [0, 2π)); origin 12 (0x141a0a9a1: the start position, else the caster: the
+    server's 0x1c8 has none) and 3 (0x141a0a8a3: the contact event's locator on the caster's rig, taken as its cell);
+    the jitter (+0x5c, 0x141a0b4ba: a turn of √n cells, n uniform in [0, jitter], only without retrying); the retrying
+    placement (+0xda, 0x141a0b04f / 0x141a0b660: one slot per pair, the unreachable ones tried again with fresh random
+    generator values up to ten times, the last taking every point when +0x92 is set). Still not decoded: origin 6
+    (ahead by row +0x40 × a factor from the action's +0x530), the stat scaling, the origin offsets, +0xe8, mode 4.
+    Per boss: Agents/docs/poe2-act1-bosses.md.
 - *Wolves rising* (`0x110`, GeometryTrigger 1166 → SSMCarrionCroneRaiseWolves, `alternate_minion` 1051,
   `number_of_monsters_to_summon` 1; the row's first count 5): raise_freeze_01 has five `contact`s (400–800 ms, all fired
   live), `stop_beams` 2424 and `revive_wave` 3634 ms. RottenWolfHagSummonedDead is created in its Stance `stance5`
