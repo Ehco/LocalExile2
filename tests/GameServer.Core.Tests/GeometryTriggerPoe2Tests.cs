@@ -85,7 +85,10 @@ public class GeometryTriggerPoe2Tests
     [Fact]
     public void Rows_with_what_is_not_decoded_are_not_placed()
     {
-        Assert.False((Field with { Origin = 6 }).Supported);         // ahead by row +0x40 (FungalCascade, the Devourer's goop)
+        Assert.False((Field with { Origin = 6 }).Supported);         // ahead by row +0x40: a row read before it was written
+        Assert.True((Field with { Origin = 6, Ahead = 9 }).Supported);   // (0x141a0a943; FungalCascade)
+        Assert.False((Field with { Shape = 5 }).Supported);
+        Assert.False((Field with { Origin = 8 }).Supported);
         Assert.False((Field with { StatScaled = true }).Supported);
         Assert.False((Field with { FollowsSpeed = true }).Supported);
         // Decoded since (Act1BossDeliveryPoe2Tests): the line, the jitter, the retrying placement.

@@ -187,9 +187,13 @@ public sealed partial class InstanceSessionPoe2
         // action's own sequence seeds the clip the client picks.
         s.SwingSequence = NextActionSequence(MonsterId(i));
         bool byContactEvent = false;
-        if (ClockedHit(_monsters[i], move.Animation, at, move.FromReach ? foe : player, (int)Math.Round(move.ActionSeconds * 1000),
-                move.Kind == MonsterMoveKind.Melee, s.SwingSequence) is { } clocked)
-            (seconds, delay, byContactEvent) = (clocked.Duration / slow, Math.Min(clocked.Contact, clocked.Duration) / slow, clocked.ByContactEvent);
+        var swing = ClockedSwing(_monsters[i], move.Animation, at, move.FromReach ? foe : player, (int)Math.Round(move.ActionSeconds * 1000),
+            move.Kind == MonsterMoveKind.Melee, s.SwingSequence);
+        if (swing is { } clocked)
+            (seconds, delay, byContactEvent) = (clocked.DurationSeconds / slow, Math.Min(clocked.ContactSeconds, clocked.DurationSeconds) / slow,
+                clocked.Source == "contact");
+        // Every contact event of the clip (a TriggerBeam fires its part on each), else the move's one hit time.
+        IReadOnlyList<double> contacts = swing is { } all ? [.. all.ContactsSeconds.Select(c => c / slow)] : [delay];
         if (move.CooldownSeconds > 0) k.Ready[move] = now + move.CooldownSeconds;
         (s.SwingFrom, s.Throw, s.Hit) = (at, false, null);
         // The client's action lasts its clip even when the clip times no hit (Monster.ot's
@@ -311,6 +315,8 @@ public sealed partial class InstanceSessionPoe2
                 break;
             }
         }
+        // The objects the server creates for it (FungalCascade's mushrooms, the vine pod).
+        if (move.Spawns is { } spawns && KitSpawnedObjects) KitSpawns(i, spawns, at, player, contacts, now);
         // Its ground at the target (wave 81's grounds; only with Game_POE2_GROUND_EFFECTS=1).
         if (move.Ground is { } ground && GroundEffectsEnabled)
         {
@@ -321,6 +327,68 @@ public sealed partial class InstanceSessionPoe2
         sent.Add(InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, move.SkillId, MonsterActionFlags, target,
             s.SwingSequence));
         return sent;
+    }
+
+    /// <summary>Whether a kit move's SpawnObject part creates its objects (default <see cref="Act1BossScripts.SpawnedObjects"/>,
+    /// env <c>Game_POE2_SPAWNED_OBJECTS=0</c> turns it off with the bosses').</summary>
+    public bool KitSpawnedObjects { get; set; } = Act1BossScripts.SpawnedObjects;
+
+    /// <summary>
+    /// A move's server-spawned objects (PORTING-POE2.md, "Spawned objects of the regular monsters"). A GeometryTrigger:
+    /// the waves from the clip's contact events by the row's mode (<see cref="GeometryTriggerData.WaveSeconds"/>), each at
+    /// the points <see cref="GeometryTriggerRun"/> places (the caster's facing towards its target, as it turns to cast),
+    /// cells the walkable map refuses skipped unless the row skips the reachability test (+0x92). A TriggerBeam: one
+    /// object per contact event at the beam's end, the action's target location (the part's placement 4). Each object is
+    /// one of the SpawnObject row's types, turned by its orientation, and removed when its default clip ends (ours: the
+    /// types' later clips and states are the server AI's). The monster must be alive at the first contact (the action
+    /// reaches it); a mode-2 trigger's later waves come from its detached clone and go on.
+    /// </summary>
+    private void KitSpawns(int i, MonsterSpawns spawns, (int X, int Y) at, (int X, int Y) target, IReadOnlyList<double> contacts, double now)
+    {
+        if (contacts.Count == 0) return;
+        var schedule = new List<(double At, (int X, int Y) Cell)>();
+        if (spawns.Trigger is { } trigger)
+        {
+            var run = new GeometryTriggerRun(trigger, at, target, (target.X - at.X, target.Y - at.Y), _random);
+            for (int w = 0; w < trigger.Waves; w++)
+            {
+                int contact = trigger.WaveContact(w);
+                if (contact >= contacts.Count) break;
+                double t = contacts[contact] + trigger.WaveSeconds(w) + trigger.DelayMs / 1000.0;
+                foreach (var p in run.Wave(w))
+                    if (trigger.NoReachCheck || WalkableCell(p.X, p.Y)) schedule.Add((t, p));
+            }
+        }
+        else if (spawns.Beam is not null)
+            foreach (double c in contacts) schedule.Add((c, target));
+        if (schedule.Count == 0) return;
+        double first = contacts[0];
+        bool started = false;
+        foreach (var (offset, cell) in schedule.OrderBy(x => x.At))
+        {
+            var point = cell;
+            Schedule(now + offset, t =>
+            {
+                if (offset <= first + 1e-9) started |= MonsterAlive(i);
+                return started && KitSpawnedObject(spawns.Spawn, point, t) is { } create ? [create] : [];
+            });
+        }
+    }
+
+    // One of a SpawnObject row's types at a cell (0x2f7), removed (0x2fa) when its default clip ends; null for a type the
+    // server cannot write or whose clip length is not known (it would never be removed).
+    private byte[]? KitSpawnedObject(SpawnObjectData spawn, (int X, int Y) at, double now)
+    {
+        var o = spawn.Objects[spawn.Objects.Length == 1 ? 0 : _random.Next(spawn.Objects.Length)];
+        if (o.Components is not { } components || !ServerObjectPoe2.CanSerialize(o.Type, components) || o.ClipMs is not int length)
+            return null;
+        // Orientation 7: a random turn in [0, 2π) (0x141afb1d9); the other orientations are not built (0).
+        float rotation = spawn.Orientation == 7 ? (float)(_random.NextDouble() * Math.Tau) : 0;
+        var obj = new ServerObjectPoe2(o.Type, at.X, at.Y, components, Rotation: rotation, SharedStates: o.SharedStates)
+        {
+            SharedTimers = o.SharedTimers,
+        };
+        return SpawnObject(o.Type, obj.Blob(), now, length / 1000.0).Create;
     }
 
     /// <summary>Whether a released effect (a delayed blast) is shown as its own object, as the real server places it (env

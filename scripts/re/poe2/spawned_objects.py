@@ -24,7 +24,20 @@ From +0x65 on the shared schema's columns are misaligned (it has an i32 at +0x66
   +0x67 the distance exponent (f32; 0 and 1 linear), +0x83 a delay (ms) before each trigger, +0x87 off adds the outer
   distance, +0x92 skips the client's reachability test (0x141d1d070), +0xda the retrying placement (wolves),
   +0xdb / +0xdf a fixed origin offset turned by the caster's facing, +0xe3 a random origin offset, +0xe8 the duration
-  follows the caster's speed.
+  follows the caster's speed, +0x40 the distance (cells) ahead of the caster for origin 6.
+  Origin 6 (0x141a0a943): the caster's cell plus floor(facing x +0x40 cells) (0x14016d170 -> 0x141df2f10: the facing
+  (cos, -sin) of Positioned +0x44c, x 10.869565 world units per cell, x the distance, x 0.092, each floored), negated
+  when the action's stat 0x266d is set (vtable +0x530, 0x14197d470), plus the start position's offset from the caster.
+  Shape 3, a line (0x141a0bc61): the arc slot +0x488 is the row's inner (+0x38, the line's width) and the span +0x4a4
+  its outer (+0x34, its length) (0x141a0ae3e); a point is origin + the direction scaled to (b' x outer) + the
+  perpendicular (-dy, dx) scaled to ((a - 1/2) x inner) (0x14016cc10: v x len / |v|, each floor(x + 1/2)), where b' is
+  the distance value b (b^(1/e) for an exponent other than 0 and 1) minus 1/2 when +0x87 is set.
+TriggerBeam (125-byte rows; the client's class "TriggerBeam" registered at 0x1413eb50e, creator 0x1413fa8c0, vtable
+0x14329b180, the row at +0x418 by skill_behaviour_variation): its contact (vtable +0x7b8, 0x1414ec250) first moves the
+action's target location (0x141b58350) when +0x39 is set: a random point between +0x3d and +0x39 cells from the stored
+point +0x428 that passes the reachability test 0x141d1d070 (20 tries), then draws a client-local beam (0x141b585c0,
+MiscBeams +0x14) from the caster's bones (+0x5c, vtable +0x800 0x1414ec2b0) to the target object (+0x45 set) or the
+target location +0x150 (vtable +0x808 0x1414ec5b0). With +0x39 = 0 the beam ends on the action's own target location.
 SpawnObject (86-byte rows; the client's class "SpawnObject", creator 0x141cea660, vtable 0x14344e9f0): +0x04 the
 MiscObjects rows (one is picked), +0x24 the placement reference (SpawnObject::GetPlacementReference 0x141afad50: 4 the
 action's target location +0x150), +0x40 the orientation (0x141afb070: 7 a random turn in [0, 2 pi)), +0x4d who spawns:
@@ -75,8 +88,23 @@ def geometry_trigger(skill_id):
         "distance": {"type": i(0x50), "mirror": bool(x[0x66]), "count": i(0x6b), "growth": f(0xd6), "step": i(0x6f)},
         "exponent": f(0x67), "delayMs": i(0x83), "addOuter": not x[0x87], "jitter": i(0x5c),
         "statScaled": bool(x[0x60]) or bool(x[0xa4]), "noReachCheck": bool(x[0x92]), "retry": bool(x[0xda]),
-        "offset": [i(0xdb), i(0xdf)], "randomOffset": i(0xe3), "followsSpeed": bool(x[0xe8]),
+        "offset": [i(0xdb), i(0xdf)], "randomOffset": i(0xe3), "followsSpeed": bool(x[0xe8]), "ahead": i(0x40),
     }
+
+
+TB_PATH = "Data/Balance/TriggerBeam.datc64"
+TB_SIZE = 125
+
+
+def trigger_beam(skill_id):
+    """The TriggerBeam row whose first column is skill_id (the schema's 125-byte rows fit), decoded as the client's
+    TriggerBeam action reads it (module docstring), or None."""
+    rows = {struct.unpack_from("<i", x, 0)[0]: (r, x) for r, x in enumerate(_raw_rows(TB_PATH, TB_SIZE))}
+    if skill_id not in rows:
+        return None
+    row, x = rows[skill_id]
+    i = lambda k: struct.unpack_from("<i", x, k)[0]
+    return {"row": row, "relocateMax": i(0x39), "relocateMin": i(0x3d), "targetsObject": bool(x[0x45])}
 
 
 def ot_components(type_path):

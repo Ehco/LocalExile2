@@ -165,7 +165,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   projectiles, mortars, slams, leaps, teleports, summons, Detonate Dead, curses; immobile monsters stay put, ranged
   ones keep their range and step back; on-death explosions), behind `Game_POE2_MONSTER_SKILLS=1`. How each skill's
   effect is delivered (client-drawn projectiles and mortars, whose hits now name the firing action's clone; the Vile
-  Hag's server-placed blast; grounds; spawned objects built for Beira's spike fields only) is tabled in
+  Hag's server-placed blast; grounds; spawned objects built for Beira's spike fields, the Fungal Proliferator's
+  mushroom line and the Skeleton Spriggans' vine pods; not the Cultist Archer's spores) is tabled in
   [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md). No monster projectile was drawn (the
   larva's shell, Beira's shards): the client reads a skill's stats from its Actor record only, and with none the volley's
   count was 0; a projectile or mortar skill's record now carries its stat set and projectile count

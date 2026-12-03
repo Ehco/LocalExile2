@@ -43,11 +43,13 @@ public sealed class Poe2MonsterSkills
 
     /// <summary>A GrantedEffects entry of the variety (as bosses.json's skills) with its role ("move", "part", "death"),
     /// the parts a move triggers, and its projectile, spell damage and summon; SkillId / ArtVariation / HitEffect as
-    /// <see cref="Poe2Bosses.Skill"/>'s.</summary>
+    /// <see cref="Poe2Bosses.Skill"/>'s; and the rows of the objects the server creates for it (a geometry_trigger's
+    /// GeometryTrigger, a spawn_object's SpawnObject, a trigger_beam's TriggerBeam: scripts/re/poe2/spawned_objects.py).</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, string Role = "move", string[]? Parts = null, ShotData? Projectile = null, SpellData? Spell = null,
-        SummonData? Summon = null, ReleasedData? Released = null, int SkillId = 0, int ArtVariation = 0, int HitEffect = 0)
+        SummonData? Summon = null, ReleasedData? Released = null, int SkillId = 0, int ArtVariation = 0, int HitEffect = 0,
+        GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null)
     {
         /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>; a mortar's shell
         /// row from <see cref="ShotData.Mortar"/> in a file written before SkillId).</summary>
@@ -294,9 +296,28 @@ public sealed class Poe2MonsterSkills
             SummonCount = s.Summon?.Count ?? 0,
             TeleportExtraCells = s.Stat("teleport_additional_distance_between_self_and_target"),
             Released = released,
+            Spawns = SpawnsOf(s, parts),
             Ground = new[] { s }.Concat(parts).FirstOrDefault(x => x.Active == InstanceSessionPoe2.GroundEffectSkillKind
                 && x.Stats?.Keys.Any(k => k.StartsWith("ground_", StringComparison.Ordinal) && k.EndsWith("_art_variation", StringComparison.Ordinal)) == true),
         };
+    }
+
+    /// <summary>
+    /// The objects a move has the server create (PORTING-POE2.md, "Spawned objects of the regular monsters"): a
+    /// GeometryTrigger move (<see cref="GeometryTriggerData.Supported"/>) whose triggered part is a server-spawned
+    /// SpawnObject skill (FungalCascade), or a TriggerBeam whose beam keeps the action's target location (row +0x39 = 0)
+    /// and triggers a SpawnObject part (the part's generic_skill_trigger_id = the beam's
+    /// generic_skill_trigger_skills_with_id: the Skeleton Spriggan's vine pod). Null otherwise.
+    /// </summary>
+    public static MonsterSpawns? SpawnsOf(Skill s, IReadOnlyList<Skill> parts)
+    {
+        static bool ServerSpawned(Skill p) => p.Spawn is { ServerSpawns: true, Objects.Length: > 0 };
+        if (s.Trigger is { Supported: true } t && parts.FirstOrDefault(p => p.Effect == t.Effect && ServerSpawned(p)) is { Spawn: { } byTrigger })
+            return new MonsterSpawns(byTrigger, t, null);
+        if (s.Beam is { RelocateMax: 0 } b && s.Stat("generic_skill_trigger_skills_with_id") is int id and > 0
+            && parts.FirstOrDefault(p => ServerSpawned(p) && p.Stat("generic_skill_trigger_id") == id) is { Spawn: { } byBeam })
+            return new MonsterSpawns(byBeam, null, b);
+        return null;
     }
 
     /// <summary>An area's radius in cells: active_skill_base_area_of_effect_radius (of the source, else the move), else
@@ -356,10 +377,17 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     /// <summary>The effect the move releases at its contact and that detonates later (a delayed blast), or null: its hit
     /// lands at the contact + <see cref="Poe2MonsterSkills.ReleasedData.ContactMs"/>, not at the cast's contact.</summary>
     public Poe2MonsterSkills.ReleasedData? Released { get; init; }
+    /// <summary>The objects the server creates for it (<see cref="Poe2MonsterSkills.SpawnsOf"/>), or null.</summary>
+    public MonsterSpawns? Spawns { get; init; }
 
     /// <summary>Seconds from the cast's contact (the release) to the hit: the released effect's detonation, else 0.</summary>
     public double LandsAfterSeconds => Released is { } r ? r.ContactMs / 1000.0 : 0;
 }
+
+/// <summary>A move's server-spawned objects: the SpawnObject row of its part, placed at a GeometryTrigger's points
+/// (<paramref name="Trigger"/>) or at the end of a TriggerBeam (<paramref name="Beam"/>: the action's target location,
+/// one per contact event).</summary>
+public sealed record MonsterSpawns(SpawnObjectData Spawn, GeometryTriggerData? Trigger, TriggerBeamData? Beam);
 
 /// <summary>An on-death skill: its hit round the corpse (the explosion) and the ground it leaves (when its stats name an
 /// art).</summary>

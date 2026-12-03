@@ -134,14 +134,41 @@ def status(delivery, kind, s):
     return kind
 
 
+def trigger_supported(t):
+    """Poe2MonsterSkills / GeometryTriggerData.Supported's mirror."""
+    return (t["shape"] in (1, 2, 3, 4) and t["origin"] in (2, 4, 5, 6) and t["mode"] in (1, 2, 3) and t["waves"] > 0
+            and not t["jitter"] and not t["statScaled"] and not t["retry"] and not t["randomOffset"]
+            and t["offset"] in (None, [0, 0]) and not t["followsSpeed"] and 1 <= t["angle"]["type"] <= 4
+            and 1 <= t["distance"]["type"] <= 4)
+
+
+def spawned_part(move, parts):
+    """The part whose objects the kit creates for a move (Poe2MonsterSkills.SpawnsOf's mirror), or None."""
+    def server(p):
+        return (p.get("spawn") or {}).get("serverSpawns") and (p["spawn"].get("objects") or [])
+    t = move.get("trigger")
+    if t and trigger_supported(t):
+        return next((p for p in parts if p["effect"] == t["effect"] and server(p)), None)
+    b = move.get("beam")
+    trigger_id = (move.get("stats") or {}).get("generic_skill_trigger_skills_with_id", 0)
+    if b and b["relocateMax"] == 0 and trigger_id > 0:
+        return next((p for p in parts if server(p) and (p.get("stats") or {}).get("generic_skill_trigger_id") == trigger_id), None)
+    return None
+
+
 def main():
-    data = json.load(open(os.path.join(REPO, "data", "poe2", "monster-skills.json"), encoding="utf-8"))
+    path = os.environ.get("POE2_MONSTER_SKILLS") or os.path.join(REPO, "data", "poe2", "monster-skills.json")
+    data = json.load(open(path, encoding="utf-8"))
     actions = {r["Id"]: r for r in dat.table("ActiveSkills")}
     types = dat.table("ActionTypes")
     print("| Monster | Skill | Role | ActiveSkills (client class) | Delivery | Server | Status |")
     print("|---|---|---|---|---|---|---|")
     for m in data["monsters"]:
         by_id = {s["id"]: s for s in m["skills"]}
+        placed = {}     # part id -> the move that places its objects
+        for s in m["skills"]:
+            if (p := spawned_part(s, [by_id[x] for x in s.get("parts") or [] if x in by_id])) is not None:
+                placed[p["id"]] = s["id"]
         for s in m["skills"]:
             parts = [by_id[p] for p in s.get("parts") or [] if p in by_id]
             a = s["active"]
@@ -153,7 +180,10 @@ def main():
                 d = own[0] + " (its part)"      # an empty action fires its part (the crab's spike burst)
             name = m.get("name") or m["id"].split("/")[-1]
             state = ("the player's minion: InstanceSessionPoe2.MinionSkills.cs, not a kit" if "PlayerSummoned" in m["id"]
-                     else status(d, kind, s))
+                     else f"server creates the objects (KitSpawns, placed by `{placed[s['id']]}`); removed at their default clip's end"
+                     if s["id"] in placed
+                     else status(d, kind, s) + (f"; its part `{p['id']}`'s objects created by the server (KitSpawns)"
+                                                if (p := spawned_part(s, parts)) is not None else ""))
             print(f"| {name} (`{m['id'].split('/')[-1]}`) | `{s['id']}` | {s.get('role', 'move')} | `{a}` ({cls}) | {d} | {kind} | "
                   f"{state} |")
 
