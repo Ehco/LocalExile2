@@ -45,6 +45,7 @@ Protocol reference and reverse-engineering notes for the Path of Exile 3.29.3b c
 | [poe2-client-messages.md](poe2-client-messages.md) | every C→S message of the PoE2 client: code and wire ids, layout, builder, live counts, how the Gateway handles it |
 | [poe2-npcs.md](poe2-npcs.md) | PoE2 NPCs: which object a room's NPC is, where its dialogue options come from, what each option does, a status per NPC |
 | [poe2-quests.md](poe2-quests.md) | how PoE2 quests run on the server (flags, the tracker, the reward window `0xa8` and its pick) and the per-quest status of Acts 1–3 |
+| [poe2-act1-bosses.md](poe2-act1-bosses.md) | every Act 1 boss skill by how it reaches the client (action, projectile, triggered part, spawned object, summon, stance), what the server sends, its status |
 | [poe2-monster-skill-delivery.md](poe2-monster-skill-delivery.md) | every regular monster skill by how its effect is delivered (client-drawn projectile, server-placed effect, ground, spawned object …), what the server sends, its status |
 
 ## Generated references
