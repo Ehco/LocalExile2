@@ -17,15 +17,16 @@ public sealed record GeometryTriggerGenerator(int Type, bool Mirror, int Count, 
 public sealed record GeometryTriggerData(int Row, int Effect, string? EffectId, int Waves, int DurationMs, int Shape, int Origin,
     int Outer, int Inner, int Arc, int Direction, int Turn, int Mode, GeometryTriggerGenerator Angle,
     GeometryTriggerGenerator Distance, float Exponent, int DelayMs, bool AddOuter, int Jitter, bool StatScaled,
-    bool NoReachCheck, bool Retry, int[]? Offset, int RandomOffset, bool FollowsSpeed)
+    bool NoReachCheck, bool Retry, int[]? Offset, int RandomOffset, bool FollowsSpeed, int Ahead = 0)
 {
     /// <summary>Whether <see cref="GeometryTriggerRun"/> places this row as the client does: the polar shapes (1, 2, 4:
-    /// 0x141a0bbe0 sends them to the same branch), the origins 2 / 4 / 5, the directions 3 / 4 / 12 and the caster's
-    /// facing, the modes 1 to 3, and none of the features not decoded here (a random jitter +0x5c, a stat scaling +0x60 /
-    /// +0xa4, the fixed or random origin offset +0xdb / +0xe3, the retrying placement +0xda, a duration that follows the
-    /// caster's speed +0xe8).</summary>
+    /// 0x141a0bbe0 sends them to the same branch) and the line (3, 0x141a0bc61), the origins 2 / 4 / 5 / 6 (6: <see
+    /// cref="Ahead"/> cells in front of the caster, 0x141a0a943), the directions 3 / 4 / 12 and the caster's facing, the
+    /// modes 1 to 3, and none of the features not decoded here (a random jitter +0x5c, a stat scaling +0x60 / +0xa4, the
+    /// fixed or random origin offset +0xdb / +0xe3, the retrying placement +0xda, a duration that follows the caster's
+    /// speed +0xe8).</summary>
     public bool Supported =>
-        Shape is 1 or 2 or 4 && Origin is 2 or 4 or 5 && Mode is 1 or 2 or 3 && Waves > 0 && Jitter == 0 && !StatScaled
+        Shape is 1 or 2 or 3 or 4 && Origin is 2 or 4 or 5 or 6 && Mode is 1 or 2 or 3 && Waves > 0 && Jitter == 0 && !StatScaled
         && !Retry && RandomOffset == 0 && Offset is null or [0, 0] && !FollowsSpeed && Angle.Type is >= 1 and <= 4
         && Distance.Type is >= 1 and <= 4;
 
@@ -41,6 +42,15 @@ public sealed record GeometryTriggerData(int Row, int Effect, string? EffectId, 
     /// <summary>The contact event (index) a wave fires at: the first for modes 1 and 2, the wave's own for mode 3.</summary>
     public int WaveContact(int wave) => Mode == 3 ? wave : 0;
 }
+
+/// <summary>
+/// A TriggerBeam row (data/poe2/monster-skills.json "beam", scripts/re/poe2/spawned_objects.py): the client's class
+/// "TriggerBeam" (creator 0x1413fa8c0, vtable 0x14329b180) moves the action's target location at its contact
+/// (0x141b58350) to a random reachable point <paramref name="RelocateMin"/>…<paramref name="RelocateMax"/> cells from it
+/// only when +0x39 is set, and draws its beam to the target object when +0x45 is set (<paramref name="TargetsObject"/>),
+/// else to the target location (0x1414ec5b0).
+/// </summary>
+public sealed record TriggerBeamData(int Row, int RelocateMax, int RelocateMin, bool TargetsObject);
 
 /// <summary>One type a SpawnObject row can create (a MiscObjects row): its .ot type path, the components the client
 /// deserializes, its shared states and timers, its Animated .ao and that .ao's default clip with its length and contact
@@ -70,6 +80,8 @@ public sealed class GeometryTriggerRun
     readonly Random _random;
     readonly (int X, int Y) _origin;
     readonly (double X, double Y) _unit;
+    // The direction as the client keeps it (+0x464, an integer vector): the line shape scales it (0x14016cc10).
+    readonly (int X, int Y) _direction;
     double _anglePrevious, _distancePrevious;
 
     /// <param name="caster">The caster's cell.</param>
@@ -82,8 +94,13 @@ public sealed class GeometryTriggerRun
         _random = random;
         // The origin (+0x45c, 0x141a0a7e0's table at 0x141a0aef0 on row +0x30 − 2): 2 the caster's cell (0x141a0a9ad),
         // 4 the target location (0x141a0a933), 5 the target object's cell, else that location (0x141a0a8fa: the server's
-        // boss actions name no target object).
-        _origin = data.Origin == 2 ? caster : target;
+        // boss actions name no target object), 6 a point Ahead cells along the caster's facing (0x141a0a943).
+        _origin = data.Origin switch
+        {
+            2 => caster,
+            6 => Ahead(caster, facing, data.Ahead),
+            _ => target,
+        };
         // The direction (+0x464, row +0x44): 3 target − origin, 4 target − caster (kept when they are equal), 12 caster −
         // origin; otherwise the caster's facing, which 0x141a0ab1a stored first.
         (double X, double Y) v = data.Direction switch
@@ -93,24 +110,48 @@ public sealed class GeometryTriggerRun
             12 => (caster.X - _origin.X, caster.Y - _origin.Y),
             _ => (0, 0),
         };
+        // The facing's default (0x141a0ab1a): the facing × 10.869565 × 100 × 0.092, each floored: a 100-cell vector.
+        _direction = v.X == 0 && v.Y == 0 ? Scaled(facing, 100) : ((int)v.X, (int)v.Y);
         if (v.X == 0 && v.Y == 0) v = facing;
         double length = Math.Sqrt(v.X * v.X + v.Y * v.Y);
         _unit = length > 0 ? (v.X / length, v.Y / length) : (0, 0);
-        // Row +0x48 turns it (degrees, 0x141a0ad96).
+        // Row +0x48 turns it (degrees, 0x141a0ad96; the integer vector each component rounded, 0x1405258b0).
         if (data.Turn != 0)
         {
             double r = data.Turn * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
             _unit = (_unit.X * c - _unit.Y * s, _unit.Y * c + _unit.X * s);
+            _direction = ((int)Math.Floor(_direction.X * c - _direction.Y * s + 0.5), (int)Math.Floor(_direction.Y * c + _direction.X * s + 0.5));
         }
+    }
+
+    // A facing (the server's: towards the target) as the client's unit vector times `cells`, each component floored as
+    // 0x141df2f10 does it in single precision: × 10.869565 (world units per cell), × cells, × 0.092.
+    static (int X, int Y) Scaled((double X, double Y) facing, int cells)
+    {
+        double length = Math.Sqrt(facing.X * facing.X + facing.Y * facing.Y);
+        if (length == 0) return (0, 0);
+        float ux = (float)(facing.X / length), uy = (float)(facing.Y / length);
+        static int Component(float u, int cells) => (int)MathF.Floor(u * 10.869565f * cells * 0.092f);
+        return (Component(ux, cells), Component(uy, cells));
+    }
+
+    // Origin 6 (0x141a0a943 → 0x14016d170): the caster's cell plus its facing scaled to `cells` (the row's +0x40; the
+    // action's stat 0x266d, vtable +0x530, would negate it: no monster skill here sets it).
+    static (int X, int Y) Ahead((int X, int Y) caster, (double X, double Y) facing, int cells)
+    {
+        var d = Scaled(facing, cells);
+        return (caster.X + d.X, caster.Y + d.Y);
     }
 
     public (int X, int Y) Origin => _origin;
 
-    /// <summary>The arc the angle values span (+0x488, degrees): row +0x3c, 360 when it is 0 (0x141a0ae84).</summary>
-    public double ArcDegrees => _d.Arc != 0 ? _d.Arc : 360;
+    /// <summary>The arc the angle values span (+0x488, degrees): row +0x3c, 360 when it is 0 (0x141a0ae84); for the line
+    /// (shape 3) its width in cells, the row's inner (+0x38, 0x141a0ae3e).</summary>
+    public double ArcDegrees => _d.Shape == 3 ? _d.Inner : _d.Arc != 0 ? _d.Arc : 360;
 
-    /// <summary>The distance values' span (+0x4a4): outer − inner for the polar shapes (0x141a0aeb9).</summary>
-    public double SpanCells => _d.Outer - _d.Inner;
+    /// <summary>The distance values' span (+0x4a4): outer − inner for the polar shapes (0x141a0aeb9), the outer (+0x34,
+    /// the line's length) for the line (0x141a0ae6f).</summary>
+    public double SpanCells => _d.Shape == 3 ? _d.Outer : _d.Outer - _d.Inner;
 
     /// <summary>The trigger points of wave <paramref name="wave"/>: every pair of an angle value and a distance value
     /// (0x141a0af20 runs the two generators, then 0x141a0bbe0 on each pair).</summary>
@@ -178,7 +219,36 @@ public sealed class GeometryTriggerRun
     /// (inner^e + b (outer^e − inner^e))^(1/e), plus outer when row +0x87 is clear; along the direction, turned by
     /// (a − ½) × the arc, from the origin, rounded half up (0x1405258b0).
     /// </summary>
-    (int X, int Y) Point(double a, double b)
+    (int X, int Y) Point(double a, double b) => _d.Shape == 3 ? LinePoint(a, b) : PolarPoint(a, b);
+
+    /// <summary>
+    /// The point of an angle value <paramref name="a"/> and a distance value <paramref name="b"/> on the line (shape 3,
+    /// 0x141a0bc61): b' = b^(1/e) for an exponent other than 0 and 1, minus ½ when row +0x87 is set; the direction scaled
+    /// to b' × the length (+0x4a4) and its perpendicular (−dy, dx) scaled to (a − ½) × the width (+0x488), each rounded
+    /// half up (0x14016cc10), added to the origin.
+    /// </summary>
+    (int X, int Y) LinePoint(double a, double b)
+    {
+        float e = _d.Exponent, d = (float)b;
+        if (e != 0 && e != 1) d = MathF.Pow(d, 1 / e);
+        if (!_d.AddOuter) d += -0.5f;
+        (int X, int Y) along = (0, 0), across = (0, 0);
+        if (_direction is not (0, 0))
+        {
+            along = ScaleTo(_direction, d * (float)SpanCells);
+            across = ScaleTo((-_direction.Y, _direction.X), ((float)a - 0.5f) * (float)ArcDegrees);
+        }
+        return (_origin.X + along.X + across.X, _origin.Y + along.Y + across.Y);
+    }
+
+    // 0x14016cc10: the integer vector scaled to `length` (single precision), each component floor(x + ½).
+    static (int X, int Y) ScaleTo((int X, int Y) v, float length)
+    {
+        float norm = MathF.Sqrt(v.X * v.X + v.Y * v.Y), k = norm > 0 ? length / norm : 0;
+        return ((int)MathF.Floor(v.X * k + 0.5f), (int)MathF.Floor(v.Y * k + 0.5f));
+    }
+
+    (int X, int Y) PolarPoint(double a, double b)
     {
         double e = _d.Exponent, outer = _d.Outer, inner = _d.Inner, d;
         if (e == 0 || e == 1) d = b * SpanCells + inner;

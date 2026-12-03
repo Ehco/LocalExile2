@@ -7866,6 +7866,59 @@ stance's. *Live check* (Mud Burrow, `Game_POE2_MONSTER_SKILLS=1`, the regenerate
 `animation-clips.json`): the larva's `0x1c8` 0x103, its `0x1cd` with kind `0x31` and the same sequence about 0.67 s +
 distance / 69 cells/s later; with the tracer, one `spawn` and one `entity` per mortar.
 
+**Spawned objects of the regular monsters (2026-12-03).** The SpawnObject parts of the Act 1 monsters are created by
+the server, as Beira's spikes (wave 76, *Spike fields*: every SpawnObject row has `+0x4d` = 2, which the client's spawn
+check `0x141afa320` refuses while its flag `0x1445e25c5` is set). `monster_skills.py` now writes each kit skill's
+GeometryTrigger, SpawnObject and TriggerBeam rows (`trigger`, `spawn`, `beam`, from `spawned_objects.py`), and the kit
+(`Poe2MonsterSkills.SpawnsOf`, `InstanceSessionPoe2.KitSpawns`) creates the objects; `Game_POE2_SPAWNED_OBJECTS=0`
+turns them off for the kits too. Decoded statically (build 26744644):
+- *FungalCascade* (the Fungal Proliferator; GeometryTrigger row 351, SkillID 1007 → FungalCascadeSpawn, SpawnObject
+  row 24 → FungalMine1–3, the types `FungalBurstCascade1–3`): six waves over 500 ms from the cast's first contact
+  (mode 2), shape 3, origin 6, direction 3, outer 30, inner 5, the distance generator type 4 with step 8, `+0x87` set,
+  no reachability test (`+0x92`). *Origin 6* (`0x141a0a7e0`'s case `0x141a0a943`): the caster's cell plus its facing
+  scaled to the row's `+0x40` cells (9 here; `0x14016d170` → `0x141df2f10`: the facing (cos, −sin) of Positioned
+  `+0x44c`, × 10.869565, × the distance, × 0.092, each floored; negated when the action's stat `0x266d` is set, vtable
+  `+0x530` `0x14197d470`), plus the start position's offset from the caster. *Shape 3, a line* (`0x141a0bc61`): the
+  arc slot `+0x488` takes the row's inner (the width) and the span `+0x4a4` its outer (the length) (`0x141a0ae3e`); a
+  point is the origin + the direction (`+0x464`) scaled to b′ × the length + its perpendicular (−dy, dx) scaled to
+  (a − ½) × the width (`0x14016cc10`: each component floor(x + ½)), b′ the distance value (b^(1/e) for an exponent
+  other than 0 and 1) minus ½ when `+0x87` is set. So the cascade is a line of six mushrooms 8 cells apart, the first
+  9 cells in front of the caster, along target − that point, one every 83 ms. The mushrooms' type
+  (FungalBurstCascade.ot: Positioned, StateMachine `burst`, BaseEvents, Animated, Transitionable) grows over its
+  default clip `animate` (1000 ms); its only scripted change is `on_state_burst_1` (animate_01, then hidden). Neither
+  FungalCascade nor FungalCascadeSpawn has damage stats; which server event sets `burst` and with which skill (the only
+  candidate in the data, FungalBurstDaemon's FungalMineExplode 10654, is tied to them by name only) is not in the
+  client. Built: the mushrooms, removed when `animate` ends (ours, as the IceSpike's removal); no burst, no damage.
+- *TBTwigMonsterPodBeam* (the Skeleton Spriggans; TriggerBeam row 54, SkillID 1025): the class "TriggerBeam"
+  (registered at `0x1413eb50e`, creator `0x1413fa8c0`, vtable `0x14329b180`, the row at `+0x418`). Its contact (vtable
+  `+0x7b8`, `0x1414ec250`) first moves the action's target location (`0x141b58350`) only when the row's `+0x39` is set
+  (a random point `+0x3d`…`+0x39` cells from `+0x428`, 20 tries of the reachability test `0x141d1d070`), then draws a
+  client-local beam (`0x141b585c0`: MiscBeams `+0x14`) from the caster's bones (`+0x5c`, R_Weapon / L_Weapon) to the
+  target object (`+0x45` set) or the target location `+0x150` (`0x1414ec5b0`). Row 54 has `+0x39` = 0 and `+0x45` = 0:
+  the beam ends on the action's own target location, and the triggered SOTwigMonsterVinePod (its
+  `generic_skill_trigger_id` 1 = the beam's `generic_skill_trigger_skills_with_id`; SpawnObject row 10, placement 4: the
+  triggering action's target location) places one pod there per contact (unarmed_beam_01: one `contact`, 559 ms). The
+  pod (`seed_Thorn.ot`: Positioned, BaseEvents `server_only`, Animated `seed_Thorn.ao`) is removed when its default
+  clip emerge_01 (416 ms) ends (ours); its explosion (seed_Thorn.ao's cast_01 has a `contact` at 644 ms,
+  GSTwigMonsterVinePod's GeometryAttack row 912 draws `TwigMonsterSeedExplode`) is played by the server's AI, whose
+  timing is not in the client: the hit stays the kit's circle at the target at the beam's contact, for
+  GSTwigMonsterVinePod's own spell damage (BaseEffectiveness 2.5).
+- *AzmeriPictBowRainOfSpores* (the Cultist Archer): not built. Its SkillID is 0 (no class row); the class
+  "RainOfSpores" (registered at `0x14147834e` with the creator `0x14147e600`, vtable `0x1431e74e0`; its `+0x444` holds
+  the `contact` event hash `0x9b8d`) draws client-local arrows: per arrow index (`0x141438ed0`, under 10) a `shooting_up` one from the bow, and
+  `0x141438d00` a falling one at the action's target location `+0x150` with a random heading (the client's own rand,
+  `gs:[0x58]` + 0x170: not the server's). Where the server places SOAzmeriPictBowSpore (SpawnObject row 12, placement
+  4, the BloomPod type, whose default clip `emerge_01` has a `primed` event at 1 s and whose rig gives no length) for
+  `base_number_of_arrows` 2 is the server's: not derivable from the client. The kit keeps its circle at the target.
+
+**GeometryAttack's radius (row 10685, GSCarrionCroneSpikeExplode).** Not decoded. The Geometry action class (creator
+`0x14147e330` for "GeometrySpell" / "GeometryAttack", constructor `0x141998e60`, vtable `0x14336a2f0`) keeps the row
+at `+0x548` (loaded by `skill_behaviour_variation`, `0x141999054`); its vtable functions read `+0x5f`, `+0x9f`,
+`+0x11b`, `+0x120`, `+0xb5`, none of them a radius. The row's first int after the two MiscAnimated lists (`+0x24`) is
+100 for 10685, 180 for FungalMineExplode, 132 for GAAzmeriVirulentPod and 0 for GSTwigMonsterVinePod (whose radius is
+then a stat), which looks like a radius in world units, but no reader was found: Beira's spike radius stays our 4 cells.
+The IceSpike's life is its offering_start_01 (2000 ms); its `thrust` timer is server-side: nothing more to derive.
+
 **Not known (gaps, logged once per variety and key, counted at startup).**
 - The key-frame interpolation is taken as linear: the caller that turns clip time into progress (it calls the listener's
   slot +8 with p0, p1) was not located; searched: every `call [reg+8]` with xmm2 and xmm3 set before it, the Melee
