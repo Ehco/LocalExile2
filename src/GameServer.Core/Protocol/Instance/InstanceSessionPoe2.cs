@@ -824,6 +824,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(ChestTick(now));
             sent.AddRange(TownPortalTick(now));   // the town portal: its cast, lists and the walk to it
             sent.AddRange(QuestTriggerTick(now));   // wave 102
+            sent.AddRange(SummonTick(now));         // a summoned ally out of its portal
             sent.AddRange(BarkTick(now));   // the server's NPC barks (S→C 0x1f2)
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));

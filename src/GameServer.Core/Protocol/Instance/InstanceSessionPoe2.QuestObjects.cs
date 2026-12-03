@@ -37,7 +37,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A click on a quest object, once the player is in reach: an obelisk opens and drops its rune, a stake or the summon
     // point sets its flags.
-    private IEnumerable<byte[]> UseQuestObject(int i)
+    private IEnumerable<byte[]> UseQuestObject(int i, double now)
     {
         var o = _objects[i];
         if (string.Equals(o.TypePath, Poe2QuestObjects.Obelisk, StringComparison.OrdinalIgnoreCase))
@@ -52,15 +52,19 @@ public sealed partial class InstanceSessionPoe2
         }
         if (Poe2QuestObjects.Summons.GetValueOrDefault(o.TypePath) is { } summon)
         {
-            // A "Summon Finn" point: it goes (activated 1, its StateMachine update 0x2f9 runs on_state_activated_1, the
-            // portal), its ally is created at its cell, shown, and the point's flag (if any) is set.
+            // A summon point ("Summon Finn", "Summon Una"): it goes (activated 1, its StateMachine update 0x2f9 runs
+            // on_state_activated_1, the portal), its ally is created at its cell coming out of the portal (state 0),
+            // shown at the clip's end (state 1, SummonTick), and the point's flag (if any) is set.
             int ally = Poe2QuestObjects.AllyOf(_objects, i);
-            if (!Poe2QuestObjects.CanSummon(o) || ally < 0 || !_objects[ally].AwaitsSummon) yield break;
-            (_objects[i], _objects[ally]) = Poe2QuestObjects.Summoned(o, _objects[ally]);
+            if (!Poe2QuestObjects.CanSummon(o, _questFlags) || ally < 0 || !_objects[ally].AwaitsSummon) yield break;
+            (_objects[i], _objects[ally]) = Poe2QuestObjects.Summoned(o, _objects[ally].ForFlags(_questFlags), emerging: true);
             if (_objects[i].ComponentIndex("StateMachine") is >= 0 and var component)
                 yield return InstanceProgressionPoe2.ComponentUpdate(ServerObjectId(i), (byte)component, _objects[i].StateMachineData());
             if (_objects[ally].Present(_questFlags))
+            {
                 yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(ally), InstanceEntities.ObjectTypeHash(_objects[ally].CreationPath), _objects[ally].Blob());
+                _emerging.Add((ally, summon.State, now + summon.EmergeMs / 1000.0));
+            }
             if (summon.Flag is { } flag) foreach (var m in SetQuestFlags([flag])) yield return m;
             yield break;
         }
@@ -68,6 +72,23 @@ public sealed partial class InstanceSessionPoe2
             || !use.Requires.All(_questFlags.Contains) || use.Excludes.Any(_questFlags.Contains)) yield break;
         foreach (var m in SetQuestFlags(use.Sets)) yield return m;
         foreach (var m in SetQuestFlags(Poe2QuestObjects.AfterUse(_questFlags))) yield return m;
+    }
+
+    // The summoned allies coming out of their portal: the object, its state (emerged / spawned) and when it goes to 1.
+    private readonly List<(int Object, string State, double At)> _emerging = [];
+
+    // A summoned ally out of its portal: its state 1 in place (on_or_create_state_*_1: idle, minimap icon, targetable).
+    private IEnumerable<byte[]> SummonTick(double now)
+    {
+        for (int k = 0; k < _emerging.Count; k++)
+        {
+            var (i, state, at) = _emerging[k];
+            if (now < at) continue;
+            _emerging.RemoveAt(k--);
+            var before = _objects[i];
+            _objects[i] = before.WithState(state, 1);
+            foreach (var m in InPlaceUpdates(i, before, _objects[i])) yield return m;
+        }
     }
 
     // A quest item on the ground at a cell, unless the character has had it.

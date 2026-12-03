@@ -33,7 +33,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   "Per NPC"), the Rust
   King fights out of the obelisks, the tree Hooded One's barks (NPCTextAudio 7704–7706: the S→C message that plays an
   NPCTextAudio is not found; poe2-npcs.md "Open" has the leads), Delwyn's encounter lines (client Functions the server
-  calls), Lachlann's idle bark timer and the summoned Una's portal exit (the delay before `spawned` 1).
+  calls), Lachlann's idle bark timer, and the fallen Hooded One's HoodedMentorController (the server object his
+  `controller` variable names; how the server links them is not decoded, [poe2-npcs.md](../docs/poe2-npcs.md) "A
+  later visit").
   The proximity "Nearby" / "Seen" flags (the tree, the Mausoleum, ManorSeenCountBelow), the Riverbank (G1_1) prologue,
   and TheIronCount's reward offer, which no Act 1 NPCTalk row references.
 - **Done when:** Act 1 can be played through with every quest step, object and reward of the official game.

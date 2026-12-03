@@ -60,7 +60,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Act 1's quest objects are served behind `Game_POE2_QUEST_OBJECTS=1` (not seen live): the Red Vale's obelisks, the
   Tree of Souls' rune stakes, the Tree of Souls' and the Grim Tangle's summon points and the Una each brings (the
   tree's holds the tree's talk: "The Hooded One", "Gather the Runes" …; [poe2-npcs.md](../docs/poe2-npcs.md)), Leitis in Ogham Village, the Lute Box, the
-  Blacksmith's Chest with Renly's tools, and the memorial gate's trigger.
+  Blacksmith's Chest with Renly's tools, and the memorial gate's trigger. Every summoned ally (the two Unas, Finn) comes
+  out of its point's portal and is shown at its clip's end; the quest-flag changes the client animates (the Tree of
+  Souls' release, the summoned Una's lines and walk, an option's DirtyStateMachine / DirtyTransition: Una's lute and
+  song, the ring's convulsion, Leitis' portal) are sent in place, and the fallen Hooded One lies by the tree on a
+  later visit.
   The quest reward window (S→C `0xa8`) opens for every offer that is not the direct hand-over of one quest item, as
   the official server does for Renly's single gem (on by default, `Game_POE2_REWARD_WINDOW=0` gives the first item;
   the pick `0xa9` is not seen live yet), NPC

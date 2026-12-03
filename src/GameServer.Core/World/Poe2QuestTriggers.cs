@@ -20,8 +20,16 @@ public static class Poe2QuestTriggers
     /// (idle_relaxed_nolute_01), transitioned with it; her NPCTalk row 16 (UnaLuteQuestDeliveredLute) runs
     /// DirtyTransition().</item>
     /// <item>HoodedMentorOldForestInTree.ot: the Hooded One in the Tree of Souls; create_transitioned hides him once
-    /// released (TreeOfSoulsMentorReleased: the Rune Spikes used). HoodedMentorOldForest (on the ground) is left to
-    /// its "released" state rule: its create_transitioned calls a "controller" global the server cannot vouch for.</item>
+    /// released (TreeOfSoulsMentorReleased: the Rune Spikes used).</item>
+    /// <item>HoodedMentorOldForest.ot (the fallen one, on the ground once released): its create_untransitioned is the
+    /// only event that hides him (DisableRendering) and nothing created afterwards shows him again
+    /// (create_state_released_1 lays him down and hides him only with visible 0), so a visit after the release must
+    /// create him transitioned, as his on_transition (SetStateTo(released, 1)) says the release is his transition.
+    /// create_transitioned's <c>controller.IfState( questcomplete, … )</c> names an object variable the server sets
+    /// (his Preload's HoodedMentorController, a server-spawned object whose own client part sets <c>this.mentor</c>);
+    /// unset, the call is GEAL's "Attempted to call a function on an empty value" (interpreter 0x142704ca0, thrown as
+    /// GEAL::FuncError, ThrowInfo 0x143a165a8), which the client catches and logs ("Error executing GEAL on {}: {}",
+    /// catch funclet 0x142e552d0) and carries on: he still lies there (create_state_released_1's idle_laying_01).</item>
     /// </list></summary>
     public static readonly IReadOnlyDictionary<string, string> TransitionFlags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -30,6 +38,7 @@ public static class Poe2QuestTriggers
         ["Metadata/NPC/Four_Act1/Una"] = "UnaLuteQuestDeliveredLute",
         ["Metadata/NPC/Four_Act1/UnaAfterHealHoodedMentor"] = "UnaLuteQuestDeliveredLute",
         ["Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree"] = "TreeOfSoulsMentorReleased",
+        ["Metadata/NPC/Four_Act1/HoodedMentorOldForest"] = "TreeOfSoulsMentorReleased",
         // Wave 103 (Act 2/3 types, served only with Game_POE2_LATER_ACTS=1). OswaldZigguratEncampment.ot hides him
         // untransitioned (as Renly) and its "Introduction" option (OswaldG3IntroSeen) runs DirtyTransition(); the
         // caravan's MarakethMatriarchWalk.ot hides her transitioned (she walks to the council) after "Earning Passage
@@ -41,24 +50,52 @@ public static class Poe2QuestTriggers
         [Poe2QuestObjects.Leitis] = "ExecutionerFemaleNPCReturnToClearfell",
     };
 
-    /// <summary>The types whose quest flag change the client plays from the object's own events, so an object already
-    /// on the client gets the change in place (S→C 0x2f9 to its Transitionable and StateMachine) rather than being
-    /// created again, which runs only the create_* events. Elsewhere the re-creation stays (RenlyIntro's on_transition
-    /// walks him along his path to the forge). The Tree of Souls' release, TreeOfSoulsMentorReleased (the third rune
-    /// stake), from the .ot client scripts of build 26744644:
+    /// <summary>The part a type's Transitionable takes in <see cref="PlayedInPlace"/>.</summary>
+    public const string Transition = "Transitionable";
+
+    /// <summary>The types whose quest flag change the client plays from the object's own events when no dialogue
+    /// option's script asks for it (<see cref="DirtyScript"/>), and which of their parts (a shared state, or
+    /// <see cref="Transition"/>) it plays: an object already on the client gets a change of one of them in place (S→C
+    /// 0x2f9 to its StateMachine and Transitionable) rather than being created again, which runs only the create_*
+    /// events. Any other change creates the object again (a visible 0 that only a create_state_* event hides; RenlyIntro,
+    /// whose on_transition walks a path of <c>next</c> markers the server does not set). From the .ot client scripts of
+    /// build 26744644, the Tree of Souls' release (TreeOfSoulsMentorReleased, the third rune stake) and its stakes:
     /// <list type="bullet">
     /// <item>HoodedMentorOldForestInTree.ot: on_transition plays idle_tree_descend_01 and the interlude
     /// <c>A1_OldForest_ReleaseSin</c>, then hides him (create_transitioned only hides him).</item>
     /// <item>HoodedMentorOldForest.ot (the fallen one, NPCs row 301, the same room's line at (69, 52)): hidden and
     /// paused on idle_tree_descend_01 while untransitioned; on_state_released_1 shows him, plays idle_tree_descend_01
-    /// and queues idle_laying_01 (create_state_released_1 only lays him down, still hidden by create_untransitioned).
-    /// Its per_player_quest_flag_state_released_1 is the flag.</item>
+    /// and queues idle_laying_01; on_transition sets released 1. His visible 0 (TreeOfSoulsReturnToUnaInClearfell) has
+    /// only create_state_released_1's IfState( visible, 0 … DisableRendering ): created again.</item>
+    /// <item>Monsters/NPC/UnaTreeSummon.ot (the summoned Una): on_state_spikesused_1 (TreeOfSoulsRuneSpiked) says
+    /// UnaTreeKeepGoing ("Good. Now the others!"); on_state_walk_1 (TreeOfSoulsMentorReleased) waits 5 s, says
+    /// UnaNewWildMentorReleased and walks her to the kneeling Una (walk 2, kneel_01); created again, create_state_walk_1
+    /// only hides her and no create event plays the line.</item>
+    /// <item>HoodedMentorInjured.ot (the camp's injured Hooded One): his convulse 1 (UnaRingAnimationPlayed, "Use Ring")
+    /// has no event of his own; UnaHoodedOneInjured's on_state_convulse_1 (sent in place by her option's
+    /// DirtyStateMachine()) plays his convulse_01 through <c>this.hooded_one = FindClosestObject( …HoodedMentorInjured,
+    /// 30 )</c>. Created again at that moment, he would drop it.</item>
     /// </list></summary>
-    public static readonly IReadOnlySet<string> PlayedInPlace = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    public static readonly IReadOnlyDictionary<string, string[]> PlayedInPlace = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
-        "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree",
-        "Metadata/NPC/Four_Act1/HoodedMentorOldForest",
+        ["Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree"] = [Transition],
+        ["Metadata/NPC/Four_Act1/HoodedMentorOldForest"] = ["released", Transition],
+        ["Metadata/NPC/Four_Act1/UnaTreeSummon"] = ["spikesused", "walk"],
+        ["Metadata/NPC/Four_Act1/HoodedMentorInjured"] = ["convulse"],
     };
+
+    /// <summary>Whether an NPCTalk script sends its NPC's change in place: <c>DirtyStateMachine()</c> or
+    /// <c>DirtyTransition()</c> on the NPC itself (no object prefix). The real server's own names for "send this
+    /// component again": Una's "The Lost Lute" hand-in (NPCTalk 16, DirtyTransition: on_transition plays her
+    /// idle_relaxed_01 with the lute), UnaHoodedOneInjured's "Use Ring" (DirtyStateMachine: on_state_convulse_1, her and
+    /// the Hooded One's convulse_01), the Grim Tangle Una's song (DirtyStateMachine: on_state_sing_1, sing_01 and the
+    /// interlude), Leitis' return to Clearfell (DirtyTransition: on_transition, portal_enter_02). Created again instead,
+    /// each would only run its create_* events (no song, no convulsion, no portal). A call on another object
+    /// (<c>globals.craftingbench.DirtyTransition()</c>, <c>ForEachOfType( … DirtyStateMachine(); )</c>) is not the
+    /// NPC's.</summary>
+    public static bool DirtyScript(string? script) =>
+        Regex.IsMatch(Regex.Replace(script ?? "", @"ForEachOfType\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)", ""),
+            @"(?<![\w.])(?:this\.)?Dirty(?:StateMachine|Transition)\(\s*\)");
 
     /// <summary>The "seen" flag of an Act 1 boss, by its kill flag: set when the fight starts (QuestStates: "Kill the
     /// Devourer" needs MudBurrowerQuestSeenMudBurrower, "Destroy Praetor Draven" BitterGuyHusbandSeen ...). The real

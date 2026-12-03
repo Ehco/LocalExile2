@@ -16,19 +16,21 @@ namespace GameServer.Core.World;
 /// the third sets TreeOfSoulsMentorReleased (the Spikes item goes, its used flag).</item>
 /// <item>The Grim Tangle's summon point (1_6 SummonAlly) and Una there (NPCs row 288, created under that Id with
 /// Monsters/NPC/UnaGrimTangleSummon.ot's components, as the Tree's Una: her .ot names the Id in PlayTextAudio; BaseEvents
-/// serialisation_start_flag UnaHoodedOneInjuredGoToGrimTangle): the click sets UnaGrimTangleSummonAllySummoned and Una
-/// appears (spawned 1); her option 0 sets UnaGrimTangleOpenRoots (her "sing").</item>
+/// serialisation_start_flag UnaHoodedOneInjuredGoToGrimTangle): the click opens the point's portal (activated 1, in place),
+/// sets UnaGrimTangleSummonAllySummoned and Una comes out of it (spawned 0, then 1: <see cref="Summons"/>); her option 0
+/// sets UnaGrimTangleOpenRoots, and its DirtyStateMachine() sends her sing 1 in place (the song).</item>
 /// <item>The Tree of Souls' "Summon Una" point (1_4 SummonAlly, a room line of tree_of_souls.arm; Render display_text
 /// ControllerObjectDisplayTextSummonUna, Preload Metadata/NPC/Four_Act1/UnaTreeSummon, MinimapIcon hide_flag
 /// UnaSummonAllySummoned) and the Una it summons (NPCs row 286, created under that Id with Monsters/NPC/UnaTreeSummon.ot's
 /// components): the click sets UnaSummonAllySummoned, the point goes (activated 1) and Una steps out of its portal
-/// (the point's model is player_portal/rig.ao, her spawned 0 plays portal_exit_01) at its cell, spawned 1. She holds the
+/// (the point's model is player_portal/rig.ao, her spawned 0 plays portal_exit_01) at its cell, then spawned 1
+/// (<see cref="Summons"/>). She holds the
 /// tree's talk: "The Hooded One" (NPCTalk 151, NPCTextAudio 9759 UnaNewTreeQuestGive), "Gather the Runes" … The Hooded
 /// One in the tree (NPCs row 300) has no NPCTalk row, no _10 base and no NPCAudios: only the barks HoodedOneHelpWild1–3
 /// (NPCTextAudio 7704–7706, "Mortal! Please...!", "Help me...!", "Free me...!"), which no client script plays.</item>
 /// <item>The "Summon Finn" points of the Hunting Grounds and Freythorn and the Finn each brings (<see cref="Summons"/>):
-/// the click sets activated 1 and Finn (NPCs row 292 FinnHuntingGrounds / 293 FinnCanopy) appears at the point in
-/// emerged 1 with his options ("Ominous Altars", NPCTalk 208/209, which gives the quest and sends him through his portal;
+/// the click sets activated 1 and Finn (NPCs row 292 FinnHuntingGrounds / 293 FinnCanopy) comes out of the point's
+/// portal (emerged 0, emerge_portal_01; emerged 1 at its end) with his options ("Ominous Altars", NPCTalk 208/209, which gives the quest and sends him through his portal;
 /// "Freythorn" 210, "The King in the Mists" 211, the reward 212).</item>
 /// <item>Leitis in Ogham Village (NPC/Four_Act1/ExecutionerFemaleNPC, villagearena_02.tmd): released 3 (idle, targetable)
 /// once ExecutionerSlain is set; her option 1 (ReturnToClearfell, DirtyTransition) transitions her away.</item>
@@ -62,6 +64,9 @@ public static class Poe2QuestObjects
 
     /// <summary>The flag the Tree of Souls' summon point sets (its MinimapIcon hide_flag).</summary>
     public const string UnaTreeSummoned = "UnaSummonAllySummoned";
+
+    /// <summary>The flag the Grim Tangle's summon point sets.</summary>
+    public const string UnaGrimTangleSummoned = "UnaGrimTangleSummonAllySummoned";
 
     public const string SummonFinnHuntingGrounds = "Metadata/Terrain/Gallows/Act1/1_11/Objects/SummonFinn";
     public const string SummonFinnFreythorn = "Metadata/Terrain/Gallows/Act1/1_12/Objects/SummonFinn";
@@ -136,11 +141,9 @@ public static class Poe2QuestObjects
         new Dictionary<string, (string, int, string)[]>(StringComparer.OrdinalIgnoreCase)
         {
             [Leitis] = [("released", 3, "ExecutionerSlain")],
-            [UnaGrimTangle] = [("spawned", 1, "UnaGrimTangleSummonAllySummoned")],
-            [SummonAllyGrimTangle] = [("activated", 1, "UnaGrimTangleSummonAllySummoned")],
-            // Created with the flag, so straight in spawned 1 (idle, targetable: on_or_create_state_spawned_1). The
-            // portal exit (spawned 0) would need the server's own delay before spawned 1, which no data gives.
-            [UnaTree] = [("spawned", 1, UnaTreeSummoned)],
+            // The summoned Unas' spawned is the summon's (Summons): 0 out of the portal, 1 at the clip's end; on a later
+            // entry Prepare creates them in 1. The points stay gone (create_state_activated_1 hides them).
+            [SummonAllyGrimTangle] = [("activated", 1, UnaGrimTangleSummoned)],
             [SummonAllyTree] = [("activated", 1, UnaTreeSummoned)],
             [Stakes[0]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[0])],
             [Stakes[1]] = [("ready", 1, "TreeOfSoulsRunesTakenFromRenly"), ("stabbed", 1, SpikedFlags[1])],
@@ -152,8 +155,23 @@ public static class Poe2QuestObjects
         };
 
     /// <summary>A summon point's ally: the NPC type the point brings (its .ot's Preload preload_object), the state that
-    /// shows the NPC once it is there, and the flag the click sets (null: none, the summon lasts the instance).</summary>
-    public sealed record Summon(string Npc, string State, string? Flag);
+    /// shows the NPC once it is there, the flag the click sets (null: none, the summon lasts the instance), and how long
+    /// (ms) the ally comes out of the portal before that state goes to 1.
+    /// <para>The ally is created in the state's 0, whose client event plays the way out of the portal
+    /// (FinnHuntingGrounds / FinnCanopy.ot <c>on_or_create_state_emerged_0</c>: emerge_portal_01;
+    /// Monsters/NPC/UnaTreeSummon / UnaGrimTangleSummon.ot <c>on_or_create_state_spawned_0</c>: portal_exit_01, both
+    /// untargetable), and the state goes to 1 at that clip's end (<see cref="EmergeMs"/>): the clips are "once" clips of
+    /// the rigs (<c>Art/Models/NPC/Finn/rig.amd</c> emerge_portal_01 2666 ms, <c>Art/Models/NPC/Una/rig.amd</c>
+    /// portal_exit_01 2666 ms), whose ends the .ot hands to idle_01 itself (<c>on_end_emerge_portal_01</c>), the idle the
+    /// state 1 event starts with targeting. The same .ot files time their other hand-overs by their clips' lengths
+    /// (Finn's on_state_depart_1 hides him <c>Delay( 2.933 )</c> after leave_through_portal_01, 2933 ms in the same
+    /// rig). That the real server's timer is the clip length is that reading; no file states the server's
+    /// delay.</para></summary>
+    public sealed record Summon(string Npc, string State, string? Flag, int EmergeMs);
+
+    /// <summary>emerge_portal_01 of Art/Models/NPC/Finn/rig.amd and portal_exit_01 of Art/Models/NPC/Una/rig.amd
+    /// (build 26744644: "once", 2666 ms each).</summary>
+    public const int FinnEmergeMs = 2666, UnaPortalExitMs = 2666;
 
     /// <summary>
     /// The "Summon Finn" points (served since 2026-12-01). Each is a room line of a ritual room, beside the room's ritual
@@ -169,13 +187,23 @@ public static class Poe2QuestObjects
     /// shown with the boss altar's cleansing (<see cref="FreythornBossDefeated"/>). The ritual altars themselves are not
     /// served (their Buffs and Life components): their points are shown from the start (<see cref="ServerDefaults"/>),
     /// the closest condition this server can meet, where the real server most likely shows them when the altar beside
-    /// them finishes (current_state 3): not proven.</para>
+    /// them finishes (current_state 3): not proven. The altars (HuntingGroundsRitualAltar.ot, CanopyRitualAltar.ot:
+    /// InanimateObject with Stats and Life, current_state 0 monsters around, 1 ready, 2 the revived monsters' fight, 3
+    /// finished, 4 a reward bought) are the Ritual league's encounter: serving them needs its revive-and-fight and its
+    /// reward shop, not only their components.</para>
+    /// <para>The "Summon Una" points of the Tree of Souls (1_4 SummonAlly, Preload UnaTreeSummon) and the Grim Tangle
+    /// (1_6 SummonAlly, Preload UnaGrimTangleSummon) are the same kind of object: their on_state_activated_1 opens the
+    /// portal (PlayAnimationByIndex 3, then 2) and their Una comes out of it in spawned 0. Before, the Tree's Una was
+    /// created at the click already in spawned 1 and the point created again (its create_state_activated_1 only hides
+    /// it), and the Grim Tangle's Una stood there from the area's start in spawned 0.</para>
     /// </summary>
     public static readonly IReadOnlyDictionary<string, Summon> Summons = new Dictionary<string, Summon>(StringComparer.OrdinalIgnoreCase)
     {
-        [SummonFinnHuntingGrounds] = new(FinnHuntingGrounds, "emerged", FinnHuntingGroundsSummoned),
-        [SummonFinnFreythorn] = new(FinnCanopy, "emerged", null),
-        [SummonFinnBoss] = new(FinnCanopy, "emerged", null),
+        [SummonFinnHuntingGrounds] = new(FinnHuntingGrounds, "emerged", FinnHuntingGroundsSummoned, FinnEmergeMs),
+        [SummonFinnFreythorn] = new(FinnCanopy, "emerged", null, FinnEmergeMs),
+        [SummonFinnBoss] = new(FinnCanopy, "emerged", null, FinnEmergeMs),
+        [SummonAllyTree] = new(UnaTree, "spawned", UnaTreeSummoned, UnaPortalExitMs),
+        [SummonAllyGrimTangle] = new(UnaGrimTangle, "spawned", UnaGrimTangleSummoned, UnaPortalExitMs),
     };
 
     /// <summary>Whether the type is an ally a summon point brings (created only by the click).</summary>
@@ -205,8 +233,9 @@ public static class Poe2QuestObjects
         [FinnHuntingGrounds] = ["FinnHuntingGroundIntroduced", "FinnHuntingGroundsQuestSummonIfHaveQuestSeen"],
     };
 
-    /// <summary>The allies of the area's summon points, each at its point's cell and angle (Finn steps out of the point's
-    /// portal), waiting for the click (<see cref="ServerObjectPoe2.AwaitsSummon"/>).</summary>
+    /// <summary>The allies of the area's summon points, each at its point's cell and angle (Finn and Una step out of the
+    /// point's portal), waiting for the click (<see cref="ServerObjectPoe2.AwaitsSummon"/>). No level line places them;
+    /// the Grim Tangle's Una is sent only with her serialisation_start_flag (<see cref="ServerObjectPoe2.AppearFlag"/>).</summary>
     public static IEnumerable<Poe2Areas.PlacedObject> SummonedAllies(IReadOnlyList<Poe2Areas.PlacedObject> objects) =>
         objects.Where(o => Summons.ContainsKey(o.Type))
             .Select(o => new Poe2Areas.PlacedObject(Summons[o.Type].Npc, null, null, o.X, o.Y, o.Rotation));
@@ -241,7 +270,7 @@ public static class Poe2QuestObjects
     /// Tangle's has one and is there from the start) and no room line: the summon point's click brings her.</summary>
     public static readonly IReadOnlyDictionary<string, string> AppearFlags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
-        [UnaTree] = UnaTreeSummoned,
+        // The Tree of Souls' Una is a summon point's ally since 2026-12-03 (Summons): the click creates her.
     };
 
     /// <summary>Whether a click on the type is a quest object's use (not a dialogue).</summary>
@@ -249,13 +278,18 @@ public static class Poe2QuestObjects
         Uses.ContainsKey(type) || Summons.ContainsKey(type) || string.Equals(type, Obelisk, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a summon point can be used now: shown (visible 1) and not used (activated 0), as its client part
-    /// is targetable only then (on_state_visible_1 enables it while activated is 0; on_state_activated_1 disables it).</summary>
-    public static bool CanSummon(ServerObjectPoe2 point) =>
-        Summons.ContainsKey(point.TypePath) && point.State("visible") == 1 && point.State("activated") == 0;
+    /// is targetable only then (on_state_visible_1 enables it while activated is 0; on_state_activated_1 disables it),
+    /// and with its <see cref="Uses"/> flags (the Grim Tangle's point: UnaHoodedOneInjuredGoToGrimTangle, its
+    /// initial_hide 0).</summary>
+    public static bool CanSummon(ServerObjectPoe2 point, IReadOnlySet<string> flags) =>
+        Summons.ContainsKey(point.TypePath) && point.State("visible") == 1 && point.State("activated") == 0
+        && (Uses.GetValueOrDefault(point.TypePath) is not { } use
+            || use.Requires.All(flags.Contains) && !use.Excludes.Any(flags.Contains));
 
-    /// <summary>A summon point used: activated 1, and its ally created in its shown state (<see cref="Summon.State"/> 1).</summary>
-    public static (ServerObjectPoe2 Point, ServerObjectPoe2 Ally) Summoned(ServerObjectPoe2 point, ServerObjectPoe2 ally) =>
-        (point.WithState("activated", 1), (ally with { AwaitsSummon = false }).WithState(Summons[point.TypePath].State, 1));
+    /// <summary>A summon point used: activated 1, and its ally no longer waiting, in <see cref="Summon.State"/> 0 while
+    /// it comes out of the portal (<paramref name="emerging"/>, the click) or 1 (a later entry, <see cref="Prepare"/>).</summary>
+    public static (ServerObjectPoe2 Point, ServerObjectPoe2 Ally) Summoned(ServerObjectPoe2 point, ServerObjectPoe2 ally, bool emerging = false) =>
+        (point.WithState("activated", 1), (ally with { AwaitsSummon = false }).WithState(Summons[point.TypePath].State, emerging ? 0 : 1));
 
     /// <summary>The flags that follow once a use's flags are set: the third stake releases the Hooded One.</summary>
     public static IReadOnlyList<string> AfterUse(IReadOnlySet<string> flags) =>
@@ -286,23 +320,6 @@ public static class Poe2QuestObjects
         return objects;
     }
 
-    /// <summary>Where Una stands in the Grim Tangle (no level line places her; the summon point's cell, a few cells
-    /// off), or null: no summon point, or the character lacks her serialisation_start_flag.</summary>
-    public static Poe2Areas.PlacedObject? UnaSummon(IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlySet<string> flags)
-    {
-        if (!flags.Contains("UnaHoodedOneInjuredGoToGrimTangle")) return null;
-        var point = objects.FirstOrDefault(o => string.Equals(o.Type, SummonAllyGrimTangle, StringComparison.OrdinalIgnoreCase));
-        return point is null ? null : new Poe2Areas.PlacedObject(UnaGrimTangle, null, null, point.X + 4, point.Y + 4, point.Rotation);
-    }
-
-    /// <summary>The Tree of Souls' Una at its summon point's cell and angle (she steps out of the point's portal), or null
-    /// without the point. Always placed: she is created only with <see cref="UnaTreeSummoned"/> (<see cref="AppearFlags"/>).</summary>
-    public static Poe2Areas.PlacedObject? UnaTreeSummon(IReadOnlyList<Poe2Areas.PlacedObject> objects)
-    {
-        var point = objects.FirstOrDefault(o => string.Equals(o.Type, SummonAllyTree, StringComparison.OrdinalIgnoreCase));
-        return point is null ? null : new Poe2Areas.PlacedObject(UnaTree, null, null, point.X, point.Y, point.Rotation);
-    }
-
     /// <summary>A quest chest: its item, the flags opening it sets, the flags that mean it was opened already, and
     /// whether it gives nothing else (QuestChest.ot drop_slots 0).</summary>
     public sealed record QuestChest(string Drop, string[] Flags, string[] DoneFlags, bool NoLoot);
@@ -322,7 +339,8 @@ public static class Poe2QuestObjects
         {
             QuestDrop = q.Drop, QuestFlags = q.Flags, NoLoot = q.NoLoot,
         };
-        return q.DoneFlags.Any(flags.Contains) ? chest.Open() : chest;
+        // Its rule states follow the flags (the Lute Box's open 1 once the lute is delivered: shown open, untargetable).
+        return (q.DoneFlags.Any(flags.Contains) ? chest.Open() : chest).ForFlags(flags);
     }
 
     /// <summary>A place that sets flags once the player comes within <paramref name="Radius"/> cells holding every
