@@ -7879,9 +7879,54 @@ sequence (e.g. 0x102c at 37.723: (825, 758) → (842, 767), sequence 0x8001), no
 - The audit of all 303 kit skills by delivery is `Agents/docs/poe2-monster-skill-delivery.md`
   (`scripts/re/poe2/monster_skill_delivery.py`).
 
-**Not known.** Why the larva's shell was not drawn: the static chain shows no gate our messages fail (the count is 1,
-the variation resolves, the spawn cell is walkable, (825, 758) clearance 5); the projectile hit was unbound and the
-mortar released 114 ms late, neither of which stops a draw. Run the tracer: an `on_contact` without `spawn` points at
+**Why no monster projectile was drawn (2026-12-03, static; `Poe2SkillRecordStats`).** The count above was not 1: it
+was 0, for every monster projectile skill (the larva's shell, Beira's 13 shards and spear, every kit and boss shot),
+because the client takes a skill's stats from its Actor record only, and our monster records carried none:
+- *A skill's stats are its record's.* The record reader `0x1421991a0` builds the skill's stats object (vtable
+  `0x143595e50`, constructor `0x1426befd0`) from the record's compact list over the owner's stats; its lookup
+  `0x1426bf120` binary-searches that list, then asks the parent. An action's stats (`0x141980e30` → `0x141980eb0`) are
+  that object unless the action has its own (`+0x1e8`), which only the server side fills (`0x141982140` returns at
+  once when the client flag `0x1445e25c5` is set). The skill stat builder `0x141e96660` (stat set stats, then
+  GrantedEffects `+0x9b` / `+0x9f` / `+0xa3` → `skill_behaviour_variation` / `skill_art_variation` /
+  `damage_hit_effect_index`) runs only for preloading (the variety's resource walk `0x141d9f780` → `0x141da0920`, and
+  `0x141e4ad10`): it is what GGG's server sends, not what the client computes. (The dodge roll showed the same: its
+  travel distance had to be in the record, *Dodge roll*.)
+- *The count.* `0x141b1b390` = max(`object_innate_minimum_number_of_projectiles_to_fire_is_1` ≠ 0,
+  `virtual_base_number_of_projectiles` (+ arrows, + `0x141b1b230`'s `unscaled_number_of_additional_projectiles` and
+  `combined_projectile_count_+permyriad_final`)); the volley `0x141b19bd0` returns at `0x141b19c93` when it is 0, before
+  it creates the clone (`0x141b19ecf`). The player fires because Character.ot's Stats set
+  `object_innate_minimum_number_of_projectiles_to_fire_is_1 = 1` (so Spark's clone exists live); Monster.ot does not
+  (only RogueExileBase.ot), so every monster volley was empty. The virtuals are the client's calculators:
+  `skill_fires_projectiles` (`0x14238fd10`, registered at `0x1400d4fe0`) = `skill_projectiles_are_arrows` or
+  `base_is_projectile` or `show_number_of_projectiles`; `virtual_base_number_of_projectiles` (`0x142339540`, registered
+  at `0x1400ba520`) = 0 without it, else max(1, `base_number_of_projectiles`) (with
+  `lightning_strike_base_number_of_projectiles_per_power_charge`: removed charges × it + the base, at least 0).
+- *The type* comes from the record too: MonsterProjectileSpell's factory reads `monster_projectile_variation` at
+  `0x14144a526` into `+0x6a0` (the MonsterProjectileSpell row), MonsterProjectileWeapon's `+0x7b8` at `0x141bfac42`,
+  MonsterMortar `skill_behaviour_variation` (`0x141beb1b0`). With no stat every one looked up variation 0.
+- *The urchins* fire through the same chain (MonsterProjectileWeapon `+0x7b8` `0x141bfac20` → `0x141b190f0`), so their
+  stones cannot have been drawn either; what UrchinSling.ot does at the contact is hide the rock in the sling
+  (`on_event_contact_for_projectile_01 = { HideMeshSegment( UrchinMonster_RockShape ); }`). The Vile Hag's rune is a
+  server object (*Released effects*), not a projectile.
+
+Built: a skill whose stat set fires projectiles (the calculator's rule) or a MonsterMortar kind carries, in its record
+(`GrantedSkillPoe2.SkillStats`, after the hand's stats, never copied into the monster's Stats component), its stat set's
+constant stats, its implicit flags (1), `skill_behaviour_variation` / `skill_art_variation` /
+`damage_hit_effect_index` from GrantedEffects `+0x9b` / `+0x9f` / `+0xa3` when not 0 (monster-skills.json and
+bosses.json now write them as `skillId`, `artVariation`, `hitEffect`; a kit mortar falls back on its `projectile.mortar`
+until the files are regenerated), and the two virtuals above. The keys are Stats row + 1
+(`Poe2SkillStatKeys.cs`, written by `scripts/re/poe2/skill_stat_keys.py`). Kits (`Poe2MonsterSkills.Build`) and bosses
+(`Poe2Bosses.SkillsFor`) both; a part started by S→C `0x1f9` (`Act1BossScripts.TriggeredParts`: Candlemass's candle
+rain, Asinia's spirit mortars) is an action of the same record, so it gets the same stats. On by default,
+`Game_POE2_PROJECTILE_SKILL_STATS=0` sends none. Not done: `unscaled_number_of_additional_projectiles` (its calculator is
+not decoded), so a skill with `number_of_additional_projectiles` (98 skills) fires its base count; the GESSPL per-level
+AdditionalStats (four projectile skills: MPAMudBurrowerBloodProj, the Doryani crystal tosses, RapidShotIncendiaryBolt)
+are not in the json; the other skill kinds' records (GeometryAttack / GeometrySpell rows by `skill_behaviour_variation`,
+radii, durations) still carry nothing.
+
+**Still not known.** Whether anything later in the chain stops a draw: the spawn's type check (object type `+0x2d0` = 2
+with the client flag, `0x141b29617`) and terrain check (`0x141b2963c`), and OnContact's line walk to the target
+(`0x141a325c0`). Run the tracer: an `on_contact` without `spawn` points at
 OnContact's own branches (`+0x4b8`, the target terrain check `0x141d1af50` / `0x141d1d070`), a `spawn` without
 `entity` at the spawn's terrain check, no `event` at all at the contact never reaching the action. The mortar's ground
 speed as its arc's (the arc is built in `0x141beb230` from the MonsterMortar row's `+0x4e`, `+0x67`, `+0x3c`, not
@@ -9506,10 +9551,12 @@ and what the client did with it:
   `monster_projectile_variation` 1006, `distribute_projectiles_over_contact_points`): the client built its
   MonsterProjectileSpell action (id `0x8227`, factory at `0x14144a49f`, vtable `0x143486888`: `+0x7b8` OnContact →
   `0x141b190f0`, the same ProjectileAction path as the larva's mortar) and fired all 13 `contact` events of
-  charged_cleave_01 (1210–1318 ms), yet no shard was drawn: the same gap as the Flesh Larva's shell, where the static
-  chain shows no gate on our messages. The server now names the volley's detached clone on the shard hit (kind `0x31`,
+  charged_cleave_01 (1210–1318 ms), yet no shard was drawn: the same gap as the Flesh Larva's shell. Cause (2026-12-03):
+  her record carried no stats, so the volley's count (`virtual_base_number_of_projectiles`) was 0 and the variation 0;
+  the record now carries the stat set (13 shards, variation 1006: *Why no monster projectile was drawn*, wave 63's
+  *Monster projectiles*). The server now names the volley's detached clone on the shard hit (kind `0x31`,
   the action's sequence, index 2: `BossMoveCastPoe2.Shot` from the skill's `base_is_projectile`), as every monster
-  projectile's hit; the drawing needs `poe2-projectile-trace.js` live.
+  projectile's hit; the drawing should follow from the record's stats (to be seen live).
 - *Ice spears* (`0x105`, HagBossIceSpearBarrage, `empty_action_spell`, stat set 6747 empty): the clip and its
   `on_IceSpearCombo.ao` play; the spears are HagBossIceSpear (6967, `monster_projectile_spell`, no Animation), which no
   stat of the barrage triggers, so the server's AI fires them. How a server makes a client draw a triggered projectile is

@@ -15,9 +15,21 @@ namespace GameServer.Core.Protocol.Instance;
 /// <param name="CooldownMs">The record's third u32 (skill +0xe8 on build 26744644, PoE1's +0xc8): the base time of a
 /// use, which the client's cooldown record takes (0x141e94d90) when the stats have virtual_total_cooldown_count (wave 83,
 /// <see cref="SkillCooldownPoe2.RecordStats"/>); 0 keeps no cooldown on the client.</param>
+/// <param name="SkillStats">More of the record's stats that are the skill's alone: written after <paramref name="Stats"/>
+/// in the same list (a key already there is not repeated), but never copied into the owner's Stats component as a
+/// monster's first record's <paramref name="Stats"/> are (MonsterObjectPoe2). A monster projectile skill's stat set
+/// (<see cref="World.Poe2SkillRecordStats"/>).</param>
 public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint StatSetsPerLevelRow,
     IReadOnlyList<(uint Key, int Value)>? Stats = null, byte Source = 0, IReadOnlyList<uint>? AdditionalStatSetRows = null,
-    bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0);
+    bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0,
+    IReadOnlyList<(uint Key, int Value)>? SkillStats = null)
+{
+    /// <summary>The record's stats list: <see cref="Stats"/>, then each <see cref="SkillStats"/> entry whose key is not in
+    /// it.</summary>
+    public IReadOnlyList<(uint Key, int Value)>? RecordStats =>
+        SkillStats is not { Count: > 0 } extra ? Stats
+            : [.. Stats ?? [], .. extra.Where(e => Stats is null || !Stats.Any(s => s.Key == e.Key))];
+}
 
 /// <summary>A support of an Actor skill: the support gem level's GrantedEffectsPerLevel row and its
 /// GrantedEffectStatSetsPerLevel rows (the effect's StatSet first, then its AdditionalStatSets, as for the skill).</summary>
@@ -95,7 +107,7 @@ public static class ActorSkillsPoe2
             w.U32(0);
         }
         w.U32(0).U32(0).U32(s.CooldownMs).U8(0)
-         .Stats(s.Stats);
+         .Stats(s.RecordStats);
         foreach (uint _ in s.AdditionalStatSetRows ?? []) w.Stats(null);
         if (s.Minion) w.U8(0);   // no minion entries: the server summons none
         w.U8(0);
