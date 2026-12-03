@@ -333,8 +333,11 @@ public sealed partial class InstanceSessionPoe2
                 for (int i = 0; i < _monsters.Count && struck is null; i++)
                 {
                     if (_monsterLife[i] <= 0 || p.Struck.Contains(i)) continue;
-                    var m = MonsterPosition(i, now);
-                    if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) struck = i;
+                    // The client's touch (Poe2Projectiles.Touches: the monster's ObjectSize and the projectile's
+                    // CollisionRadius, 1 for the arrow and wand rows, DefaultArrow / WandProjectile) at the cell the
+                    // point is in; Game_POE2_PROJECTILE_GEOMETRY=0 keeps the earlier width.
+                    if (ProjectileGeometry ? ProjectileTouches(i, ((int)Math.Round(bx), (int)Math.Round(by)), Poe2Spells.BaseProjectileCollisionRadius, now)
+                        : WithinProjectileWidth(MonsterPosition(i, now), bx, by)) struck = i;
                 }
                 if (struck is not int hit) continue;
                 // The impact (its area, the next chain) is at the monster struck.

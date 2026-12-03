@@ -5879,11 +5879,13 @@ walks slower).
   and spells without damage are left to the others.
 - **Timing.** The engine's cast time (`base_spell_cast_time_ms`, else CastTime); the spell leaves at two thirds of it
   (Chaos Bolt's contact) as a cancellable entry: a new use before it drops it, a walk does not.
-- **Kinds.** Projectiles: n of them (+ the supports' extra) in a fan along the aim, 30° (Spark 70°), all round with
+- **Kinds.** Projectiles: n of them (+ the supports' extra) in the client's fan from the client's spawn ("Projectile
+  flight and collision" below; with `Game_POE2_PROJECTILE_GEOMETRY=0` a fan of our own, 30° (Spark 70°)), all round with
   `projectiles_nova`; speed from Projectiles.dat by name for six spells (Spark 1000, Fireball and Firebolt 1040, Frostbolt
   300, Ball Lightning 400, Bonestorm 2700 world units/s), else 1500; range `projectile_maximum_range_override`, else
   the duration at that speed (at most 150 cells), else 70 cells; a wall of the walk map stops one; each strikes the first
-  live monster within 4 cells of its line (`always_pierce`: every one, once); Spark's sparks fly the client's own
+  live monster its cells touch by the client's test (`always_pierce`: every one, once; before, within 4 cells of its
+  line); Spark's sparks fly the client's own
   wandering paths instead ("Spark's sparks" below); an explosion set (Firebolt, Fireball,
   Frostbolt) bursts where it stops; Ball Lightning discharges at the nearest monster in its radius every
   `ball_lightning_base_hit_frequency_ms`. Areas at the aim (at most 70 cells away), after `base_skill_detonation_time`
@@ -5955,15 +5957,70 @@ has, and the server now flies the same paths (`Game_POE2_SPARK_PATHS=0`: straigh
   draws for three keys, the float and integer distributions, the corridor distance, the vector scale and normalise,
   and the CRT's cosf / sinf / atan2f within an ulp (`SparkPathPoe2Tests`; the vectors come from
   `scripts/re/poe2/spark_vectors.py`, which needs `unicorn`).
-- *Not derived yet.* The cell a spark spawns at (Spark has `projectile_uses_contact_position`: the cast's contact bone;
-  the server uses the player's cell, so a path can be off by a cell or so and turn slightly differently); the fan
-  between sparks (`0x141b15b40`: atan(a × (1 + `multiple_projectiles_projectile_spread_+%`) / distance), at most
-  120° / (n − 1), with a the caster's Actor component `+0x1e8`, unread; the server keeps its 70° fan, in the client's
-  left-to-right order, each spark aimed 150 world units out as the client's); what the movement does at a wall (the
-  server ends the leg at the last walkable cell and picks the next leg there); frame timing (a leg ends on the frame
-  that reaches it); the projectile's collision size (`+0x474` = the projectile's scale × 0.8, `0x141b2d510`; the server
-  keeps 4 cells). `scripts/re/frida/poe2-spark-trace.js` logs every spark's seed, generator state, start, legs and
-  arrivals, the caster's Actor `+0x1e8..+0x1f4` and the fan's step, which settles all but the wall.
+- *The spawn, the fan and the touch* are the generic projectile code's ("Projectile flight and collision" below): a
+  spark starts at the cell of the player's cell centre + 65 world units along the facing (the clip's contact position
+  (0, −65, 0), all four of Spark's clips), aims at the client's fan points (Spark's Projectiles row has
+  UseTargetLocation, so each aims at the target's distance, not 150 units), and touches a monster when the distance²
+  between the cell it steps into and the monster's cell is under (ObjectSize + 1)² (Spark's CollisionRadius 1). An
+  earlier note read the fan's width from the caster's Actor `+0x1e8`: that read (`0x141b2992d`) is the Actor's
+  attached-object contact handle (`0x141b1f480`), and the fan's width comes from the action (`0x141b29270`).
+- *Not derived yet.* What Spark does after a wall stops a leg (the move does not enter the blocked cell; the server
+  takes the next leg from there); frame timing (a leg ends on the frame that reaches it).
+  `scripts/re/frida/poe2-spark-trace.js` logs every spark's seed, generator state, start, legs and arrivals and the
+  fan's step.
+
+**Projectile flight and collision** (2026-12-03, `src/GameServer.Core/World/Poe2Projectiles.cs`, the session's
+`SpellFlyCells` / `SparkFlyCells`; switch `Game_POE2_PROJECTILE_GEOMETRY`, on). The server flew every player projectile
+from the player's cell in a fan of its own and struck any monster within 4 cells of the line, so damage landed where
+nothing was drawn and drawn projectiles passed through monsters. Static work on Steam build 26744644; the fan step, the
+facing and the stepped cells were run under an emulator against the client's code (`scripts/re/poe2/spark_vectors.py`,
+`ProjectilesPoe2Tests`); not seen live.
+- *The contact event* (`0x141b193e3`, the projectile action's contact): the event's `+0x48` vector is the timeline's
+  StandardEventType "contact" "position" (model space, world units; x negated when the Positioned is mirrored, `+0x1e4`
+  bit 0x10; scaled by the Render scale `+0x218` when the event names no bone; replaced by a locator of an attached
+  object when the Actor's `+0x1e8` handle is set, `0x141b1f480`, which no player spell's timeline sets).
+  `scripts/re/poe2/player_clips.py` writes it as each clip's `contactAt` in `data/poe2/player-clips.json` (regenerate
+  the file; without it the server logs a gap and starts the projectiles 30 units ahead). The origin is the caster's
+  cell centre, (cell + 0.5) × 250/23; the facing is the caster's Positioned `+0x44c` (`0x141b1f680`), which the turn to
+  the target sets (`0x14197d4a0` → `0x141de9a10`): fmod(atan2f(dy, dx) + π/2, 2π), + 2π when negative.
+- *The release* (`0x141b19860`): c = the contact turned by the facing, (x cos φ − y sin φ, x sin φ + y cos φ), is the
+  spawn offset with `projectile_uses_contact_position` (stat row 0x1131), the direction with
+  `projectile_uses_contact_direction` (0x192b), and is added to the target with
+  `maintain_projectile_direction_when_using_contact_position` (0x15da). `use_scaled_contact_offset` (0x1a00, Glacial
+  Lance) takes another branch, not ported.
+- *Fire* (`0x141b19bd0`): the aim A = the action's target cell centre (`+0x150`; on the caster's own cell the client
+  draws a random direction from a 5-word seed, not ported); |A − O| is raised to 60 + `minimum_projectile_target_distance_+`
+  × 250/23; the spawn S = O + c, or without a contact O + unit(A − O) × (`projectile_firing_forward_distance_override`
+  or 30), or O with `projectiles_not_offset`, a trap or a mine; the target T = S + unit(c) × |A − O| with a contact
+  direction, else A. `check_for_targets_between_initiator_and_projectile_source` (Spark, Firebolt, arrows) then looks
+  for a target in a rectangle CollisionCandidateRadius wide from O to S (`0x141b33520`) and moves the spawn to its
+  projection on O–S: not ported (a monster within the 65 units in front of the player is struck by the server's
+  projectile only when its cells touch it).
+- *The fan* (`0x141b359d0`, the step `0x141b15b40`): the parameters come from `0x141b29270` through the action's
+  vtable: the width a (`+0xa30`, `0x141b2d1b0`: `total_projectile_spread_angle_override`, else 60), the fixed spread
+  (`+0xa38`, `0x141b2d220`: −1 with `projectile_remove_default_spread`, else `fixed_projectile_spread`), the parallel
+  offset (`additional_projectiles_fired_with_distance_offset`); m = (100 + `multiple_projectiles_projectile_spread_+%`)
+  / 100, D = |T − S|; step = clamp(atan(a m / D), min(`minimum_per_projectile_spread_angle_degrees`, cap), cap), cap =
+  min(2π, m × 120°) / (n − 1); a fixed spread gives max(deg, 0) × π/180 / (n − 1). The k-th projectile (k = 0 … n − 1,
+  the clone index 2 + k) aims at S + R((k − (n − 1)/2) × step) unit(T − S) × L, L = D when the Projectiles row's
+  UseTargetLocation (`+0x3c`, the action's `+0xa88`) or `reverse_projectile_spread` is set, else 150. The aim and spawn
+  cells are floor(world × 0.092).
+- *The steps* (`0x141dea180` walks the line stepper `+0x208`: setup `0x141ed6ca0`, next `0x141ed72b0`): from a whole
+  cell, the longer axis one cell a step (x on a tie), the other floor(acc), acc = start + 0.49 (positive slope) or 0.5,
+  plus the slope each step in single precision; the k-th cell at k / steps of the leg's time.
+- *The touch* (`0x141dea740`): the terrain test first (the cell's walk value against the size + 1, result 2: the
+  projectile does not enter; the server's walk map stands in for the projectile layer), then the grid query
+  `0x141dfdb80` → `0x141e00b30`: an object e collides when (e − c)² < (max(s + r, 1) − 1)², s = max(e's object_size,
+  secondary_object_size) (a monster: its MonsterVarieties ObjectSize), r = the projectile's Positioned `+0x1f8` + 1, and
+  `+0x1f8` is the Projectiles row's CollisionRadius (`+0x3d`, written by the clone `0x141b2bcf2`; CollisionCandidateRadius
+  `+0x5b` goes to `+0x1f9`, the size others see). The filter `0x141deb190` (team table `0x142f1cc20`) and the
+  projectile's own callback (Positioned `+0x1d8`) decide the hit. Spark 1, Fireball / Frostbolt / Ball Lightning /
+  Bonestorm 2, the wand and arrow rows 1; for a spell whose row the server does not know by name, the base
+  Projectile.ot object_size 1 (not derived).
+- *Elsewhere*: the wand's Chaos Bolt cast at the ground and the attack projectiles (bow, wand volleys) keep their own
+  flights and use the same touch test at their sampled cells (radius 1, the WandProjectile / DefaultArrow rows).
+  Not ported: the projectile's height layer (`+0x499`, the terrain value the move compares), a continuing move's
+  sub-cell start, and the frame quantisation of the steps.
 
 Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure),
 knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember

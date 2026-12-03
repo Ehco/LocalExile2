@@ -19,8 +19,9 @@ public sealed class Poe2PlayerClips
         double? MaxSpeed, bool Other, int Hand = 0);
 
     /// <summary>A clip: its length, its contact events and its lock_cancelling windows (ms from its start; null when the
-    /// file predates them).</summary>
-    public sealed record Clip(int Length, int[] Contacts, (int From, int To)[]? Locks = null);
+    /// file predates them), and where its first contact is (the event's model-space "position", world units; null when
+    /// the event has none or the file predates it).</summary>
+    public sealed record Clip(int Length, int[] Contacts, (int From, int To)[]? Locks = null, (float X, float Y, float Z)? ContactAt = null);
 
     readonly Dictionary<string, (int Row, bool Additive)> _animations;
     readonly Dictionary<string, string> _effects, _classes;
@@ -87,7 +88,9 @@ public sealed class Poe2PlayerClips
                 c.Value.TryGetProperty("contact", out var k) ? [.. k.EnumerateArray().Select(x => x.GetInt32())] : [],
                 // A file written before the lock windows has none anywhere: unknown, not "none".
                 c.Value.TryGetProperty("lock", out var l) ? [.. l.EnumerateArray().Select(w => (w[0].GetInt32(), w[1].GetInt32()))]
-                : hasLocks ? [] : null);
+                : hasLocks ? [] : null,
+                c.Value.TryGetProperty("contactAt", out var p) && p.ValueKind == JsonValueKind.Array && p.GetArrayLength() == 3
+                    ? (p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle()) : null);
         return new(animations, effects, classes, stances, characters, chains, clips);
     }
 
@@ -138,8 +141,10 @@ public sealed class Poe2PlayerClips
         _effects.TryGetValue(effectId, out var key) ? (key, _animations.TryGetValue(key, out var a) && a.Additive) : null;
 
     /// <summary>The player action's timing: the clip played, its length, the contacts (seconds after the action starts)
-    /// and the requested duration.</summary>
-    public sealed record ActionTiming(string Clip, int LengthMs, double[] Contacts, double DurationSeconds);
+    /// and the requested duration; and where the first contact is (model space), null when the data has none or the
+    /// clips that may play put it in different places.</summary>
+    public sealed record ActionTiming(string Clip, int LengthMs, double[] Contacts, double DurationSeconds,
+        (float X, float Y, float Z)? ContactAt = null);
 
     /// <summary>
     /// When the client's animation of a player action reaches its contacts. <paramref name="classId"/> is the Characters
@@ -173,6 +178,7 @@ public sealed class Poe2PlayerClips
             if (first is null) first = t;
             else if (!first.Contacts.SequenceEqual(t.Contacts, Close))
                 return (null, $"{where}: its 'then' parts time differently (their order is not known)");
+            else if (first.ContactAt != t.ContactAt) first = first with { ContactAt = null };
         }
         return (first, null);
     }
@@ -256,6 +262,8 @@ public sealed class Poe2PlayerClips
         if (timings.Any(t => t is null)) return (null, $"{passing[timings.FindIndex(t => t is null)].Entry.Clip} has no contact event");
         if (timings.Skip(1).Any(t => !t!.Contacts.SequenceEqual(timings[0]!.Contacts, Close)))
             return (null, "several pool entries pass and time differently (the choice needs the client's use counter)");
+        // Where the contact is must not depend on the choice either (Spark's four clips all put it at (0, -65, 0)).
+        if (timings.Skip(1).Any(t => t!.ContactAt != timings[0]!.ContactAt)) return (timings[0]! with { ContactAt = null }, null);
         return (timings[0], null);
     }
 
@@ -264,6 +272,6 @@ public sealed class Poe2PlayerClips
         if (clip.Contacts.Length == 0) return null;
         var contacts = clip.Contacts.Select(c => Poe2AnimationClock.EventSeconds(clip.Length, c, duration, clamped: false)).ToArray();
         if (contacts.Any(c => c is null)) return null;
-        return new(e.Clip, clip.Length, [.. contacts.Select(c => c!.Value)], duration);
+        return new(e.Clip, clip.Length, [.. contacts.Select(c => c!.Value)], duration, clip.ContactAt);
     }
 }
