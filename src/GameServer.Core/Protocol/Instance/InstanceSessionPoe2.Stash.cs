@@ -80,14 +80,29 @@ public sealed partial class InstanceSessionPoe2
         var placed = new HashSet<int>();
         foreach (var f in folders ?? [])
         {
-            List<int> tabs = [.. (f.Tabs ?? []).Where(t => t >= 0 && t < _stashTabs.Count && placed.Add(t))];
+            List<int> tabs = [.. (f.Tabs ?? []).Where(t => t >= 0 && t < _stashTabs.Count && StashTypeOf(t) != InstanceStashPoe2.TradeStash && placed.Add(t))];
             if (tabs.Count > 0) _stashFolders.Add(new(f.Name ?? InstanceStashPoe2.NewFolderName, tabs));
         }
     }
 
-    /// <summary>The tab list as the client is sent it: the free tabs, the bought ones, then the folders
+    /// <summary>The tab list as the client is sent it: the free tabs, the bought ones but the Merchant's, then the folders
     /// (<see cref="InstanceStashPoe2.Tabs"/>).</summary>
     private IReadOnlyList<InstanceStash.Tab> StashTabs() => InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs);
+
+    /// <summary>The trade list: the Merchant's tabs (<see cref="InstanceStashPoe2.TradeTabs"/>).</summary>
+    private IReadOnlyList<InstanceStash.Tab> TradeStashTabs() => InstanceStashPoe2.TradeTabs(_boughtTabs);
+
+    /// <summary>How many tabs the personal list shows (its folders' indices start there).</summary>
+    private int PersonalTabCount => InstanceStashPoe2.ListedTabs(_boughtTabs, InstanceStash.Personal).Count;
+
+    /// <summary>The storage index (<see cref="_stashTabs"/>) of a list's tab <paramref name="index"/>, or null for an index
+    /// that list has no tab at (a folder's, or out of range); kind 0 the personal list, 2 the Merchant's tabs.</summary>
+    private int? StorageOf(byte kind, int index)
+    {
+        if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return null;
+        var listed = InstanceStashPoe2.ListedTabs(_boughtTabs, kind);
+        return index >= 0 && index < listed.Count ? listed[index] : null;
+    }
 
     // C→S 0xf1: a normal tab into a folder (folder = that folder's index), out of its folder (0xffff), or into a new
     // folder (folder = the tab itself: "Create new folder"). The client moves a tab into an existing folder or out of one
@@ -98,13 +113,14 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> MoveStashTab(byte kind, ushort tab, ushort folder)
     {
         if (kind != InstanceStash.Personal) return [];
-        int into = folder - _stashTabs.Count;
+        int into = folder - PersonalTabCount;
         bool create = folder == tab, outOf = folder == InstanceStashPoe2.NoFolder, existing = into >= 0 && into < _stashFolders.Count;
-        if (tab < _stashTabs.Count && (create || outOf || existing))
+        // The folders keep storage indices (the list's own while no Merchant's tab sits among the bought ones).
+        if (StorageOf(kind, tab) is int stored && (create || outOf || existing))
         {
-            var folders = _stashFolders.Select(f => f with { Tabs = [.. f.Tabs.Where(t => t != tab)] }).ToList();
-            if (create) folders.Add(new(InstanceStashPoe2.NewFolderName, [tab]));
-            else if (existing) folders[into] = folders[into] with { Tabs = [.. folders[into].Tabs, tab] };
+            var folders = _stashFolders.Select(f => f with { Tabs = [.. f.Tabs.Where(t => t != stored)] }).ToList();
+            if (create) folders.Add(new(InstanceStashPoe2.NewFolderName, [stored]));
+            else if (existing) folders[into] = folders[into] with { Tabs = [.. folders[into].Tabs, stored] };
             folders.RemoveAll(f => f.Tabs.Count == 0);
             bool changed = folders.Count != _stashFolders.Count
                 || folders.Zip(_stashFolders).Any(p => p.First.Name != p.Second.Name || !p.First.Tabs.SequenceEqual(p.Second.Tabs));
@@ -136,16 +152,16 @@ public sealed partial class InstanceSessionPoe2
     // the first of the tabs the client names), onto its stacks first, then the first free cell. What does not fit stays
     // where it is: nothing is sent. The item ids count per inventory, so 0x101 (which names no inventory) means the main
     // inventory's item, the only grid the handler sends it from.
-    private IReadOnlyList<byte[]> QuickDeposit(uint itemId, IEnumerable<ushort> tabs)
+    private IReadOnlyList<byte[]> QuickDeposit(uint itemId, byte kind, IEnumerable<ushort> tabs)
     {
-        if (tabs.Select(t => (int?)t).FirstOrDefault(t => t < _stashTabs.Count) is not int tab) return [];
+        if (tabs.Select(t => StorageOf(kind, t)).FirstOrDefault(t => t is not null) is not int tab) return [];
         return MoveWhole(_mainInventory, itemId, _stashTabs[tab]);
     }
 
-    // C→S 0x106 (Ctrl + click on a tab's item): into the main inventory, onto its stacks first. The whole stack moves
+    // C→S 0x106 (Ctrl + click on a tab's item, of the kind's list): into the main inventory, onto its stacks first. The whole stack moves
     // (Ctrl + right click, bulk, is the same here: a tab stack is never bigger than an inventory stack on this server).
-    private IReadOnlyList<byte[]> QuickWithdraw(ushort tab, uint itemId) =>
-        tab < _stashTabs.Count ? MoveWhole(_stashTabs[tab], itemId, _mainInventory) : [];
+    private IReadOnlyList<byte[]> QuickWithdraw(byte kind, ushort tab, uint itemId) =>
+        StorageOf(kind, tab) is int stored ? MoveWhole(_stashTabs[stored], itemId, _mainInventory) : [];
 
     // One item from an inventory into another, whole or not at all: the removal, then the addition (0xde each), saved.
     private IReadOnlyList<byte[]> MoveWhole(Poe2Inventory from, uint itemId, Poe2Inventory into)

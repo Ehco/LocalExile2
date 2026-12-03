@@ -528,7 +528,13 @@ not sent), `0x3a` the Expedition panel (`+0x798`). Wave 102 read the client's sc
 name, length, kind; CharacterPassiveTreeScreen's at `0x142f6a900`), which an NPC script's `SendOpenScreen( Name, n )`
 uses: WaypointScreen 0, StashScreen 1, GuildStashScreen 2, UnifiedCraftingBench `0x2b`, CharacterPassiveTreeScreen
 **`0x41`** (the Hooded One's respec sends it with 1), CurrencyExchangeWindow **`0x44`**, SkillGemPanel `0x46`,
-SalvageWindow `0x47` and the rest (`Poe2Screens`); sent behind `Game_POE2_OPEN_SCREENS=1`.
+SalvageWindow `0x47` and the rest (`Poe2Screens`); sent behind `Game_POE2_OPEN_SCREENS=1`. **`0x49`** is
+AsyncTradeStashWindow, the async trade stash with the Merchant's tabs (listeners `+0x1050` → `0x140ff1820`, the panel at
+game UI `+0x700`; Ange's "Manage Shop"; the `/merchant` command sends it, PORTING-POE2.md wave 57).
+
+`0x2dd` (stash manager case `0x142100a22`, reader `0x142178350`): u8 route, compact uint n, n bytes into the stash
+manager's +0x3a38, the gamble vendors' remaining stock per act (index act − 1), which the buy window in mode 3 shows as
+"{n}/100" (`0x140619bf0`; PORTING-POE2.md, wave 71's Finn). Not sent.
 
 `0xa8` (the quest reward window, wave 102): its own class in the main factory (vtable `0x143520e38`, reader
 `0x1421662e0`): u8 route, u32 BE the reward inventory, u16 BE the QuestRewardOffers row, bit 15 a flag (`+0x1e`; the

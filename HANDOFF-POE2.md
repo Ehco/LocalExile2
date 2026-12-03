@@ -950,7 +950,7 @@ In rough order. Each is a wave of its own.
 | 44 | Selling to the camp vendors: the NPC sale `0xd9` / `0xda`, C→S `0xd2`–`0xd8` (untested live) | `29329c1` |
 | 48 | Weapon set II and the weapon swap: C→S `0xfe`, S→C `0x1d5` / `0xff`, the saved set (untested live) | `29329c1` |
 | 56 | The microtransaction shop: balance `0x14a`, purchases `0x140` / `0x141`, owned lists `0x227` / `0x229` / `0x228`, `/points`, equipping `0x22c` → `0x226`, saved per account and character (partly live) | `29329c1` |
-| 57 | Stash tabs bought in the shop, renamed and recoloured; since 2026-12-01 every tab type (ShopItemToStashId), the nine slotted tabs' slots and the special tabs' affinities from `stash-layouts.json`, tab bundles (untested live) | `29329c1`, this branch |
+| 57 | Stash tabs bought in the shop, renamed and recoloured; since 2026-12-01 every tab type (ShopItemToStashId), the nine slotted tabs' slots and the special tabs' affinities from `stash-layouts.json`, tab bundles; 2026-12-03 the slot columns checked against the client, the Merchant's tabs in the trade list (`0x23`'s second list, `0x14e` kind 2; the async trade stash `0x98` kind 0x49, `/merchant`) (untested live) | `29329c1`, this branch |
 | 58 | Mystery boxes: bought, kept unopened, opened with the reveal `0x23a` → `0x242` (untested live) | `29329c1` |
 | 59 | Account services: Extra Character Slots, the character rename at character select (untested live) | `29329c1` |
 | 60 | Guilds: create / rename / leave (`0x160`–`0x16e`, `0x168`), the guild stash (`0x98` kind 2, manager 2), guild points for guild purchases, saved per account; off unless `Game_POE2_GUILDS=1` (untested live) | `29329c1` |

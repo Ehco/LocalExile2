@@ -317,9 +317,10 @@ public sealed partial class InstanceSessionPoe2
         // Guilds (wave 60): the Guild panel, /myguild, and the guild stash's Ctrl + clicks (before the personal stash's).
         if (InWorld && HandleGuild(message) is { } guild) return guild;
         // Ctrl + click with the stash open (wave 52): into the tab shown or the affinity tab, or out of a tab.
-        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit) return QuickDeposit(deposit.ItemId, [deposit.Tab]);
-        if (InWorld && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity) return QuickDeposit(affinity.ItemId, affinity.Tabs);
-        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw(withdraw.Tab, withdraw.ItemId);
+        // The kind byte's low bits name the list the tab index is of: the personal one, or the Merchant's tabs (kind 2).
+        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit) return QuickDeposit(deposit.ItemId, (byte)(message[9] & 0x3f), [deposit.Tab]);
+        if (InWorld && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity) return QuickDeposit(affinity.ItemId, (byte)(message[7] & 0x3f), affinity.Tabs);
+        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw((byte)(message[9] & 0x7f), withdraw.Tab, withdraw.ItemId);
         if (InWorld && InstanceNpcsPoe2.IsSellHeld(message)) return SellHeld();
         // The sell window (InstanceSessionPoe2.Sale.cs): offer, take back, Accept (0xd7, or 0xd2 with an answer), Cancel.
         if (InWorld && InstanceNpcsPoe2.ReadTradeOffer(message) is { } offer) return OfferForSale(offer.InventoryId, offer.ItemId, offer.X, offer.Y);
@@ -343,6 +344,8 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceItemsPoe2.ReadPlace(message) is { } place) return PlaceItem(place);
         if (InWorld && InstanceItemsPoe2.ReadUseOn(message) is { } useOn) return UseItemOn(useOn);
         if (InWorld && message.Length == 4 && message[0] == 0x02 && message[1] == 0x3d) return TutorialDone(message[3]);
+        // /merchant: the async trade stash with the Merchant's tabs (wave 57; the game's way is Ange's "Manage Shop").
+        if (InWorld && InstanceShopPoe2.ReadChat(message) is { } chat && IsMerchantCommand(chat)) return OpenMerchantTabs();
         // The microtransaction shop: its balance, owned lists and purchases, and the /points chat command (wave 56).
         if (InWorld && HandleShop(message) is { } shop) return shop;
         if (InWorld && InstanceStashPoe2.ReadRequestTab(message) is { } tabRequest) return RequestStashTab(tabRequest.Kind, tabRequest.Tab);
@@ -900,7 +903,7 @@ public sealed partial class InstanceSessionPoe2
         .. FlaskMessages(),
         .. GemMessages(),
         .. StashMessages(),
-        InstanceProtocolPoe2.EnterArea(StashTabs(), PlayerId),
+        InstanceProtocolPoe2.EnterArea(StashTabs(), TradeStashTabs(), PlayerId),
         InstanceProtocolPoe2.FrameLength(FrameMs),
         FullSkillList(SkillIds),
         // With a weapon in hand, the Actor's weapon records again (0x324): the client resets them after the creation

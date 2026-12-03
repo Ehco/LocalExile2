@@ -127,6 +127,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   A status per NPC and the comparison: [poe2-npcs.md](../docs/poe2-npcs.md).
 - PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
   `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.
+  The gamble window's tabs are the client's GambleTabName strings (Weapons, Armour, Off-Hands, Jewellery, Augments,
+  sent as ClientStrings rows); the gamble's rarity odds and its limited stock (S→C `0x2dd`, "{n}/100") are not in the
+  data and stay ours / unbuilt.
   The later acts' and interludes' vendors sell from their own NPCShop rows behind `Game_POE2_LATER_ACTS=1` (wave 99),
   not seen live.
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md).

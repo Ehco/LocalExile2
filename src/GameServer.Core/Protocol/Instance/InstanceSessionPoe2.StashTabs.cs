@@ -103,6 +103,10 @@ public sealed partial class InstanceSessionPoe2
     // folders was not shown. First a list without the folders (every tab out of its folder, the new tabs not yet in
     // it) removes the folder buttons, as when the player takes each tab out (0xf1 to 0xffff); the full list then builds
     // the new tab's button and the folders' anew.
+    //
+    // A Merchant's tab (StashType 2) goes into the trade list instead (InstanceStashPoe2.TradeTabs): its inventory, then
+    // the trade list (0x14e kind 2), which the client wraps in its own Merchant's folder; the personal list is sent only
+    // when a personal tab was added.
     private List<byte[]> AddBoughtTabs(IEnumerable<InstanceStashTabsPoe2.Product> products)
     {
         var messages = new List<byte[]>();
@@ -114,21 +118,29 @@ public sealed partial class InstanceSessionPoe2
                 messages.Add(InstanceInventoriesPoe2.AddInventory(inventory.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, product.Type)));
             }
         if (messages.Count == 0) return messages;
-        if (_stashFolders.Count > 0)
-            messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)])));
-        messages.Add(InstanceStashPoe2.TabList(StashTabs()));
+        var added = _boughtTabs.Skip(boughtBefore).ToList();
+        if (added.Any(t => t.Type != InstanceStashPoe2.TradeStash))
+        {
+            if (_stashFolders.Count > 0)
+                messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)])));
+            messages.Add(InstanceStashPoe2.TabList(StashTabs()));
+        }
+        if (added.Any(t => t.Type == InstanceStashPoe2.TradeStash))
+            messages.Add(InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind));
         return messages;
     }
 
-    // C→S 0xed: a premium tab's name (a bought tab but a normal one), or a folder's. The client renamed its record
-    // already; the list (0x14e) answers every rename, which puts a refused one back and closes the settings (PoE1, 18 §5).
+    // C→S 0xed: a premium tab's name (a bought tab but a normal one), or a folder's; kind 2 a Merchant's tab's. The client
+    // renamed its record already; the list (0x14e) of that kind answers every rename, which puts a refused one back and
+    // closes the settings (PoE1, 18 §5).
     private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, string name)
     {
-        if (kind != InstanceStash.Personal) return [];
+        if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
         name = name.Trim();
         if (name.Length is > 0 and <= InstanceStashTabsPoe2.MaxNameLength)
         {
-            int bought = tab - InstanceStashPoe2.TabCount, folder = tab - _stashTabs.Count;
+            int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
+            int folder = kind == InstanceStash.Personal ? tab - PersonalTabCount : -1;
             if (bought >= 0 && bought < _boughtTabs.Count && InstanceStashTabsPoe2.IsPremium(_boughtTabs[bought].Type))
             {
                 if (_boughtTabs[bought].Name != name)
@@ -143,22 +155,40 @@ public sealed partial class InstanceSessionPoe2
                 _onStashFolders?.Invoke([.. _stashFolders]);
             }
         }
-        return [InstanceStashPoe2.TabList(StashTabs())];
+        return [StashList(kind)];
     }
+
+    /// <summary>The list of a kind (0x14e): the personal tabs, or the Merchant's (kind 2).</summary>
+    private byte[] StashList(byte kind) => kind == InstanceStashPoe2.TradeKind
+        ? InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind) : InstanceStashPoe2.TabList(StashTabs());
 
     // C→S 0xee: a premium tab's colour, the u32 the client keeps at the record's +0x2c and is sent back there.
     private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, uint colour)
     {
-        if (kind != InstanceStash.Personal) return [];
-        int bought = tab - InstanceStashPoe2.TabCount;
+        if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
+        int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
         if (bought >= 0 && bought < _boughtTabs.Count && InstanceStashTabsPoe2.IsPremium(_boughtTabs[bought].Type)
             && _boughtTabs[bought].Colour != colour)
         {
             _boughtTabs[bought] = _boughtTabs[bought] with { Colour = colour };
             _onStashTabs?.Invoke([.. _boughtTabs], null);
         }
-        return [InstanceStashPoe2.TabList(StashTabs())];
+        return [StashList(kind)];
     }
+
+    /// <summary>S→C 0x98 kind 0x49: the async trade stash panel (local player listeners +0x1050 → 0x140ff1820), what
+    /// the NPCTalk "Manage Shop" script's <c>SendOpenScreen( AsyncTradeStashWindow )</c> sends (Ange, in the hideout).</summary>
+    public const byte AsyncTradeStashUi = 0x49;
+
+    private static bool IsMerchantCommand(string text) =>
+        text.Trim().Equals("/merchant", StringComparison.OrdinalIgnoreCase);
+
+    // The /merchant chat command (a dev way in while no hideout with Ange is served): opens the async trade stash, which
+    // shows the Merchant's tabs (the trade list sent on entering and with each purchase), or says there is none.
+    private IReadOnlyList<byte[]> OpenMerchantTabs() =>
+        _boughtTabs.Any(t => t.Type == InstanceStashPoe2.TradeStash)
+            ? [InstanceWaypointsPoe2.OpenUi(AsyncTradeStashUi)]
+            : [InstanceShopPoe2.ChatLine("No Merchant's tab: buy one in the shop (Stash Tabs), then type /merchant.")];
 
     // Where a held item placed on a stash tab goes, or null to refuse the placement. Any other inventory, and a general
     // tab, keep the cell clicked. A special tab takes only what it holds (Poe2StashLayouts.Holds; the Map and Unique tabs

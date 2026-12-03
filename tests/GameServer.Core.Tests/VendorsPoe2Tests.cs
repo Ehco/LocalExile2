@@ -90,14 +90,43 @@ public class VendorsPoe2Tests
     {
         var finn = Poe2Shops.Stock("Metadata/NPC/Four_Act1/FinnHoodedMentorInjured", Types, 5, new Random(1), Mods);
 
-        var tab = Assert.Single(finn);
-        Assert.Equal("Gamble", tab.Name);
-        // The sword gamble has no released base to become: left out. Prices are GoldBaseTypePrices'.
-        Assert.Equal([(BodyGamble.Id, 350), (RingGamble.Id, 1000)], tab.Offers.Select(o => (o.TypeId, o.Gold)));
-        Assert.All(tab.Offers, o => Assert.False(o.Restock));
+        // The gamble tabs are the client's GambleTabName strings (ClientStrings rows 8995 Armour, 8997 Jewellery), in
+        // their rows' order; a tab with nothing in it is left out (the sword gamble has no released base to become).
+        Assert.Equal([("Armour", (uint?)Poe2Shops.GambleTabArmour), ("Jewellery", Poe2Shops.GambleTabJewellery)],
+            finn.Select(t => (t.Name, t.ClientString)));
+        // Prices are GoldBaseTypePrices'.
+        Assert.Equal([(BodyGamble.Id, 350)], finn[0].Offers.Select(o => (o.TypeId, o.Gold)));
+        Assert.Equal([(RingGamble.Id, 1000)], finn[1].Offers.Select(o => (o.TypeId, o.Gold)));
+        Assert.All(finn.SelectMany(t => t.Offers), o => Assert.False(o.Restock));
         // FourBodyStrGamble becomes FourBodyStr1/2, never the Str/Dex hybrid; Plate (11) needs the level.
         Assert.Equal([Cuirass.Id], Poe2Shops.GambleBases(Types, BodyGamble, 5).Select(t => t.Id));
         Assert.Equal([Cuirass.Id, Plate.Id], Poe2Shops.GambleBases(Types, BodyGamble, 11).Select(t => t.Id));
+    }
+
+    // The gamble bases of build 26744644 by their folders, into the five GambleTabName tabs in their rows' order.
+    [Fact]
+    public void The_gamble_tabs_follow_the_bases_folders()
+    {
+        static Poe2Shops.Offer Line(string id) => new(id, 1, 100, Restock: false);
+        string[] ids =
+        [
+            "Metadata/Items/Rings/FourRingGamble", "Metadata/Items/Runes/FourRuneGamble", "Metadata/Items/Armours/Shields/FourShieldDexGamble",
+            "Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBowGamble", "Metadata/Items/Armours/Boots/FourBootsStrGamble",
+            "Metadata/Items/Quivers/FourQuiverGamble", "Metadata/Items/Armours/Focii/FourFocusGamble", "Metadata/Items/Belts/FourBeltGamble",
+            "Metadata/Items/Armours/BodyArmours/FourBodyIntGamble", "Metadata/Items/Weapons/OneHandWeapons/Talisman/FourTalismanGamble",
+            "Metadata/Items/Amulets/FourAmuletGamble", "Metadata/Items/Armours/Helmets/FourHelmetDexGamble", "Metadata/Items/Armours/Gloves/FourGlovesIntGamble",
+        ];
+
+        var tabs = Poe2Shops.GambleTabs([.. ids.Select(Line)]);
+
+        Assert.Equal([(uint?)8994, 8995, 8996, 8997, 8998], tabs.Select(t => t.ClientString));
+        Assert.Equal(["Weapons", "Armour", "Off-Hands", "Jewellery", "Augments"], tabs.Select(t => t.Name));
+        string Short(Poe2Shops.Offer o) => o.TypeId[(o.TypeId.LastIndexOf('/') + 5)..^"Gamble".Length];
+        Assert.Equal(["Bow", "Talisman"], tabs[0].Offers.Select(Short));
+        Assert.Equal(["BootsStr", "BodyInt", "HelmetDex", "GlovesInt"], tabs[1].Offers.Select(Short));
+        Assert.Equal(["ShieldDex", "Quiver", "Focus"], tabs[2].Offers.Select(Short));
+        Assert.Equal(["Ring", "Belt", "Amulet"], tabs[3].Offers.Select(Short));
+        Assert.Equal(["Rune"], tabs[4].Offers.Select(Short));
     }
 
     // Finn's window shows each gamble base as the data defines it (live 2026-12-01: "no stats, no requirements"): a
@@ -107,7 +136,7 @@ public class VendorsPoe2Tests
     [Fact]
     public void A_gamble_line_is_its_base_alone_with_the_price()
     {
-        var offer = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Finn", Types, 5, new Random(1), Mods).Single().Offers
+        var offer = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Finn", Types, 5, new Random(1), Mods).SelectMany(t => t.Offers)
             .Single(o => o.TypeId == RingGamble.Id);
         var priced = Poe2Shops.Priced(RingGamble, offer, Gold);
 
@@ -194,7 +223,10 @@ public class VendorsPoe2Tests
         var mods = Poe2ModTable.Load(Path.Combine(dir, "mods.json"));
         Assert.Equal(["Weapons", "Armour"], Poe2Shops.Stock("Metadata/NPC/Four_Act1/Renly", types, 8, new Random(1), mods).Select(t => t.Name));
         Assert.Contains(Poe2Shops.ScrollOfWisdom, Poe2Shops.Stock("Metadata/NPC/Four_Act1/Una", types, 1, new Random(1), mods)[0].Offers.Select(o => o.TypeId));
-        var gamble = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Finn", types, 1, new Random(1), mods).Single().Offers.Select(o => o.TypeId).ToList();
+        var finnTabs = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Finn", types, 1, new Random(1), mods);
+        Assert.All(finnTabs, t => Assert.InRange(t.ClientString ?? 0, Poe2Shops.GambleTabWeapons, Poe2Shops.GambleTabAugments));
+        Assert.Equal(finnTabs.Select(t => t.ClientString).Order(), finnTabs.Select(t => t.ClientString));
+        var gamble = finnTabs.SelectMany(t => t.Offers).Select(o => o.TypeId).ToList();
         Assert.Contains("Metadata/Items/Rings/FourRingGamble", gamble);
         Assert.DoesNotContain("Metadata/Items/Weapons/OneHandWeapons/Claws/FourClawGamble", gamble);   // unreleased class
         foreach (var npc in new[] { "Metadata/NPC/Four_Act1/Renly", "Metadata/NPC/Four_Act1/Una", "Metadata/NPC/Four_Act1/Finn" })
