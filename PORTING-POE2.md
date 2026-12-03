@@ -6685,9 +6685,9 @@ direction move").
   (vtable `+0xd8`: a target object's own cell `+0x98 +0x444`, read live, else the action's `+0x150`), its parameters
   (`0x141986570`) and range, and calls the Pathfinding component's MoveTo (`0x141dd95f0`). MoveTo asks the in-range test
   (`0x141dd8ed0`, next section) and, when it fails, paths (`0x141dd9d60`): a goal 136 cells or more away is first
-  pulled to 126 cells on the line; the A* is `0x141edeb10` (the same engine as PoE1's `0x141e4d890`: the 272-cell window,
-  `0x110` / `0x88`; it tests other objects through `CanPushObjectsOutOfMovement` `0x141dee9e0`, PoE2's pushiness,
-  from `0x141ede210`, `0x141ee03a0`, `0x141ee0930`). With no waypoint the Pathfinding stops (`0x141dda180`) and
+  pulled to 126 cells on the line; the search is `0x141edeb10`, a jump-point search in PoE1's 272-cell window that
+  falls back on PoE1's A* (`0x141edc7d0`), both decoded and ported in "The client's monster path search" below. With no
+  waypoint the Pathfinding stops (`0x141dda180`) and
   MoveTo reports failure; with waypoints it walks them (`0x141dd97d0`), and when the A* did not reach the goal it
   walks to where the search ended and stands there. The Move action stays in the slot either way.
 - *The re-path timer* (Actor tick `0x141e50ec0`). `0x141e50b10` sets Actor `+0x3dc` to 0.25 s, or 0.05 s for an
@@ -6750,14 +6750,10 @@ monster pressed within the 60 s before: within 1 cell 6 → 18, within 4 cells 1
 50 → 63, 10+ 32 → 24, median 5.4 → 4.2 (the first press on each monster is measured before it can anchor). The boss
 fix cannot be replayed from a log; a live log shows it as fewer walk starts inside a client action (31 before).
 
-**Open.** Monsters the player does not target keep the drift (a monster swinging at the player from where the client
-does not show it: the 280 walked-in swings of "Monster hits on the client's contact frame", which the next section
-shows are drift, not a range rule). To stop it the server would walk each estimate as the client does: re-path every
-0.25 s from the client's position to the cell 16.6 cells along the direction with the PoE2 A* (`0x141edeb10`) and its
-object test (pushiness, `0x141dee9e0`), stand at a short path's end. That A* is about 1300 instructions and its body
-rule is new to PoE2; it was not ported. `scripts/re/frida/poe2-move-path.js` logs every path the client computes for a
-monster (start, goal, waypoints, reached), its stops and re-paths, so a port can be checked path for path, as PoE1's
-was. The press cell is whole cells.
+**Since ported.** Monsters the player does not target kept the drift (a monster swinging at the player from where the
+client does not show it: the 280 walked-in swings of "Monster hits on the client's contact frame", which the next
+section shows are drift, not a range rule). The server now walks each estimate as the client does, with the client's
+own path search: "The client's monster path search" below. The press cell is whole cells.
 
 ## The client's walk-in range test (2026-12-01)
 
@@ -6818,6 +6814,111 @@ not step it out). `MonsterReach` (the chase's stop, the hit's check) is the test
 MaximumAttackDistance / MinimumAttackDistance (the client's stat source for a monster was not traced); the server used
 that number before too. `poe2-move-path.js` logs the test's parameters (`max1`, `min1`, `tsize`) per object to settle
 it. The PoE2 goal test inside the band (does the client step a too-close monster out?) was not traced.
+
+## The client's monster path search (2026-12-03)
+
+Static RE of Steam build 26744644, checked by running the client's own machine code under an emulator (unicorn) on 7000
+generated walk grids: every path, reached flag and result of the port matched. Code: `World/Poe2Pathfinder.cs`
+(`Find`, `Older`), `MonsterWalk.ClientPath` (the walk), `InstanceSessionPoe2.WalkArea`, `ClientPathOf`
+(`.MonsterSync.cs`), the Gateway sets `WalkArea` from the level's cells. Tests: `Poe2PathfinderTests` (303 emulator
+cases embedded, `Poe2PathfinderVectors.cs`), `MonsterClientPathPoe2Tests` (8). Tools: `scripts/re/poe2/pathfind_vectors.py`
+(the emulator: `python pathfind_vectors.py 3000 2 out.json`, then `POE2_PATH_VECTORS=out.json dotnet test --filter
+Poe2Pathfinder`; `cs` writes the embedded set), `monster_sync.py --model path`. **Switch:** `Game_POE2_MONSTER_CLIENT_PATH`
+(on; `0`: the straight leg to the server's next corner, as before).
+
+**The call.** MoveTo (`0x141dd95f0`) → path (`0x141dd9d60`) → `0x141edeb10(&goal, entity, params, Pathfinding +0x53d,
+waypoints +0xd4, count +0x518, &reached, +0x53e, Pathfinding +0xd0, 0, Pathfinding +0x53c)`. The params come from the
+action (`0x141986570`); for a monster's Move (factory `0x141cdea10`, vtable `0x143401840`): min 0, max 0 (`+0x220`
+`0x141990a90` is 0 without a target object), target size −1, `+0xc` 1, line-of-sight byte 1 (`0x141986640`: 1 without a
+Player component), so only the goal cell itself is "in range" and no line of sight is asked. A goal 136 cells or more
+away is first pulled to 126 (`0x14016cc10`). The waypoints come back end first, the start last.
+
+**The jump-point search** (`0x141edeb10`, about 1300 instructions with `0x141ee16a0` straight and `0x141ee1b10` diagonal
+jumps, `0x141ee13f0` the cell test, `0x141ee15b0` the side test).
+- *Nodes.* The pool `0x1445f1dc0` (`0x1419d2080`): 0x110 × 0x110 nodes of 16 bytes round the start (window origin
+  start − 0x88), u16 search generation (`0x1445a5110`, +1 a search), u8 coarse progress, u8 flags (low nibble: the
+  direction back to the parent, 8 for the start; 0x10 closed; 0x20 a wall; 0x80 passed by a jump), f32 g, h, f. The
+  heap at pool +0x121000 is MSVC's `push_heap`/`pop_heap` on f (comparator `0x1419d1e10`: a.f > b.f); a popped entry
+  whose f is no longer the node's is skipped.
+- *The cell test* (`0x141ee13f0`): a closed node answers from its flags (1 a wall, else 2). Outside the map: closed, 2.
+  Walk value ≤ the mover's object_size (Positioned `+0x1f8`; `0x141d1af50`: the terrain's nibble, 5 meaning 255): a
+  wall (0x10 | 0x20), 1. Inside the circle of radius² `(int)((0.433 e)²)` round the start–goal midpoint, or with
+  `e > |n − start| + |n − goal|`: open, 0; else closed, 2. `e = clamp(2 |goal − start|, 20, 136)` (50 instead of 20 for
+  an object whose stat `0x46c3` names an object with a Player component, `0x141edc720`). No expansion limit.
+- *The heuristic* (`0x141edc670`, as PoE1's): the distance to the goal outside [min, max] plus 0.001 × |cross product
+  with the start–goal line|.
+- *The search.* The start expands all 8 neighbours (cost 1, diagonals 1.4142). Every other node, with parent direction
+  d: a diagonal d jumps diagonally, then straight along its first part; then a straight jump along d (a diagonal's
+  second part); then each side `Sides[d][0]`/`[1]` (table `0x142f1f550`): an open side gets the node as a provisional
+  parent at an infinite g, a wall side starts a diagonal jump past it (`Sides[d][2]`/`[3]`). A jump runs at most
+  `min(cap, (int)(5 × max(0, (n − goal) · u_d / (k + h)) + 3 + 0.2 × (g + h − h0)))` cells (a diagonal × 0.7071; `cap` =
+  clamp((int)(0.33 h0), 5, 22); k = max + tolerance). It stops at a closed or blocked cell, at an open one already
+  reached as cheaply, at its length, at a forced neighbour (a wall beside it whose forward diagonal is open), at the
+  goal (checked within k of it), and pushes that cell; a diagonal jump also starts the two straight jumps from every
+  cell it passes. Every passed cell keeps its parent direction (flag 0x80), so the path is walked back cell by cell.
+- *Bodies* (`0x141ee1020`, `0x141ee0930`, the filter `0x141ee0180`). The bodies are gathered by 23-cell tile, lazily:
+  first the tiles within R = mover size − 1 + terrain `+0x138` of the start, then one tile row or column more whenever
+  a jump's end leaves the cells all of whose bodies are known (`0x141ee1350`). Terrain `+0x138` is the largest blocking
+  body + 1, at least 3 (`0x141d18111`, raised by `0x141d1ccf0` for every blocking object the client registers: the
+  player's is 5). A body counts when it is not the mover, not owned by it, not on another layer, and not of the mover's
+  team: the team table `0x142f1cc20` is the identity, so **monsters never path round other monsters**, only round the
+  player and the player's minions. Each counted body is stamped as a ring of walls between radius r − 2 (at least 1) and
+  r = mover max(object_size, secondary) + the body's max(object_size, secondary), the centre too for r ≤ 2 (its inside
+  cannot be reached from outside). Pushing: `0x141df03c0` lets a mover through a body whose pushiness (type data
+  `+0x14`, `base_pushiness`; Monster.ot sets none, Character.ot 30) is non-zero and at least 10 below its own; a monster's
+  is 0, so it pushes nothing (`CanPushObjectsOutOfMovement` `0x141dee9e0` is not reached).
+- *The result.* Found: the goal cell popped with h = 0. Else the end is the explored cell of least h. A monster (a
+  Monster component) whose goal 10 cells or more away was not reached searches again with the older search, guided by a
+  coarse pass (below). The waypoints keep a cell where the line (`0x141eeb010`, Bresenham) from its parent to the last
+  kept one crosses narrow ground or a stamped wall; at most 136. The result is true when reached, or when the straight
+  line start–goal crosses no narrow ground (`0x141d1d070`); the waypoints are walked either way.
+- *The older search* (`0x141edc7d0`): when the start stands in a body (d² < (mover + body size)², the bodies gathered
+  first, `0x141ee03a0`) or on ground too narrow, and for a monster's missed goal. PoE1's A* (`ClientPathfinder`, the same
+  constants) with PoE2 changes: from a node it expands only the 3 cells ahead of a straight parent step or 5 of a
+  diagonal one (all 8 from the start; tables `0x142f1f6b8`, `0x142f1f670`), also in the coarse pass; a cell is in a body
+  when d² < (mover + body size)² for a body on the tiles within R (`0x141ede210`, `0x141ede680`); an open node's step
+  costs 21 when the node itself is in a body. At most 100 expansions (1000 for a unique monster or a pet, 10 when the
+  Pathfinding's `+0xd0` byte is set, none with the ellipse for a Player). Called after a miss it runs the coarse pass
+  first (cells of 11.5, at most 300 expansions); called for a blocked start it runs again with the coarse pass when it
+  misses and the straight line is blocked.
+
+**The walk** (`MonsterWalk.ClientPath`). A direction move (`0x64`) re-paths at once: the new or re-targeted Move both
+call `0x141e50b10` (`0x141e5e748`), which restarts the 0.25 s timer; the aim is the object's cell + floor(direction ×
+0.092) (`0x1421a36c0`, `0x140168860`: 180 units are 16 cells). The timer re-paths from where the object got to. Between,
+it walks the waypoints at its speed and stands at the end. The server's estimate does the same from its own position
+(the client's when the server last saw it), with the player's and the minions' bodies where its estimates have them;
+the server's own leg (its target and stop time) stays its plan, and its stop leaves the estimate where the walk got to.
+
+**Before and after** (`monster_sync.py` on `logs/gateway-session-1201-afternoon.log`, 128 targeted presses, each the
+client's own cell of a monster), the logged orders replayed, `--model path` running the client's search itself under
+the emulator with the player's body from its echoed `0x64`:
+
+| model | within 1 cell | within 4 | 10+ | median |
+| --- | --- | --- | --- | --- |
+| server's straight legs (before) | 12 | 50 | 32 | 5.4 |
+| client's path walk | 12 | 44 | 33 | 5.7 |
+| server, anchored on each press | 24 | 63 | 24 | 4.2 |
+| client's path walk, anchored | 26 | 59 | 26 | 4.4 |
+| 42 repeat presses, anchored: straight / path | 18 / 20 | 30 / 31 | 5 / 4 | 2.1 / 1.0 |
+
+So the path walk helps where the estimate starts from the client's cell (repeat presses: median 2.1 → 1.0), and is no
+better over the whole session. The replay is not the new server: it keeps the old server's orders (directions from
+the old estimate, which the client bends towards the sent cell), starts every monster at its spawn and knows the
+player only at its echoes, so the remaining error mixes the drift of those orders with the walk. Only a live log with
+the switch on (the `path` trace lines against `poe2-move-path.js`) measures the walk itself.
+
+**Not derived.**
+- The layer the mover walks (Positioned `+0x498`, or 1/2 by `+0x1e6`/`+0x1e7` flags) is taken as 0, the layer the walk
+  grid capture holds; Pathfinding `+0x53c` (smoothing the waypoints, `0x141edfedf`), `+0x53d` and `+0xd0` as 0 (no writer
+  was found in the Pathfinding's code).
+- Terrain `+0x138` counts every blocking object the client has registered; the server takes every monster of the
+  instance and the player.
+- The node pool keeps earlier searches' nodes on the client; the port starts each search empty. A jump that meets a
+  closed node of this search asks its flags, so an old node's g is never read; the emulator runs agree.
+- `0x141b95df0` (the mover between two cells): the first segment of the path is then checked from its exact position
+  (`0x141eead80`); the port treats the mover as on its cell.
+- The timer runs out on the first frame after 0.25 s; the port re-paths at exactly 0.25 s. A monster in an action does
+  not walk (the server already holds its walk until the client's action ends).
 
 ## The action queue — when a use waits for the player's action (2026-12-01)
 
