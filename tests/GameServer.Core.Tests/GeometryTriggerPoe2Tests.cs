@@ -85,11 +85,13 @@ public class GeometryTriggerPoe2Tests
     [Fact]
     public void Rows_with_what_is_not_decoded_are_not_placed()
     {
-        Assert.False((Field with { Shape = 3 }).Supported);          // the line (FungalCascade)
-        Assert.False((Field with { Origin = 6 }).Supported);
-        Assert.False((Field with { Jitter = 2 }).Supported);
+        Assert.False((Field with { Origin = 6 }).Supported);         // ahead by row +0x40 (FungalCascade, the Devourer's goop)
         Assert.False((Field with { StatScaled = true }).Supported);
-        Assert.False((Field with { Retry = true }).Supported);       // the wolves' retrying placement
+        Assert.False((Field with { FollowsSpeed = true }).Supported);
+        // Decoded since (Act1BossDeliveryPoe2Tests): the line, the jitter, the retrying placement.
+        Assert.True((Field with { Shape = 3 }).Supported);
+        Assert.True((Field with { Jitter = 2 }).Supported);
+        Assert.True((Field with { Retry = true }).Supported);
     }
 
     [Fact]
