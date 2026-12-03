@@ -186,10 +186,10 @@ public sealed partial class InstanceSessionPoe2
         // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length; the
         // action's own sequence seeds the clip the client picks.
         s.SwingSequence = NextActionSequence(MonsterId(i));
-        bool byContactEvent = false;
+        bool queueable = false;
         if (ClockedHit(_monsters[i], move.Animation, at, move.FromReach ? foe : player, (int)Math.Round(move.ActionSeconds * 1000),
-                move.Kind == MonsterMoveKind.Melee, s.SwingSequence) is { } clocked)
-            (seconds, delay, byContactEvent) = (clocked.Duration / slow, Math.Min(clocked.Contact, clocked.Duration) / slow, clocked.ByContactEvent);
+                move.Kind == MonsterMoveKind.Melee, s.SwingSequence, move.MeleeAction) is { } clocked)
+            (seconds, delay, queueable) = (clocked.Duration / slow, Math.Min(clocked.Contact, clocked.Duration) / slow, clocked.Queueable);
         if (move.CooldownSeconds > 0) k.Ready[move] = now + move.CooldownSeconds;
         (s.SwingFrom, s.Throw, s.Hit) = (at, false, null);
         // The client's action lasts its clip even when the clip times no hit (Monster.ot's
@@ -204,8 +204,10 @@ public sealed partial class InstanceSessionPoe2
             {
                 var swingTarget = s.Target;
                 double reach = MonsterReach(i, swingTarget) + move.MaxCells;
-                // Queued (MonsterHitSync), the hit is decided and sent two frames before the clip's contact.
-                bool queued = QueuesHit(i, byContactEvent, swingTarget);
+                // Queued (MonsterHitSync), the hit is decided and sent two frames before the clip's contact (or its sweep
+                // reaching the player), its damage at that moment (MeleeHitOnPlayer).
+                bool queued = QueuesHit(i, queueable, swingTarget);
+                double strike = now + delay;
                 Schedule(now + Math.Max(0, delay - (queued ? QueuedHitLeadSeconds : 0)), t =>
                 {
                     if (!MonsterAlive(i) || IsMonsterFrozen(i, t) || _playerLife <= 0) return [];
@@ -214,7 +216,7 @@ public sealed partial class InstanceSessionPoe2
                     return Distance(at, p) <= reach + DodgeSlack
                         // The monster named: a kit melee is an attack, so the player's evasion and block apply to it
                         // (AvoidHit) and its hit types and ailments are the monster's, as the plain swing's.
-                        ? MeleeHitOnPlayer(i, at, p, DamagePlayer(Weakened(i, KitAttack(i, damage), t), t, i), queued) : [];
+                        ? MeleeHitOnPlayer(i, at, p, DamagePlayer(Weakened(i, KitAttack(i, damage), t), t, i), queued, strike) : [];
                 });
                 break;
             }

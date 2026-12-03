@@ -22,11 +22,14 @@ public static class Poe2Monsters
     /// entry] (wave 23).</param>
     /// <param name="AttackMinion">That effect has a GrantedEffects MinionType: its skill record carries the minion list.</param>
     /// <param name="Ranged">Its projectile skill, when it has one (wave 45).</param>
+    /// <param name="ModelSizeMultiplier">MonsterVarieties ModelSizeMultiplier (percent, +0x74): the actor's scale, which the
+    /// Monster component writes to the Positioned data (0x141da101e) and the melee range and swing offsets scale by
+    /// (Poe2AnimationClock.MeleeRange). 100 when the file predates it.</param>
     public sealed record Variety(string Id, ushort Row, string[] Components, string[]? SharedStates = null,
         string? Name = null, int LifeMultiplier = 100, int DamageMultiplier = 100, int ExperienceMultiplier = 100,
         int AttackSpeed = 0, int MinimumAttackDistance = 0, int MaximumAttackDistance = 0, int MovementSpeed = 0,
         int ObjectSize = 0, int MaxAgroRange = 0, int DamageSpread = 20, int AttackEffect = -1, int[][]? AttackLevels = null,
-        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null);
+        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null, int ModelSizeMultiplier = 100);
 
     /// <summary>A variety's monster projectile skill (ActiveSkills monster_projectile_*, wave 45), as
     /// monster_varieties.py writes it.</summary>
