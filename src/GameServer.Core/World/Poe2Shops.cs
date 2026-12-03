@@ -27,8 +27,10 @@ public static class Poe2Shops
     /// supplies) or goes (a rolled item, a gamble base).</summary>
     public sealed record Offer(string TypeId, int Stack, int Gold, Item? Item = null, bool Restock = true);
 
-    /// <summary>A tab of a vendor's buy window: its name (sent as a wide string) and its lines.</summary>
-    public sealed record Tab(string Name, IReadOnlyList<Offer> Offers);
+    /// <summary>A tab of a vendor's buy window: its name and its lines. A tab with a ClientStrings row is named by the
+    /// client from that row (0xaf's tab element: the row's text when the name sent is empty, reader 0x1426faa40 → row
+    /// lookup 0x142567f30, rows of 0x34 bytes); <paramref name="Name"/> then only tells the server's tabs apart.</summary>
+    public sealed record Tab(string Name, IReadOnlyList<Offer> Offers, uint? ClientString = null);
 
     /// <summary>The vendors of the Act 1 camp, by what they sell.</summary>
     public enum Vendor { Supplies, Weapons, Magic, Gamble }
@@ -151,7 +153,7 @@ public static class Poe2Shops
                 new("Armour", RollLines(types, RenlyArmour, ArmourLines, level, random, mods)),
             },
             Vendor.Magic => [new("Supplies", Supplies(types, mods, level)), new("Equipment", RollLines(types, UnaClasses, CasterLines, level, random, mods))],
-            Vendor.Gamble => [new("Gamble", GambleLines(types, level, mods))],
+            Vendor.Gamble => GambleTabs(GambleLines(types, level, mods)),
             _ => [new("Supplies", Supplies(types, mods, level))],
         };
         return [.. tabs.Where(t => t.Offers.Count > 0)];
@@ -190,6 +192,37 @@ public static class Poe2Shops
                 && GambleBases(types, t, level).Count > 0)
             .OrderBy(t => t.Row).Select(t => Line(t, Poe2Items.Create(t), mods, restock: false))];
 
+    /// <summary>
+    /// The gamble window's tabs, named by the client's own strings: ClientStrings rows 8994 GambleTabNameWeapons
+    /// "Weapons", 8995 GambleTabNameArmour "Armour", 8996 GambleTabNameOffHands "Off-Hands", 8997 GambleTabNameJewellery
+    /// "Jewellery", 8998 GambleTabNameAugments "Augments" (build 26744644). The client code never names these rows (no
+    /// immediate 0x2322 … 0x2327 near the buy window): they reach the window only as the 0xaf tab element's
+    /// ClientStrings row, so the server picks them, as it picks the window's lines.
+    /// <para>Which base goes in which tab: GamblePrices, whose schema has each base's TabName (ClientStrings) and NewTab,
+    /// is not in this build's bundles, and every gamble base's ItemClass is HiddenItem, so no table says it. The tabs
+    /// follow the gamble bases' own folders (BaseItemTypes Id, NPCShopGamblerVisualIdentity rows 0–51 list them in this
+    /// order): Items/Weapons/ Weapons; Armours/BodyArmours, Helmets, Gloves, Boots Armour; Armours/Shields (with the
+    /// buckler), Armours/Focii and Quivers Off-Hands; Amulets, Rings, Belts Jewellery; Runes Augments (SoulCore's
+    /// ItemClassCategories text is "[Augment]"). Any other base (none on this build) goes in the Weapons tab.</para>
+    /// </summary>
+    public static IReadOnlyList<Tab> GambleTabs(IReadOnlyList<Offer> lines) =>
+        [.. lines.GroupBy(o => GambleTabOf(o.TypeId)).OrderBy(g => g.Key.Row)
+            .Select(g => new Tab(g.Key.Name, [.. g], g.Key.Row))];
+
+    /// <summary>ClientStrings rows of the gamble tabs (see <see cref="GambleTabs"/>).</summary>
+    public const uint GambleTabWeapons = 8994, GambleTabArmour = 8995, GambleTabOffHands = 8996, GambleTabJewellery = 8997,
+        GambleTabAugments = 8998;
+
+    static (string Name, uint Row) GambleTabOf(string typeId)
+    {
+        bool In(string folder) => typeId.Contains("/Items/" + folder, StringComparison.Ordinal);
+        return In("Armours/BodyArmours/") || In("Armours/Helmets/") || In("Armours/Gloves/") || In("Armours/Boots/") ? ("Armour", GambleTabArmour)
+            : In("Armours/Shields/") || In("Armours/Focii/") || In("Quivers/") ? ("Off-Hands", GambleTabOffHands)
+            : In("Amulets/") || In("Rings/") || In("Belts/") ? ("Jewellery", GambleTabJewellery)
+            : In("Runes/") || In("SoulCores/") ? ("Augments", GambleTabAugments)
+            : ("Weapons", GambleTabWeapons);
+    }
+
     /// <summary>The bases a gamble base can become: the gear bases (<see cref="Poe2Items.IsGearBase"/>) whose Id is the
     /// gamble's without "Gamble" and a number (FourBodyStrGamble: FourBodyStr1, FourBodyStr2 ...; not FourBodyStrDex1),
     /// which the level reaches.</summary>
@@ -202,8 +235,16 @@ public static class Poe2Shops
             .GroupBy(t => t.Hash).Select(g => g.First()).OrderBy(t => t.Row)];
     }
 
-    /// <summary>The gamble's odds (percent): magic, rare, the rest unique (ours, low confidence: PoE2's are server-side;
-    /// a gamble is mostly magic, sometimes rare, rarely unique). A unique needs one of the base in the pool, else rare.</summary>
+    /// <summary>
+    /// The gamble's odds (percent): magic, rare, the rest unique. <b>Not derived: ours</b>, kept until a rule is found;
+    /// a unique needs one of the base in the pool, else rare. Searched for build 26744644: GamblePrices (the schema's
+    /// gamble table: price per level and tab, no rarity column) is not in the bundles; NPCShop G1_Gamble … Endgame_Gamble
+    /// (rows 14 … 35) have empty arrays and only mode 3 (the window's "Gamble" title); NPCVendorDialogue's
+    /// FinnGambleNormal / Magic / Rare / Unique (rows 16–19, likewise Alva, Risu, Hilda, the Cruelty gambler) are the
+    /// voice lines for each outcome (NPCVendorDialogueConditions 9–12 BuyNormal/Magic/Rare/UniqueGeneric, a rarity each)
+    /// with no weight; ItemClasses has no gamble weight. The dialogue rows show that a gamble can also give a normal
+    /// item, which these odds never do. The real rule is the server's (the client only shows the result).
+    /// </summary>
     public const int GambleMagic = 70, GambleRare = 27;
 
     /// <summary>What a gamble base turns into when bought: a random base of its class at the character's level, magic, rare
