@@ -24,16 +24,15 @@ partial class Program
     });
 
     /// <summary>The objects the area's server objects are made from: with the quest objects on, the level's plus the
-    /// quest objects its tiles place (Leitis, the rune stakes), Una at the Grim Tangle's and the Tree of Souls' summon
-    /// points (the tree's created only once summoned) and Finn at each "Summon Finn" point (created by its click).</summary>
+    /// quest objects its tiles place (Leitis, the rune stakes) and the ally of each summon point (Una at the Grim Tangle's
+    /// and the Tree of Souls' "Summon Una", Finn at each "Summon Finn"), created by the point's click, or on entry once
+    /// summoned.</summary>
     static IReadOnlyList<Poe2Areas.PlacedObject> Poe2WithQuestObjects(string remote, ushort hash, IReadOnlyList<Poe2Areas.PlacedObject> objects,
         ServerLevelsPoe2.AreaData layout, IReadOnlySet<string> flags)
     {
         if (!Poe2QuestObjectsOn) return objects;
         var added = new List<Poe2Areas.PlacedObject>(layout.QuestTiles);
-        if (Poe2QuestObjects.UnaSummon(objects, flags) is { } una) added.Add(una);
-        if (Poe2QuestObjects.UnaTreeSummon(objects) is { } unaTree) added.Add(unaTree);
-        added.AddRange(Poe2QuestObjects.SummonedAllies(objects));   // Finn at the "Summon Finn" points, created by their click
+        added.AddRange(Poe2QuestObjects.SummonedAllies(objects));
         if (added.Count > 0)
             Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: quest objects " + string.Join(", ", added.Select(o => $"{o.Type.Split('/')[^1]} ({o.X}, {o.Y})")));
         return added.Count == 0 ? objects : [.. objects, .. added];

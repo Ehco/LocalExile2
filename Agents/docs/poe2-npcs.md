@@ -30,8 +30,9 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     in the Grelwood (G1_4 capture). His only lines are NPCTextAudio 7704–7706 `HoodedOneHelpWild1–3` ("Mortal!
     Please...!", "Help me...!", "Free me...!", NPCs [300]); no NPCTalk row, no `.ot` script and no Script2 names them
     (his `.ot` only plays idle_tree_01, `DisableHighlighting()`, the release interlude, and a ProximityTrigger that shows
-    the "Tree of Souls" title card until the release; build 26744644 has no `.otc` for him; the room's
-    `HoodedMentorController` is server_only with an empty StateMachine). The real server must play them (as barks):
+    the "Tree of Souls" title card until the release; build 26744644 has no `.otc` for him; the
+    `HoodedMentorController` the fallen one's Preload names, which no room line places, has an empty StateMachine
+    and no talk). The real server must play them (as barks):
     the server now sends one on the approach with S→C `0x1f2` ("Barks" below). 7707–7709 (`HoodedOneReleasedTalk`,
     `…GiveQuest`, `…OldForestWildDepart`, NPCs [301, 279]) are no NPCTalk row's either. poe2db's Secrets in the Dark
     lists no Hooded One line; its step 3 is "Find the Tree of Souls … Summon Una and ask her for advice".
@@ -56,15 +57,31 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     stake), is sent **in place** to both (S→C `0x2f9`, `Poe2QuestTriggers.PlayedInPlace`), not by creating them again:
     the bound one's Transitionable goes to 2 (`on_transition`: idle_tree_descend_01, the interlude
     `A1_OldForest_ReleaseSin`, then hidden), the fallen one's `released` to 1 (`on_state_released_1`: shown,
-    idle_tree_descend_01, then idle_laying_01; never targetable). Created again, each would run only its `create_*`
+    idle_tree_descend_01, then idle_laying_01; never targetable) and his Transitionable to 2 (his `on_transition` is
+    `SetStateTo( released, 1 )`: the release is his transition). Created again, each would run only its `create_*`
     events: the bound one hides, the fallen one lies down still hidden by `create_untransitioned`. **After the
     release** no Hooded One talks in the Grelwood: row 301 has no option and his `.ot` keeps him untargetable; the
     kneeling Una (287) holds the talk ("The Wound"), and his options are the camp's HoodedMentorInjured (281, from
-    TreeOfSoulsMentorReleased: Quests 2, Gossip 1, Identify Items, Refund Passives). **Not derived:** entering
-    the Grelwood again after the release: the fallen one is created untransitioned (hidden) with `released` 1, whose
-    `create_state_released_1` does not show him; its `create_transitioned` calls `controller.IfState(questcomplete …)`,
-    the server-only HoodedMentorController's global, which the server cannot vouch for. So he is not seen lying there
-    on a later visit.
+    TreeOfSoulsMentorReleased: Quests 2, Gossip 1, Identify Items, Refund Passives).
+  - **A later visit** (fixed 2026-12-03; live he was invisible): the fallen one is created **transitioned** with
+    `released` 1 (`Poe2QuestTriggers.TransitionFlags`). `create_untransitioned` is his only event that hides him
+    (DisableRendering) and no later create event shows him again (`create_state_released_1` lays him down and hides
+    him only with `visible` 0), so created untransitioned he stayed hidden; `create_transitioned` does not hide him.
+    It calls `controller.IfState( questcomplete, 0, lie down, SetStateTo( questcomplete, 1 ) )` (questcomplete 1 hides
+    him through `on_exit_state_questcomplete_0`). `controller` is a script variable (an unprefixed name is the object's
+    `this.` or the `globals.` one: the compiler's "… is ambiguous as it is not a local variable, and it has not
+    previously been referred to with the 'this' or 'globals' prefixes" near `0x1435a2300`); no client file sets it. It
+    points at the HoodedMentorController, the object his Preload names
+    (`Metadata/Terrain/Gallows/Act1/1_4/Objects/HoodedMentorController.ot`: Positioned, Transitionable, an empty
+    StateMachine; its client part sets `this.mentor.SetStateTo( questcomplete, 1 )` when transitioned). Its BaseEvents
+    `server_only = true` is the flag of every object the server sends (NPC.ot, Waypoint.ot, Stash.ot), so the real
+    server spawns it and links the two, presumably through the object variables of S→C `0x301` (`0x141e7fa60`), whose
+    object value form was not decoded. Unset, the call fails in the interpreter (`0x142704ca0`: "Attempted to call a
+    function on an empty value", `0x142708786`; all 39 of its errors throw GEAL::FuncError, ThrowInfo `0x143a165a8`),
+    and the client catches it (catch funclet `0x142e552d0`, "Error executing GEAL on {}: {}", then carries on): he
+    lies there as with an untransitioned controller. Serving the controller would only matter once the real server
+    transitions it (questcomplete: which flag does it is not in the client files; `visible` 0,
+    TreeOfSoulsReturnToUnaInClearfell, already hides him, by creating him again: that change has no `on_state` event).
   - **The tree's talk is Una's, summoned there** (wave 102's quest objects, `Game_POE2_QUEST_OBJECTS=1`; since
     2026-12-01). `tree_of_souls.arm` places the "Summon Una" point `Metadata/Terrain/Gallows/Act1/1_4/Objects/SummonAlly`
     (G1_4 (1255, 539), model `player_portal/rig.ao`; Render `ControllerObjectDisplayTextSummonUna`, Preload
@@ -81,8 +98,13 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     family gossip), "Shadowed Dreams" (160, 7537 UnaOnHoodedOneInTree, until the release), "Agnar" (161, after
     UnaTreeIntroSeen). Her `.ot` then does the rest on the client: `usethespikes` 1 (TreeOfSoulsRedValeRunesForged)
     calls out after 30 s, `spikesused` 1 (TreeOfSoulsRuneSpiked) "Good. Now the others!", `walk` 1
-    (TreeOfSoulsMentorReleased) walks her to the kneeling Una, who takes over. Not derived: the delay before
-    `spawned` 1 (she is created in it, so her portal_exit_01 is not played).
+    (TreeOfSoulsMentorReleased) walks her to the kneeling Una, who takes over; those two are sent in place
+    (`Poe2QuestTriggers.PlayedInPlace`: created again, `create_state_walk_1` only hid her and the lines were lost).
+    Since 2026-12-03 the point is a summon point as Finn's (`Poe2QuestObjects.Summons`): its `activated` 1 goes in
+    place (`on_state_activated_1` opens the portal; it was created again, whose `create_state_activated_1` only hides
+    it) and Una is created in `spawned` 0 (`on_or_create_state_spawned_0`: portal_exit_01, untargetable), then
+    `spawned` 1 in place at the clip's end, 2666 ms (`Art/Models/NPC/Una/rig.amd`, "once"; the reading of that delay
+    is Finn's, in his row of "Per NPC").
   - The kneeling Una (row 287) the room places beside the tree is hidden and untargetable until
     `TreeOfSoulsMentorReleased` (`spikesused` 1; her `.ot`'s `on_or_create_state_spikesused_*`), then offers "The
     Wound" (option 4: `TreeOfSoulsReturnToUnaInClearfell`, which makes her and the fallen Hooded One invisible again)
@@ -116,7 +138,10 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     click builder for an interaction (`0x14018cb30`: skill `0xC266`, or the InteractionAction type data's `+0x1f2`)
     is the NPCs'; which input path picks it over the attack for a same-team object was not traced (the target
     predicate `0x1401a7ae0` leaves out an object whose InteractionAction answers for the player unless Targetable
-    `force_targetable`, `+0x19`). **To check live**: a click on Lachlann walks up and opens his options.
+    `force_targetable`, `+0x19`). Followed further 2026-12-03, still open: `0x141d8ed70` (InteractionAction, player) is
+    the predicate's "answers" test; the builder `0x14018cb30` has no direct caller and sits in the vtable at `0x142f91e30` (the predicate
+    in `0x142f992d0`), so which input handler owns the pair was not found. **To check live**: a click on Lachlann walks
+    up and opens his options.
   - *Not the boss.* Lachlann's option 7 (Quests, with BitterGuyReadyToTransform, until BitterGuyDestroyed: `DoAction(
     Transform ); triggerer.FinishNPCChat(); SetInstanceLocalQuestFlag( … )`) only ends the chat and sets its flags here: the transformation into `Metadata/Monsters/BitterGuy/BitterGuyBoss` (his
     Preload names it and `BitterGuyBossCRUEL`) is the boss framework's (`BossEnginePoe2`), which keeps the boss as its
@@ -221,6 +246,19 @@ shared state and sends it (StateMachine component update `0x2f9`, as the checkpo
 `on_state_<state>_<value>`: Finn in the Hunting Grounds and Freythorn (`SetStateTo(depart, 1)`) says his leaving line
 and goes through his portal. Calls on other objects (`globals.x.SetStateTo`, `.Do({ … })`) are not carried out.
 
+**`DirtyStateMachine()` / `DirtyTransition()`** (since 2026-12-03) are the real server's own "send this component again":
+an option whose script calls one on the NPC itself has the NPC's quest-flag change sent **in place** (S→C `0x2f9` to its
+StateMachine / Transitionable), so the client runs its `on_state_*` / `on_transition` event; any other flag change
+creates the NPC again, which runs only the `create_*` events (`Poe2QuestTriggers.DirtyScript`,
+`ServerObjectPoe2.DirtyFlags`). Act 1: Una's "The Lost Lute" hand-in (NPCTalk 16 on Una and her variants,
+DirtyTransition: `on_transition` plays idle_relaxed_01 with the lute), UnaHoodedOneInjured's "Use Ring" (option 2,
+DirtyStateMachine: `on_state_convulse_1`, her and the Hooded One's convulse_01, then stand_up_01), the Grim Tangle Una's
+"Fey Spirits" (option 0, DirtyStateMachine: `on_state_sing_1`, sing_01, her song and the A1_GrimTangleEvent interlude)
+and Leitis' return to Clearfell (option 1, DirtyTransition: `on_transition`, portal_enter_02, hidden after 2.667 s).
+Before, each was created again: no lute pick-up, no convulsion, no song, no portal. Calls on other objects
+(`globals.craftingbench.DirtyTransition()`, `ForEachOfType( …GrimTangleRoots, (){ DirtyStateMachine(); } )`) are not
+the NPC's. RenlyIntro's walk to the forge has none (it comes from Met-Renly) and stays a re-creation.
+
 **A voiced option whose script ends the chat** (since 2026-12-01): 64 NPCTalk rows have both NPCTextAudio and
 `triggerer.FinishNPCChat()` (Quests 36, Gossip 22, Music 6: Finn's "Ominous Altars" 208/209 with 7638/7639, Una's
 "Gather the Runes" 152, Lachlann's options, the Hooded One's end of act). Ended at the choice, as before, their lines were
@@ -256,8 +294,8 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | HoodedMentorInjured | camp | 281 | own | Quests 2, Gossip 1, IdentifyItems 1, RespecPassivePoints 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
 | ExecutionerFemaleNPCTown (Leitis) | camp | 317 | own | Gossip 7, Quests 1, QuestReward 1 | ExecutionerFemaleNPCReturnToClearfell | not seen live |
 | HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's); bark 7704–7706 on the approach (S→C `0x1f2`, "Barks") | until TreeOfSoulsMentorReleased (transition, sent in place: the descent and the ReleaseSin interlude) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's. He stood on the ground: fixed 2026-12-01 with his line's fixed height (z −192, "Bound in the tree"), not seen live. The bark is not seen live |
-| UnaTreeSummon (summoned) | Grelwood, Tree of Souls | 286 | own | Gossip 7, Quests 4 | from UnaSummonAllySummoned (the "Summon Una" point, 1_4 SummonAlly); hidden from TreeOfSoulsMentorReleased (walk 1) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live |
-| HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 with TreeOfSoulsMentorReleased (sent in place: he descends and lies down); never targetable (its `.ot`) | placed since 2026-12-01 (the Preload carries nothing; regenerate `server-objects.json` for its `"baseEvents"`); not seen live; not shown on a visit after the release ("Bound in the tree") |
+| UnaTreeSummon (summoned) | Grelwood, Tree of Souls | 286 | own | Gossip 7, Quests 4 | summoned by the "Summon Una" point (1_4 SummonAlly; UnaSummonAllySummoned keeps her there on a later entry): out of the portal (spawned 0), then spawned 1 after 2666 ms; hidden from TreeOfSoulsMentorReleased (walk 1, in place: she walks to the kneeling Una) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); portal exit and in-place lines since 2026-12-03; not seen live |
+| HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 and transitioned with TreeOfSoulsMentorReleased (sent in place: he descends and lies down); never targetable (its `.ot`) | placed since 2026-12-01 (the Preload carries nothing; regenerate `server-objects.json` for its `"baseEvents"`); not seen live; invisible on a visit after the release: fixed 2026-12-03, created transitioned ("A later visit") |
 | UnaTreeSummonKneeling | Grelwood, Tree of Souls | 287 | own | Gossip 6, Quests 4 | TreeOfSoulsMentorReleased until TreeOfSoulsReturnToUnaInClearfell | placed since 2026-12-01 (regenerate `server-objects.json`); not seen live |
 | ClearfellPosting3 ("Notice of Criminality") | Clearfell | 306 | own | Gossip 1 (its text, NPCTextAudio 7619) | always | placed since 2026-12-01; not seen live |
 | Story glyphs: HusbandEntranceGlyph "Draven's Dictum", WifeEntranceGlyph "Asinia's Proclamation", LostSonGlyph "Sorrowful Memoriam", LostDaughterGlyph "Grieving Epitaph" | Cemetery (G1_7, generated) | 671, 672, 673, 674 | own | Gossip 1 each | always | placed since 2026-12-01 (regenerate `server-objects.json`): before, no generated area's NPC had a row; not seen live |
@@ -265,10 +303,10 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | ManorGlyph1–3, ManorJournalGlyph1–2 ("Count's Orders", "Count's Decree", "Brutal Orders", "Geonor's Journal" ×2) | G1_14 (glyphs), Ogham Manor G1_15 (journals) | 320–324 | own | Gossip 1 each | always | as the Cemetery's glyphs |
 | Tile glyphs: ClearfellPosting1 "Proclamation", OldForestGlyph1 "Count's Sentencing", GrimTangleGlyph1 "The Way Out" | camp (G1_town), Grelwood (G1_4), Root Hollow (G1_10) | 304, 307, 309 | own | Gossip 1 each (7618, 7621, 7731) | always | placed since 2026-12-01 ("Tile NPCs" below; regenerate `server-objects.json`); not seen live |
 | VillageGlyph1 "Count's Decree" | Ogham Village (G1_13_2) | 325 | own | Gossip 1 (7624) | always | placed since 2026-12-01: its room is a pre-unique room, which the dungeon generation now places ("Tile NPCs" below); not seen live |
-| UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | from UnaGrimTangleSummonAllySummoned | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json` |
+| UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | summoned by the point (UnaGrimTangleSummonAllySummoned keeps her there on a later entry), out of the portal as the Tree's Una; before 2026-12-03 she stood at the point from the area's start in spawned 0 | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json`. Her song ("Fey Spirits", DirtyStateMachine) is sent in place since 2026-12-03 |
 | BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | served since 2026-12-01 as a monster-shaped NPC (above: MonsterVarieties row 198 at the area's level, the player's team, his shared timer); regenerate `server-objects.json`; not seen live. "The Gate" (option 12) sets BitterGuyGraveyardGateOpened; option 7's transformation is the boss framework's. His idle bark (`LachlannWildGetOnWithIt_Random`) is his client timer `idle_talking_timer` while `idle_talking` is 1: when the server starts either is not in the client files, so neither is sent |
 | TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines (Delwyn_Wild_FirstCallout_* by ascendancy, SubsequentCallout, MapsCallout*, SacredWisp*, PlayerDies) are client Functions (`PlayFirstEncounterLineStory`, `PlaySubsequentEncounterLineStory`, `PlayFirstKillLine`, `PlayFightAudio`, `PlayerDeathAudio` …, `arg1` the player, each played only on that player's client) the server calls with GEAL `CallOnClient`: no message for it was found ("Open") |
-| FinnHuntingGrounds, FinnCanopy | Hunting Grounds (G1_11), Freythorn (G1_12) | 292, 293 | own | Quests 2; Quests 2, QuestReward 1 | summoned (`emerged` 1); Hunting Grounds: until he has spoken (t208/t209 finish flags) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live. Brought by the "Summon Finn" points, room lines of the ritual rooms beside their altar: `1_11/Objects/SummonFinn` (1_11 ritual_01..05.arm, tagged "finn_summon"; (969, 862) with seed 1, the altar at (1000, 862)), `1_12/Objects/SummonFinn` (ritual_1..3_0N.arm, one per CanopyRitualAltar) and `1_12/Objects/SummonFinnBoss` (arena_bloodsparrow.arm, by CanopyBossRitualAltar); each .ot's Preload names its Finn. A click sets `activated` 1 (the portal) and Finn is created at the point in `emerged` 1; the Hunting Grounds click also sets SummonedFinnHuntingGround (QuestFlags 4537: named as the other summon points' hide_flags, SummonedAlvaWaterways …; no client file names it), so he is there on a later entry until he has spoken; Freythorn has no flag, a summon lasts the instance. **Shown:** the points' `visible` starts at 0 with no quest-flag rule (the 1_4 / 1_6 SummonAlly have `visible = 1` and a rule); no client file or string (`finn_summon`, `SummonedFinn`) says what sets it, and the altars' StateMachine (`current_state` 3 "finished") is server_only. The boss point shows with CanopyQuestBossDefeated (QuestStates 94: defeating the King "cleanses the altar"); the others from entry, because the ritual altars are not served. **Not proven:** that the real server shows them when the altar beside them finishes; the delay before `emerged` 1 (his emerge_portal_01 is not played) |
+| FinnHuntingGrounds, FinnCanopy | Hunting Grounds (G1_11), Freythorn (G1_12) | 292, 293 | own | Quests 2; Quests 2, QuestReward 1 | summoned (`emerged` 1); Hunting Grounds: until he has spoken (t208/t209 finish flags) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live. Brought by the "Summon Finn" points, room lines of the ritual rooms beside their altar: `1_11/Objects/SummonFinn` (1_11 ritual_01..05.arm, tagged "finn_summon"; (969, 862) with seed 1, the altar at (1000, 862)), `1_12/Objects/SummonFinn` (ritual_1..3_0N.arm, one per CanopyRitualAltar) and `1_12/Objects/SummonFinnBoss` (arena_bloodsparrow.arm, by CanopyBossRitualAltar); each .ot's Preload names its Finn. A click sets `activated` 1 (the portal, in place) and Finn is created at the point in `emerged` 0 (`on_or_create_state_emerged_0`: emerge_portal_01), then `emerged` 1 in place at that clip's end, 2666 ms (since 2026-12-03, `Poe2QuestObjects.Summon.EmergeMs`): `Art/Models/NPC/Finn/rig.amd` emerge_portal_01 is a 2666 ms "once" clip whose end the .ot hands to idle_01 itself (`on_end_emerge_portal_01`), the idle `emerged` 1 starts with targeting; the same .ot hides him `Delay( 2.933 )` after leave_through_portal_01, that clip's 2933 ms, so its hand-overs follow the clip lengths. That the real server's own timer is that length is this reading (no file gives it). On a later entry he is created in `emerged` 1; the Hunting Grounds click also sets SummonedFinnHuntingGround (QuestFlags 4537: named as the other summon points' hide_flags, SummonedAlvaWaterways …; no client file names it), so he is there on a later entry until he has spoken; Freythorn has no flag, a summon lasts the instance. **Shown:** the points' `visible` starts at 0 with no quest-flag rule (the 1_4 / 1_6 SummonAlly have `visible = 1` and a rule); no client file or string (`finn_summon`, `SummonedFinn`) says what sets it, and the altars' StateMachine (`current_state` 3 "finished") is server_only. The boss point shows with CanopyQuestBossDefeated (QuestStates 94: defeating the King "cleanses the altar"); the others from entry, because the ritual altars are not served. **Not proven:** that the real server shows them when the altar beside them finishes. The altars (`HuntingGroundsRitualAltar.ot`, `CanopyRitualAltar.ot`: InanimateObject with Stats and Life, `current_state` 0 monsters around, 1 ready, 2 the revived monsters' fight, 3 finished, 4 reward bought, `interaction_enabled`) are the Ritual league's encounter: serving them means its revive-and-fight and its reward shop, not only their components, so they are still not served (checked 2026-12-03) |
 
 Not in this file: the townspeople (Doodads the client draws itself), DogTrader_Entrance (client-only),
 `FarrowTreeOfSoulsSummon` (an Expedition object with a Preload, serialised only from `ExpeditionQuestCatacombsUnlocked`).

@@ -28,11 +28,28 @@ public static class Poe2Chests
     /// <summary>A chest type as chests.py writes it.</summary>
     public sealed record ChestType(string Id, string[] Components, string? Model = null, string? Name = null, int? Row = null,
         int Drops = 1, bool Breakable = false, int MinLevel = 0, int MaxLevel = 100, string? Effects = null, string? Rarity = null,
-        int ObjectSize = 1, bool OpensDestroys = false, JsonElement[][]? SharedStates = null, string[]? Ambiguous = null)
+        int ObjectSize = 1, bool OpensDestroys = false, JsonElement[][]? SharedStates = null, string[]? Ambiguous = null,
+        JsonElement[][]? QuestFlagStates = null)
     {
         public IReadOnlyList<(string Name, int Value)> States =>
             [.. (SharedStates ?? []).Select(s => (s[0].GetString()!, s[1].GetInt32()))];
+
+        /// <summary>The .ot chain's per_player_quest_flag_state_&lt;state&gt;_&lt;value&gt; rules (chests.py's
+        /// "questFlagStates", written since 2026-12-03), or <see cref="KnownRules"/> for a file written before.</summary>
+        public IReadOnlyList<(string State, int Value, string Flag)> Rules =>
+            QuestFlagStates is { } rules ? [.. rules.Select(r => (r[0].GetString()!, r[1].GetInt32(), r[2].GetString()!))]
+            : KnownRules.GetValueOrDefault(Id) ?? [];
     }
+
+    /// <summary>The quest-flag state rules of the Act 1 chests that have one, for a chests.json written before
+    /// "questFlagStates": Una's Lute Box (<c>Metadata/Chests/QuestChests/Una/Lutebox.ot</c>:
+    /// <c>per_player_quest_flag_state_open_1 = "UnaLuteQuestDeliveredLute"</c>). The camp's and the Blacksmith's
+    /// <c>open</c> (CampsiteChest.ot, BlacksmithChest.ot) are <c>define_shared_checkpoint_state</c>s with no rule.</summary>
+    public static readonly IReadOnlyDictionary<string, (string State, int Value, string Flag)[]> KnownRules =
+        new Dictionary<string, (string, int, string)[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Chests/QuestChests/Una/Lutebox"] = [("open", 1, "UnaLuteQuestDeliveredLute")],
+        };
 
     /// <summary>A ChestClusters row: between Min and Max of its chests (by weight, equal without), within Spread cells.</summary>
     public sealed record Cluster(string Id, string[] Chests, int[]? Weights = null, int Min = 1, int Max = 1, int Spread = 8);
@@ -63,7 +80,7 @@ public static class Poe2Chests
         new(type.Id, x, y, type.Components, rotation, model ?? type.Model)
         {
             Breakable = type.Breakable, Drops = Math.Max(0, type.Drops), ObjectSize = Math.Max(1, type.ObjectSize),
-            States = type.States, Rarity = rarity,
+            States = type.States, StateDefaults = type.States, Rarity = rarity, StateRules = type.Rules,
         };
 
     /// <summary>A type's own rarity: Magic 1, Rare 2 (the .ot's Chest rarity), a *MagicAndRare row magic or rare (70/30,

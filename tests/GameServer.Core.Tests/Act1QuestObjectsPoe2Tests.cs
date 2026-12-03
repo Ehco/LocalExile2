@@ -85,9 +85,19 @@ public class Act1QuestObjectsPoe2Tests
         bool window = false, bool screens = false, IReadOnlyList<Poe2QuestObjects.Trigger>? triggers = null) =>
         new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
             levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types,
-            serverObjects: [.. types.Select((t, i) => Poe2ServerObjects.Of(t, 210 + i, 200))],
+            serverObjects: [.. types.Select((t, i) => Poe2ServerObjects.Of(t, 210 + CellOf(types, i), 200))],
             questFlags: flags, quests: Quests, area: Poe2Areas.ById("G1_town"), chests: chests)
         { RewardWindow = window, OpenScreens = screens, QuestTriggers = triggers ?? [] };
+
+    // Each type at its own cell, a summoned ally at its summon point's (Poe2QuestObjects.SummonedAllies).
+    static int CellOf(Poe2ServerObjects.ObjectType[] types, int i)
+    {
+        int point = Array.FindIndex(types, p => Poe2QuestObjects.Summons.GetValueOrDefault(p.Id)?.Npc == types[i].Id);
+        return point >= 0 ? point : i;
+    }
+
+    static byte[] StatesSent(InstanceSessionPoe2 session, int i) => InstanceProgressionPoe2.ComponentUpdate((uint)(0x1001 + i),
+        (byte)session.ServerObjects[i].ComponentIndex("StateMachine"), session.ServerObjects[i].StateMachineData());
 
     static List<byte[]> Use(InstanceSessionPoe2 session, uint id, double at = 0)
     {
@@ -223,25 +233,120 @@ public class Act1QuestObjectsPoe2Tests
     [Fact]
     public void The_grim_tangle_summon_point_brings_una()
     {
-        var una = new Poe2ServerObjects.ObjectType(Poe2QuestObjects.UnaGrimTangle, NpcComponents, null, [State("spawned", 0), State("sing", 0)], NpcRow: 288);
-        var session = Session(["UnaHoodedOneInjuredGoToGrimTangle"], [SummonType, una]);
+        var session = Session(["UnaHoodedOneInjuredGoToGrimTangle"], [SummonType, UnaGrimTangleType]);
         Assert.Equal(0, session.ServerObjects[1].State("spawned"));
-        session.Handle(AreaGenerated, 0);
-        Use(session, 0x1001);
+        var entered = session.Handle(AreaGenerated, 0);
+        // Not there before the click (before, she stood at the point from the area's start in spawned 0).
+        Assert.DoesNotContain(InstanceProtocolPoe2.CreateObject(0x1002, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.UnaGrimTangle),
+            session.ServerObjects[1].Blob()), entered);
+        var summoned = Use(session, 0x1001);
 
         Assert.Contains("UnaGrimTangleSummonAllySummoned", session.QuestFlags);
         Assert.Equal(1, session.ServerObjects[0].State("activated"));
+        Assert.Contains(StatesSent(session, 0), summoned);                       // the portal, in place
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1001), summoned);
+        Assert.Equal(0, session.ServerObjects[1].State("spawned"));             // portal_exit_01
+        Assert.Contains(InstanceProtocolPoe2.CreateObject(0x1002, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.UnaGrimTangle),
+            session.ServerObjects[1].Blob()), summoned);
+        var shown = session.Tick(3 + Poe2QuestObjects.UnaPortalExitMs / 1000.0).ToList();   // the clip's end
         Assert.Equal(1, session.ServerObjects[1].State("spawned"));
+        Assert.Contains(StatesSent(session, 1), shown);
+    }
+
+    // Monsters/NPC/UnaGrimTangleSummon.ot's states and her option 0 (NPCTalk "Fey Spirits": the song), whose script
+    // sends her StateMachine in place (DirtyStateMachine()).
+    static readonly Poe2ServerObjects.ObjectType UnaGrimTangleType = new(Poe2QuestObjects.UnaGrimTangle, NpcComponents, null,
+        [State("spawned", 0), State("sing", 0)],
+        [[.. State("sing", 1), System.Text.Json.JsonSerializer.SerializeToElement("UnaGrimTangleOpenRoots")]],
+        Talk:
+        [
+            new(0, "Quests", Requires: ["UnaHoodedOneInjuredGoToGrimTangle"], Excludes: ["UnaGrimTangleOpenRoots"],
+                Start: ["UnaGrimTangleOpenRoots"], Finish: "UnaGrimTangleOpenRoots",
+                Script: "Delay( 2.0, {ForEachOfType( \"Metadata/QuestObjects/Four_Act1/GrimTangleRoots\", (){ DirtyStateMachine(); } );});\r\nDirtyStateMachine();\r\ntriggerer.FinishNPCChat();\r\ntriggerer.Delay( 8.0, {SetQuestFlag(GrimTangleRootsUnblocked);});",
+                Voiced: true),
+        ],
+        NpcRow: 288);
+
+    [Fact]
+    public void The_grim_tangle_una_sings_in_place_when_her_option_says_dirty_state_machine()
+    {
+        var session = Session(["UnaHoodedOneInjuredGoToGrimTangle", "UnaGrimTangleSummonAllySummoned"], [SummonType, UnaGrimTangleType]);
+        Assert.Equal(1, session.ServerObjects[1].State("spawned"));             // summoned on an earlier entry
+        Assert.Contains("UnaGrimTangleOpenRoots", session.ServerObjects[1].DirtyFlags);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1002);
+        session.Handle(Option(0), 4);
+        var sung = session.Handle(Convert.FromHexString("00A400"), 10);          // Continue: FinishNPCChat, the flags
+        Assert.Contains("UnaGrimTangleOpenRoots", session.QuestFlags);
+        Assert.Equal(1, session.ServerObjects[1].State("sing"));
+        Assert.Contains(StatesSent(session, 1), sung);                          // on_state_sing_1: sing_01, the song
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1002), sung);
     }
 
     [Fact]
-    public void Una_is_placed_at_the_summon_point_only_with_her_serialisation_flag()
+    public void Dirty_calls_on_the_npc_itself_send_in_place()
     {
-        Poe2Areas.PlacedObject[] objects = [new(Poe2QuestObjects.SummonAllyGrimTangle, null, null, 418, 292, 0)];
-        Assert.Null(Poe2QuestObjects.UnaSummon(objects, new HashSet<string>()));
-        var una = Poe2QuestObjects.UnaSummon(objects, new HashSet<string> { "UnaHoodedOneInjuredGoToGrimTangle" });
-        Assert.Equal(Poe2QuestObjects.UnaGrimTangle, una!.Type);
-        Assert.InRange(Math.Abs(una.X - 418) + Math.Abs(una.Y - 292), 1, 10);
+        Assert.True(Poe2QuestTriggers.DirtyScript("DirtyTransition();"));
+        Assert.True(Poe2QuestTriggers.DirtyScript("triggerer.FinishNPCChat(); triggerer.SetQuestFlag( X ); DirtyTransition();"));
+        Assert.True(Poe2QuestTriggers.DirtyScript("DirtyStateMachine();\r\ntriggerer.FinishNPCChat();"));
+        Assert.False(Poe2QuestTriggers.DirtyScript("globals.craftingbench.DirtyTransition(); triggerer.FinishNPCChat();"));
+        Assert.False(Poe2QuestTriggers.DirtyScript("Delay( 2.0, {ForEachOfType( \"Metadata/QuestObjects/Four_Act1/GrimTangleRoots\", (){ DirtyStateMachine(); } );});"));
+        Assert.False(Poe2QuestTriggers.DirtyScript("triggerer.FinishNPCChat();"));
+        Assert.False(Poe2QuestTriggers.DirtyScript(null));
+    }
+
+    [Fact]
+    public void Use_ring_convulses_una_and_the_hooded_one_in_place()
+    {
+        static System.Text.Json.JsonElement[] Rule(string state, int value, string flag) =>
+            [.. State(state, value), System.Text.Json.JsonSerializer.SerializeToElement(flag)];
+        var una = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/UnaHoodedOneInjured", NpcComponents, null,
+            [State("visible", 0), State("hide", 0), State("convulse", 0)], [Rule("convulse", 1, "UnaRingAnimationPlayed")],
+            Talk: [new(2, "Quests", Requires: ["RingOfTheCountUsed"], Excludes: ["UnaRingAnimationPlayed"], Start: ["UnaRingAnimationPlayed"],
+                Finish: "UnaRingAnimationPlayed", Script: "DirtyStateMachine();\r\ntriggerer.FinishNPCChat();")], NpcRow: 289);
+        var hooded = new Poe2ServerObjects.ObjectType("Metadata/NPC/Four_Act1/HoodedMentorInjured", NpcComponents, null,
+            [State("visible", 0), State("hide", 0), State("convulse", 0)], [Rule("convulse", 1, "UnaRingAnimationPlayed")], NpcRow: 281);
+        var session = Session(["RingOfTheCountUsed"], [una, hooded]);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+        var sent = session.Handle(Option(2), 4);
+        Assert.Equal((1, 1), (session.ServerObjects[0].State("convulse"), session.ServerObjects[1].State("convulse")));
+        Assert.Contains(StatesSent(session, 0), sent);   // on_state_convulse_1: her convulse_01 and his
+        Assert.Contains(StatesSent(session, 1), sent);
+        Assert.DoesNotContain(sent, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)) || m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1002)));
+    }
+
+    [Fact]
+    public void Leitis_leaves_through_her_portal_in_place()
+    {
+        var leitis = LeitisType with
+        {
+            Talk = [new(1, "Quests", Requires: ["ExecutionerFemaleNPCIntroduction"], Start: ["ExecutionerFemaleNPCReturnToClearfell"],
+                Finish: "ExecutionerFemaleNPCReturnToClearfell",
+                Script: "triggerer.FinishNPCChat(); triggerer.SetQuestFlag( ExecutionerFemaleNPCReturnToClearfell ); DirtyTransition();", Voiced: true)],
+        };
+        var session = Session(["ExecutionerSlain", "ExecutionerFemaleNPCIntroduction"], [leitis]);
+        session.Handle(AreaGenerated, 0);
+        Use(session, 0x1001);
+        session.Handle(Option(1), 4);
+        var left = session.Handle(Convert.FromHexString("00A400"), 10);
+        Assert.Equal(2, session.ServerObjects[0].TransitionState);
+        // on_transition: portal_enter_02, then hidden (create_transitioned would only hide her).
+        Assert.Contains(InstanceProgressionPoe2.ComponentUpdate(0x1001, (byte)session.ServerObjects[0].ComponentIndex("Transitionable"), [2]), left);
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1001), left);
+    }
+
+    [Fact]
+    public void Una_waits_at_the_grim_tangle_summon_point()
+    {
+        Poe2Areas.PlacedObject[] objects = [new(Poe2QuestObjects.SummonAllyGrimTangle, null, null, 418, 292, 0.5f)];
+        Assert.Equal((Poe2QuestObjects.UnaGrimTangle, 418, 292, 0.5f),
+            Poe2QuestObjects.SummonedAllies(objects).Select(o => (o.Type, o.X, o.Y, o.Rotation)).Single());
+        // Her serialisation_start_flag keeps her from a character without it.
+        var una = Poe2ServerObjects.Of(UnaGrimTangleType with { BaseEvents = new("UnaHoodedOneInjuredGoToGrimTangle") }, 418, 292);
+        Assert.True(una.AwaitsSummon);
+        Assert.False((una with { AwaitsSummon = false }).Present(new HashSet<string>()));
+        Assert.True((una with { AwaitsSummon = false }).Present(new HashSet<string> { "UnaHoodedOneInjuredGoToGrimTangle" }));
     }
 
     // quest-objects.json's Tree of Souls rows (quest_objects.py, build 26744644): the 1_4 summon point and the Una it
@@ -279,10 +384,15 @@ public class Act1QuestObjectsPoe2Tests
         var summoned = Use(session, 0x1001, 5);
         Assert.Contains(Poe2QuestObjects.UnaTreeSummoned, session.QuestFlags);
         Assert.Equal(1, session.ServerObjects[0].State("activated"));
-        Assert.Equal(1, session.ServerObjects[1].State("spawned"));
+        Assert.Contains(StatesSent(session, 0), summoned);                       // on_state_activated_1: the portal
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1001), summoned);
+        Assert.Equal(0, session.ServerObjects[1].State("spawned"));             // portal_exit_01
         Assert.Contains(InstanceProtocolPoe2.CreateObject(una, InstanceEntities.ObjectTypeHash(Poe2QuestObjects.UnaTree),
             session.ServerObjects[1].Blob()), summoned);
         Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(una), summoned);
+        var shown = session.Tick(8 + Poe2QuestObjects.UnaPortalExitMs / 1000.0).ToList();
+        Assert.Equal(1, session.ServerObjects[1].State("spawned"));
+        Assert.Contains(StatesSent(session, 1), shown);
 
         Assert.Contains(InstanceNpcsPoe2.Talk(una), Use(session, una, 10));
         Assert.Contains(InstanceNpcsPoe2.Talk(una, 0), session.Handle(Option(0), 14));   // "The Hooded One"
@@ -311,9 +421,37 @@ public class Act1QuestObjectsPoe2Tests
     public void The_tree_una_stands_at_the_summon_point()
     {
         Poe2Areas.PlacedObject[] objects = [new(Poe2QuestObjects.SummonAllyTree, null, null, 1255, 539, 2.14f)];
-        var una = Poe2QuestObjects.UnaTreeSummon(objects);
-        Assert.Equal((Poe2QuestObjects.UnaTree, 1255, 539, 2.14f), (una!.Type, una.X, una.Y, una.Rotation));
-        Assert.Null(Poe2QuestObjects.UnaTreeSummon([]));
+        var una = Poe2QuestObjects.SummonedAllies(objects).Single();
+        Assert.Equal((Poe2QuestObjects.UnaTree, 1255, 539, 2.14f), (una.Type, una.X, una.Y, una.Rotation));
+        Assert.Empty(Poe2QuestObjects.SummonedAllies([]));
+    }
+
+    [Fact]
+    public void The_tree_una_says_her_lines_and_walks_to_the_kneeling_una_in_place()
+    {
+        var una = UnaTreeType with
+        {
+            QuestFlagStates =
+            [
+                [.. State("visible", 0), System.Text.Json.JsonSerializer.SerializeToElement("TreeOfSoulsReturnToUnaInClearfell")],
+                [.. State("spikesused", 1), System.Text.Json.JsonSerializer.SerializeToElement("TreeOfSoulsRuneSpiked")],
+                [.. State("walk", 1), System.Text.Json.JsonSerializer.SerializeToElement("TreeOfSoulsMentorReleased")],
+            ],
+        };
+        var session = Session([Poe2QuestObjects.UnaTreeSummoned, "TreeOfSoulsRunesTakenFromRenly"],
+            [TreeSummonType, una, StakeType(0), StakeType(1), StakeType(2)]);
+        session.Handle(AreaGenerated, 0);
+        var first = Use(session, 0x1003);
+        // on_state_spikesused_1: "Good. Now the others!" (UnaTreeKeepGoing); created again she would not say it.
+        Assert.Equal(1, session.ServerObjects[1].State("spikesused"));
+        Assert.Contains(StatesSent(session, 1), first);
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1002), first);
+        Use(session, 0x1004, 5);
+        var released = Use(session, 0x1005, 10);
+        // on_state_walk_1: UnaNewWildMentorReleased and her walk to the kneeling Una.
+        Assert.Equal(1, session.ServerObjects[1].State("walk"));
+        Assert.Contains(StatesSent(session, 1), released);
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(0x1002), released);
     }
 
     [Fact]
@@ -339,6 +477,33 @@ public class Act1QuestObjectsPoe2Tests
 
         Assert.Contains("UnaLuteSeenLute", session.QuestFlags);
         Assert.Equal(Types[Lute].Hash, Assert.Single(session.GroundItems.Values).Item.TypeHash);
+    }
+
+    [Fact]
+    public void The_lute_box_opens_with_its_animation_and_its_open_state_follows_the_delivered_lute()
+    {
+        // Lutebox.ot: per_player_quest_flag_state_open_1 = UnaLuteQuestDeliveredLute; on_or_create_state_open_1 jumps to
+        // the end of the open clip. The opening is the Chest's 0x1e4 alone: open stays 0, no StateMachine update.
+        var box = Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string>(), new Random(1));
+        Assert.Equal([("open", 1, "UnaLuteQuestDeliveredLute")], box.StateRules);   // chests.json without "questFlagStates"
+        var sent = InstanceSessionPoe2.ChestOpenedMessages(0x1001, box, box.Open(), 0x1000).ToList();
+        Assert.Equal([ChestObjectPoe2.OpenedMessage(0x1001, 0x1000)], sent);
+        Assert.Equal(0, box.Open().States.Single().Value);
+
+        // Held, not delivered: opened (bit 0), open 0. Delivered: open 1 (shown open, untargetable).
+        var held = Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string> { "UnaLuteQuestHaveLute" }, new Random(1));
+        Assert.Equal((true, 0), (held.Opened, held.States.Single().Value));
+        var delivered = Poe2QuestObjects.ChestOf(LuteboxType, 210, 200, 0, new HashSet<string> { "UnaLuteQuestDeliveredLute" }, new Random(1));
+        Assert.Equal((true, 1), (delivered.Opened, delivered.States.Single().Value));
+
+        // A chests.json with the rules (chests.py since 2026-12-03) gives the same; the camp chest's checkpoint state still
+        // opens with it.
+        var written = LuteboxType with { QuestFlagStates = [[.. State("open", 1), System.Text.Json.JsonSerializer.SerializeToElement("UnaLuteQuestDeliveredLute")]] };
+        Assert.Equal([("open", 1, "UnaLuteQuestDeliveredLute")], written.Rules);
+        var campsite = Poe2Chests.Of(new Poe2Chests.ChestType("Metadata/Terrain/Gallows/Act1/1_2/Objects/CampsiteChest",
+            ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction", "StateMachine"],
+            SharedStates: [State("open", 0)]), 0, 0);
+        Assert.Equal(1, campsite.Open().States.Single().Value);
     }
 
     [Fact]
