@@ -60,9 +60,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Essence, Fragment, Delirium, Flask, Gem, Augment, Expedition, Ritual, Breach, Abyss, Relic, Map, Unique; the tab
   bundles too), at its StashType size, saved per account. With stash folders the tab list is sent first without the
   folders, so the panel builds the new tab's own button (it had kept the first folder's button at that index).
-  The nine slotted tabs keep each item in its layout's slot (all 566 slots fit their tabs); Gem, Flask and Relic tabs
-  take only their affinities' items. Map and Unique tabs take nothing yet; "Upgrade to Premium" is refused; a
-  Merchant's tab gets no page in the personal list (the client builds it only in the trade list).
+  The nine slotted tabs keep each item in its layout's slot (all 566 slots fit their tabs; the slot columns are the
+  ones the client's pages and its placement function `0x1425b77e0` read); Gem, Flask and Relic tabs take only their
+  affinities' items. Map and Unique tabs take nothing yet; "Upgrade to Premium" is refused; slot stacks keep the item's
+  own size (CurrencyTab_StackSize not used yet). A Merchant's tab is listed in the trade list (the 0x23 entry's second
+  list, 0x14e kind 2) and shown in the async trade stash (0x98 kind 0x49, `/merchant`); pricing and selling are not
+  built.
   Per-type table: [PORTING-POE2.md](../../PORTING-POE2.md) wave 57.
 
 - Personal stash and gold are shared only within the same account and full league, including mode combinations.

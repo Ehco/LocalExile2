@@ -25,8 +25,11 @@ public class ShopPoe2Tests
     static readonly Poe2Items.ItemType Helmet = new("Metadata/Items/Armours/Helmets/FourHelmetStr1", 31, "Rusted Greathelm",
         0x44444444, 2, 2, 1, 5, ["Base", "Mods", "Armour"], Armour: new(20, 0, 0), ClassName: "Helmet", Gold: 50);
     static readonly Poe2Items.ItemType Late = Mace with { Id = "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace9", Hash = 0x55555555, DropLevel = 50 };
+    // A gamble base (Base alone, HiddenItem) that becomes the helmet.
+    static readonly Poe2Items.ItemType HelmetGamble = new("Metadata/Items/Armours/Helmets/FourHelmetStrGamble", 32, "Random Helmet",
+        0x66666666, 2, 2, 1, 6, ["Base"], ClassName: "HiddenItem", Gold: 90, Unsellable: true);
     static readonly Dictionary<string, Poe2Items.ItemType> Types =
-        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late }.ToDictionary(t => t.Id);
+        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late, HelmetGamble }.ToDictionary(t => t.Id);
 
     static readonly string[] NpcComponents =
         ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"];
@@ -315,6 +318,19 @@ public class ShopPoe2Tests
             [new(0x10001, 0, 0, Assert.Single(session.Buyback).Item with { Price = [(Gold.Hash, (uint)Assert.Single(session.Buyback).Gold)] })],
             InstanceNpcsPoe2.ShopManager), grid);
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 12, [0x400, InstanceNpcsPoe2.BuybackTabId], [new(0, "Armour")]), opened[4]);
+    }
+
+    // Finn's window names its tabs with the client's GambleTabName strings: each tab element carries its ClientStrings row
+    // and an empty name, which the window's setup (0x1406168d0) replaces with the row's text.
+    [Fact]
+    public void Finns_gamble_tabs_are_named_by_the_clients_strings()
+    {
+        AtVendor("Metadata/NPC/Four_Act1/Finn", out var opened);
+
+        var window = opened.Single(m => m[0] == 0 && m[1] == InstanceNpcsPoe2.ShopWindowId);
+        Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 14, [0x400, InstanceNpcsPoe2.BuybackTabId],
+            [new(0, "", ClientString: Poe2Shops.GambleTabArmour)]), window);
+        Assert.EndsWith("0001" + "00" + "00002323" + "0000" + "01", Convert.ToHexString(window));   // 8995 = 0x2323
     }
 
     [Fact]

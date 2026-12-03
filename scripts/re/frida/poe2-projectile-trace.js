@@ -8,7 +8,8 @@
 //   0x141b190f0  ProjectileAction OnContact (action, event), the base of +0x7b8 (MonsterMortar: 0x141beb010 stores
 //                monster_mortar_number_of_forks, then jumps here). k "on_contact".
 //   0x141b1b390  the number of projectiles (action) → eax: 0 here means no projectile (virtual_base_number_of_projectiles
-//                is 0 unless skill_fires_projectiles, itself base_is_projectile / arrows / show_number_of_projectiles).
+//                is 0 unless skill_fires_projectiles, itself base_is_projectile / arrows / show_number_of_projectiles;
+//                the client reads all three from the skill's record only: Poe2SkillRecordStats).
 //                k "count".
 //   0x141b19bd0  the volley (action, …): number_of_projectiles_override, else vtable +0x918 (MonsterMortar 0x141beae10).
 //                k "volley".

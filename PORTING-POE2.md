@@ -5428,13 +5428,27 @@ saved stash.
 - *Slotted tabs*: one layout table each, one row per slot, the cell the client shows it at and the item it holds
   (StoredItem / BaseItemType; none: a spare slot). x is FirstSlotIndex; five tables fill one row (y 0: Currency,
   Essence, Delirium, Ritual, Socketable), four name the row in a column the shared schema labels otherwise (Abyss `_8`,
-  Expedition and Fragment `SlotSize`, Breach `_6` with x `_5` and the size `_7` / `_8`). The proof is the fit: with those
-  columns all 566 slots lie inside their StashType's width × height and none overlap (`stash_layouts.py` stops
-  otherwise), while FirstSlotIndex alone repeats in those four tables (Abyss 0–11 three times over its 12 × 3). A held
+  Expedition and Fragment `SlotSize`, Breach `_6` with x `_5` and the size `_7` / `_8`). **Checked against the client**
+  (2026-12-03): every slotted page is the grid page on the tab's one inventory, each slot a grid element limited to a
+  rectangle of its cells (`0x140c9f990`, then `0x140434b30` with {x0, y0, x1, y1}), so a slot's cells are inventory
+  cells and a click in a slot is the grid's own move (`0x2a` / `0x2c` naming the cell): there is no slot message. The
+  pages set the rectangle from the row: Currency (`0x140cb3173`, CurrencyStashTabLayout +0x20 FirstSlotIndex, +0x24
+  Width, +0x28 Height), Essence (`0x140cbbce5`), Delirium (`0x140cb44d9`), Ritual (`0x140cecc58`), Augment
+  (`0x140cee9be`) the same offsets, y0 0 and y1 Height. The client's "where does this item go in that tab" function
+  `0x1425b77e0` (one branch per stash inventory type, each loading its table) reads the other four: Fragment x +0x10
+  (FirstSlotIndex), width +0x14, height +0x18, y **+0x21** (the schema's `SlotSize`); Expedition x +0x25
+  (FirstSlotIndex), y **+0x29** (`SlotSize`), width +0x2d, height +0x31; Breach x +0x24 (`_5`), y +0x28 (`_6`), width
+  +0x2c (`_7`), height +0x30 (`_8`); Abyss x +0x35 (FirstSlotIndex), y **+0x39** (`_8`), width +0x3d, height +0x41.
+  So the columns `stash_layouts.py` takes are the client's, for all nine. The fit check stays: with those columns all
+  566 slots lie inside their StashType's width × height and none overlap (`stash_layouts.py` stops otherwise). A held
   item goes into its own slot wherever it is dropped, onto what is there; dropped on a spare slot (Generic rows of
   Currency and Essence, Delirium's map slots) it stays there; the CraftingSlot (Currency, Essence: 2 × 4) takes any item
   that fits. Ctrl + click: its own slot, else a spare slot of its type with room, else a free spare slot, else nowhere.
-  Stacks keep the item's own size (the real tabs hold more; the cursor and the inventory would need PoE1's split rules).
+  Stacks keep the item's own size. The data's limit is CurrencyItems.CurrencyTab_StackSize (build 26744644: 5000 for
+  most currency, fragments, shards and essences; 50 000 for the Harvest seeds; 0 for 567 rows, e.g. imprints, and the
+  shards of 10 / 20); the client's reader of that column is not traced. Not built: it needs the column in
+  `item-types.json` (`item_types.py`, a manifest bump) and the withdrawal split of PoE1 (#249: a click takes one
+  inventory stack), as no PoE2 grid move takes part of a stack yet.
 - *Special grid tabs* (Gem, Flask, Relic): any cell, only items whose affinities list the tab: an item's
   StashTabAffinityByBaseItemType row and its class category's StashtabAffinityByItemClassCategory row, each affinity's
   StashType rows in StashTabAffinities ShowInStashes (Gem: skill, support, meta and uncut gems, 1238 bases; Flask:
@@ -5448,7 +5462,7 @@ saved stash.
 |---|---|---|---|---|---|
 | Extra Stash Tab (`StashTab`, bundle ×6) | 0 Normal | 12 × 12 | granted | any item, any cell | not renamable (not premium) |
 | Premium (`PremiumStashTab`, bundle ×6) | 1 | 12 × 12 | granted | any item | — |
-| Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted | any item | **no page in the personal list** (below); prices and selling (trade) not built |
+| Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted, in the trade list | any item | prices, listing and selling (async trade) not built |
 | Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot | slot stack limits |
 | Unique (`UniqueTab`) | 4 | 146 × 4 | granted | nothing | the per-unique layout |
 | Map (`MapTab`) | 5 | 12 × 8 | granted | nothing | the per-tier sub-stashes |
@@ -5467,8 +5481,34 @@ saved stash.
 | Upgrade to Premium (`UpgradeToPremiumStashTab`) | — | — | refused (DoesNotExist) | — | which tab the cart names |
 
 Not seen live: none of the special pages. Each "granted" row is covered by `StashTabsPoe2Tests` (bought, listed with its
-type and size, saved, back after a relog); the slot cells and the affinities are the data's, the page drawing the
-client's.
+type and size, saved, back after a relog); the slot cells are the data's in the client's own columns (above), the
+affinities the data's, the page drawing the client's.
+
+**The Merchant's tab** (`InstanceStashPoe2.TradeTabs`, `ListedTabs`). A Merchant's tab is listed in the **trade list**,
+not the personal one: the 0x23 entry's second list (the entry's handler `0x1420fd140` copies the first list to the stash
+manager's kind-0 list +0x3b10, the second to the kind-2 list +0x3b40) and `0x14e` kind 2 (`0x1420fecf0`: list +0x3b10 +
+kind × 0x18). After either, the client runs `0x1420fb8c0` on the kind-2 list: every record's parent (+0x3a) becomes the
+list's length, then it appends a Folder record (type 16, inventory 0xffffffff, position 0) named ClientStrings
+`AsyncTradeStashTabName`, so the Merchant's tabs sit in one client-made folder, and the seller's currency stash (type
+0xcb, colour 0xfff3da90, position 0xfffd, +0x3d |= 1, +0x3e |= 3) named `AsyncTradeStashPanelSellerCurrencyStashName`.
+The page factory's kind-2 case builds the seller's currency page `0x140ca8b80` for a record with +0x3e bit 0 and, for any
+other, the Merchant's page: the grid page `0x140c9eb20` with vtable `0x1431104f8` on the record's inventory, which a
+kind-2 page looks up in manager 0 (`0x140c9ee40`), as the personal one. So the server sends each Merchant's tab as a
+loaded record (+0x3e 0x02, bit 0 clear) on its own manager-0 inventory, 0x800 + the order bought, created on entering
+like every tab. The panel is the async trade stash (`AsyncTradeStashPanelTitle`, game UI +0x700: container `0x140b182b0`
+with kind 2, built by `0x140fd4090` beside the personal stash's +0x6f8), opened by S→C `0x98` kind **0x49** (local
+player listeners +0x1050 → `0x140ff1820`, which needs an area loaded): the NPCTalk "Manage Shop" option's script
+`triggerer.SendOpenScreen( AsyncTradeStashWindow )` (rows 1649 Ange, `Metadata/NPC/Hideout/Ange`, and 1984 the
+hideout's Man In The Box; category 34 ManageAsyncTrade; `Poe2QuestObjects` maps the screen to 0x49), which the server
+sends from the option as any SendOpenScreen (wave 102) where that NPC is served.
+Each list counts its own indices (C→S `0xe7`, `0xed`, `0xee`, `0xf1`, `0x101`, `0x106` name a tab by its place in the
+list of their kind): the session maps them to the stored order (`StorageOf`), and the folders keep stored indices,
+which were the list's own while no Merchant's tab sat among the bought ones (saves stay valid). A Merchant's tab is
+renamed and recoloured with kind 2 and answered with the kind-2 list; Ctrl + click with kind 2 in the kind byte's low
+bits moves into and out of it. Buying one sends its `0xdf` and the trade list (no personal list, so no folder rebuild).
+No hideout with Ange is served yet, so the chat command **`/merchant`** sends that `0x98` kind 0x49 itself (with a
+Merchant's tab; else a chat line says there is none). What the async trade itself needs (an item's price, the listing,
+the "recently priced" lockout of ClientStrings 8841, the sale log, the seller's currency) is not decoded.
 
 **The pages** (the page factory `0x140cbe5a0`, from the page builder `0x140b14200`): for the personal (kind 0), guild
 (1) and kind 3 lists it switches on the record's StashType through the table at `0x140cbf098`: Normal, Premium and
@@ -5477,9 +5517,9 @@ PC-bang Premium (0, 1, 10) the grid page `0x140c9eb20`; Currency 3 `0x140cb28d0`
 `0x140cb3c40`; Flask 17 `0x140cc08c0`; Gem 18 `0x140cd09f0`; Augment 19 `0x140cee1c0`; Expedition 20 `0x140cbdc10`;
 Ritual 21 `0x140cec760`; Breach 22 `0x140cae740`; Abyss 23 `0x140ca02d0`; Relic 24 `0x140ce90f0`; the PoE1 types 6,
 12, 13, 14 theirs (a Folder record, 16, takes `0x140ca3260` before the switch). **Type 2 (TradeStash) gets no page
-there**: a Merchant's tab gets its page only in the trade list (kind 2: `0x140ca8b80` when record `+0x3e` bit 0 is
-set, else the grid page), so the Merchant's tab this server lists in the personal stash gets no page (not
-yet moved to the trade list of the `0x23` entry and `0x14e` kind 2). Before the switch, `0x140b42290` looks the type
+there**: a Merchant's tab gets its page only in the trade list (kind 2: the seller's currency page `0x140ca8b80` when
+record `+0x3e` bit 0 is set, else the Merchant's grid page, vtable `0x1431104f8`), where the server lists it ("The
+Merchant's tab" above). Before the switch, `0x140b42290` looks the type
 up in **StashAvailabilities** (`Id` the StashType row, `_1`, `Message`): `_1` 1 (Divination, Delve, Blight, Ultimatum:
 "currently not supported in this game version") gets the placeholder page `0x140cf0c10`; no row, `_1` 0 (Breach) or 2
 (Augment, Expedition, Ritual, Abyss, Relic) the type's own page. None of the four unsupported types is in the shop's
@@ -5521,7 +5561,10 @@ script again.
    check an item of the second or third row lands in the slot the page draws it in (the y column). Gem and Flask tabs:
    a gem / flask goes in, a sword does not; note how the page arranges them. Relic tab likewise with a relic.
 6. Map and Unique tabs: bought and listed; they take nothing (note what the client sends when the page opens: the
-   sub-stash requests, `0xe7` with a u64?). Merchant's tab: no page expected in the personal stash (above).
+   sub-stash requests, `0xe7` with a u64?). Merchant's tab: bought, `=> 0xdf`, `=> 0x14e` with kind byte 02; it is not
+   in the stash panel's tabs. Type `/merchant` (or, where Ange is served, her "Manage Shop"): `=> 0x98` kind 0x49 opens
+   the async trade stash with one folder of Merchant's tabs (the client's) holding it, and the seller's currency stash;
+   drop an item in it and relog: it is there. Note what the client sends to price an item.
 8. With stash folders (the live case of 2026-12-01: each free tab in a folder of its own), buy a Currency tab with the
    stash open: `=> 0xdf`, `=> 0x14e` twice (first with the four tabs only), then the balance and the result; the panel
    shows a "Currency" tab beside the folders, which opens its slotted page, and the folders still hold their tabs.
@@ -7879,9 +7922,54 @@ sequence (e.g. 0x102c at 37.723: (825, 758) → (842, 767), sequence 0x8001), no
 - The audit of all 303 kit skills by delivery is `Agents/docs/poe2-monster-skill-delivery.md`
   (`scripts/re/poe2/monster_skill_delivery.py`).
 
-**Not known.** Why the larva's shell was not drawn: the static chain shows no gate our messages fail (the count is 1,
-the variation resolves, the spawn cell is walkable, (825, 758) clearance 5); the projectile hit was unbound and the
-mortar released 114 ms late, neither of which stops a draw. Run the tracer: an `on_contact` without `spawn` points at
+**Why no monster projectile was drawn (2026-12-03, static; `Poe2SkillRecordStats`).** The count above was not 1: it
+was 0, for every monster projectile skill (the larva's shell, Beira's 13 shards and spear, every kit and boss shot),
+because the client takes a skill's stats from its Actor record only, and our monster records carried none:
+- *A skill's stats are its record's.* The record reader `0x1421991a0` builds the skill's stats object (vtable
+  `0x143595e50`, constructor `0x1426befd0`) from the record's compact list over the owner's stats; its lookup
+  `0x1426bf120` binary-searches that list, then asks the parent. An action's stats (`0x141980e30` → `0x141980eb0`) are
+  that object unless the action has its own (`+0x1e8`), which only the server side fills (`0x141982140` returns at
+  once when the client flag `0x1445e25c5` is set). The skill stat builder `0x141e96660` (stat set stats, then
+  GrantedEffects `+0x9b` / `+0x9f` / `+0xa3` → `skill_behaviour_variation` / `skill_art_variation` /
+  `damage_hit_effect_index`) runs only for preloading (the variety's resource walk `0x141d9f780` → `0x141da0920`, and
+  `0x141e4ad10`): it is what GGG's server sends, not what the client computes. (The dodge roll showed the same: its
+  travel distance had to be in the record, *Dodge roll*.)
+- *The count.* `0x141b1b390` = max(`object_innate_minimum_number_of_projectiles_to_fire_is_1` ≠ 0,
+  `virtual_base_number_of_projectiles` (+ arrows, + `0x141b1b230`'s `unscaled_number_of_additional_projectiles` and
+  `combined_projectile_count_+permyriad_final`)); the volley `0x141b19bd0` returns at `0x141b19c93` when it is 0, before
+  it creates the clone (`0x141b19ecf`). The player fires because Character.ot's Stats set
+  `object_innate_minimum_number_of_projectiles_to_fire_is_1 = 1` (so Spark's clone exists live); Monster.ot does not
+  (only RogueExileBase.ot), so every monster volley was empty. The virtuals are the client's calculators:
+  `skill_fires_projectiles` (`0x14238fd10`, registered at `0x1400d4fe0`) = `skill_projectiles_are_arrows` or
+  `base_is_projectile` or `show_number_of_projectiles`; `virtual_base_number_of_projectiles` (`0x142339540`, registered
+  at `0x1400ba520`) = 0 without it, else max(1, `base_number_of_projectiles`) (with
+  `lightning_strike_base_number_of_projectiles_per_power_charge`: removed charges × it + the base, at least 0).
+- *The type* comes from the record too: MonsterProjectileSpell's factory reads `monster_projectile_variation` at
+  `0x14144a526` into `+0x6a0` (the MonsterProjectileSpell row), MonsterProjectileWeapon's `+0x7b8` at `0x141bfac42`,
+  MonsterMortar `skill_behaviour_variation` (`0x141beb1b0`). With no stat every one looked up variation 0.
+- *The urchins* fire through the same chain (MonsterProjectileWeapon `+0x7b8` `0x141bfac20` → `0x141b190f0`), so their
+  stones cannot have been drawn either; what UrchinSling.ot does at the contact is hide the rock in the sling
+  (`on_event_contact_for_projectile_01 = { HideMeshSegment( UrchinMonster_RockShape ); }`). The Vile Hag's rune is a
+  server object (*Released effects*), not a projectile.
+
+Built: a skill whose stat set fires projectiles (the calculator's rule) or a MonsterMortar kind carries, in its record
+(`GrantedSkillPoe2.SkillStats`, after the hand's stats, never copied into the monster's Stats component), its stat set's
+constant stats, its implicit flags (1), `skill_behaviour_variation` / `skill_art_variation` /
+`damage_hit_effect_index` from GrantedEffects `+0x9b` / `+0x9f` / `+0xa3` when not 0 (monster-skills.json and
+bosses.json now write them as `skillId`, `artVariation`, `hitEffect`; a kit mortar falls back on its `projectile.mortar`
+until the files are regenerated), and the two virtuals above. The keys are Stats row + 1
+(`Poe2SkillStatKeys.cs`, written by `scripts/re/poe2/skill_stat_keys.py`). Kits (`Poe2MonsterSkills.Build`) and bosses
+(`Poe2Bosses.SkillsFor`) both; a part started by S→C `0x1f9` (`Act1BossScripts.TriggeredParts`: Candlemass's candle
+rain, Asinia's spirit mortars) is an action of the same record, so it gets the same stats. On by default,
+`Game_POE2_PROJECTILE_SKILL_STATS=0` sends none. Not done: `unscaled_number_of_additional_projectiles` (its calculator is
+not decoded), so a skill with `number_of_additional_projectiles` (98 skills) fires its base count; the GESSPL per-level
+AdditionalStats (four projectile skills: MPAMudBurrowerBloodProj, the Doryani crystal tosses, RapidShotIncendiaryBolt)
+are not in the json; the other skill kinds' records (GeometryAttack / GeometrySpell rows by `skill_behaviour_variation`,
+radii, durations) still carry nothing.
+
+**Still not known.** Whether anything later in the chain stops a draw: the spawn's type check (object type `+0x2d0` = 2
+with the client flag, `0x141b29617`) and terrain check (`0x141b2963c`), and OnContact's line walk to the target
+(`0x141a325c0`). Run the tracer: an `on_contact` without `spawn` points at
 OnContact's own branches (`+0x4b8`, the target terrain check `0x141d1af50` / `0x141d1d070`), a `spawn` without
 `entity` at the spawn's terrain check, no `event` at all at the contact never reaching the action. The mortar's ground
 speed as its arc's (the arc is built in `0x141beb230` from the MonsterMortar row's `+0x4e`, `+0x67`, `+0x3c`, not
@@ -9155,11 +9243,32 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   helmet, gloves, boots, shield, buckler, belt; 16 lines), the wiki's "martial weapons and armours".
 - Una: Supplies (Scrolls of Wisdom, the two highest life and mana flask tiers the level reaches; restocked) and
   Equipment (wands, staves, sceptres, foci, rings, amulets; 12 lines): "magic items merchant" (classes medium confidence).
-- Finn: Gamble, every gamble base of a released class with a base to become; bought once. A bought gamble base
-  becomes a random base of its stem (`FourBodyStrGamble` → `FourBodyStr1`, `2` …; not the hybrids), at the character's
-  level, 70 % magic, 27 % rare, 3 % unique from the pool (else rare) — the odds are ours, low (Finn's
-  NPCVendorDialogue has a GambleNormal row beside Magic / Rare / Unique, so the game's gamble can also give a normal
-  item; the shares are not in the data).
+- Finn: every gamble base of a released class with a base to become; bought once. **The tabs** are the client's own
+  strings, ClientStrings rows 8994 `GambleTabNameWeapons` "Weapons", 8995 Armour, 8996 Off-Hands, 8997 Jewellery, 8998
+  Augments (`Poe2Shops.GambleTabs`, in that order, an empty tab left out). The client never names those rows in code
+  (no immediate `0x2322`–`0x2327` near the buy window); they reach the window only as the `0xaf` tab element's u32
+  ClientStrings **row** (reader `0x1426faa40`, row lookup `0x142567f30`: index × 0x34), whose text the setup shows when
+  the tab's name is empty, so the server sends the row and an empty name. Which base goes in which tab is in no table
+  of this build: GamblePrices (schema: BaseItemType, BaseCost, BaseCostPerlevel, CostExponentPerLevel, NewTab, TabName
+  → ClientStrings, InShop / NotInShop → NPCShop, QuestFlag) is not in the bundles, and every gamble base is ItemClass
+  HiddenItem. The tabs follow the bases' own folders, which NPCShopGamblerVisualIdentity (rows 0–51, the 52 gamble
+  bases) lists in tab order: `Items/Weapons/` Weapons; `Armours/BodyArmours|Helmets|Gloves|Boots` Armour;
+  `Armours/Shields` (the buckler too), `Armours/Focii`, `Quivers` Off-Hands; `Amulets`, `Rings`, `Belts` Jewellery;
+  `Runes` Augments (no rune gamble line is sold yet: runes are not gear bases). A bought gamble base becomes a random
+  base of its stem (`FourBodyStrGamble` → `FourBodyStr1`, `2` …; not the hybrids), at the character's level, 70 %
+  magic, 27 % rare, 3 % unique from the pool (else rare). **The odds are not derived** (kept, `Poe2Shops.GambleMagic`):
+  NPCShop's gamble rows (14 … 35) hold empty arrays and the mode 3; NPCVendorDialogue's Finn / Alva / Risu / Hilda /
+  Cruelty `Gamble{Normal,Magic,Rare,Unique}` rows (Finn 16–19) are voice lines whose conditions
+  (NPCVendorDialogueConditions 9–12) carry a rarity and no weight; GamblePrices is absent; ItemClasses has no gamble
+  column. The normal outcome those lines show is one our odds never give.
+  **Limited stock** (not built): with the window in mode 3 outside act 10 (and the area's WorldAreas +0x12a clear), the
+  setup (`0x1406168d0` → `0x140619bf0` → `0x140619ce0`) shows ClientStrings 8199 `NpcBuyWindowRemainingNumberOfGamblesLabel`
+  "{0}/{1}" with {0} = the stash manager's byte list +0x3a38 at index act − 1 and {1} = 100 (a constant), and the popup
+  8200 "This vendor has limited stock. More stock is accrued by killing Unique Monsters, up to the given limit." The
+  list comes from S→C **`0x2dd`** (stash manager case `0x142100a22`, reader `0x142178350`: u8 route, compact uint n,
+  n bytes). Not sent, so the label reads 0/100 while the server does not limit gambles. How much stock a unique kill
+  adds is the server's (the `.ot` script call `AddGamblerStock` exists in the client's function names; no client `.ot`
+  calls it), so the limit is not built.
   **A gamble line has no stats, by the data** (seen live 2026-12-01: names, art and prices, no mods, requirements or
   properties, while Una's and Renly's lines show theirs). Each gamble base is a BaseItemTypes row of ItemClasses 62
   `HiddenItem` with InheritsFrom `Metadata/Items/Item` and no `.it` file of its own; `Item.it` declares only `Base`
@@ -9203,8 +9312,8 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
 magic, rare and unique items go in, the vendor's side shows the shards (a rare with six explicit mods gives two, 0.1
 patch note), and Accept puts them in the main inventory (refused without room) and ends the dialogue. No gold.
 
-**Not done.** The boss drop delay; uniques until the unique tables are merged; the gambler's extra stock after unique
-kills; the stock saved per character; Finn's currency exchange; salvaging (the Salvage Bench); QuestReward offers of
+**Not done.** The boss drop delay; uniques until the unique tables are merged; the gambler's limited stock (S→C
+`0x2dd`, the accrual per unique kill not derivable) and the gamble's rarity odds (not in the data); the stock saved per character; Finn's currency exchange; salvaging (the Salvage Bench); QuestReward offers of
 several items; omens and other league currency as drops; the official kind shares, currency weights and gold (server
 data; wave 67's numbers stand).
 
@@ -9213,7 +9322,9 @@ data; wave 67's numbers stand).
    Buy one: it leaves the tab and the gold drops by its price. Level up, open again: about a third changed.
 2. Una: Scrolls of Wisdom at 25, flasks, then caster weapons and jewellery; `0xaf` row 13. Finn: "Random Ring" and the
    other gamble bases, each with its name, its class's art and its price and no stats (seen live 2026-12-01; see the
-   Finn bullet above); buying one gives a magic or rare item of its class with its stats.
+   Finn bullet above), in the tabs Weapons, Armour, Off-Hands, Jewellery (the client's own names, from the row in
+   `0xaf`; a wrong row would show another string or "1", "2" …); buying one gives a magic or rare item of its class with
+   its stats. The "remaining gambles" label reads 0/100 (no `0x2dd` sent).
 3. Una → "Disenchant Items": a normal item is refused; a magic item shows one Transmutation Shard on her side; Accept
    gives it and closes the window. Note what the client's Disenchant panel sends if it is not `0xd3` / `0xd7`.
 4. With a boss spawned later: its quest item drops once; picking it up shows the quest tracker's change.
@@ -9559,10 +9670,12 @@ and what the client did with it:
   `monster_projectile_variation` 1006, `distribute_projectiles_over_contact_points`): the client built its
   MonsterProjectileSpell action (id `0x8227`, factory at `0x14144a49f`, vtable `0x143486888`: `+0x7b8` OnContact →
   `0x141b190f0`, the same ProjectileAction path as the larva's mortar) and fired all 13 `contact` events of
-  charged_cleave_01 (1210–1318 ms), yet no shard was drawn: the same gap as the Flesh Larva's shell, where the static
-  chain shows no gate on our messages. The server now names the volley's detached clone on the shard hit (kind `0x31`,
+  charged_cleave_01 (1210–1318 ms), yet no shard was drawn: the same gap as the Flesh Larva's shell. Cause (2026-12-03):
+  her record carried no stats, so the volley's count (`virtual_base_number_of_projectiles`) was 0 and the variation 0;
+  the record now carries the stat set (13 shards, variation 1006: *Why no monster projectile was drawn*, wave 63's
+  *Monster projectiles*). The server now names the volley's detached clone on the shard hit (kind `0x31`,
   the action's sequence, index 2: `BossMoveCastPoe2.Shot` from the skill's `base_is_projectile`), as every monster
-  projectile's hit; the drawing needs `poe2-projectile-trace.js` live.
+  projectile's hit; the drawing should follow from the record's stats (to be seen live).
 - *Ice spears* (`0x105`, HagBossIceSpearBarrage, `empty_action_spell`, stat set 6747 empty): the clip and its
   `on_IceSpearCombo.ao` play; the spears are HagBossIceSpear (6967, `monster_projectile_spell`, no Animation), which no
   stat of the barrage triggers, so the server's AI fires them. How a server makes a client draw a triggered projectile is
