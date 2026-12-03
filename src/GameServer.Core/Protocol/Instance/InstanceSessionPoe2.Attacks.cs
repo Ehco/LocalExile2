@@ -103,21 +103,34 @@ public sealed partial class InstanceSessionPoe2
             shape = AttackShapePoe2.Projectile;
         }
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
-        double seconds = AttacksPoe2.AttackMs(weapon.AttackMs, combat) / 1000.0;
+        // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
+        // (InstanceSessionPoe2.PlayerAttackTime.cs).
+        var clock = PlayerAttackClock(skillId, weapon, combat);
+        double seconds = clock.Seconds;
         double reach = weapon.Projectile ? 0 : (weapon.Range + Math.Max(0, combat?.AddedReach ?? 0)) / UnitsPerCell;
+        // On a monster, the reach is where the client's range test holds (PlayerMeleeReach): it walks until then.
+        double hitReach = reach + ReachSlack;
         double swing = Math.Max(now, _attackFreeAt);
         // A strike out of reach of its monster or aimed cell, or a slam at a monster: the client walks into reach first,
         // the swing starts on arrival, from there.
         if (!weapon.Projectile && (shape == AttackShapePoe2.Strike || shape == AttackShapePoe2.Slam && monster is not null))
         {
             var target = (from.X + aim.X, from.Y + aim.Y);
-            var (stop, arrive) = Approach(from, target, weapon with { Range = (int)Math.Round(reach * UnitsPerCell) }, now);
+            (int X, int Y) stop;
+            double arrive;
+            if (monster is int target0 && PlayerClientReach)
+            {
+                hitReach = PlayerMeleeReach(skillId, weapon, combat, target0);
+                (stop, arrive, _) = WalkUp(from, target, hitReach, now);
+                _approach = stop == from ? null : new(from, stop, now, arrive);
+            }
+            else (stop, arrive) = Approach(from, target, weapon with { Range = (int)Math.Round(reach * UnitsPerCell) }, now);
             swing = Math.Max(arrive, _attackFreeAt);
             (from, aim) = (stop, (target.Item1 - stop.X, target.Item2 - stop.Y));
         }
         // The contacts of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier shares.
         string effectId = g.Gem.Effect.Id;
-        var contacts = PlayerContacts(effectId, skillId, seconds);
+        var contacts = PlayerContacts(effectId, skillId, seconds, clock.ByHand);
         double contact = swing + (contacts is [var first, ..] ? first : seconds * ContactPoint);
         switch (shape)
         {
@@ -127,7 +140,7 @@ public sealed partial class InstanceSessionPoe2
                     var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
                     double radius = hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius;
                     _skillHits.Add(new(HitTime(contacts, k, hits.Count, swing, seconds, effectId), Toward(from, aim, reach), monster, radius + AreaSlack,
-                        hits[k].Radius == 0, min, max, hits[k].Stun, null, reach + ReachSlack + AreaSlack));
+                        hits[k].Radius == 0, min, max, hits[k].Stun, null, hitReach + AreaSlack));
                 }
                 break;
             case AttackShapePoe2.Slam:
