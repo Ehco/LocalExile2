@@ -87,7 +87,10 @@ public sealed partial class InstanceSessionPoe2
         if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
         for (int i = 0; i < _objects.Length; i++)
         {
-            // A summoned ally (the Tree of Souls' Una): created when its flag comes, for the flags the character has then.
+            // An ally not summoned yet has no object on the client (its point's click creates it).
+            if (_objects[i].AwaitsSummon) continue;
+            // An object sent only from a flag on (FarrowTreeOfSoulsSummon's serialisation_start_flag): created when its
+            // flag comes, for the flags the character has then.
             if (_objects[i].AppearFlag is { } appear)
             {
                 if (!_questFlags.Contains(appear)) continue;
@@ -99,14 +102,14 @@ public sealed partial class InstanceSessionPoe2
                 }
             }
             // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value. A
-            // transition flag (wave 97: Renly to the forge with Met-Renly) creates the object again too. An ally not
-            // summoned yet has no object on the client.
-            if (!_objects[i].FollowsQuestFlags || _objects[i].AwaitsSummon) continue;
+            // transition flag (wave 97: Renly to the forge with Met-Renly) creates the object again too.
+            if (!_objects[i].FollowsQuestFlags) continue;
             var updated = _objects[i].ForFlags(_questFlags);
             if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? []) && updated.TransitionState == _objects[i].TransitionState) continue;
-            if (updated.UpdatesInPlace)
+            if (_objects[i].UpdatesInPlace(updated, added))
             {
-                // The Tree of Souls' release (Poe2QuestTriggers.PlayedInPlace): the client plays it from the change.
+                // The Tree of Souls' release (Poe2QuestTriggers.PlayedInPlace), an option's DirtyStateMachine() /
+                // DirtyTransition() (Una's lute, her song, Leitis' portal): the client plays it from the change.
                 foreach (var m in InPlaceUpdates(i, _objects[i], updated)) yield return m;
                 _objects[i] = updated;
                 continue;

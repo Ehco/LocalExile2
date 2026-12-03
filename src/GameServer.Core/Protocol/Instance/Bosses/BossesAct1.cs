@@ -30,7 +30,8 @@ public static class Act1BossScripts
     {
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 1.5 },
         Arena = new BossArenaPoe2 { RadiusCells = 80, ResetAfterSeconds = 8 },
-        Adds = [(MillerDrowned, 6)],
+        // GTSwollenMillerZombieSummon raises ten a use (GeometryTrigger 492: ten waves of one point).
+        Adds = [(MillerDrowned, 10)],
         Phases =
         [
             new BossPhasePoe2("one", EnterBelow: 1.0)
@@ -45,7 +46,7 @@ public static class Act1BossScripts
                     BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 45, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 9),
                     BossMovePoe2.Line("SwollenMillerChargeNear", lengthCells: 30, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8).Tune(min: 12),
                     BossMovePoe2.Line("SwollenMillerChargeFar", lengthCells: 55, widthCells: 6, delaySeconds: 0.8, weight: 1, cooldown: 8).Tune(min: 25),
-                    BossMovePoe2.Summon("GTSwollenMillerZombieSummon", MillerDrowned, count: 3, cooldown: 12),
+                    MillerRaisesDrowned,
                 ],
             },
             // The Enraged table charge (TCSwollenMillerChargeEnraged, cd 8 against 10): no source gives the threshold; ours 50 %.
@@ -59,12 +60,21 @@ public static class Act1BossScripts
                     BossMovePoe2.Circle("SwollenMillerMeleeTrampleCombo", radiusCells: 15, delaySeconds: 0.9, weight: 2, cooldown: 6, at: BossAim.Self),
                     BossMovePoe2.Line("SwollenMillerSlam", lengthCells: 45, widthCells: 6, delaySeconds: 1.1, weight: 2, cooldown: 9),
                     BossMovePoe2.Line("TCSwollenMillerChargeEnraged", lengthCells: 50, widthCells: 7, delaySeconds: 1.0, weight: 2, cooldown: 8).Tune(min: 15),
-                    BossMovePoe2.Summon("GTSwollenMillerZombieSummon", MillerDrowned, count: 3, cooldown: 12),
+                    MillerRaisesDrowned,
                 ],
             },
         ],
         KillFlags = ["MillerDefeated"],
     };
+
+    /// <summary>
+    /// The Drowned rising (GTSwollenMillerZombieSummon, GeometryTrigger 492 → SSMMillerZombieHoardSpawn, alternate_minion
+    /// 1046, number_of_monsters_to_summon 1, its radius −99 %): ten waves over 2 s from get_angry_01's contact (928 ms),
+    /// one Drowned each at a random turn (direction 7) round him, 25 to 70 cells out (inner 25 + the random walk × 45),
+    /// the evenly growing angle (type 2) going round once; a point off the walk map is drawn again (the retrying
+    /// placement, +0xda). Without the row: three round the player.
+    /// </summary>
+    static BossMovePoe2 MillerRaisesDrowned => BossMovePoe2.Summon("GTSwollenMillerZombieSummon", MillerDrowned, count: 3, cooldown: 12).Triggered();
 
     // ---- Beira of the Rotten Pack (G1_2, level 2): frost shards, spike fields; phase 2 at 80 % (maxroll). ----
     public const string Beira = "Metadata/Monsters/Hags/UrchinHagBoss";
@@ -197,39 +207,17 @@ public static class Act1BossScripts
     /// <paramref name="radiusCells"/> of it takes <paramref name="damage"/> at the clip's first contact. Null when the
     /// data lacks the rows, a row uses what <see cref="GeometryTriggerData.Supported"/> excludes, or the switch is off.
     /// </summary>
-    public static IEnumerable<byte[]>? TriggeredSpawns(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
-        (int Min, int Max) damage)
-    {
-        if (!SpawnedObjects || b.SkillData(effect)?.Trigger is not { Supported: true } trigger
-            || b.SkillData(trigger.Effect)?.Spawn is not { ServerSpawns: true, Objects.Length: > 0 } spawn)
-            return null;
-        // The action's contact events (the GeometryTrigger action's vtable +0x7b8 runs on them); without the clip's data,
-        // the move's own hit time.
-        var contacts = b.SkillEventSeconds(effect, "contact") is { Count: > 0 } c ? c : [cast.HitAt - cast.Start];
-        // Her facing as she casts: towards her target (the server does not track a boss's facing apart from it).
-        var run = new GeometryTriggerRun(trigger, cast.From, cast.At, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), b.Random);
-        for (int w = 0; w < trigger.Waves; w++)
-        {
-            int contact = trigger.WaveContact(w);
-            if (contact >= contacts.Count) break;
-            double at = cast.Start + contacts[contact] + trigger.WaveSeconds(w) + trigger.DelayMs / 1000.0;
-            foreach (var p in run.Wave(w))
-            {
-                if (!trigger.NoReachCheck && !b.Walkable(p.X, p.Y)) continue;
-                var point = p;
-                b.Schedule(at, t => SpawnAt(b, spawn, point, radiusCells, damage, t));
-            }
-        }
-        return [];
-    }
-
-    // One use of the spawn part at a point: the object (0x2f7, removed after its default clip) and the hit at its contact.
+    // One use of the spawn part at a point: the object (0x2f7, removed after its default clip), the hit at its contact and,
+    // with a variety, one dormant monster of it woken there when the clip ends.
     static IEnumerable<byte[]> SpawnAt(BossContextPoe2 b, SpawnObjectData spawn, (int X, int Y) at, double radiusCells,
-        (int Min, int Max) damage, double now)
+        (int Min, int Max)? damage, double now, string? variety = null)
     {
         var o = spawn.Objects[spawn.Objects.Length == 1 ? 0 : b.Random.Next(spawn.Objects.Length)];
         double hitAt = now + (o.ContactMs is [var ms, ..] ? ms / 1000.0 : 0);
-        b.Schedule(hitAt, t => b.HitCircle(at, radiusCells, damage, t));
+        if (damage is { } hit) b.Schedule(hitAt, t => b.HitCircle(at, radiusCells, hit, t));
+        double length = o.ClipMs is int clipMs ? clipMs / 1000.0 : double.PositiveInfinity;
+        if (variety is not null)
+            b.Schedule(now + (double.IsInfinity(length) ? 0 : length), t => b.MonsterAlive(b.Index) ? b.Summon(variety, 1, at, 0, t) : []);
         if (o.Components is not { } components || !ServerObjectPoe2.CanSerialize(o.Type, components)) return [];
         // Orientation 7: a random turn in [0, 2π) (0x141afb1d9); the other orientations are not built (0).
         float rotation = spawn.Orientation == 7 ? (float)(b.Random.NextDouble() * Math.Tau) : 0;
@@ -237,8 +225,137 @@ public static class Act1BossScripts
         {
             SharedTimers = o.SharedTimers,
         };
-        return [b.CreateObject(o.Type, obj.Blob(), now, o.ClipMs is int length ? length / 1000.0 : double.PositiveInfinity)];
+        return [b.CreateObject(o.Type, obj.Blob(), now, length)];
     }
+
+    public static IEnumerable<byte[]>? TriggeredSpawns(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
+        (int Min, int Max) damage) =>
+        b.SkillData(effect)?.Trigger is { } trigger && b.SkillData(trigger.Effect)?.Spawn is { ServerSpawns: true }
+            ? TriggeredParts(b, cast, effect, radiusCells, damage)
+            : null;
+
+    /// <summary>Whether a triggered part the client draws itself (a GeometryAttack, a GeometrySpell, a projectile or a
+    /// mortar) is started on the client with S→C 0x1f9 at its trigger point (env
+    /// <c>Game_POE2_BOSS_TRIGGERED_PARTS=0</c> turns the message off; the server's hits stay).</summary>
+    public static bool TriggeredPartActions { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_TRIGGERED_PARTS") != "0";
+
+    /// <summary>
+    /// A GeometryTrigger move as the data and the client say (PORTING-POE2.md wave 76, "How Beira's skills reach the
+    /// client"; docs/poe2-act1-bosses.md): the waves fire from the action's contact events by the row's mode
+    /// (<see cref="GeometryTriggerData.WaveSeconds"/>, <see cref="GeometryTriggerData.WaveContact"/>), each at the points
+    /// <see cref="GeometryTriggerRun"/> places (the walk map stands in for the client's reachability test 0x141d1d070,
+    /// which is not decoded), plus the row's delay +0x83; at each point the server uses the part (row +0x04), by its kind:
+    /// <list type="bullet">
+    /// <item>a SpawnObject part the client refuses to spawn (+0x4d = 2): the server creates one of its MiscObjects types
+    /// there (0x2f7; the placement reference 4 is the part's target location, the trigger point), which plays its .ao's
+    /// default clip and is removed when it ends; the player within <paramref name="radiusCells"/> takes
+    /// <paramref name="damage"/> at the clip's first contact; with <paramref name="variety"/> one dormant monster of it
+    /// is woken there when the clip ends (the Brambleghast's TreeVolatileSpawner: what the spawner does is its
+    /// server-side AI; the name and the script's summon are the evidence);</item>
+    /// <item>a summon part (summon_specific_monsters_*: number_of_monsters_to_summon 1 at the point, the radius stat
+    /// −99 %): one dormant monster of <paramref name="variety"/> woken at the point, handed to
+    /// <paramref name="onSummoned"/> in place of its Emerge;</item>
+    /// <item>any other part (geometry_attack / geometry_spell, a projectile or a mortar): the client runs it from S→C
+    /// 0x1f9 (the triggered action, the part's Actor skill id, the point as its target location: its own art, decals
+    /// and sounds), and the player within <paramref name="radiusCells"/> of the point takes <paramref name="damage"/>
+    /// (a projectile or mortar part when its shell lands: the distance at the kit's mortar speed,
+    /// <see cref="Poe2MonsterSkills.MortarCellsPerSecond"/>, ours).</item>
+    /// </list>
+    /// The hit radius at a point is the script's: the parts' GeometryAttack / GeometrySpell rows are not decoded. Null
+    /// when the data lacks the rows, the row uses what <see cref="GeometryTriggerData.Supported"/> excludes, or a
+    /// SpawnObject part with <see cref="SpawnedObjects"/> off: the move keeps the script's shape.
+    /// </summary>
+    public static IEnumerable<byte[]>? TriggeredParts(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
+        (int Min, int Max)? damage, string? variety = null,
+        Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? onSummoned = null)
+    {
+        if (b.SkillData(effect)?.Trigger is not { Supported: true, HasPart: true } trigger
+            || b.SkillData(trigger.Effect) is not { } part)
+            return null;
+        Func<(int X, int Y), double, IEnumerable<byte[]>> use;
+        if (part.Spawn is { } spawn)
+        {
+            if (!SpawnedObjects || !spawn.ServerSpawns || spawn.Objects.Length == 0) return null;
+            use = (point, t) => SpawnAt(b, spawn, point, radiusCells, damage, t, variety);
+        }
+        else if (part.Active.StartsWith("summon", StringComparison.Ordinal))
+        {
+            if (variety is null) return null;
+            use = (point, t) => b.Summon(variety, 1, NearestWalkable(b, point), 0, t,
+                onSummoned is null ? null : (k, wt) => onSummoned(b, cast, k, wt));
+        }
+        else
+        {
+            bool shell = part.Active.Contains("mortar", StringComparison.Ordinal) || part.Active.Contains("projectile", StringComparison.Ordinal);
+            string partId = part.Id;
+            use = (point, t) =>
+            {
+                if (damage is { } hit)
+                {
+                    double flight = shell ? Dist(b.Cell(t), point) / Poe2MonsterSkills.MortarCellsPerSecond : 0;
+                    b.Schedule(t + flight, h => b.HitCircle(point, radiusCells, hit, h));
+                }
+                return TriggeredPartActions ? [b.TriggeredPart(partId, point)] : [];
+            };
+        }
+        // The action's contact events (the GeometryTrigger action's vtable +0x7b8 runs on them); without the clip's data,
+        // the move's own hit time.
+        var contacts = b.SkillEventSeconds(effect, "contact") is { Count: > 0 } c ? c : [cast.HitAt - cast.Start];
+        // The caster's facing: towards its target (the server does not track a boss's facing apart from it).
+        var run = new GeometryTriggerRun(trigger, cast.From, cast.At, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), b.Random);
+        for (int w = 0; w < trigger.Waves; w++)
+        {
+            int contact = trigger.WaveContact(w);
+            if (contact >= contacts.Count) break;
+            double at = cast.Start + contacts[contact] + trigger.WaveSeconds(w) + trigger.DelayMs / 1000.0;
+            foreach (var p in run.Wave(w, q => b.Walkable(q.X, q.Y)))
+            {
+                var point = p;
+                b.Schedule(at, t => b.MonsterAlive(b.Index) ? use(point, t) : []);
+            }
+        }
+        return [];
+    }
+
+    /// <summary>The walkable cell nearest a trigger point (rings out to <see cref="SummonSearchCells"/>), else the point: a
+    /// row that skips the client's reachability test (+0x92, the Rust King's ring at the arena's edge) can place a point
+    /// in a wall, and a monster summoned there stands where it can walk (the server's own placement, not decoded).</summary>
+    static (int X, int Y) NearestWalkable(BossContextPoe2 b, (int X, int Y) p)
+    {
+        if (b.Walkable(p.X, p.Y)) return p;
+        for (int r = 1; r <= SummonSearchCells; r++)
+            for (int dx = -r; dx <= r; dx++)
+                foreach (int dy in Math.Abs(dx) == r ? Enumerable.Range(-r, 2 * r + 1) : [-r, r])
+                    if (b.Walkable(p.X + dx, p.Y + dy)) return (p.X + dx, p.Y + dy);
+        return p;
+    }
+
+    public const int SummonSearchCells = 10;
+
+    static double Dist((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>
+    /// A move whose points come from its GeometryTrigger row (<see cref="TriggeredParts"/>), and the script's shape,
+    /// hit or summon when the row cannot be placed (no data, a row with what is not decoded, the switch off).
+    /// <paramref name="radiusCells"/> is the hit radius at each point (ours); the hit there is the move's own
+    /// (<see cref="BossMoveCastPoe2.Damage"/>) or, with <paramref name="spell"/>, the spell hit of that
+    /// BaseEffectiveness (<see cref="SpellDamage(int, double, double, double, double, double?)"/>); a summon deals none.
+    /// </summary>
+    static BossMovePoe2 Triggered(this BossMovePoe2 m, double radiusCells = 0, double? spell = null) => m with
+    {
+        Shape = BossShape.Nothing,
+        Use = (b, cast) =>
+        {
+            string effect = m.Effect ?? m.Name;
+            bool summon = m.Shape == BossShape.Summon;
+            (int Min, int Max)? damage = spell is { } e ? SpellDamage(b, e) : null;
+            (int Min, int Max)? hit = summon ? null : damage ?? cast.Damage;
+            if (TriggeredParts(b, cast, effect, radiusCells, hit, m.Variety, m.OnSummoned) is { } sent) return sent;
+            if (summon && m.Variety is { } v)
+                return b.Summon(v, m.Count, cast.At, 8, cast.Start, m.OnSummoned is { } woken ? (k, t) => woken(b, cast, k, t) : null);
+            return m.Use is { } own ? own(b, cast) : SpellHits(b, cast, m, damage ?? cast.Damage);
+        },
+    };
 
     /// <summary>
     /// Circles scattered round <paramref name="centre"/> (uniform over the disc, the session's random), each hitting after
@@ -358,7 +475,8 @@ public static class Act1BossScripts
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1, StartStates = [("faded", 1)] },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
-        Adds = [(ViciousVine, 6), (VolatileOrchard, 4)],
+        // GTCarnivorousPlantBossVolatileTrees plants six a use (wall_02's six contacts, GeometryTrigger 533's mode 3).
+        Adds = [(ViciousVine, 6), (VolatileOrchard, 6)],
         OnAggro = (b, now) => b.SetState("faded", 0),
         Phases =
         [
@@ -367,13 +485,22 @@ public static class Act1BossScripts
                 Moves =
                 [
                     BossMovePoe2.Melee("MeleeAtAnimationSpeedBoss", weight: 4),
-                    // Vine Sunder: the ground ruptures in a line of vines.
-                    BossMovePoe2.Line("GTAzmeriCarnivorousPlantVineCascade", lengthCells: 40, widthCells: 6, delaySeconds: 1.3, weight: 2, cooldown: 16.5, damageMore: 1.25 /* GAAzmeriCarnivorousPlantVineCascade */),
+                    // Vine Sunder: the ground ruptures in a line of vines. GeometryTrigger 530 (a line, shape 3, from his
+                    // contact locator along his facing): five waves over 1.5 s from root_cascade_01's contact (921 ms), at
+                    // 0, 21, 42, 64 and 85 cells (the wave's share × 106), each up to 3 cells to a side (the random angle
+                    // value × the width 6); at each the client draws GAAzmeriCarnivorousPlantVineCascade (0x1f9) and it
+                    // hits (BaseMultiplier 2500: × 1.25; the 6-cell radius is ours).
+                    BossMovePoe2.Line("GTAzmeriCarnivorousPlantVineCascade", lengthCells: 40, widthCells: 6, delaySeconds: 1.3, weight: 2, cooldown: 16.5, damageMore: 1.25 /* GAAzmeriCarnivorousPlantVineCascade */)
+                        .Triggered(radiusCells: 6),
                     BossMovePoe2.Projectile("CarnivorousPlantOrbProjectile", weight: 1, cooldown: 26.5).Spell(3.2),
                     BossMovePoe2.Summon("EASAzmeriCarnivorousPlantScreechVines", ViciousVine, count: 4, cooldown: 30),
                     // Volatile Slam: purple growths slam the ground (HammerVine ×4.2) — very high damage.
                     BossMovePoe2.Circle("EASCarnivorousPlantBossHammerSlam", radiusCells: 14, delaySeconds: 2.0, weight: 1, cooldown: 30, at: BossAim.Target, damageMore: 4.2),
-                    BossMovePoe2.Summon("GTCarnivorousPlantBossVolatileTrees", VolatileOrchard, count: 3, cooldown: 32.5),
+                    // The volatile trees: GeometryTrigger 533 (round the player, a 260° arc 7 to 27 cells out, one point at
+                    // each of wall_02's six contacts, retrying a point off the walk map) → SOCarnivorousPlantBossVolatileTrees
+                    // (SpawnObject 74 → TreeVolatileSpawner, volatile_root.ao seed_drop_01, 4 s): the server creates the
+                    // spawner, and a volatile tree stands up where its clip ends.
+                    BossMovePoe2.Summon("GTCarnivorousPlantBossVolatileTrees", VolatileOrchard, count: 3, cooldown: 32.5).Triggered(),
                 ],
             },
         ],
@@ -388,7 +515,8 @@ public static class Act1BossScripts
     {
         Intro = new BossIntroPoe2 { TriggerCells = 45, Seconds = 2, StartStates = [("pre_emerge_hidden", 1)] },
         Arena = new BossArenaPoe2 { RadiusCells = 75, ResetAfterSeconds = 8 },
-        Adds = [(RustKingSoldier, 6), (RustKingShield, 4)],
+        // RustKingBossSummonSkeletonsGT raises seventeen a use (GeometryTrigger 357: one wave per contact, 17 waves).
+        Adds = [(RustKingSoldier, 17), (RustKingShield, 4)],
         OnAggro = (b, now) => b.SetState("pre_emerge_hidden", 0),
         Phases =
         [
@@ -406,7 +534,10 @@ public static class Act1BossScripts
                     BossMovePoe2.Circle("RustKingSwordRainEAA", radiusCells: 7, delaySeconds: 1.5, weight: 2, cooldown: 7, at: BossAim.Target, damageMore: 0.35).Tune(hits: 3, every: 0.4),
                     // Rust volley: a fan of piercing projectiles across the ground.
                     BossMovePoe2.Cone("RustKingHurricaneProjectile", rangeCells: 60, halfAngle: 25, delaySeconds: 1.2, weight: 1, cooldown: 15),
-                    BossMovePoe2.Summon("RustKingBossSummonSkeletonsGT", RustKingSoldier, count: 3, cooldown: 3 /* GEPL; was 20 */),
+                    // GeometryTrigger 357 → RustKingBossSummonSkeleton (alternate_minion 1011, one at the point, radius
+                    // −99 %): one soldier at each contact of sword_summon_01 (690 ms twice, then every 110 ms to 2360 ms:
+                    // seventeen), evenly round the arena (the wave's share of 360°) 60 down to 55 cells from him.
+                    BossMovePoe2.Summon("RustKingBossSummonSkeletonsGT", RustKingSoldier, count: 3, cooldown: 3 /* GEPL; was 20 */).Triggered(),
                 ],
             },
         ],
@@ -543,7 +674,10 @@ public static class Act1BossScripts
         BossMovePoe2.Circle("EASWifeMonsterDelayedBlast", radiusCells: 8, delaySeconds: 1.2, weight: 1, cooldown: 16, at: BossAim.Target).Tune(hits: 3, every: 0.5).Spell(8.0),
         // Flicker strike: behind the player, slows 30 % for 5 s, slashes.
         BossMovePoe2.Melee("EASWifeMonsterBodySwap", weight: 1, cooldown: 8.5),
-        BossMovePoe2.Circle("GTWifeMonsterUnstableProj", radiusCells: 6, delaySeconds: 1.4, weight: 1, cooldown: 13, at: BossAim.Target).Tune(hits: 3, every: 0.3),
+        // GeometryTrigger 507 → MMSWifeMonsterSpiritMortar: thirty mortars over 1.2 s from explode_01's first contact
+        // (2500 ms), at random turns round her 6 to 72 cells out (exponent 1.25); the client fires each from 0x1f9.
+        BossMovePoe2.Circle("GTWifeMonsterUnstableProj", radiusCells: 6, delaySeconds: 1.4, weight: 1, cooldown: 13, at: BossAim.Target).Tune(hits: 3, every: 0.3)
+            .Triggered(radiusCells: 6),
         .. spirits ? (BossMovePoe2[])[
             // Bone storm: a wall round the player, then spears.
             BossMovePoe2.Circle("GTWifeMonsterBoneWall", radiusCells: 9, delaySeconds: 2.5, weight: 1, cooldown: 20, at: BossAim.Target).Spell(8.0),
@@ -728,7 +862,12 @@ public static class Act1BossScripts
                     // Flame breath tracking the player.
                     BossMovePoe2.Cone("EASManorGargoyleFlameBreath", rangeCells: 30, halfAngle: 20, delaySeconds: 0.8, weight: 1, cooldown: 16).Tune(hits: 6, every: 0.33).Spell(1.2),
                     // Candle mortar: volleys of fireballs from his back.
-                    BossMovePoe2.Circle("GTManorGargoyleProjectileBarrage", radiusCells: 7, delaySeconds: 1.6, weight: 1, cooldown: 22.5, at: BossAim.Target).Tune(hits: 5, every: 0.5).Spell(5.0),
+                    // GeometryTrigger 500 → MMSManorGargoyleCandleProjectile: at each of crouch_forward_01's twenty
+                    // contacts four candles on a 140 × 100-cell rectangle centred on the player (a line along target −
+                    // caster, centred by +0x87; the distance value's square root), each moved up to √15 cells (the
+                    // jitter); the client fires each from 0x1f9 and it hits where it lands.
+                    BossMovePoe2.Circle("GTManorGargoyleProjectileBarrage", radiusCells: 7, delaySeconds: 1.6, weight: 1, cooldown: 22.5, at: BossAim.Target).Tune(hits: 5, every: 0.5).Spell(5.0)
+                        .Triggered(radiusCells: 7, spell: 5.0),
                 ],
             },
         ],

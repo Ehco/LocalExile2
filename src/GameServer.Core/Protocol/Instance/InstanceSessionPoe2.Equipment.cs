@@ -80,6 +80,10 @@ public sealed partial class InstanceSessionPoe2
         };
     }
     private Poe2Items.ItemType? OffHand => WornType(Poe2Equipment.OffRow(_weaponSet));
+
+    // The off hand with its own weapon values (as MainHand): what a dual-wielded attack is timed with (its attack
+    // speed), null for an empty off hand. A shield or a focus has no weapon values (Poe2StartingSkills.OffHandStats).
+    private Poe2Items.ItemType? OffHandWeapon => EffectiveWeapon(Poe2Equipment.OffRow(_weaponSet));
     private Poe2Inventory MainHandInventory => Equipment[Poe2Equipment.MainRow(_weaponSet)];
 
     // The rows whose items count now: every equipment row but the inactive weapon set's.
@@ -114,7 +118,7 @@ public sealed partial class InstanceSessionPoe2
             && MainHand?.Hash == _startingWeapon?.Hash && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
         var sheet = CurrentSheet();
-        var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand);
+        var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon);
         var replaced = new HashSet<uint>([.. sheet.Stats.Select(s => s.Key), .. HandKeys, .. DefenceKeys]);
         _player = _player with
         {
@@ -194,7 +198,7 @@ public sealed partial class InstanceSessionPoe2
     // the new equipment no longer gives.
     private static readonly uint[] HandKeys =
         [.. Poe2StartingSkills.WeaponStats(1, 1, 1000, 1).Select(s => s.Key), Poe2StartingSkills.MainHandTotalBaseAttackDurationMs,
-            Poe2StartingSkills.MainHandWeaponType];
+            Poe2StartingSkills.MainHandWeaponType, .. Poe2StartingSkills.OffHandKeys];
     private static readonly uint[] DefenceKeys = [Poe2CharacterStats.Armour, Poe2CharacterStats.EvasionRating, Poe2CharacterStats.MaximumEnergyShield,
         BaseSpiritKey];
 
@@ -203,7 +207,7 @@ public sealed partial class InstanceSessionPoe2
     // (InstanceGemsPoe2.Skill), and any other skill as it is.
     private IReadOnlyList<GrantedSkillPoe2> HandSkills()
     {
-        var starting = Poe2StartingSkills.For(ClassRow, MainHand);
+        var starting = Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon);
         var hand = InstanceGemsPoe2.HandOf(starting);
         var startingIds = new HashSet<uint> { Poe2StartingSkills.PunchId, Poe2StartingSkills.DodgeRollId, Poe2StartingSkills.WeaponAttackId,
             Poe2StartingSkills.WeaponGrantedSkillId };
@@ -310,7 +314,7 @@ public sealed partial class InstanceSessionPoe2
         var sheet = CurrentSheet();
         var stats = new Dictionary<uint, int>();
         foreach (uint key in HandKeys.Concat(DefenceKeys)) stats[key] = 0;
-        foreach (var (key, value) in sheet.Stats.Concat(Poe2StartingSkills.MainHandStats(ClassRow, MainHand))) stats[key] = value;
+        foreach (var (key, value) in sheet.Stats.Concat(Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon))) stats[key] = value;
         _player = _player with { Stats = [.. (_player.Stats ?? []).Where(s => !stats.ContainsKey(s.Key)), .. stats.Where(s => s.Value != 0).Select(s => (s.Key, s.Value))] };
         // The worn mods' life and mana move the maximums as a passive does (not refilled; wave 42).
         (_maximumLife, _maximumMana) = (sheet.MaximumLife, sheet.MaximumMana);

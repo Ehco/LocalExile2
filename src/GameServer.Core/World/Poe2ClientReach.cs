@@ -54,12 +54,53 @@ public static class Poe2ClientReach
     }
 
     /// <summary>
+    /// The maximum distance (cells) of the player's melee attack, the Melee action's vtable +0x228 (0x1413d33c0: +0x220
+    /// less +0x258). For an owner without melee_swing_not_scaled_by_area_modifiers (Character.ot does not set it) and
+    /// without use_melee_pattern_range_for_maximum_action_distance, +0x220 (0x141a17520, from 0x141a1763f) is
+    /// attack_maximum_action_distance_+ (0x431e) − trunc(A / −100 × H) + the step (+0x258), so +0x228 is
+    /// <paramref name="bonus"/> + trunc(A × H / 100): H the hands' maximum attack distance (<see cref="HandMaximumDistance"/>),
+    /// A the area modifier 0x14197cec0 (100 + total_skill_area_of_effect_radius_+%_including_final, at least 0, for an
+    /// action without its own area terms vt+0x4b8 / vt+0x4c0). No body clamp: that is for an owner with a Monster
+    /// component (0x141a1777c).
+    /// </summary>
+    public static int PlayerMeleeMaximumDistance(int handMaximum, int bonus, int areaPercent = 100) =>
+        bonus + (int)(Math.Max(0, areaPercent) / 100f * handMaximum);
+
+    /// <summary>
+    /// The hands' maximum attack distance as 0x141a17520 (and 0x141a4b270 for the other attacks) takes it, by the hands
+    /// that can use the skill (<see cref="Poe2AttackTime.Hands"/>): the off hand's off_hand_maximum_attack_distance
+    /// (0x4ce) when it alone can, the smaller of the two when both can, else main_hand_maximum_attack_distance (0x4cd).
+    /// </summary>
+    public static int HandMaximumDistance(int hands, int mainMaximum, int offMaximum) => hands switch
+    {
+        2 => offMaximum,
+        3 => Math.Min(offMaximum, mainMaximum),
+        _ => mainMaximum,
+    };
+
+    /// <summary>
+    /// The melee step distance (cells), the Melee action's vtable +0x258 (0x141a4de40) for an attack:
+    /// melee_conditional_step_distance (0x3e30), over s = 1 + main_hand_attack_speed_+% × vt+0x758 / 100 rounded
+    /// (0x1405258b0) when s &gt; 1. The range test (0x141dd8ed0's fourth argument, from the action queue 0x141e4ec57) takes
+    /// it as a reach beyond the maximum that the action steps across (0x141dd9439).
+    /// </summary>
+    public static int MeleeStepDistance(int conditionalStep, int mainHandSpeedPercent, double actionFactor = 1)
+    {
+        if (conditionalStep == 0) return 0;
+        float s = (float)actionFactor * mainHandSpeedPercent / 100f + 1f;
+        return s > 1f ? (int)Math.Floor(conditionalStep / s + 0.5f) : conditionalStep;
+    }
+
+    /// <summary>
     /// Whether the client starts the action now (0x141dd8ed0, its branch for a target size of 0 or more, 0x141dd92e0;
-    /// the step range of vtable +0x258 is 0). From <paramref name="self"/> to <paramref name="target"/> (whole cells):
+    /// with a step distance <paramref name="step"/> beyond the maximum, vtable +0x258). From <paramref name="self"/> to
+    /// <paramref name="target"/> (whole cells):
     /// <list type="number">
     /// <item>closer than (min − 1 − T)² (when min − 1 is not 0): out of range (too close);</item>
     /// <item>within (T + 1 + A)², the two bodies touching: in range;</item>
-    /// <item>beyond (max − 1 + T)²: out of range;</item>
+    /// <item>beyond (max − 1 + T)²: out of range, unless there is a step distance S and it lies within
+    /// (max − 1 + S + T)² (0x141dd9439): then the action steps the rest when the stepped point's terrain lets it
+    /// (0x141d1d4f0, 0x141d1d070, 0x141dfc230; not replayed: in range);</item>
     /// <item>else in range when the cells are the same, when T ≥ max − 1, when the skill needs no line of sight, or when
     /// the terrain line from self to target is clear (0x141d1d4f0); a blocked line still counts when the point where it
     /// is blocked lies within T of the target.</item>
@@ -69,7 +110,8 @@ public static class Poe2ClientReach
     /// <param name="lineBlockedAt">The first blocked cell of the terrain line from self to target, null when clear; null
     /// to treat the line as clear (the server does not have the client's line test, 0x141d1d4f0).</param>
     public static bool InRange((int X, int Y) self, (int X, int Y) target, int minimumDistance, int maximumDistance,
-        Body attacker, Body targetBody, bool needsLineOfSight = true, Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? lineBlockedAt = null)
+        Body attacker, Body targetBody, bool needsLineOfSight = true, Func<(int X, int Y), (int X, int Y), (int X, int Y)?>? lineBlockedAt = null,
+        int step = 0)
     {
         int min1 = Math.Min(Math.Max(minimumDistance, 1) - 1, MaxParameter);
         int max1 = Math.Min(Math.Max(maximumDistance, 1) - 1, MaxParameter);
@@ -80,7 +122,11 @@ public static class Poe2ClientReach
         long touch = t + 1 + a;
         if (d2 <= touch * touch) return true;
         long hi = max1 + t;
-        if (d2 > hi * hi) return false;
+        if (d2 > hi * hi)
+        {
+            long stepped = max1 + step + t;
+            return step != 0 && d2 <= stepped * stepped;
+        }
         if (d2 == 0 || t >= max1 || !needsLineOfSight || lineBlockedAt is null) return true;
         if (lineBlockedAt(self, target) is not { } blocked) return true;
         long bx = target.X - blocked.X, by = target.Y - blocked.Y;
@@ -98,7 +144,8 @@ public static class Poe2ClientReach
     }
 
     /// <summary>The farthest whole-cell distance (centre to centre) at which <see cref="InRange"/> holds on a clear line:
-    /// the larger of max − 1 + T and A + T + 1.</summary>
-    public static int Reach(int maximumDistance, Body attacker, Body target) =>
-        Math.Max(Math.Min(Math.Max(maximumDistance, 1) - 1, MaxParameter) + target.TargetingSize, target.TargetingSize + 1 + attacker.Size);
+    /// the larger of max − 1 + T (+ the step distance) and A + T + 1.</summary>
+    public static int Reach(int maximumDistance, Body attacker, Body target, int step = 0) =>
+        Math.Max(Math.Min(Math.Max(maximumDistance, 1) - 1, MaxParameter) + target.TargetingSize + Math.Max(0, step),
+            target.TargetingSize + 1 + attacker.Size);
 }

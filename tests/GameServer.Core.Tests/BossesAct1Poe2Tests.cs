@@ -96,7 +96,7 @@ public class BossesAct1Poe2Tests
     public void Summons_name_adds_the_Gateway_places_and_multi_form_fights_their_next_form()
     {
         foreach (var (keys, script) in Act1BossScripts.All)
-            foreach (var move in script.Phases.SelectMany(p => p.Moves).Where(m => m.Shape == BossShape.Summon))
+            foreach (var move in script.Phases.SelectMany(p => p.Moves).Where(m => m.Variety is not null))
                 Assert.True(script.Adds.Any(a => a.Variety == move.Variety), $"{keys[0]}: {move.Variety}");
         var scripts = Scripts();
         Assert.Equal(Act1BossScripts.PutridWolf, scripts[Act1BossScripts.Geonor].NextVariety);
