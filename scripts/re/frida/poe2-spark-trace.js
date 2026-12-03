@@ -10,8 +10,9 @@
 //                corridor +0x6d4 / +0x6dc, and the projectile's cell (entity +0x430 → +0x98 → +0x444).
 //   0x141b23500  a leg's move (this, &cell, …): k "leg", the cell it goes to, for Spark's clones only.
 //   0x141bdcd50  a leg's arrival (the next leg is chosen here): k "arrive", the projectile's cell then and the heading.
-//   0x141b2992d  the spawn reads the caster's Actor +0x1e8..+0x1f4 (r15): k "actor_spread" (float a, int override deg,
-//                int, int); the fan's step is atan(a × (1 + spread%) / distance) clamped (0x141b15b40).
+//   0x141b2992d  the spawn reads the caster's Actor +0x1e8..+0x1f4 (r15): k "actor_spread". Despite the name this is the
+//                Actor's attached-object contact handle (0x141b1f480), not the fan's width: the fan's width is the
+//                action's (0x141b29270 → vtable +0xa30, 60 or total_projectile_spread_angle_override; Poe2Projectiles).
 //   0x141b35abb  the fan has stored its step (radians at [rsp+0x150]) and the count (ebx): k "fan".
 // Floats are given as numbers and as their bits (…Bits) so the server's single-precision port can be compared exactly.
 // One JSON line per event: k, t (microseconds, QueryPerformanceCounter), now (Date.now(), ms, for the Gateway's log).

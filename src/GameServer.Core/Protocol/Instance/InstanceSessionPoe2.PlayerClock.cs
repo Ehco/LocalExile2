@@ -34,6 +34,19 @@ public sealed partial class InstanceSessionPoe2
         return t.Contacts;
     }
 
+    /// <summary>
+    /// Where the contact of the clip the client plays for <paramref name="effectId"/> is (the event's model-space x, y:
+    /// player-clips.json "contactAt"), or null when the data has none (a file written before it, or clips that may play
+    /// put it in different places). The projectiles of a skill with projectile_uses_contact_position start there
+    /// (<see cref="Poe2Projectiles.Fire"/>).
+    /// </summary>
+    private (float X, float Y)? PlayerContactAt(string? effectId, double seconds)
+    {
+        if (effectId is null) return null;
+        var (t, _) = PlayerClips.Contact(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, seconds);
+        return t?.ContactAt is { } p ? (p.X, p.Y) : null;
+    }
+
     // The first contact, or the share of the action time the earlier rule used.
     private double PlayerContact(string? effectId, uint skillId, double seconds, double share) =>
         PlayerContacts(effectId, skillId, seconds) is [var first, ..] ? first : seconds * share;
