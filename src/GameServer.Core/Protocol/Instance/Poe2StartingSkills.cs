@@ -76,12 +76,35 @@ public static class Poe2StartingSkills
         [.. WeaponStats(UnarmedMinimumDamage, UnarmedMaximumDamage(row), UnarmedAttackMs, UnarmedAttackDistance),
             (MainHandTotalBaseAttackDurationMs, UnarmedAttackMs)];
 
-    /// <summary>The main hand's final stats: the weapon's when it has values, else unarmed.</summary>
-    public static IReadOnlyList<(uint Key, int Value)> MainHandStats(Poe2Classes.Row row, Poe2Items.ItemType? weapon) =>
-        weapon?.Weapon is { } v
-            ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range), (MainHandTotalBaseAttackDurationMs, v.AttackMs),
-                (MainHandWeaponType, weapon.Wieldable ?? 0)]
-            : UnarmedStats(row);
+    /// <summary>The main hand's final stats: the weapon's when it has values, else unarmed; with a weapon in the off hand
+    /// its timing and reach too (<see cref="OffHandStats"/>).</summary>
+    public static IReadOnlyList<(uint Key, int Value)> MainHandStats(Poe2Classes.Row row, Poe2Items.ItemType? weapon,
+        Poe2Items.ItemType? offHand = null) =>
+        [
+            .. weapon?.Weapon is { } v
+                ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range), (MainHandTotalBaseAttackDurationMs, v.AttackMs),
+                    (MainHandWeaponType, weapon.Wieldable ?? 0)]
+                : UnarmedStats(row),
+            .. OffHandStats(offHand),
+        ];
+
+    /// <summary>
+    /// The off hand's attack timing and reach, for a weapon in the off hand (a dual-wielded pair; a shield or a focus has
+    /// no weapon values and gives none): off_hand_base_weapon_attack_duration_ms, off_hand_total_base_attack_duration_ms
+    /// and off_hand_maximum_attack_distance (<see cref="Poe2AttackTime"/>). An attack both hands can use and whose clip key
+    /// names no hand is timed by the off hand when its sequence is odd (0x141a4ef50; the player's 0x1c8 carries 0xffff),
+    /// and without these stats the client found a 0 base and asked for 1.0 s. The off hand's damage is not sent (the
+    /// server's hits are the main hand's).
+    /// </summary>
+    public static IReadOnlyList<(uint Key, int Value)> OffHandStats(Poe2Items.ItemType? offHand) =>
+        offHand?.Weapon is { } o
+            ? [(Poe2AttackTime.OffHandBaseWeaponAttackDurationStat, o.AttackMs), (Poe2AttackTime.OffHandTotalBaseAttackDurationStat, o.AttackMs),
+                (Poe2AttackTime.OffHandMaximumAttackDistanceStat, o.Range)]
+            : [];
+
+    /// <summary>The off hand's stat keys (<see cref="OffHandStats"/>): an equipment change sends each, 0 when gone.</summary>
+    public static readonly uint[] OffHandKeys =
+        [Poe2AttackTime.OffHandBaseWeaponAttackDurationStat, Poe2AttackTime.OffHandTotalBaseAttackDurationStat, Poe2AttackTime.OffHandMaximumAttackDistanceStat];
 
     /// <summary>An attack's final stats as a main hand's: damage, attack time (ms) and reach (cells). Monsters' attacks
     /// carry them too.</summary>
@@ -101,14 +124,14 @@ public static class Poe2StartingSkills
 
     /// <summary>The attack (Punch unarmed, Default Attack with a weapon) with the main hand's values, the dodge roll, and
     /// with a weapon its own basic attack (<see cref="WeaponAttackId"/>), for the player's Actor.</summary>
-    public static IReadOnlyList<GrantedSkillPoe2> For(Poe2Classes.Row row, Poe2Items.ItemType? weapon = null) =>
+    public static IReadOnlyList<GrantedSkillPoe2> For(Poe2Classes.Row row, Poe2Items.ItemType? weapon = null, Poe2Items.ItemType? offHand = null) =>
     [
         weapon?.Weapon is null
-            ? new(PunchId, PunchEffectsPerLevelRow, PunchStatSetsPerLevelRow, MainHandStats(row, weapon))
-            : new(PunchId, DefaultAttackEffectsPerLevelRow, DefaultAttackStatSetsPerLevelRow, MainHandStats(row, weapon)),
+            ? new(PunchId, PunchEffectsPerLevelRow, PunchStatSetsPerLevelRow, MainHandStats(row, weapon, offHand))
+            : new(PunchId, DefaultAttackEffectsPerLevelRow, DefaultAttackStatSetsPerLevelRow, MainHandStats(row, weapon, offHand)),
         new(DodgeRollId, DodgeRollEffectsPerLevelRow, DodgeRollStatSetsPerLevelRow, InstanceSessionPoe2.DodgeRollRecordStats),
         .. weapon is { Weapon: not null, Attack: { } attack }
-            ? new GrantedSkillPoe2[] { new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow, MainHandStats(row, weapon), WeaponSetOneSource) }
+            ? new GrantedSkillPoe2[] { new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow, MainHandStats(row, weapon, offHand), WeaponSetOneSource) }
             : [],
         .. Granted(weapon) is { } granted ? new[] { granted } : [],
     ];

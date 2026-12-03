@@ -84,17 +84,16 @@ public sealed partial class InstanceSessionPoe2
     // ---- Dispatch ----------------------------------------------------------------------------------------------------
 
     /// <summary>The time a use's action takes, in seconds: a spell's cast time (base_spell_cast_time_ms of its main set,
-    /// else GrantedEffects CastTime), an attack's weapon time plus total_attack_time_+_ms over the level's
-    /// AttackSpeedMultiplier; 0.5 s without either (ours).</summary>
+    /// else GrantedEffects CastTime), an attack's weapon time over its record's attack speed (the level's
+    /// AttackSpeedMultiplier and the supports', <see cref="AttacksPoe2.AttackSeconds"/>) plus total_attack_time_+_ms;
+    /// 0.5 s without either (ours).</summary>
     internal static double ActionSeconds(Poe2Gems.Effect? effect, Poe2Gems.Combat? combat, AttackPoe2? weapon)
     {
         int cast = BaseCastMs(effect, combat);
         bool attack = effect?.Is("Attack") == true || (effect?.Is("Spell") != true && weapon is not null);
-        if (attack && weapon is { } w)
-        {
-            double ms = w.AttackMs + (combat?.AddedAttackMs ?? 0);
-            return ms / Math.Max(0.1, 1 + (combat?.AttackSpeed ?? 0) / 100.0) * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
-        }
+        // An attack: the main hand's time as the client asks for it (Poe2AttackTime; the off hand's choice is the
+        // session's, PlayerAttackClock).
+        if (attack && weapon is { } w) return AttacksPoe2.AttackSeconds(w.AttackMs, combat);
         // K4: the supports' attack / cast speed (Poe2Gems.Combat.ActionTimeMultiplier, 1 without supports).
         return (cast > 0 ? cast / 1000.0 : weapon is { } any ? any.AttackMs / 1000.0 : 0.5) * (combat?.ActionTimeMultiplier ?? 1);
     }
