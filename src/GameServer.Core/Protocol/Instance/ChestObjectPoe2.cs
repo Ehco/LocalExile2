@@ -73,11 +73,32 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     /// <summary>The index of a component in the blob (what a component update 0x2f9 names); -1 without it.</summary>
     public int ComponentIndex(string component) => Components.ToList().IndexOf(component);
 
-    /// <summary>The chest opened: bit 0 set, and its StateMachine's <c>open</c> state (CampsiteChest, HagCauldron) at 1.</summary>
+    /// <summary>The .ot chain's per_player_quest_flag_state rules (state, value, flag): the states they name follow the
+    /// player's flags, not the opening (<see cref="ForFlags"/>).</summary>
+    public IReadOnlyList<(string State, int Value, string Flag)> StateRules { get; init; } = [];
+
+    /// <summary>The chest opened: bit 0 set, and its StateMachine's <c>open</c> state at 1 when that is the server's own
+    /// (CampsiteChest's and BlacksmithChest's define_shared_checkpoint_state). A rule's state is left to the flags: Una's
+    /// Lute Box's <c>open</c> is UnaLuteQuestDeliveredLute's (Lutebox.ot), and its
+    /// <c>on_or_create_state_open_1</c> jumps to the end of the open clip (Delay 0.01, PlayAnimation( open ),
+    /// GoToAnimationEnd, PauseAnimation): set by the opening, it cut the lid's animation (S→C 0x1e4) short.</summary>
     public ChestObjectPoe2 Open() => this with
     {
         Opened = true,
-        States = [.. States.Select(s => s.Name == "open" ? (s.Name, 1) : s)],
+        States = [.. States.Select(s => s.Name == "open" && !StateRules.Any(r => r.State == s.Name) ? (s.Name, 1) : s)],
+    };
+
+    /// <summary>The StateMachine's .ot defaults, by state name (the type's sharedStates).</summary>
+    public IReadOnlyList<(string Name, int Value)> StateDefaults { get; init; } = [];
+
+    /// <summary>The chest with its rule states for a player with these flags: each named state at its .ot default
+    /// unless a rule's flag is set (a later rule wins).</summary>
+    public ChestObjectPoe2 ForFlags(IReadOnlySet<string> flags) => StateRules.Count == 0 ? this : this with
+    {
+        States = [.. States.Select(s => StateRules.Any(r => r.State == s.Name)
+            ? (s.Name, StateRules.LastOrDefault(r => r.State == s.Name && flags.Contains(r.Flag)) is { Flag: not null } r ? r.Value
+                : StateDefaults.FirstOrDefault(d => d.Name == s.Name).Value)
+            : s)],
     };
 
     /// <summary>The Chest component's 3 bytes (reader 0x141dc50d0).</summary>

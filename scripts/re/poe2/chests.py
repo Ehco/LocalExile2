@@ -95,6 +95,10 @@ def main():
              "rarity": rarity, "objectSize": int(size) if size and size.isdigit() else 1,
              "opensDestroys": fields.get("opening_destroys", "false").lower() == "true",
              "sharedStates": m["shared_states"]}
+        # The per_player_quest_flag_state rules (Una's Lute Box: open 1 with UnaLuteQuestDeliveredLute): those states
+        # follow the player's flags, not the opening (ChestObjectPoe2.Open / ForFlags).
+        if m["quest_flag_states"]:
+            e["questFlagStates"] = m["quest_flag_states"]
         # A row whose Id has an .ot of its own with other components than InheritsFrom's (HagCauldron: its .ot adds a
         # StateMachine, its InheritsFrom is Chest): which one the register's entry builds is not known.
         if base != type_id and type_id in files:

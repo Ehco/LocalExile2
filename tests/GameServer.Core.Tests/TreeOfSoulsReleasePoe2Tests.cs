@@ -109,23 +109,45 @@ public class TreeOfSoulsReleasePoe2Tests
         var released = new HashSet<string> { Released };
 
         var tree = placed.Single(o => o.TypePath == InTree).ForFlags(none);
-        Assert.True(tree.UpdatesInPlace);
+        Assert.True(tree.UpdatesInPlace(tree.ForFlags(released), [Released]));
         Assert.Equal(1, tree.TransitionState);
         // The tree one's Transitionable (index 6) to 2: on_transition plays idle_tree_descend_01 and the ReleaseSin interlude.
         var update = Assert.Single(InstanceSessionPoe2.InPlaceUpdates(0x1234, tree, tree.ForFlags(released)));
         Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(0x1234, 6, [2]), update);
 
         var fallen = placed.Single(o => o.TypePath == Fallen).ForFlags(none);
-        Assert.True(fallen.UpdatesInPlace);
         var after = fallen.ForFlags(released);
+        Assert.True(fallen.UpdatesInPlace(after, [Released]));
         Assert.Equal(1, after.State("released"));
-        Assert.Equal(1, after.TransitionState);   // no transition flag: only the state rule moves
-        // The fallen one's StateMachine (index 7): on_state_released_1 shows him descending and lying down.
-        update = Assert.Single(InstanceSessionPoe2.InPlaceUpdates(0x1235, fallen, after));
-        Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(0x1235, 7, after.StateMachineData()), update);
+        // The release is his transition too (on_transition: SetStateTo( released, 1 )).
+        Assert.Equal((1, 2), (fallen.TransitionState, after.TransitionState));
+        // The fallen one's StateMachine (index 7): on_state_released_1 shows him descending and lying down; then his
+        // Transitionable (index 6).
+        Assert.Equal([InstanceProgressionPoe2.ComponentUpdate(0x1235, 7, after.StateMachineData()), InstanceProgressionPoe2.ComponentUpdate(0x1235, 6, [2])],
+            InstanceSessionPoe2.InPlaceUpdates(0x1235, fallen, after));
 
         // Nothing changes, nothing is sent; other types are still created again.
         Assert.Empty(InstanceSessionPoe2.InPlaceUpdates(0x1235, after, after));
-        Assert.False(placed.Single(o => o.TypePath == Farrow).UpdatesInPlace);
+        var farrow = placed.Single(o => o.TypePath == Farrow);
+        Assert.False(farrow.UpdatesInPlace(farrow.WithState("activated", 1), [Released]));
+    }
+
+    [Fact]
+    public void After_the_release_the_fallen_one_is_created_transitioned_so_he_is_drawn()
+    {
+        // create_untransitioned is the only event that hides him and no later create event shows him again: a visit
+        // after the release creates him transitioned (create_transitioned does not hide him) with released 1
+        // (create_state_released_1: idle_laying_01, untargetable).
+        var fallen = Placed(Rows, []).Single(o => o.TypePath == Fallen);
+        var later = fallen.ForFlags(new HashSet<string> { Released });
+        Assert.Equal(((byte)2, (int?)1, (int?)1), (later.TransitionState, later.State("released"), later.State("visible")));
+        // Transitionable's u8, before the StateMachine's 6 bytes (2 states, 0 timers, 1 02, 1 02) and the tasks byte.
+        Assert.Equal(Convert.FromHexString("02" + "0200" + "0102" + "0102" + "00"), later.Blob()[^8..]);
+
+        // "The Wound" (TreeOfSoulsReturnToUnaInClearfell): only visible moves, which only create_state_released_1's
+        // IfState( visible, 0 … DisableRendering ) acts on: created again, not in place.
+        var gone = new HashSet<string> { Released, "TreeOfSoulsReturnToUnaInClearfell" };
+        Assert.False(later.UpdatesInPlace(later.ForFlags(gone), ["TreeOfSoulsReturnToUnaInClearfell"]));
+        Assert.Equal(0, later.ForFlags(gone).State("visible"));
     }
 }
