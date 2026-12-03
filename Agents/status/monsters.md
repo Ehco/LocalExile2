@@ -139,7 +139,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   attempt's hits and adds, the bosses' adds are generated with the monsters (Beira's wolves rise one per contact of her
   summon clip and revive at her revive wave; her spike fields create their IceSpike objects server-side at the points
   the GeometryTrigger data gives, built and unit-tested, not yet seen live (`Game_POE2_SPAWNED_OBJECTS`); her shards and
-  spears are still not drawn live), and one scale
+  spears are still not drawn live). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
+  does (the line shape, the random direction, the jitter, the retrying placement) and use the part there: the Miller's
+  ten Drowned, the Rust King's ring of seventeen soldiers, the Brambleghast's volatile-tree spawners, and the parts the
+  client draws (the Brambleghast's vine cascade, Candlemass's candles, Asinia's mortars) started with S→C `0x1f9`
+  (`Game_POE2_BOSS_TRIGGERED_PARTS`, on); not yet seen live. Per boss and skill:
+  [poe2-act1-bosses.md](../docs/poe2-act1-bosses.md). One scale
   sets boss damage
   (`Game_POE2_BOSS_DAMAGE_SCALE`, default 0.5; Path of Building PoE2 confirms base damage ignores the attack time).
   Emerge monsters (the Mud Burrow's larvae) wait hidden or in their burrows and rise when the player comes within 24
