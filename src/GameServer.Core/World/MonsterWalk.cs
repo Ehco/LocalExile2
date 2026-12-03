@@ -49,9 +49,84 @@ public sealed class MonsterWalk
     public bool Walking { get; private set; }
     public (int X, int Y) Direction { get; private set; }
 
+    /// <summary>How the client turns a direction into the Move's aim: Actor own cell + floor(direction × 0.092)
+    /// (0x1421a36c0, constant 0x143622a04, floor 0x140168860): 180 units is 16 cells.</summary>
+    public const float UnitsToCells = 0.092f;
+
+    /// <summary>The client's re-path timer for an object without a Player component (Actor +0x3dc, set to 0.25 s by
+    /// 0x141e50b10, 0x141e50c3a: 0x143622afc): it aims the Move again from where the object got to.</summary>
+    public const double RepathSeconds = 0.25;
+
+    /// <summary>
+    /// The client's own path search for this object, when set (PORTING-POE2.md, "The client's monster path search"):
+    /// given the time, the cell it walks from and the Move's aim, the waypoints the client walks (start first; empty: it
+    /// stands). With it, a walking estimate is the client's walk: every direction move the server sends re-paths at
+    /// once from the object's cell to cell + the direction (<see cref="UnitsToCells"/>), and again every
+    /// <see cref="RepathSeconds"/> from where it got to; between, it walks the path's waypoints at <see cref="Speed"/>
+    /// and stands at a path's end (a short path, round a wall or a body). The server's leg (<see cref="To"/>,
+    /// <see cref="Arrive"/>) stays its own plan: when the stop goes out the estimate stands where the client's walk got to.
+    /// </summary>
+    public Func<double, (int X, int Y), (int X, int Y), IReadOnlyList<(int X, int Y)>>? ClientPath { get; set; }
+
+    // The client's walk since the last direction move: each re-path's time, position, path and speed.
+    private readonly record struct Plan(double T, double X, double Y, IReadOnlyList<(int X, int Y)> Path, double Speed);
+    private readonly List<Plan> _plans = [];
+
+    private bool Simulating => _plans.Count > 0;
+
+    private static (int X, int Y) CellOf(double x, double y) => ((int)Math.Round(x), (int)Math.Round(y));
+
+    // The client's aim from its cell: the direction turned into cells.
+    private (int X, int Y) AimFrom((int X, int Y) cell) =>
+        (cell.X + (int)MathF.Floor(Direction.X * UnitsToCells), cell.Y + (int)MathF.Floor(Direction.Y * UnitsToCells));
+
+    private Plan PlanAt(double t, double x, double y)
+    {
+        var cell = CellOf(x, y);
+        return new(t, x, y, ClientPath!(t, cell, AimFrom(cell)), Speed);
+    }
+
+    // Starts the client's walk again from (x, y) at `now` (a direction move went out, or the object was put elsewhere).
+    private void Replan(double x, double y, double now)
+    {
+        _plans.Clear();
+        if (ClientPath is not null && Walking && Direction != (0, 0)) _plans.Add(PlanAt(now, x, y));
+    }
+
+    // Where a plan's walk has the object `dt` seconds on: along its waypoints at its speed, standing at the last.
+    private static (double X, double Y) Along(Plan plan, double dt)
+    {
+        double left = Math.Max(0, dt) * plan.Speed, x = plan.X, y = plan.Y;
+        for (int k = 1; k < plan.Path.Count; k++)
+        {
+            var (wx, wy) = plan.Path[k];
+            double sx = wx - x, sy = wy - y, seg = Math.Sqrt(sx * sx + sy * sy);
+            if (left <= seg) return seg <= 0 ? (x, y) : (x + sx * left / seg, y + sy * left / seg);
+            left -= seg;
+            (x, y) = (wx, wy);
+        }
+        return (x, y);
+    }
+
+    // The client's walk at `now`: the re-paths due by then are made (lazily, once each), then the last one walked on.
+    private (double X, double Y) Simulated(double now)
+    {
+        while (now >= _plans[^1].T + RepathSeconds)
+        {
+            var last = _plans[^1];
+            double t = last.T + RepathSeconds;
+            var (x, y) = Along(last, RepathSeconds);
+            _plans.Add(PlanAt(t, x, y));
+        }
+        for (int k = _plans.Count - 1; k >= 0; k--)
+            if (_plans[k].T <= now) return Along(_plans[k], now - _plans[k].T);
+        return (_plans[0].X, _plans[0].Y);
+    }
+
     /// <summary>Where the estimate has the object at <paramref name="now"/>, in fractional cells.</summary>
     public (double X, double Y) Position(double now)
     {
+        if (Walking && Simulating) return Simulated(now);
         if (now >= Arrive || Arrive <= Start) return (To.X, To.Y);
         double t = Math.Max(0, (now - Start) / (Arrive - Start));
         return (_fromX + (To.X - _fromX) * t, _fromY + (To.Y - _fromY) * t);
@@ -65,7 +140,11 @@ public sealed class MonsterWalk
     }
 
     /// <summary>Moves the timers on by <paramref name="seconds"/> (the client was paused).</summary>
-    public void Shift(double seconds) => (Start, Arrive, _lastSent) = (Start + seconds, Arrive + seconds, _lastSent + seconds);
+    public void Shift(double seconds)
+    {
+        (Start, Arrive, _lastSent) = (Start + seconds, Arrive + seconds, _lastSent + seconds);
+        for (int k = 0; k < _plans.Count; k++) _plans[k] = _plans[k] with { T = _plans[k].T + seconds };
+    }
 
     // Where Drift was last brought up to date.
     private (double X, double Y)? _driftAt;
@@ -101,10 +180,12 @@ public sealed class MonsterWalk
         {
             var cell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
             (_fromX, _fromY, To, Start, Arrive) = (position.X, position.Y, cell, now, now);
+            if (Simulating) Replan(position.X, position.Y, now);
             return;
         }
         double dx = To.X - position.X, dy = To.Y - position.Y;
         (_fromX, _fromY, Start, Arrive) = (position.X, position.Y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
+        if (Simulating) Replan(position.X, position.Y, now);
     }
 
     /// <summary>
@@ -123,6 +204,7 @@ public sealed class MonsterWalk
             (_fromX, _fromY, Start, Arrive) = (x, y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
         }
         else (_fromX, _fromY, To, Start, Arrive) = (x, y, cell, now, now);
+        if (Simulating) Replan(x, y, now);
         (Drift, _driftAt) = (0, (x, y));
     }
 
@@ -131,6 +213,7 @@ public sealed class MonsterWalk
     {
         TrackDrift(now);
         (_fromX, _fromY, To, Start, Arrive, Walking) = (cell.X, cell.Y, cell, now, now, false);
+        _plans.Clear();
         _driftAt = (cell.X, cell.Y);
     }
 
@@ -148,6 +231,13 @@ public sealed class MonsterWalk
     {
         if (!Walking || now < Arrive) return null;
         TrackDrift(now);
+        if (Simulating)
+        {
+            // The client stops where its own walk got to (a stop never moves the object).
+            var (x, y) = Simulated(now);
+            (_fromX, _fromY, To, Start, Arrive) = (x, y, CellOf(x, y), now, now);
+            _plans.Clear();
+        }
         Walking = false;
         return new Order(0, 0, To.X, To.Y);
     }
@@ -167,6 +257,7 @@ public sealed class MonsterWalk
         bool turned = Math.Abs(direction.Item1 - Direction.X) + Math.Abs(direction.Item2 - Direction.Y) >= TurnThreshold;
         if (Walking && !turned && now - _lastSent < correction - 1e-9) return null;
         (Walking, Direction, _lastSent) = (true, direction, now);
+        Replan(x, y, now);
         return new Order(direction.Item1, direction.Item2, at.Item1, at.Item2);
     }
 }

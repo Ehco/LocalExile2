@@ -87,12 +87,179 @@ class ClientObject:
         self.dx, self.dy, self.speed = float(dx), float(dy), speed
 
 
+ECHO = re.compile(r"=> 0x64 move echo ([0-9A-F]+) object 0x([0-9a-fA-F]+)")
+AREA = re.compile(r"=> 0x1e area 0x([0-9a-f]+) seed (\d+)")
+UNITS_TO_CELLS = 0.092     # 0x1421a36c0 (0x143622a04): a direction in world units to cells, floored
+REPATH_SECONDS = 0.25      # Actor +0x3dc for an object without a Player component (0x141e50b10)
+
+
+def compact_ints(b):
+    """Signed compact ints (InstanceProtocol.CompactInt)."""
+    out, i = [], 0
+    while i < len(b):
+        c = b[i]
+        if c < 0x80:
+            v, n = c & 0x7f, 1
+            v = v - 0x80 if v >= 0x40 else v
+        elif c < 0xc0:
+            v, n = ((c & 0x3f) << 8) | b[i + 1], 2
+            v = v - 0x4000 if v >= 0x2000 else v
+        elif c < 0xe0:
+            v, n = ((c & 0x1f) << 16) | (b[i + 1] << 8) | b[i + 2], 3
+            v = v - 0x200000 if v >= 0x100000 else v
+        elif c < 0xf0:
+            v, n = ((c & 0x0f) << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3], 4
+            v = v - 0x8000000 if v >= 0x4000000 else v
+        else:
+            v, n = int.from_bytes(b[i + 1:i + 5], "big", signed=True), 5
+        out.append(v)
+        i += n
+    return out
+
+
+class PathObject:
+    """--model path: what the client does with a 0x64 for a monster, its Move walked along its own path (PORTING-POE2.md,
+    "The client's monster path search"; MonsterWalk.ClientPath): a direction move snaps the object from 46 cells, bends
+    the direction towards the sent cell + the sent vector when the object is on another cell (0x142159271), and re-paths
+    at once from the object's cell to the cell + floor(direction x 0.092) (0x141e5e000 -> 0x141e50b10); the 0.25 s timer
+    re-paths again from where it got to (0x141e5e7e0). Between, it walks the waypoints at its speed and stands at the
+    path's end. The paths are the client's own search run under the emulator (pathfind_vectors.py)."""
+
+    def __init__(self, x, y, size, finder):
+        self.x, self.y, self.size, self.finder = float(x), float(y), size, finder
+        self.dir, self.plans = (0, 0), []
+
+    def _plan(self, t, x, y, speed):
+        cell = (round(x), round(y))
+        aim = (cell[0] + math.floor(self.dir[0] * UNITS_TO_CELLS), cell[1] + math.floor(self.dir[1] * UNITS_TO_CELLS))
+        self.plans.append((t, x, y, self.finder(t, cell, aim, self.size), speed))
+
+    @staticmethod
+    def _along(plan, dt):
+        t0, x, y, wps, speed = plan
+        left = max(0.0, dt) * speed
+        for wx, wy in wps[1:]:
+            seg = math.hypot(wx - x, wy - y)
+            if left <= seg:
+                return (x + (wx - x) * left / seg, y + (wy - y) * left / seg) if seg > 0 else (x, y)
+            left -= seg
+            x, y = wx, wy
+        return (x, y)
+
+    def at(self, t):
+        if not self.plans:
+            return (self.x, self.y)
+        while t >= self.plans[-1][0] + REPATH_SECONDS:
+            last = self.plans[-1]
+            x, y = self._along(last, REPATH_SECONDS)
+            self._plan(last[0] + REPATH_SECONDS, x, y, last[4])
+        for p in reversed(self.plans):
+            if p[0] <= t:
+                return self._along(p, t - p[0])
+        return (self.plans[0][1], self.plans[0][2])
+
+    def move(self, t, dx, dy, x, y, speed):
+        cx, cy = self.at(t)
+        self.plans = []
+        self.x, self.y = cx, cy
+        if dx == 0 and dy == 0:
+            self.dir = (0, 0)
+            return
+        if math.hypot(x - cx, y - cy) >= SNAP_CELLS:
+            self.x, self.y = float(x), float(y)
+        elif (round(cx), round(cy)) != (x, y):
+            dx = int((x + 0.5) * UNITS_PER_CELL + dx - (cx + 0.5) * UNITS_PER_CELL)
+            dy = int((y + 0.5) * UNITS_PER_CELL + dy - (cy + 0.5) * UNITS_PER_CELL)
+        self.dir = (dx, dy)
+        self._plan(t, self.x, self.y, speed)
+
+    def put(self, t, x, y):
+        """The object is known to be on (x, y) at t (a press on it): it walks on from there."""
+        self.at(t)
+        speed = self.plans[-1][4] if self.plans else 0
+        self.plans, self.x, self.y = [], float(x), float(y)
+        if self.dir != (0, 0) and speed:
+            self._plan(t, self.x, self.y, speed)
+
+
+def path_model(path):
+    """The walk grids, sizes and player positions --model path needs, per connection: the capture (data/walkability)
+    on whose walkable cells most of its spawns stand, the MonsterVarieties ObjectSize of each spawn, and the player's
+    cells from its echoed 0x64 (the object that moves and is no spawn)."""
+    import json
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import pathfind_vectors as pv
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    data = os.environ.get("LOCALEXILE_DATA", os.path.join(repo, "data"))
+    sizes = {}
+    for f in ("monster-varieties.json", "monster-varieties-later.json"):
+        p = os.path.join(data, "poe2", f)
+        if os.path.exists(p):
+            for v in json.load(open(p, encoding="utf-8")):
+                sizes[v["id"]] = v.get("objectSize", 0)
+    grids = {}
+    folder = os.path.join(data, "walkability")
+    for f in os.listdir(folder):
+        if f.endswith("_seed1.bin"):
+            meta = json.load(open(os.path.join(folder, f[:-4] + ".json")))
+            grids[f[:-10]] = (open(os.path.join(folder, f), "rb").read(), meta["w"], meta["h"])
+    spawns, echoes = defaultdict(list), defaultdict(lambda: defaultdict(int))
+    for raw in open(path, encoding="utf-8", errors="replace"):
+        m = LINE.match(raw.rstrip("\n"))
+        if not m:
+            continue
+        peer, rest = m.group(5), m.group(6)
+        if (s := TRACE_SPAWN.search(rest)):
+            spawns[peer].append((int(s.group(1)), int(s.group(2)), int(s.group(3)), s.group(4)))
+        elif (s := ECHO.search(rest)):
+            echoes[peer][int(s.group(2), 16)] += 1
+    per_peer = {}
+    for peer, ss in spawns.items():
+        def score(g):
+            cells, w, h = grids[g]
+            return sum(1 for _, x, y, _ in ss if 0 <= x < w and 0 <= y < h and cells[y * w + x] >= 1)
+        name = max(grids, key=score)
+        cells, w, h = grids[name]
+        largest = max([3, 5] + [sizes.get(t, 0) + 1 for _, _, _, t in ss])
+        tr = pv.terrain(cells, w, h, largest, keep=True)
+        ids = {oid for oid, _, _, _ in ss}
+        player = max((o for o in echoes[peer] if o not in ids), key=lambda o: echoes[peer][o], default=None)
+        per_peer[peer] = dict(grid=name, tr=tr, player=player, sizes={oid: sizes.get(t, 0) for oid, _, _, t in ss}, cells=[])
+        print(f"{peer}: {name}, {len(ss)} spawns ({score(name)} on walkable cells), player 0x{player or 0:x}, largest body {largest}")
+    return pv, per_peer
+
+
 def replay(path, model, speed_factor, anchor=False):
     """anchor: what the server does since it takes each targeted press's cell as the monster's position
     (InstanceSessionPoe2.AnchorOnUse): each sample is measured first, then the estimate is moved onto the client's cell,
     and the later replayed estimate keeps that offset (the server then walks it from there at the same speed) until a
     spawn, teleport or resync. A log written with the anchor on carries "anchor" trace lines instead."""
     objects, types, samples = {}, {}, []
+    pv = peers = None
+    if model == "path":
+        pv, peers = path_model(path)
+
+    def make(peer, oid, x, y):
+        if model == "server":
+            return Estimate(x, y)
+        if model == "client":
+            return ClientObject(x, y)
+        info = peers.get(peer)
+        if info is None:   # a connection without spawns (the town's pet): the straight walk
+            return ClientObject(x, y)
+
+        def finder(t, cell, aim, size):
+            bodies = []
+            cells = info["cells"]
+            k = len(cells) - 1
+            while k >= 0 and cells[k][0] > t:
+                k -= 1
+            if k >= 0:   # the player's body (Character.ot: object_size 0, secondary 4), an enemy
+                bodies.append({"x": cells[k][1], "y": cells[k][2], "size": 0, "secondary": 4, "team": 1})
+            out = pv.search(info["tr"], cell, aim, size, bodies)
+            return [tuple(p) for p in reversed(out["path"])]
+        return PathObject(x, y, info["sizes"].get(oid, 0), finder)
     last_move = {}
     offset = {}
     conn = None
@@ -107,7 +274,7 @@ def replay(path, model, speed_factor, anchor=False):
             conn = peer
         if (s := TRACE_SPAWN.search(rest)):
             oid, x, y = int(s.group(1)), int(s.group(2)), int(s.group(3))
-            objects[oid] = Estimate(x, y) if model == "server" else ClientObject(x, y)
+            objects[oid] = make(peer, oid, x, y)
             types[oid] = s.group(4)
             offset.pop(oid, None)
             continue
@@ -135,9 +302,14 @@ def replay(path, model, speed_factor, anchor=False):
                 e = objects.setdefault(oid, Estimate(ax, ay))
                 e.fx, e.fy, e.to, e.start, e.arrive = px, py, to, t, t + inn
             else:
-                c = objects.setdefault(oid, ClientObject(ax, ay))
+                c = objects.get(oid) or objects.setdefault(oid, make(peer, oid, ax, ay))
                 c.move(t, dx, dy, ax, ay, speed * speed_factor)
             last_move[oid] = (t, dx, dy, speed)
+            continue
+        if model == "path" and (s := ECHO.search(rest)) and int(s.group(2), 16) == peers.get(peer, {}).get("player"):
+            v = compact_ints(bytes.fromhex(s.group(1)))
+            if len(v) >= 4:
+                peers[peer]["cells"].append((t, v[2], v[3]))
             continue
         if (s := TRACE_PUSH.search(rest)) and model == "server":
             oid = int(s.group(1))
@@ -149,7 +321,7 @@ def replay(path, model, speed_factor, anchor=False):
             oid = int(s.group(1), 16) if s.re is TELEPORT else int(s.group(1))
             x, y = int(s.group(2)), int(s.group(3))
             if oid in objects:
-                objects[oid] = Estimate(x, y) if model == "server" else ClientObject(x, y)
+                objects[oid] = make(peer, oid, x, y)
                 offset.pop(oid, None)
             continue
         if (s := USE.search(rest)):
@@ -164,7 +336,9 @@ def replay(path, model, speed_factor, anchor=False):
                 continue
             px, py = objects[oid].at(t)
             ox, oy = offset.get(oid, (0.0, 0.0))
-            if anchor:
+            if anchor and model == "path":
+                objects[oid].put(t, x, y)
+            elif anchor:
                 offset[oid] = (x - px, y - py)
             px, py = px + ox, py + oy
             lm = last_move.get(oid)
@@ -188,17 +362,17 @@ def summary(samples, label):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("log")
-    ap.add_argument("--model", choices=["server", "client"], default="server")
+    ap.add_argument("--model", choices=["server", "client", "path"], default="server")
     ap.add_argument("--speed", type=float, default=1.0, help="client model: factor on the traced speed")
     ap.add_argument("--detail", action="store_true")
     ap.add_argument("--anchor", action="store_true", help="server model: also replay with each press anchoring the estimate")
     a = ap.parse_args()
     samples = replay(a.log, a.model, a.speed)
     summary(samples, a.model)
-    if a.anchor and a.model == "server":
+    if a.anchor and a.model in ("server", "path"):
         before = samples
         samples = replay(a.log, a.model, a.speed, anchor=True)
-        summary(samples, "server, anchored on each press")
+        summary(samples, f"{a.model}, anchored on each press")
         repeat = [k for k, s in enumerate(samples) if any(p["oid"] == s["oid"] and p["t"] < s["t"] and s["t"] - p["t"] < 60 for p in samples[:k])]
         summary([before[k] for k in repeat], "  repeat presses (same monster within 60 s), before")
         summary([samples[k] for k in repeat], "  repeat presses, anchored")
