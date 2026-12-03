@@ -11,7 +11,9 @@
   "geometry_attack", "monster_projectile_spell" ...), CastTime, the Animation key, its rows by level as
   monster_varieties.py writes them ([level, GrantedEffectsPerLevel row, GrantedEffectStatSetsPerLevel row, one GESSPL
   row per AdditionalStatSets entry]), the first level's Cooldown, BaseMultiplier, the main stat set's constant stats
-  and implicit flags, and "minion" when it has a MinionType.
+  and implicit flags, "minion" when it has a MinionType, and "skillId" / "artVariation" / "hitEffect" (GrantedEffects
+  +0x9b / +0x9f / +0xa3, which become skill_behaviour_variation / skill_art_variation / damage_hit_effect_index) when
+  not 0.
 - A geometry_trigger skill's "trigger" (its GeometryTrigger row) and a spawn_object skill's "spawn" (its SpawnObject
   row and the objects it creates), decoded as the client reads them: spawned_objects.py.
 
@@ -30,6 +32,18 @@ import dat  # noqa: E402
 import spawned_objects  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "bosses.json")
+
+
+def record_variations(e):
+    """The GrantedEffects columns the client's skill stat builder (0x141e96660) turns into stats when they are not 0:
+    +0x9b SkillID → skill_behaviour_variation (0x141e9699f; a mortar's shell, a SpawnObject / GeometryTrigger row),
+    +0x9f → skill_art_variation (0x141e9696a), +0xa3 → damage_hit_effect_index (0x141e969c3). The server puts them in
+    the skill's record (Poe2SkillRecordStats), as the client takes a skill's stats from its record only."""
+    out = {}
+    for name, column in (("skillId", "SkillID"), ("artVariation", "_21"), ("hitEffect", "_22")):
+        if e.get(column):
+            out[name] = e[column]
+    return out
 
 # Varieties a fight continues with (a second stage that is its own monster), with the area of the first.
 EXTRA_VARIETIES = {
@@ -131,6 +145,7 @@ def main():
             out["flags"] = implicit
         if e["MinionType"] is not None:
             out["minion"] = True
+        out.update(record_variations(e))
         # The GeometryTrigger / SpawnObject row of the skill as the client reads it (spawned_objects.py): where a
         # trigger skill fires its part, and what a spawn skill creates.
         if out["active"] == "geometry_trigger" and (t := spawned_objects.geometry_trigger(e["SkillID"])):

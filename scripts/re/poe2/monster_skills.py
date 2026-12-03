@@ -9,7 +9,7 @@
   - "tags": the MonsterVarieties Tags that steer the AI (ranged, caster, melee, monster_barely_moves, immobile,
     monster_has_on_death_mechanic, monster_summons_adds, raises_dead, flying);
   - "skills": each GrantedEffects entry in order, as bosses.py writes a boss skill (effect, id, active, castMs, levels,
-    animation, cooldownMs, multiplier, stats, flags, minion), and:
+    animation, cooldownMs, multiplier, stats, flags, minion, skillId, artVariation, hitEffect), and:
     - "role": "move" (the monster starts it: its action names it), "part" (triggered by a move: no Animation key and
       not a melee, charge or dash) or "death" (its Id says OnDeath / DeathExplode: the monster AI file (.ais) that triggers it is not
       in the client's bundles, so the name is the only hint);
@@ -46,6 +46,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
 import dat  # noqa: E402
 import spawned_objects  # noqa: E402
+from bosses import record_variations  # noqa: E402
 
 OUT = os.environ.get("POE2_MONSTER_SKILLS_OUT") or os.path.join(REPO, "data", "poe2", "monster-skills.json")
 AI_TAGS = {"ranged", "caster", "melee", "monster_barely_moves", "immobile", "monster_has_on_death_mechanic",
@@ -184,6 +185,7 @@ def main():
             out["flags"] = implicit
         if e["MinionType"] is not None:
             out["minion"] = True
+        out.update(record_variations(e))
         if a.startswith("monster_projectile") and constants.get("monster_projectile_variation") is not None:
             kind = "spell" if a == "monster_projectile_spell" else "attack"
             p = variations[kind].get(constants["monster_projectile_variation"])

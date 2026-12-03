@@ -156,7 +156,13 @@ public static class InstanceProtocolPoe2
 
     /// <summary>Enter area with the personal stash's tabs in each entry's first list (<see cref="InstanceStashPoe2"/>;
     /// PoE1 sends its personal tabs in 0x21's first list, its trade tabs in the second).</summary>
-    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, params uint[] localPlayerIds)
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, params uint[] localPlayerIds) =>
+        EnterArea(stash, [], localPlayerIds);
+
+    /// <summary>Enter area with the personal stash's tabs in each entry's first list and the Merchant's tabs in its second
+    /// (<see cref="InstanceStashPoe2.TradeTabs"/>): the entry's handler 0x1420fd140 copies the first list to the stash
+    /// manager's kind-0 list (+0x3b10) and the second to its kind-2 list (+0x3b40), then runs 0x1420fb8c0 on the latter.</summary>
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, IReadOnlyList<InstanceStash.Tab> trade, params uint[] localPlayerIds)
     {
         var w = new LoginWriter().U16(EnterAreaId).U8(0);
         InstanceProtocol.CompactUInt(w, 0);
@@ -164,7 +170,7 @@ public static class InstanceProtocolPoe2
         foreach (var _ in localPlayerIds)
         {
             InstanceStash.WriteTabs(w, stash);
-            InstanceStash.WriteTabs(w, []);
+            InstanceStash.WriteTabs(w, trade);
             w.U8(0).WStr("").Bytes([0, 0, 0]);
         }
         w.U8((byte)localPlayerIds.Length);

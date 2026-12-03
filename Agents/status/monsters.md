@@ -139,7 +139,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   attempt's hits and adds, the bosses' adds are generated with the monsters (Beira's wolves rise one per contact of her
   summon clip and revive at her revive wave; her spike fields create their IceSpike objects server-side at the points
   the GeometryTrigger data gives, built and unit-tested, not yet seen live (`Game_POE2_SPAWNED_OBJECTS`); her shards and
-  spears are still not drawn live). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
+  spears were not drawn live; their records now carry their projectile stats, not yet seen live). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
   does (the line shape, the random direction, the jitter, the retrying placement) and use the part there: the Miller's
   ten Drowned, the Rust King's ring of seventeen soldiers, the Brambleghast's volatile-tree spawners, and the parts the
   client draws (the Brambleghast's vine cascade, Candlemass's candles, Asinia's mortars) started with S→C `0x1f9`
@@ -165,10 +165,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   projectiles, mortars, slams, leaps, teleports, summons, Detonate Dead, curses; immobile monsters stay put, ranged
   ones keep their range and step back; on-death explosions), behind `Game_POE2_MONSTER_SKILLS=1`. How each skill's
   effect is delivered (client-drawn projectiles and mortars, whose hits now name the firing action's clone; the Vile
-  Hag's server-placed blast; grounds; spawned objects built for Beira's spike fields, the Fungal Proliferator's mushroom line and the Skeleton
-  Spriggans' vine pods; not the Cultist Archer's spores) is tabled in
-  [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md); the Flesh Larva's shell was not seen live
-  and is traced with `poe2-projectile-trace.js`.
+  Hag's server-placed blast; grounds; spawned objects built for Beira's spike fields, the Fungal Proliferator's
+  mushroom line and the Skeleton Spriggans' vine pods; not the Cultist Archer's spores) is tabled in
+  [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md). No monster projectile was drawn (the
+  larva's shell, Beira's shards): the client reads a skill's stats from its Actor record only, and with none the volley's
+  count was 0; a projectile or mortar skill's record now carries its stat set and projectile count
+  (`Game_POE2_PROJECTILE_SKILL_STATS`, on), unit-tested, not yet seen live (PORTING-POE2.md, "Why no monster projectile
+  was drawn").
   Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
   `Game_POE2_MONSTER_MODS=1` the allied auras, grounds on death and trails roll and act, and the magic and rare glow
   and a rare's size are sent.

@@ -20,7 +20,9 @@ public sealed class Poe2MonsterSkills
     /// their records and AI stay wave 23 / 45's melee and one projectile).</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_SKILLS") == "1";
 
-    public sealed record ShotData(string Id, int Speed, int Radius);
+    /// <summary>A skill's projectile: its Projectiles Id, speed and radius, and for a mortar its MonsterMortar row (the
+    /// skill's skill_behaviour_variation, else its SkillID: the Flesh Larva's 1000).</summary>
+    public sealed record ShotData(string Id, int Speed, int Radius, int? Mortar = null);
 
     /// <summary>A spell's damage: the stat set's BaseEffectiveness, DamageIncrementalEffectiveness, and its float damage
     /// factors summed over the types (Poe2BossesLate's monster spell formula).</summary>
@@ -40,22 +42,28 @@ public sealed class Poe2MonsterSkills
     public sealed record ReleasedData(string Misc, string Ao, int ContactMs, int LengthMs, int ArtRadius);
 
     /// <summary>A GrantedEffects entry of the variety (as bosses.json's skills) with its role ("move", "part", "death"),
-    /// the parts a move triggers, its projectile, spell damage and summon, and the rows of the objects the server creates
-    /// for it (a geometry_trigger's GeometryTrigger, a spawn_object's SpawnObject, a trigger_beam's TriggerBeam:
-    /// scripts/re/poe2/spawned_objects.py).</summary>
+    /// the parts a move triggers, and its projectile, spell damage and summon; SkillId / ArtVariation / HitEffect as
+    /// <see cref="Poe2Bosses.Skill"/>'s; and the rows of the objects the server creates for it (a geometry_trigger's
+    /// GeometryTrigger, a spawn_object's SpawnObject, a trigger_beam's TriggerBeam: scripts/re/poe2/spawned_objects.py).</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, string Role = "move", string[]? Parts = null, ShotData? Projectile = null, SpellData? Spell = null,
-        SummonData? Summon = null, ReleasedData? Released = null, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null,
-        TriggerBeamData? Beam = null)
+        SummonData? Summon = null, ReleasedData? Released = null, int SkillId = 0, int ArtVariation = 0, int HitEffect = 0,
+        GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null)
     {
+        /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>; a mortar's shell
+        /// row from <see cref="ShotData.Mortar"/> in a file written before SkillId).</summary>
+        public IReadOnlyList<(uint Key, int Value)> RecordStats() =>
+            Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect, Projectile?.Mortar);
+
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;
 
         public int[]? RowAt(int level) =>
             Levels.Length == 0 ? null : Levels.Where(r => r[0] <= level).DefaultIfEmpty(Levels[0]).MaxBy(r => r[0]);
 
         /// <summary>The same as a boss skill (the ground helpers take one).</summary>
-        public Poe2Bosses.Skill AsBossSkill() => new(Effect, Id, Active, CastMs, Levels, Animation, CooldownMs, Multiplier, Stats, Flags, Minion);
+        public Poe2Bosses.Skill AsBossSkill() => new(Effect, Id, Active, CastMs, Levels, Animation, CooldownMs, Multiplier, Stats, Flags, Minion,
+            SkillId: SkillId, ArtVariation: ArtVariation, HitEffect: HitEffect);
     }
 
     public sealed record Entry(string Id, string? Name, IReadOnlyList<Skill> Skills, bool Immobile = false,
@@ -74,6 +82,8 @@ public sealed class Poe2MonsterSkills
     public static readonly Poe2MonsterSkills Empty = new([]);
 
     public int Count => _byId.Count;
+
+    public IEnumerable<Entry> All => _byId.Values;
 
     public Entry? Find(string? varietyId) => varietyId is not null && _byId.TryGetValue(varietyId, out var e) ? e : null;
 
@@ -146,7 +156,8 @@ public sealed class Poe2MonsterSkills
             records.Add(new GrantedSkillPoe2(id, (uint)row[1], (uint)Math.Max(0, row[2]),
                 AdditionalStatSetRows: row.Length > 3 ? [.. row.Skip(3).Select(x => (uint)Math.Max(0, x))] : null,
                 Minion: s.Minion,
-                Stats: numbers is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null));
+                Stats: numbers is { } a ? Poe2StartingSkills.WeaponStats(a.MinimumDamage, a.MaximumDamage, a.AttackMs, a.Reach) : null,
+                SkillStats: s.RecordStats() is { Count: > 0 } own ? own : null));
         }
         var hit = m.Attack ?? m.Ranged;
         // The rarity's (and the playability scale's) share of the attack, which the spells take too.

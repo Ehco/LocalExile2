@@ -66,8 +66,18 @@ public class StashTabsPoe2Tests
     static byte[] Purchase(string item, uint price, bool guild = false) =>
         new LoginWriter().U16(InstanceShopPoe2.PurchaseId).U8(0).WStr(item).WStr("").U32(price).U8((byte)(guild ? 1 : 0)).ToArray();
 
-    static byte[] Rename(ushort tab, string name) =>
-        new LoginWriter().U16(InstanceStashTabsPoe2.RenameTabId).U8(0).U8(0).U16(tab).U32(0).U32(0).WStr(name).ToArray();
+    static byte[] Rename(ushort tab, string name, byte kind = 0) =>
+        new LoginWriter().U16(InstanceStashTabsPoe2.RenameTabId).U8(0).U8(kind).U16(tab).U32(0).U32(0).WStr(name).ToArray();
+
+    // Ctrl + click into the tab shown (0x101) and out of a tab (0x106), the kind in the kind byte's low bits (wave 52).
+    static byte[] QuickDeposit(ushort tab, uint item, byte kind = 0) =>
+        new LoginWriter().U16(InstanceStashPoe2.QuickDepositId).U8(0).U16(tab).U32(item).U8(kind).U16(0).U32(0).U32(0).ToArray();
+
+    static byte[] QuickWithdraw(ushort tab, uint item, byte kind = 0) =>
+        new LoginWriter().U16(InstanceStashPoe2.QuickWithdrawId).U8(0).U16(tab).U32(item).U8(kind).U16(0).ToArray();
+
+    static byte[] MoveTab(ushort tab, ushort folder) =>
+        new LoginWriter().U16(InstanceStashPoe2.MoveTabId).U8(0).U8(0).U16(tab).U16(folder).ToArray();
 
     static byte[] Colour(ushort tab, uint colour) =>
         new LoginWriter().U16(InstanceStashTabsPoe2.ColourTabId).U8(0).U8(0).U16(tab).U32(0).U32(0).U32(colour).ToArray();
@@ -99,12 +109,13 @@ public class StashTabsPoe2Tests
         return session;
     }
 
-    static IReadOnlyList<(uint Inventory, string Name, byte Flags, ushort Parent, byte Type, uint Colour)> ReadTabList(byte[] m)
+    static IReadOnlyList<(uint Inventory, string Name, byte Flags, ushort Parent, byte Type, uint Colour)> ReadTabList(byte[] m,
+        byte kind = InstanceStash.Personal)
     {
         var r = new LoginReader(m);
         Assert.Equal(InstanceStashPoe2.TabListId, r.U16());
         Assert.Equal(0, r.U8());   // route
-        Assert.Equal(0, r.U8());   // personal
+        Assert.Equal(kind, r.U8());   // personal, or 2: the Merchant's tabs
         var tabs = new List<(uint, string, byte, ushort, byte, uint)>();
         for (int i = 0, n = r.U16(); i < n; i++)
         {
@@ -232,6 +243,81 @@ public class StashTabsPoe2Tests
         Assert.Equal(["00DE", "00DE"], Ids(session.Handle(GridPlace(Tab4, 23, 23), 1)));
 
         Assert.Equal([new SavedItem(Tab4, 23, 23, Wisdom.Hash, 5)], saves.Stash.Last());
+    }
+
+    // The Merchant's tab (StashType 2, TradeStashTab): the page factory 0x140cbe5a0 builds no page for it in the personal
+    // list, only in the trade list (kind 2), which the 0x23 entry's second list and 0x14e kind 2 carry. Each list counts
+    // its own indices; the inventories stay 0x800 + the order bought.
+    [Fact]
+    public void A_merchants_tab_is_in_the_trade_list_and_the_personal_list_counts_without_it()
+    {
+        var saves = new Saves();
+        SavedStashTab[] bought = [new(InstanceStashTabsPoe2.PremiumStash, "P"), new(InstanceStashPoe2.TradeStash, "M"),
+            new(InstanceStashTabsPoe2.CurrencyStash, "C")];
+        const uint Tab6 = 0x806;
+        var session = InWorld(0, saves, bought: bought, stash: [new(Tab5, 3, 4, Wisdom.Hash, 7)], items: [new(Main, 0, 0, Wisdom.Hash, 5)]);
+
+        var sent = session.EnterWorld();
+
+        var personal = InstanceStashPoe2.Tabs(null, bought);
+        var trade = InstanceStashPoe2.TradeTabs(bought);
+        Assert.Equal(InstanceProtocolPoe2.EnterArea(personal, trade, session.PlayerId), sent.Single(m => m[1] == 0x23 && m[0] == 0));
+        Assert.Equal([0x800u, 0x801, 0x802, 0x803, Tab4, Tab6], personal.Select(t => t.Inventory));
+        Assert.Equal([(ushort)0, 1, 2, 3, 4, 5], personal.Select(t => t.Position));
+        var merchant = Assert.Single(trade);
+        Assert.Equal((Tab5, InstanceStashPoe2.TradeStash, "M", true, (ushort)0, InstanceStashPoe2.NoFolder),
+            (merchant.Inventory, merchant.Type, merchant.Name, merchant.Loaded, merchant.Position, merchant.Parent));
+        // Its record's +0x3e: bit 1 (loaded) only; bit 0 would make the factory build the seller's currency page.
+        var list = InstanceStashPoe2.TabList(trade, InstanceStashPoe2.TradeKind);
+        var r = new LoginReader(list);
+        Assert.Equal((InstanceStashPoe2.TabListId, (byte)0, InstanceStashPoe2.TradeKind, (ushort)1), (r.U16(), r.U8(), r.U8(), r.U16()));
+        r.U32(); r.U32(); r.WStr(); r.Blob(); r.U16(); r.U8();   // inventory, +0x2c, name, id, position, +0x3d
+        Assert.Equal(0x02, r.U8());
+        // Its inventory is created with the others, at its type's size, with its item.
+        Assert.Equal(new SavedItem(Tab5, 3, 4, Wisdom.Hash, 7), Assert.Single(session.SavedStash));
+
+        // Index 5 of the personal list is the Currency tab (storage 6), index 0 of the trade list the Merchant's.
+        Assert.Equal("Cur", ReadTabList(Assert.Single(session.Handle(Rename(5, "Cur"), 1)))[5].Name);
+        Assert.Equal("Shop", Assert.Single(ReadTabList(Assert.Single(session.Handle(Rename(0, "Shop", InstanceStashPoe2.TradeKind), 1)),
+            InstanceStashPoe2.TradeKind)).Name);
+        Assert.Equal(["P", "Shop", "Cur"], session.BoughtStashTabs.Select(t => t.Name));
+
+        // Ctrl + click out of the Merchant's tab (kind 2, tab 0) and into the personal list's tab 5 (the Currency tab).
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(QuickWithdraw(0, session.StashTab(5).Single().Id, InstanceStashPoe2.TradeKind), 1)));
+        Assert.Empty(session.StashTab(5));
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(QuickDeposit(5, session.MainInventory.First().Id), 1)));
+        Assert.Equal(Wisdom.Hash, Assert.Single(session.StashTab(6)).Item.TypeHash);
+        Assert.Empty(session.Handle(QuickWithdraw(1, 1, InstanceStashPoe2.TradeKind), 1));   // no tab 1 in the trade list
+
+        // A new folder on the personal list's tab 5 keeps the Currency tab's storage index; the folder is at index 6.
+        var folders = ReadTabList(Assert.Single(session.Handle(MoveTab(5, 5), 1)));
+        Assert.Equal((ushort)6, folders[5].Parent);
+        Assert.Equal(InstanceStashPoe2.Folder, folders[6].Type);
+        Assert.Equal([6], Assert.Single(Assert.Single(saves.Folders)).Tabs);
+    }
+
+    static byte[] Chat(string text) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();
+
+    [Fact]
+    public void Merchant_opens_the_async_trade_stash_once_there_is_a_merchants_tab()
+    {
+        var none = InWorld(0);
+        Assert.Equal(["0018"], Ids(none.Handle(Chat("/merchant"), 1)));
+        var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")]);
+        Assert.Equal(InstanceWaypointsPoe2.OpenUi(0x49), Assert.Single(session.Handle(Chat(" /Merchant "), 1)));
+    }
+
+    [Fact]
+    public void A_merchants_tab_bought_is_listed_in_the_trade_list_only()
+    {
+        var session = InWorld(1000, folders: [new("F", [0])], bought: [new(InstanceStashPoe2.TradeStash, "Old")]);
+
+        var sent = session.Handle(Purchase("TradeStashTab", 50), 1);
+
+        // No personal list (nothing changed there, so the folders need nothing either): the inventory and the trade list.
+        Assert.Equal(["00DF", "014E", "014A", "0141"], Ids(sent));
+        Assert.Equal(InstanceInventoriesPoe2.AddInventory(Tab5, InstanceStashTabsPoe2.Slot(Layouts, InstanceStashPoe2.TradeStash)), sent[0]);
+        Assert.Equal([Tab4, Tab5], ReadTabList(sent[1], InstanceStashPoe2.TradeKind).Select(t => t.Inventory));
     }
 
     [Fact]
@@ -409,7 +495,9 @@ public class StashTabsPoe2Tests
 
         Assert.Equal(["00DF", "014E", "014A", "0141"], Ids(sent));
         Assert.Equal((width, height), (sent[0][10], sent[0][11]));
-        Assert.Equal(type, ReadTabList(sent[1])[4].Type);
+        // A Merchant's tab is listed in the trade list (kind 2), every other type in the personal one.
+        Assert.Equal(type, type == InstanceStashPoe2.TradeStash ? Assert.Single(ReadTabList(sent[1], InstanceStashPoe2.TradeKind)).Type
+            : ReadTabList(sent[1])[4].Type);
         var (tabs, points) = saves.Tabs.Single();
         Assert.Equal(type, Assert.Single(tabs).Type);
         Assert.Equal(950u, points);
