@@ -27,7 +27,9 @@
       from animation data", released effects). The skill's art variation is GrantedEffects +0x9f (the client copies it
       into skill_art_variation, stat 0x153, at 0x141e9696a); the DelayedBlast class's resource list 0x1413e7120 maps it
       to a MiscAnimated HASH32 (DELAYED_BLAST_ART below). Its .ao's default clip "animate" gives the detonation (its
-      `contact`) and the length; MiscAnimated column 4 the radius the art is drawn for (world units).
+      `contact`) and the length; MiscAnimated column 4 the radius the art is drawn for (world units);
+    - "trigger" (geometry_trigger), "spawn" (spawn_object), "beam" (trigger_beam): the skill's GeometryTrigger,
+      SpawnObject and TriggerBeam rows as spawned_objects.py decodes them (the objects the server creates).
 
 
 The MonsterVarieties AISFile names the monster's AI script (.ais); those files are not in the bundles (wave 45), so use
@@ -41,7 +43,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
 import dat  # noqa: E402
+import spawned_objects  # noqa: E402
 
 OUT = os.environ.get("POE2_MONSTER_SKILLS_OUT") or os.path.join(REPO, "data", "poe2", "monster-skills.json")
 AI_TAGS = {"ranged", "caster", "melee", "monster_barely_moves", "immobile", "monster_has_on_death_mechanic",
@@ -208,6 +212,14 @@ def main():
                              "count": max(1, constants.get("number_of_monsters_to_summon", 1))}
         if a == "delayed_blast" and (r := released_effect(e["_21"], misc_by_hash)) is not None:
             out["released"] = r
+        # The server-spawned objects (PORTING-POE2.md, "Spawned objects of the regular monsters"): a GeometryTrigger's
+        # row, a SpawnObject's row and types, a TriggerBeam's row, as bosses.py writes the bosses' (spawned_objects.py).
+        if a == "geometry_trigger" and (t := spawned_objects.geometry_trigger(e["SkillID"])) is not None:
+            out["trigger"] = t
+        if a == "spawn_object" and (so := spawned_objects.spawn_object(e["SkillID"])) is not None:
+            out["spawn"] = so
+        if a == "trigger_beam" and (tb := spawned_objects.trigger_beam(e["SkillID"])) is not None:
+            out["beam"] = tb
         if re.search(r"OnDeath|DeathExplode", e["Id"]):
             out["role"] = "death"
         elif "animation" not in out and a not in SELF_STARTED:
