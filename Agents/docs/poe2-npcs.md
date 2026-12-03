@@ -267,7 +267,7 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | VillageGlyph1 "Count's Decree" | Ogham Village (G1_13_2) | 325 | own | Gossip 1 (7624) | always | placed since 2026-12-01: its room is a pre-unique room, which the dungeon generation now places ("Tile NPCs" below); not seen live |
 | UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | from UnaGrimTangleSummonAllySummoned | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json` |
 | BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | served since 2026-12-01 as a monster-shaped NPC (above: MonsterVarieties row 198 at the area's level, the player's team, his shared timer); regenerate `server-objects.json`; not seen live. "The Gate" (option 12) sets BitterGuyGraveyardGateOpened; option 7's transformation is the boss framework's. His idle bark (`LachlannWildGetOnWithIt_Random`) is his client timer `idle_talking_timer` while `idle_talking` is 1: when the server starts either is not in the client files, so neither is sent |
-| TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines (Delwyn_Wild_FirstCallout_* by ascendancy, SubsequentCallout, MapsCallout*, SacredWisp*, PlayerDies) are client Functions (`PlayFirstEncounterLineStory`, `PlaySubsequentEncounterLineStory`, `PlayFirstKillLine`, `PlayFightAudio`, `PlayerDeathAudio` …, `arg1` the player, each played only on that player's client) the server calls with GEAL `CallOnClient`: no message for it was found ("Open") |
+| TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines (Delwyn_Wild_FirstCallout_* by ascendancy, SubsequentCallout, MapsCallout*, SacredWisp*, PlayerDies) are client Functions (`PlayFirstEncounterLineStory`, `PlaySubsequentEncounterLineStory`, `PlayFirstKillLine`, `PlayFightAudio`, `PlayerDeathAudio` …, `arg1` the player, each played only on that player's client) the server calls with GEAL `CallOnClient`, S→C `0x2ba` ("The server's call of a client Function"). They belong to his hunt (the Delwyn* quest flags), which is not served, so nothing sends them on its own; `/geal <Function>` calls one on him (test aid) |
 | FinnHuntingGrounds, FinnCanopy | Hunting Grounds (G1_11), Freythorn (G1_12) | 292, 293 | own | Quests 2; Quests 2, QuestReward 1 | summoned (`emerged` 1); Hunting Grounds: until he has spoken (t208/t209 finish flags) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); not seen live. Brought by the "Summon Finn" points, room lines of the ritual rooms beside their altar: `1_11/Objects/SummonFinn` (1_11 ritual_01..05.arm, tagged "finn_summon"; (969, 862) with seed 1, the altar at (1000, 862)), `1_12/Objects/SummonFinn` (ritual_1..3_0N.arm, one per CanopyRitualAltar) and `1_12/Objects/SummonFinnBoss` (arena_bloodsparrow.arm, by CanopyBossRitualAltar); each .ot's Preload names its Finn. A click sets `activated` 1 (the portal) and Finn is created at the point in `emerged` 1; the Hunting Grounds click also sets SummonedFinnHuntingGround (QuestFlags 4537: named as the other summon points' hide_flags, SummonedAlvaWaterways …; no client file names it), so he is there on a later entry until he has spoken; Freythorn has no flag, a summon lasts the instance. **Shown:** the points' `visible` starts at 0 with no quest-flag rule (the 1_4 / 1_6 SummonAlly have `visible = 1` and a rule); no client file or string (`finn_summon`, `SummonedFinn`) says what sets it, and the altars' StateMachine (`current_state` 3 "finished") is server_only. The boss point shows with CanopyQuestBossDefeated (QuestStates 94: defeating the King "cleanses the altar"); the others from entry, because the ritual altars are not served. **Not proven:** that the real server shows them when the altar beside them finishes; the delay before `emerged` 1 (his emerge_portal_01 is not played) |
 
 Not in this file: the townspeople (Doodads the client draws itself), DogTrader_Entrance (client-only),
@@ -307,11 +307,11 @@ Act 1's barks (NPCTextAudio rows of the Act 1 NPCs that no NPCTalk row plays; bu
 | 7548 UnaTreeIdleCallOut, 7549 UnaTreeKeepGoing | the Tree's Una (UnaTreeSummon) | her `.ot`: `on_timer_stabthetree` (a 30 s state timer) and `on_state_spikesused_1` | the client's |
 | 7683–7694 LachlannWildGetOnWithIt_Random | Lachlann (BitterGuy) | his client `on_timer_idle_talking_timer` while the shared state `idle_talking` is 1 | not played: no file says when the server sets `idle_talking` or starts the shared timer |
 | 8277–8281 RustKingSpecialA, …SpecialBRandom, …Obelisk, …SwordSummon; every Act 1 boss's move and death lines | the bosses | their `.ot` skill events (`on_effect_start_<effect>`, Life `on_death`) | the client's: the server sends the move (wave 75). A boss's intro line is its `.ot`'s `on_effect_start_CTS1BossFightStart`, played when the server starts that action (BossBase's introsequence, wave 89) |
-| Count_NoNooseThisTime "No noose this time..." | Count Geonor (MonsterVarieties 1542) | `BaronHumanForm.ot`'s client Actor `on_effect_start_CTS1BossFightStart` (QueueTextAudio, with `PlayCharacterAudioEvent( IronCountRemoveHeadReply )`) | **sent** since 2026-12-01: his fight starts with CTS1BossFightStart (BossBase's starting effect, in his Actor list from bosses.json) as every BossBase boss's; the framework only sent it for a variety created in stance n > 1 and his Stance is "", so `GeonorScript`'s intro names it. Not seen live. His ACT's pre-fight stance2 (`sit_idle_01`, ChangeToStance1 `emerge_01` 7066 ms) is not used: what creates him in stance2 is not in the client files, so he stands up without the emerge |
+| Count_NoNooseThisTime "No noose this time..." | Count Geonor (MonsterVarieties 1542) | `BaronHumanForm.ot`'s client Actor `on_effect_start_CTS1BossFightStart` (QueueTextAudio, with `PlayCharacterAudioEvent( IronCountRemoveHeadReply )`) | **sent** since 2026-12-01: his fight starts with CTS1BossFightStart (BossBase's starting effect, in his Actor list from bosses.json) as every BossBase boss's; the framework only sent it for a variety created in stance n > 1 and his Stance is "", so `GeonorScript`'s intro names it. Not seen live. His ACT's pre-fight stance2 (`sit_idle_01`, ChangeToStance1 `emerge_01` 7066 ms) is not used: what creates him in stance2 is not in the client files, so he stands up without the emerge. His pre-fight Functions (`first_encounter` / `second_encounter`: Count_DigYouFools2–4 by the variables `pre_fight_dialogue_1/2`; `third_encounter`: Count_YesMore; `listen_to_countess`) are the server's calls, S→C `0x2ba` ("The server's call of a client Function"); their triggers are not served |
 | 7661 FinnWildLeavingHuntingGrounds | Finn in the Hunting Grounds (NPCs 292) | `FinnHuntingGrounds.ot`'s client `on_state_depart_1` (PlayTextAudio, then `leave_through_portal_01`) | the client's: the server sets `depart` 1 on his options' `SetStateTo( depart, 1 )` ("What an option does") |
 | 7637 FinnWildHuntingGrounds "Well, this is ominous." | Finn in the Hunting Grounds | no client file names it (his `.ot` plays only 7661) | not sent: no trigger in the files (his `emerged` 1 only shows him and starts `idle_relaxed`) |
 | 9532 CountessA1SoMean | the Countess in Ogham Manor (NPCs 302, `Metadata/Terrain/Gallows/Act1/1_15/Objects/Countess.ot`) | her `.ot`'s client `on_state_time_to_go_1` (QueueTextAudio) | the client's once the server sets the shared state `time_to_go` 1 (her `encounter_sequence` 4 plays `baron_leave_01`); when the server sets either is not in the client files, so neither is sent |
-| 9530 CountessA1OpenerHim, 9531 …OpenerHer | the Countess | her client Function `interloper` (by `IsMalePlayer()`) | not played: a client Function the server calls, whose message is not known (as Delwyn's, below) |
+| 9530 CountessA1OpenerHim, 9531 …OpenerHer | the Countess | her client Function `interloper` (by `IsMalePlayer()`) | not played: the server's call is S→C `0x2ba` ("The server's call of a client Function"), but nothing places the Countess (no 1_15 room, tile or `.ot` names her) and when the server calls it is in its scripts |
 | 9533–9540 CountessA1PlayerDies1–2, Encouraging1–6 | the Countess | no client file names them | not sent: no trigger in the files. 9541 CountessA1Letter is the text of TheCountessLetterGlyph (NPCs 303), which nothing places ("Tile NPCs") |
 | 7707 HoodedOneReleasedTalk, 7708 HoodedOneGiveQuest, 7709 HoodedOneOldForestWildDepart (`_8` 1000000), 9781 HoodedOneNewReleaseThanks, 9783 HoodedOneNewTravelEast | the released Hooded One (NPCs 301, 279) | the server (no client file names them: `HoodedMentorOldForest.ot` only plays `idle_tree_descend_01` / `idle_laying_01` on `released` 1; no table of the build references the rows) | not sent: no file says when (the release sequence after the third stake is server logic) |
 | 7662 LachlannWildShout_Random, 7664 …OpeningGate, 7668 …WalkToGraves, 7669 …FindGraves, 7670 …ReturnToFight, 7695–7696 …ReturnWithKeys | Lachlann | the server (`BitterGuy.ot` names none) | not sent: their triggers (his walk to the gate and the graves, the keys' return) are not in the files |
@@ -336,6 +336,34 @@ OpenShop 13297, Sell 13313), Una 22–26 (BuyFlaskLife 13330, BuyFlaskMana 13344
   buyback with kind 7 (`InstanceSessionPoe2.Shops.cs`, `InstanceNpcsPoe2.VendorDialogue`; with `Game_POE2_BARKS`). That
   the real server sends it on the sale itself is inferred from the client having no other path. The Disenchant sale
   (`0xd9`, paid in shards) sends nothing: whether it counts as a sell event is not in the files.
+
+## The server's call of a client Function
+
+A server script's GEAL `CallOnClient( f )` runs the Function `f` of an object's `client { Functions { } }` section on
+the client. The client never runs `CallOnClient`, `CallOnClientForPlayer` or `CallOnBoth` itself: the builtin table
+`0x1400e7470` names them (UTF-16 `0x143599aa8`, `0x143599ac8`, `0x1435999c0`) and the second table `0x1426dfbf0` marks
+them kind 2 with `SendGlobalConversation`, the server-side builtins. The call reaches the client as **S→C `0x2ba`**
+(world group; `InstanceGealPoe2.CallFunction`, layout in [poe2-client-messages.md](poe2-client-messages.md)): the
+target object, the Function's name hash and up to 8 arguments (`arg1`…). The world handler `0x142143b00` takes code
+`0x2ba` first (`0x142143b74` → `0x1421444fb`) and calls **`0x141d885f0`**, which binds the arguments, finds the
+object's Functions component and runs the entry with that hash. The earlier search missed it: it followed the callers
+of `0x141d88560`, and `0x141d885f0` does its own binary search of the same sorted 0x20-byte entries.
+
+A name's hash is `0x14010bf70`: MurmurHash2 (seed 0) over its UTF-16LE form; the client's own table of the argument
+names (`0x142f20658`, `0x142f1cb78`: `arg1` 0xb22c108d …) matches it. A Function that reads a variable (`this.x`)
+gets it from **S→C `0x304`** (code `0x301`; `InstanceGealPoe2.SetVariables`), which sets an object's GEAL variables.
+
+The Functions the server calls in Act 1 (`Poe2ClientFunctions`):
+
+| Object | Functions | What they need | When the server calls them |
+|---|---|---|---|
+| Count Geonor (MonsterVarieties 1542; `BaronHumanForm.ot`) | `first_encounter`, `second_encounter`, `third_encounter`, `listen_to_countess` | `pre_fight_dialogue_1` / `_2` before the first two (the bracket `pre_fight_encounter_dialogue` 1–3: Count_DigYouFools2/3/4; the .ot's note gives the server's roll as 1–3) | not in the files. The encounters are named after the server-only markers `CountFirstSighting` (`hole_upper.arm` (251, 156)), `CountSecondSighting` (`hole_mid.arm` (233, 170)) and `CountThirdSighting` (`boss_entry.arm` (47, 145)): Transitionable and an empty ControlZone, whose radius a server script sets (GEAL `SetControlZoneRadius`, builtin `0x142050b90`), so the zone is not known. `listen_to_countess` "is called by the final miner that dies" (his .ot): `boss.arm`'s `BaronMinerPleb_` ×4 and `BaronMinerPlebThrower1/2`, which the server does not place |
+| The Countess (NPCs 302) | `interloper` | – (plays by the local player's `IsMalePlayer()`) | not in the files; nothing places her (no Ogham Manor room, tile or `.ot` names her) |
+| Delwyn (NPCs 693, `TormentNPC.ot`) | `PlayFirstEncounterLineStory`, `PlaySubsequentEncounterLineStory`, `…LineMaps` ×2, `PlayFirstKillLine`, `PlaySubsequentKillLine`, `PlayFightAudio`, `PlayerDeathAudio` | `arg1` the player (each plays only on that player's client), none for `PlayerDeathAudio` | his hunt's (the Delwyn* quest flags), not served |
+
+So nothing calls them on its own yet. The chat command **`/geal <Function>`** (a test aid, `InstanceSessionPoe2.Geal.cs`)
+calls one on the nearest object of the area that has it: its rolled variables (`0x304`), then the call with the player
+as `arg1` where it takes one. Not seen live.
 
 ## Against the wiki (2026-12-01)
 
@@ -381,20 +409,8 @@ and what the server places. "Served" needs the regenerated `server-objects.json`
 - **Barks whose trigger is the server's** ("Barks" above): the released Hooded One's lines, Lachlann's walk and
   `idle_talking`, the Countess' (`time_to_go`, PlayerDies, Encouraging), Finn's 7637. The message is known (`0x1f2`);
   when the real server sends each is not in the client files.
-- **The server's call of a client Function** (Delwyn's lines, the Countess' `interloper`, Count Geonor's
-  `first_encounter` / `second_encounter` / `third_encounter` / `listen_to_countess`, the Caravan stop's
-  `globals.clearsandstorm.CallOnClient( ClearTheSand )`). GEAL has `CallOnClient`, `CallOnClientForPlayer` and
-  `CallOnBoth` (UTF-16 names `0x143599aa8`, `0x143599ac8`, `0x1435999c0` in the builtin table `0x1400e7470`). Searched
-  2026-12-01, not found: the client runs a Function by name hash (`0x14010bf70`) through `0x141d88560` (binary search in
-  the type's sorted 0x20-byte entries, then the entry's call), whose callers are GEAL builtins, UI code and one network
-  handler, S→C `0xb2`'s (`0x142141b30`: the map device's `on_map_portal_opened` / `on_map_portal_closed`, named by the
-  client itself); the string form `0x141d88520` has that one caller. The Functions component (objects of 0x28 bytes
-  from `0x141d888b0` / `0x141d88930`, vtables `0x1434e0718` / `0x1434dfe08`) takes no message: its slots for a
-  component update (S→C `0x2fc`, `+0xb0`), a component event (`0x300`, `+0x90`) and the all-component event (`0x2ff`,
-  `+0x78`) are `ret 0` (`0x14010c9b0`). `0x301` sets the object's GEAL variables (`0x141e7fa60`: u8 n, n × (u32 name
-  hash, u8 type, value)), not a call. Neither the world dispatcher `0x142143b00` nor the instance dispatcher
-  `0x1421317e0` calls the Function lookup or the GEAL argument setters (`0x1422012e0`, `0x142200d20`) other than for
-  `0xb2`, and no function converting GEAL values (`0x142066c30`) reads a message. What the real server sends for `CallOnClient` is still to be found
-  (next: the GEAL interpreter's handling of the builtin's index, and the per-player dispatcher `0x1421160a0`'s cases).
+- **When the server calls the client Functions** ("The server's call of a client Function"): the message is known
+  (S→C `0x2ba`); the triggers are server scripts (Count Geonor's sighting zones' radius, the miners' fight, the
+  Countess' placement, Delwyn's hunt), as is the Caravan stop's `globals.clearsandstorm.CallOnClient( ClearTheSand )`.
 - `TalkReach` 6 cells is ours; NPC.ot's InteractionAction has `interaction_distance_override = 15` (unit not checked).
 - The IdentifyAll sound and an "items identified" chat line (PoE1 sends ClientStrings `IdentifyItemsChatMessage`).
