@@ -512,7 +512,7 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_PRECISE_FRAMES` | on | `0` goes back to a frame end (`0x2f4`) every 33 ms, each 33 ms long. On, each frame is as long as the time it covers (a `0x2f5` before its `0x2f4` when the length changes, then 33 again), and the answers to a client message go in a 1 ms frame of their own at once: the client reads a use's `0x1c8` on arrival (median 24 → 7 ms on the 2026-12-01 session) and starts the action at the server's time, not 0–33 ms earlier ([poe2-hit-latency.md](Agents/docs/poe2-hit-latency.md)) | hit latency |
 | `Game_POE2_PLAYER_DUE` | on | `0` leaves the player's timed work (a cast's release and hits, a melee hit, a held skill's next cast, a waiting use) to the next 33 ms beat (it ran a median 16–17 ms late). On, the frame loop wakes at its time and sends it framed at once; the monsters stay on the beat. Needs `Game_POE2_PRECISE_FRAMES` | hit latency |
 | `Game_POE2_HELD_RETARGET` | off | `1` answers a held re-aim onto another monster during the action (`0x1aa` / `0x1a7`) with S→C `0x1cb`, the new monster's cell: the action drops its old target object without starting again. Keep off: for an ordinary attack or spell the cell is ignored (action vtable `+0x128` is a no-op in 1,173 of 1,213), so the cast in progress only stops following its monster; the next `0x1c8` already names the new one. Never sent in any log | held retarget, targeting |
-| `Game_POE2_MONSTER_CROWD` | off | `1` turns on the routing round bodies and the separation of the estimates | 85 |
+| `Game_POE2_MONSTER_BODIES` | off | `1` makes the other monsters bodies to a monster's client path walk, by the client code's rule (`Poe2Bodies`: the filters `0x141ee0180` / `0x141deb190`, the walk check `0x141dea740`, a step closer than the two ObjectSizes refused). Off because the client draws monsters overlapping. `Game_POE2_MONSTER_CROWD` (wave 85's separation) is removed | monster bodies on the client |
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
 | `Game_POE2_MONSTER_RESYNC` | 0 | the drift (cells) from which a stopping monster is hard-set with `0x1dd`; 0 never | 85 |
 | `Game_POE2_MONSTER_ANCHOR` | on | `0` stops taking a targeted use's cell (`0x1a5`, the client's own view of the monster) as the server's monster position | monster positions on the client's view |
@@ -602,8 +602,10 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   a time; recovery from supports and passives; Hourglass.
 - Wave 84: a held Chaos Bolt swept over a monster (no cut cast); a held Punch going on after a kill; Flameblast's
   stages while re-aiming; `0x1ac` or `0x1ad` on a key release; whether `0x1a9` appears.
-- Wave 85 (`Game_POE2_MONSTER_CROWD=1`, `track_monsters.py`): the distance to the client against the baseline; body
-  reach and resync; the Gateway's CPU with 20+ chasing monsters.
+- Wave 85: body reach and resync (`track_monsters.py`). Monster bodies on the client: whether pack members overlap on
+  the client with today's server (`track_monsters.py record` on a pack; the 2026-11-29 tracks did), and why the client
+  skips them although Monster.ot sets `blocking` (`poe2-move-path.js` logs each re-path; the leads are in the section);
+  the Gateway's CPU with 20+ chasing monsters.
 - Wave 86: the lit current checkpoint (`Game_POE2_CHECKPOINT_CURRENT=1`); travel on the area map (a click on a lit
   checkpoint opens it, a node picked sends wire `0x356`); Resurrect after a travel; Ogham Manor's stairs.
 - Wave 87: Exit to Character Selection; no "not framed" lines on entering; the sprint option; flasks in town; any

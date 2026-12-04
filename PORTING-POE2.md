@@ -3707,8 +3707,8 @@ until it is measured live. Code: `World/MonsterCrowd.cs`, `MonsterWalk` (`Drift`
 - A monster that stops with drift at or above `Game_POE2_MONSTER_RESYNC` cells is hard-set with `0x1dd` before its
   action; `ResyncMonsters` is the on-demand form.
 - `Game_POE2_TRACE=1` adds `push` and `resync` lines; `track_monsters.py compare` reads them.
-- **Switches** (all off by default): `Game_POE2_MONSTER_CROWD=1` turns on the routing round bodies and the
-  separation; `Game_POE2_MONSTER_BODY_REACH=1` measures melee reach between body edges in world units (a Rotting
+- **Switches** (all off by default): `Game_POE2_MONSTER_CROWD=1` turned on the routing round bodies and the
+  separation (both since removed: the client draws its monsters overlapping, "Monster bodies on the client"); `Game_POE2_MONSTER_BODY_REACH=1` measures melee reach between body edges in world units (a Rotting
   Guard reaches 4.6 cells instead of 9); `Game_POE2_MONSTER_RESYNC=<cells>` sets the resync drift (0 = never).
 
 No capture of an official PoE2 server exists here. In lockstep (the client's default) every `0x64` places the object,
@@ -6985,9 +6985,11 @@ jumps, `0x141ee13f0` the cell test, `0x141ee15b0` the side test).
   first the tiles within R = mover size − 1 + terrain `+0x138` of the start, then one tile row or column more whenever
   a jump's end leaves the cells all of whose bodies are known (`0x141ee1350`). Terrain `+0x138` is the largest blocking
   body + 1, at least 3 (`0x141d18111`, raised by `0x141d1ccf0` for every blocking object the client registers: the
-  player's is 5). A body counts when it is not the mover, not owned by it, not on another layer, and not of the mover's
-  team: the team table `0x142f1cc20` is the identity, so **monsters never path round other monsters**, only round the
-  player and the player's minions. Each counted body is stamped as a ring of walls between radius r − 2 (at least 1) and
+  player's is 5). A body counts when it is not the mover, not owned by it and not on another layer; then the filter
+  compares bit 15 of the two Positioned team words (`+0x1e0`) and, when it is the same, counts the body without asking
+  the team table `0x142f1cc20` (only a differing bit 15 asks it). By the code every monster would be a body to every
+  other; the client draws them overlapping, so the server passes only the player and the minions ("Monster bodies on
+  the client"). Each counted body is stamped as a ring of walls between radius r − 2 (at least 1) and
   r = mover max(object_size, secondary) + the body's max(object_size, secondary), the centre too for r ≤ 2 (its inside
   cannot be reached from outside). Pushing: `0x141df03c0` lets a mover through a body whose pushiness (type data
   `+0x14`, `base_pushiness`; Monster.ot sets none, Character.ot 30) is non-zero and at least 10 below its own; a monster's
@@ -7044,6 +7046,75 @@ the switch on (the `path` trace lines against `poe2-move-path.js`) measures the 
   (`0x141eead80`); the port treats the mover as on its cell.
 - The timer runs out on the first frame after 0.25 s; the port re-paths at exactly 0.25 s. A monster in an action does
   not walk (the server already holds its walk until the client's action ends).
+
+## Monster bodies on the client (2026-12-04)
+
+Static RE of Steam build 26744644 against the client's own drawing (the 2026-11-29 tracks) and a replay of
+`logs/gateway-session-1201-afternoon.log`. Code: `World/Poe2Bodies.cs` (new), `ClientPathOf` and `MonsterBodiesEnabled`
+(`InstanceSessionPoe2.MonsterSync.cs`), `MonsterWalk.KnownCell`; wave 85's `MonsterCrowd` separation and routing, `Displace`
+and the `push` trace lines are removed. Tests: `MonsterBodiesPoe2Tests` (5), `MonsterSyncPoe2Tests` (the crowd's 6 tests
+removed). Tools: `scripts/re/poe2/monster_sync.py --bodies --packs <cells> --no-push`. **Switches:**
+`Game_POE2_MONSTER_CROWD` is gone; `Game_POE2_MONSTER_BODIES=1` (off) makes the other monsters bodies by the client
+code's rule.
+
+**What the client's code does.** There is no separation steering and no push between monsters.
+- *A body* is a whole-cell disc. The path search stamps it as a ring ("The client's monster path search"); the
+  Positioned walk (`0x141dea180`) checks every cell the stepper `0x141ed72b0` enters with `0x141dea740`, which looks
+  for bodies round that cell (`0x141dfdb80`, per 23-cell tile `0x141e00b30`) and refuses the step when
+  d² < (max(body sizes + mover sizes + 1, 1) − 1)² for a body the lambda `0x141deb190` counts: reason 3, the
+  object stops (the listeners `0x141dfd740`) until its Actor re-paths.
+- *Who counts.* The terrain's tile lists hold 16-byte entries sorted by a category (insert `0x141d11e40`): 0 for a
+  `blocking` object (Positioned type data `+0x1a`, parser `0x141de3fc0`; flag `+0x1e4` bit 3), 1 for `+0x1e5` bit 6
+  with `+0x1e2` 0, 2 for a non-blocking one or one with `+0x1e6` bit 0, 3 for `static` (`+0x20`), 4 for type `+0x29`;
+  bit 7 marks an entry left out (`+0x1e4` bit 0). The path search takes category 0 (`0x141ee124b`), the walk check 0
+  and 1 (`0x141e00bb3`). Both filters (`0x141ee0180`, `0x141deb190`) then compare bit 15 of the two Positioned team
+  words (`+0x1e0`) and count the body when it is the same, asking the team table `0x142f1cc20` only when it differs.
+  Monster.ot sets `blocking = true` and `team = 0`, Character.ot `blocking = true`, `team = 1`, `base_pushiness = 30`
+  (steamdump); the server sends monsters team 1, the player and minions 0, and the three Positioned flag bytes after
+  the team (`0x141de6120`) as 0, which leave `blocking` and `+0x1e6` bit 0 as the type has them. **By the code every
+  monster is a body to every other.**
+- *Pushing* (`0x141df03c0`): only a body whose pushiness (type `+0x14`, capped by `+0x47a`, plus `+0x478`;
+  `0x141df0260`) is not 0 and at least 10 below the mover's, with no owner; Monster.ot sets none, so nothing pushes a
+  monster aside.
+- *Passing through.* The Pathfinding walk (`0x141dd97d0`) gives its move the NoCollisionCallback (`0x141dd9945`) when
+  the Player component's `+0x3e4` or the Pathfinding's `+0x53d` is set; `+0x53d` is the stat
+  virtual_phase_through_objects (client key `0x10a2`, Stats row 4257), copied by the Actor on a stat change
+  (`0x141e68bb0`, `0x141e691cf`). The path search's filter skips the bodies on a flag of its own context (`+0x30`).
+
+**What the client shows.** It lets monsters overlap.
+- *The tracks* (`logs/track-combat1.log`, `track-combat2.log`, 2026-11-29: each monster's own `+0x444` every 10 ms;
+  three trackers that share one spawn cell read one object and are left out): Rotting Guards 3 and 4 (ObjectSize 3,
+  6 cells by the rule) stood 2 cells apart at (998, 1320) / (998, 1318) and both on (919, 1250) while walking; among
+  guards 3–5, 79 samples of 100 ms had a walking pair closer than 6 cells (not counting 0) in one track, 8 in the
+  other.
+- *The 2026-12-01 session:* monsters spawned well inside each other's sizes (Rotten Wolves 1 cell apart, urchins 1–3)
+  were pressed 20–150 cells from their spawns, so they walked; by the rule neither could have taken a step.
+- *The replay* (`monster_sync.py`, 128 targeted presses, each the client's own cell of a monster; 86 "in packs", another
+  monster's logged position within 10 cells): the client's path walk with the other monsters as bodies and the walk
+  cut (`--model path --bodies`) is further from the client than without them (`--model path`):
+
+| model | all: median | in packs: within 1 / within 4 / 10+, median | packs, anchored: median | 42 repeat presses, anchored: median |
+| --- | --- | --- | --- | --- |
+| the live server (straight legs, wave 85's pushes) | 5.4 | 7 / 34 / 19, 5.0 | 4.2 | 2.1 |
+| the client's path walk, monsters pass through each other | 5.7 | 7 / 29 / 18, 5.5 | 4.3 | 1.0 |
+| the client's path walk, monsters as bodies | 7.4 | 4 / 26 / 39, 8.1 | 6.2 | 2.2 |
+
+The first row is the session's own estimates (its `push` lines came with a new move at once, so `--no-push` replays
+the same); the others replay its orders through the client's own search under the emulator.
+
+**Decided.** The server does not keep monsters apart, since the client does not: a walking estimate is the client's
+path walk round the player's and the minions' bodies only, as since `a74585c`. Wave 85's circles (radius
+(ObjectSize + 1) / 2), the routing round them and the pushes out of them moved the estimates where the client never
+drew its monsters, and are removed with `Game_POE2_MONSTER_CROWD`. `ChaseGoal`'s spread of goals round the player
+stays: it is the server's AI, not a position rule. The code's rule is ported (`Poe2Bodies.Blocks`, `WalkUntilBlocked`
+on the stepper's cells; the other monsters' cells from the paths already made, `MonsterWalk.KnownCell`, so a search
+never starts another) behind `Game_POE2_MONSTER_BODIES=1`.
+
+**Open.** Why the client skips monsters that its code counts: a monster's virtual_phase_through_objects (the stat
+calculators `0x1422fc2be` … read key `0x10a2`), the path context's `+0x30`, the entries' category on the client (a
+`+0x1e6` bit 0 or `+0x1e4` bit 0 set elsewhere), or a server field. `poe2-move-path.js` with a read of Pathfinding
+`+0x53d` and the monster's tile entry byte would settle it. Whether the player and the minions are bodies to a monster
+on the client was not checked either (the walk-in range test stops a swinging monster first).
 
 ## The action queue — when a use waits for the player's action (2026-12-01)
 
