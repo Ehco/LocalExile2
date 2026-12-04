@@ -5988,14 +5988,12 @@ facing and the stepped cells were run under an emulator against the client's cod
   `projectile_uses_contact_direction` (0x192b), and is added to the target with
   `maintain_projectile_direction_when_using_contact_position` (0x15da). `use_scaled_contact_offset` (0x1a00, Glacial
   Lance) takes another branch, not ported.
-- *Fire* (`0x141b19bd0`): the aim A = the action's target cell centre (`+0x150`; on the caster's own cell the client
-  draws a random direction from a 5-word seed, not ported); |A − O| is raised to 60 + `minimum_projectile_target_distance_+`
-  × 250/23; the spawn S = O + c, or without a contact O + unit(A − O) × (`projectile_firing_forward_distance_override`
-  or 30), or O with `projectiles_not_offset`, a trap or a mine; the target T = S + unit(c) × |A − O| with a contact
-  direction, else A. `check_for_targets_between_initiator_and_projectile_source` (Spark, Firebolt, arrows) then looks
-  for a target in a rectangle CollisionCandidateRadius wide from O to S (`0x141b33520`) and moves the spawn to its
-  projection on O–S: not ported (a monster within the 65 units in front of the player is struck by the server's
-  projectile only when its cells touch it).
+- *Fire* (`0x141b19bd0`): the aim A = the action's target cell centre (`+0x150`; on the caster's own cell it is moved
+  first, "Aim at the own cell and point-blank releases" below); |A − O| is raised to 60 +
+  `minimum_projectile_target_distance_+` × 250/23; the spawn S = O + c, or without a contact O + unit(A − O) ×
+  (`projectile_firing_forward_distance_override` or 30), or O with `projectiles_not_offset`, a trap or a mine; S is then
+  walked out from O's cell and `check_for_targets_between_initiator_and_projectile_source` may pull it back (below); the
+  target T = S + unit(c) × |A − O| with a contact direction, else A.
 - *The fan* (`0x141b359d0`, the step `0x141b15b40`): the parameters come from `0x141b29270` through the action's
   vtable: the width a (`+0xa30`, `0x141b2d1b0`: `total_projectile_spread_angle_override`, else 60), the fixed spread
   (`+0xa38`, `0x141b2d220`: −1 with `projectile_remove_default_spread`, else `fixed_projectile_spread`), the parallel
@@ -6021,6 +6019,79 @@ facing and the stepped cells were run under an emulator against the client's cod
   flights and use the same touch test at their sampled cells (radius 1, the WandProjectile / DefaultArrow rows).
   Not ported: the projectile's height layer (`+0x499`, the terrain value the move compares), a continuing move's
   sub-cell start, and the frame quantisation of the steps.
+
+**Aim at the own cell and point-blank releases** (2026-12-04, `Poe2Projectiles.OwnCellAim` / `SpawnWalk` / `Between`,
+the session's `StartAim`, `ProjectileRelease`, `AttackRelease`; switch `Game_POE2_OWN_CELL_AIM`, on). A Spark cast at
+the player's own feet went in a fixed direction of ours, and a point-blank Spark started 65 units (6 cells) ahead of
+the player, past a monster standing in melee range, so the server missed what the client struck. Static work on Steam
+build 26744644; the seeded draw is checked against the client's code under an emulator; not seen live.
+- *The start* (`0x141b17400`, which every projectile action class calls first; vtable `+0xc8` `0x14197b870`): when the
+  action's target cell `+0x150` is the caster's own (`+0x444`, or `+0x158` with `+0x142` bit 13) and the skill is not
+  `projectiles_rain` (vtable `+0x810`, `0x141b16960`: stat `0x2668`), it seeds a TinyMT32 with five words (the inlined
+  init_by_array `0x140bf0170`, the 5-word form of `0x1415deb00`): the action sequence `+0x122` (0xffff for the
+  server's `0x1c8`), the clone index `+0x124` (0 for the action itself: the base constructor `0x14197a3b0` zeroes it, only
+  the clone `0x141987cd0` sets it), the hit count `+0x5a0` (0 from the projectile constructor `0x141b15c20`, counted by
+  `0x141b27600`), the repeats left `+0x398` and the caster's id (entity `+0x88`). One float θ in [0, 6.28318]
+  (`0x1436232a8`; `0x1404fd600` / `0x1404fe230`), and the target cell becomes (x − trunc(sin θ × −60), y + trunc(cos θ ×
+  60)) (`0x141b17548`–`0x141b17593`, sinf `0x140225680`, cosf `0x140225670`, `0x143624a08` −60, `0x143623600` 60),
+  stored with `0x141988600`. The start then turns the caster to `+0x150` (`0x141a4a500`, vtable `+0x718` / `+0x18`, →
+  `0x14197d540`), so the cast leaves that way. No clock is in the seed: every own-cell cast of one player goes the same
+  way, about 60 cells off. The server moves the cast's aim the same way when the use arrives (`StartAim`; spells and gem
+  projectile attacks, not a monster target, not a rain).
+- *The fire* does the same draw (`0x141b1a03a`–`0x141b1a0f4`) when floor(O × 0.092) is still the target cell at the
+  release (the player walked onto it), with the facing the start left.
+- *The spawn walk* (`0x141b332e0`, `0x141b1a3c2`): a Bresenham walk from O's cell to S's cell (the longer axis one cell
+  a step, an error term from −steps / 2); each cell the projectile layer lets through (`0x141d1af50` layer 1, value
+  ≥ 1; the server's walk map stands in) moves S to that cell's centre unless the centre is A′ itself; a refused cell or
+  A′'s ends it. So S is always a cell centre, before the first wall between the player and the hand.
+- *A target between* (`check_for_targets_between_initiator_and_projectile_source`, `0x141b1a3c7`–`0x141b1a5d8`): when
+  S ≠ O, a corridor from O to S in cells (× 0.092), CollisionCandidateRadius × 250/23 × 0.092 wide (the Projectiles
+  row's `+0x5b`, `0x141b1a4b5`; `0x141b33520`), and each object an axis-aligned square of half side its targeting size
+  (Positioned `+0x1fa`, a monster's ObjectSize) round its cell (not the cell's centre, `0x141b33940`); they overlap on
+  the x, y, along and across axes (`0x141535550` projects the corners; inclusive). The filter (`0x1419a6ac0` →
+  `0x1419a72c0`) keeps live, targetable hostiles (team table `0x142f1cc20`) and the one whose cell is nearest
+  trunc(O × 0.092) (squared). The spawn moves to the projection of that object's cell centre P on O–S: t = (P − O)·(S −
+  O) / |S − O|², O when t ≤ 0, S when t ≥ 1, unless that point is A′. Spark (CollisionCandidateRadius 2), Essence Drain,
+  Lightning Arrow (1), Poisonburst Arrow (1), Lightning Spear (3), Stormcaller Arrow and Snipe set it (Escape Shot and
+  Falling Thunder's projectiles too, which the server does not release as projectiles). A monster in melee range now
+  gets the spark's first cells; without the row (Essence
+  Drain, Stormcaller Arrow, Snipe: their Projectiles row is not known by name) the check is skipped and the gap logged.
+- *Fire backwards* (`projectile_cannot_fire_backwards`, `0x48ab`, `0x141b1a6b9`): without a contact direction and with
+  the spawn farther from the caster than the aim, the target becomes S + (A − O) × |A′ − O| / |A − O|.
+- *The attacks* (`InstanceSessionPoe2.Attacks.cs`): a gem's projectile volley (Lightning Arrow, the spears, the
+  grenades' former path) now leaves from the same release (its effect's main stat set's flags, the clip's contact, the
+  fan), computed once for the volley at its release; its speed is the Projectiles row's ProjectileSpeed when the row is
+  known by name (Lightning Arrow 5400, Poisonburst Arrow 3260, Lightning Spear 2500 units/s; before, all flew at the
+  wand row's 3800), and its touch radius the row's CollisionRadius.
+- *Checked* (`ProjectilesPoe2Tests`, the emulated `owncell` vectors of `scripts/re/poe2/spark_vectors.py`: the 5-word
+  state, θ and the cell offset for five seeds; the walk, the corridor, the fire-backwards rule; a point-blank Spark and
+  Lightning Arrow, own-cell casts of both).
+- *Not derived*: which Projectiles row a player skill fires when the row's name is not the skill's (the client takes it
+  from the skill's metadata, not a table); the walls of the projectile layer (the walk map stands in); the order of two
+  equally near candidates in one 23-cell tile (the client's object list order).
+
+**The early skills' hit shapes** (2026-12-04): every skill gem a character can find in Acts 1–2 (uncut tiers 1–5 in
+gems.json), what the server does with it and how far that is the client's. "Client" means derived from the client's
+code or data; "ours" a server model.
+
+| Skill | Server shape | Client-derived | Ours / not done |
+|---|---|---|---|
+| Spark | projectiles, wandering paths | seed, legs, corridor, end, fan, contact spawn, cell steps, touch, hit list windows, own cell, point-blank corridor | wall bounce of a leg; projectile layer |
+| Essence Drain, Frost Darts, Fireball | projectiles | contact spawn, fan, steps, touch, own cell, walk; Frost Darts' speed (row 1961) | Essence Drain's row (no between check yet); Frost Darts' explosion mortars; Fireball's ring |
+| Ice Nova, Bone Cage | nova round the player | radius stat | radius unit (wave 62), slack |
+| Frost Bomb, Volcano, Entangle | area at the aim after its delay | delay stats | 70-cell cast range |
+| Flame Wall | wall across the aim | `wall_maximum_length` | wall width, three walls |
+| Contagion, Living Bomb, Orb of Storms, Arc | their wave 62 kinds | stats | target choice, chain reach without `arc_chain_distance` |
+| Lightning Arrow, Poisonburst Arrow, Lightning Spear, Stormcaller Arrow, Snipe, Twister, Rolling Magma, Explosive Spear | projectile volley | release (contact, fan, own cell, walk, between), row speed and touch radius (the first three) | the flight is sampled, not stepped by cells; Stormcaller's bolt, Poisonburst's cloud, Lightning Spear's split, Twister's wander and hit interval, Rolling Magma's bounces, Explosive Spear's detonation |
+| Explosive Grenade, Flash Grenade | area at the aim after `base_skill_detonation_time` (was: a colliding arrow) | fuse, area radius, no collision in flight | the ballistic arc (`projectile_ballistic_angle_from_reference_event`) and the bounces (`ballistic_projectiles_always_bounce`): the burst is at the aim |
+| Freezing Salvo | area at the aim on landing (was: a colliding arrow) | ProjectileNoCollision + GroundTargetedProjectile | the seals' repeats, the flight speed (no row by name) |
+| Lightning Rod, Vine Arrow, Toxic Growth | rain on the aim | — | the 0.3 s fall |
+| Escape Shot, Disengage, Rake | hit, then a jump back | — | the arrow fired at the ground (`projectiles_fire_at_ground`, `projectile_distance_override` 20), the jump distance |
+| Boneshatter, Killing Palm, Whirling Slash, Lunar Assault, Armour Breaker, Cull the Weak, Fangs of Frost, Staggering Palm | strike on the target | walk-in range test, contact timing | strike radius 1.5 cells without a radius stat |
+| Rolling Slam, Earthquake, Furious Slam, Frozen Locus, Glacial Cascade, Falling Thunder, Tempest Bell, Wind Blast, Wing Blast | slam areas in front | contact timing, radius stats | the centres (reach, roll distance 3), aftershocks, Falling Thunder's charged projectiles |
+| Shield Charge | charge | — | distance and speed |
+| Crossbow ammo (Armour Piercing, Fragmentation, Permafrost, High Velocity, Incendiary) | load, then a volley | bolts and load time from the data | the shot's release geometry (its effect's flags are not in the gem's sets) |
+| Raise Zombie, Unearth, Skeletal Sniper / Arsonist, Enfeeble, Infernal Cry, heralds, Spirit skills | minions, curses, warcries, buffs (waves 51, 64) | — | not hit shapes; their own waves |
 
 Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure),
 knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember

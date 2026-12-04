@@ -121,6 +121,13 @@ public static class Poe2Spells
         ["BallLightningPlayer"] = 400,         // Metadata/Projectiles/BallLightningPlayer
         ["BonestormPlayer"] = 2700,            // Metadata/Projectiles/BoneSpikePlayer
         ["FireboltPlayer"] = 1040,             // as Fireball's (Firebolt's projectile is not found by name)
+        ["FrostDartsPlayer"] = 2000,           // Metadata/Projectiles/FrostDarts
+        // Attack gems whose projectile row carries the effect's name (InstanceSessionPoe2.Attacks.cs).
+        ["LightningArrowPlayer"] = 5400,       // Metadata/Projectiles/LightningArrow
+        ["PoisonBurstArrowPlayer"] = 3260,     // Metadata/Projectiles/PoisonBurstArrow
+        ["LightningSpearPlayer"] = 2500,       // Metadata/Projectiles/LightningSpear
+        ["ExplosiveGrenadePlayer"] = 800,      // Metadata/Projectiles/ExplosiveGrenade
+        ["FlashGrenadePlayer"] = 800,          // Metadata/Projectiles/FlashGrenade
     };
 
     /// <summary>A projectile speed for the spells not in <see cref="ProjectileSpeeds"/> (world units per second; ours).</summary>
@@ -141,6 +148,13 @@ public static class Poe2Spells
         ["FrostboltPlayer"] = new("Metadata/Projectiles/FrostBolt", 2, false, 4),           // row 207
         ["BallLightningPlayer"] = new("Metadata/Projectiles/BallLightningPlayer", 2, false, 2), // row 111
         ["BonestormPlayer"] = new("Metadata/Projectiles/BoneSpikePlayer", 2, false, 2),     // row 1667
+        ["FrostDartsPlayer"] = new("Metadata/Projectiles/FrostDarts", 2, false, 2),         // row 1961
+        // Attack gems whose projectile row carries the effect's name (the attacks' release, InstanceSessionPoe2.Attacks.cs).
+        ["LightningArrowPlayer"] = new("Metadata/Projectiles/LightningArrow", 1, false, 1),       // row 73
+        ["PoisonBurstArrowPlayer"] = new("Metadata/Projectiles/PoisonBurstArrow", 1, false, 1),   // row 1676
+        ["LightningSpearPlayer"] = new("Metadata/Projectiles/LightningSpear", 2, true, 3),        // row 1110
+        ["ExplosiveGrenadePlayer"] = new("Metadata/Projectiles/ExplosiveGrenade", 2, false, 2),   // row 1608
+        ["FlashGrenadePlayer"] = new("Metadata/Projectiles/FlashGrenade", 2, false, 2),           // row 1613
     };
 
     /// <summary>The collision radius of a projectile whose Projectiles row is not known: the object_size of
