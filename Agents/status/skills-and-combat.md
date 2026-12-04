@@ -1234,6 +1234,14 @@ and can require explicit recipes.
   ObjectSize plus the projectile's CollisionRadius) instead of a 4-cell width; the wand and bow projectiles use the
   same touch test. Fan steps, facings and stepped cells match the client's code under an emulator; not yet seen live
   (`Game_POE2_PROJECTILE_GEOMETRY`, PORTING-POE2.md, "Projectile flight and collision").
+  A projectile skill aimed at the player's own cell goes where the client's action sends it (the start's seeded draw,
+  about 60 cells off and always the same way for one player, then the turn to it), and a point-blank Spark, Lightning
+  Arrow or Lightning Spear starts on the nearest monster between the player and the hand (the client's corridor of
+  CollisionCandidateRadius) instead of past it; the spawn is walked out to a cell centre before any wall. Gem
+  projectile attacks leave from the same release, at their Projectiles row's speed when it is known by name; grenades
+  burst at the aim after their fuse and ground-targeted shots that never collide (Freezing Salvo) land their area at
+  the aim. The seeded draw matches the client's code under an emulator; not seen live (`Game_POE2_OWN_CELL_AIM`,
+  PORTING-POE2.md, "Aim at the own cell and point-blank releases", with a table of the early skills' hit shapes).
   The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
   distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
   (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.
