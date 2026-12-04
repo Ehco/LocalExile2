@@ -184,6 +184,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   The catalogue is [poe2-client-messages.md](../docs/poe2-client-messages.md).
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93, 99, 100, 102, 103, 105, 106, and
   "Town portal".
+- PoE2 lockstep frames (not seen live; on unless `Game_POE2_PRECISE_FRAMES=0`): each frame is as long as the time it
+  covers (S→C `0x2f5` before its `0x2f4` when the length changes), the answers to a client message go in a 1 ms frame
+  of their own at once, and the player's timed work (a release, its hits, a held skill's next cast, a waiting use) runs
+  at its time instead of at the next 33 ms beat (`Game_POE2_PLAYER_DUE`).
+  Measured on the 2026-12-01 session: the player's `0x1c8` was applied by the client a median 24 ms after it was sent
+  (7 ms when sent on the beat), and the player's releases and hits ran a median 16–17 ms after their time; replayed
+  with the frame ended at once, 25 → 7 ms.
+  The monsters stay on the beat.
+  Code: `Poe2FrameClock.cs`, `InstanceSessionPoe2.FrameSync.cs`, `Program.Poe2Frames.cs`.
+  Docs: [poe2-hit-latency.md](../docs/poe2-hit-latency.md).
 
 ## Not working yet
 

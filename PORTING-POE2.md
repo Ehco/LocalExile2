@@ -7146,6 +7146,34 @@ player). Actions without a clip key (BoneConstructPlayer) are gaps.
 3. Spark then a pickup: early, the pickup cuts it; late, the sparks fly and the pickup follows.
 4. Spark with a WASD key away from the aim in the middle of the cast: the cast completes, then the walk.
 
+## Hit latency — frames as long as they last, the player's work at its time (2026-12-04)
+
+Static RE of Steam build 26744644 (capstone, `scripts/re/poe2/fn.py`, `around.py`, `bytepat.py`) and the session of
+2026-12-01 afternoon (`gateway-session-1201-afternoon.log`, `combat-client-20261201b.log`, the recorder
+`logs/combat-20261201-141935/`; `scripts/re/poe2/hit_latency.py`). Code: `Poe2FrameClock.cs` (new),
+`InstanceSessionPoe2.FrameSync.cs` (new: `PlayerDueAt`, `DueTick`, the player's scheduled entries), the Gateway's
+`Program.Poe2Frames.cs` (new: the frame loop) and the read loop's flush in `Program.Poe2.cs`. Tests: `FrameSyncPoe2Tests`
+(9). Switches `Game_POE2_PRECISE_FRAMES` and `Game_POE2_PLAYER_DUE`, both on. The whole write-up, with the tables, is
+[Agents/docs/poe2-hit-latency.md](Agents/docs/poe2-hit-latency.md).
+
+- **The client's frames.** Wire `0x2f8` (code `0x2f5`) sets world `+0x124` when read (intake `0x1421439a0` → world
+  vtable `+0x178` = `0x140b2afc0`). Wire `0x2f7` (code `0x2f4`) queues a frame with the `+0x124` of that moment
+  (`0x14181a300`, deque `+0x6b0`, count `+0x6d0`) behind a separator in the message vector `+0x6d8`. Each update
+  (`0x14213fac0`) runs the queued frames its accumulator `+0x698` covers, each by its own length (`+0x3c0` →
+  `0x14213fec0`: the frame's messages, then the objects advance), speeds up from one frame behind (1.01, 1.5, 2, 5)
+  and caps the accumulator at the next frame's length or `+0x124` (`0x14213fdca`).
+- **Measured.** The player's `0x1c8` sent in answer to a use (mid-frame) was applied a median 24 ms after it was sent,
+  7 ms when sent just before a frame end (n 327 / 279); the difference is the wait for the next 33 ms beat (median 17).
+  The player's releases, impacts and hits ran a median 15–17 ms after their time (up to 33; recorder due time against
+  its host clock), because `Tick` ran on the beat. A cast was drawn 33 ms into its clip (applied at its frame's start)
+  and its damage with the visible contact or a beat later.
+- **Now.** Frames are as long as the time they cover; a client message's answers go in a 1 ms frame of their own,
+  ended at once (`Poe2FrameClock.Flush`); the frame loop wakes for the player's due work (`PlayerDueAt`) and runs it
+  alone (`DueTick`). The monsters stay on the beat (their leads are timed against its frames). Replayed on the session:
+  the answers' transit 25 → 7 ms median.
+- **To check live:** `hit_latency.py` on a new session against these numbers; the monsters' deferred damage in beat
+  frames an answer shortened.
+
 ## Held skill and a direction move — the player put forward and back (2026-11-30)
 
 Static RE of Steam build 26744644 and the live logs (`gateway.log` 18:13 on, `gateway-stun-session.log`,
