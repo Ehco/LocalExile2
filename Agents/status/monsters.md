@@ -163,7 +163,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   contact or when its own sweep reaches the player, even when it walked the monster into range first; the life update
   follows one frame before the server's strike, not with the hit (`Game_POE2_MONSTER_HIT_SYNC`,
   `Game_POE2_MONSTER_HIT_DAMAGE_AT_STRIKE`, both on; PORTING-POE2.md, "Monster hits on the client's contact frame").
-  A walked-in swing's life update is still early by the walk; throws keep their apply-now hit at the server's flight.
+  A walked-in swing's life update is still early by the walk. Monster projectiles (throws, kit shots, a boss's own
+  projectile, mortar shells) fly the client's volley: its count, fan, range, cell steps and touch with the row's
+  CollisionRadius against the player's body, and the hit (naming its own clone, 2 + k) goes out only when a stepped cell
+  touches the player's cell at that moment, so walking out of the line dodges it; a shell lands at its fan point after
+  its flight (`Game_POE2_MONSTER_PROJECTILE_FLIGHT`, on, once `monster_skills.py` / `monster_varieties.py` are rerun for
+  `useTarget`; PORTING-POE2.md, "Projectile count and monster projectile flight"). Unit-tested, not seen live.
   The stun bar fills from the four build-up bytes at the end of `0x1cd` (heavy stun, freeze, electrocute, pin), with
   the client's threshold, freeze and electrocution from spells, behind `Game_POE2_STUN_BAR=1`.
   Regular monsters fight with their whole skill set from `data/poe2/monster-skills.json` (cooldowns, casts,
@@ -175,8 +180,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md). No monster projectile was drawn (the
   larva's shell, Beira's shards): the client reads a skill's stats from its Actor record only, and with none the volley's
   count was 0; a projectile or mortar skill's record now carries its stat set and projectile count
-  (`Game_POE2_PROJECTILE_SKILL_STATS`, on), unit-tested, not yet seen live (PORTING-POE2.md, "Why no monster projectile
-  was drawn").
+  (`Game_POE2_PROJECTILE_SKILL_STATS`, on), with `unscaled_number_of_additional_projectiles` from the client's own
+  calculator, so `number_of_additional_projectiles` (98 skills) fires them all (`Game_POE2_PROJECTILE_COUNT`, on);
+  unit-tested, not yet seen live (PORTING-POE2.md, "Why no monster projectile was drawn").
   Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
   `Game_POE2_MONSTER_MODS=1` the allied auras, grounds on death and trails roll and act, and the magic and rare glow
   and a rare's size are sent.

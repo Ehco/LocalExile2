@@ -165,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
         switch (def.Kind)
         {
             case SpellKind.Projectile:
-                SpellLaunch(c, main, (from.X, from.Y), c.Aim, main.Projectiles + c.Cast.ExtraProjectiles, now);
+                SpellLaunch(c, main, (from.X, from.Y), c.Aim, SpellProjectileCount(c, main), now);
                 return [];
             case SpellKind.Area or SpellKind.Storm when main.Hit.Count == 0 && main.Dot.Count > 0:
                 // Only a damage over time (Profane Ritual, Tornado): a burning circle at the aim for its duration.
@@ -232,6 +232,27 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // ---- projectiles ----
+
+    /// <summary>
+    /// How many projectiles a player's spell fires: the client's volley count (<see cref="Poe2ProjectileCount.Volley"/>,
+    /// 0x141b19bd0 → 0x141b1b390) over the record's stats, which the gem's record carries since the client reads them
+    /// there only (<see cref="Poe2SkillRecordStats.PlayerProjectileStats"/>): the main stat set's base count and the
+    /// supports' <c>number_of_additional_projectiles</c>, with Character.ot's innate minimum of one. With
+    /// <see cref="Poe2SkillRecordStats.AdditionalCount"/> off, the earlier base + supports.
+    /// </summary>
+    private static int SpellProjectileCount(SpellCast c, SpellPayload main)
+    {
+        var first = c.Def.First;
+        bool fires = Poe2SkillRecordStats.FiresProjectiles(first.Stats, first.Flags);
+        // Off, or a part the record's rule does not count (no projectile flag in either set): base + supports as before.
+        if (!Poe2SkillRecordStats.AdditionalCount || !fires && !Poe2SkillRecordStats.FiresProjectiles(main.Stats, main.Flags))
+            return main.Projectiles + c.Cast.ExtraProjectiles;
+        var stats = fires ? first.Stats : main.Stats;
+        var flags = fires ? first.Flags : main.Flags;
+        var extra = c.Cast.ExtraProjectiles != 0 ? new Dictionary<string, int> { ["number_of_additional_projectiles"] = c.Cast.ExtraProjectiles } : null;
+        var view = Poe2ProjectileCount.RecordView(Poe2ProjectileCount.Stats(stats, flags, c.Def.Types, extra), innateMinimum: true);
+        return Math.Max(1, Poe2ProjectileCount.Volley(view, Poe2ProjectileCount.KindOf(c.Def.Types)));
+    }
 
     /// <summary>A spell's projectile speed in cells per second (<see cref="Poe2Spells.ProjectileSpeeds"/>).</summary>
     public static double SpellProjectileSpeed(SpellDef def) =>

@@ -102,7 +102,31 @@ public static class AttacksPoe2
 
     /// <summary>The unit directions of a volley of <paramref name="count"/> projectiles fanned round the aim (relative),
     /// <see cref="SpreadDegrees"/> apart up to <see cref="MaxSpreadDegrees"/> in all; straight down without an aim.</summary>
-    public static IReadOnlyList<(double X, double Y)> Volley((int X, int Y) aim, int count)
+    public static IReadOnlyList<(double X, double Y)> Volley((int X, int Y) aim, int count) =>
+        ClientFan && ClientVolley(aim, count, new Poe2Projectiles.FanStats()) is { } client ? client : OwnVolley(aim, count);
+
+    /// <summary>Whether an attack's volley fans as the client's does (<see cref="ClientVolley"/>); on with
+    /// <see cref="Poe2SkillRecordStats.AdditionalCount"/> (env <c>Game_POE2_PROJECTILE_COUNT=0</c> keeps the earlier
+    /// <see cref="SpreadDegrees"/> fan).</summary>
+    public static bool ClientFan { get; set; } = Poe2SkillRecordStats.AdditionalCount;
+
+    /// <summary>
+    /// The unit directions of an attack's volley as the client fans it (<see cref="Poe2Projectiles.Fire"/> without a
+    /// contact position, 30 units ahead of the cell centre, then <see cref="Poe2Projectiles.Fan"/>: the default width 60
+    /// over |T − S|), from the attacker's cell towards <paramref name="aim"/> (relative). Null for an aim at the own cell
+    /// (the client's random direction, not ported).
+    /// </summary>
+    public static IReadOnlyList<(double X, double Y)>? ClientVolley((int X, int Y) aim, int count, Poe2Projectiles.FanStats fan)
+    {
+        if (Poe2Projectiles.Facing((0, 0), aim) is not float facing
+            || Poe2Projectiles.Fire((0, 0), aim, null, facing, new Poe2Projectiles.ReleaseStats(false, false, false)) is not { } release)
+            return null;
+        var points = Poe2Projectiles.Fan(release, Math.Max(1, count), fan);
+        return [.. points.Select(p => { var u = (p - release.Spawn).Unit(); return ((double)u.X, (double)u.Y); })];
+    }
+
+    // The earlier fan (SpreadDegrees apart, at most MaxSpreadDegrees).
+    private static IReadOnlyList<(double X, double Y)> OwnVolley((int X, int Y) aim, int count)
     {
         double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
         double ux = length == 0 ? 0 : aim.X / length, uy = length == 0 ? 1 : aim.Y / length;

@@ -493,6 +493,55 @@ public sealed partial class InstanceSessionPoe2
         public double Release, Flown;
         public ushort Sequence = NoActionSequence;
         public CombatMeasurementPoe2.Link? Trace;
+        // The client's flight (Poe2MonsterVolley): the cells it steps into, each at Release + its time, the next to test,
+        // its row's CollisionRadius and its detached clone (2 + its place in the volley). Null: the earlier line.
+        public World.Poe2MonsterVolley.Flight? Flight;
+        public int NextCell, CollisionRadius;
+    }
+
+    /// <summary>The flights the last monster volley released (tests, logs).</summary>
+    internal IReadOnlyList<World.Poe2MonsterVolley.Flight> LastMonsterVolley { get; private set; } = [];
+
+    /// <summary>
+    /// A monster's volley at its release (the contact of its action, <paramref name="release"/>): each projectile of the
+    /// client's volley (<see cref="World.Poe2MonsterVolley.Fly"/>) becomes a shot that steps its cells and strikes the
+    /// player if it touches the player's cell when it gets there. False when the projectile has no volley (a boss script's
+    /// own shot) or the flight is off: the caller flies the earlier line.
+    /// </summary>
+    private bool LaunchVolley(int i, World.Poe2Monsters.Attack attack, (int X, int Y) from, (int X, int Y) aim, double release,
+        ushort sequence, CombatMeasurementPoe2.Link? trace = null)
+    {
+        if (!World.Poe2MonsterVolley.Enabled || attack.Projectile?.Volley is not { } volley) return false;
+        if (volley.NeedsContact)
+            World.Poe2AnimationClips.NoteGap($"monster {_monsters[i].VarietyId} {attack.Projectile.Id} contact position",
+                "the monster clips carry no contact position: the projectiles start 30 units ahead of the monster's cell (Poe2MonsterVolley)");
+        var flights = volley.Fly(from, aim);
+        LastMonsterVolley = flights;
+        foreach (var f in flights)
+            _monsterShots.Add(new MonsterShot
+            {
+                Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = 0, Uy = 0, Length = 0, Release = release,
+                Sequence = sequence, Trace = trace, Flight = f, CollisionRadius = volley.CollisionRadius,
+            });
+        return true;
+    }
+
+    // A client-flown shot since the last tick: each cell it has reached by now, in order, unless a wall (the walk map
+    // standing in for the projectile layer) stops it before it enters; a cell whose touch test holds against the player's
+    // cell at that moment strikes the player (Poe2Projectiles.Touches with the player's body). Done at a hit, a wall or
+    // its last cell; `hitAt` the moment it struck.
+    private (bool Done, double? HitAt) StepShot(MonsterShot shot, double now)
+    {
+        var f = shot.Flight!;
+        for (; shot.NextCell < f.Cells.Count; shot.NextCell++)
+        {
+            double t = shot.Release + f.Times[shot.NextCell];
+            if (t > now) return (false, null);
+            var cell = f.Cells[shot.NextCell];
+            if (_walkable is { } walkable && !walkable(cell.X, cell.Y)) return (true, null);
+            if (Poe2Projectiles.Touches(cell, shot.CollisionRadius, Walk.Cell(t), World.Poe2MonsterVolley.PlayerSize)) return (true, t);
+        }
+        return (true, null);
     }
 
     /// <summary>
@@ -507,9 +556,11 @@ public sealed partial class InstanceSessionPoe2
     /// (Agents/docs/dev/ranged-monster-actions-port.md). Without a sequence of its own (0xffff, Game_POE2_ACTION_SEQUENCES=0)
     /// or with <see cref="ProjectileHitAction"/> off, the plain kind 0x01 hit as before.
     /// </summary>
-    private byte[] MonsterProjectileHit(int monster, ushort sequence, byte angle) =>
+    /// <remarks>A volley's k-th projectile is the k-th clone (<paramref name="clone"/> = 2 + k, 0x141b2ba50 from the cast's
+    /// counter 0x14142b780), so its hit names that clone.</remarks>
+    private byte[] MonsterProjectileHit(int monster, ushort sequence, byte angle, byte clone = InstanceSkillsPoe2.FirstDetachedClone) =>
         ProjectileHitAction && sequence != NoActionSequence
-            ? InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence, InstanceSkillsPoe2.FirstDetachedClone)
+            ? InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence, clone)
             : InstanceSkillsPoe2.ActionHit(MonsterId(monster), PlayerId, MonsterShotHitFlags, angle, sequence: null);
 
     private readonly List<MonsterShot> _monsterShots = [];
@@ -519,13 +570,16 @@ public sealed partial class InstanceSessionPoe2
     private void Throw(int i, World.Poe2Monsters.Attack ranged, double release)
     {
         var s = _monsterStates[i];
+        var trace = measure?.Emit("release", release, MonsterId(i), PlayerId, new { s.AimAt, ranged.EffectsPerLevelRow });
+        // The client's flight (Poe2MonsterVolley), from the cell the throw started at towards the cell it aimed at.
+        if (LaunchVolley(i, ranged, s.SwingFrom, s.AimAt, release, s.SwingSequence, trace)) return;
         double dx = s.AimAt.X - s.SwingFrom.X, dy = s.AimAt.Y - s.SwingFrom.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (length == 0) (dx, dy, length) = (0, 1, 1);
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = ranged, X = s.SwingFrom.X, Y = s.SwingFrom.Y, Ux = dx / length, Uy = dy / length,
             Length = ranged.Reach + ShotOvershootCells, Release = release, Sequence = s.SwingSequence,
-            Trace = measure?.Emit("release", release, MonsterId(i), PlayerId, new { s.AimAt, ranged.EffectsPerLevelRow }),
+            Trace = trace,
         });
     }
 
@@ -538,6 +592,21 @@ public sealed partial class InstanceSessionPoe2
         for (int k = 0; k < _monsterShots.Count; k++)
         {
             var shot = _monsterShots[k];
+            if (shot.Flight is { } flight)
+            {
+                // The client's flight: the damage when (and only if) the projectile reaches the player.
+                var (finished, hitAt) = StepShot(shot, now);
+                if (!finished) continue;
+                _monsterShots.RemoveAt(k--);
+                if (hitAt is not double at) continue;
+                using var flown = measure?.Enter(shot.Trace);
+                var p = Walk.Cell(at);
+                byte facing = InstanceSkillsPoe2.HitAngle(p.X - flight.Start.X, p.Y - flight.Start.Y);
+                foreach (var m in HitOnPlayer(MonsterProjectileHit(shot.Monster, shot.Sequence, facing, flight.CloneIndex),
+                    DamagePlayer(Weakened(shot.Monster, shot.Attack, now), now, shot.Monster))) yield return m;
+                if (_playerLife <= 0) { _monsterShots.Clear(); yield break; }
+                continue;
+            }
             var projectile = shot.Attack.Projectile!;
             double reach = Math.Min(shot.Length, (now - shot.Release) * projectile.CellsPerSecond);
             bool done = reach >= shot.Length, struck = false;

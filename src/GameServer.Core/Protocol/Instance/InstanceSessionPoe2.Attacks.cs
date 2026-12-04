@@ -21,6 +21,27 @@ public sealed partial class InstanceSessionPoe2
         return (g.Gem, InstanceGemsPoe2.Supported(g.Gem.At(g.Level)?.Combat, supports), supports);
     }
 
+    /// <summary>
+    /// How many projectiles a gem attack fires: when its record carries the count (<see
+    /// cref="Poe2SkillRecordStats.PlayerProjectileStats"/>, the main stat set fires projectiles), the client's volley count
+    /// over the same stats (<see cref="Poe2ProjectileCount.Volley"/>, an attack, Character.ot's innate minimum of one) with
+    /// the compatible supports' <c>number_of_additional_projectiles</c>; else the hit's own count as before.
+    /// </summary>
+    private int AttackProjectileCount(uint skillId, int hitProjectiles)
+    {
+        uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
+        if (!Poe2SkillRecordStats.AdditionalCount || skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount
+            || !_gems.TryGetValue((byte)slot, out var g))
+            return hitProjectiles;
+        var stats = SkillCooldownPoe2.SkillStats(g.Gem, g.Level);
+        var flags = g.Gem.Effect.Sets is [var set, ..] ? set.Flags : null;
+        if (!Poe2SkillRecordStats.FiresProjectiles(stats, flags)) return hitProjectiles;
+        int additional = SupportsPoe2.Modifiers(g.Gem, SupportsPoe2.Compatible(g.Gem, SupportsOf((byte)slot))).AdditionalProjectiles;
+        var extra = additional != 0 ? new Dictionary<string, int> { ["number_of_additional_projectiles"] = additional } : null;
+        var view = Poe2ProjectileCount.RecordView(Poe2ProjectileCount.Stats(stats, flags, g.Gem.Effect.Types, extra), innateMinimum: true);
+        return Math.Max(1, Poe2ProjectileCount.Volley(view, Poe2ProjectileCount.KindOf(g.Gem.Effect.Types)));
+    }
+
     /// <summary>Whether the server refuses a use of the skill: a gem attack whose weapon requirement the main hand does not
     /// meet (Lightning Arrow without a bow, Rolling Slam without a mace). The client greys it; a use that still comes gets
     /// no echo and costs nothing.</summary>
@@ -85,7 +106,8 @@ public sealed partial class InstanceSessionPoe2
             aim = (at.X - from.X, at.Y - from.Y);
             Provoke(m);
         }
-        if (shape == AttackShapePoe2.Ammo)
+        bool ammo = shape == AttackShapePoe2.Ammo;
+        if (ammo)
         {
             if (combat?.Shot is not { } shot) return true;
             if (_reloadedAt.TryGetValue(skillId, out double ready) && now < ready) return true;    // still loading
@@ -163,7 +185,8 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var hit in hits.Take(1))
                 {
                     var (min, max) = AttacksPoe2.Damage(weapon, hit);
-                    var volley = AttacksPoe2.Volley(aim, hit.Projectiles);
+                    // An ammo gem's bolts are its shot effect's, not the record's skill: their own count.
+                    var volley = AttacksPoe2.Volley(aim, ammo ? hit.Projectiles : AttackProjectileCount(skillId, hit.Projectiles));
                     for (int k = 0; k < volley.Count; k++)
                         _skillProjectiles.Add(new SkillProjectile
                         {

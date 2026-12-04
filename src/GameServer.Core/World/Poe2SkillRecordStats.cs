@@ -35,9 +35,9 @@ namespace GameServer.Core.World;
 /// <c>virtual_base_number_of_projectiles</c> (<c>0x142339540</c>, registered at <c>0x1400ba520</c>: 0 unless the skill
 /// fires projectiles; with <c>lightning_strike_base_number_of_projectiles_per_power_charge</c>, max(0, removed power
 /// charges × it + <c>base_number_of_projectiles</c>), a monster removing none; else max(1, <c>base_number_of_projectiles</c>)).
-/// Not computed: <c>unscaled_number_of_additional_projectiles</c> (the virtual <c>0x141b1b230</c> adds from
-/// <c>number_of_additional_projectiles</c>; its calculator is not decoded), so a skill with additional projectiles fires
-/// its base count.
+/// And <c>unscaled_number_of_additional_projectiles</c> when it is not 0 (its calculator 0x142338b80, which 0x141b1b230
+/// adds to the base: <see cref="Poe2ProjectileCount"/>), so a skill with <c>number_of_additional_projectiles</c> (98 monster
+/// skills, the Fungus Behemoth's three shells, Balbala's six glaives) fires them all.
 /// </para>
 /// Only for the skills whose action fires projectiles (the calculator's rule above, or the MonsterMortar classes);
 /// <c>Game_POE2_PROJECTILE_SKILL_STATS=0</c> sends none, as before.
@@ -70,7 +70,8 @@ public static class Poe2SkillRecordStats
     /// +0x9b / +0x9f / +0xa3; <paramref name="mortarVariation"/> is monster-skills.json's mortar row (the skill's
     /// skill_behaviour_variation, else its SkillID), for a file written before "skillId".</summary>
     public static IReadOnlyList<(uint Key, int Value)> For(string active, IReadOnlyDictionary<string, int>? stats,
-        IReadOnlyCollection<string>? flags, int skillId = 0, int artVariation = 0, int hitEffect = 0, int? mortarVariation = null)
+        IReadOnlyCollection<string>? flags, int skillId = 0, int artVariation = 0, int hitEffect = 0, int? mortarVariation = null,
+        IReadOnlyCollection<string>? types = null)
     {
         bool fires = FiresProjectiles(stats, flags);
         if (!Enabled || !(fires || MortarKinds.Contains(active))) return [];
@@ -91,9 +92,45 @@ public static class Poe2SkillRecordStats
         {
             Add("skill_fires_projectiles", 1);
             Add("virtual_base_number_of_projectiles", VirtualBaseNumberOfProjectiles(stats, flags));
+            if (AdditionalCount && Poe2ProjectileCount.UnscaledAdditionalProjectiles(Poe2ProjectileCount.Stats(stats, flags, types)) is not 0 and var more)
+                Add("unscaled_number_of_additional_projectiles", more);
         }
         return list;
     }
+
+    /// <summary>Whether a record also carries <c>unscaled_number_of_additional_projectiles</c> (and the player's
+    /// projectile gems their count, <see cref="PlayerProjectileStats"/>): env <c>Game_POE2_PROJECTILE_COUNT</c>, on unless
+    /// "0".</summary>
+    public static bool AdditionalCount { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_COUNT") != "0";
+
+    /// <summary>The stats of a player's gem projectile skill whose fan and count the client reads from the record (the
+    /// release, the fan, the count's virtuals): the gem's own values of <see cref="PlayerRecordStatNames"/> and the
+    /// virtuals made from them with the supports' additional projectiles (<paramref name="supportAdditional"/>), so the
+    /// client's volley fires what the server flies. Empty unless the stat set fires projectiles, or when off.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> PlayerProjectileStats(IReadOnlyDictionary<string, int>? stats,
+        IReadOnlyCollection<string>? flags, IReadOnlyCollection<string>? types, int supportAdditional)
+    {
+        if (!Enabled || !AdditionalCount || !FiresProjectiles(stats, flags)) return [];
+        var extra = supportAdditional != 0 ? new Dictionary<string, int> { ["number_of_additional_projectiles"] = supportAdditional } : null;
+        var view = Poe2ProjectileCount.RecordView(Poe2ProjectileCount.Stats(stats, flags, types, extra), innateMinimum: false);
+        var keys = Poe2SkillStatKeys.ByName;
+        var list = new List<(uint Key, int Value)>();
+        foreach (string name in PlayerRecordStatNames)
+            if (view(name) is not 0 and var v && keys.TryGetValue(name, out uint key)) list.Add((key, v));
+        return list;
+    }
+
+    /// <summary>What a player's projectile record carries (each when not 0): the count's virtuals and inputs
+    /// (0x141b1b390), the release's flags and offsets (0x141b19860 / 0x141b19bd0) and the fan's (0x141b29270 → 0x141b359d0).</summary>
+    public static readonly IReadOnlyList<string> PlayerRecordStatNames =
+    [
+        "skill_fires_projectiles", "virtual_base_number_of_projectiles", "unscaled_number_of_additional_projectiles",
+        "number_of_projectiles_override", "number_of_projectiles_does_not_get_modified", "modifiers_to_projectile_count_do_not_apply",
+        "projectile_uses_contact_position", "projectile_uses_contact_direction", "maintain_projectile_direction_when_using_contact_position",
+        "projectiles_not_offset", "projectile_firing_forward_distance_override", "minimum_projectile_target_distance_+",
+        "total_projectile_spread_angle_override", "multiple_projectiles_projectile_spread_+%", "fixed_projectile_spread",
+        "projectile_remove_default_spread", "minimum_per_projectile_spread_angle_degrees", "reverse_projectile_spread",
+    ];
 
     static bool Has(IReadOnlyDictionary<string, int>? stats, IReadOnlyCollection<string>? flags, string name) =>
         Value(stats, flags, name) != 0;
