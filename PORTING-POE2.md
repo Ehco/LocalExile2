@@ -8406,9 +8406,10 @@ until the files are regenerated), and the two virtuals above. The keys are Stats
 (`Poe2SkillStatKeys.cs`, written by `scripts/re/poe2/skill_stat_keys.py`). Kits (`Poe2MonsterSkills.Build`) and bosses
 (`Poe2Bosses.SkillsFor`) both; a part started by S→C `0x1f9` (`Act1BossScripts.TriggeredParts`: Candlemass's candle
 rain, Asinia's spirit mortars) is an action of the same record, so it gets the same stats. On by default,
-`Game_POE2_PROJECTILE_SKILL_STATS=0` sends none. Not done: `unscaled_number_of_additional_projectiles` (its calculator is
-not decoded), so a skill with `number_of_additional_projectiles` (98 skills) fires its base count; the GESSPL per-level
-AdditionalStats (four projectile skills: MPAMudBurrowerBloodProj, the Doryani crystal tosses, RapidShotIncendiaryBolt)
+`Game_POE2_PROJECTILE_SKILL_STATS=0` sends none. Since 2026-12-04 the record also carries
+`unscaled_number_of_additional_projectiles` from its decoded calculator (`0x142338b80`, "Projectile count and monster
+projectile flight" below), so a skill with `number_of_additional_projectiles` (98 skills) fires them all. Not done: the
+GESSPL per-level AdditionalStats (four projectile skills: MPAMudBurrowerBloodProj, the Doryani crystal tosses, RapidShotIncendiaryBolt)
 are not in the json; the other skill kinds' records (GeometryAttack / GeometrySpell rows by `skill_behaviour_variation`,
 radii, durations) still carry nothing.
 
@@ -8423,6 +8424,76 @@ the larva's own HuhuGrubRangedStanceChange, which the kit does not use) is not f
 stance's. *Live check* (Mud Burrow, `Game_POE2_MONSTER_SKILLS=1`, the regenerated `monster-skills.json` and
 `animation-clips.json`): the larva's `0x1c8` 0x103, its `0x1cd` with kind `0x31` and the same sequence about 0.67 s +
 distance / 69 cells/s later; with the tracer, one `spawn` and one `entity` per mortar.
+
+**Projectile count and monster projectile flight (2026-12-04, static, build 26744644; `Poe2ProjectileCount`,
+`Poe2MonsterVolley`).** A monster's projectile hit the player wherever the server's own straight line passed within the
+row's CollisionRadius + 1.5 cells of the player (ours), a mortar at the player's cell after distance / speed, and a
+volley was always one projectile; a player's projectile gem fired one on the client (its record carried no count) while
+the server flew the gem's and supports' count. Now:
+- *The count* (`0x141b1b390`, the base action's vtable `+0x918` `0x141b1b510`; the volley `0x141b19bd0` takes
+  `number_of_projectiles_override` 0x16a8 first): b = `virtual_base_number_of_projectiles` (+ `base_number_of_arrows`
+  for an attack with `skill_projectiles_are_arrows`; the action's kind is its vtable `+0x10` `0x141988e30`: 0 with
+  ActiveSkillType row 1 Attack, 1 with row 2 Spell, else 2, read through `0x141e955b0` / `0x140a6c500`), m =
+  `object_innate_minimum_number_of_projectiles_to_fire_is_1` ≠ 0; `number_of_projectiles_does_not_get_modified` gives
+  max(m, b); else n = max(0, `0x141b1b230`(b, apply 1, extra 0)) and, with `virtual_maximum_number_of_projectiles` M,
+  min(M, max(n, m)), else max(m, n). `0x141b1b230`: unless `modifiers_to_projectile_count_do_not_apply`, trunc((100 +
+  extra) / 100 × (10000 + `combined_projectile_count_+permyriad_final`) / 10000 × (b + the action's `+0xad8`
+  (`0x141b1b4e0`: action fields a server-started cast leaves 0) + u)) in single precision, at least 0, u =
+  `unscaled_number_of_additional_arrows` for an arrow attack, else `unscaled_number_of_additional_projectiles`. A
+  MonsterMortar (`0x141beae10`) fires one when its row's byte `+0x38` is set.
+- *`unscaled_number_of_additional_projectiles`* (calculator `0x142338b80`, registered at `0x1400ba2b0`):
+  `number_of_additional_projectiles` + (`base_number_of_projectiles_in_spiral_nova` − 1 when set) +
+  `additional_1_projectile` ≠ 0 + an attack's `attacks_`, a melee skill's `melee_attacks_`, a totem's `totem_`, a spell's
+  `spells_number_of_additional_projectiles`, a spell projectile skill's
+  `spell_projectile_skills_fire_X_additional_projectiles_in_a_circle`, and the hit-recently, movement-recently, mirage
+  archer and retreating-throw (last movement skill 0x216) ones. The types enter as their ActiveSkillType FlagStats
+  (`skill_is_attack`, `casting_spell`, `skill_is_projectile_skill`, `skill_is_melee_skill`).
+  `unscaled_number_of_additional_arrows` (`0x1423393a0`): that + `number_of_additional_arrows` + the dash and 3000
+  accuracy conditionals.
+- *Checked* against the client's own code under unicorn: `scripts/re/poe2/projectile_count_vectors.py` runs
+  `0x142338b80`, `0x141b1b230` and `0x141b1b390` with their stat lookups hooked (the action's stats object
+  `0x141980e30` → vtable[0]; the calculator's `0x1426c23a0`, `0x1422073c0`, `0x142207440`), 26 vectors in
+  `ProjectileCountPoe2Tests`.
+- *The records* carry what the client would compute, since its record lookup runs no calculator: monster and boss
+  projectile skills `unscaled_number_of_additional_projectiles` (with their `types` from monster-skills.json); a
+  player's projectile gem (its main stat set fires projectiles) `skill_fires_projectiles`,
+  `virtual_base_number_of_projectiles`, `unscaled_number_of_additional_projectiles` (with its compatible supports'
+  `number_of_additional_projectiles`) and its release and fan stats (`Poe2SkillRecordStats.PlayerProjectileStats`). The
+  server's player count is the same formula with Character.ot's innate minimum of one; an attack's volley fans with the
+  client's fan (`AttacksPoe2.ClientVolley`, default width 60) instead of 8° steps.
+- *The range* (`0x141b1ba30`, read by the launch `0x141b20070` at `0x141b205cb` unless the Projectiles row's
+  UseTargetLocation, vtable `+0xa88` `0x141b22010`): `projectile_maximum_range_override`, else
+  `projectile_maximum_duration_override_ms` × the speed (vtable `+0x970`, cells per second) / 1000, else max(0, 1 + an
+  attack's `projectile_attack_range_+%` / 100) × 150 (`0x143623888`); the launch scales the vector to the fan point (when
+  at least 0.1, `0x143622a14`) to that × 250/23 units. With UseTargetLocation the projectile flies to its fan point.
+- *The speed* (vtable `+0x970`, `0x141b2d400`): the row's ProjectileSpeed (`+0x38`, `0x141b2d3b0`) × 0.092 × (1 + the
+  virtual `projectile_speed_+%` (`0x141b2d280`) / 100) × the action's `+0x4cc` (1 when 0) / the scale divisor; a monster
+  record carries no virtual speed, so the row's speed.
+- *A monster volley* (`Poe2MonsterVolley`): released from the monster's cell centre at the action's target cell
+  (`Poe2Projectiles.Fire`; the monster clips carry no contact position, so `projectile_uses_contact_position` starts 30
+  units ahead, logged as a gap), fanned (`Poe2Projectiles.Fan` with the skill's fan stats), each projectile the clone 2 +
+  k, stepping its cells (`LineCells`, the k-th at k / steps of its time) and touching the player when (e − c)² <
+  (max(4 + r + 1, 1) − 1)² with the row's CollisionRadius r and the player's body (Character.ot secondary_object_size 4).
+  The server tests each cell when the projectile reaches it against the player's cell then: the hit (`0x1cd` naming that
+  clone) and the damage go out only on a touch; a wall (the walk map) stops it. Kit shots, wave 45's throws and a boss's
+  own projectile (`BossShoot` without a script speed) fly this way.
+- *A mortar shell* (MonsterMortar's start, vtable `+0x8c8` `0x141beb230`): its arc branch (the speed from the shell
+  .ao's contact time, the `projectile_spread_radius` scatter from a TinyMT seeded at `0x1419a7c20` with eight words)
+  runs only when its sixth argument or the action's `+0x6bd` is set. The volley from the contact passes 0 down
+  (OnContact `0x141b19767` → the release `0x141b19860`'s fifth argument → the volley's eighth → the spawn `0x141b29550`
+  → `0x141b20070`'s seventh → `+0x8c8`'s sixth), and `+0x6bd` is set only around a fork (`0x141beb160`). So the first
+  shells take the plain branch (`0x141beb34e` → `0x141b23500` at the projectile's speed): each flies to its fan point
+  (the MonsterMortar rows' projectiles have UseTargetLocation) and its area strikes there after |point − spawn| / speed,
+  naming its clone. The Fungus Behemoth's three shells fan round the aim.
+- *Data*: `monster_skills.py` writes each skill's `types` and its projectile's `useTarget` and a mortar's `single`;
+  `monster_varieties.py` the ranged `useTarget`. Without `useTarget` (an older file) the earlier line flies and a gap
+  is logged.
+- Switches: `Game_POE2_PROJECTILE_COUNT` (on: the counts and records), `Game_POE2_MONSTER_PROJECTILE_FLIGHT` (on: the
+  client's flight). Not seen live. Not ported: the forks' arc and scatter (`monster_mortar_number_of_forks`), ballistic
+  projectiles' gravity (`projectile_ballistic_*`) and height, `use_scaled_contact_offset`, monster contact positions,
+  a monster without a kit (its record has no stat set, so the client fires 0 and the server flies one), the
+  conditional additional projectiles the server does not track (hit recently, movement skills, mirage archer, totems),
+  and the player's passive and gear `number_of_additional_projectiles`.
 
 **Spawned objects of the regular monsters (2026-12-03).** The SpawnObject parts of the Act 1 monsters are created by
 the server, as Beira's spikes (wave 76, *Spike fields*: every SpawnObject row has `+0x4d` = 2, which the client's spawn

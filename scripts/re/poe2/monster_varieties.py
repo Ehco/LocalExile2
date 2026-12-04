@@ -23,7 +23,8 @@ client deserializes for them (PORTING-POE2.md, wave 20).
 - ranged (wave 45): its first monster projectile skill (ActiveSkills monster_projectile_*) whose projectile resolves
   (the stat set's monster_projectile_variation -> MonsterProjectileAttack / MonsterProjectileSpell -> Projectiles):
   {"effect", "levels" (as attackLevels), "projectile" (Projectiles Id), "speed" (ProjectileSpeed, units/s), "radius"
-  (CollisionRadius), "actionDistance" (spell_maximum_action_distance_+%), "minion" (a MinionType), "releaseMs" (the
+  (CollisionRadius), "useTarget" (UseTargetLocation: it flies to its target point, else its whole range),
+  "actionDistance" (spell_maximum_action_distance_+%), "minion" (a MinionType), "releaseMs" (the
   "contact" event of the clips its .act gives the effect's Animation key)}. attackMinion: the melee effect has a
   MinionType.
 
@@ -406,7 +407,8 @@ def main():
             p = projectile_of(e)
             key = animations[effects[e]["Animation"]] if effects[e]["Animation"] is not None else None
             ranged = {"effect": e, "levels": levels_of(e), "projectile": p["Id"], "speed": p["ProjectileSpeed"],
-                      "radius": p["CollisionRadius"], "actionDistance": constant(e, "spell_maximum_action_distance_+%") or 0}
+                      "radius": p["CollisionRadius"], "useTarget": bool(p["UseTargetLocation"]),
+                      "actionDistance": constant(e, "spell_maximum_action_distance_+%") or 0}
             if effects[e]["MinionType"] is not None:
                 ranged["minion"] = True
             if key and (release := release_ms(columns[row], key)) is not None:
