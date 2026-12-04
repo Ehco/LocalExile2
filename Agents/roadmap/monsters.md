@@ -50,6 +50,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Monster Power per variety (poe2db: 0.5 to 3; wave 95 uses 1, which sets the flask charges per kill).
   The action end S→C `0x1ca` (its layout), so an emerge or stance ends cleanly.
   Bosses burrowing and emerging through the framework (the Devourer's Emerge3 / Submerge).
+  The boss body moves still not followed (Agents/docs/poe2-act1-bosses.md, "Body moves"): ShieldCharge and TableCharge
+  (the Miller's, the Crowbell's and Geonor's charges), MinotaurBurrow, the clips' MoveEvents (empty actions that move:
+  the King's dodges, Candlemass's leap), Geonor's wolf shapeshift (the Transform action, MonsterShapeShift Id 7).
   Boss hits on the player with each move's own damage type and ailments (wave 92 uses the variety's; wave 89 records
   them in the audit's `--json`), and the ground damage over time of the vomit and breath moves; the six `UNSURE` moves
   of `boss_skill_audit.py`; PoB floors the monster damage table before the multiplier, we do not.
