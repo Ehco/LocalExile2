@@ -163,13 +163,34 @@ def spawn_object(skill_id):
             "objects": objects}
 
 
+def move_daemon(skill_id):
+    """The MoveDaemon row whose first column is skill_id (SkillID, as GeometryTrigger's), or None: the monster it
+    moves ("variety", the MonsterVarieties Id of the row's MonsterVarietiesKeys) and the row's other integer columns as
+    they are ("columns": _1 .. _5, the server's daemon logic reads them; the client does not, so they stay undecoded).
+    The client's MoveDaemon action (registered as "MoveDaemon" at 0x141ce37b8, factory 0x141ce8780, vtable
+    0x1434b73a0, its row at +0x418 from skill_behaviour_variation 0x1733) only preloads that variety (0x141cd1b00) and,
+    at its contact (+0x7b8 0x141cd1c20), aims at its target when row +0x4c is set: the daemon itself is a monster the
+    server creates and moves (Beira's GTCarrionCroneFrostWaves -> MDCarrionCroneWave -> MonsterVarieties
+    Metadata/Monsters/InvisibleFire/MDCarrionCroneWave, its .ot attaching frostWave.ao and looping it in its shared
+    state move_daemon 1)."""
+    rows = [r for r in dat.table("MoveDaemon") if r["_0"] == skill_id]
+    if not rows:
+        return None
+    r = rows[0]
+    if r["MonsterVarietiesKeys"] is None:
+        return None
+    variety = dat.table("MonsterVarieties")[r["MonsterVarietiesKeys"]]["Id"]
+    return {"row": r["_row"], "variety": variety, "columns": [r[f"_{k}"] for k in range(1, 6)]}
+
+
 def main():
     effects = {e["Id"]: e for e in dat.table("GrantedEffects")}
     active = dat.table("ActiveSkills")
     for name in sys.argv[1:]:
         e = effects[name]
         kind = active[e["ActiveSkill"]]["Id"] if e["ActiveSkill"] is not None else ""
-        out = geometry_trigger(e["SkillID"]) if kind == "geometry_trigger" else spawn_object(e["SkillID"]) if kind == "spawn_object" else None
+        out = (geometry_trigger(e["SkillID"]) if kind == "geometry_trigger" else spawn_object(e["SkillID"]) if kind == "spawn_object"
+               else move_daemon(e["SkillID"]) if kind == "move_daemon" else None)
         print(name, kind, json.dumps(out))
 
 

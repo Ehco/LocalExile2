@@ -47,14 +47,15 @@ public sealed class Poe2Bosses
     /// entry]), the first level's cooldown and BaseMultiplier (1/10000 more damage), the main stat set's constant stats
     /// and implicit flags, whether it has a MinionType, and whether its .ot grants it (<c>Starting</c>: BossBase.ot's
     /// <c>leveled_starting_effects = "CTS1BossFightStart"</c>, after the MonsterVarieties effects). A geometry_trigger
-    /// skill carries its GeometryTrigger row (<c>Trigger</c>) and a spawn_object skill its SpawnObject row
-    /// (<c>Spawn</c>), as the client reads them (scripts/re/poe2/spawned_objects.py). <c>SkillId</c>, <c>ArtVariation</c>
+    /// skill carries its GeometryTrigger row (<c>Trigger</c>), a spawn_object skill its SpawnObject row
+    /// (<c>Spawn</c>), as the client reads them, and a move_daemon skill its MoveDaemon row's monster (<c>Daemon</c>)
+    /// (scripts/re/poe2/spawned_objects.py). <c>SkillId</c>, <c>ArtVariation</c>
     /// and <c>HitEffect</c> are GrantedEffects +0x9b / +0x9f / +0xa3 (0 in a file written before them), which the
     /// record's stats carry (<see cref="Poe2SkillRecordStats"/>).</summary>
     public sealed record Skill(int Effect, string Id, string Active, int CastMs, int[][] Levels, string? Animation = null,
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, bool Starting = false, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null,
-        int SkillId = 0, int ArtVariation = 0, int HitEffect = 0)
+        int SkillId = 0, int ArtVariation = 0, int HitEffect = 0, MoveDaemonData? Daemon = null)
     {
         /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>, and a body move's
         /// distances: <see cref="Protocol.Instance.BossBodyMovesPoe2.RecordStats"/>).</summary>

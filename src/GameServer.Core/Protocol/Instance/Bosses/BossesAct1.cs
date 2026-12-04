@@ -79,6 +79,10 @@ public static class Act1BossScripts
     // ---- Beira of the Rotten Pack (G1_2, level 2): frost shards, spike fields; phase 2 at 80 % (maxroll). ----
     public const string Beira = "Metadata/Monsters/Hags/UrchinHagBoss";
     public const string BeiraWolf = "Metadata/Monsters/Wolves/RottenWolfHagSummonedDead";
+    /// <summary>Her frost waves' daemon: GTCarrionCroneFrostWaves (GeometryTrigger 518) → MDCarrionCroneWave (move_daemon,
+    /// SkillID 1038) → MoveDaemon row 38 → MonsterVarieties 94 (InvisibleFireMoveDaemonCarrionCroneWave.ot,
+    /// MovementSpeed 12).</summary>
+    public const string BeiraFrostWave = "Metadata/Monsters/InvisibleFire/MDCarrionCroneWave";
 
     // Her moves are the skills with an Animation (the clip the client plays): HagBossIceSpear (6967) has none, it is the
     // part HagBossIceSpearBarrage (6969, empty_action_spell, Animation SpellProjectileCold → ice_spear_combo_01 with its
@@ -91,7 +95,9 @@ public static class Act1BossScripts
     {
         Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 1 },
         Arena = new BossArenaPoe2 { RadiusCells = 70, ResetAfterSeconds = 8 },
-        Adds = [(BeiraWolf, 6)],
+        // The wolves (six: five a use, GeometryTrigger 510's waves, and one more) and the frost waves' daemons (eight a use:
+        // GeometryTrigger 518's waves, one per contact of ice_nova_01).
+        Adds = [(BeiraWolf, 6), (BeiraFrostWave, 8)],
         // HagBoss.ot: on_state_intro_2 plays her aggro line (CarrionCroneAggroRandom); 1 is the lullaby before it.
         OnAggro = (b, now) => b.SetState("intro", 2),
         Phases =
@@ -118,15 +124,16 @@ public static class Act1BossScripts
                     BeiraRunes("GTCarrionCroneIceSpikeFieldEnemyTargeted", around: BossAim.Target, count: 9, spreadCells: 16, cooldown: 10, weight: 2),
                     // "Rotten!" over the whole arena (Rotting Chill): many small runes round her, with gaps.
                     BeiraRunes("GTCarrionCroneIceSpikeField", around: BossAim.Self, count: 18, spreadCells: 32, cooldown: 15, weight: 1),
-                    // "Swell!" (Creeping Frost Nova): about 1 s of charge, then a ring crawling outward, several cold hits.
-                    BossMovePoe2.Custom("GTCarrionCroneFrostWaves", (b, cast) => CreepingNova(b, cast, chargeSeconds: 1.0, fromCells: 3,
-                        toCells: 30, cellsPerSecond: 9, bandCells: 3, everySeconds: 0.35, damage: SpellDamage(b, 1.0)), weight: 1, cooldown: 11, maxCells: 30),
+                    // "Swell!" (Creeping Frost Nova): her frost waves' daemons (BeiraFrostWaves); without the data, a ring
+                    // crawling outward after about 1 s of charge (a guide's numbers).
+                    BossMovePoe2.Custom("GTCarrionCroneFrostWaves", BeiraFrostWaves, weight: 1, cooldown: 11, maxCells: 30),
                     BossMovePoe2.Cone("HagExpandingConeTest", rangeCells: 35, halfAngle: 30, delaySeconds: 0, weight: 1, cooldown: 8).Spell(2.5),
-                    // "Feed!" (My Pets Hunger): GTCarrionCroneWolfSummon is GeometryTrigger 1166, whose GrantedEffect is
-                    // SSMCarrionCroneRaiseWolves (alternate_minion 1051, number_of_monsters_to_summon 1, its _3 count 5):
-                    // one wolf at each of raise_freeze_01's five contacts (400–800 ms, fired live 2026-12-01), each rising
-                    // from the ground and revived by her revive wave (RaiseWolf). The burst deals no damage.
-                    BossMovePoe2.Summon("GTCarrionCroneWolfSummon", BeiraWolf, count: 5, cooldown: 25).PerContact() with { OnSummoned = RaiseWolf },
+                    // "Feed!" (My Pets Hunger): GTCarrionCroneWolfSummon is GeometryTrigger 510 (SkillID 1166), whose
+                    // GrantedEffect is SSMCarrionCroneRaiseWolves (alternate_minion 1051, number_of_monsters_to_summon 1): one
+                    // wolf at each of raise_freeze_01's five contacts (400–800 ms, fired live 2026-12-01; the row's mode 3),
+                    // at the row's points round her, each rising from the ground and revived by her revive wave (RaiseWolf,
+                    // BeiraReviveWave). The burst deals no damage.
+                    BeiraWolfSummon,
                     // "Be still!" (the .ot plays it on EGCarrionCroneCorpseDetonate: HagBossDetonateDead, 2 s fuse): large
                     // circles that explode after the delay, dodged side to side.
                     BossMovePoe2.Custom("EGCarrionCroneCorpseDetonate", (b, cast) => ScatterCircles(b, cast, b.PlayerCell(cast.Start), count: 3,
@@ -136,11 +143,189 @@ public static class Act1BossScripts
         ],
     };
 
-    /// <summary>Beira's ice spears: the barrage's action, one spear (HagBossIceSpear's hit: BaseEffectiveness 4.25) at
-    /// each contact of ice_spear_combo_01, flying at her projectile's speed (CarrionCroneIceSpear, speed 0: the
-    /// variety's own).</summary>
+    /// <summary>
+    /// Beira's ice spears: the barrage's action (HagBossIceSpearBarrage, empty_action_spell, its stat set 6747 empty:
+    /// nothing in the data fires a spear), and at each contact of ice_spear_combo_01 (502, 950, 1400, 1704, 2171 ms,
+    /// re-facing her target at its "face" events between them) one HagBossIceSpear (6967: monster_projectile_spell, no
+    /// Animation, flags projectile_uses_contact_position / _direction, so it is made to fire inside another skill's clip;
+    /// on_IceSpearCombo.ao's muzzle flashes, fx/projectile_hit.pet, are at the same five times) started by the server
+    /// as a triggered action of her own (S→C 0x1f9, <see cref="TriggeredShots"/>) at the player, and its server shot
+    /// (HagBossIceSpear's hit: BaseEffectiveness 4.25) flying at her projectile's speed (CarrionCroneIceSpear, speed 0:
+    /// the variety's own), named after that action.
+    /// </summary>
     static BossMovePoe2 BeiraIceSpears(int weight) =>
-        BossMovePoe2.Projectile("HagBossIceSpearBarrage", speedCells: 0, weight: weight).PerContact().Spell(4.25);
+        BossMovePoe2.Projectile("HagBossIceSpearBarrage", speedCells: 0, weight: weight).PerContact().TriggeredShots("HagBossIceSpear", 4.25);
+
+    /// <summary>Whether a boss move whose clip releases a skill of its own at each contact (Beira's ice spears) starts that
+    /// skill on the client as a triggered action (S→C 0x1f9) and names it on the shot's hit (env
+    /// <c>Game_POE2_BOSS_TRIGGERED_SHOTS=0</c> turns it off: the shots stay the server's alone, as before).</summary>
+    public static bool TriggeredShotActions { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_TRIGGERED_SHOTS") != "0";
+
+    /// <summary>
+    /// A move whose hits are a projectile skill <paramref name="part"/> the boss fires at each of its hit times (the
+    /// clip's contacts with <see cref="PerContact"/>): at each, the part as a triggered action of the boss (S→C 0x1f9,
+    /// flags <see cref="InstanceSessionPoe2.TriggeredPartFlags"/>: bit 0x10 makes the Actor handler 0x14215b000 skip its
+    /// "can start" check, so the barrage's own action stays current; the start 0x141e5d780 then runs it at once, Actor
+    /// +0x350 → action +0x3c8 0x141981970 → its event handler +0x200, and ends it) aimed at the player as its target
+    /// object (flag 0x20), with a sequence of its own, and the server's shot at the player's cell, whose hit names that
+    /// action's first detached clone (the 0x1f9 action is itself detached with index 1 at 0x14215b733; its projectiles'
+    /// clone takes the counter's 2, <see cref="InstanceSkillsPoe2.FirstDetachedClone"/>). The spell damage is
+    /// <paramref name="baseEffectiveness"/>'s (<see cref="SpellDamage(int, double, double, double, double, double?)"/>).
+    /// With <see cref="TriggeredShotActions"/> off or the part not among the boss's skills: the server's shots alone.
+    /// </summary>
+    static BossMovePoe2 TriggeredShots(this BossMovePoe2 m, string part, double baseEffectiveness) => m with
+    {
+        Shape = BossShape.Nothing,
+        Use = (b, cast) =>
+        {
+            var damage = SpellDamage(b, baseEffectiveness);
+            if (!TriggeredShotActions || b.SkillData(part) is null) return SpellHits(b, cast, m, damage);
+            foreach (double at in cast.HitTimes)
+                b.Schedule(at, t =>
+                {
+                    if (!b.MonsterAlive(b.Index)) return [];
+                    var target = b.PlayerCell(t);
+                    var (message, sequence) = b.TriggeredAction(part, target, atPlayer: true);
+                    b.Shoot(part, target, m.SpeedCells, m.WidthCells, m.RadiusCells, damage, t, sequence);
+                    return [message];
+                });
+            return [];
+        },
+    };
+
+    /// <summary>
+    /// "Feed!": GTCarrionCroneWolfSummon with its GeometryTrigger row (510: five waves, mode 3, one per contact of
+    /// raise_freeze_01; polar, from her, 30 to 80 cells out by the wave's share at random turns, retrying unreachable
+    /// points) and its part SSMCarrionCroneRaiseWolves (one RottenWolfHagSummonedDead per point), each wolf rising
+    /// (<see cref="RaiseWolf"/>); without the row, one wolf round the player at each contact. And her revive wave
+    /// (<see cref="BeiraReviveWave"/>).
+    /// </summary>
+    static BossMovePoe2 BeiraWolfSummon => BossMovePoe2.Summon("GTCarrionCroneWolfSummon", BeiraWolf, count: 5, cooldown: 25).PerContact() with
+    {
+        Shape = BossShape.Nothing,
+        OnSummoned = RaiseWolf,
+        Use = (b, cast) =>
+        {
+            var sent = new List<byte[]>();
+            if (TriggeredParts(b, cast, "GTCarrionCroneWolfSummon", 0, null, BeiraWolf, RaiseWolf) is { } parts) sent.AddRange(parts);
+            else
+                foreach (double at in cast.HitTimes.Take(5))
+                    b.Schedule(at, t => b.MonsterAlive(b.Index) ? b.Summon(BeiraWolf, 1, cast.At, 8, t, (k, wt) => RaiseWolf(b, cast, k, wt)) : []);
+            sent.AddRange(BeiraReviveWave(b, cast));
+            return sent;
+        },
+    };
+
+    /// <summary>The ExecuteGEAL skill her revive wave is: EGCarrionCroneRevive (5839, SkillID 1108 → ExecuteGEAL row 230,
+    /// Id "1108": MiscAnimated 8331 CarrionCroneReviveWave, magic_wave.ao; MetadataIDs RottenWolfHagSummonedDead,
+    /// ScriptCommand <c>triggerer.DoAction(ChangeToStance2);</c>, the wolves' revive).</summary>
+    public const string BeiraReviveEffect = "EGCarrionCroneRevive";
+
+    /// <summary>
+    /// Her revive wave: at raise_freeze_01's <c>revive_wave</c> event (3634 ms) the client runs EGCarrionCroneRevive as a
+    /// triggered action of hers (S→C 0x1f9 at her cell; its ExecuteGEAL row from the record's
+    /// skill_behaviour_variation, <see cref="World.Poe2SkillRecordStats"/>), which plays the wave's art; the wolves'
+    /// ChangeToStance2 that its ScriptCommand gives goes out from <see cref="RaiseWolf"/> at the same time. Which event
+    /// starts it is read from the names (the event revive_wave, the GEAL's MiscAnimated CarrionCroneReviveWave and its
+    /// command on the wolves): the AI file that ties them is server-side. Nothing without the event or the skill, or with
+    /// <see cref="TriggeredPartActions"/> off.
+    /// </summary>
+    static IEnumerable<byte[]> BeiraReviveWave(BossContextPoe2 b, BossMoveCastPoe2 cast)
+    {
+        string effect = cast.Move.Effect ?? cast.Move.Name;
+        if (!TriggeredPartActions || b.SkillData(BeiraReviveEffect) is null || b.SkillEventSeconds(effect, "revive_wave") is not [var wave, ..])
+            return [];
+        b.Schedule(cast.Start + wave, t => b.MonsterAlive(b.Index) ? [b.TriggeredAction(BeiraReviveEffect, b.Cell(t), atPlayer: false).Message] : []);
+        return [];
+    }
+
+    /// <summary>Whether a GeometryTrigger move whose part is a move_daemon skill creates and moves its daemons (env
+    /// <c>Game_POE2_BOSS_DAEMONS=0</c> turns it off: the move falls back to the script's shape).</summary>
+    public static bool Daemons { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_BOSS_DAEMONS") != "0";
+
+    /// <summary>"Swell!": the daemons (<see cref="TriggeredDaemons"/>), else the guide's crawling ring.</summary>
+    static IEnumerable<byte[]> BeiraFrostWaves(BossContextPoe2 b, BossMoveCastPoe2 cast) =>
+        TriggeredDaemons(b, cast, "GTCarrionCroneFrostWaves", bandCells: 3, everySeconds: 0.35, SpellDamage(b, 1.0))
+        ?? CreepingNova(b, cast, chargeSeconds: 1.0, fromCells: 3, toCells: 30, cellsPerSecond: 9, bandCells: 3, everySeconds: 0.35,
+            damage: SpellDamage(b, 1.0));
+
+    /// <summary>
+    /// A GeometryTrigger move whose part is a move_daemon skill (Beira's GTCarrionCroneFrostWaves: row 518, eight waves,
+    /// mode 3, one per contact of ice_nova_01 at 641 … 1051 ms; polar, from her, 10 to 11 cells out at random turns): at
+    /// each trigger point the server wakes one of the part's daemons (its MoveDaemon row's monster, <see
+    /// cref="MoveDaemonData"/>: MDCarrionCroneWave, whose .ot attaches frostWave.ao on construction), held from any AI.
+    /// At the clip's <c>move_daemons</c> event (2417 ms) each gets its shared state <c>move_daemon</c> 1 (the .ot's
+    /// <c>on_state_move_daemon_1</c> loops the wave's art) and walks straight away from her (from the origin, her cell,
+    /// through its point: a nova's wave) at its variety's speed (MovementSpeed 12 cells/s; the client walks it at its
+    /// own); when her clip ends (ice_nova_01, 3733 ms) they are removed and kept back. Every <paramref name="everySeconds"/>
+    /// while they move, a player within <paramref name="bandCells"/> of one takes <paramref name="damage"/> (the part's
+    /// hit, GSCarrionCroneWaveDamageShape: its GeometryAttack row 10712 is not decoded, so the band and the rate are a
+    /// guide's). Not derivable from the client: the clip's <c>speed_up</c> (2484 ms) and <c>speed_down</c> (3092 ms)
+    /// change the daemons' speed by factors the server's daemon logic holds (MoveDaemon row 38's columns 1, 43, 100 are
+    /// not read by the client), and how far a daemon goes after the clip: here they stop with it. Null without the rows
+    /// or the events, without a daemon kept back (data/poe2/monster-varieties.json lacks the variety until
+    /// monster_varieties.py runs on a bosses.json with "daemon"), or with <see cref="Daemons"/> off.
+    /// </summary>
+    public static IEnumerable<byte[]>? TriggeredDaemons(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double bandCells,
+        double everySeconds, (int Min, int Max) damage)
+    {
+        if (!Daemons || b.SkillData(effect)?.Trigger is not { Supported: true, HasPart: true } trigger
+            || b.SkillData(trigger.Effect)?.Daemon is not { } daemon || b.DormantCount(daemon.Variety) == 0
+            || b.SkillEventSeconds(effect, "contact") is not { Count: > 0 } contacts
+            || b.SkillEventSeconds(effect, "move_daemons") is not [var moveAt, ..])
+            return null;
+        double start = cast.Start + moveAt, end = Math.Max(start, cast.Start + cast.Seconds);
+        var woken = new List<(int K, (int X, int Y) Point)>();
+        var run = new GeometryTriggerRun(trigger, cast.From, cast.At, (cast.At.X - cast.From.X, cast.At.Y - cast.From.Y), b.Random);
+        for (int w = 0; w < trigger.Waves; w++)
+        {
+            int contact = trigger.WaveContact(w);
+            if (contact >= contacts.Count) break;
+            double at = Math.Min(start, cast.Start + contacts[contact] + trigger.WaveSeconds(w) + trigger.DelayMs / 1000.0);
+            foreach (var p in run.Wave(w, q => b.Walkable(q.X, q.Y)))
+            {
+                var point = p;
+                b.Schedule(at, t =>
+                {
+                    if (!b.MonsterAlive(b.Index) || b.WakeDaemon(daemon.Variety, point, t) is not { } d) return [];
+                    woken.Add((d.K, point));
+                    return d.Sent;
+                });
+            }
+        }
+        b.Schedule(start, t =>
+        {
+            var sent = new List<byte[]>();
+            foreach (var (k, point) in woken)
+            {
+                sent.AddRange(b.SetMonsterState(k, "move_daemon", 1));
+                double dx = point.X - cast.From.X, dy = point.Y - cast.From.Y, length = Math.Sqrt(dx * dx + dy * dy);
+                if (length == 0) continue;
+                // Far enough that the walk outlasts the clip (the variety's speed is at most this many cells a second).
+                double far = DaemonReachCells;
+                sent.AddRange(b.WalkDaemon(k, ((int)Math.Round(point.X + dx / length * far), (int)Math.Round(point.Y + dy / length * far)), t));
+            }
+            return sent;
+        });
+        for (double at = start; at <= end + 1e-9; at += everySeconds)
+            b.Schedule(at, t =>
+            {
+                if (!b.MonsterAlive(b.Index)) return [];
+                var player = b.PlayerCell(t);
+                foreach (var (k, _) in woken)
+                {
+                    if (!b.MonsterAlive(k)) continue;
+                    var c = b.MonsterCell(k, t);
+                    if (Dist(c, player) <= bandCells + InstanceSessionPoe2.AreaSlack) return b.HitCircle(c, bandCells, damage, t);
+                }
+                return [];
+            });
+        b.Schedule(end, t => [.. woken.SelectMany(w => b.ReleaseDaemon(w.K, t))]);
+        return [];
+    }
+
+    /// <summary>How far ahead a daemon's walk is aimed (cells): beyond any arena, so it walks until it is removed.</summary>
+    public const double DaemonReachCells = 200;
 
     /// <summary>The clip her wolves play for ChangeToStance2 in stance4 (Wolves/WolfZombie.act, <c>stance stance4 {
     /// ChangeToStance2 = "revive_01"; }</c>: a stance block animation-clips.json does not carry, the creation stance being

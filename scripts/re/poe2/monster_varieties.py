@@ -307,6 +307,10 @@ def boss_adds():
                 ssm = by_ssm.get((s.get("stats") or {}).get("alternate_minion"))
                 if ssm and ssm["MonsterVarietiesKey"] is not None:
                     out.add(columns[ssm["MonsterVarietiesKey"]]["Id"])
+                # A move_daemon skill's daemon (its MoveDaemon row's monster: Beira's MDCarrionCroneWave), which the
+                # server creates and moves.
+                if (s.get("daemon") or {}).get("variety"):
+                    out.add(s["daemon"]["variety"])
     scripts = os.path.join(REPO, "src", "GameServer.Core", "Protocol", "Instance", "Bosses")
     for f in glob.glob(os.path.join(scripts, "*.cs")):
         out |= set(re.findall(r'"(Metadata/Monsters/[^"]+)"', open(f, encoding="utf-8").read()))

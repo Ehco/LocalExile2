@@ -10289,7 +10289,10 @@ and what the client did with it:
   `0x14215a39b`) finds the actor's detached action with that sequence and index (list `+0x270`) or creates one for the
   skill (`0x141e97b30`, flags `+0x142` |= `0x80`), detaches it (`0x141987cd0`) and hands it the blob (vtable `+0x418`),
   but MonsterProjectileSpell's `+0x418` is the empty `0x14010c9b0`: it would create the clone the spear hits name, not
-  the spears. Not sent.
+  the spears. Not sent. *Since 2026-12-04* each spear is S→C `0x1f9` of HagBossIceSpear at each contact (flags
+  `0x0418` | `0x20`, the player as target object, a sequence of its own; `0x141e5d780` runs a `0x10` action at once,
+  action `+0x3c8` `0x141981970` → its event handler), its shot's hit naming that action's clone:
+  Agents/docs/poe2-act1-bosses.md, "Beira of the Rotten Pack" (`Game_POE2_BOSS_TRIGGERED_SHOTS`).
 - *Spike fields* (`0x10c` / `0x115`, `geometry_trigger`): GrantedEffects `+0x9b` (SkillID, matched against the table's
   first column, not the row index) 1164 / 1175 are GeometryTrigger rows 508 / 519, whose GrantedEffect is
   SOCarrionCroneIceSpike (5936, `spawn_object`, SkillID 1044 → SpawnObject row 66, register name `my_icicles` →
@@ -10360,9 +10363,14 @@ and what the client did with it:
   `revive_wave`, and it fights after revive_01. One wave per contact is the data's: GeometryTrigger 510 has mode 3
   (one wave per contact event, `0x141a0a3e0`) and five waves; which event the server's AI ties the beam and revive
   steps to is inferred from the event names and order (the AI file is server-side).
-- *Not traced*: HagExpandingConeTest (`expanding_cone_waves`), GTCarrionCroneFrostWaves (GeometryTrigger 1174 →
-  MDCarrionCroneWave, `move_daemon`: `InvisibleFireMoveDaemonCarrionCroneWave.ot`), EGCarrionCroneCorpseDetonate
-  (`execute_geal`); none was used in this fight.
+- *Traced 2026-12-04* (Agents/docs/poe2-act1-bosses.md, "Beira of the Rotten Pack"): HagExpandingConeTest
+  (`expanding_cone_waves`: the client's ExpandingConeWaves action draws its waves from the `0x1c8`);
+  GTCarrionCroneFrostWaves (GeometryTrigger 518 → MDCarrionCroneWave, `move_daemon` → MoveDaemon row 38 → the daemon
+  monster MDCarrionCroneWave, which the server wakes at each point and moves at ice_nova_01's `move_daemons` event,
+  `Game_POE2_BOSS_DAEMONS`); the revive wave (EGCarrionCroneRevive, ExecuteGEAL "1108": CarrionCroneReviveWave and the
+  wolves' ChangeToStance2) as `0x1f9` at `revive_wave`; every skill record's `skill_behaviour_variation`, which the
+  client's GeometryAttack / ExecuteGEAL / MoveDaemon actions look their row up by (`Game_POE2_SKILL_VARIATION_STATS`).
+  Still a gap: EGCarrionCroneCorpseDetonate's corpse choice (`execute_geal`, ExecuteGEAL "1113").
 
 **Spell damage.** The spell moves (Beira's spear, shards, cone, runes, nova and detonation; the Brambleghast's orb; the
 Rotten Druid's mortars; Asinia's runes, bone cone and bone storm; the King's projectiles and spore bomb; Candlemass's
