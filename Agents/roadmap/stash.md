@@ -32,7 +32,9 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
   list of PORTING-POE2.md "Special stash tabs"); renaming a Map page (`0xed` / `0xee` with the u64); whether the
   Fragment, Breach, Relic and Augment pages want sub-stash records too (their `GenerateExpectedSubStashKeys`); which
   tab an "Upgrade to Premium" purchase targets; the Merchant's tab
-  live in the async trade stash (`/merchant`), then what the client sends to price an item; save the tab order
+  live in the async trade stash (`/merchant`) with wave 109's listing and sale (`0x1bc`, `0x1bb`, `0x2e1`), then the
+  Earnings tab (the seller's currency page `0x140ca8b80` listens to the main inventory set, `0x140caa640`: which
+  inventory it shows is open) and the Sales History button's own request, if any; save the tab order
   C→S `0xec` (decoded and kept per session, wave 87); the flag message `0xef`.
 - **Done when:** every PoE2 tab type can be bought and used, and tabs can be reordered.
 
