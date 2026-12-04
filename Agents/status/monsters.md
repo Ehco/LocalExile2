@@ -157,7 +157,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Monster bodies, routing round them, a drift bound, a resync and body-edge melee reach are written and off by default
   (`Game_POE2_MONSTER_CROWD=1`, `Game_POE2_MONSTER_BODY_REACH=1`, `Game_POE2_MONSTER_RESYNC`).
   Monster hits land on the clip the client plays: the plain melee of an attack without an Animation is timed by its
-  `Melee` clip (177 of 250 melee varieties were clock gaps before), and a swing timed by its clip's `contact` event or
+  `Melee` clip (177 of 250 melee varieties were clock gaps before); a key the variety's ACT lacks plays its
+  Animation.dat fallback as the client's ACT lookup does (MeleeCombo / MeleeFire → Melee, OffFrenzy → Frenzy, the
+  spell chains; `Game_POE2_ANIMATION_FALLBACK`), a monster projectile skill without an Animation its class's row (Throw,
+  or the MonsterProjectileSpell row's), the .ao statement views (`view_of`) are read (no clip of the Act 1-3 monsters is
+  missing), and a `then` chain whose parts hit at different times is a gap (`Game_POE2_ACT_THEN_PARTS`); Act 1-3 melee
+  timed: 56 by contact, 194 by sweep, gaps listed by `monster_hit_timing_audit.py` (PORTING-POE2.md, "Animation keys
+  the ACT lacks"). A swing timed by its clip's `contact` event or
   by its damage pattern's sweep (Circle, Cone with or without a width, Forward Rectangle: the Rotting Wolf, Bone
   Stalker, Rabid Dog, Bramble Rhoa) sends its hit queued two frames ahead, so the client plays the flinch at its own
   contact or when its own sweep reaches the player, even when it walked the monster into range first; the life update

@@ -243,7 +243,13 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      cache). Without it every hit keeps the earlier timing and the Gateway's startup line says so. Rerun it after a game
      update or a new variety (PORTING-POE2.md, "Hit timing from animation data"). Since 2026-12-01 a variety's
      MonsterVarieties `Stance` block of its ACT is read over the top-level keys (the Flesh Larva's SpellProjectile exists
-     only in `stance2`; 17830 clips): rerun after pulling.
+     only in `stance2`; 17830 clips): rerun after pulling. Since 2026-12-04 it also writes `fallbacks` (Animation.dat's
+     fallback key for a key the ACT lacks: MeleeCombo → Melee), a projectile skill's class default key when its
+     GrantedEffects row names no Animation (Throw, the MonsterProjectileSpell row's), each variety's `actMovementSpeed`,
+     and reads the .ao statement views and the ACT statement `then` (722 varieties, 781 rigs, 18787 clips, no clip
+     missing): rerun after pulling. An older file loads; its MeleeCombo swings stay gaps and the startup line says so.
+     `python scripts/re/poe2/monster_hit_timing_audit.py` lists every Act 1-3 monster skill's timing and gaps
+     (`--speeds` the walk speeds; PORTING-POE2.md, "Animation keys the ACT lacks").
    - **Player clips** (the player's hit timing): `python scripts/re/poe2/player_clips.py` (with `POE2_BUNDLES`) writes
      `data/poe2/player-clips.json` (the six class ACTs' stances, keys and timeline contacts, 6 MB). Without it the
      player's hits keep the earlier shares (0.5 / 0.667 of the action), logged as gaps (PORTING-POE2.md, "The player").
@@ -547,6 +553,8 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_ENDGAME_OPEN` | off | `1` opens the hub to any character (test aid) | 105 |
 | `Game_POE2_BENCHES` | off | `1` serves the camp's Salvage Bench: the objects, the window, salvaging, Renly's tools hand-in (also with `Game_POE2_QUEST_OBJECTS=1`), the league flag set in the Player | 106 |
 | `Game_POE2_ANIMATION_CLOCK` | on | `0` turns off the animation clock: monster, kit, boss and minion hits go back to the averaged `contactMs` / half the attack time, and the melee 0x1cd to kind 0x01 (`animation-clips.json`) | hit timing |
+| `Game_POE2_ANIMATION_FALLBACK` | on | `0` makes an ACT key a variety lacks a clock gap again; on, it plays the key's Animation.dat fallback chain as the client's ACT lookup does (0x141e63680, the row's +0xa: MeleeCombo / MeleeFire → Melee, OffFrenzy → Frenzy, SpellProjectileFire → SpellProjectile → SpellAreaOfEffect), so those swings are timed by the clip the client plays (needs `animation-clips.json` from 2026-12-04) | hit timing |
+| `Game_POE2_ACT_THEN_PARTS` | on | a key whose ACT `then` chain's parts hit at different times is a clock gap (which part a swing plays is not known); `0` times it by its first part | hit timing |
 | `Game_POE2_MONSTER_HIT_SYNC` | on | a monster's melee hit on the player whose clip times it by a `contact` event, or (the Melee class) by its damage pattern's sweep, goes queued (0x1cd kind 0x10, the swing's sequence) two server frames before that moment, so the client plays the flinch at its own contact frame (0x141e56ae0 queues it, 0x14197d780 plays it) or when its own sweep takes the player (0x141a16550 → 0x14197d6b0); `0` applies it at once at the server's contact again (2026-12-01; the earlier opt-in sent kind 0x11 at the swing's start, which the client applied at once: the early hits) | hit timing |
 | `Game_POE2_MONSTER_HIT_DAMAGE_AT_STRIKE` | on | the damage of such a queued hit (the life and energy shield updates, ailments, death screen) goes one server frame before the server's strike instead of with the hit two frames before it (the 0x1cd carries no amount and the client sets the pool when it reads the 0x1cf); the life update is re-read when it goes out; `0` sends it with the hit again | hit timing |
 | `Game_POE2_ACTION_SEQUENCES` | on | `0` sends every monster, kit, boss and minion action (0x1c8) and melee hit (0x1cd) with sequence 0xffff again, so each monster plays one fixed clip of its pool; on, each object numbers its actions 0x8001, 0x8002, … as GGG's servers do, and the clip the client picks is the one the server times | hit timing |
