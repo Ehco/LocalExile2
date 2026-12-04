@@ -107,6 +107,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (SpellDefOf(cast) is not { } def) return [];
         var (more, area) = SpellSupports(cast);
+        // A projectile aimed at the player's own cell goes where the client's action start sends it (StartAim).
+        if (def.Kind == SpellKind.Projectile && StartAim(cast, def.First.Has("projectiles_rain")) is { } moved)
+            cast = cast with { Aim = (moved.X - cast.From.X, moved.Y - cast.From.Y) };
         var c = new SpellCast(cast, def, more, area);
         var sent = new List<byte[]>();
         if (Poe2SpellKeys.Channels.Contains(def.EffectId))
@@ -261,7 +264,7 @@ public sealed partial class InstanceSessionPoe2
         n = Math.Max(1, n);
         bool spark = SparkPaths && !round && c.Def.First.Stat("spark_pathing_width_bounds") > 0;
         var own = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
-        if (ProjectileGeometry && !round && ProjectileRelease(c, part, own, (own.Item1 + aim.X, own.Item2 + aim.Y)) is { } release)
+        if (ProjectileGeometry && !round && ProjectileRelease(c, part, own, (own.Item1 + aim.X, own.Item2 + aim.Y), now) is { } release)
         {
             var points = Poe2Projectiles.Fan(release, n, FanStatsOf(c.Def, part));
             LastRelease = (release, points);
@@ -345,25 +348,82 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The last cast's release and fan points (tests, logs); null when the geometry was not used.</summary>
     internal (Poe2Projectiles.Release Release, Poe2Projectiles.Point[] Points)? LastRelease { get; private set; }
 
-    // The release of a projectile spell cast from `own` at `aim` (cells): the caster turns to the aim (0x141de9a10), the
-    // contact of the clip the client plays is turned with it, and Poe2Projectiles.Fire places the spawn and the target.
-    // Null (the earlier rule) for the parts not ported: the aim on the caster's own cell (a random direction from the
-    // cast's seed) and use_scaled_contact_offset (Glacial Lance's).
-    private Poe2Projectiles.Release? ProjectileRelease(SpellCast c, SpellPayload part, (int X, int Y) own, (int X, int Y) aim)
+    /// <summary>Whether a projectile aimed at the player's own cell is played as the client plays it: the action's start
+    /// moves its target cell by the cast's seeded draw and turns the player to it (<see cref="StartAim"/>), and the release
+    /// does the same when the player stands on the target cell then (<see cref="Poe2Projectiles.Fire"/>). On by default;
+    /// Game_POE2_OWN_CELL_AIM=0 keeps the earlier rule (a fixed direction, the old fan).</summary>
+    public bool OwnCellAim { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_OWN_CELL_AIM") != "0";
+
+    /// <summary>
+    /// The target cell a projectile action of the player's moves to when it starts aimed at the player's own cell, or
+    /// null when it does not move. The projectile action's start (0x141b17400, which every projectile action class calls
+    /// first) compares the action's target cell (+0x150) with the caster's (+0x444, or +0x158 with +0x142 bit 13); when
+    /// they are the same and the skill is not projectiles_rain (vtable +0x810, 0x141b16960: stat 0x2668), it draws the
+    /// same seeded angle as the release's (<see cref="Poe2Projectiles.OwnCellAim"/>, here x − trunc(sin θ × −60), y +
+    /// trunc(cos θ × 60), 0x141b17548-0x141b17593) and stores the cell (0x141988600). The start then turns the player to
+    /// that cell (0x141a4a500 → 0x14197d540 with +0x150, 0x141a4a7f2), so the cast leaves that way: a Spark cast at the
+    /// player's own feet flies about 60 cells off in the direction the seed picks, always the same one for one player.
+    /// </summary>
+    private (int X, int Y)? StartAim(SkillCastPoe2 cast, bool rain) =>
+        OwnCellAim && ProjectileGeometry && !rain && cast.Monster is null && cast.AimCell == cast.From
+            ? Poe2Projectiles.OwnCellAim(cast.From, ReleaseSeed) : null;
+
+    // The release of a projectile spell cast from `own` at `aim` (cells): the caster turned to the aim at the start
+    // (0x141de9a10), the contact of the clip the client plays is turned with it, and Poe2Projectiles.Fire places the spawn
+    // and the target. When the player stands on the aimed cell at the release, the facing is the start's (from the use's
+    // cell to its aim) and Fire moves the aim by the cast's seed (OwnCellAim off: null, the earlier rule). The spawn is
+    // walked out from the player's cell (walls stop it) and, for a skill that checks for targets between, pulled back onto
+    // the nearest live monster in the corridor to the hand (Poe2Projectiles.Between). Null (the earlier rule) for
+    // use_scaled_contact_offset (Glacial Lance's), not ported.
+    private Poe2Projectiles.Release? ProjectileRelease(SpellCast c, SpellPayload part, (int X, int Y) own, (int X, int Y) aim, double now)
     {
-        if (Poe2Projectiles.Facing(own, aim) is not float facing) return null;
+        float facing = Poe2Projectiles.Facing(own, aim) ?? Poe2Projectiles.Facing(c.Cast.From, c.Cast.AimCell) ?? 0f;
         var first = c.Def.First;
         bool F(string flag) => part.Has(flag) || first.Has(flag);
         if (F("use_scaled_contact_offset")) return null;
-        var stats = new Poe2Projectiles.ReleaseStats(F("projectile_uses_contact_position"), F("projectile_uses_contact_direction"),
-            F("maintain_projectile_direction_when_using_contact_position"), F("projectiles_not_offset"),
-            first.Stat("projectile_firing_forward_distance_override"), first.Stat("minimum_projectile_target_distance_+"));
+        var row = Poe2Spells.ProjectileRows.GetValueOrDefault(c.Def.EffectId);
+        var stats = ReleaseStatsOf(F, first.Stat("projectile_firing_forward_distance_override"),
+            first.Stat("minimum_projectile_target_distance_+"), row?.CandidateRadius, c.Def.EffectId);
         string effect = c.Cast.Effect?.Id ?? c.Def.EffectId;
         var contact = PlayerContactAt(effect, c.Cast.Seconds);
         if (contact is null && (stats.ContactPosition || stats.ContactDirection))
             Poe2AnimationClips.NoteGap($"player {ClassRow.ObjectType} {effect} contact position",
                 "player-clips.json has no contactAt for the clip (regenerate it with scripts/re/poe2/player_clips.py): the projectiles start 30 units ahead of the player's cell");
-        return Poe2Projectiles.Fire(own, aim, contact, facing, stats);
+        return Poe2Projectiles.Fire(own, aim, contact, facing, stats, OwnCellAim ? ReleaseSeed : null, _walkable,
+            stats.CheckTargetsBetween ? ProjectileCandidates(now) : null);
+    }
+
+    /// <summary>The seed of a release of the player's (<see cref="Poe2Projectiles.FireSeed"/>): the server's 0x1c8
+    /// sequence, the cast itself (clone index 0, no hits yet, no repeats: spell_repeat_count is not in our records) and the
+    /// player's object id.</summary>
+    private Poe2Projectiles.FireSeed ReleaseSeed => new(InstanceSkillsPoe2.ServerActionSequence, 0, 0, 0, PlayerId);
+
+    // The release flags of a skill (its stat sets' flags through `has`): the corridor check needs the Projectiles row's
+    // CollisionCandidateRadius, which only the rows known by name give; without one it is skipped and the gap logged.
+    private static Poe2Projectiles.ReleaseStats ReleaseStatsOf(Func<string, bool> has, int forwardOverride, int minimumBonus,
+        int? candidateRadius, string effectId)
+    {
+        bool between = has("check_for_targets_between_initiator_and_projectile_source");
+        if (between && candidateRadius is null)
+        {
+            Poe2AnimationClips.NoteGap($"projectile row of {effectId}",
+                "its Projectiles row is not known (Poe2Spells.ProjectileRows): no CollisionCandidateRadius, so a monster between the player and the hand is not checked");
+            between = false;
+        }
+        return new(has("projectile_uses_contact_position"), has("projectile_uses_contact_direction"),
+            has("maintain_projectile_direction_when_using_contact_position"), has("projectiles_not_offset"),
+            forwardOverride, minimumBonus, between, candidateRadius ?? 0, has("projectile_cannot_fire_backwards"));
+    }
+
+    // The live monsters a release's corridor may find: their cells at `now` and their targeting size (MonsterVarieties
+    // ObjectSize, Poe2ClientReach.Body.Monster).
+    private List<Poe2Projectiles.Candidate> ProjectileCandidates(double now)
+    {
+        var list = new List<Poe2Projectiles.Candidate>();
+        for (int i = 0; i < _monsters.Count; i++)
+            if (MonsterAlive(i))
+                list.Add(new(i, MonsterCell(i, now), Poe2ClientReach.Body.Monster(_monsters[i].Variety?.ObjectSize ?? 0).TargetingSize));
+        return list;
     }
 
     // The fan's values of a spell: its stats and its Projectiles row's UseTargetLocation.
