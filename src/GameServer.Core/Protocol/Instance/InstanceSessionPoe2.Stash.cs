@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using GameServer.Core.Accounts;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -22,10 +23,10 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The stash tab with this inventory id, or null.</summary>
     private Poe2Inventory? StashTabOf(uint inventoryId) =>
-        InstanceStashPoe2.TabIndex(inventoryId, _stashTabs.Count) is int i ? _stashTabs[i] : null;
+        InstanceStashPoe2.TabIndex(inventoryId, _stashTabs.Count) is int i ? _stashTabs[i] : SubStashOf(inventoryId)?.Inventory;
 
     private IReadOnlyList<SavedItem> SaveStash() =>
-        [.. _stashTabs.SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e)))];
+        [.. _stashTabs.Concat(_subStashes.Select(s => s.Inventory)).SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e)))];
 
     // The saved stash takes its cells again (0xde on entering, after the tabs' 0xdf). An item whose cell is taken goes
     // into the first free cell of its tab, then of any tab that holds it (a slotted tab takes items in its slots only);
@@ -39,8 +40,11 @@ public sealed partial class InstanceSessionPoe2
             if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type) continue;
             var item = Restored(type, saved);
             var tab = StashTabOf(saved.InventoryId) ?? _stashTabs[0];
-            byte[]? change = tab.Restore(item, type.Width, type.Height, saved.X, saved.Y)
-                ?? (IsSlottedTab(tab) || !TabHolds(tab, item.TypeHash) ? null : tab.Add(item, type.Width, type.Height, 1))
+            // A sub-stash (a Map page, a Unique category) takes back only what it holds, where it was.
+            var sub = SubStashOf(tab);
+            byte[]? change = (sub is null || SubStashCellOf(sub, item, type.Width, type.Height) is not null
+                    ? tab.Restore(item, type.Width, type.Height, saved.X, saved.Y) : null)
+                ?? (sub is not null || IsSlottedTab(tab) || !TabHolds(tab, item.TypeHash) ? null : tab.Add(item, type.Width, type.Height, 1))
                 ?? _stashTabs.Where(t => !IsSlottedTab(t) && TabHolds(t, item.TypeHash)).Select(t => t.Add(item, type.Width, type.Height, 1))
                     .FirstOrDefault(c => c is not null);
             if (change is not null) _stashChanges.Add(change);
@@ -50,7 +54,8 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The tabs' inventories (0xdf, the 14-byte messages of the entry's inventory buffer), each its type's size.</summary>
     private IEnumerable<byte[]> StashInventories() =>
-        _stashTabs.Select((tab, i) => InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, StashTypeOf(i))));
+        _stashTabs.Select((tab, i) => InstanceInventoriesPoe2.AddInventory(tab.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, StashTypeOf(i))))
+            .Concat(SubStashInventories());
 
     private IEnumerable<byte[]> StashMessages() => _stashChanges;
 
@@ -87,7 +92,7 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The tab list as the client is sent it: the free tabs, the bought ones but the Merchant's, then the folders
     /// (<see cref="InstanceStashPoe2.Tabs"/>).</summary>
-    private IReadOnlyList<InstanceStash.Tab> StashTabs() => InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs);
+    private IReadOnlyList<InstanceStash.Tab> StashTabs() => InstanceStashPoe2.Tabs(_stashFolders, _boughtTabs, SubStashRecords());
 
     /// <summary>The trade list: the Merchant's tabs (<see cref="InstanceStashPoe2.TradeTabs"/>).</summary>
     private IReadOnlyList<InstanceStash.Tab> TradeStashTabs() => InstanceStashPoe2.TradeTabs(_boughtTabs);
@@ -145,34 +150,73 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> RequestStashTab(byte kind, ushort tab)
     {
         _stashTabRequests.Add((kind, tab));
-        return [];
+        return RequestSubStash(kind, tab);   // a sub-stash record's: 0xe8 (InstanceSessionPoe2.SubStashes.cs)
     }
 
     // C→S 0x101 / 0x102 (Ctrl + click with the stash open, wave 52): the main inventory's item goes into the tab (0x102:
     // the first of the tabs the client names), onto its stacks first, then the first free cell. What does not fit stays
     // where it is: nothing is sent. The item ids count per inventory, so 0x101 (which names no inventory) means the main
-    // inventory's item, the only grid the handler sends it from.
-    private IReadOnlyList<byte[]> QuickDeposit(uint itemId, byte kind, IEnumerable<ushort> tabs)
+    // inventory's item, the only grid the handler sends it from. A Map or Unique tab puts it in its sub-stash (0x101's
+    // u64 names the page shown).
+    private IReadOnlyList<byte[]> QuickDeposit(uint itemId, byte kind, IEnumerable<ushort> tabs, ulong shown = 0)
     {
         if (tabs.Select(t => StorageOf(kind, t)).FirstOrDefault(t => t is not null) is not int tab) return [];
+        if (Poe2StashLayouts.NotLaidOut(StashTypeOf(tab)))
+            return _mainInventory.Find(itemId) is { } entry && SubStashTarget(tab, entry, shown) is { } sub
+                ? MoveWhole(_mainInventory, itemId, sub.Inventory) : [];
         return MoveWhole(_mainInventory, itemId, _stashTabs[tab]);
     }
 
-    // C→S 0x106 (Ctrl + click on a tab's item, of the kind's list): into the main inventory, onto its stacks first. The whole stack moves
-    // (Ctrl + right click, bulk, is the same here: a tab stack is never bigger than an inventory stack on this server).
-    private IReadOnlyList<byte[]> QuickWithdraw(byte kind, ushort tab, uint itemId) =>
-        StorageOf(kind, tab) is int stored ? MoveWhole(_stashTabs[stored], itemId, _mainInventory) : [];
+    // C→S 0x106 (Ctrl + click on a tab's item, of the kind's list): into the main inventory, onto its stacks first. A
+    // Ctrl + left click takes at most one stack of the item's own size; Ctrl + right click (bulk) as much as fits, in
+    // stacks of that size (a currency tab's slot holds up to CurrencyTab_StackSize). An item of a Map or Unique tab is in
+    // one of its sub-stashes: the index names the sub-stash's record, or the tab (the item id names the sub-stash).
+    private IReadOnlyList<byte[]> QuickWithdraw(byte kind, ushort tab, uint itemId, bool bulk = false)
+    {
+        var from = SubStashAt(kind, tab)?.Inventory
+            ?? (StorageOf(kind, tab) is int stored ? SubStashHolding(stored, itemId)?.Inventory ?? _stashTabs[stored] : null);
+        if (from is null) return [];
+        if (_stashLayouts.TabStacksOn && from.Find(itemId) is { } entry && (bulk || entry.Item.StackSize > ItemStack(entry)))
+            return MoveStacks(from, entry, _mainInventory, bulk ? entry.Item.StackSize : ItemStack(entry));
+        return MoveWhole(from, itemId, _mainInventory);
+    }
+
+    // Part of a stack into an inventory, in stacks of the item's own size: its stacks topped up first, then free cells,
+    // as much of <paramref name="amount"/> as fits; what is moved leaves the source stack (0xde each). Nothing moves
+    // without room for one.
+    private IReadOnlyList<byte[]> MoveStacks(Poe2Inventory from, Poe2Inventory.Entry entry, Poe2Inventory into, int amount)
+    {
+        int size = ItemStack(entry), moved = 0;
+        amount = Math.Min(amount, entry.Item.StackSize);
+        var added = new List<byte[]>();
+        while (moved < amount)
+        {
+            int chunk = Math.Min(size, amount - moved);
+            if (into.Add(entry.Item with { StackSize = (ushort)chunk }, entry.Width, entry.Height, size) is not { } change) break;
+            added.Add(change);
+            moved += chunk;
+        }
+        if (moved == 0 || from.Take(entry.Id, moved) is not { } taken) return [];
+        ItemsChanged();
+        return [taken, .. added];
+    }
 
     // One item from an inventory into another, whole or not at all: the removal, then the addition (0xde each), saved.
     private IReadOnlyList<byte[]> MoveWhole(Poe2Inventory from, uint itemId, Poe2Inventory into)
     {
         if (from.Find(itemId) is not { } entry) return [];
-        int maxStack = _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.MaxStack ?? entry.MaxStack;
+        // The stack limit where it goes: a slotted tab's slot CurrencyTab_StackSize, anywhere else the item's own.
+        int maxStack = _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is { } itemType ? StackLimit(into, itemType) : entry.MaxStack;
+        // A stack bigger than one of the item's own size (from a currency tab's slot) leaves in stacks of that size.
+        if (_stashLayouts.TabStacksOn && entry.Item.StackSize > maxStack)
+            return MoveStacks(from, entry, into, entry.Item.StackSize);
         // Room first (a free cell, or stacks of the type with room for all of it), so nothing moves when it would not fit.
-        // A slotted tab takes it in its own slot or a spare one only (wave 57); a special tab only what it holds.
+        // A slotted tab takes it in its own slot or a spare one only (wave 57); a special tab only what it holds; a
+        // sub-stash (a Map page, a Unique category) only what it holds, a unique at its own cell.
         bool slotted = IsSlottedTab(into);
-        var target = slotted ? SlotTarget(into, entry, maxStack) : null;
-        bool room = slotted ? target is not null : TabHolds(into, entry.Item.TypeHash) && (into.FreeCell(entry.Width, entry.Height) is not null
+        var sub = SubStashOf(into);
+        var target = slotted ? SlotTarget(into, entry, maxStack) : sub is not null ? SubStashFree(sub, entry) : null;
+        bool room = slotted || sub is not null ? target is not null : TabHolds(into, entry.Item.TypeHash) && (into.FreeCell(entry.Width, entry.Height) is not null
             || maxStack > 1 && into.Items.Where(e => e.Item.TypeHash == entry.Item.TypeHash).Sum(e => Math.Max(0, maxStack - e.Item.StackSize)) >= entry.Item.StackSize);
         if (!room || from.Remove(itemId) is not { } removed) return [];
         var added = target is { } cell ? into.Place(entry.Item, entry.Width, entry.Height, cell.X, cell.Y, maxStack)?.Change

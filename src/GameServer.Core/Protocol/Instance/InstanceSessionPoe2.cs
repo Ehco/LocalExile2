@@ -323,9 +323,11 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleGuild(message) is { } guild) return guild;
         // Ctrl + click with the stash open (wave 52): into the tab shown or the affinity tab, or out of a tab.
         // The kind byte's low bits name the list the tab index is of: the personal one, or the Merchant's tabs (kind 2).
-        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit) return QuickDeposit(deposit.ItemId, (byte)(message[9] & 0x3f), [deposit.Tab]);
+        // 0x101's raw u64 (+0x20 of the builder's message) names a Map page shown (its sub-stash key).
+        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit)
+            return QuickDeposit(deposit.ItemId, (byte)(message[9] & 0x3f), [deposit.Tab], BinaryPrimitives.ReadUInt64LittleEndian(message[12..]));
         if (InWorld && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity) return QuickDeposit(affinity.ItemId, (byte)(message[7] & 0x3f), affinity.Tabs);
-        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw((byte)(message[9] & 0x7f), withdraw.Tab, withdraw.ItemId);
+        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw((byte)(message[9] & 0x7f), withdraw.Tab, withdraw.ItemId, withdraw.Bulk);
         if (InWorld && InstanceNpcsPoe2.IsSellHeld(message)) return SellHeld();
         // The sell window (InstanceSessionPoe2.Sale.cs): offer, take back, Accept (0xd7, or 0xd2 with an answer), Cancel.
         if (InWorld && InstanceNpcsPoe2.ReadTradeOffer(message) is { } offer) return OfferForSale(offer.InventoryId, offer.ItemId, offer.X, offer.Y);

@@ -71,7 +71,8 @@ public static class InstanceInventoriesPoe2
     /// S→C 0xdf (class 0x1431064e0, read 0x140ca2c20; local player dispatcher 0x142106bb0): PoE1's add inventory 0xc0,
     /// now routed to a local player. u8 route, u8 manager (0x142115810), u32 inventory id, then the inventory object
     /// (0x1425aa790): u8 kind (+0x140), u8 row (+0x144), u8 width, u8 height, u8 flags, compact item count (0x1425aaa50).
-    /// Flags bit 0: single item, bit 1: equipment; bits 3 and 4 add a u64 and four u32 (off here). PoE1's two trailing
+    /// Flags bit 0: single item, bit 1: equipment; bits 3 and 4 add a u64 (a sub-stash key, <see cref="SubStashFlag"/>) and
+    /// four u32 (off here). PoE1's two trailing
     /// bytes are gone. Neighbours: 0xde changes an inventory (PoE1 0xbf), 0xe0 removes one (PoE1 0xc1).
     /// </summary>
     /// <summary>
@@ -93,10 +94,21 @@ public static class InstanceInventoriesPoe2
     /// <summary>The length of one <see cref="AddInventory"/> message (the entry sends them as one buffer).</summary>
     public const int AddInventoryLength = 14;
 
-    public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager = 0)
+    /// <summary>The 0xdf inventory flag that adds the sub-stash key: build 26744644's inventory reader (0x1425bb0f0, from
+    /// the 0xdf reader 0x140ca8880) reads a raw u64 after the flags when bit 3 is set and gives it to the inventory's
+    /// constructor (0x1425b4ca0), which keeps it at +0x158.</summary>
+    public const byte SubStashFlag = 0x08;
+
+    /// <summary>The length of an <see cref="AddInventory"/> with a sub-stash key.</summary>
+    public const int AddSubStashInventoryLength = AddInventoryLength + 8;
+
+    /// <summary>S→C 0xdf for an inventory; with <paramref name="subStash"/>, a stash sub-stash's (a Map tab's page, a
+    /// Unique tab's category): flag bit 3 and the key, raw little-endian, as the tab record's u64.</summary>
+    public static byte[] AddInventory(uint inventoryId, Slot slot, byte manager = 0, ulong? subStash = null)
     {
         var w = new LoginWriter().U16(AddInventoryId).U8(0).U8(manager).U32(inventoryId)
-            .U8(slot.Kind).U8(slot.Row).U8(slot.Width).U8(slot.Height).U8(slot.Flags);
+            .U8(slot.Kind).U8(slot.Row).U8(slot.Width).U8(slot.Height).U8((byte)(slot.Flags | (subStash is null ? 0 : SubStashFlag)));
+        if (subStash is ulong key) w.RawU64(key);
         InstanceProtocol.CompactUInt(w, 0);
         return w.ToArray();
     }

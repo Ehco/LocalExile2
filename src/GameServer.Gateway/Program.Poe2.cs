@@ -626,6 +626,13 @@ partial class Program
     static readonly Lazy<Poe2StashLayouts> Poe2StashLayoutTable = new(() =>
     {
         var layouts = Poe2StashLayouts.Load();
+        // The Map and Unique tabs' sub-stashes (Game_POE2_STASH_SUBSTASHES=0: they take nothing) and the slotted tabs'
+        // CurrencyTab_StackSize stacks with their split on the way out (Game_POE2_TAB_STACKS=0: the item's own size).
+        layouts.SubStashesOn = Environment.GetEnvironmentVariable("Game_POE2_STASH_SUBSTASHES") != "0";
+        layouts.TabStacksOn = Environment.GetEnvironmentVariable("Game_POE2_TAB_STACKS") != "0";
+        if (layouts.ShopTabs.Count > 0 && (layouts.MapTiers.Count == 0 || layouts.UniqueTypes.Count == 0))
+            Console.WriteLine($"[gateway] {Poe2StashLayouts.DefaultPath}: no map tiers or unique categories (written before the " +
+                "sub-stashes): Map and Unique tabs take nothing and slots keep the items' own stacks; run python scripts/re/poe2/stash_layouts.py");
         if (layouts.ShopTabs.Count == 0)
             Console.WriteLine($"[gateway] {Poe2StashLayouts.DefaultPath}: no shop stash tabs (missing or old): stash tab purchases are " +
                 "refused; run python scripts/re/poe2/stash_layouts.py");
