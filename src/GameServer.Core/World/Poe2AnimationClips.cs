@@ -42,8 +42,50 @@ public sealed class Poe2AnimationClips
     public sealed record Variety(string[] Aos, bool? SlowToIdle, bool UsesAnimationLength, Dictionary<string, Key> Acts,
         Dictionary<string, string>? Skills = null, string? Stance = null);
 
+    /// <summary>
+    /// Whether an ACT key the variety's ACT lacks is played as its Animation.dat fallback (env
+    /// <c>Game_POE2_ANIMATION_FALLBACK=0</c> turns it off: such a key is a gap, as before). The client's ACT lookup
+    /// 0x141e63680 binary-searches the actor's stance entries for the asked row and, when the ACT lacks it, reads the
+    /// row's +0xa (0x141e63905: the shared schema's "Mainhand_AnimationKey"), turns it into a row index (0x14261af40) and
+    /// looks that up instead, recursively; with no fallback nothing plays (PlayAnimation 0x141e66040 leaves at
+    /// 0x141e66237). Live (poe2-hit-timing.js on PlayAnimation, logs of 2026-11-30 and 2026-12-01): every MeleeCombo
+    /// asked by MeleeUrchin1 and SlingUrchin1 played row 1 Melee, every DeathWhileMoving of the Fungus zombies Death.
+    /// </summary>
+    public static bool FallbacksEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ANIMATION_FALLBACK") != "0";
+
+    /// <summary>
+    /// Whether a key with a `then` chain is timed only when all its parts time it alike (env
+    /// <c>Game_POE2_ACT_THEN_PARTS=0</c>: by its first part, which is how the statement form was timed before the
+    /// generator read it). An ACT writes the chain inline (`Melee = "a" then "b";`) or as statements (`Melee =
+    /// "attack_02"; then "attack_01";`: the statement parser 0x142937c90 reads `then` at 0x14293864f, calls the key
+    /// builder's vtable +0x20 and parses the next part with 0x1429376c0); 91 moves of the Act 1-3 packs' monsters play
+    /// one whose parts time differently (monster_hit_timing_audit.py). Which part a swing plays was not found
+    /// (the ACT entry's +0x21c redirect in the lookup 0x141e63680 is the moving-animation row, taken while the actor
+    /// moves during its action, 0x14197b890 → 0x141e50a00, not a `then` part), so a chain whose parts differ is a gap.
+    /// </summary>
+    public static bool ThenPartsMustAgree { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_ACT_THEN_PARTS") != "0";
+
     /// <summary>Whether the clips file has the variety.</summary>
     public bool HasVariety(string varietyId) => _varieties.ContainsKey(varietyId);
+
+    /// <summary>The ACT key the client plays when an action asks a variety for <paramref name="key"/>: the key itself when
+    /// the variety's ACT has it, else its Animation.dat fallback chain's first key the ACT has (MeleeCombo → Melee,
+    /// OffFrenzy → Frenzy, SpellAreaOfEffectFire → SpellProjectileFire → SpellProjectile → SpellAreaOfEffect); null when
+    /// none is there (the client plays nothing) or the variety is unknown.</summary>
+    public string? PlayedKey(string varietyId, string key) =>
+        _varieties.TryGetValue(varietyId, out var v) ? PlayedKey(v, key) : null;
+
+    string? PlayedKey(Variety v, string key)
+    {
+        string? k = key;
+        for (int hop = 0; hop < 32 && k is not null; hop++)
+        {
+            if (v.Acts.ContainsKey(k)) return k;
+            if (!FallbacksEnabled) return null;
+            k = _fallbacks.GetValueOrDefault(k);
+        }
+        return null;
+    }
 
     /// <summary>The ACT key a variety's GrantedEffects row plays (its Animation row's Id), or null (no row, or a row
     /// without an Animation: InstanceSessionPoe2.DefaultMeleeKey covers the plain melee).</summary>
@@ -51,23 +93,30 @@ public sealed class Poe2AnimationClips
         _varieties.TryGetValue(varietyId, out var v) && v.Skills?.GetValueOrDefault(effect.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } k ? k : null;
 
     sealed record FileData(string? Build, Dictionary<string, JsonElement>? Animations, Dictionary<string, Rig>? Rigs,
-        Dictionary<string, Variety>? Varieties);
+        Dictionary<string, Variety>? Varieties, Dictionary<string, string>? Fallbacks);
 
     readonly Dictionary<string, Variety> _varieties;
     readonly Dictionary<string, Rig> _rigs;
     readonly Dictionary<string, (int Row, bool Second)> _animations;
+    readonly Dictionary<string, string> _fallbacks;
 
+    /// <param name="fallbacks">Animation.dat Id → its fallback's Id (animation-clips.json "fallbacks"; an older file has
+    /// none, and every key the ACT lacks is then a gap).</param>
     public Poe2AnimationClips(Dictionary<string, Variety> varieties, Dictionary<string, Rig> rigs,
-        Dictionary<string, (int Row, bool Second)> animations)
+        Dictionary<string, (int Row, bool Second)> animations, Dictionary<string, string>? fallbacks = null)
     {
         _varieties = new(varieties, StringComparer.OrdinalIgnoreCase);
         _rigs = new(rigs, StringComparer.OrdinalIgnoreCase);
         _animations = new(animations, StringComparer.Ordinal);
+        _fallbacks = new(fallbacks ?? [], StringComparer.Ordinal);
     }
 
     public static readonly Poe2AnimationClips Empty = new([], [], []);
 
     public int VarietyCount => _varieties.Count;
+
+    /// <summary>How many Animation.dat fallbacks the file carries (0 for a file written before they were).</summary>
+    public int FallbackCount => _fallbacks.Count;
 
     static Poe2AnimationClips? _shared;
 
@@ -85,7 +134,7 @@ public sealed class Poe2AnimationClips
         foreach (var (id, v) in f?.Animations ?? [])
             if (v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 2)
                 animations[id] = (v[0].GetInt32(), v[1].GetBoolean());
-        return new(f?.Varieties ?? [], f?.Rigs ?? [], animations);
+        return new(f?.Varieties ?? [], f?.Rigs ?? [], animations, f?.Fallbacks);
     }
 
     public Variety? VarietyOf(string id) => _varieties.GetValueOrDefault(id);
@@ -96,7 +145,8 @@ public sealed class Poe2AnimationClips
     /// AOFile), or null when the data does not say (a stance change's emerge: Draven's ChangeToStance1 = emerge_01).</summary>
     public int? KeyLengthMs(string varietyId, string key)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return null;
+        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(PlayedKey(v, key) ?? key, out var k)
+            || k.Pool is not { Length: > 0 } pool) return null;
         int? length = null;
         foreach (var ao in v.Aos)
             foreach (var e in pool)
@@ -113,7 +163,8 @@ public sealed class Poe2AnimationClips
     /// same ones; null otherwise or without the event.</summary>
     public int[]? KeyEventMs(string varietyId, string key, string eventName)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return null;
+        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(PlayedKey(v, key) ?? key, out var k)
+            || k.Pool is not { Length: > 0 } pool) return null;
         int[]? times = null;
         foreach (var ao in v.Aos)
             foreach (var e in pool)
@@ -169,21 +220,31 @@ public sealed class Poe2AnimationClips
         Poe2AnimationClock.Reach? reach = null)
     {
         if (!_varieties.TryGetValue(varietyId, out var v)) return (null, "no clips for the variety");
-        if (!v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool) return (null, $"no ACT key {key}");
-        if (k.Then is { Length: > 0 }) return (null, $"{key} is a 'then' chain (its order of play is not known)");
-        if (pool.FirstOrDefault(e => e.Other is { Length: > 0 } || e.Speed is not null || e.Variation is not null) is { } odd)
+        string asked = key;
+        key = PlayedKey(v, key) ?? key;
+        if (!v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool)
+            return (null, !FallbacksEnabled || !_fallbacks.ContainsKey(asked)
+                ? $"no ACT key {asked}" : $"no ACT key {asked} nor its Animation.dat fallbacks (the client plays nothing)");
+        // A `then` chain's parts (`Melee = "attack_02"; then "attack_01";`) are played in an order the client's code was
+        // not followed for: the swing is timed only when every part times it alike (ThenPartsMustAgree).
+        Entry[][] parts = ThenPartsMustAgree ? [pool, .. k.Then ?? []] : [pool];
+        if (parts.SelectMany(p => p).FirstOrDefault(e => e.Other is { Length: > 0 } || e.Speed is not null || e.Variation is not null) is { } odd)
             return (null, $"{key}: ACT modifier not modelled on {odd.Clip}");
         var aos = model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos;
         if (aos.Length == 0) return (null, "no AOFiles");
         SwingTiming? first = null;
-        foreach (var ao in aos)
-        {
-            var (t, gap) = SwingOn(v, ao, key, pool, sequence, entry, facing, target, attackSeconds, melee, reach ?? Poe2AnimationClock.Reach.Default);
-            if (t is null) return (null, gap);
-            if (first is null) first = t;
-            else if (Math.Abs(first.ContactSeconds - t.ContactSeconds) > 1e-6 || Math.Abs(first.DurationSeconds - t.DurationSeconds) > 1e-6)
-                return (null, $"{key}: its AOFiles time it differently and the object names none");
-        }
+        foreach (var part in parts)
+            foreach (var ao in aos)
+            {
+                var (t, gap) = SwingOn(v, ao, key, part, sequence, part == pool ? entry : null, facing, target, attackSeconds, melee,
+                    reach ?? Poe2AnimationClock.Reach.Default);
+                if (t is null) return (null, gap);
+                if (first is null) first = t;
+                else if (Math.Abs(first.ContactSeconds - t.ContactSeconds) > 1e-6 || Math.Abs(first.DurationSeconds - t.DurationSeconds) > 1e-6)
+                    return (null, part == pool
+                        ? $"{key}: its AOFiles time it differently and the object names none"
+                        : $"{key} is a 'then' chain whose parts time it differently (their order of play is not known)");
+            }
         return (first, null);
     }
 
@@ -213,20 +274,22 @@ public sealed class Poe2AnimationClips
     /// </summary>
     public double? ActionSeconds(string varietyId, string key, ushort sequence, string? model, double attackSeconds)
     {
-        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(key, out var k) || k.Pool is not { Length: > 0 } pool
-            || k.Then is { Length: > 0 }) return null;
+        if (!_varieties.TryGetValue(varietyId, out var v) || !v.Acts.TryGetValue(PlayedKey(v, key) ?? key, out var k)
+            || k.Pool is not { Length: > 0 } pool) return null;
         var aos = model is not null && v.Aos.Contains(model, StringComparer.OrdinalIgnoreCase) ? [model] : v.Aos;
         double? seconds = null;
-        foreach (var ao in aos)
-        {
-            var clips = pool.Select(e => ClipOf(ao, e.Clip)).ToArray();
-            if (clips.Any(c => c is null)) return null;
-            int pick = PickEntry(v, pool, clips, sequence, attackSeconds);
-            if (pick < 0) return null;
-            double s = v.UsesAnimationLength ? clips[pick]!.Length / 1000.0 : attackSeconds;
-            if (seconds is double first && Math.Abs(first - s) > 1e-6) return null;
-            seconds = s;
-        }
+        // A `then` chain's parts must agree (their order of play is not known), as in Swing.
+        foreach (var part in ThenPartsMustAgree ? (Entry[][])[pool, .. k.Then ?? []] : [pool])
+            foreach (var ao in aos)
+            {
+                var clips = part.Select(e => ClipOf(ao, e.Clip)).ToArray();
+                if (clips.Any(c => c is null)) return null;
+                int pick = PickEntry(v, part, clips, sequence, attackSeconds);
+                if (pick < 0) return null;
+                double s = v.UsesAnimationLength ? clips[pick]!.Length / 1000.0 : attackSeconds;
+                if (seconds is double first && Math.Abs(first - s) > 1e-6) return null;
+                seconds = s;
+            }
         return seconds;
     }
 

@@ -68,7 +68,12 @@ public sealed partial class InstanceSessionPoe2
     /// once; the 280 the client first walked into range asked row 4, Run, then row 1), and the contact or trail the clip
     /// fired was that variety's Melee pool entry picked by <see cref="Poe2AnimationClock.Select"/> with the action's
     /// sequence (80 of 80). Before, such a swing had no key, so it was a clock gap timed by the averaged contactMs (a
-    /// Werewolf Prowler's 727 ms where its attack_01 hits at 697 and its attack_02 at 758).</summary>
+    /// Werewolf Prowler's 727 ms where its attack_01 hits at 697 and its attack_02 at 758). The code: an attack action's
+    /// row (0x141a4df00, called from the action start 0x141a4a500 through 0x141a48200 / 0x141a4ef50) is the skill's
+    /// GrantedEffects Animation when it names one, else the action class's vtable +0x720 (the Melee class 0x14321e7c0:
+    /// 0x140108820, 1), else Channel (93) for a channelled skill (+0x300), SpellAreaOfEffect (33) for a spell (+0x10 = 1),
+    /// Melee for an attack, Idle otherwise. A row the ACT lacks then falls back through Animation.dat
+    /// (<see cref="Poe2AnimationClips.PlayedKey"/>).</summary>
     public const string DefaultMeleeKey = "Melee";
 
     /// <summary>Whether a monster's melee hit on the player goes to the client queued (0x1cd kind bit 0 clear, the swing's
