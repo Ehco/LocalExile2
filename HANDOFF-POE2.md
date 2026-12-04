@@ -362,8 +362,10 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
     - The shop's catalogue is the client's own (downloaded from the web, cached under
       `%LOCALAPPDATA%\Path of Exile 2\ShopData`); nothing to set up for it.
     - **Stash tabs** (wave 57): `python scripts/re/poe2/stash_layouts.py` writes `data/poe2/stash-layouts.json`
-      (25 StashType sizes, 38 shop tab items, the slots of 9 slotted tabs, what 13 special tabs hold). Without it no
-      stash tab can be bought; a file written before 2026-12-01 has no shop list: run it again.
+      (25 StashType sizes, 38 shop tab items, the slots of 9 slotted tabs, what 13 special tabs hold; since 2026-12-04
+      943 CurrencyTab_StackSize stacks, 16 map tiers and 16 waystones, 34 unique categories and 449 unique cells). Without
+      it no stash tab can be bought; a file written before 2026-12-01 has no shop list, one before 2026-12-04 no Map /
+      Unique sub-stashes nor tab stacks (the Gateway says so): run it again.
     - **Cosmetic looks** (wave 94, used only with `Game_POE2_MTX_DRAW=1`): after `mtx.py`,
       `python scripts/re/poe2/mtx_looks.py ["<install>\Bundles2"]` writes `data/poe2/mtx-looks.json` (60 slots, 5273
       looks, 490 pets; 13 s). It exists here.
@@ -957,6 +959,7 @@ In rough order. Each is a wave of its own.
 | 48 | Weapon set II and the weapon swap: C→S `0xfe`, S→C `0x1d5` / `0xff`, the saved set (untested live) | `29329c1` |
 | 56 | The microtransaction shop: balance `0x14a`, purchases `0x140` / `0x141`, owned lists `0x227` / `0x229` / `0x228`, `/points`, equipping `0x22c` → `0x226`, saved per account and character (partly live) | `29329c1` |
 | 57 | Stash tabs bought in the shop, renamed and recoloured; since 2026-12-01 every tab type (ShopItemToStashId), the nine slotted tabs' slots and the special tabs' affinities from `stash-layouts.json`, tab bundles; 2026-12-03 the slot columns checked against the client, the Merchant's tabs in the trade list (`0x23`'s second list, `0x14e` kind 2; the async trade stash `0x98` kind 0x49, `/merchant`) (untested live) | `29329c1`, this branch |
+| — | Special stash tabs: the Map tab's 16 × 6 and the Unique tab's per-category sub-stashes (tab records with flag 0x20 and a u64 key, inventories with the key, S→C `0xe8`), Ctrl + click into and out of them; slot stacks to CurrencyTab_StackSize, C→S `0x99`'s count, one-stack withdrawals; `Game_POE2_STASH_SUBSTASHES`, `Game_POE2_TAB_STACKS` (untested live; PORTING-POE2.md "Special stash tabs") | this branch |
 | 58 | Mystery boxes: bought, kept unopened, opened with the reveal `0x23a` → `0x242` (untested live) | `29329c1` |
 | 59 | Account services: Extra Character Slots, the character rename at character select (untested live) | `29329c1` |
 | 60 | Guilds: create / rename / leave (`0x160`–`0x16e`, `0x168`), the guild stash (`0x98` kind 2, manager 2), guild points for guild purchases, saved per account; off unless `Game_POE2_GUILDS=1` (untested live) | `29329c1` |
