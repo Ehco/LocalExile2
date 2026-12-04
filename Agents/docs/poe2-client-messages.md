@@ -277,8 +277,8 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
 | `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
 | `0x1b4` | `0x1b4` | - | writer: `2 1` | `0x1406363f0` |  | Not handled (catalogued, not seen live) |
-| `0x1bb` | `0x1bb` | - | writer: `2 1 4 4` | `0x140251bf0` (+2) |  | Not handled (catalogued, not seen live) |
-| `0x1bc` | `0x1bc` | - | writer: `2 1 1 4 c141d08330 4 1 1` | `0x140c8eb00` |  | Not handled (catalogued, not seen live) |
+| `0x1bb` | `0x1bb` | AsyncTradeSetPrice | u8 route, u32 BE inventory, u32 BE item (bit 31: a note follows), wstr note (written always; writer `0x141f51ef0` jumps to `0x141d08330`) | `0x140251bf0` (+2), price dialog lambdas `0x140ca4e60`, `0x140ca4fb0` |  | Handled (wave 109: the price on a Merchant's tab item or the held item) |
+| `0x1bc` | `0x1bc` | AsyncTradePriceAndMove | u8 route, u8 (source inventory +0x144 = 0x61), u32 BE item, wstr note, u32 BE tab inventory, u8 x, u8 y (writer `0x141f521e0`) | `0x140c8eb00` (lambda `0x140ca4df0`) |  | Handled (wave 109: a main inventory item priced into a Merchant's tab) |
 | `0x1ff` | `0x1ff` | PauseRequest | u8 route, u8 | `0x142138aa0` (+1) | 153 | Handled |
 | `0x200` | `0x200` | FriendRequestAnswer | u8 route, wstr account, u8, u8 ("FourSocialFriendAccept") | `0x140a6d6f0` | 3 | Ignored (wave 87) |
 | `0x206` | `0x206` | - | writer: `2 1 4 4` | `0x140456ff0` |  | Not handled (catalogued, not seen live) |
@@ -531,6 +531,22 @@ uses: WaypointScreen 0, StashScreen 1, GuildStashScreen 2, UnifiedCraftingBench 
 SalvageWindow `0x47` and the rest (`Poe2Screens`); sent behind `Game_POE2_OPEN_SCREENS=1`. **`0x49`** is
 AsyncTradeStashWindow, the async trade stash with the Merchant's tabs (listeners `+0x1050` → `0x140ff1820`, the panel at
 game UI `+0x700`; Ange's "Manage Shop"; the `/merchant` command sends it, PORTING-POE2.md wave 57).
+
+`0x2e1` (stash manager case `0x142101198`, reader `0x14217c3f0`; wave 109): the Merchant's tabs' sold items. u8 route,
+compact uint n, n × (u64 raw, meaning not decoded; u32 BE price currency BaseItemTypes HASH32; u32 BE amount; u8 in this
+league; u16 BE length + the sold item), u8 new. New = 1 fires the stash manager's `+0x9b0` listeners (game UI
+`0x140fefeb0`: sound FourCurrencyExchangeCompleteOrder, ClientStrings2 AsyncTradeSoldItemNotification per record) and
+appends to a loaded Sales History; 0 replaces the Sales History. The server sends 1 for each local sale and 0 with
+`/merchant` (PORTING-POE2.md, wave 109).
+
+The Currency Exchange (wave 109, decoded statically, not built): wire ids on build 26744644 (code ids are 3 lower).
+C→S `0x33b` request orders (route only), `0x343` market query (u32 lower hash, u32 higher hash), `0x344` item market
+list (u32 hash), `0x349` gold fee of the I Want item (u32 hash), `0x33d` place (u32 want hash, u32 have hash, u32 want
+amount, u32 have amount), `0x33e` close (u32 order), `0x340` collect (u32 order, u8 side, u8 single, u8 noCtrl, u8 x,
+u8 y). S→C `0x33c` the orders (compact n, orders, u8 slots; until it arrives the window says "closed"), `0x346` one
+order, `0x347` the market (u32, u32, two vectors of {u16 a, u16 b, 8 raw stock}), `0x345` item list, `0x34a` the fee
+(u32 hash, u32 fee, u8: 0 cost = amount × fee, else ceil(amount ÷ fee)), `0x34c` an error (u16 BackendErrors row + 1),
+`0x34b` "an order completed". The layouts, addresses and what stays open: PORTING-POE2.md, wave 109.
 
 `0x2dd` (stash manager case `0x142100a22`, reader `0x142178350`): u8 route, compact uint n, n bytes into the stash
 manager's +0x3a38, the gamble vendors' remaining stock per act (index act − 1), which the buy window in mode 3 shows as

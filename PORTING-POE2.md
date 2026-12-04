@@ -9562,6 +9562,114 @@ data; wave 67's numbers stand).
    gives it and closes the window. Note what the client's Disenchant panel sends if it is not `0xd3` / `0xd7`.
 4. With a boss spawned later: its quest item drops once; picking it up shows the quest tracker's change.
 
+## Wave 109 — the vendor economy: Merchant's tab listings and sales, unique prices, the Currency Exchange's protocol (2026-12-04)
+
+Static work on Steam build 26744644 (exe 78,442,840 bytes); nothing here is seen live. Code: `InstanceAsyncTradePoe2.cs`
+(messages), `InstanceSessionPoe2.Merchant.cs` (session), `Poe2MerchantLedger.cs`, `Item.Note` (`InstanceItems.cs`),
+`SavedItem.Note`, `Poe2Shops.ItemValue` (uniques), `Poe2Uniques.Unique.Gold`, `uniques.py` (`gold`); tests in
+`StashTabsPoe2Tests.cs`. Switch: **`Game_POE2_MERCHANT_SALES`** (on; `0` turns the local buyer off, listing stays).
+
+**Listing (the client's price dialog).** RTTI names the dialog `UI::Controls::InGame::AsyncTrade::PriceItemDialog`
+(show `0x140c89bf0`, OK/cancel callbacks stored at `+0x2e0` / `+0x320`) with three entry points, each a lambda:
+- `ShowForItemInInventoryThenMoveToStash` (`0x140c8e8b0`, lambda `0x140ca4df0` → `0x140c8eb00`) sends **C→S `0x1bc`**
+  (vtable `0x1434fc928`, writer `0x141f521e0`): u8 route, u8 (the source inventory's `+0x144` is 0x61), u32 BE item, wide
+  string note, u32 BE the Merchant's tab inventory, u8 x, u8 y. The source inventory is not sent; the server takes the
+  main inventory's item (the ids count per inventory, as `0x101`).
+- `ShowForExistingItemInStashTabInventory` (`0x140c8e800`, lambda `0x140ca4e60`) and `ShowForItemOnCursorAndPlace`
+  (`0x140c8e630`, lambda `0x140ca4fb0`, which then sends the place message `0x14211eac0`) send **C→S `0x1bb`** (vtable
+  `0x1434fc608`, writer `0x141f51ef0`): u8 route, u32 BE inventory, u32 BE item | (has note) << 31, wide string note
+  (always written; the catalogue's `2 1 4 4` missed the tail jump to `0x141d08330`).
+- The note: `0x140c8e390` trims the amount box (`+0x368`), refuses empty or "0", and `0x14176b9a0` writes
+  `"~b/o" + " " + amount + " " + code` (string pointer `0x142f7a770` → `0x1430ab270` "~b/o"; `0x1430ab260` is "~price"),
+  the code from **ItemNoteCode.dat** (`0x1408954e0`; 24 rows, CurrencyItem → CurrencyItems → BaseItemType: exalted,
+  divine, chaos, the greater / perfect tiers, alch, annul, regal, transmute, aug, chance, vaal, artificers,
+  fracturing-orb, mirror, wisdom; `InstanceAsyncTradePoe2.NoteCodes`).
+- The item carries it in its **Base component, flag bit 4** (reader `0x1425b17b0` at `0x1425b1bf2`: `0x1421d08f0`, u32
+  little-endian character count + UTF-16LE into Base `+0x60`, the field the dialog reads back), before bit 7's price
+  list. The server answers `0x1bb` / `0x1bc` with the item again (`0xde`: a new id with the note), saves it with the stash
+  (`SavedItem.Note`), and drops the note of an item taken out of a Merchant's tab (pick-up, Ctrl + click).
+- The ClientStrings the panel uses are in **ClientStrings2** (rows 240–271: AsyncTradeStashTabName "Shop",
+  AsyncTradeStashPanelSellerCurrencyStashName "Earnings", the Sales History texts), not ClientStrings.
+
+**Selling.** No other player buys here. The client's half of a sale is **S→C `0x2e1`** (factory case `0x142181721`, reader
+`0x14217c3f0`; stash manager `0x1420fd9b0` case `0x142101198`): u8 route, compact uint n, n records (`0x142187a40`:
+u64 raw, not used by the notification and not decoded; u32 BE price currency HASH32; u32 BE amount, clamped to the
+currency's stack size for display; u8 in this league; the sold item, u16 BE length + item data `0x1421fd340`), u8 new.
+New = 1 runs the listeners at stash manager `+0x9b0` (game UI `0x140fefeb0`, registered in `0x140fe08e0`: the sound and,
+per record, `0x140c86630`'s "Your {} has sold for {}." / "...in another league" from ClientStrings2 240–243, item name
+`0x140c85e60`, price "{amount}x <<itemvisual:...>> {name}" `0x140c860d0`) and appends to the Sales History when it is
+loaded (`+0x3eb1`, `0x14210b010`, listeners `+0x930`); new = 0 replaces the history (`0x142108c80`). The server's local
+buyer (ours: the client has no buyer) buys every listed item whose note parses at its price, when the character next
+enters an area (first tick) or at **`/merchant sell`**; the currency goes into the main inventory in stacks (a sale
+whose currency does not fit waits), the sale goes to the character's ledger (last 100, kept for the Gateway's
+lifetime) and out as `0x2e1` new. `/merchant` sends the history (`0x2e1` new = 0) before the panel.
+- **Open:** the Earnings tab. The client adds it itself (`0x1420fb8c0`: record type 0xcb, inventory 0xffffffff, `+0x3e` |= 3,
+  only when the trade list has a tab); its page `0x140ca8b80` listens to the main inventory set (`0x140c9ee40`: kinds
+  0 and 2 → game `+0x1b8`) through `OnInventoryAdded` `0x140caa640` (vtable `0x14311e6c0`). Which inventory it accepts is
+  not decoded (no Inventories row names it; "AsyncTradeStashInv" is a string without code references), so earnings
+  are not put there. The C→S of the Sales History button (`0x140b19110`), if any, is not found. The buyer's side
+  (secure, purchase: S→C `0x1bd`–`0x1c0`, `0x2e2`, `0x2e3`, the buy window's async-trade title, GameConstants
+  AsyncTradeGoldCostMultiplier / AsyncTradeWeaponGoldCostMultiplier read by `0x14265e150`, which this build's
+  GameConstants does not have) is not needed locally and not decoded.
+
+**Prices audited** (`0x1426fb140`, `0x1426fb8e0`, re-read in full):
+- **Uniques were wrong.** For rarity 3 (identified or not) the value is the base + **UniqueGoldPrices** Price of the item's
+  first name word (`0x1424ea630` table, `0x1406ade80` lookup by the Words row; "Unique item {} has no entry in
+  UniqueGoldPrices" / "Unique item without a name!" → the base alone), then quality. The server took the base alone.
+  UniqueGoldPrices has 582 rows (Name → Words, Price; 120 are 0; Kaom's Heart 43522, Bramblejack 9091). `uniques.py`
+  now writes `gold` per unique; `Poe2Shops.ItemValue` adds it.
+- Everything else matches: the mod list summed is the Mods component's explicit list (component `+0xb8` = magic
+  properties `+0x18` + `0xa0`), mod value `Value + base × BasePercent / 100` (`0x1426fb7d7`), the multipliers GameConstants
+  rows 60–63 and SellPriceMultiplier 58 (0.11). The sale price (`0x1426fb8e0`) is 0 for BaseItemTypes column 25, an item
+  class flag (`+0x102`), `0x1425b3810`, a quest item without `+0x78` and the item's `+0x29` / `+0x2a` bytes; ItemClasses
+  rows 66 / 71 (`0x1421fd900` returns row + 1: 0x43, 0x48; HeistContract, HeistBlueprint) sell for 1 each. The quality
+  adds a stat (`0x1fb8`) of the item's stats component to the Quality component's value; the server has none.
+- Buy prices stay the item's value (no buy multiplier in GameConstants, wave 71); the client only shows the server's
+  Base price list.
+
+**Vendor refresh and the gamble** are unchanged (wave 71): the client has no refresh rule and the gamble's odds and
+`0x2dd` stock accrual are not in the data.
+
+**The Currency Exchange (decoded, not built).** Wire ids on this build (code ids, `Poe2WireIds`, are 3 lower). Opening:
+S→C `0x98` kind `0x44` (dispatcher `0x142120660` case `0x1421219a3`, listeners `+0x700`); the window (`0x140d173b0`)
+then sends C→S `0x33b` until S→C `0x33c` arrives, and Place Order says "closed" (row 7752) until then.
+
+| Dir | Id | Layout after route | Where | Meaning |
+|---|---|---|---|---|
+| C→S | `0x33b` | — | `0x140d173b0`, `0x1406574e0` / writer `0x141f4c130` | the orders, please |
+| C→S | `0x343` | u32 lower hash, u32 higher hash | `0x140d17560`, `0x14030ef90` / `0x141f473a0` | market query for a pair |
+| C→S | `0x344` | u32 hash | `0x140d17560` / `0x14086ffd0` | the items tradable against one item |
+| C→S | `0x349` | u32 want hash | `0x140d17560` | the gold fee of the I Want item |
+| C→S | `0x33d` | u32 want hash, u32 have hash, u32 want amount, u32 have amount | `0x140d19310` → `0x14211c800` / `0x141f551c0` | place |
+| C→S | `0x33e` | u32 order | `0x140d19da0`, `0x140d1a010` | close (forfeits the gold) |
+| C→S | `0x340` | u32 order, u8 side (1 bought, 0 unspent), u8 single, u8 noCtrl, u8 x, u8 y | `0x140d1a0a0` → `0x14211c870` / `0x141f553f0` | collect |
+| S→C | `0x33c` | compact n, n × order, u8 slots | reader `0x142178580`, stash case `0x142101259` → `+0x6b0` → `0x140d15d00` | the orders; opens the exchange |
+| S→C | `0x346` | order, u8 | `0x142179080` → `+0x730` → `0x140d16190` | one order inserted / replaced / removed |
+| S→C | `0x347` | u32 lo, u32 hi, 2 × (compact n, n × {u16 a, u16 b, 8 raw stock}) | `0x142178c50` → `+0x7b0` → `0x140d16bf0` | the market (available, competing) |
+| S→C | `0x345` | u32 hash, compact n, n × u32 raw HASH32 | `0x142178eb0`, local player case `0x14211a380` | the item list |
+| S→C | `0x34a` | u32 hash, u32 fee, u8 flag | `0x141f4f790`, case `0x14211a398` | the fee: cost = amount × fee (flag 0) or ceil(amount ÷ fee) |
+| S→C | `0x34c` | u16 BackendErrors row + 1 | `0x141f47ee0` → `0x140d16e30` | an error (0x261 MarketDisabled: "closed") |
+| S→C | `0x34b` | — | stash case `0x142101346` → `+0x830` → `0x140fefd50` | "One of your Currency Exchange orders has been completed" |
+| S→C | `0x348` | u8 | stash case `0x14210153d` | slot count only |
+
+An order (reader `0x1421dc120`): 8 raw bytes, u32 id, wide string league, 4 raw bytes, u8 in this league, u32 want
+hash, u32 have hash, u32 have offered, u32 have left, u32 want received, u32 (`+0x40`, open), 2 × u16 (open), 2 × u16 the
+competing ratio, u8 status (0 Listed, 1/2 Completed, 3 Cancelled, 4 none). The client checks the amounts (1–999,999,
+each side of the reduced ratio ≤ 65,000) and warns above market by more than a tenth. The PC window never reads
+CurrencyExchange.dat's GoldPurchaseFee: the fee is whatever `0x34a` says (that the official server sends GoldPurchaseFee
+with flag 0 is an inference). **Not built:** there is no data for the market's liquidity (no table holds stocks or
+ratios; the official market is other players' orders), the order slot count is the server's, and two raw fields of the
+order are not decoded. A local exchange would have to invent its counterparty; left open. `Game_POE2_OPEN_SCREENS=1`
+still opens the empty window (Finn's CurrencyExchange option).
+
+**To check live** (`Game_POE2_TRACE=1`, a Merchant's tab bought, `/merchant`):
+1. Ctrl + click (or drag) an inventory item onto a Merchant's tab: the "Set Item Price" dialog; List Item sends `01BC ...`
+   (or `01BB` + a place for a drag); the item shows in the tab with its price. A "Buffer Underflow" on the `0xde` points at
+   the note (Base flag bit 4).
+2. Right-click a listed item: the dialog shows its price; changing it sends `01BB`.
+3. `/merchant sell`: the item leaves, the currency arrives, the notification "Your ... has sold for ..." shows and the
+   Sales History lists it. Log the C→S the Sales History and the Earnings tab send.
+
 ## Wave 72 — crafting: every orb, the quality currencies, sockets, essences, runes and omens (2026-11-29)
 
 Static work on Steam build 26744644; nothing here has been tried live yet. Code: `Poe2Crafting.cs` (every rule),
