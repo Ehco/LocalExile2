@@ -339,6 +339,18 @@ public sealed partial class InstanceSessionPoe2
         var move = cast.Move;
         // Through the context: dropped when the fight was reset since the move started; and only while the boss lives
         // and fights.
+        // An area, cone or line move whose skill is a geometry skill hits in the client's shape (Poe2GeometryAttack),
+        // whatever radius its script gave it; the boss must live and fight at the contact.
+        if (move.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line && SkillOf(b, move) is { GeometryShape: not null } geometry
+            && Poe2GeometryAttack.HitsEnabled)
+        {
+            ctx.Schedule(at, t =>
+            {
+                if (MonsterAlive(i) && b.Fighting) ctx.HitGeometry(geometry, cast.From, cast.At, cast.Damage, t, cast.Shot ? cast.Sequence : null);
+                return [];
+            });
+            return;
+        }
         switch (move.Shape)
         {
             case BossShape.Melee:
@@ -720,6 +732,30 @@ public sealed class BossContextPoe2
             double cx = from.X + sx * t - p.X, cy = from.Y + sy * t - p.Y;
             return cx * cx + cy * cy <= widthCells * widthCells;
         }, damage, at);
+
+    /// <summary>
+    /// A geometry skill's hit in the client's shape (<see cref="Poe2GeometryAttack"/>; PORTING-POE2.md, "GeometryAttack
+    /// and GeometrySpell: the record and the shape"): placed at the contact <paramref name="contact"/> from the boss at
+    /// <paramref name="from"/> facing <paramref name="to"/>, the player taken once at the first collection (the contact or
+    /// a step of the expansion) whose shape holds the player's cell with its targeting size. False (nothing scheduled) when
+    /// the skill has no shape the server tests: the caller keeps its own.
+    /// </summary>
+    public bool HitGeometry(Poe2Bosses.Skill? skill, (int X, int Y) from, (int X, int Y) to, (int Min, int Max) damage, double contact,
+        ushort? shotSequence = null)
+    {
+        if (!Poe2GeometryAttack.HitsEnabled || skill?.GeometryShape is not { } geometry) return false;
+        double scale = Monster.Variety is { ModelSizeMultiplier: > 0 } v ? v.ModelSizeMultiplier / 100.0 : 1;
+        if (geometry.Place(from, to, scale) is not { } cast) return false;
+        bool done = false;
+        foreach (var (seconds, band) in Poe2GeometryAttack.Steps(cast, _session.MonsterActionSpeed(Index, contact)))
+            Schedule(contact + seconds, t =>
+            {
+                if (done || !Poe2GeometryAttack.Contains(cast, PlayerCell(t), Poe2ClientReach.Player.TargetingSize, band)) return [];
+                done = true;
+                return _session.BossHitPlayer(Index, _ => true, damage, t, shotSequence).ToList();
+            });
+        return true;
+    }
 
     /// <summary>A straight shot from the boss towards <paramref name="to"/>, as a monster's (wave 45): it strikes the
     /// player within its width, stops at a wall.</summary>

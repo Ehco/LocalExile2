@@ -11,7 +11,8 @@ The delivery kinds:
   Projectile.ot: BaseEvents no_serialise, never sent by a server); the server flies its own copy and sends the hit.
 - released effect: a MiscAnimated the server places (DelayedBlast: the client only preloads it).
 - ground effect: a GroundEffect object the server creates (wave 81, Game_POE2_GROUND_EFFECTS=1).
-- cast area: the client plays the cast and whatever its action class draws; the server hits a circle.
+- cast area: the client plays the cast and whatever its action class draws; the server hits a circle, or for a
+  Geometry-class skill with its "geometry" row the client's own shape (Poe2GeometryAttack).
 - body move, summon, curse/buff/action: no projectile or object of the skill's own.
 - spawned object: an object the server creates (spawn_object: every SpawnObject row is server-spawned); built for the
   boss framework's GeometryTrigger parts only (Beira's spike fields), not for the regular monsters.
@@ -32,6 +33,7 @@ RANGED_AREAS = {"rain_of_arrows", "rain_of_spores", "incendiary_shot", "fragment
                 "utula_remote_slam", "firestorm_monster"}
 DASHES = {"dash_to_target", "dash_attack_to_target", "leap_slam", "shield_charge", "table_charge"}
 GROUND = "monster_cast_ground_effect_location"
+SHAPES = {1: "circle", 2: "sector", 3: "rectangle", 4: "ring sector"}   # GeometryAttack +0x28 (geometry_attacks.py)
 
 
 def server_kind(s, parts, monster):
@@ -124,6 +126,12 @@ def status(delivery, kind, s):
     if delivery == "ground effect":
         return "server ground object (Game_POE2_GROUND_EFFECTS=1)"
     if delivery == "cast area":
+        g = s.get("geometry")
+        if g and g["shape"] in (1, 2, 3, 4):
+            return (f"the client's shape: GeometryAttack row {g['row']} ({SHAPES[g['shape']]}, {g['radius']} cells), "
+                    "named in the record; server hit in it (Poe2GeometryAttack)")
+        if g:
+            return f"GeometryAttack row {g['row']} named in the record; shape {g['shape']} not built: server circle"
         return "server circle at the contact; the class's own drawing not traced"
     if delivery == "summon":
         return "wakes dormant children (0x2f7)"

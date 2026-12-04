@@ -16,6 +16,9 @@
   not 0.
 - A geometry_trigger skill's "trigger" (its GeometryTrigger row) and a spawn_object skill's "spawn" (its SpawnObject
   row and the objects it creates), decoded as the client reads them: spawned_objects.py.
+- A geometry_attack / geometry_spell skill's "geometry" (its GeometryAttack row: the shape the client collects its
+  targets in), decoded as the client reads it: geometry_attacks.py.
+- POE2_BOSSES_OUT writes elsewhere (to compare with the file in use).
 
 The session gives a boss every skill in this order (its Actor skill ids 0x102 + k), so a boss action can name any of
 them. Files come from the Steam bundles (dat.py's POE2_BUNDLES) and are cached in Tools/re/out/poe2.
@@ -30,8 +33,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, HERE)
 import dat  # noqa: E402
 import spawned_objects  # noqa: E402
+import geometry_attacks  # noqa: E402
 
-OUT = os.path.join(REPO, "data", "poe2", "bosses.json")
+OUT = os.environ.get("POE2_BOSSES_OUT") or os.path.join(REPO, "data", "poe2", "bosses.json")
 
 
 def record_variations(e):
@@ -152,6 +156,9 @@ def main():
             out["trigger"] = t
         if out["active"] == "spawn_object" and (s := spawned_objects.spawn_object(e["SkillID"])):
             out["spawn"] = s
+        # The shape the client's Geometry action collects its targets in (geometry_attacks.py): the server's hit test.
+        if out["active"] in geometry_attacks.KINDS and (g := geometry_attacks.geometry_attack(e["SkillID"])) is not None:
+            out["geometry"] = g
         return out
 
     # Map areas' bosses too (B3's map bosses look their moves up here; wave 78), unless POE2_BOSSES_MAPS=0.
