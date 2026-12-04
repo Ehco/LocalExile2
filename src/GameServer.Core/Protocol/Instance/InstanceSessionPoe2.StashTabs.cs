@@ -185,9 +185,10 @@ public sealed partial class InstanceSessionPoe2
 
     // The /merchant chat command (a dev way in while no hideout with Ange is served): opens the async trade stash, which
     // shows the Merchant's tabs (the trade list sent on entering and with each purchase), or says there is none.
+    // With it goes the Sales History (S→C 0x2e1, not new; wave 109), which the panel's Sales History button shows.
     private IReadOnlyList<byte[]> OpenMerchantTabs() =>
         _boughtTabs.Any(t => t.Type == InstanceStashPoe2.TradeStash)
-            ? [InstanceWaypointsPoe2.OpenUi(AsyncTradeStashUi)]
+            ? [SalesHistory(), InstanceWaypointsPoe2.OpenUi(AsyncTradeStashUi)]
             : [InstanceShopPoe2.ChatLine("No Merchant's tab: buy one in the shop (Stash Tabs), then type /merchant.")];
 
     // Where a held item placed on a stash tab goes, or null to refuse the placement. Any other inventory, and a general

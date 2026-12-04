@@ -346,6 +346,10 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && message.Length == 4 && message[0] == 0x02 && message[1] == 0x3d) return TutorialDone(message[3]);
         // /merchant: the async trade stash with the Merchant's tabs (wave 57; the game's way is Ange's "Manage Shop").
         if (InWorld && InstanceShopPoe2.ReadChat(message) is { } chat && IsMerchantCommand(chat)) return OpenMerchantTabs();
+        // The Merchant's tabs' prices (C→S 0x1bb, 0x1bc) and the local buyer (/merchant sell), wave 109.
+        if (InWorld && InstanceShopPoe2.ReadChat(message) is { } sellChat && IsMerchantSellCommand(sellChat)) return MerchantSellNow();
+        if (InWorld && InstanceAsyncTradePoe2.ReadSetPrice(message) is { } setPrice) return SetItemPrice(setPrice);
+        if (InWorld && InstanceAsyncTradePoe2.ReadPriceAndMove(message) is { } priceAndMove) return PriceAndMoveItem(priceAndMove);
         // The microtransaction shop: its balance, owned lists and purchases, and the /points chat command (wave 56).
         if (InWorld && HandleShop(message) is { } shop) return shop;
         if (InWorld && InstanceStashPoe2.ReadRequestTab(message) is { } tabRequest) return RequestStashTab(tabRequest.Kind, tabRequest.Tab);
@@ -840,6 +844,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(SummonTick(now));         // a summoned ally out of its portal
             sent.AddRange(BarkTick(now));   // the server's NPC barks (S→C 0x1f2)
+            sent.AddRange(MerchantSalesTick());   // wave 109: the local buyer's offline sales
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));
         sent.AddRange(MonsterModsTick(now));
@@ -1003,6 +1008,8 @@ public sealed partial class InstanceSessionPoe2
             else if (id == InstanceShopPoe2.ChatId) length = InstanceShopPoe2.ChatLength(tail) ?? 0;
             else if (InstanceGuildPoe2.IsFramed(id)) length = InstanceGuildPoe2.Length(tail) ?? 0;   // wave 60
             else if (id == InstanceStashTabsPoe2.RenameTabId) length = InstanceStashTabsPoe2.RenameTabLength(tail) ?? 0;
+            else if (id == InstanceAsyncTradePoe2.SetPriceId) length = InstanceAsyncTradePoe2.SetPriceLength(tail) ?? 0;   // wave 109
+            else if (id == InstanceAsyncTradePoe2.PriceAndMoveId) length = InstanceAsyncTradePoe2.PriceAndMoveLength(tail) ?? 0;
             // The messages wave 87 decoded (Poe2ClientMessages): framed so the split goes on past them.
             else if (Poe2ClientMessages.Length(tail) is int known) length = known <= tail.Length ? known : 0;
             else length = 0;

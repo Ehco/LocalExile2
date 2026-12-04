@@ -22,9 +22,10 @@ public sealed class Poe2Uniques
     /// <summary>A unique: name, Words HASH32 (null: the client's words have no such name), base BaseItemTypes Id, art
     /// (null: the base's), UniqueStashTypes Id, the level and attributes the game requires, poe2db's section and release,
     /// <paramref name="Legacy"/> when this client's UniqueStashLayout has no row for it (not in the unique collection: an
-    /// older or removed unique), and its mods.</summary>
+    /// older or removed unique), its mods, and <paramref name="Gold"/>: UniqueGoldPrices' Price for its name word, the gold
+    /// the client adds to the base's value (0x1426fb140; 0 without a row; uniques.py writes it).</summary>
     public sealed record Unique(string Name, uint? Word, string Base, ushort? VisualIdentity, string? Stash, int Level,
-        Poe2Items.AttributeValues? Attributes, string? Section, string? Release, bool Legacy, UniqueMod[] Mods);
+        Poe2Items.AttributeValues? Attributes, string? Section, string? Release, bool Legacy, UniqueMod[] Mods, int Gold = 0);
 
     public static readonly Poe2Uniques Empty = new([]);
 
@@ -155,7 +156,8 @@ public sealed class Poe2Uniques
                 [.. u.GetProperty("mods").EnumerateArray().Select(m => new UniqueMod(m.GetProperty("id").GetString()!, (ushort)m.GetProperty("hash").GetInt32(),
                     [.. m.GetProperty("stats").EnumerateArray().Select(s => new Poe2Items.ModRange(s.GetProperty("id").GetString()!,
                         s.GetProperty("min").GetInt32(), s.GetProperty("max").GetInt32()))],
-                    m.TryGetProperty("implicit", out var i) && i.GetBoolean(), Str(m, "text")))]));
+                    m.TryGetProperty("implicit", out var i) && i.GetBoolean(), Str(m, "text")))],
+                Int(u, "gold")));
         }
         return new(list);
     }
