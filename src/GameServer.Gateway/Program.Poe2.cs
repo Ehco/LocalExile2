@@ -137,17 +137,34 @@ partial class Program
 
                 var ciphers = keyring.Ciphers(opening.Ticket);
                 var gate = new SemaphoreSlim(1, 1);
-                async Task Send(byte[] message, string? log)
+                // The id as the client's build numbers it, encrypted in wire order (the caller holds the gate); the
+                // entry's inventories are one buffer of messages.
+                byte[] Seal(byte[] message, string? log)
                 {
-                    // The id as the client's build numbers it; the entry's inventories are one buffer of messages.
                     bool inventories = message.Length > 2 && (message[0] << 8 | message[1]) == InstanceInventoriesPoe2.AddInventoryId;
                     message = Poe2Ids.ToWire(message, inventories ? InstanceInventoriesPoe2.AddInventoryLength : 0);
+                    if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
+                    ciphers.Send.Process(message);
+                    return message;
+                }
+                async Task Send(byte[] message, string? log)
+                {
+                    await gate.WaitAsync(closed.Token);
+                    try { await stream.WriteAsync(Seal(message, log), closed.Token); }
+                    finally { gate.Release(); }
+                }
+                // Messages that must reach the client together (a frame's work and its end, an answer framed by
+                // Poe2FrameClock.Flush): built under the gate, so the frame lengths are worked out in wire order, and
+                // written in one go.
+                var frames = new Poe2Frames();
+                async Task SendBatch(Func<IEnumerable<(byte[] Message, string? Log)>> build)
+                {
                     await gate.WaitAsync(closed.Token);
                     try
                     {
-                        if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
-                        ciphers.Send.Process(message);
-                        await stream.WriteAsync(message, closed.Token);
+                        var wire = new List<byte>();
+                        foreach (var (message, log) in build()) wire.AddRange(Seal(message, log));
+                        if (wire.Count > 0) await stream.WriteAsync(wire.ToArray(), closed.Token);
                     }
                     finally { gate.Release(); }
                 }
@@ -389,8 +406,14 @@ partial class Program
                         // connection down (and with it the client) mid-session. A dead socket still ends the read loop.
                         try
                         {
-                            foreach (var answer in session.Handle(message, clock.Elapsed.TotalSeconds))
-                                await Send(answer, DescribePoe2(answer));
+                            var answers = session.Handle(message, clock.Elapsed.TotalSeconds);
+                            // With the frames running, the answers go in a frame of their own that ends at once
+                            // (Poe2FrameClock.Flush): the client reads them on arrival instead of at the next beat.
+                            if (frames.Clock is { } frameClock && answers.Count > 0)
+                                await SendBatch(() => frameClock.Flush(clock.Elapsed.TotalSeconds, answers).Select(Poe2FrameLog));
+                            else
+                                foreach (var answer in answers) await Send(answer, DescribePoe2(answer));
+                            frames.Poke();   // a use may have made player work due before the next beat
                         }
                         catch (Exception e) when (e is not (IOException or ObjectDisposedException or OperationCanceledException or SocketException))
                         {
@@ -398,7 +421,9 @@ partial class Program
                         }
                         if (!wasInWorld && session.InWorld)
                         {
-                            _ = RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
+                            _ = InstanceSessionPoe2.PreciseFramesDefault
+                                ? RunPoe2PreciseFrames(SendBatch, session, clock, frames, closed.Token)
+                                : RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
                             if (tour is not null)
                                 _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
                             // wave 90: an area past Act 1 the server could not generate sends the player back to a town.
