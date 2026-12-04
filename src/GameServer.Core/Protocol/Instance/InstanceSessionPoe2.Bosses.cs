@@ -607,10 +607,14 @@ public sealed partial class InstanceSessionPoe2
         if (length == 0) (dx, dy, length) = (0, 1, 1);
         // No speed of its own: the variety's projectile (its monster_projectile_variation's Projectiles row: Beira's
         // CarrionCroneIceSpear, 2100 units/s, CollisionRadius 2).
+        Poe2MonsterVolley? volley = null;
         if (speedCells <= 0 && _monsters[i].Ranged?.Projectile is { } own)
-            (projectile, speedCells, widthCells) = (own.Id, own.CellsPerSecond, own.Width);
+            (projectile, speedCells, widthCells, volley) = (own.Id, own.CellsPerSecond, own.Width, own.Volley);
         var attack = new Poe2Monsters.Attack(damage.Min, Math.Max(damage.Min, damage.Max), 1000, (int)rangeCells, 0, 0,
-            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells)));
+            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells), volley));
+        // The variety's own projectile flies as the client's (Poe2MonsterVolley: its row's range, steps and touch); a
+        // script's own speed and width keep the earlier line.
+        if (LaunchVolley(i, attack, from, to, now, _monsterStates[i].SwingSequence)) return;
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = rangeCells, Release = now,

@@ -1234,6 +1234,13 @@ and can require explicit recipes.
   ObjectSize plus the projectile's CollisionRadius) instead of a 4-cell width; the wand and bow projectiles use the
   same touch test. Fan steps, facings and stepped cells match the client's code under an emulator; not yet seen live
   (`Game_POE2_PROJECTILE_GEOMETRY`, PORTING-POE2.md, "Projectile flight and collision").
+  A projectile gem's count is the client's (the volley's count 0x141b1b390 with `unscaled_number_of_additional_projectiles`
+  from its calculator 0x142338b80: the gem's base, its supports' and its own `number_of_additional_projectiles`, the
+  spell / attack variants, the final permyriad, the overrides and caps), and the gem's record now carries that count,
+  its release and its fan stats, which the client reads from the record only: before, its volley fired the innate one
+  projectile while the server flew the gem's count. An attack's volley fans with the client's fan, not 8° steps. The
+  count matches the client's code under an emulator; not seen live (`Game_POE2_PROJECTILE_COUNT`, PORTING-POE2.md,
+  "Projectile count and monster projectile flight").
   The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
   distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
   (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.

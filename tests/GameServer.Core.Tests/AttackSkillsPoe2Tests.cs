@@ -210,7 +210,9 @@ public class AttackSkillsPoe2Tests
     [Fact]
     public void A_crossbow_ammo_gem_loads_then_fires_its_bolts()
     {
-        var session = InWorld(Crossbow, FragmentationRounds, 100, (205, 200));
+        // One cell off the aim: the client's fan of ten (Poe2Projectiles.Fan, 120° / 9 a step) puts its two middle bolts
+        // 6.7° either side, 0.58 cells off the line 5 cells out.
+        var session = InWorld(Crossbow, FragmentationRounds, 100, (205, 201));
 
         session.Handle(UseAt(GemId, 5, 0), 0);
         session.Handle(Release, 0.1);
@@ -222,8 +224,8 @@ public class AttackSkillsPoe2Tests
         session.Handle(Release, 1.1);
         Assert.Equal(0, session.LoadedBolts(GemId));
         session.Tick(2.0);
-        // Ten bolts at 20 % of 10 (2 each); the fan's middle ones reach the monster 5 cells off.
-        Assert.InRange(session.MonsterLife(0), 80, 96);
+        // Ten bolts at 20 % of 10 (2 each); the fan's middle one on that side reaches the monster 5 cells off.
+        Assert.InRange(session.MonsterLife(0), 80, 98);
     }
 
     [Fact]
