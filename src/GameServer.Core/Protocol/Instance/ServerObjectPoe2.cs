@@ -287,6 +287,10 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <see cref="TransitionState"/> (Poe2QuestTriggers.TransitionFlags: Renly at the forge with Met-Renly; wave 97).</summary>
     public string? TransitionFlag { get; init; }
 
+    /// <summary>Positioned's quest-flag blocking (<see cref="World.Poe2QuestBlocking"/>: the Grim Tangle's roots, the
+    /// Cemetery's memorial gate blockers and arena exit door), or null.</summary>
+    public World.Poe2QuestBlocking.Keys? Blocking { get; init; }
+
     /// <summary>Whether quest flags can change the object (a state rule or a transition flag).</summary>
     public bool FollowsQuestFlags => StateRules.Count > 0 || TransitionFlag is not null;
 

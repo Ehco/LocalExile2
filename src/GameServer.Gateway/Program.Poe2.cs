@@ -954,6 +954,7 @@ partial class Program
         {
             types = Poe2QuestObjectsOn ? Poe2QuestObjects.Merge(Poe2ObjectTypes.Value, Poe2QuestObjectTypes.Value) : Poe2ObjectTypes.Value;
             if (Poe2Benches.Enabled) types = Poe2Benches.With(types);
+            types = Poe2WithControllerType(types);
         }
         catch (System.Text.Json.JsonException e)
         {
@@ -970,6 +971,10 @@ partial class Program
         var notes = new List<string>();
         // A monster-shaped NPC (Lachlann, Delwyn) is registered at the area's monster level, as the area's monsters are.
         byte level = Poe2Areas.ByHash(hash)?.Level ?? 1;
+        // 2026-12-04: the fallen Hooded One's controller by him; the quest blockers only when they are on and this server
+        // can open them (Program.Poe2QuestObjects.cs).
+        if (Poe2MentorController.Enabled && types.ContainsKey(Poe2MentorController.Controller)) objects = Poe2MentorController.WithController(objects);
+        objects = Poe2ServedBlockers(remote, id, objects);
         var placed = Poe2ServerObjects.InArea(objects, types, notes, level, Poe2MonsterLevels.Value);
         if (Poe2Benches.Enabled) placed = Poe2Benches.WithTransitions(placed);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");

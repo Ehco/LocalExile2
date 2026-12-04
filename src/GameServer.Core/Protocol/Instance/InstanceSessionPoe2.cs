@@ -137,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
-        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithCheckpointFootprints(walkable));
+        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithQuestBlockers(WithCheckpointFootprints(walkable)));
         _walkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
@@ -921,6 +921,8 @@ public sealed partial class InstanceSessionPoe2
         // A summoned ally (AppearFlag) only once the character has summoned it; its id stays reserved.
         .. _objects.Select((o, i) => (o, i)).Where(p => p.o.Present(_questFlags)).Select(p => InstanceProtocolPoe2.CreateObject(
             ServerObjectId(p.i), InstanceEntities.ObjectTypeHash(p.o.CreationPath), p.o.Blob())),
+        // The fallen Hooded One and his controller linked (S→C 0x304; InstanceSessionPoe2.ObjectLinks.cs).
+        .. ObjectLinkMessages(),
         .. ChestMessages(),
         .. QuestMessages(),
         .. CheckpointMessages(),
