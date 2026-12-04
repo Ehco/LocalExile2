@@ -48,6 +48,9 @@ public static class Poe2QuestTriggers
         // Wave 102 (Game_POE2_QUEST_OBJECTS=1): Leitis leaves Ogham Village through a portal (her option 1's DirtyTransition).
         // The camp's bench (Renly's tools drawn on it) is Poe2Benches.WithTransitions' (wave 106, Game_POE2_BENCHES=1).
         [Poe2QuestObjects.Leitis] = "ExecutionerFemaleNPCReturnToClearfell",
+        // 2026-12-04: the Cemetery arena's exit gate opens (on_transition open, create_transitioned idle_open) with the flag
+        // its Positioned unblocks with (unblock_quest_flag_all BitterGuyDestroyed; Poe2QuestBlocking).
+        [Poe2QuestBlocking.ArenaExitDoor] = "BitterGuyDestroyed",
     };
 
     /// <summary>The part a type's Transitionable takes in <see cref="PlayedInPlace"/>.</summary>
@@ -82,6 +85,8 @@ public static class Poe2QuestTriggers
         ["Metadata/NPC/Four_Act1/HoodedMentorOldForest"] = ["released", Transition],
         ["Metadata/NPC/Four_Act1/UnaTreeSummon"] = ["spikesused", "walk"],
         ["Metadata/NPC/Four_Act1/HoodedMentorInjured"] = ["convulse"],
+        // The arena's exit gate: Lachlann's death (BitterGuyDestroyed) plays its on_transition `open` in the arena.
+        [Poe2QuestBlocking.ArenaExitDoor] = [Transition],
     };
 
     /// <summary>Whether an NPCTalk script sends its NPC's change in place: <c>DirtyStateMachine()</c> or

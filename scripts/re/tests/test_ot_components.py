@@ -95,6 +95,15 @@ class LifeMetadataTests(unittest.TestCase):
         self.assertEqual(["Positioned", "Animated", "Life"], result["components"])
         self.assertEqual(3, result["read"])
 
+    def test_quest_flag_blocking_keys_are_kept(self):
+        # GrimTangleRootsBlocking.ot and GraveyardArenaExitDoor.ot (build 26744644).
+        result = self.merged('''Positioned { object_size = 6 blocking = true unblock_quest_flag = "GrimTangleRootsUnblocked" }''',
+                             '''extends "Type0"
+            Positioned { block_quest_flag = "A" unblock_quest_flag_all = "BitterGuyDestroyed" block_quest_flag_all = "B" }''')
+        self.assertEqual({"object_size": "6", "blocking": "true", "unblock_quest_flag": "GrimTangleRootsUnblocked",
+                          "block_quest_flag": "A", "unblock_quest_flag_all": "BitterGuyDestroyed",
+                          "block_quest_flag_all": "B"}, result["positioned"])
+
     def test_pinned_cached_summon_inheritance_forbids_corpse_reuse(self):
         types = ["Metadata/Monsters/RaisedZombies/RaisedZombieFour",
                  "Metadata/Monsters/SummonedSpider/SummonedSpider"]

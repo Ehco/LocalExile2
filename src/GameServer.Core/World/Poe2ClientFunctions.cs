@@ -11,8 +11,9 @@ namespace GameServer.Core.World;
 /// <c>boss_entry.arm</c> (47, 145)), whose zone radius a server script sets (GEAL <c>SetControlZoneRadius</c>); his
 /// <c>listen_to_countess</c> "is called by the final miner that dies" (his .ot), the boss room's
 /// <c>BaronMinerPleb_</c> / <c>BaronMinerPlebThrower1/2</c>, which are not served; nothing places the Countess; Delwyn's
-/// lines belong to his hunt (the Delwyn* quest flags), which is not served. So nothing calls them on its own yet: the
-/// <c>/geal</c> chat command calls one on the nearest object that has it (InstanceSessionPoe2.Geal.cs).</para>
+/// lines belong to his hunt (the Delwyn* quest flags), which is not served. So nothing calls them on its own yet but the
+/// NPCs' interaction starts (<see cref="InteractionStart"/>, called when their dialogue opens): the <c>/geal</c> chat
+/// command calls one on the nearest object that has it (InstanceSessionPoe2.Geal.cs).</para>
 /// </summary>
 public static class Poe2ClientFunctions
 {
@@ -43,8 +44,28 @@ public static class Poe2ClientFunctions
     /// (Huntress, Ranger, Druid, else the _Random group); <c>PlayerDeathAudio</c> takes no argument.</summary>
     public const string Delwyn = "Metadata/Monsters/NPC/Torment/TormentNPC";
 
+    /// <summary>Lachlann the Lost (NPCs 299 / MonsterVarieties 198, <c>Metadata/Monsters/NPC/BitterGuy.ot</c>): his client
+    /// Function <c>bitterguy_interaction_start</c> (unless <c>talking</c> is 1 already: talking 1,
+    /// <c>SetControlZoneRadius( 15 )</c>, <c>idle_01_01</c>) turns him to the player; his ControlZone's <c>on_exit</c>
+    /// (radius 0 until then, condition "players, alive") undoes it when the player walks out of the 15 cells
+    /// (<c>idle_looking_around_01</c>, talking 0).</summary>
+    public const string Lachlann = "Metadata/Monsters/NPC/BitterGuy";
+
+    /// <summary>Shambrin (NPCs MarakethTrader, <c>Metadata/NPC/Four_Act2/MarakethTrader.ot</c>): the same pattern,
+    /// <c>shambrin_interaction_start</c> (idle_to_talk_01, talk_01; ControlZone 15) and her ControlZone's on_exit
+    /// (talk_to_idle_01).</summary>
+    public const string Shambrin = "Metadata/NPC/Four_Act2/MarakethTrader";
+
+    /// <summary>The suffix of the Functions the server calls when a player starts interacting with the NPC (its dialogue
+    /// opens): <c>bitterguy_interaction_start</c>, <c>shambrin_interaction_start</c>. They are the only two
+    /// <c>*_interaction_start</c> Functions of build 26744644's .ot files, no client script calls them, and each starts
+    /// the "talking" state its own ControlZone's <c>on_exit</c> ends.</summary>
+    public const string InteractionStartSuffix = "_interaction_start";
+
     public static readonly IReadOnlyList<Function> All =
     [
+        new(Lachlann, "bitterguy_interaction_start", Argument.None, []),
+        new(Shambrin, "shambrin_interaction_start", Argument.None, []),
         new(Geonor, "first_encounter", Argument.None, [("pre_fight_dialogue_1", 1, 3)]),
         new(Geonor, "second_encounter", Argument.None, [("pre_fight_dialogue_2", 1, 3)]),
         new(Geonor, "third_encounter", Argument.None, []),
@@ -64,4 +85,14 @@ public static class Poe2ClientFunctions
     /// .ot spells them; owners case-insensitive).</summary>
     public static Function? Of(string owner, string name) =>
         All.FirstOrDefault(f => f.Name == name && string.Equals(f.Owner, owner, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The Function the server calls on an NPC of <paramref name="owner"/> when its dialogue opens
+    /// (<see cref="InteractionStartSuffix"/>), or null.</summary>
+    public static Function? InteractionStart(string owner) =>
+        All.FirstOrDefault(f => f.Name.EndsWith(InteractionStartSuffix, StringComparison.Ordinal)
+            && string.Equals(f.Owner, owner, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Whether the server calls the interaction-start Function when a dialogue opens (env
+    /// Game_POE2_INTERACTION_START=0 turns it off).</summary>
+    public static bool InteractionStartOn => Environment.GetEnvironmentVariable("Game_POE2_INTERACTION_START") != "0";
 }

@@ -113,6 +113,11 @@ public sealed partial class InstanceSessionPoe2
             yield break;
         }
         (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk) = (t.Npc, false, null, null);
+        // The NPC's own "interaction start" client Function (S→C 0x2ba): Lachlann's bitterguy_interaction_start and
+        // Shambrin's shambrin_interaction_start turn them to the player (talking 1, ControlZone 15) until the player
+        // walks off (their ControlZone's on_exit). Poe2ClientFunctions.InteractionStart.
+        if (Poe2ClientFunctions.InteractionStartOn && Poe2ClientFunctions.InteractionStart(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath) is { } start)
+            foreach (var m in CallClientFunction(t.Npc, start)) yield return m;
         yield return InstanceNpcsPoe2.Talk(t.Npc);
     }
 
