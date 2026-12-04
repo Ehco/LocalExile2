@@ -219,8 +219,9 @@ public sealed partial class InstanceSessionPoe2
         bool room = slotted || sub is not null ? target is not null : TabHolds(into, entry.Item.TypeHash) && (into.FreeCell(entry.Width, entry.Height) is not null
             || maxStack > 1 && into.Items.Where(e => e.Item.TypeHash == entry.Item.TypeHash).Sum(e => Math.Max(0, maxStack - e.Item.StackSize)) >= entry.Item.StackSize);
         if (!room || from.Remove(itemId) is not { } removed) return [];
-        var added = target is { } cell ? into.Place(entry.Item, entry.Width, entry.Height, cell.X, cell.Y, maxStack)?.Change
-            : into.Add(entry.Item, entry.Width, entry.Height, maxStack);
+        var moved = IsMerchantTab(into) ? entry.Item : Unlisted(from, entry.Item);   // out of a Merchant's tab: unlisted (wave 109)
+        var added = target is { } cell ? into.Place(moved, entry.Width, entry.Height, cell.X, cell.Y, maxStack)?.Change
+            : into.Add(moved, entry.Width, entry.Height, maxStack);
         if (added is null)   // unreachable after the room check
             return from.Restore(entry.Item, entry.Width, entry.Height, entry.X, entry.Y) is { } back ? [removed, back] : [removed];
         ItemsChanged();

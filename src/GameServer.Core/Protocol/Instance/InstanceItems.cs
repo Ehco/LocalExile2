@@ -93,6 +93,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// in a shop.</summary>
     public IReadOnlyList<(uint TypeHash, uint Amount)> Price { get; init; } = [];
 
+    /// <summary>The item's note: a Merchant's tab listing's price as the client's price dialog writes it ("~b/o 5
+    /// exalted", <see cref="InstanceAsyncTradePoe2.Note"/>). Base flag bit 4; null or empty for no note.</summary>
+    public string? Note { get; init; }
+
     /// <summary>A PoE2 item (PORTING-POE2.md, wave 26): its Mods component is PoE2's (<see cref="Poe2Mods"/>).</summary>
     public bool Poe2 { get; init; }
 
@@ -140,7 +144,17 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // Bit 7 (a vendor price): u8 n, then n × (u32 item type hash, compact uint amount; 0x141fa5290 looks the type
                 // up, 0x141e61010 reads the amount); stored in the Base's +0xb8 item list.
                 case "Base":
-                    w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0)).U16((ushort)(Price.Count > 0 ? 0x80 : 0)).U8(0);
+                    w.U16(VisualIdentity).U8(0).U8((byte)(Corrupted ? 1 : 0))
+                        .U16((ushort)((Price.Count > 0 ? 0x80 : 0) | (string.IsNullOrEmpty(Note) ? 0 : 0x10))).U8(0);
+                    // Bit 4: the item's note (PoE2 build 26744644, Base reader 0x1425b17b0 at 0x1425b1bf2: wide string
+                    // reader 0x1421d08f0, u32 little-endian character count then UTF-16LE, into the Base's +0x60), the
+                    // price a Merchant's tab lists the item at ("~b/o 5 exalted"; the price dialog 0x140c89bf0 reads it
+                    // back from +0x60). Read before bit 7's price list.
+                    if (!string.IsNullOrEmpty(Note))
+                    {
+                        w.U32((uint)Note.Length);
+                        foreach (char ch in Note) w.U8((byte)ch).U8((byte)(ch >> 8));
+                    }
                     if (Price.Count > 0)
                     {
                         // PoE2 (build 26744644, Base reader 0x1425b17b0 at 0x1425b1d01): bit 7 first reads a u8 (+5) and a

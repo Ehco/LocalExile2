@@ -93,7 +93,7 @@ public sealed record SavedCosmeticPoe2(byte Slot, uint Hash, byte Option = 0);
 /// not kept.</summary>
 public sealed record SavedItem(uint InventoryId, byte X, byte Y, uint TypeHash, int Stack, byte ItemLevel = 0, byte Rarity = 0,
     int? RequiredLevel = null, IReadOnlyList<SavedMod>? Mods = null, IReadOnlyList<SavedMod>? Implicits = null,
-    IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null);
+    IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null, string? Note = null);
 
 /// <summary>A mod of a <see cref="SavedItem"/>: its Mods HASH16 and rolled values, one per stat.</summary>
 public sealed record SavedMod(ushort Hash, IReadOnlyList<int> Values);

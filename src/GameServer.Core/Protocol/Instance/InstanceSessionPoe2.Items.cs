@@ -97,7 +97,7 @@ public sealed partial class InstanceSessionPoe2
             return [smaller, taken];
         }
         if (from.Remove(pick.ItemId) is not { } removed) return [];
-        if (_cursor.Add(entry.Item, entry.Width, entry.Height, 1) is not { } held)
+        if (_cursor.Add(Unlisted(from, entry.Item), entry.Width, entry.Height, 1) is not { } held)
             return from.Restore(entry.Item, entry.Width, entry.Height, entry.X, entry.Y) is { } back
                 ? [removed, back] : [removed];   // unreachable after the FreeCell check; keeps the item anyway
         ItemsChanged();
