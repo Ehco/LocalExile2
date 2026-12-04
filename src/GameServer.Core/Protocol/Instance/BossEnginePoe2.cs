@@ -59,6 +59,13 @@ public sealed record BossMovePoe2(string Name)
     public Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? OnSummoned { get; init; }
     /// <summary>Custom (or extra) behaviour after the action is sent; its messages go out at once.</summary>
     public Func<BossContextPoe2, BossMoveCastPoe2, IEnumerable<byte[]>>? Use { get; init; }
+    /// <summary>The move's skill moves the boss as the client's action for it does (<see cref="BossBodyMovesPoe2"/>: a
+    /// DashToTarget leap, a Teleport): the server's estimate follows, and a circle or line hit lands where the boss lands
+    /// (a leap's at its <c>hit_ground</c>). Ignored for a skill of no such class or with Game_POE2_BOSS_BODY_MOVES=0.</summary>
+    public bool BodyMove { get; init; }
+    /// <summary>A body move's target cell (the 0x1c8's; a Teleport ends on it) as the server's AI picks it, from the boss's
+    /// and the player's cells; null: the player's cell.</summary>
+    public Func<BossContextPoe2, (int X, int Y), (int X, int Y), (int X, int Y)>? Destination { get; init; }
 
     public static BossMovePoe2 Melee(string? effect, int weight = 1, double cooldown = 0, double? damageMore = null) =>
         new(effect ?? "melee") { Effect = effect, Weight = weight, CooldownSeconds = cooldown, Shape = BossShape.Melee, DamageMore = damageMore };
@@ -107,6 +114,21 @@ public sealed record BossMoveCastPoe2(BossMovePoe2 Move, uint SkillId, (int X, i
     /// HagBossIceShard): its hits name the action's first detached clone, as every monster projectile's
     /// (<c>MonsterProjectileHit</c>), so the client plays them with the action that fired the shards.</summary>
     public bool Shot { get; init; }
+
+    /// <summary>A body move's course (<see cref="BossMovePoe2.BodyMove"/>), or null.</summary>
+    public BossBodyMoveState? Body { get; init; }
+}
+
+/// <summary>Where a body move takes the boss: its class, the cell it leaves from and the cell it lands on (a leap's is
+/// worked out when it leaves the ground, as the client's), and when it lands.</summary>
+public sealed class BossBodyMoveState
+{
+    public BossBodyMoveKind Kind { get; init; }
+    public (int X, int Y) From { get; set; }
+    public (int X, int Y)? Landing { get; set; }
+    /// <summary>The cell the move aimed at when it left (a leap's target object's cell then): a dash ends short of it.</summary>
+    public (int X, int Y)? Target { get; set; }
+    public double LandAt { get; set; }
 }
 
 /// <summary>A phase of a fight: entered when the boss's life falls to <paramref name="EnterBelow"/> of its maximum (the
@@ -129,6 +151,10 @@ public sealed record BossPhasePoe2(string Name, double EnterBelow = 1.0)
     /// <c>ChangeToStance2</c>); null: ChangeToStance(n + 1) for the n-th phase when the variety declares it
     /// (<see cref="BossBasicActionsPoe2.ForPhase"/>). Sent only with Game_POE2_BOSS_BASIC_ACTIONS=1.</summary>
     public string? EnterBasicAction { get; init; }
+
+    /// <summary>An <see cref="EnterBasicAction"/> that plays none (not the default ChangeToStance(n + 1): the
+    /// Executioner's stance2 is his pre-emerge stance, not a phase form).</summary>
+    public const string NoBasicAction = "";
 }
 
 /// <summary>How a fight starts: the player within <see cref="TriggerCells"/> (0: the variety's MaxAgroRange), an intro

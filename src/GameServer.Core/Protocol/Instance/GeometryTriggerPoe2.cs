@@ -157,7 +157,7 @@ public sealed class GeometryTriggerRun
 
     // 0x14016cc10: the integer vector scaled to `length` in single precision (sqrt of the squared length as a float),
     // each component floor(x + ½).
-    static (int X, int Y) ScaleTo((int X, int Y) v, float length)
+    internal static (int X, int Y) ScaleTo((int X, int Y) v, float length)
     {
         float norm = MathF.Sqrt(v.X * v.X + v.Y * v.Y), k = norm > 0 ? length / norm : 0;
         return ((int)MathF.Floor(v.X * k + 0.5f), (int)MathF.Floor(v.Y * k + 0.5f));

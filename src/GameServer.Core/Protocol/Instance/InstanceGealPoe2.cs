@@ -110,7 +110,21 @@ public static class InstanceGealPoe2
     /// u8 count, u8 type; 0xb is count × i32 little-endian). A value of count 0 removes the variable
     /// (<c>0x142201940</c>), else <c>0x1422012e0</c> sets it on the object's context (+0x28).
     /// </summary>
-    public static byte[] SetVariables(uint objectId, params (string Name, int Value)[] variables)
+    public static byte[] SetVariables(uint objectId, params (string Name, int Value)[] variables) =>
+        SetValues(objectId, [.. variables.Select(v => (v.Name, Value.Int(v.Value)))]);
+
+    /// <summary>
+    /// S→C <b>0x304</b> with any <see cref="Value"/>: an integer (type 0xb, count × i32 little-endian) or an object list
+    /// (type 1). The value reader <c>0x141e8d110</c> takes type 1 itself: u8 count, u8 1, then count × u32
+    /// <b>little-endian</b> entity ids (read raw, <c>0x141e8d1bb</c>); each id is looked up (<c>0x141e80670</c>) and an
+    /// object the client has goes into the value's list (0x28-byte entries), one it does not have yet is left to
+    /// <c>0x141e81850</c>, which resolves it when the object arrives (callback vtable <c>0x1434f2798</c>). Other types
+    /// below 0x11 go to the reader table <c>0x1434f2a70</c>. An unprefixed name in a client script (the fallen Hooded
+    /// One's <c>controller.IfState( … )</c>, opcode 0x1b of the compiler <c>0x14273b230</c>) is looked up by
+    /// <c>0x142202c80</c>: the event's locals, the object's own variables (<c>0x142200bf0</c> on the context, then its
+    /// parents <c>+0x28</c>), then the globals: a variable this message sets on the object is found.
+    /// </summary>
+    public static byte[] SetValues(uint objectId, params (string Name, Value Value)[] variables)
     {
         if (variables.Length > 255) throw new ArgumentException("at most 255 variables", nameof(variables));
         var blob = new List<byte> { (byte)variables.Length };
@@ -120,10 +134,25 @@ public static class InstanceGealPoe2
             BinaryPrimitives.WriteUInt32LittleEndian(four, NameHash(name));
             blob.AddRange(four.ToArray());
             blob.Add(0);
-            blob.Add(1);
-            blob.Add(Value.IntegerType);
-            BinaryPrimitives.WriteInt32LittleEndian(four, value);
-            blob.AddRange(four.ToArray());
+            if (value.Type == Value.ObjectType)
+            {
+                var ids = value.Objects ?? [];
+                blob.Add(checked((byte)ids.Count));
+                blob.Add(Value.ObjectType);
+                foreach (uint id in ids)
+                {
+                    BinaryPrimitives.WriteUInt32LittleEndian(four, id);
+                    blob.AddRange(four.ToArray());
+                }
+            }
+            else if (value.Type == Value.IntegerType)
+            {
+                blob.Add(1);
+                blob.Add(Value.IntegerType);
+                BinaryPrimitives.WriteInt32LittleEndian(four, value.Integer);
+                blob.AddRange(four.ToArray());
+            }
+            else throw new ArgumentException($"GEAL value type {value.Type} is not written", nameof(variables));
         }
         var w = new LoginWriter().U16(SetVariablesId).U32(objectId).U32(0).U8(0).U16(0);
         InstanceProtocol.CompactUInt(w, (uint)blob.Count);

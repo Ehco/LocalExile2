@@ -62,11 +62,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   folders, so the panel builds the new tab's own button (it had kept the first folder's button at that index).
   The nine slotted tabs keep each item in its layout's slot (all 566 slots fit their tabs; the slot columns are the
   ones the client's pages and its placement function `0x1425b77e0` read); Gem, Flask and Relic tabs take only their
-  affinities' items. Map and Unique tabs take nothing yet; "Upgrade to Premium" is refused; slot stacks keep the item's
-  own size (CurrencyTab_StackSize not used yet). A Merchant's tab is listed in the trade list (the 0x23 entry's second
-  list, 0x14e kind 2) and shown in the async trade stash (0x98 kind 0x49, `/merchant`); pricing and selling are not
-  built.
-  Per-type table: [PORTING-POE2.md](../../PORTING-POE2.md) wave 57.
+  affinities' items. Map and Unique tabs keep their items in sub-stashes (tab records with flag 0x20 and a u64 key,
+  each with an inventory whose 0xdf carries the key): a Map tab 16 tiers × 6 pages taking the waystones of their tier
+  (Maps.Tier), a Unique tab one per enabled UniqueStashTypes category with each unique at its UniqueStashLayout cell;
+  Ctrl + click routes into them and out, a request (0xe7) is answered with S→C 0xe8 (`Game_POE2_STASH_SUBSTASHES`,
+  on). Slots stack to CurrencyItems.CurrencyTab_StackSize and a big stack leaves one inventory stack at a time (C→S
+  0x99's count, Ctrl + left click), Ctrl + right click takes the rest in stacks (`Game_POE2_TAB_STACKS`, on); none of
+  it seen live. "Upgrade to Premium" is refused. A Merchant's tab is listed in the trade list (the 0x23 entry's second
+  list, 0x14e kind 2) and shown in the async trade stash (0x98 kind 0x49, `/merchant`). Wave 109 (static, not seen
+  live): the client's price dialog lists an item (C→S `0x1bc` from the inventory, `0x1bb` in place or on the cursor;
+  the price is the item's note "~b/o N code", Base flag bit 4, saved with the stash); a local buyer
+  (`Game_POE2_MERCHANT_SALES`, on) buys every listed item at its price on the next area entry or at `/merchant sell`,
+  the currency goes to the main inventory and S→C `0x2e1` gives the client's "Your {} has sold for {}." and the
+  Sales History. The Earnings tab's inventory is not decoded (the currency does not go there).
+  Per-type table: [PORTING-POE2.md](../../PORTING-POE2.md) wave 57; sub-stashes and stack limits: "Special stash tabs"
+  there; tests `StashTabsPoe2Tests`, `SubStashesPoe2Tests`.
 
 - Personal stash and gold are shared only within the same account and full league, including mode combinations.
   Guild stash storage is also league-scoped; Standard retains the legacy bank and other leagues use separate banks.

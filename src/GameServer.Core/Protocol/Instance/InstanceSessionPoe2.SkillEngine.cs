@@ -218,7 +218,10 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- The scheduler -----------------------------------------------------------------------------------------------
 
-    private sealed record Scheduled(double At, long Order, Func<double, IEnumerable<byte[]>> Run, bool Cancellable, CombatMeasurementPoe2.Link? Trace);
+    // Player: scheduled while the player's own work ran (a use, a cast's release, a projectile's flight: _playerWork,
+    // InstanceSessionPoe2.FrameSync.cs), so the frames wake for it at its time (PlayerDueAt).
+    private sealed record Scheduled(double At, long Order, Func<double, IEnumerable<byte[]>> Run, bool Cancellable, CombatMeasurementPoe2.Link? Trace,
+        bool Player = false);
 
     private readonly List<Scheduled> _scheduled = [];
     private long _scheduleOrder;
@@ -228,7 +231,7 @@ public sealed partial class InstanceSessionPoe2
     /// that tick. <paramref name="cancellable"/>: dropped by
     /// the next use or by a dodge (a cast not released yet; a released projectile's flight must not be).</summary>
     internal void Schedule(double at, Func<double, IEnumerable<byte[]>> run, bool cancellable = false) =>
-        _scheduled.Add(new(at, _scheduleOrder++, run, cancellable, measure?.Current));
+        _scheduled.Add(new(at, _scheduleOrder++, run, cancellable, measure?.Current, _playerWork));
 
     /// <summary>The same for an action without messages.</summary>
     internal void ScheduleAction(double at, Action<double> run, bool cancellable = false) =>
@@ -249,15 +252,23 @@ public sealed partial class InstanceSessionPoe2
     // The entries due by now, in time then schedule order. Each runs with its own time (the event's, not the tick's: a
     // strike 10 ms after a release is worked out where things were then), so what it schedules that is due by now runs
     // in this tick too; its messages go out now.
-    private IEnumerable<byte[]> ScheduledTick(double now)
+    // playerOnly: only the player's entries (DueTick); the others wait for the frame's tick, as before.
+    private IEnumerable<byte[]> ScheduledTick(double now, bool playerOnly = false)
     {
         for (int guard = 0; guard < 256; guard++)
         {
-            var next = _scheduled.Where(s => s.At <= now).OrderBy(s => s.At).ThenBy(s => s.Order).FirstOrDefault();
+            var next = _scheduled.Where(s => s.At <= now && (s.Player || !playerOnly)).OrderBy(s => s.At).ThenBy(s => s.Order).FirstOrDefault();
             if (next is null) yield break;
             _scheduled.Remove(next);
             using var source = measure?.Enter(next.Trace);
-            foreach (var m in next.Run(next.At)) yield return m;
+            // What it schedules belongs to the same side (a release's flights, a flight's hits).
+            bool outer = _playerWork;
+            _playerWork = next.Player;
+            try
+            {
+                foreach (var m in next.Run(next.At)) yield return m;
+            }
+            finally { _playerWork = outer; }
         }
     }
 

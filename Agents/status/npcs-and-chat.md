@@ -130,6 +130,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The gamble window's tabs are the client's GambleTabName strings (Weapons, Armour, Off-Hands, Jewellery, Augments,
   sent as ClientStrings rows); the gamble's rarity odds and its limited stock (S→C `0x2dd`, "{n}/100") are not in the
   data and stay ours / unbuilt.
+  Wave 109: a unique's value (sale price) adds its UniqueGoldPrices Price, as the client's `0x1426fb140`; the Currency
+  Exchange's messages are decoded (PORTING-POE2.md wave 109) but the exchange is not served (no market data).
   The later acts' and interludes' vendors sell from their own NPCShop rows behind `Game_POE2_LATER_ACTS=1` (wave 99),
   not seen live.
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md).

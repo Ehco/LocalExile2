@@ -159,7 +159,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x92` | `0x92` | - | writer: `2 1 4 4 4` | `0x14211fc60` |  | Not handled (catalogued, not seen live) |
 | `0x93` | `0x93` | - | writer: `2 1 4 4 4 4` | `0x14211fcd0` |  | Not handled (catalogued, not seen live) |
 | `0x95` | `0x95` | - | writer: `2 1 4 4 4 2 2` | `0x14017b060` |  | Not handled (catalogued, not seen live) |
-| `0x99` | `0x99` | GridStackPickUp | u8 route, 3 × u32, 3 × u8 | `0x142122030` |  | Handled (split a stack, wave 31) |
+| `0x99` | `0x99` | GridStackPickUp | u8 route, u32 inventory, u32 item, u32 count, 3 × u8 (the grid's left click `0x140456dd0` sends it for any item with a Stack component, the count min(stack, the type's Stack maximum); the split window the count chosen) | `0x142122030` |  | Handled: takes the count, at most one stack of the item's size ("Special stash tabs", `Game_POE2_TAB_STACKS`) |
 | `0x9a` | `0x9a` | AreaGenerated | u8 route, u32 tile hash, u32 doodad hash | `0x1421303e0` | 143 | Handled (enters the world) |
 | `0x9d` | `0x9d` | - | writer: `2 1 c141d08330 1 1` | `0x142104630` |  | Not handled (catalogued, not seen live) |
 | `0x9f` | `0x9f` | - | writer: `2 1 c141d08330` | `0x140d4a5c0` |  | Not handled (catalogued, not seen live) |
@@ -193,7 +193,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0xd7` | `0xd7` | TradeAccept | u8 route, ... | - |  | Handled (wave 44) |
 | `0xd8` | `0xd8` | TradeUnaccept | u8 route, u16 | `0x140de7c20` |  | Handled (wave 44) |
 | `0xdb` | `0xdb` | - | writer: `2 1 4` | `0x142124ce0` |  | Not handled (catalogued, not seen live) |
-| `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47) |
+| `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
 | `0xea` | `0xea` | - | writer: `2 1` | `0x140ae0a10` |  | Not handled (catalogued, not seen live) |
 | `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Recorded (wave 87; per session, not saved) |
 | `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, wstr | `0x142103490` | 8 | Handled (wave 57) |
@@ -209,7 +209,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0xfb` | `0xfb` | - | writer: `2 1 1` | `0x140628170` (+2) |  | Not handled (catalogued, not seen live) |
 | `0xfe` | `0xfe` | SwapWeaponSet | u8 route, u8 set | `0x142124600` | 1 | Handled |
 | `0x100` | `0x100` | - | writer: `2 1 c141d08330 1 1` | `0x140a6d7e0` (+2) |  | Not handled (catalogued, not seen live) |
-| `0x101` | `0x101` | QuickDeposit | see InstanceStashPoe2 | `0x1403b4d30` (+2) | 7 | Handled (wave 52) |
+| `0x101` | `0x101` | QuickDeposit | see InstanceStashPoe2; its raw u64 is the Map page shown (sub-stash key) | `0x1403b4d30` (+2) | 7 | Handled (wave 52; sub-stashes) |
 | `0x102` | `0x102` | QuickDepositAffinity | see InstanceStashPoe2 | `0x142124100` |  | Handled (wave 52) |
 | `0x103` | `0x103` | - | writer: `2 1` | `0x140498310` (+8) |  | Not handled (catalogued, not seen live) |
 | `0x106` | `0x106` | QuickWithdraw | see InstanceStashPoe2 | `0x142124250` | 2 | Handled (wave 52) |
@@ -277,8 +277,8 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x1ac` | `0x1ac` | ReleaseHeld | u8 route | `0x14211f360` | 1643 | Handled |
 | `0x1ad` | `0x1ad` | ReleaseSkillKey | u8 route, u32 skill, u8 | `0x14211f3e0` | 15 | Handled (sprint, wave 43; a held skill's key, wave 84) |
 | `0x1b4` | `0x1b4` | - | writer: `2 1` | `0x1406363f0` |  | Not handled (catalogued, not seen live) |
-| `0x1bb` | `0x1bb` | - | writer: `2 1 4 4` | `0x140251bf0` (+2) |  | Not handled (catalogued, not seen live) |
-| `0x1bc` | `0x1bc` | - | writer: `2 1 1 4 c141d08330 4 1 1` | `0x140c8eb00` |  | Not handled (catalogued, not seen live) |
+| `0x1bb` | `0x1bb` | AsyncTradeSetPrice | u8 route, u32 BE inventory, u32 BE item (bit 31: a note follows), wstr note (written always; writer `0x141f51ef0` jumps to `0x141d08330`) | `0x140251bf0` (+2), price dialog lambdas `0x140ca4e60`, `0x140ca4fb0` |  | Handled (wave 109: the price on a Merchant's tab item or the held item) |
+| `0x1bc` | `0x1bc` | AsyncTradePriceAndMove | u8 route, u8 (source inventory +0x144 = 0x61), u32 BE item, wstr note, u32 BE tab inventory, u8 x, u8 y (writer `0x141f521e0`) | `0x140c8eb00` (lambda `0x140ca4df0`) |  | Handled (wave 109: a main inventory item priced into a Merchant's tab) |
 | `0x1ff` | `0x1ff` | PauseRequest | u8 route, u8 | `0x142138aa0` (+1) | 153 | Handled |
 | `0x200` | `0x200` | FriendRequestAnswer | u8 route, wstr account, u8, u8 ("FourSocialFriendAccept") | `0x140a6d6f0` | 3 | Ignored (wave 87) |
 | `0x206` | `0x206` | - | writer: `2 1 4 4` | `0x140456ff0` |  | Not handled (catalogued, not seen live) |
@@ -393,6 +393,8 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | Wire | Code | Reader | Checked |
 |---|---|---|---|
 | `0x24`, `0x5a`, `0x6b`, `0x6d`, `0x98`, `0xff`, `0x141`, `0x14a`, `0x229`, `0x239`, `0x242`, `0x2db`, `0x2f4` | same, `0x2f1` | fixed shapes | reads match |
+| `0xe8` | same | `0x141f4ea90` → `0x141f5be10`: u8 route, u8 kind, u16 BE tab, u32 BE inventory (stash manager pre-filter `0x1420fd9b0` case `0x1420fda20`: PoE1's tab loaded `0xc8`) | match; sent for a sub-stash record's request ("Special stash tabs") |
+| `0xdf` | same | `0x140ca8880` → `0x1425bb0f0`: flags bit 3 adds a raw u64 (the sub-stash key, inventory +0x158), bit 4 four u32 | match (key sent for sub-stash inventories) |
 | `0x166`–`0x16c` | same | details `0x141f44b60` (3 wstr, u64, u16), member (wstr, u64, u8, u8) | match (never live) |
 | `0x64`, `0x1c8`, `0x1cd`, `0x1cf`, `0x1d3`, `0x1d5`, `0x1dd`, `0x1e0`, `0x1fc`, `0x1fe`, `0xa3` | same | world readers | match |
 | `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches; the trailing u32 list is the row's Implementation data, which the client indexes without a bound check (ContagionDebuff reads 8: an empty list crashed the client). `0x1ec` is the Buffs component's removal (`0x141dc2990` case `0x141dc2a8e`), an unknown instance is ignored. PORTING-POE2.md "Contagion crash" |
@@ -402,8 +404,14 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x1e4` | same | `0x141f7b0a0` (world, vtable `0x1435229d8`; handler `0x142143b00` case `0x142145509`): object header, u8 flags (bit 0 opened, bits 1, 2 → Chest `+0x169`, `+0x16b`), u8 → Chest `+0x16e`, u32 opener object. The opened bit turning on calls the Chest's vtable `+0xe8` (ClientChest `0x1416f0940`) with the opener: the open clip plays | added for the chest and breakable opening (PORTING-POE2.md wave 68, "The opening is S→C `0x1e4`"); not seen live |
 | `0x1f2` | same | `0x1421962c0` (world, vtable `0x143522cd8`): object header, u16 NPCs row (speaker), u16 NPCTextAudio row, u32 delay ms, u8 mode, u8 interrupt, u32 bone hash | added with the barks (below); not seen live |
 | `0x2ba` | same | `0x141f5a780` (world, class 0x68, vtable `0x143522a78`; handler `0x142143b00` case `0x1421444fb` → `0x141d885f0`): object header (unused by the case), u8 target kind (1: compact unsigned entity id; 3, 4, 8, 9 other forms), u32 BE Function name hash (`0x14010bf70`: MurmurHash2 over UTF-16LE), u8 argument mask (arg1…arg8), per set bit u8 count, u8 type (1: count × u32 BE entity ids; 0xb: count × i32 BE; other types by `0x1434fc7a0`) | added: a client Function's call, the server's `CallOnClient` (poe2-npcs.md, "The server's call of a client Function"); not seen live |
-| `0x304` | `0x301` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; count 0 removes the variable) | added: an object's GEAL variables (`this.x`); not seen live |
+| `0x304` | `0x301` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; 1 (read by `0x141e8d110` itself) is count × u32 LE entity ids, an id the client does not have yet resolved when its object arrives (`0x141e81850`); count 0 removes the variable) | added: an object's GEAL variables (`this.x`, and an unprefixed name: lookup `0x142202c80`); integers for Count Geonor's rolls, an object for the fallen Hooded One's `controller` (2026-12-04); not seen live |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
+
+`0x2f4` / `0x2f5` (wire `0x2f7` / `0x2f8`, the lockstep frames): `0x2f5` sets world `+0x124` when it is read (intake
+`0x1421439a0` → world vtable `+0x178` = `0x140b2afc0`); each `0x2f4` queues a frame with the `+0x124` of that moment, so
+frames may differ in length; the client runs a frame once its accumulator covers that frame's length, applying its
+messages at its start (`0x14213fac0` → `0x14213fec0`). The Gateway's frames and the measured waits are in
+[poe2-hit-latency.md](poe2-hit-latency.md).
 
 `0x1cb` (a new aim for the action in progress, "held retarget" in PORTING-POE2.md): reader `0x141f789d0` (vtable
 `0x1434fe530`): object header, u16 action sequence, i32 x, i32 y (absolute cell), big-endian. The Actor handler's case
@@ -531,6 +539,22 @@ uses: WaypointScreen 0, StashScreen 1, GuildStashScreen 2, UnifiedCraftingBench 
 SalvageWindow `0x47` and the rest (`Poe2Screens`); sent behind `Game_POE2_OPEN_SCREENS=1`. **`0x49`** is
 AsyncTradeStashWindow, the async trade stash with the Merchant's tabs (listeners `+0x1050` → `0x140ff1820`, the panel at
 game UI `+0x700`; Ange's "Manage Shop"; the `/merchant` command sends it, PORTING-POE2.md wave 57).
+
+`0x2e1` (stash manager case `0x142101198`, reader `0x14217c3f0`; wave 109): the Merchant's tabs' sold items. u8 route,
+compact uint n, n × (u64 raw, meaning not decoded; u32 BE price currency BaseItemTypes HASH32; u32 BE amount; u8 in this
+league; u16 BE length + the sold item), u8 new. New = 1 fires the stash manager's `+0x9b0` listeners (game UI
+`0x140fefeb0`: sound FourCurrencyExchangeCompleteOrder, ClientStrings2 AsyncTradeSoldItemNotification per record) and
+appends to a loaded Sales History; 0 replaces the Sales History. The server sends 1 for each local sale and 0 with
+`/merchant` (PORTING-POE2.md, wave 109).
+
+The Currency Exchange (wave 109, decoded statically, not built): wire ids on build 26744644 (code ids are 3 lower).
+C→S `0x33b` request orders (route only), `0x343` market query (u32 lower hash, u32 higher hash), `0x344` item market
+list (u32 hash), `0x349` gold fee of the I Want item (u32 hash), `0x33d` place (u32 want hash, u32 have hash, u32 want
+amount, u32 have amount), `0x33e` close (u32 order), `0x340` collect (u32 order, u8 side, u8 single, u8 noCtrl, u8 x,
+u8 y). S→C `0x33c` the orders (compact n, orders, u8 slots; until it arrives the window says "closed"), `0x346` one
+order, `0x347` the market (u32, u32, two vectors of {u16 a, u16 b, 8 raw stock}), `0x345` item list, `0x34a` the fee
+(u32 hash, u32 fee, u8: 0 cost = amount × fee, else ceil(amount ÷ fee)), `0x34c` an error (u16 BackendErrors row + 1),
+`0x34b` "an order completed". The layouts, addresses and what stays open: PORTING-POE2.md, wave 109.
 
 `0x2dd` (stash manager case `0x142100a22`, reader `0x142178350`): u8 route, compact uint n, n bytes into the stash
 manager's +0x3a38, the gamble vendors' remaining stock per act (index act − 1), which the buy window in mode 3 shows as

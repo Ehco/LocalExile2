@@ -321,7 +321,11 @@ def parse(text):
                     # Unknown literals must not become true through Python's truthiness.
                     r["life"].update({k: {"true": True, "false": False}.get(v.lower()) for k, v in keys.items()})
                 elif t == "Positioned":
-                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag"))
+                    # The quest-flag blocking keys (block_quest_flag … unblock_quest_flag_all) are Positioned type data the
+                    # client parses itself (0x141de43f0) and applies against the player's quest flags.
+                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag",
+                                                                         "block_quest_flag", "unblock_quest_flag",
+                                                                         "block_quest_flag_all", "unblock_quest_flag_all"))
                 elif t == "Animated":
                     top_level_keys(toks[i + 2:j - 1], r["animated"], ("animated_object",))
                 elif t == "BaseEvents":

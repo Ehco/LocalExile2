@@ -175,7 +175,6 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_pausedAt is not null) yield break;
         var player = Walk.Cell(now);
-        var crowd = SeparateMonsters(now);     // InstanceSessionPoe2.MonsterSync.cs
         foreach (var m in MonsterShotsTick(player, now)) yield return m;
         foreach (var m in EmergeTick(player, now)) yield return m;
         for (int i = 0; i < _monsters.Count; i++)
@@ -227,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
             if (now < s.FreeAt) continue;                       // mid-swing
             if (kit is not null)
             {
-                var (acted, kitSent) = KitDecide(i, kit, at, foe, player, crowd, now);
+                var (acted, kitSent) = KitDecide(i, kit, at, foe, player, now);
                 foreach (var m in kitSent) yield return m;
                 if (acted) continue;
             }
@@ -297,8 +296,9 @@ public sealed partial class InstanceSessionPoe2
             }
             // Chase: with the walk map, the next leg of a route round the walls (GridPath, keeping the body clear of them),
             // planned again at every decision; without it, to the edge of its reach on the line to the player. The goal
-            // is moved round the player off the other monsters' (the client keeps bodies apart). A ranged monster out of
-            // range walks only into it (ShotApproach of its range); in range with the line blocked, on towards the player.
+            // is moved round the player off the other monsters' (the server's AI; the client does not keep them apart). A
+            // ranged monster out of range walks only into it (ShotApproach of its range); in range with the line blocked, on
+            // towards the player.
             bool intoRange = ranged is not null && toPlayer > ranged.Reach;
             double stopAt = intoRange ? ranged!.Reach * ShotApproach : attack is null ? 1 : MonsterReach(i, s.Target) - 1;
             var chased = intoRange ? player : foe;
@@ -306,7 +306,7 @@ public sealed partial class InstanceSessionPoe2
             double dc = Distance(at, chased);
             (int X, int Y) target;
             if (_walkable is { } walkable)
-                target = ChaseStep(i, walkable, at, goal, goal == chased ? stopAt : 0, intoRange ? null : s.Target, crowd, now);
+                target = ChaseStep(i, walkable, at, goal, goal == chased ? stopAt : 0);
             else
             {
                 double share = goal == chased ? (dc - stopAt) / dc : 1;
@@ -314,13 +314,15 @@ public sealed partial class InstanceSessionPoe2
             }
             // Chill (K1) and Temporal Chains (K3) both slow the walk.
             s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(target, now, CorrectionFor(i)) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
+            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
         foreach (var m in AggroStepTick()) yield return m;
     }
 
     // Where the i-th monster heads for: the player, or, when another live monster's goal already lies where this one
     // would stop (their bodies overlapping), a point at the same distance turned round the player, the nearest free one.
+    // This spread is the server's own AI (the official one is not in the client); the client itself lets monsters
+    // overlap (PORTING-POE2.md, "Monster bodies on the client").
     private (int X, int Y) ChaseGoal(int i, (int X, int Y) at, (int X, int Y) player, double now)
     {
         double d = Distance(at, player), reach = MonsterReach(i) - 1;

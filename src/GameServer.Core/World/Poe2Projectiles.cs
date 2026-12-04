@@ -90,27 +90,79 @@ public static class Poe2Projectiles
         return r;
     }
 
-    /// <summary>The skill's flags and stats the release reads.</summary>
+    /// <summary>The skill's flags and stats the release reads. <paramref name="CheckTargetsBetween"/> is
+    /// check_for_targets_between_initiator_and_projectile_source (stat 0x26de), <paramref name="CandidateRadius"/> the
+    /// Projectiles row's CollisionCandidateRadius (+0x5b) that sizes its corridor, <paramref name="CannotFireBackwards"/>
+    /// projectile_cannot_fire_backwards (0x48ab).</summary>
     public sealed record ReleaseStats(bool ContactPosition, bool ContactDirection, bool MaintainDirection,
-        bool NotOffset = false, int ForwardDistanceOverride = 0, int MinimumTargetDistanceBonus = 0);
+        bool NotOffset = false, int ForwardDistanceOverride = 0, int MinimumTargetDistanceBonus = 0,
+        bool CheckTargetsBetween = false, int CandidateRadius = 0, bool CannotFireBackwards = false);
 
     /// <summary>The release: the caster's cell centre, the spawn and the target (world units).</summary>
     public readonly record struct Release(Point Origin, Point Spawn, Point Target)
     {
         /// <summary>The cell the projectile starts in.</summary>
         public (int X, int Y) SpawnCell => CellOf(Spawn);
+
+        /// <summary>The action's target cell the release used (+0x150): the aim, or where an aim at the caster's own cell
+        /// was moved to (<see cref="OwnCellAim"/>).</summary>
+        public (int X, int Y) AimCell { get; init; }
+
+        /// <summary>The candidate whose projection the spawn was moved back to (<see cref="Between"/>), or null.</summary>
+        public int? Between { get; init; }
     }
+
+    /// <summary>The words that seed a release's random draws: the action's sequence (+0x122: 0xffff for the server's
+    /// 0x1c8), its clone index (+0x124: 0 for the action the 0x1c8 starts; the base action constructor 0x14197a3b0 zeroes
+    /// it and only the clone 0x141987cd0 sets it), its hit count (+0x5a0: 0 from the projectile action's constructor
+    /// 0x141b15c20 until 0x141b27600 counts a hit), the repeats left (+0x398, spell_repeat_count, 0x141a45658) and the
+    /// caster's object id (entity +0x88).</summary>
+    public readonly record struct FireSeed(ushort Sequence, byte CloneIndex, uint HitCount, uint Repeats, uint CasterId);
+
+    /// <summary>The upper end of the own-cell angle (0x1436232a8, 6.28318, a little under 2π).</summary>
+    public static readonly float OwnCellTurn = BitConverter.Int32BitsToSingle(0x40c90fd0);
+
+    /// <summary>How far an aim at the caster's own cell is moved (cells, 0x143624a08: −60).</summary>
+    public const float OwnCellDistance = -60f;
+
+    /// <summary>
+    /// Where the client moves an aim at the caster's own cell, at the projectile action's start (0x141b17400, the target
+    /// cell against the caster's +0x444) and again at the fire (0x141b1a03a-0x141b1a0f4 in 0x141b19bd0, when
+    /// floor(origin × 0.092) is the action's +0x150): a TinyMT32 seeded with the five words of <paramref name="seed"/>
+    /// (the inlined init_by_array 0x140bf0170), one float θ in [0, 6.28318] (0x1404fd600 / 0x1404fe230), then the cell
+    /// x − trunc(sin θ × −60), y − trunc(cos θ × −60) (sinf 0x140225680, cosf 0x140225670), stored back as the action's
+    /// target cell (0x141988600). The seed has no clock in it, so every cast at the own cell of one caster goes the same way.
+    /// </summary>
+    public static (int X, int Y) OwnCellAim((int X, int Y) cell, FireSeed seed)
+    {
+        var mt = new Poe2TinyMt(seed.Sequence, seed.CloneIndex, seed.HitCount, seed.Repeats, seed.CasterId);
+        float angle = mt.Uniform(0f, OwnCellTurn);
+        float sx = MathF.Sin(angle) * OwnCellDistance, cy = MathF.Cos(angle) * OwnCellDistance;
+        return (cell.X - (int)sx, cell.Y - (int)cy);
+    }
+
+    /// <summary>A hostile object the release's corridor may find (<see cref="Between"/>): its index (the caller's), its
+    /// cell (Positioned +0x444) and its targeting size (+0x1fa; a monster's ObjectSize, <see cref="Poe2ClientReach.Body"/>).</summary>
+    public readonly record struct Candidate(int Index, (int X, int Y) Cell, int TargetingSize);
 
     /// <summary>
     /// Where the client starts a projectile cast from <paramref name="own"/> at <paramref name="aim"/> (cells) with the
     /// contact event at <paramref name="contact"/> (model space, null without one) and the caster facing
-    /// <paramref name="facing"/> (0x141b19860 → 0x141b19bd0; the class remarks). Null when the aim is the caster's own cell
-    /// (the client then draws a random direction from the cast's seed, 0x141b1a03a, not ported).
+    /// <paramref name="facing"/> (0x141b19860 → 0x141b19bd0; the class remarks). An aim at the caster's own cell is moved
+    /// by <see cref="OwnCellAim"/> with <paramref name="seed"/> (null: no release, the caller's older rule). With
+    /// <paramref name="passable"/> the spawn is walked out from the caster's cell (<see cref="SpawnWalk"/>); with
+    /// <see cref="ReleaseStats.CheckTargetsBetween"/> and <paramref name="candidates"/> the nearest one in the corridor
+    /// from the caster to the spawn pulls the spawn back onto it (<see cref="Between"/>).
     /// </summary>
-    public static Release? Fire((int X, int Y) own, (int X, int Y) aim, (float X, float Y)? contact, float facing, ReleaseStats s)
+    public static Release? Fire((int X, int Y) own, (int X, int Y) aim, (float X, float Y)? contact, float facing, ReleaseStats s,
+        FireSeed? seed = null, Func<int, int, bool>? passable = null, IReadOnlyList<Candidate>? candidates = null)
     {
         var origin = CentreOf(own);
-        if (CellOf(origin) == aim) return null;
+        if (CellOf(origin) == aim)
+        {
+            if (seed is not { } sd) return null;
+            aim = OwnCellAim(aim, sd);
+        }
         // The contact turned by the facing (0x141b199d2-0x141b19a31: sin 0x142c55400, cos 0x142c54f00).
         Point turned = default;
         if (contact is { } c)
@@ -122,7 +174,8 @@ public static class Poe2Projectiles
         var direction = s.ContactDirection ? turned : default;              // the 2nd stack argument
         var maintain = s.MaintainDirection ? offset : default;              // the 1st stack argument
 
-        var target = CentreOf(aim);
+        var aimCentre = CentreOf(aim);                                      // [rsp+0x68], 0x141b19f72
+        var target = aimCentre;
         var d = target - origin;
         float least = (float)s.MinimumTargetDistanceBonus * UnitsPerCell + MinimumTargetDistance;
         float length = d.Length;
@@ -134,10 +187,141 @@ public static class Poe2Projectiles
         var unit = d.Unit();
         var forward = s.NotOffset ? default : unit.Scale(s.ForwardDistanceOverride != 0 ? s.ForwardDistanceOverride : ForwardDistance);
         var spawn = origin + (offset.IsZero ? forward : offset);
+        // The spawn walked out from the caster's cell (0x141b332e0, 0x141b1a3c2).
+        if (passable is not null) spawn = SpawnWalk(CellOf(origin), CellOf(spawn), target, spawn, passable);
+        // A target between the caster and the spawn (0x141b1a3c7-0x141b1a5d8).
+        int? between = null;
+        if (s.CheckTargetsBetween && candidates is { Count: > 0 } && spawn != origin
+            && Between(origin, spawn, (float)s.CandidateRadius * UnitsPerCell, candidates) is { } found)
+        {
+            between = found.Index;
+            var p = CentreOf(found.Cell);
+            Point moved;
+            if (spawn == origin) moved = origin;                             // 0x14015ed50(S, O), 0x141b1a525
+            else
+            {
+                var so = spawn - origin;
+                var po = p - origin;
+                float t = (po.Y * so.Y + po.X * so.X) / (so.X * so.X + so.Y * so.Y);   // 0x14010da00 / 0x14010dac0
+                moved = 0f >= t ? origin : t >= 1f ? spawn : origin + so.Scale(t);
+            }
+            if (moved != target) spawn = moved;                              // 0x140155ab0(moved, A'), 0x141b1a5bd
+        }
+        // The target (0x141b1a5de-0x141b1a781): along the contact's direction as far as the aim was; else, for a skill
+        // that cannot fire backwards whose spawn is farther from the caster than the aim, from the spawn along caster →
+        // aim; else the aim. The caster's own cell centre stands for its position (+0x444; +0x158 only with +0x142 bit 13).
         if (!direction.IsZero) target = spawn + direction.Scale(d.Length / direction.Length);
+        else if (s.CannotFireBackwards)
+        {
+            var toAim = aimCentre - origin;
+            var toSpawn = spawn - origin;
+            if (toSpawn.X * toSpawn.X + toSpawn.Y * toSpawn.Y > toAim.X * toAim.X + toAim.Y * toAim.Y)
+                target = spawn + toAim.Scale(d.Length / toAim.Length);
+        }
         target += maintain;
-        return new(origin, spawn, target);
+        return new(origin, spawn, target) { AimCell = aim, Between = between };
     }
+
+    /// <summary>
+    /// The spawn after the client walks the line from the caster's cell to the spawn's cell (0x141b332e0, a Bresenham
+    /// walk: the longer axis one cell a step, an error term starting at −steps / 2): each cell the projectile layer lets
+    /// through (0x141d1af50 with layer 1, a value ≥ 1; the server's walk map stands in) moves the spawn to that cell's
+    /// centre, unless the centre is the aim <paramref name="aim"/> itself; the first refused cell, or the aim's, ends the
+    /// walk. So a projectile starts in its own cell's centre, or before the first wall between the caster and its hand.
+    /// </summary>
+    public static Point SpawnWalk((int X, int Y) from, (int X, int Y) to, Point aim, Point spawn, Func<int, int, bool> passable)
+    {
+        int adx = Math.Abs(to.X - from.X), ady = Math.Abs(to.Y - from.Y);
+        bool yMajor = ady > adx;
+        int major = yMajor ? from.Y : from.X, majorEnd = yMajor ? to.Y : to.X;
+        int minor = yMajor ? from.X : from.Y, minorEnd = yMajor ? to.X : to.Y;
+        int span = Math.Abs(majorEnd - major), minorSpan = Math.Abs(minorEnd - minor);
+        int minorStep = minor < minorEnd ? 1 : minor > minorEnd ? -1 : 0;
+        int majorStep = major < majorEnd ? 1 : -1;
+        int stop = majorEnd + majorStep;
+        int error = -(span / 2);
+        while (major != stop)
+        {
+            var cell = yMajor ? (minor, major) : (major, minor);
+            if (!passable(cell.Item1, cell.Item2)) break;
+            var centre = CentreOf(cell);
+            if (centre == aim) break;
+            spawn = centre;
+            major += majorStep;
+            int e = minorSpan + error;
+            if (e > 0) { error = e - span; minor += minorStep; }
+            else error = e;
+        }
+        return spawn;
+    }
+
+    // A convex quadrilateral's extent on the x and y axes and on two others (0x141535550: 0x1401528a0 min, 0x1401528b0
+    // max, 0x14010da00 the projections).
+    private readonly record struct Extent(float MinX, float MinY, float MaxX, float MaxY, float MinU, float MinP, float MaxU, float MaxP)
+    {
+        public static Extent Of(ReadOnlySpan<Point> corners, Point u, Point p)
+        {
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = -float.MaxValue, maxY = -float.MaxValue;
+            float minU = float.MaxValue, minP = float.MaxValue, maxU = -float.MaxValue, maxP = -float.MaxValue;
+            foreach (var c in corners)
+            {
+                minX = MathF.Min(minX, c.X); minY = MathF.Min(minY, c.Y);
+                maxX = MathF.Max(maxX, c.X); maxY = MathF.Max(maxY, c.Y);
+                float du = u.Y * c.Y + u.X * c.X, dp = p.Y * c.Y + p.X * c.X;
+                minU = MathF.Min(minU, du); minP = MathF.Min(minP, dp);
+                maxU = MathF.Max(maxU, du); maxP = MathF.Max(maxP, dp);
+            }
+            return new(minX, minY, maxX, maxY, minU, minP, maxU, maxP);
+        }
+
+        // 0x141b33ac6-0x141b33b39: overlapping on all four axes (each comparison inclusive).
+        public bool Overlaps(Extent o) =>
+            MaxX >= o.MinX && MaxY >= o.MinY && o.MaxX >= MinX && o.MaxY >= MinY
+            && MaxU >= o.MinU && MaxP >= o.MinP && o.MaxU >= MinU && o.MaxP >= MinP;
+    }
+
+    /// <summary>
+    /// The target between the caster and a projectile's spawn (check_for_targets_between_initiator_and_projectile_source;
+    /// 0x141b33520 with the filter 0x1419a6ac0 → 0x1419a72c0): in cells (world × 0.092), a corridor from
+    /// <paramref name="origin"/> to <paramref name="spawn"/> as wide as <paramref name="width"/> (world units: the
+    /// Projectiles row's CollisionCandidateRadius × 250/23), and each candidate an axis-aligned square of half side its
+    /// targeting size round its cell (0x141b33940: not the cell's centre); the two overlap on the x, y, along and across
+    /// axes. Of those that do, the one whose cell is nearest the caster's (squared, from trunc(origin × 0.092)) wins; a tie
+    /// keeps the first in the client's grid order (23-cell tiles by rows, here by index within a tile, which the server
+    /// cannot know). Null when nothing is found or the spawn is at the caster.
+    /// </summary>
+    public static Candidate? Between(Point origin, Point spawn, float width, IReadOnlyList<Candidate> candidates)
+    {
+        if (origin == spawn) return null;                                    // 0x14015ed50
+        float k = CellsPerUnit;
+        var o = new Point(origin.X * k, origin.Y * k);
+        var sp = new Point(spawn.X * k, spawn.Y * k);
+        float w = width * k;
+        var v = sp - o;
+        if (MinimumCorridor >= v.Length) return null;                        // 0x143622824
+        var u = v.Unit();
+        var p = new Point(-u.Y, u.X);
+        var half = p.Scale(0.5f).Scale(w);
+        Span<Point> corridor = [o + half, o - half, sp - half, sp + half];
+        var lane = Extent.Of(corridor, u, p);
+        var oc = ((int)o.X, (int)o.Y);                                       // cvttss2si, 0x141b33810
+        Candidate? best = null;
+        uint bestD = uint.MaxValue;
+        foreach (var c in candidates.OrderBy(c => c.Cell.Y / 23).ThenBy(c => c.Cell.X / 23).ThenBy(c => c.Index))
+        {
+            float s = (float)(sbyte)c.TargetingSize;
+            var e = new Point(c.Cell.X, c.Cell.Y);
+            Span<Point> square = [e + new Point(s, s), e + new Point(-s, s), e + new Point(-s, -s), e + new Point(s, -s)];
+            if (!lane.Overlaps(Extent.Of(square, u, p))) continue;
+            int dx = c.Cell.X - oc.Item1, dy = c.Cell.Y - oc.Item2;
+            uint d2 = unchecked((uint)(dx * dx + dy * dy));
+            if (d2 < bestD) (best, bestD) = (c, d2);
+        }
+        return best;
+    }
+
+    /// <summary>The least corridor length (cells, 0x143622824: 0.0001).</summary>
+    public static readonly float MinimumCorridor = BitConverter.Int32BitsToSingle(0x38d1b717);
 
     /// <summary>
     /// The angle between neighbouring projectiles of a fan (0x141b15b40): <paramref name="a"/> the spread width,

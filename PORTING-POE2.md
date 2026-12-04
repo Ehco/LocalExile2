@@ -3707,8 +3707,8 @@ until it is measured live. Code: `World/MonsterCrowd.cs`, `MonsterWalk` (`Drift`
 - A monster that stops with drift at or above `Game_POE2_MONSTER_RESYNC` cells is hard-set with `0x1dd` before its
   action; `ResyncMonsters` is the on-demand form.
 - `Game_POE2_TRACE=1` adds `push` and `resync` lines; `track_monsters.py compare` reads them.
-- **Switches** (all off by default): `Game_POE2_MONSTER_CROWD=1` turns on the routing round bodies and the
-  separation; `Game_POE2_MONSTER_BODY_REACH=1` measures melee reach between body edges in world units (a Rotting
+- **Switches** (all off by default): `Game_POE2_MONSTER_CROWD=1` turned on the routing round bodies and the
+  separation (both since removed: the client draws its monsters overlapping, "Monster bodies on the client"); `Game_POE2_MONSTER_BODY_REACH=1` measures melee reach between body edges in world units (a Rotting
   Guard reaches 4.6 cells instead of 9); `Game_POE2_MONSTER_RESYNC=<cells>` sets the resync drift (0 = never).
 
 No capture of an official PoE2 server exists here. In lockstep (the client's default) every `0x64` places the object,
@@ -5085,8 +5085,8 @@ falls through to the panels); its message is not found.
 if the reading is wrong. `0x101` / `0x102` move the main inventory's item (the item ids count per inventory and these
 name none; the handler sends them from the main inventory) into the tab (`0x102`: the first tab named), onto its
 stacks first; `0x106` moves the tab's item into the main inventory. Whole or nothing (room checked first); each move
-is `0xde` from, `0xde` to, and saved with the stash in one call. Bulk and the flags are read but not used: a tab stack
-is never bigger than an inventory stack here. `0x101`, `0x106` are framed; `0x102` is measured by its count.
+is `0xde` from, `0xde` to, and saved with the stash in one call. Since the slots stack to CurrencyTab_StackSize ("Special
+stash tabs"), `0x106` takes one inventory stack and its bulk bit as much as fits; `0x101`'s u64 names a Map page. `0x101`, `0x106` are framed; `0x102` is measured by its count.
 
 **To check live** (`Game_POE2_TRACE=1`):
 1. Una's "Buy or Sell items", Ctrl + click a flask in the inventory: expect `00AD 00 <item> 00`, the flask gone, the gold
@@ -5444,30 +5444,26 @@ saved stash.
   item goes into its own slot wherever it is dropped, onto what is there; dropped on a spare slot (Generic rows of
   Currency and Essence, Delirium's map slots) it stays there; the CraftingSlot (Currency, Essence: 2 × 4) takes any item
   that fits. Ctrl + click: its own slot, else a spare slot of its type with room, else a free spare slot, else nowhere.
-  Stacks keep the item's own size. The data's limit is CurrencyItems.CurrencyTab_StackSize (build 26744644: 5000 for
-  most currency, fragments, shards and essences; 50 000 for the Harvest seeds; 0 for 567 rows, e.g. imprints, and the
-  shards of 10 / 20); the client's reader of that column is not traced. Not built: it needs the column in
-  `item-types.json` (`item_types.py`, a manifest bump) and the withdrawal split of PoE1 (#249: a click takes one
-  inventory stack), as no PoE2 grid move takes part of a stack yet.
+  Stacks in a slot go up to CurrencyItems.CurrencyTab_StackSize and leave one inventory stack at a time ("Special
+  stash tabs: sub-stashes and stack limits" below).
 - *Special grid tabs* (Gem, Flask, Relic): any cell, only items whose affinities list the tab: an item's
   StashTabAffinityByBaseItemType row and its class category's StashtabAffinityByItemClassCategory row, each affinity's
   StashType rows in StashTabAffinities ShowInStashes (Gem: skill, support, meta and uncut gems, 1238 bases; Flask:
   flasks and charms; Relic: relics). How the client arranges the Gem and Flask pages (PoE1's gem tab sorts its gems
   into sub-tabs itself) is not seen on PoE2.
-- *Not laid out* (Map / Waystone, Unique): take nothing. The Map tab groups waystones by tier
-  (WaystoneStashTabSubgroups) and the `0xed` names a sub-stash (u64), PoE1's map tab showed nothing saved at grid cells;
-  the Unique tab keys its slots by unique (UniqueStashLayout). Their pages' protocol is not decoded.
+- *Sub-stash tabs* (Map / Waystone, Unique): their own inventory takes nothing; their items live in sub-stashes, tab
+  records with a u64 key and inventories of their own ("Special stash tabs: sub-stashes and stack limits" below).
 
 | Tab (catalogue id) | StashType | Size | Purchase | Contents | Not done / unknown |
 |---|---|---|---|---|---|
 | Extra Stash Tab (`StashTab`, bundle ×6) | 0 Normal | 12 × 12 | granted | any item, any cell | not renamable (not premium) |
 | Premium (`PremiumStashTab`, bundle ×6) | 1 | 12 × 12 | granted | any item | — |
 | Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted, in the trade list | any item | prices, listing and selling (async trade) not built |
-| Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot | slot stack limits |
-| Unique (`UniqueTab`) | 4 | 146 × 4 | granted | nothing | the per-unique layout |
-| Map (`MapTab`) | 5 | 12 × 8 | granted | nothing | the per-tier sub-stashes |
+| Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot; slots stack to CurrencyTab_StackSize ("Special stash tabs") | — |
+| Unique (`UniqueTab`) | 4 | 146 × 4 | granted | a sub-stash per category, each unique at its UniqueStashLayout cell ("Special stash tabs") | how the category view lays its items out |
+| Map (`MapTab`) | 5 | 12 × 8 | granted | 16 tiers × 6 pages of sub-stashes, waystones by Maps.Tier ("Special stash tabs") | page rename / colour |
 | Quad (`PremiumQuadTab`, bundle ×4) | 7 | 24 × 24 | granted | any item | — |
-| Essence (`EssenceTab`) | 8 | 88 × 4 | granted | 82 essence slots, 4 spare, crafting slot | slot stack limits |
+| Essence (`EssenceTab`) | 8 | 88 × 4 | granted | 82 essence slots, 4 spare, crafting slot; CurrencyTab_StackSize stacks | — |
 | Fragment (`FragmentTab`) | 9 | 18 × 6 | granted | 22 slots over its 6 rows (2 × 2 keys) | — |
 | Delirium (`DeliriumTab`) | 15 | 60 × 1 | granted | 29 item slots, 31 spare (its map slots) | — |
 | Flask (`FlaskTab`) | 17 | 250 × 4 | granted | flasks and charms, any cell | the client's ordering (FlaskStashBaseTypeOrdering) |
@@ -5570,6 +5566,104 @@ script again.
    shows a "Currency" tab beside the folders, which opens its slotted page, and the folders still hold their tabs.
 7. Buy the Exile's Stash Bundle: thirteen tabs in one purchase, `shop: bought bundle … tabs …`. Relog: every tab and its
    items back (`saves.db`, the account's `Poe2StashTabs`).
+
+## Special stash tabs: sub-stashes and stack limits (2026-12-04)
+
+Static, on build 26744644 (the 2026-11-29 exe; none of it seen live). Code: `InstanceSessionPoe2.SubStashes.cs`,
+`InstanceStashPoe2` (`SubStash`, `SubStashInventoryId`, `TabLoaded`), `InstanceStash.Tab.SubStash`,
+`InstanceInventoriesPoe2.AddInventory(subStash:)`, `Poe2StashLayouts` (map tiers, unique slots, tab stacks),
+`InstanceSessionPoe2.Stash.cs` / `.Items.cs` (Ctrl + click, the split), `scripts/re/poe2/stash_layouts.py`; tests in
+`SubStashesPoe2Tests`. Switches: **`Game_POE2_STASH_SUBSTASHES`** (on; `=0` the Map and Unique tabs take nothing, as
+before) and **`Game_POE2_TAB_STACKS`** (on; `=0` every stack keeps the item's own size and C→S `0x99` takes the whole
+stack, as before).
+
+**Sub-stashes are tab records with a u64 key.** The tab record reader `0x141cf0030` reads a raw u64 into record +0x00
+when +0x3d has bit 0x20 (the flag wave 47 called "hidden": PoE1's map-tab key). The panel's rebuild `0x140b13c20` gives
+such a record no button and no page group (`test byte [rbx+0x3d], 0x20` at `0x140b13d5a`, `0x140b13db0`, `0x140b14075`);
+instead the page of the tab its parent (+0x3a) names takes it through its vtable +0x420:
+- from the page's own init: the Map page's `0x140cfc110` walks the kind's list (`+0x1b0` → `(kind + 0x276) × 0x18`) and
+  calls +0x420 for every record with flag 0x20 whose parent is its tab; the Unique page's constructor does the same at
+  `0x140cf2afa` (parent = page +0x432, key ≠ 0);
+- from S→C **`0xe8`** (reader `0x141f4ea90` → `0x141f5be10`: u8 route, u8 kind, u16 BE tab, u32 BE inventory; the stash
+  manager's pre-filter `0x1420fd9b0` case `0x1420fda20`): the record's +0x28 = inventory, its loaded bit set, the +0x330
+  listeners told (kind, tab); the panel's `0x140b13560` hands a flag-0x20 record to its parent's page (+0x420), any
+  other to the page builder `0x140b14200`. This is PoE1's `0xc8`, which wave 47 did not find (it is not a case of the
+  local player dispatcher, only of the pre-filter).
+
+**Each sub-stash has its own inventory.** The 0xdf inventory reader (`0x140ca8880` → `0x1425bb0f0`) reads, after
+kind, row, width, height and flags, a raw u64 when flags bit 3 is set (bit 4: four u32) and passes it to the inventory
+constructor `0x1425b4ca0`, which keeps it at +0x158. The inventory manager files inventories by id (`0x141cfefb0`,
+sorted vector searched by `0x141cfed30`; row 26 skips the per-row table), so every sub-stash needs an id of its own.
+The page's +0x420 creates a grid on the record's inventory (`0x140cfc680` → `0x1404afe40`) when the record's +0x28 is
+not 0 and the page has none yet (`0x140cfb05d`).
+
+**The Map tab** (StashType 5, page `0x140cf9d10`, vtable `0x143125528`): the constructor reads
+`Data/Balance/WaystoneStashTabSubGroups.dat` (`0x140cf7b38`), walks its 32-byte rows and builds a tier button
+(`0x140cf9280`) and a tier panel (`0x140cf8160`) per row, keyed by the row's Tier (`0x140cfa60b`). The init
+(`0x140cfc110`) creates **six page entries per tier** (`cmp eax, 6` at `0x140cfc45f`; entry +0x108 tier, +0x10c page,
++0x114 record index 0xffff, label `page + 1` through `0x140255c60`, colour +0x160 `0xff638000`). The +0x420
+(`0x140cfaf70`) splits a record's key into the tier (`movzx edx, al`) and the page (`shr r8, 8`) and finds the entry in
+its two-level table (`0x140cfce90`); the record's name and +0x2c colour rename / recolour the page button only when they
+differ (`0x140cf7ec0`). Selecting a page (`0x140cfb950`) asks for its record (`0x142102cd0`, C→S `0xe7`) when the
+entry has no grid. So a Map tab has 16 × 6 sub-stashes, key `tier | page << 8`, each a 12 × 8 inventory (StashType's
+size); a waystone's tier is its **Maps** row's Tier (Maps.BaseItemType; the 16 `MapKeyTier1`–`16` bases, ItemClass 35
+as WaystoneStashTabSubgroups says).
+
+**The Unique tab** (StashType 4, page `0x140cf1f10`, vtable `0x143127650`): the +0x420 (`0x140cf5510`) takes the key −
+1 as a row of 0x35-byte UniqueStashTypes rows (`imul rdx, rdi, 0x35`), skips an IsDisabled one (`cmp byte [rdx+0x34],
+0`), finds the category view whose row it is (+0x5b8) and gives it the record's inventory (`0x140cf15d0`). So one
+sub-stash per enabled category, key `row + 1`. Inside a category each unique has its UniqueStashLayout cell: x `_3`,
+y `_4`, the size OverrideWidth / OverrideHeight or the category's Width / Height; in the data the cells never overlap
+within a category and fit StashType's 146 × 4 (Body Armour's 73 at x 0, 2 … 144 make the 146; Mace's and Spear's
+height 4 the 4), which `stash_layouts.py` checks. A unique item is found by its name word (the item's first name word,
+Words HASH32: wave 70) and its art (ItemVisualIdentity HASH16; IsAlternateArt rows share the word); all 411 non-legacy
+uniques of `uniques.json` land in the category `uniques.json` names. How the category view lays its items out (by cell
+or by unique) was not traced (`UniqueStashSubStash::UpdateInventoryViews`, `0x140cf5bd0`).
+
+**The server** sends every sub-stash loaded, as the tabs (wave 47): its inventory (0xdf with the key) on entering and
+with a purchase (after the tab's own 0xdf, before the list), its record in every personal list after the folders (so no
+tab or folder index moves; parent the tab's list index, type the tab's, name `1`–`6` / the category's Name, colour
+`0xff638000` / 0), and answers a C→S `0xe7` for a sub-stash record with `0xe8`. Inventory ids `0x10000 + storage ×
+0x100 + sub` (sub = tier row × 6 + page, or the UniqueStashTypes row), below the `0x200000` the grid moves leave for
+the id (`ReadGridPickUp` masks bits 21 up). Item ids count per inventory, and C→S `0x106` names only a tab and an item,
+so each sub-stash counts its items from `(sub + 1) << 16`. A click places onto a page only a waystone of its tier (any
+cell), onto a category only a unique of it (moved to its cell wherever dropped); the tab's own inventory takes nothing.
+Ctrl + click (`0x101`) puts a waystone on the page its u64 names when it is the waystone's tier (that u64 is what the
+page sends; 0 from elsewhere), else the tier's first page with room; a unique on its cell when free. `0x106` takes an
+item out by the sub-stash record's index or by the tab's (the item id names the sub-stash). Saved with the stash under
+the sub-stash inventory id; a saved item a sub-stash no longer takes goes to a normal tab.
+
+**Stack limits.** CurrencyItems.CurrencyTab_StackSize (> 0; build 26744644: 5000 for 932 bases, 50 000 for the Harvest
+seeds, Verisium and the Perandus coin, 10 000 for gold, 1 for five unique Verisium ores) is a base's stack in a slotted
+tab's slot; elsewhere, and for a base without it, CurrencyItems.StackSize (item-types.json `maxStack`). The client's
+own reader of the column was not found (a scan for `[reg + 0x81]` dword loads, the column's offset, found only unrelated
+structures); PoE1 verified the same column's meaning live (Agents/docs/protocol/18-stash.md §7, 50 000 lifeforce). A
+stack leaves a slot one inventory stack at a time: the grid's left click (`0x140456dd0`) sends **C→S `0x99` with the
+count** `min(stack +0x18, the type's Stack maximum +0x10 → +0x28)` for any item with a Stack component (builder
+`0x142122030`: edx inventory, r8d item, r9d count), so a plain click on a slot of 4000 asks for 40; the split window
+sends the count chosen. The server now takes that count (at most one stack of the item's own size) and leaves the
+rest; before, `0x99` took the whole stack. Ctrl + left click out (`0x106`) takes at most one stack, Ctrl + right click
+(bulk) as much as fits, in stacks of the item's size (PoE1's #249 rule); placing or Ctrl + clicking into a slot merges
+up to the tab's size.
+
+**Not done / not known.** Renaming or recolouring a Map page (`0xed` / `0xee` with the u64; the builder renames
+through `0x142104120`): answered with the list, which puts it back. The Fragment, Breach, Relic and Augment pages also
+compute "expected sub-stash keys" (`GenerateExpectedSubStashKeys`: Fragments `0x140ccc160`, Breach `0x140cad060`,
+Relics `0x140ce8270`; FragmentStashTabSubStashGroup, BreachStashTabSubStashGroup, RelicStashTabSubGroup,
+SocketableStashTabSubGroup): whether they need sub-stash records too (wave 57 serves them as one inventory) is not
+decoded. The guild's Map and Unique tabs get no sub-stashes. Gem and Flask tab ordering (FlaskStashBaseTypeOrdering)
+is the client's.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`, `stash_layouts.py` rerun, `/points 1000`):
+1. Buy a Map Stash Tab: `=> 0xdf` ×97, `=> 0x14e`; open it: the 16 tiers with pages 1–6 each, no client complaint. Drop a
+   waystone of tier 3 on page 2 of tier 3: two `0xde`, saved; on tier 4: refused. Ctrl + click a waystone with the page
+   shown: `0101 … <8 bytes>` (note the u64), it lands on that page. Relog: it is there.
+2. Click a page and watch for `00E7 00 00 <index>`: the server answers `0xe8`; a page that stays empty means the grid is
+   not built from the list and `0xe8` is needed on entering too.
+3. Buy a Unique Stash Tab: the categories (Claw, Dagger, Sword … disabled). Drop a unique: it lands in its category at its
+   cell; note whether the category shows it at that cell (the view's layout).
+4. A Currency tab with 120 Scrolls of Wisdom in their slot (three Ctrl + clicks): a plain click sends `0099 … 00000028`
+   (40), the cursor gets 40 and 80 stay; Ctrl + click out: 40; Ctrl + right click: the rest as stacks of 40.
 
 ## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
 
@@ -5988,14 +6082,12 @@ facing and the stepped cells were run under an emulator against the client's cod
   `projectile_uses_contact_direction` (0x192b), and is added to the target with
   `maintain_projectile_direction_when_using_contact_position` (0x15da). `use_scaled_contact_offset` (0x1a00, Glacial
   Lance) takes another branch, not ported.
-- *Fire* (`0x141b19bd0`): the aim A = the action's target cell centre (`+0x150`; on the caster's own cell the client
-  draws a random direction from a 5-word seed, not ported); |A − O| is raised to 60 + `minimum_projectile_target_distance_+`
-  × 250/23; the spawn S = O + c, or without a contact O + unit(A − O) × (`projectile_firing_forward_distance_override`
-  or 30), or O with `projectiles_not_offset`, a trap or a mine; the target T = S + unit(c) × |A − O| with a contact
-  direction, else A. `check_for_targets_between_initiator_and_projectile_source` (Spark, Firebolt, arrows) then looks
-  for a target in a rectangle CollisionCandidateRadius wide from O to S (`0x141b33520`) and moves the spawn to its
-  projection on O–S: not ported (a monster within the 65 units in front of the player is struck by the server's
-  projectile only when its cells touch it).
+- *Fire* (`0x141b19bd0`): the aim A = the action's target cell centre (`+0x150`; on the caster's own cell it is moved
+  first, "Aim at the own cell and point-blank releases" below); |A − O| is raised to 60 +
+  `minimum_projectile_target_distance_+` × 250/23; the spawn S = O + c, or without a contact O + unit(A − O) ×
+  (`projectile_firing_forward_distance_override` or 30), or O with `projectiles_not_offset`, a trap or a mine; S is then
+  walked out from O's cell and `check_for_targets_between_initiator_and_projectile_source` may pull it back (below); the
+  target T = S + unit(c) × |A − O| with a contact direction, else A.
 - *The fan* (`0x141b359d0`, the step `0x141b15b40`): the parameters come from `0x141b29270` through the action's
   vtable: the width a (`+0xa30`, `0x141b2d1b0`: `total_projectile_spread_angle_override`, else 60), the fixed spread
   (`+0xa38`, `0x141b2d220`: −1 with `projectile_remove_default_spread`, else `fixed_projectile_spread`), the parallel
@@ -6021,6 +6113,79 @@ facing and the stepped cells were run under an emulator against the client's cod
   flights and use the same touch test at their sampled cells (radius 1, the WandProjectile / DefaultArrow rows).
   Not ported: the projectile's height layer (`+0x499`, the terrain value the move compares), a continuing move's
   sub-cell start, and the frame quantisation of the steps.
+
+**Aim at the own cell and point-blank releases** (2026-12-04, `Poe2Projectiles.OwnCellAim` / `SpawnWalk` / `Between`,
+the session's `StartAim`, `ProjectileRelease`, `AttackRelease`; switch `Game_POE2_OWN_CELL_AIM`, on). A Spark cast at
+the player's own feet went in a fixed direction of ours, and a point-blank Spark started 65 units (6 cells) ahead of
+the player, past a monster standing in melee range, so the server missed what the client struck. Static work on Steam
+build 26744644; the seeded draw is checked against the client's code under an emulator; not seen live.
+- *The start* (`0x141b17400`, which every projectile action class calls first; vtable `+0xc8` `0x14197b870`): when the
+  action's target cell `+0x150` is the caster's own (`+0x444`, or `+0x158` with `+0x142` bit 13) and the skill is not
+  `projectiles_rain` (vtable `+0x810`, `0x141b16960`: stat `0x2668`), it seeds a TinyMT32 with five words (the inlined
+  init_by_array `0x140bf0170`, the 5-word form of `0x1415deb00`): the action sequence `+0x122` (0xffff for the
+  server's `0x1c8`), the clone index `+0x124` (0 for the action itself: the base constructor `0x14197a3b0` zeroes it, only
+  the clone `0x141987cd0` sets it), the hit count `+0x5a0` (0 from the projectile constructor `0x141b15c20`, counted by
+  `0x141b27600`), the repeats left `+0x398` and the caster's id (entity `+0x88`). One float θ in [0, 6.28318]
+  (`0x1436232a8`; `0x1404fd600` / `0x1404fe230`), and the target cell becomes (x − trunc(sin θ × −60), y + trunc(cos θ ×
+  60)) (`0x141b17548`–`0x141b17593`, sinf `0x140225680`, cosf `0x140225670`, `0x143624a08` −60, `0x143623600` 60),
+  stored with `0x141988600`. The start then turns the caster to `+0x150` (`0x141a4a500`, vtable `+0x718` / `+0x18`, →
+  `0x14197d540`), so the cast leaves that way. No clock is in the seed: every own-cell cast of one player goes the same
+  way, about 60 cells off. The server moves the cast's aim the same way when the use arrives (`StartAim`; spells and gem
+  projectile attacks, not a monster target, not a rain).
+- *The fire* does the same draw (`0x141b1a03a`–`0x141b1a0f4`) when floor(O × 0.092) is still the target cell at the
+  release (the player walked onto it), with the facing the start left.
+- *The spawn walk* (`0x141b332e0`, `0x141b1a3c2`): a Bresenham walk from O's cell to S's cell (the longer axis one cell
+  a step, an error term from −steps / 2); each cell the projectile layer lets through (`0x141d1af50` layer 1, value
+  ≥ 1; the server's walk map stands in) moves S to that cell's centre unless the centre is A′ itself; a refused cell or
+  A′'s ends it. So S is always a cell centre, before the first wall between the player and the hand.
+- *A target between* (`check_for_targets_between_initiator_and_projectile_source`, `0x141b1a3c7`–`0x141b1a5d8`): when
+  S ≠ O, a corridor from O to S in cells (× 0.092), CollisionCandidateRadius × 250/23 × 0.092 wide (the Projectiles
+  row's `+0x5b`, `0x141b1a4b5`; `0x141b33520`), and each object an axis-aligned square of half side its targeting size
+  (Positioned `+0x1fa`, a monster's ObjectSize) round its cell (not the cell's centre, `0x141b33940`); they overlap on
+  the x, y, along and across axes (`0x141535550` projects the corners; inclusive). The filter (`0x1419a6ac0` →
+  `0x1419a72c0`) keeps live, targetable hostiles (team table `0x142f1cc20`) and the one whose cell is nearest
+  trunc(O × 0.092) (squared). The spawn moves to the projection of that object's cell centre P on O–S: t = (P − O)·(S −
+  O) / |S − O|², O when t ≤ 0, S when t ≥ 1, unless that point is A′. Spark (CollisionCandidateRadius 2), Essence Drain,
+  Lightning Arrow (1), Poisonburst Arrow (1), Lightning Spear (3), Stormcaller Arrow and Snipe set it (Escape Shot and
+  Falling Thunder's projectiles too, which the server does not release as projectiles). A monster in melee range now
+  gets the spark's first cells; without the row (Essence
+  Drain, Stormcaller Arrow, Snipe: their Projectiles row is not known by name) the check is skipped and the gap logged.
+- *Fire backwards* (`projectile_cannot_fire_backwards`, `0x48ab`, `0x141b1a6b9`): without a contact direction and with
+  the spawn farther from the caster than the aim, the target becomes S + (A − O) × |A′ − O| / |A − O|.
+- *The attacks* (`InstanceSessionPoe2.Attacks.cs`): a gem's projectile volley (Lightning Arrow, the spears, the
+  grenades' former path) now leaves from the same release (its effect's main stat set's flags, the clip's contact, the
+  fan), computed once for the volley at its release; its speed is the Projectiles row's ProjectileSpeed when the row is
+  known by name (Lightning Arrow 5400, Poisonburst Arrow 3260, Lightning Spear 2500 units/s; before, all flew at the
+  wand row's 3800), and its touch radius the row's CollisionRadius.
+- *Checked* (`ProjectilesPoe2Tests`, the emulated `owncell` vectors of `scripts/re/poe2/spark_vectors.py`: the 5-word
+  state, θ and the cell offset for five seeds; the walk, the corridor, the fire-backwards rule; a point-blank Spark and
+  Lightning Arrow, own-cell casts of both).
+- *Not derived*: which Projectiles row a player skill fires when the row's name is not the skill's (the client takes it
+  from the skill's metadata, not a table); the walls of the projectile layer (the walk map stands in); the order of two
+  equally near candidates in one 23-cell tile (the client's object list order).
+
+**The early skills' hit shapes** (2026-12-04): every skill gem a character can find in Acts 1–2 (uncut tiers 1–5 in
+gems.json), what the server does with it and how far that is the client's. "Client" means derived from the client's
+code or data; "ours" a server model.
+
+| Skill | Server shape | Client-derived | Ours / not done |
+|---|---|---|---|
+| Spark | projectiles, wandering paths | seed, legs, corridor, end, fan, contact spawn, cell steps, touch, hit list windows, own cell, point-blank corridor | wall bounce of a leg; projectile layer |
+| Essence Drain, Frost Darts, Fireball | projectiles | contact spawn, fan, steps, touch, own cell, walk; Frost Darts' speed (row 1961) | Essence Drain's row (no between check yet); Frost Darts' explosion mortars; Fireball's ring |
+| Ice Nova, Bone Cage | nova round the player | radius stat | radius unit (wave 62), slack |
+| Frost Bomb, Volcano, Entangle | area at the aim after its delay | delay stats | 70-cell cast range |
+| Flame Wall | wall across the aim | `wall_maximum_length` | wall width, three walls |
+| Contagion, Living Bomb, Orb of Storms, Arc | their wave 62 kinds | stats | target choice, chain reach without `arc_chain_distance` |
+| Lightning Arrow, Poisonburst Arrow, Lightning Spear, Stormcaller Arrow, Snipe, Twister, Rolling Magma, Explosive Spear | projectile volley | release (contact, fan, own cell, walk, between), row speed and touch radius (the first three) | the flight is sampled, not stepped by cells; Stormcaller's bolt, Poisonburst's cloud, Lightning Spear's split, Twister's wander and hit interval, Rolling Magma's bounces, Explosive Spear's detonation |
+| Explosive Grenade, Flash Grenade | area at the aim after `base_skill_detonation_time` (was: a colliding arrow) | fuse, area radius, no collision in flight | the ballistic arc (`projectile_ballistic_angle_from_reference_event`) and the bounces (`ballistic_projectiles_always_bounce`): the burst is at the aim |
+| Freezing Salvo | area at the aim on landing (was: a colliding arrow) | ProjectileNoCollision + GroundTargetedProjectile | the seals' repeats, the flight speed (no row by name) |
+| Lightning Rod, Vine Arrow, Toxic Growth | rain on the aim | — | the 0.3 s fall |
+| Escape Shot, Disengage, Rake | hit, then a jump back | — | the arrow fired at the ground (`projectiles_fire_at_ground`, `projectile_distance_override` 20), the jump distance |
+| Boneshatter, Killing Palm, Whirling Slash, Lunar Assault, Armour Breaker, Cull the Weak, Fangs of Frost, Staggering Palm | strike on the target | walk-in range test, contact timing | strike radius 1.5 cells without a radius stat |
+| Rolling Slam, Earthquake, Furious Slam, Frozen Locus, Glacial Cascade, Falling Thunder, Tempest Bell, Wind Blast, Wing Blast | slam areas in front | contact timing, radius stats | the centres (reach, roll distance 3), aftershocks, Falling Thunder's charged projectiles |
+| Shield Charge | charge | — | distance and speed |
+| Crossbow ammo (Armour Piercing, Fragmentation, Permafrost, High Velocity, Incendiary) | load, then a volley | bolts and load time from the data | the shot's release geometry (its effect's flags are not in the gem's sets) |
+| Raise Zombie, Unearth, Skeletal Sniper / Arsonist, Enfeeble, Infernal Cry, heralds, Spirit skills | minions, curses, warcries, buffs (waves 51, 64) | — | not hit shapes; their own waves |
 
 Not done: infusions and remnants (Spark's and Ice Nova's infused sets, Fireball's ring, Frost Bomb's exposure),
 knockback, the teleport of Lightning Warp, Bonestorm's charge, Flameblast's cooldown during the channel, Ember
@@ -6985,9 +7150,11 @@ jumps, `0x141ee13f0` the cell test, `0x141ee15b0` the side test).
   first the tiles within R = mover size − 1 + terrain `+0x138` of the start, then one tile row or column more whenever
   a jump's end leaves the cells all of whose bodies are known (`0x141ee1350`). Terrain `+0x138` is the largest blocking
   body + 1, at least 3 (`0x141d18111`, raised by `0x141d1ccf0` for every blocking object the client registers: the
-  player's is 5). A body counts when it is not the mover, not owned by it, not on another layer, and not of the mover's
-  team: the team table `0x142f1cc20` is the identity, so **monsters never path round other monsters**, only round the
-  player and the player's minions. Each counted body is stamped as a ring of walls between radius r − 2 (at least 1) and
+  player's is 5). A body counts when it is not the mover, not owned by it and not on another layer; then the filter
+  compares bit 15 of the two Positioned team words (`+0x1e0`) and, when it is the same, counts the body without asking
+  the team table `0x142f1cc20` (only a differing bit 15 asks it). By the code every monster would be a body to every
+  other; the client draws them overlapping, so the server passes only the player and the minions ("Monster bodies on
+  the client"). Each counted body is stamped as a ring of walls between radius r − 2 (at least 1) and
   r = mover max(object_size, secondary) + the body's max(object_size, secondary), the centre too for r ≤ 2 (its inside
   cannot be reached from outside). Pushing: `0x141df03c0` lets a mover through a body whose pushiness (type data
   `+0x14`, `base_pushiness`; Monster.ot sets none, Character.ot 30) is non-zero and at least 10 below its own; a monster's
@@ -7044,6 +7211,75 @@ the switch on (the `path` trace lines against `poe2-move-path.js`) measures the 
   (`0x141eead80`); the port treats the mover as on its cell.
 - The timer runs out on the first frame after 0.25 s; the port re-paths at exactly 0.25 s. A monster in an action does
   not walk (the server already holds its walk until the client's action ends).
+
+## Monster bodies on the client (2026-12-04)
+
+Static RE of Steam build 26744644 against the client's own drawing (the 2026-11-29 tracks) and a replay of
+`logs/gateway-session-1201-afternoon.log`. Code: `World/Poe2Bodies.cs` (new), `ClientPathOf` and `MonsterBodiesEnabled`
+(`InstanceSessionPoe2.MonsterSync.cs`), `MonsterWalk.KnownCell`; wave 85's `MonsterCrowd` separation and routing, `Displace`
+and the `push` trace lines are removed. Tests: `MonsterBodiesPoe2Tests` (5), `MonsterSyncPoe2Tests` (the crowd's 6 tests
+removed). Tools: `scripts/re/poe2/monster_sync.py --bodies --packs <cells> --no-push`. **Switches:**
+`Game_POE2_MONSTER_CROWD` is gone; `Game_POE2_MONSTER_BODIES=1` (off) makes the other monsters bodies by the client
+code's rule.
+
+**What the client's code does.** There is no separation steering and no push between monsters.
+- *A body* is a whole-cell disc. The path search stamps it as a ring ("The client's monster path search"); the
+  Positioned walk (`0x141dea180`) checks every cell the stepper `0x141ed72b0` enters with `0x141dea740`, which looks
+  for bodies round that cell (`0x141dfdb80`, per 23-cell tile `0x141e00b30`) and refuses the step when
+  d² < (max(body sizes + mover sizes + 1, 1) − 1)² for a body the lambda `0x141deb190` counts: reason 3, the
+  object stops (the listeners `0x141dfd740`) until its Actor re-paths.
+- *Who counts.* The terrain's tile lists hold 16-byte entries sorted by a category (insert `0x141d11e40`): 0 for a
+  `blocking` object (Positioned type data `+0x1a`, parser `0x141de3fc0`; flag `+0x1e4` bit 3), 1 for `+0x1e5` bit 6
+  with `+0x1e2` 0, 2 for a non-blocking one or one with `+0x1e6` bit 0, 3 for `static` (`+0x20`), 4 for type `+0x29`;
+  bit 7 marks an entry left out (`+0x1e4` bit 0). The path search takes category 0 (`0x141ee124b`), the walk check 0
+  and 1 (`0x141e00bb3`). Both filters (`0x141ee0180`, `0x141deb190`) then compare bit 15 of the two Positioned team
+  words (`+0x1e0`) and count the body when it is the same, asking the team table `0x142f1cc20` only when it differs.
+  Monster.ot sets `blocking = true` and `team = 0`, Character.ot `blocking = true`, `team = 1`, `base_pushiness = 30`
+  (steamdump); the server sends monsters team 1, the player and minions 0, and the three Positioned flag bytes after
+  the team (`0x141de6120`) as 0, which leave `blocking` and `+0x1e6` bit 0 as the type has them. **By the code every
+  monster is a body to every other.**
+- *Pushing* (`0x141df03c0`): only a body whose pushiness (type `+0x14`, capped by `+0x47a`, plus `+0x478`;
+  `0x141df0260`) is not 0 and at least 10 below the mover's, with no owner; Monster.ot sets none, so nothing pushes a
+  monster aside.
+- *Passing through.* The Pathfinding walk (`0x141dd97d0`) gives its move the NoCollisionCallback (`0x141dd9945`) when
+  the Player component's `+0x3e4` or the Pathfinding's `+0x53d` is set; `+0x53d` is the stat
+  virtual_phase_through_objects (client key `0x10a2`, Stats row 4257), copied by the Actor on a stat change
+  (`0x141e68bb0`, `0x141e691cf`). The path search's filter skips the bodies on a flag of its own context (`+0x30`).
+
+**What the client shows.** It lets monsters overlap.
+- *The tracks* (`logs/track-combat1.log`, `track-combat2.log`, 2026-11-29: each monster's own `+0x444` every 10 ms;
+  three trackers that share one spawn cell read one object and are left out): Rotting Guards 3 and 4 (ObjectSize 3,
+  6 cells by the rule) stood 2 cells apart at (998, 1320) / (998, 1318) and both on (919, 1250) while walking; among
+  guards 3–5, 79 samples of 100 ms had a walking pair closer than 6 cells (not counting 0) in one track, 8 in the
+  other.
+- *The 2026-12-01 session:* monsters spawned well inside each other's sizes (Rotten Wolves 1 cell apart, urchins 1–3)
+  were pressed 20–150 cells from their spawns, so they walked; by the rule neither could have taken a step.
+- *The replay* (`monster_sync.py`, 128 targeted presses, each the client's own cell of a monster; 86 "in packs", another
+  monster's logged position within 10 cells): the client's path walk with the other monsters as bodies and the walk
+  cut (`--model path --bodies`) is further from the client than without them (`--model path`):
+
+| model | all: median | in packs: within 1 / within 4 / 10+, median | packs, anchored: median | 42 repeat presses, anchored: median |
+| --- | --- | --- | --- | --- |
+| the live server (straight legs, wave 85's pushes) | 5.4 | 7 / 34 / 19, 5.0 | 4.2 | 2.1 |
+| the client's path walk, monsters pass through each other | 5.7 | 7 / 29 / 18, 5.5 | 4.3 | 1.0 |
+| the client's path walk, monsters as bodies | 7.4 | 4 / 26 / 39, 8.1 | 6.2 | 2.2 |
+
+The first row is the session's own estimates (its `push` lines came with a new move at once, so `--no-push` replays
+the same); the others replay its orders through the client's own search under the emulator.
+
+**Decided.** The server does not keep monsters apart, since the client does not: a walking estimate is the client's
+path walk round the player's and the minions' bodies only, as since `a74585c`. Wave 85's circles (radius
+(ObjectSize + 1) / 2), the routing round them and the pushes out of them moved the estimates where the client never
+drew its monsters, and are removed with `Game_POE2_MONSTER_CROWD`. `ChaseGoal`'s spread of goals round the player
+stays: it is the server's AI, not a position rule. The code's rule is ported (`Poe2Bodies.Blocks`, `WalkUntilBlocked`
+on the stepper's cells; the other monsters' cells from the paths already made, `MonsterWalk.KnownCell`, so a search
+never starts another) behind `Game_POE2_MONSTER_BODIES=1`.
+
+**Open.** Why the client skips monsters that its code counts: a monster's virtual_phase_through_objects (the stat
+calculators `0x1422fc2be` … read key `0x10a2`), the path context's `+0x30`, the entries' category on the client (a
+`+0x1e6` bit 0 or `+0x1e4` bit 0 set elsewhere), or a server field. `poe2-move-path.js` with a read of Pathfinding
+`+0x53d` and the monster's tile entry byte would settle it. Whether the player and the minions are bodies to a monster
+on the client was not checked either (the walk-in range test stops a swinging monster first).
 
 ## The action queue — when a use waits for the player's action (2026-12-01)
 
@@ -7145,6 +7381,34 @@ player). Actions without a clip key (BoneConstructPlayer) are gaps.
    the cast: the sparks fly, Contagion follows at its end.
 3. Spark then a pickup: early, the pickup cuts it; late, the sparks fly and the pickup follows.
 4. Spark with a WASD key away from the aim in the middle of the cast: the cast completes, then the walk.
+
+## Hit latency — frames as long as they last, the player's work at its time (2026-12-04)
+
+Static RE of Steam build 26744644 (capstone, `scripts/re/poe2/fn.py`, `around.py`, `bytepat.py`) and the session of
+2026-12-01 afternoon (`gateway-session-1201-afternoon.log`, `combat-client-20261201b.log`, the recorder
+`logs/combat-20261201-141935/`; `scripts/re/poe2/hit_latency.py`). Code: `Poe2FrameClock.cs` (new),
+`InstanceSessionPoe2.FrameSync.cs` (new: `PlayerDueAt`, `DueTick`, the player's scheduled entries), the Gateway's
+`Program.Poe2Frames.cs` (new: the frame loop) and the read loop's flush in `Program.Poe2.cs`. Tests: `FrameSyncPoe2Tests`
+(9). Switches `Game_POE2_PRECISE_FRAMES` and `Game_POE2_PLAYER_DUE`, both on. The whole write-up, with the tables, is
+[Agents/docs/poe2-hit-latency.md](Agents/docs/poe2-hit-latency.md).
+
+- **The client's frames.** Wire `0x2f8` (code `0x2f5`) sets world `+0x124` when read (intake `0x1421439a0` → world
+  vtable `+0x178` = `0x140b2afc0`). Wire `0x2f7` (code `0x2f4`) queues a frame with the `+0x124` of that moment
+  (`0x14181a300`, deque `+0x6b0`, count `+0x6d0`) behind a separator in the message vector `+0x6d8`. Each update
+  (`0x14213fac0`) runs the queued frames its accumulator `+0x698` covers, each by its own length (`+0x3c0` →
+  `0x14213fec0`: the frame's messages, then the objects advance), speeds up from one frame behind (1.01, 1.5, 2, 5)
+  and caps the accumulator at the next frame's length or `+0x124` (`0x14213fdca`).
+- **Measured.** The player's `0x1c8` sent in answer to a use (mid-frame) was applied a median 24 ms after it was sent,
+  7 ms when sent just before a frame end (n 327 / 279); the difference is the wait for the next 33 ms beat (median 17).
+  The player's releases, impacts and hits ran a median 15–17 ms after their time (up to 33; recorder due time against
+  its host clock), because `Tick` ran on the beat. A cast was drawn 33 ms into its clip (applied at its frame's start)
+  and its damage with the visible contact or a beat later.
+- **Now.** Frames are as long as the time they cover; a client message's answers go in a 1 ms frame of their own,
+  ended at once (`Poe2FrameClock.Flush`); the frame loop wakes for the player's due work (`PlayerDueAt`) and runs it
+  alone (`DueTick`). The monsters stay on the beat (their leads are timed against its frames). Replayed on the session:
+  the answers' transit 25 → 7 ms median.
+- **To check live:** `hit_latency.py` on a new session against these numbers; the monsters' deferred damage in beat
+  frames an answer shortened.
 
 ## Held skill and a direction move — the player put forward and back (2026-11-30)
 
@@ -9632,6 +9896,114 @@ data; wave 67's numbers stand).
 3. Una → "Disenchant Items": a normal item is refused; a magic item shows one Transmutation Shard on her side; Accept
    gives it and closes the window. Note what the client's Disenchant panel sends if it is not `0xd3` / `0xd7`.
 4. With a boss spawned later: its quest item drops once; picking it up shows the quest tracker's change.
+
+## Wave 109 — the vendor economy: Merchant's tab listings and sales, unique prices, the Currency Exchange's protocol (2026-12-04)
+
+Static work on Steam build 26744644 (exe 78,442,840 bytes); nothing here is seen live. Code: `InstanceAsyncTradePoe2.cs`
+(messages), `InstanceSessionPoe2.Merchant.cs` (session), `Poe2MerchantLedger.cs`, `Item.Note` (`InstanceItems.cs`),
+`SavedItem.Note`, `Poe2Shops.ItemValue` (uniques), `Poe2Uniques.Unique.Gold`, `uniques.py` (`gold`); tests in
+`StashTabsPoe2Tests.cs`. Switch: **`Game_POE2_MERCHANT_SALES`** (on; `0` turns the local buyer off, listing stays).
+
+**Listing (the client's price dialog).** RTTI names the dialog `UI::Controls::InGame::AsyncTrade::PriceItemDialog`
+(show `0x140c89bf0`, OK/cancel callbacks stored at `+0x2e0` / `+0x320`) with three entry points, each a lambda:
+- `ShowForItemInInventoryThenMoveToStash` (`0x140c8e8b0`, lambda `0x140ca4df0` → `0x140c8eb00`) sends **C→S `0x1bc`**
+  (vtable `0x1434fc928`, writer `0x141f521e0`): u8 route, u8 (the source inventory's `+0x144` is 0x61), u32 BE item, wide
+  string note, u32 BE the Merchant's tab inventory, u8 x, u8 y. The source inventory is not sent; the server takes the
+  main inventory's item (the ids count per inventory, as `0x101`).
+- `ShowForExistingItemInStashTabInventory` (`0x140c8e800`, lambda `0x140ca4e60`) and `ShowForItemOnCursorAndPlace`
+  (`0x140c8e630`, lambda `0x140ca4fb0`, which then sends the place message `0x14211eac0`) send **C→S `0x1bb`** (vtable
+  `0x1434fc608`, writer `0x141f51ef0`): u8 route, u32 BE inventory, u32 BE item | (has note) << 31, wide string note
+  (always written; the catalogue's `2 1 4 4` missed the tail jump to `0x141d08330`).
+- The note: `0x140c8e390` trims the amount box (`+0x368`), refuses empty or "0", and `0x14176b9a0` writes
+  `"~b/o" + " " + amount + " " + code` (string pointer `0x142f7a770` → `0x1430ab270` "~b/o"; `0x1430ab260` is "~price"),
+  the code from **ItemNoteCode.dat** (`0x1408954e0`; 24 rows, CurrencyItem → CurrencyItems → BaseItemType: exalted,
+  divine, chaos, the greater / perfect tiers, alch, annul, regal, transmute, aug, chance, vaal, artificers,
+  fracturing-orb, mirror, wisdom; `InstanceAsyncTradePoe2.NoteCodes`).
+- The item carries it in its **Base component, flag bit 4** (reader `0x1425b17b0` at `0x1425b1bf2`: `0x1421d08f0`, u32
+  little-endian character count + UTF-16LE into Base `+0x60`, the field the dialog reads back), before bit 7's price
+  list. The server answers `0x1bb` / `0x1bc` with the item again (`0xde`: a new id with the note), saves it with the stash
+  (`SavedItem.Note`), and drops the note of an item taken out of a Merchant's tab (pick-up, Ctrl + click).
+- The ClientStrings the panel uses are in **ClientStrings2** (rows 240–271: AsyncTradeStashTabName "Shop",
+  AsyncTradeStashPanelSellerCurrencyStashName "Earnings", the Sales History texts), not ClientStrings.
+
+**Selling.** No other player buys here. The client's half of a sale is **S→C `0x2e1`** (factory case `0x142181721`, reader
+`0x14217c3f0`; stash manager `0x1420fd9b0` case `0x142101198`): u8 route, compact uint n, n records (`0x142187a40`:
+u64 raw, not used by the notification and not decoded; u32 BE price currency HASH32; u32 BE amount, clamped to the
+currency's stack size for display; u8 in this league; the sold item, u16 BE length + item data `0x1421fd340`), u8 new.
+New = 1 runs the listeners at stash manager `+0x9b0` (game UI `0x140fefeb0`, registered in `0x140fe08e0`: the sound and,
+per record, `0x140c86630`'s "Your {} has sold for {}." / "...in another league" from ClientStrings2 240–243, item name
+`0x140c85e60`, price "{amount}x <<itemvisual:...>> {name}" `0x140c860d0`) and appends to the Sales History when it is
+loaded (`+0x3eb1`, `0x14210b010`, listeners `+0x930`); new = 0 replaces the history (`0x142108c80`). The server's local
+buyer (ours: the client has no buyer) buys every listed item whose note parses at its price, when the character next
+enters an area (first tick) or at **`/merchant sell`**; the currency goes into the main inventory in stacks (a sale
+whose currency does not fit waits), the sale goes to the character's ledger (last 100, kept for the Gateway's
+lifetime) and out as `0x2e1` new. `/merchant` sends the history (`0x2e1` new = 0) before the panel.
+- **Open:** the Earnings tab. The client adds it itself (`0x1420fb8c0`: record type 0xcb, inventory 0xffffffff, `+0x3e` |= 3,
+  only when the trade list has a tab); its page `0x140ca8b80` listens to the main inventory set (`0x140c9ee40`: kinds
+  0 and 2 → game `+0x1b8`) through `OnInventoryAdded` `0x140caa640` (vtable `0x14311e6c0`). Which inventory it accepts is
+  not decoded (no Inventories row names it; "AsyncTradeStashInv" is a string without code references), so earnings
+  are not put there. The C→S of the Sales History button (`0x140b19110`), if any, is not found. The buyer's side
+  (secure, purchase: S→C `0x1bd`–`0x1c0`, `0x2e2`, `0x2e3`, the buy window's async-trade title, GameConstants
+  AsyncTradeGoldCostMultiplier / AsyncTradeWeaponGoldCostMultiplier read by `0x14265e150`, which this build's
+  GameConstants does not have) is not needed locally and not decoded.
+
+**Prices audited** (`0x1426fb140`, `0x1426fb8e0`, re-read in full):
+- **Uniques were wrong.** For rarity 3 (identified or not) the value is the base + **UniqueGoldPrices** Price of the item's
+  first name word (`0x1424ea630` table, `0x1406ade80` lookup by the Words row; "Unique item {} has no entry in
+  UniqueGoldPrices" / "Unique item without a name!" → the base alone), then quality. The server took the base alone.
+  UniqueGoldPrices has 582 rows (Name → Words, Price; 120 are 0; Kaom's Heart 43522, Bramblejack 9091). `uniques.py`
+  now writes `gold` per unique; `Poe2Shops.ItemValue` adds it.
+- Everything else matches: the mod list summed is the Mods component's explicit list (component `+0xb8` = magic
+  properties `+0x18` + `0xa0`), mod value `Value + base × BasePercent / 100` (`0x1426fb7d7`), the multipliers GameConstants
+  rows 60–63 and SellPriceMultiplier 58 (0.11). The sale price (`0x1426fb8e0`) is 0 for BaseItemTypes column 25, an item
+  class flag (`+0x102`), `0x1425b3810`, a quest item without `+0x78` and the item's `+0x29` / `+0x2a` bytes; ItemClasses
+  rows 66 / 71 (`0x1421fd900` returns row + 1: 0x43, 0x48; HeistContract, HeistBlueprint) sell for 1 each. The quality
+  adds a stat (`0x1fb8`) of the item's stats component to the Quality component's value; the server has none.
+- Buy prices stay the item's value (no buy multiplier in GameConstants, wave 71); the client only shows the server's
+  Base price list.
+
+**Vendor refresh and the gamble** are unchanged (wave 71): the client has no refresh rule and the gamble's odds and
+`0x2dd` stock accrual are not in the data.
+
+**The Currency Exchange (decoded, not built).** Wire ids on this build (code ids, `Poe2WireIds`, are 3 lower). Opening:
+S→C `0x98` kind `0x44` (dispatcher `0x142120660` case `0x1421219a3`, listeners `+0x700`); the window (`0x140d173b0`)
+then sends C→S `0x33b` until S→C `0x33c` arrives, and Place Order says "closed" (row 7752) until then.
+
+| Dir | Id | Layout after route | Where | Meaning |
+|---|---|---|---|---|
+| C→S | `0x33b` | — | `0x140d173b0`, `0x1406574e0` / writer `0x141f4c130` | the orders, please |
+| C→S | `0x343` | u32 lower hash, u32 higher hash | `0x140d17560`, `0x14030ef90` / `0x141f473a0` | market query for a pair |
+| C→S | `0x344` | u32 hash | `0x140d17560` / `0x14086ffd0` | the items tradable against one item |
+| C→S | `0x349` | u32 want hash | `0x140d17560` | the gold fee of the I Want item |
+| C→S | `0x33d` | u32 want hash, u32 have hash, u32 want amount, u32 have amount | `0x140d19310` → `0x14211c800` / `0x141f551c0` | place |
+| C→S | `0x33e` | u32 order | `0x140d19da0`, `0x140d1a010` | close (forfeits the gold) |
+| C→S | `0x340` | u32 order, u8 side (1 bought, 0 unspent), u8 single, u8 noCtrl, u8 x, u8 y | `0x140d1a0a0` → `0x14211c870` / `0x141f553f0` | collect |
+| S→C | `0x33c` | compact n, n × order, u8 slots | reader `0x142178580`, stash case `0x142101259` → `+0x6b0` → `0x140d15d00` | the orders; opens the exchange |
+| S→C | `0x346` | order, u8 | `0x142179080` → `+0x730` → `0x140d16190` | one order inserted / replaced / removed |
+| S→C | `0x347` | u32 lo, u32 hi, 2 × (compact n, n × {u16 a, u16 b, 8 raw stock}) | `0x142178c50` → `+0x7b0` → `0x140d16bf0` | the market (available, competing) |
+| S→C | `0x345` | u32 hash, compact n, n × u32 raw HASH32 | `0x142178eb0`, local player case `0x14211a380` | the item list |
+| S→C | `0x34a` | u32 hash, u32 fee, u8 flag | `0x141f4f790`, case `0x14211a398` | the fee: cost = amount × fee (flag 0) or ceil(amount ÷ fee) |
+| S→C | `0x34c` | u16 BackendErrors row + 1 | `0x141f47ee0` → `0x140d16e30` | an error (0x261 MarketDisabled: "closed") |
+| S→C | `0x34b` | — | stash case `0x142101346` → `+0x830` → `0x140fefd50` | "One of your Currency Exchange orders has been completed" |
+| S→C | `0x348` | u8 | stash case `0x14210153d` | slot count only |
+
+An order (reader `0x1421dc120`): 8 raw bytes, u32 id, wide string league, 4 raw bytes, u8 in this league, u32 want
+hash, u32 have hash, u32 have offered, u32 have left, u32 want received, u32 (`+0x40`, open), 2 × u16 (open), 2 × u16 the
+competing ratio, u8 status (0 Listed, 1/2 Completed, 3 Cancelled, 4 none). The client checks the amounts (1–999,999,
+each side of the reduced ratio ≤ 65,000) and warns above market by more than a tenth. The PC window never reads
+CurrencyExchange.dat's GoldPurchaseFee: the fee is whatever `0x34a` says (that the official server sends GoldPurchaseFee
+with flag 0 is an inference). **Not built:** there is no data for the market's liquidity (no table holds stocks or
+ratios; the official market is other players' orders), the order slot count is the server's, and two raw fields of the
+order are not decoded. A local exchange would have to invent its counterparty; left open. `Game_POE2_OPEN_SCREENS=1`
+still opens the empty window (Finn's CurrencyExchange option).
+
+**To check live** (`Game_POE2_TRACE=1`, a Merchant's tab bought, `/merchant`):
+1. Ctrl + click (or drag) an inventory item onto a Merchant's tab: the "Set Item Price" dialog; List Item sends `01BC ...`
+   (or `01BB` + a place for a drag); the item shows in the tab with its price. A "Buffer Underflow" on the `0xde` points at
+   the note (Base flag bit 4).
+2. Right-click a listed item: the dialog shows its price; changing it sends `01BB`.
+3. `/merchant sell`: the item leaves, the currency arrives, the notification "Your ... has sold for ..." shows and the
+   Sales History lists it. Log the C→S the Sales History and the Earnings tab send.
 
 ## Wave 72 — crafting: every orb, the quality currencies, sockets, essences, runes and omens (2026-11-29)
 

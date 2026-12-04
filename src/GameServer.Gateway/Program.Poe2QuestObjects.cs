@@ -38,6 +38,30 @@ partial class Program
         return added.Count == 0 ? objects : [.. objects, .. added];
     }
 
+    /// <summary>The server object types with the fallen Hooded One's controller (quest-objects.json's
+    /// HoodedMentorController) when Game_POE2_MENTOR_CONTROLLER is on (the default) and the quest objects are not merged
+    /// already: the controller only links him (Poe2MentorController), so it does not wait for Game_POE2_QUEST_OBJECTS.</summary>
+    static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Poe2WithControllerType(IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types)
+    {
+        if (!Poe2MentorController.Enabled || types.ContainsKey(Poe2MentorController.Controller)
+            || !Poe2QuestObjectTypes.Value.TryGetValue(Poe2MentorController.Controller, out var controller)) return types;
+        return new Dictionary<string, Poe2ServerObjects.ObjectType>(types, StringComparer.OrdinalIgnoreCase) { [controller.Id] = controller };
+    }
+
+    /// <summary>The objects without the quest blockers this server must not send (Poe2QuestBlocking): all of them with
+    /// Game_POE2_QUEST_BLOCKERS=0, and any whose unblock flag nothing here sets (the Grim Tangle's roots and the memorial
+    /// gate need the quest objects, the arena's exit gate the boss framework or Game_POE2_QUEST_KILLS=1).</summary>
+    static IReadOnlyList<Poe2Areas.PlacedObject> Poe2ServedBlockers(string remote, string area, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    {
+        bool on = Poe2QuestBlocking.Enabled;
+        var kept = objects.Where(o => !Poe2QuestBlocking.IsBlocker(o.Type)
+            || on && Poe2QuestBlocking.Openable(o.Type, Poe2QuestObjectsOn, Poe2Bosses.Enabled, Poe2QuestKillsOn)).ToList();
+        if (kept.Count != objects.Count)
+            Console.WriteLine($"[gateway] {remote} {area}: {objects.Count - kept.Count} quest blocker(s) not sent " +
+                              (on ? "(their unblock flag needs Game_POE2_QUEST_OBJECTS=1 / Game_POE2_BOSSES=1)" : "(Game_POE2_QUEST_BLOCKERS=0)"));
+        return kept.Count == objects.Count ? objects : kept;
+    }
+
     /// <summary>Game_POE2_TILE_NPCS (on unless "0"): the NPCs the level's tiles place, which no room line and so no
     /// capture holds: the Act 1 story glyphs of the camp (ClearfellPosting1 "Proclamation", Woods/Lumbermill/Encampment_01),
     /// the Grelwood (OldForestGlyph1 "Count's Sentencing", GrimtangleTransitionDown_02) and Root Hollow (GrimTangleGlyph1

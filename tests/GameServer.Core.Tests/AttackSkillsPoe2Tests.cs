@@ -176,6 +176,90 @@ public class AttackSkillsPoe2Tests
         Assert.Equal(100, ground.MonsterLife(0));
     }
 
+    // Lightning Arrow with its effect's id and release flags (gems.json, LightningArrowPlayer): its Projectiles row is known
+    // by name (CollisionCandidateRadius 1).
+    static readonly Poe2Gems.Gem RealLightningArrow = LightningArrow with
+    {
+        Effect = new Poe2Gems.Effect(524, "LightningArrowPlayer", 524, "lightning_arrow", "Lightning Arrow",
+            Sets: [new Poe2Gems.StatSet("LightningArrowPlayer", ["base_is_projectile", "projectile_uses_contact_position",
+                "projectile_uses_contact_direction", "check_for_targets_between_initiator_and_projectile_source"], new Dictionary<string, int>())]),
+    };
+
+    [Fact]
+    public void A_point_blank_arrow_starts_on_the_monster_between_the_player_and_the_bow()
+    {
+        // The monster in the next cell, the aim 20 cells on: the arrow's spawn (ahead of the player) is pulled back onto it.
+        var session = InWorld(Bow, RealLightningArrow, 100, (201, 200));
+        session.Handle(UseAt(GemId, 20, 0), 0);
+        session.Tick(1.5);
+        Assert.Equal(0, session.LastRelease!.Value.Release.Between);
+        Assert.Equal(92, session.MonsterLife(0));
+
+        // The same shot without the release geometry starts at the player's cell and flies on past a body of size 0
+        // only when it samples its cell; the old line had no corridor.
+        var old = InWorld(Bow, RealLightningArrow, 100, (201, 200));
+        old.ProjectileGeometry = false;
+        old.Handle(UseAt(GemId, 20, 0), 0);
+        old.Tick(1.5);
+        Assert.Null(old.LastRelease);
+    }
+
+    [Fact]
+    public void An_arrow_shot_at_the_players_own_cell_goes_the_way_the_clients_seed_turns_it()
+    {
+        var session = InWorld(Bow, RealLightningArrow, 100);
+        session.Handle(UseAt(GemId, 0, 0), 0);
+        session.Tick(1.5);
+        var moved = Poe2Projectiles.OwnCellAim((200, 200), new(InstanceSkillsPoe2.ServerActionSequence, 0, 0, 0, session.PlayerId));
+        var release = session.LastRelease!.Value.Release;
+        Assert.Equal(moved, release.AimCell);
+        var way = release.Target - release.Spawn;
+        var aimed = Poe2Projectiles.CentreOf(moved) - release.Origin;
+        Assert.True(way.X * aimed.X + way.Y * aimed.Y > 0.99f * way.Length * aimed.Length);
+    }
+
+    [Fact]
+    public void A_grenade_strikes_nothing_in_flight_and_bursts_at_the_aim_after_its_fuse()
+    {
+        // Explosive Grenade: Grenade + DetonatesAfterTime, a 3000 ms fuse, a 20-unit area (gems.json).
+        var grenade = Gem(5000, "Explosive Grenade", ["Attack", "RangedAttack", "Area", "Grenade", "DetonatesAfterTime", "Projectile"], null,
+            new(0, 0, [new(0, 20, Projectiles: 1, Flags: Poe2Gems.HitFlags.Projectile | Poe2Gems.HitFlags.Area)])) with
+        {
+            Effect = new Poe2Gems.Effect(5000, "ExplosiveGrenadePlayer", 5000, "explosive_grenade", "Explosive Grenade",
+                Sets: [new Poe2Gems.StatSet("ExplosiveGrenadePlayer", ["base_is_projectile"], new Dictionary<string, int> { ["base_skill_detonation_time"] = 3000 })]),
+        };
+        // One monster on the way (beyond the 2 m burst, 18.4 cells), one at the aim.
+        var session = InWorld(Bow, grenade, 100, (210, 200), (240, 200));
+        Assert.Equal(["01C8"], Ids(session.Handle(UseAt(GemId, 40, 0), 0)));
+        session.Handle(Release, 0);
+        for (double t = 0.05; t <= 3.0; t += 0.05) session.Tick(t);
+        Assert.Equal([100, 100], [session.MonsterLife(0), session.MonsterLife(1)]);   // still on its fuse
+        for (double t = 3.0; t <= 4.5; t += 0.05) session.Tick(t);
+        Assert.Equal(100, session.MonsterLife(0));
+        Assert.True(session.MonsterLife(1) < 100);
+    }
+
+    [Fact]
+    public void A_projectile_that_never_collides_lands_its_area_at_the_aim()
+    {
+        // Freezing Salvo: ProjectileNoCollision + GroundTargetedProjectile, a 12-unit area.
+        var salvo = Gem(5001, "Freezing Salvo", ["Attack", "Projectile", "RangedAttack", "Area", "ProjectileNoCollision", "GroundTargetedProjectile"], [6],
+            new(0, 0, [new(0, 12, Projectiles: 1, Flags: Poe2Gems.HitFlags.Projectile | Poe2Gems.HitFlags.Area)]));
+        var session = InWorld(Bow, salvo, 100, (205, 200), (220, 200));
+        session.Handle(UseAt(GemId, 20, 0), 0);
+        session.Handle(Release, 0);
+        for (double t = 0.05; t <= 2; t += 0.05) session.Tick(t);
+        Assert.Equal(100, session.MonsterLife(0));
+        Assert.True(session.MonsterLife(1) < 100);
+    }
+
+    [Fact]
+    public void An_attack_projectile_flies_at_its_rows_speed()
+    {
+        Assert.Equal(5400 / InstanceSessionPoe2.UnitsPerCell, InstanceSessionPoe2.AttackProjectileSpeed("LightningArrowPlayer"), 6);
+        Assert.Equal(InstanceSessionPoe2.ProjectileCellsPerSecond, InstanceSessionPoe2.AttackProjectileSpeed("Lightning Arrow"), 6);
+    }
+
     [Fact]
     public void A_piercing_projectile_goes_through_every_monster_on_its_line()
     {
