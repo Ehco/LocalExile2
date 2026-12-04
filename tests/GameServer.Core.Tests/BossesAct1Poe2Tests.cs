@@ -317,9 +317,13 @@ public class BossesAct1Poe2Tests
     [Fact]
     public void Beiras_Feed_raises_wolves_without_damage()
     {
+        // Its summon is its own (the GeometryTrigger row's points, else one wolf per contact) and it hits nothing: no
+        // shape the framework resolves, the wolves as its variety (the pick waits for one kept back).
         var feed = Act1BossScripts.BeiraScript.Phases[1].Moves.Single(m => m.Effect == "GTCarrionCroneWolfSummon");
-        Assert.Equal(BossShape.Summon, feed.Shape);
-        Assert.Null(feed.Use);
+        Assert.Equal(BossShape.Nothing, feed.Shape);
+        Assert.Equal(Act1BossScripts.BeiraWolf, feed.Variety);
+        Assert.NotNull(feed.Use);
+        Assert.NotNull(feed.OnSummoned);
     }
 
     [Fact]
