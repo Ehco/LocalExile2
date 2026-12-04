@@ -208,6 +208,18 @@ public sealed class MonsterWalk
         (Drift, _driftAt) = (0, (x, y));
     }
 
+    /// <summary>Moves the estimate in a straight line from where it is at <paramref name="now"/> to <paramref name="cell"/>,
+    /// arriving at <paramref name="arrive"/>, walking nowhere (no message: the client's own action moves the object, a
+    /// boss's leap: <see cref="Protocol.Instance.BossBodyMovesPoe2"/>).</summary>
+    public void Glide((int X, int Y) cell, double now, double arrive)
+    {
+        TrackDrift(now);
+        var (x, y) = Position(now);
+        (_fromX, _fromY, To, Start, Arrive, Walking) = (x, y, cell, now, Math.Max(now, arrive), false);
+        _plans.Clear();
+        _driftAt = (x, y);
+    }
+
     /// <summary>Puts the estimate on <paramref name="cell"/> at once, walking nowhere (no message; the caller sends any).</summary>
     public void Place((int X, int Y) cell, double now)
     {
