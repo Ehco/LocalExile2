@@ -42,6 +42,17 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The build planner's `0x2ef` (wave 101) and the death panel's other buttons (wave 107) are not handled.
 - **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
 
+### PoE2: hit latency, live check (Steam build 26744644)
+
+- **Known:** the client plays the server's messages by frames, at the frame's start; the Gateway now ends frames as
+  long as they last, around each answer and the player's due work ([poe2-hit-latency.md](../docs/poe2-hit-latency.md)).
+- **Start:** a live session with `Game_POE2_TRACE=1`, the recorder and `poe2-hit-timing.js`, then
+  `scripts/re/poe2/hit_latency.py` against the 2026-12-01 numbers; watch the monsters' deferred damage
+  (`DeferredDamageLeadSeconds`) in beat frames shortened by an answer.
+  Then the target audit (§5) on the current build, and attack projectiles in flight at their touch time instead of the
+  beat's step.
+- **Done when:** the live "after" is measured, and the server's hits are drawn with the client's own contact.
+
 ## 2. The world
 
 ### Every area's layout at seed 1
