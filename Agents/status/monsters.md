@@ -100,7 +100,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   (PORTING-POE2.md, "The client's monster path search"; `Game_POE2_MONSTER_CLIENT_PATH`, on; not seen live): the
   client's path search (`0x141edeb10`, a jump-point search with PoE1's A* behind it, `Poe2Pathfinder`) ported and
   matched path for path against the client's code run under an emulator, re-pathed every 0.25 s to the Move's aim,
-  round the player's and the minions' bodies, standing at a short path's end.
+  round the player's and the minions' bodies, standing at a short path's end. Monsters are not bodies to each other:
+  the client draws them overlapping (tracked Rotting Guards on one cell while walking; replaying the 2026-12-01 log with
+  them as bodies moves the estimates further from the client), so wave 85's separation and routing round bodies
+  (`Game_POE2_MONSTER_CROWD`) are removed (PORTING-POE2.md, "Monster bodies on the client"). The client code's own body
+  rule is ported behind `Game_POE2_MONSTER_BODIES=1` (off) until it is known why the client skips them.
 - PoE2 monster melee swings start on the client's own walk-in range test (PORTING-POE2.md, "The client's walk-in range
   test"; `Game_POE2_MONSTER_CLIENT_REACH`, on; unit-tested and checked on the 2026-12-01 log, not seen live): whole
   cells, the two bodies' sizes (the player 0/4/3, a monster its ObjectSize), MinimumAttackDistance and
@@ -154,8 +158,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Transitionable carries their aggro sound step it on aggro.
   Monsters are light- and heavy-stunned by the game data's rules; the `0x1fc` animation and player stun are behind
   `Game_POE2_STUN=1`.
-  Monster bodies, routing round them, a drift bound, a resync and body-edge melee reach are written and off by default
-  (`Game_POE2_MONSTER_CROWD=1`, `Game_POE2_MONSTER_BODY_REACH=1`, `Game_POE2_MONSTER_RESYNC`).
+  A drift bound, a resync and body-edge melee reach are written and off by default (`Game_POE2_MONSTER_BODY_REACH=1`,
+  `Game_POE2_MONSTER_RESYNC`).
   Monster hits land on the clip the client plays: the plain melee of an attack without an Animation is timed by its
   `Melee` clip (177 of 250 melee varieties were clock gaps before), and a swing timed by its clip's `contact` event or
   by its damage pattern's sweep (Circle, Cone with or without a width, Forward Rectangle: the Rotting Wolf, Bone

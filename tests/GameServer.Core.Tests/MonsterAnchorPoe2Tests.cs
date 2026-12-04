@@ -35,8 +35,7 @@ public class MonsterAnchorPoe2Tests
     {
         var walk = new MonsterWalk(100, 100, 10);
         walk.Go((110, 100), 0);
-        walk.Tick(1);   // stopped at (110, 100)
-        walk.Displace((111, 100), 1);
+        walk.Tick(1);   // stopped at (110, 100), 10 cells walked
         Assert.True(walk.Drift > 0);
 
         walk.Anchor((104, 98), 2);
