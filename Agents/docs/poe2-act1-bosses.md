@@ -39,7 +39,7 @@ clip plays; what the skill triggers is not delivered), **gap**.
 |---|---|---|---|---|
 | SwollenMillerMeleeCombo2 / Slap / Backhand / TrampleCombo | `melee` (DoubleStrike, HeavyStrike, Backstab, DualStrike) | action | melee at the clip's contact (TrampleCombo a 15-cell circle round him) | built |
 | SwollenMillerSlam | `geometry_attack`, GroundSlam (slam_01 contact 1803 ms), melee_range_+ 45 | action | a 45 × 6 line | built, ours (shape) |
-| SwollenMillerChargeNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69 | body move | a line hit; the boss is not moved | gap: ShieldCharge's distance is not decoded (its speed `0x141a7ee30` is) |
+| SwollenMillerChargeNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69 | body move | a line hit; the boss is not moved | gap: ShieldCharge's end is decoded (the player's cell + the extra, "Body moves"), its timing and collision stop are not |
 | TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: TableCharge not decoded |
 | GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry) | built (10 adds) |
 | Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours |
@@ -190,9 +190,14 @@ reads. The event names are matched by their hash (FNV-1, folded `(h >> 16 ^ h) |
 - **Record stats**: the client reads these stats from the skill's Actor record only, so a boss skill of these classes
   carries its `leap_slam_minimum_distance`, `skill_maximum_travel_distance`, `walk_emerge_extra_distance` and
   `teleport_additional_distance_between_self_and_target` (`BossBodyMovesPoe2.RecordStats`).
-- **Not decoded**: ShieldCharge (registered `0x141477c1a`, factory `0x14147adb0`, vtable `0x143230c68`; the speed
-  `0x141a7ee30` = the actor's speed × (1 + `movement_velocity_+permyriad` / 10000) × the action speed, the distance
-  and `shield_charge_extra_distance`'s use not found), TableCharge (`0x141477be7`, factory `0x14147acb0`; the Miller's
+- **Not decoded**: ShieldCharge (registered `0x141477c1a`, factory `0x14147adb0`, vtable `0x143230c68`). Its target:
+  `0x141c7bc20` keeps the start cell (+0x180 → +0x470) and, when `shield_charge_extra_distance` (`0x1c6`) is not 0,
+  moves the action's target cell (+0x150) on along the line by that many cells (the vector × max(0, (extra + d) / d),
+  `0x14016cb70`): the Miller's Near / MediumNear / Far charges end 0 / 25 / 50 cells past the player's cell. Its speed
+  `0x141a7ee30` = (`movement_velocity_+permyriad` + a per-clip constant) / 10000 × the action speed × the actor's
+  `+0x550`, the constants chosen by the charge clip set's name (`0x141c7e1f0`: 525.8, 819.7, 447 …); when the charge
+  starts moving, how a hit stops it (`SetupCollisionCallback`) and what a monster without an Animation plays are not
+  decoded, so the server does not follow it. TableCharge (`0x141477be7`, factory `0x14147acb0`; the Miller's
   and Geonor's charge loops carry a `movespeed_<n>u` event), MinotaurBurrow (`0x1414781d3`), LeapSlam
   (`0x141477c4d`), Transform (`0x1413ebcde`), and the clips' MoveEvents (`MoveEventType` in the `.ao`, `position` in
   units over `time`–`end_time`; the `.ao` reader's case at `0x141d4ec91`): the empty actions that move by their clip
