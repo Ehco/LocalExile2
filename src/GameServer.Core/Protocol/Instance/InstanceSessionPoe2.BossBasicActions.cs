@@ -73,7 +73,16 @@ public sealed partial class InstanceSessionPoe2
             : phaseBefore > 0 ? BossBasicActionsPoe2.ForReset(_monsters[i].VarietyId) : null) is { } action
             ? PlayBasicAction(i, action, now, 0) : [];
 
-    // A dormant monster woken (from WakeDormant): its Emerge when its type has one.
+    // A dormant monster woken (from WakeDormant): its Emerge when its type has one, busy for the Emerge clip its ACT names
+    // when the data times it (the Putrid Wolf's transform_to_corrupted_wolf_01, 6.8 s; the treant's morph_01, 10.5 s), else
+    // BasicActionSeconds.
     private IEnumerable<byte[]> WakeBasicAction(int k, double now) =>
-        BossBasicActionsPoe2.Declares(_monsters[k].VarietyId, "Emerge") ? PlayBasicAction(k, "Emerge", now, BasicActionSeconds) : [];
+        BossBasicActionsPoe2.Declares(_monsters[k].VarietyId, "Emerge")
+            ? PlayBasicAction(k, "Emerge", now, EmergeSeconds(k))
+            : [];
+
+    /// <summary>How long the k-th monster's Emerge keeps it busy: its ACT's Emerge clip (animation-clips.json), else
+    /// <see cref="BasicActionSeconds"/>.</summary>
+    internal double EmergeSeconds(int k) =>
+        AnimationClips.KeyLengthMs(_monsters[k].VarietyId, "Emerge") is int ms and > 0 ? ms / 1000.0 : BasicActionSeconds;
 }
