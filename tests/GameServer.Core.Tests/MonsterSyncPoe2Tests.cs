@@ -4,8 +4,8 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>Monster position sync (PORTING-POE2.md, wave 85): the bodies, the drift bound, the resync and the
-/// body-edge melee reach.</summary>
+/// <summary>Monster position sync (PORTING-POE2.md, wave 85): the drift bound, the resync and the body-edge melee
+/// reach. The bodies are the client's now: MonsterBodiesPoe2Tests.</summary>
 public class MonsterSyncPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -22,7 +22,7 @@ public class MonsterSyncPoe2Tests
         var monsters = at.Select(c => new Poe2Monster(variety.Id, 1736, 2,
             new MonsterObjectPoe2(c.X, c.Y, 20, MonsterObjectPoe2.BaseComponents), variety, null, attack)).ToArray();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5800, Skills: WarriorSkills),
-            walkable: (_, _) => true, monsters: monsters, random: new Random(1)) { MonsterCrowdEnabled = true };
+            walkable: (_, _) => true, monsters: monsters, random: new Random(1));
         setup?.Invoke(session);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -44,96 +44,15 @@ public class MonsterSyncPoe2Tests
     }
 
     [Fact]
-    public void A_walker_inside_a_standing_body_is_pushed_to_its_edge()
-    {
-        var crowd = new MonsterCrowd([new(0, 10, 10, 2, Movable: true), new(1, 12, 10, 2)]);
-
-        var to = crowd.Separate(0, 10, 10, 2);
-
-        // Touching is 4 less the tolerance apart: all of the push on the walker, away from the other's centre.
-        Assert.Equal((8.5, 10.0), to);
-        Assert.Null(crowd.Separate(0, 8.5, 10, 2));
-    }
-
-    [Fact]
-    public void Two_walkers_inside_each_other_take_half_the_push_each_and_coincident_ones_part_along_x()
-    {
-        var crowd = new MonsterCrowd([new(0, 10, 10, 2, true), new(1, 10, 10, 2, true)]);
-
-        var first = crowd.Separate(0, 10, 10, 2)!.Value;
-        var second = crowd.Separate(1, 10, 10, 2)!.Value;
-
-        Assert.Equal((8.25, 10.0), first);
-        Assert.Equal((11.75, 10.0), second);
-    }
-
-    [Fact]
-    public void A_push_onto_a_wall_is_shortened_or_left_out()
-    {
-        var crowd = new MonsterCrowd([new(0, 10, 10, 2, true), new(1, 12, 10, 2)]);
-
-        Assert.Equal((9.25, 10.0), crowd.Separate(0, 10, 10, 2, (x, _) => x >= 9));   // 8.5 is a wall, half the push is not
-        Assert.Null(crowd.Separate(0, 10, 10, 2, (x, _) => x >= 11));
-    }
-
-    [Fact]
-    public void A_route_goes_round_a_body_but_not_round_the_one_it_goes_for()
-    {
-        // A body on the straight line from (0, 0) to (30, 0).
-        var crowd = new MonsterCrowd([new(0, 0, 0, 1), new(1, 10, 0, 2), new(InstanceSessionPoe2.PlayerBodyKey, 30, 0, 1)]);
-        var open = (Func<int, int, bool>)((_, _) => true);
-
-        var around = crowd.Walkable(open, 0, 0, 0, 1, ignore: InstanceSessionPoe2.PlayerBodyKey);
-        var route = GridPath.Route(around, (0, 0), (30, 0), 2);
-
-        Assert.False(around(10, 0));
-        Assert.True(around(28, 0));                                   // the player's body does not block the way to it
-        Assert.All(route, c => Assert.True(Apart(c, (10, 0)) >= 2.5));
-        Assert.NotEqual(0, GridPath.Next(around, (0, 0), (30, 0), 2).Y);
-        // Bodies it already overlaps and bodies out of sight do not block.
-        Assert.Same(open, new MonsterCrowd([new(1, 1, 0, 2), new(2, 40, 0, 2)]).Walkable(open, 0, 0, 0, 1));
-    }
-
-    [Fact]
-    public void Drift_grows_with_the_walk_and_the_pushes_and_a_sync_clears_it()
+    public void Drift_grows_with_the_walk_and_a_sync_clears_it()
     {
         var walk = new MonsterWalk(0, 0, 10);
         walk.Go((100, 0), 0);
         walk.Go((100, 0), 2);                                 // 20 cells walked
 
         Assert.Equal(20 * MonsterCrowd.SpeedTolerance, walk.Drift, 6);
-        walk.Displace((20, 3), 2);
-        Assert.Equal(1 + 3, walk.Drift, 6);
-        // Still walking to (100, 0) at 10 cells/s from where it was pushed.
-        Assert.True(walk.Walking);
-        Assert.Equal(2 + Math.Sqrt(80 * 80 + 9) / 10, walk.Arrive, 6);
         walk.Synced(3);
         Assert.Equal(0, walk.Drift);
-    }
-
-    [Fact]
-    public void A_pack_spawned_in_one_cell_does_not_stay_stacked()
-    {
-        var session = InWorld(null, (230, 200), (230, 200), (230, 201));
-
-        for (double t = 0; t <= 2; t += 0.05) session.Tick(t);
-
-        var p = Enumerable.Range(0, 3).Select(i => session.MonsterPosition(i, 2)).ToArray();
-        double apart = 2 + 2 - MonsterCrowd.Tolerance - 0.6;   // touching, less the estimates' walk since the last push
-        Assert.True(Apart(p[0], p[1]) >= apart, $"{p[0]} {p[1]}");
-        Assert.True(Apart(p[0], p[2]) >= apart, $"{p[0]} {p[2]}");
-        Assert.True(Apart(p[1], p[2]) >= apart, $"{p[1]} {p[2]}");
-    }
-
-    [Fact]
-    public void Without_the_crowd_the_pack_walks_through_each_other_as_before()
-    {
-        var session = InWorld(s => s.MonsterCrowdEnabled = false, (230, 200), (230, 200));
-
-        for (double t = 0; t <= 1; t += 0.05) session.Tick(t);
-
-        // Only the decisions' stagger (a quarter of a second, 1.75 cells) keeps them apart: closer than touching.
-        Assert.True(Apart(session.MonsterPosition(0, 1), session.MonsterPosition(1, 1)) < 2.5);
     }
 
     [Fact]

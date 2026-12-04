@@ -73,13 +73,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The estimate walks at the client's rolled speed (the status's monster walk speed entry).
   Still missing are the client's monster controller (its own re-paths, frozen far monsters) and the 5–50 ms until the
   client applies an order ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
-- **PoE2 monster position sync** (PORTING-POE2.md wave 85): bodies, routing round them, a drift bound, a resync and
-  body-edge reach are written and off by default.
-  Measure them live (`track_monsters.py` with `Game_POE2_MONSTER_CROWD=1`, then body reach and resync), then turn on
-  what helps.
-  The crowd's circle radii and its routing round other monsters are not the client's: its path search leaves the
-  mover's own team out and stamps only enemies as rings (PORTING-POE2.md, "The client's monster path search"); the
-  crowd could take that rule. Knockback is not sent yet.
+- **PoE2 monster position sync** (PORTING-POE2.md wave 85): a drift bound, a resync and body-edge reach are written
+  and off by default.
+  Measure them live (`track_monsters.py`, body reach and resync), then turn on what helps.
+  Find why the client draws monsters overlapping although its code makes a `blocking` monster (Monster.ot) a body to
+  every other (PORTING-POE2.md, "Monster bodies on the client", *Open*); then decide `Game_POE2_MONSTER_BODIES`
+  (off) on a fresh `track_monsters.py` record of a pack.
+  Knockback is not sent yet.
   Check the walk on the client's paths live (`Game_POE2_MONSTER_CLIENT_PATH`, on): `scripts/re/frida/poe2-move-path.js`
   logs every client path, stop and re-path per monster, to compare with the server's `path` trace lines; settle with it
   the layer and the Pathfinding bytes taken as 0, and that a monster's attack-distance stats are its MonsterVarieties
