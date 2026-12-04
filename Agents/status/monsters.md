@@ -176,7 +176,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   larva's shell, Beira's shards): the client reads a skill's stats from its Actor record only, and with none the volley's
   count was 0; a projectile or mortar skill's record now carries its stat set and projectile count
   (`Game_POE2_PROJECTILE_SKILL_STATS`, on), unit-tested, not yet seen live (PORTING-POE2.md, "Why no monster projectile
-  was drawn").
+  was drawn"). The same held for every geometry skill (slams, cones, waves of monsters and bosses): with no
+  `skill_behaviour_variation` in its record the client drew the GeometryAttack row whose Id is 0. Geometry records now
+  carry their stat set, row and area factor (`Game_POE2_GEOMETRY_SKILL_STATS`), and the server hits in the row's own
+  shape (circle, sector, rectangle, ring sector, placed from the caster or the target and expanding in the client's
+  steps), not a default 11-cell circle at the target or a script's guess (`Game_POE2_GEOMETRY_HITS`; needs bosses.json and
+  monster-skills.json regenerated); unit-tested, not yet seen live (PORTING-POE2.md, "GeometryAttack and GeometrySpell:
+  the record and the shape").
   Monster mods: resistances, hexproof, the rarity's curse and slow shares and stun threshold act; with
   `Game_POE2_MONSTER_MODS=1` the allied auras, grounds on death and trails roll and act, and the magic and rare glow
   and a rare's size are sent.

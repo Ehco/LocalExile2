@@ -39,8 +39,17 @@ namespace GameServer.Core.World;
 /// <c>number_of_additional_projectiles</c>; its calculator is not decoded), so a skill with additional projectiles fires
 /// its base count.
 /// </para>
+/// <para>
 /// Only for the skills whose action fires projectiles (the calculator's rule above, or the MonsterMortar classes);
 /// <c>Game_POE2_PROJECTILE_SKILL_STATS=0</c> sends none, as before.
+/// </para>
+/// <para>
+/// The geometry kinds (<see cref="GeometryKinds"/>) carry the same (stat set, flags, the three GrantedEffects columns):
+/// their action finds its Geometry row by <c>skill_behaviour_variation</c> and reads <c>geometry_attack_arc_angle</c>
+/// (0x1419a0090) and its area factor <c>total_skill_area_of_effect_radius_+%_including_final</c> (0x14197cec0) from the
+/// record, so a record without them drew every slam, cone and wave with the GeometryAttack row whose Id is 0 (PORTING-POE2.md,
+/// "GeometryAttack and GeometrySpell: the record and the shape"). <c>Game_POE2_GEOMETRY_SKILL_STATS=0</c> sends none.
+/// </para>
 /// </summary>
 public static class Poe2SkillRecordStats
 {
@@ -65,15 +74,75 @@ public static class Poe2SkillRecordStats
         return Value(stats, flags, "lightning_strike_base_number_of_projectiles_per_power_charge") != 0 ? Math.Max(0, b) : Math.Max(1, b);
     }
 
-    /// <summary>The record stats of a skill (empty unless it fires projectiles or is a mortar, or when off).
-    /// <paramref name="skillId"/>, <paramref name="artVariation"/> and <paramref name="hitEffect"/> are GrantedEffects
+    /// <summary>Whether geometry skills' records carry their stats (env <c>Game_POE2_GEOMETRY_SKILL_STATS</c>, on unless
+    /// "0"; PORTING-POE2.md, "GeometryAttack and GeometrySpell: the record and the shape").</summary>
+    public static bool GeometryEnabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_GEOMETRY_SKILL_STATS") != "0";
+
+    /// <summary>
+    /// The ActiveSkills kinds whose client action finds its row by the record's <c>skill_behaviour_variation</c> (stat
+    /// 0x1733) in a Geometry table: ActionTypes 241 "GeometryAttack" / 242 "GeometrySpell" (the Geometry class, creator
+    /// 0x14147e330, the row lookup at 0x141999054, GeometryAttack), 297 "GeometryTrigger" (creator 0x1413fbfa0, its lookup
+    /// at 0x1413fc0ef), 292 / 293 "GeometryProjectiles(Attack)" and 366 / 367 "GeometryMortars(Attack)". Without the stat
+    /// every one of them reads the row whose Id is 0, whatever the skill.
+    /// </summary>
+    public static readonly IReadOnlySet<string> GeometryKinds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "geometry_attack", "geometry_spell", "geometry_spell_channelled", "geometry_attack_channelled", "geometry_trigger",
+        "geometry_trigger_attack", "geometry_projectiles_attack", "geometry_projectiles_spell",
+        "geometry_projectiles_attack_channelled", "geometry_mortars_spell", "geometry_mortars_attack",
+    };
+
+    /// <summary>
+    /// <c>total_skill_area_of_effect_+%_including_final</c> as the client's calculator <c>0x1422e7b50</c> (registered at
+    /// <c>0x1400a5100</c>) makes it: round((100 + skill_area_of_effect_+%) × max(0, (100 + skill_area_of_effect_+%_final) /
+    /// 100) − 100), in single precision, rounded half away from zero. skill_area_of_effect_+% is the virtual sum of
+    /// <c>0x1422e5410</c>, which adds <c>base_skill_area_of_effect_+%</c> as it is (<c>0x1422e690a</c>); its other terms are
+    /// stats no monster skill's set has.
+    /// </summary>
+    public static int TotalAreaPercent(IReadOnlyDictionary<string, int>? stats, IReadOnlyCollection<string>? flags)
+    {
+        float more = MathF.Max(0, (Value(stats, flags, "skill_area_of_effect_+%_final") + 100) / 100f);
+        return RoundAway((Value(stats, flags, "base_skill_area_of_effect_+%") + 100) * more - 100);
+    }
+
+    /// <summary>
+    /// <c>total_skill_area_of_effect_radius_+%_including_final</c>, the Geometry action's area factor (<c>0x14197cec0</c>:
+    /// (100 + it) / 100), as the client's calculator <c>0x1422e7c70</c> (registered at <c>0x1400a5160</c>) makes it:
+    /// round(isqrt(100 × max(0, 100 + <see cref="TotalAreaPercent"/>)) (<c>0x141979980</c>) × max(0, (100 +
+    /// active_skill_area_of_effect_radius_+%_final) / 100) × max(0, (100 + blight_tower_skill_area_of_effect_radius_+%_final)
+    /// / 100) − 100).
+    /// </summary>
+    public static int TotalAreaRadiusPercent(IReadOnlyDictionary<string, int>? stats, IReadOnlyCollection<string>? flags)
+    {
+        int area = Math.Max(0, TotalAreaPercent(stats, flags) + 100);
+        float blight = MathF.Max(0, (Value(stats, flags, "blight_tower_skill_area_of_effect_radius_+%_final") + 100) / 100f);
+        float radius = MathF.Max(0, (Value(stats, flags, "active_skill_area_of_effect_radius_+%_final") + 100) / 100f);
+        return RoundAway(ISqrt((uint)area * 100) * radius * blight - 100);
+    }
+
+    // 0x141979980: the integer square root (floor).
+    static uint ISqrt(uint n)
+    {
+        uint r = (uint)Math.Sqrt(n);
+        while (r * r > n) r--;
+        while ((r + 1) * (r + 1) <= n) r++;
+        return r;
+    }
+
+    // The calculators' rounding: x − ½ below 0, else x + ½, truncated (cvttss2si).
+    static int RoundAway(float x) => (int)(x < 0 ? x - 0.5f : x + 0.5f);
+
+    /// <summary>The record stats of a skill (empty unless it fires projectiles, is a mortar or a geometry kind, or when
+    /// off). <paramref name="skillId"/>, <paramref name="artVariation"/> and <paramref name="hitEffect"/> are GrantedEffects
     /// +0x9b / +0x9f / +0xa3; <paramref name="mortarVariation"/> is monster-skills.json's mortar row (the skill's
-    /// skill_behaviour_variation, else its SkillID), for a file written before "skillId".</summary>
+    /// skill_behaviour_variation, else its SkillID), for a file written before "skillId". A geometry skill also carries
+    /// <see cref="TotalAreaPercent"/> and <see cref="TotalAreaRadiusPercent"/> when not 0 (its area factor).</summary>
     public static IReadOnlyList<(uint Key, int Value)> For(string active, IReadOnlyDictionary<string, int>? stats,
         IReadOnlyCollection<string>? flags, int skillId = 0, int artVariation = 0, int hitEffect = 0, int? mortarVariation = null)
     {
         bool fires = FiresProjectiles(stats, flags);
-        if (!Enabled || !(fires || MortarKinds.Contains(active))) return [];
+        bool geometry = GeometryEnabled && GeometryKinds.Contains(active);
+        if (!(Enabled && (fires || MortarKinds.Contains(active)) || geometry)) return [];
         var keys = Poe2SkillStatKeys.ByName;
         var list = new List<(uint Key, int Value)>();
         var seen = new HashSet<uint>();
@@ -87,10 +156,15 @@ public static class Poe2SkillRecordStats
         if (behaviour != 0) Add("skill_behaviour_variation", behaviour);
         if (artVariation != 0) Add("skill_art_variation", artVariation);
         if (hitEffect != 0) Add("damage_hit_effect_index", hitEffect);
-        if (fires)
+        if (fires && Enabled)
         {
             Add("skill_fires_projectiles", 1);
             Add("virtual_base_number_of_projectiles", VirtualBaseNumberOfProjectiles(stats, flags));
+        }
+        if (geometry)
+        {
+            if (TotalAreaPercent(stats, flags) is int area and not 0) Add("total_skill_area_of_effect_+%_including_final", area);
+            if (TotalAreaRadiusPercent(stats, flags) is int radius and not 0) Add("total_skill_area_of_effect_radius_+%_including_final", radius);
         }
         return list;
     }

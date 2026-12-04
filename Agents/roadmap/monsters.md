@@ -53,8 +53,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Boss hits on the player with each move's own damage type and ailments (wave 92 uses the variety's; wave 89 records
   them in the audit's `--json`), and the ground damage over time of the vomit and breath moves; the six `UNSURE` moves
   of `boss_skill_audit.py`; PoB floors the monster damage table before the multiplier, we do not.
-  Regular monster skills: multi-projectile spreads, cones and lasers (circles today), curses on the player, the Vile
-  Hag's revive, the ranged larva's `multistage` 2 (mobile after emerging?).
+  Regular monster skills: multi-projectile spreads and lasers (circles today; the Geometry-class cones, lines and rings
+  take their rows' shapes, PORTING-POE2.md "GeometryAttack and GeometrySpell: the record and the shape"), curses on the
+  player, the Vile Hag's revive, the ranged larva's `multistage` 2 (mobile after emerging?).
+  Geometry skills, after regenerating bosses.json and monster-skills.json: see live that the client now draws each
+  slam's own row (`Game_POE2_GEOMETRY_SKILL_STATS`) and that the hits match it (`Game_POE2_GEOMETRY_HITS`); the timer
+  that advances an expansion's bands (functor `0x143403d48`), the contact locator of origins 3 / 10 (the caster's cell
+  today), GeometryAttack shape 5 (four rows) and the monster's own area mods in the area factor remain.
   Monster mods: monster energy shield, the enemy auras and the other daemon mods (beacons, volatile plants, mana
   siphon, healing nova …), the grounds' client build-up art.
   Strongboxes with their monster waves (wave 68 leaves them out).

@@ -29,7 +29,9 @@
       to a MiscAnimated HASH32 (DELAYED_BLAST_ART below). Its .ao's default clip "animate" gives the detonation (its
       `contact`) and the length; MiscAnimated column 4 the radius the art is drawn for (world units);
     - "trigger" (geometry_trigger), "spawn" (spawn_object), "beam" (trigger_beam): the skill's GeometryTrigger,
-      SpawnObject and TriggerBeam rows as spawned_objects.py decodes them (the objects the server creates).
+      SpawnObject and TriggerBeam rows as spawned_objects.py decodes them (the objects the server creates);
+    - "geometry" (geometry_attack, geometry_spell, geometry_spell_channelled): the skill's GeometryAttack row as
+      geometry_attacks.py decodes it (the shape the client collects its targets in; the server's hit test).
 
 
 The MonsterVarieties AISFile names the monster's AI script (.ais); those files are not in the bundles (wave 45), so use
@@ -46,6 +48,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))   # ot_components.py (scripts/re), for spawned_objects
 import dat  # noqa: E402
 import spawned_objects  # noqa: E402
+import geometry_attacks  # noqa: E402
 from bosses import record_variations  # noqa: E402
 
 OUT = os.environ.get("POE2_MONSTER_SKILLS_OUT") or os.path.join(REPO, "data", "poe2", "monster-skills.json")
@@ -222,6 +225,9 @@ def main():
             out["spawn"] = so
         if a == "trigger_beam" and (tb := spawned_objects.trigger_beam(e["SkillID"])) is not None:
             out["beam"] = tb
+        # The shape the client's Geometry action collects its targets in (geometry_attacks.py): the server's hit test.
+        if a in geometry_attacks.KINDS and (g := geometry_attacks.geometry_attack(e["SkillID"])) is not None:
+            out["geometry"] = g
         if re.search(r"OnDeath|DeathExplode", e["Id"]):
             out["role"] = "death"
         elif "animation" not in out and a not in SELF_STARTED:

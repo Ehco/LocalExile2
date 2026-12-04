@@ -49,8 +49,12 @@ public sealed class Poe2MonsterSkills
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, string Role = "move", string[]? Parts = null, ShotData? Projectile = null, SpellData? Spell = null,
         SummonData? Summon = null, ReleasedData? Released = null, int SkillId = 0, int ArtVariation = 0, int HitEffect = 0,
-        GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null)
+        GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null,
+        GeometryAttackData? Geometry = null)
     {
+        /// <summary>Its GeometryAttack shape as the server tests it (scripts/re/poe2/geometry_attacks.py), else null.</summary>
+        public GeometrySkill? GeometryShape => GeometrySkill.Of(Id, Geometry, Stats, Flags);
+
         /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>; a mortar's shell
         /// row from <see cref="ShotData.Mortar"/> in a file written before SkillId).</summary>
         public IReadOnlyList<(uint Key, int Value)> RecordStats() =>
@@ -63,7 +67,7 @@ public sealed class Poe2MonsterSkills
 
         /// <summary>The same as a boss skill (the ground helpers take one).</summary>
         public Poe2Bosses.Skill AsBossSkill() => new(Effect, Id, Active, CastMs, Levels, Animation, CooldownMs, Multiplier, Stats, Flags, Minion,
-            SkillId: SkillId, ArtVariation: ArtVariation, HitEffect: HitEffect);
+            SkillId: SkillId, ArtVariation: ArtVariation, HitEffect: HitEffect, Geometry: Geometry);
     }
 
     public sealed record Entry(string Id, string? Name, IReadOnlyList<Skill> Skills, bool Immobile = false,
@@ -183,8 +187,14 @@ public sealed class Poe2MonsterSkills
         foreach (var s in e.Skills.Where(s => s.Role == "death"))
         {
             var damage = s.Spell is { } sp ? SpellHit(sp, s.Multiplier, level, rarity) : (0, 0);
-            deaths.Add(new MonsterDeathEffect(s.Id, ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, s), RadiusOf(s, null), damage,
-                s.Active == InstanceSessionPoe2.GroundEffectSkillKind || s.Active == "monster_cast_ground_effect" ? s : null));
+            var shape = Poe2GeometryAttack.HitsEnabled ? s.GeometryShape : null;
+            double scale = v.ModelSizeMultiplier > 0 ? v.ModelSizeMultiplier / 100.0 : 1;
+            double radius = shape is { ReachCells: > 0 } g ? g.ReachCells * (g.Data.SizeScales ? scale : 1) : RadiusOf(s, null);
+            deaths.Add(new MonsterDeathEffect(s.Id, ActorSkillsPoe2.FirstSkillId + (uint)IndexOf(e, s), radius, damage,
+                s.Active == InstanceSessionPoe2.GroundEffectSkillKind || s.Active == "monster_cast_ground_effect" ? s : null)
+            {
+                Geometry = shape, ActorScale = scale,
+            });
         }
         return new MonsterKit(e.Id, e.Immobile, e.MobileState, ranged && shotRange > 0, e.Has("monster_barely_moves"),
             shotRange, moves, deaths, records, meleeId, rangedId);
@@ -236,6 +246,15 @@ public sealed class Poe2MonsterSkills
         double spellRange = Poe2Monsters.BaseShotCells * (100 + s.Stat("spell_maximum_action_distance_+%")) / 100.0;
         double reachExtra = s.Stat("attack_maximum_action_distance_+");
         double radius = RadiusOf(source, s);
+        // The GeometryAttack shape the client collects the hit in (the damage's skill, else the move's or a part's), and
+        // its radius (cells, the actor's scale) for the AI. Only a part the monster's own action fires is placed from the
+        // monster: a GeometryTrigger's parts go off at its points and a TriggerBeam's from what it spawns (their own
+        // casters), so those moves keep the circle at the target.
+        bool ownParts = s.Trigger is null && s.Beam is null && a is not ("geometry_trigger" or "trigger_beam" or "spawn_object");
+        var geometry = Poe2GeometryAttack.HitsEnabled
+            ? (ownParts ? new[] { source, s }.Concat(parts) : [s]).Select(x => x.GeometryShape).FirstOrDefault(x => x is not null) : null;
+        if (geometry is { ReachCells: > 0 } reachOf)
+            radius = reachOf.ReachCells * (v.ModelSizeMultiplier > 0 && reachOf.Data.SizeScales ? v.ModelSizeMultiplier / 100.0 : 1);
         // A released effect without a radius stat of its own: the radius its art is drawn for (MiscAnimated column 4, world
         // units; the Hag's 300, 27.6 cells), not DefaultAreaUnits. The real server's radius is not in the data.
         var released = s.Released ?? parts.Select(p => p.Released).FirstOrDefault(r => r is not null);
@@ -297,6 +316,8 @@ public sealed class Poe2MonsterSkills
             SummonCount = s.Summon?.Count ?? 0,
             TeleportExtraCells = s.Stat("teleport_additional_distance_between_self_and_target"),
             Released = released,
+            Geometry = geometry,
+            ActorScale = v.ModelSizeMultiplier > 0 ? v.ModelSizeMultiplier / 100.0 : 1,
             Spawns = SpawnsOf(s, parts),
             Ground = new[] { s }.Concat(parts).FirstOrDefault(x => x.Active == InstanceSessionPoe2.GroundEffectSkillKind
                 && x.Stats?.Keys.Any(k => k.StartsWith("ground_", StringComparison.Ordinal) && k.EndsWith("_art_variation", StringComparison.Ordinal)) == true),
@@ -383,6 +404,11 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     public Poe2MonsterSkills.ReleasedData? Released { get; init; }
     /// <summary>The objects the server creates for it (<see cref="Poe2MonsterSkills.SpawnsOf"/>), or null.</summary>
     public MonsterSpawns? Spawns { get; init; }
+    /// <summary>The GeometryAttack shape its hit is collected in (the client's, <see cref="Poe2GeometryAttack"/>), or null
+    /// (a circle of <see cref="MonsterMove.RadiusCells"/>; also with <c>Game_POE2_GEOMETRY_HITS=0</c>).</summary>
+    public GeometrySkill? Geometry { get; init; }
+    /// <summary>The caster's scale (MonsterVarieties ModelSizeMultiplier / 100), which a row with +0xec scales by.</summary>
+    public double ActorScale { get; init; } = 1;
 
     /// <summary>Seconds from the cast's contact (the release) to the hit: the released effect's detonation, else 0.</summary>
     public double LandsAfterSeconds => Released is { } r ? r.ContactMs / 1000.0 : 0;
@@ -396,7 +422,13 @@ public sealed record MonsterSpawns(SpawnObjectData Spawn, GeometryTriggerData? T
 /// <summary>An on-death skill: its hit round the corpse (the explosion) and the ground it leaves (when its stats name an
 /// art).</summary>
 public sealed record MonsterDeathEffect(string Effect, uint SkillId, double RadiusCells, (int Min, int Max) Damage,
-    Poe2MonsterSkills.Skill? Ground);
+    Poe2MonsterSkills.Skill? Ground)
+{
+    /// <summary>The GeometryAttack shape of its hit (<see cref="MonsterMove.Geometry"/>), or null.</summary>
+    public GeometrySkill? Geometry { get; init; }
+    /// <summary>The caster's scale (<see cref="MonsterMove.ActorScale"/>).</summary>
+    public double ActorScale { get; init; } = 1;
+}
 
 /// <summary>A regular monster's kit (wave 96; see <see cref="Poe2MonsterSkills.Build"/>).</summary>
 /// <param name="Immobile">Its .ot's Pathfinding immobile: it never walks (the Mud Burrow's ranged larvae).</param>

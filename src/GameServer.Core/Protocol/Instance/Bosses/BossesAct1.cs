@@ -184,10 +184,12 @@ public static class Act1BossScripts
     /// out to 45 cells) create a CarrionCroneIceSpike at each point, which hits at its clip's contact; the hit is
     /// GSCarrionCroneSpikeExplode's spell damage (BaseEffectiveness 4.5). Without the data: <paramref name="count"/>
     /// circles within <paramref name="spreadCells"/> of the player or of her, 2.7 s after the action (a guide's numbers).
-    /// The hit radius, 4 cells, is ours either way: the explosion's GeometryAttack row (10685) is not decoded.
+    /// With the data's "geometry", each spike's hit is the explosion's GeometryAttack row (Id 10685, row 1649: a 10-cell
+    /// circle round its target location, the spike's cell, expanding over 100 ms in 33 ms steps; Poe2GeometryAttack);
+    /// without it, and without the data, the hit radius is our 4 cells.
     /// </summary>
     static BossMovePoe2 BeiraRunes(string effect, BossAim around, int count, double spreadCells, double cooldown, int weight) =>
-        BossMovePoe2.Custom(effect, (b, cast) => TriggeredSpawns(b, cast, effect, radiusCells: 4, SpellDamage(b, 4.5))
+        BossMovePoe2.Custom(effect, (b, cast) => TriggeredSpawns(b, cast, effect, radiusCells: 4, SpellDamage(b, 4.5), explosion: SpikeExplosion)
             ?? ScatterCircles(b, cast, around == BossAim.Self ? cast.From : b.PlayerCell(cast.Start),
             count, spreadCells, radiusCells: 4, delaySeconds: 2.7, onTarget: around == BossAim.Target, damage: SpellDamage(b, 4.5)), weight: weight, cooldown: cooldown, maxCells: 45);
 
@@ -209,12 +211,15 @@ public static class Act1BossScripts
     /// </summary>
     // One use of the spawn part at a point: the object (0x2f7, removed after its default clip), the hit at its contact and,
     // with a variety, one dormant monster of it woken there when the clip ends.
+    // With `explosion` (a geometry skill of the boss's, the object's own hit), the hit is that skill's shape with the
+    // object's cell as its caster and target location.
     static IEnumerable<byte[]> SpawnAt(BossContextPoe2 b, SpawnObjectData spawn, (int X, int Y) at, double radiusCells,
-        (int Min, int Max)? damage, double now, string? variety = null)
+        (int Min, int Max)? damage, double now, string? variety = null, string? explosion = null)
     {
         var o = spawn.Objects[spawn.Objects.Length == 1 ? 0 : b.Random.Next(spawn.Objects.Length)];
         double hitAt = now + (o.ContactMs is [var ms, ..] ? ms / 1000.0 : 0);
-        if (damage is { } hit) b.Schedule(hitAt, t => b.HitCircle(at, radiusCells, hit, t));
+        if (damage is { } hit && (explosion is null || !b.HitGeometry(b.SkillData(explosion), at, at, hit, hitAt)))
+            b.Schedule(hitAt, t => b.HitCircle(at, radiusCells, hit, t));
         double length = o.ClipMs is int clipMs ? clipMs / 1000.0 : double.PositiveInfinity;
         if (variety is not null)
             b.Schedule(now + (double.IsInfinity(length) ? 0 : length), t => b.MonsterAlive(b.Index) ? b.Summon(variety, 1, at, 0, t) : []);
@@ -229,10 +234,13 @@ public static class Act1BossScripts
     }
 
     public static IEnumerable<byte[]>? TriggeredSpawns(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
-        (int Min, int Max) damage) =>
+        (int Min, int Max) damage, string? explosion = null) =>
         b.SkillData(effect)?.Trigger is { } trigger && b.SkillData(trigger.Effect)?.Spawn is { ServerSpawns: true }
-            ? TriggeredParts(b, cast, effect, radiusCells, damage)
+            ? TriggeredParts(b, cast, effect, radiusCells, damage, explosion: explosion)
             : null;
+
+    /// <summary>The explosion of Beira's ice spikes (GrantedEffects GSCarrionCroneSpikeExplode, SkillID 10685).</summary>
+    const string SpikeExplosion = "GSCarrionCroneSpikeExplode";
 
     /// <summary>Whether a triggered part the client draws itself (a GeometryAttack, a GeometrySpell, a projectile or a
     /// mortar) is started on the client with S→C 0x1f9 at its trigger point (env
@@ -261,13 +269,14 @@ public static class Act1BossScripts
     /// (a projectile or mortar part when its shell lands: the distance at the kit's mortar speed,
     /// <see cref="Poe2MonsterSkills.MortarCellsPerSecond"/>, ours).</item>
     /// </list>
-    /// The hit radius at a point is the script's: the parts' GeometryAttack / GeometrySpell rows are not decoded. Null
+    /// A geometry part hits in its GeometryAttack row's shape (<see cref="BossContextPoe2.HitGeometry"/>, with bosses.json
+    /// written with "geometry"); otherwise the hit radius at a point is the script's. Null
     /// when the data lacks the rows, the row uses what <see cref="GeometryTriggerData.Supported"/> excludes, or a
     /// SpawnObject part with <see cref="SpawnedObjects"/> off: the move keeps the script's shape.
     /// </summary>
     public static IEnumerable<byte[]>? TriggeredParts(BossContextPoe2 b, BossMoveCastPoe2 cast, string effect, double radiusCells,
         (int Min, int Max)? damage, string? variety = null,
-        Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? onSummoned = null)
+        Func<BossContextPoe2, BossMoveCastPoe2, int, double, IEnumerable<byte[]>>? onSummoned = null, string? explosion = null)
     {
         if (b.SkillData(effect)?.Trigger is not { Supported: true, HasPart: true } trigger
             || b.SkillData(trigger.Effect) is not { } part)
@@ -276,7 +285,7 @@ public static class Act1BossScripts
         if (part.Spawn is { } spawn)
         {
             if (!SpawnedObjects || !spawn.ServerSpawns || spawn.Objects.Length == 0) return null;
-            use = (point, t) => SpawnAt(b, spawn, point, radiusCells, damage, t, variety);
+            use = (point, t) => SpawnAt(b, spawn, point, radiusCells, damage, t, variety, explosion);
         }
         else if (part.Active.StartsWith("summon", StringComparison.Ordinal))
         {
@@ -293,7 +302,10 @@ public static class Act1BossScripts
                 if (damage is { } hit)
                 {
                     double flight = shell ? Dist(b.Cell(t), point) / Poe2MonsterSkills.MortarCellsPerSecond : 0;
-                    b.Schedule(t + flight, h => b.HitCircle(point, radiusCells, hit, h));
+                    // A geometry part hits in the client's shape: the boss's action with the point as its target
+                    // location (the 0x1f9's), placed as the client places it (Poe2GeometryAttack).
+                    if (shell || !b.HitGeometry(part, b.Cell(t), point, hit, t))
+                        b.Schedule(t + flight, h => b.HitCircle(point, radiusCells, hit, h));
                 }
                 return TriggeredPartActions ? [b.TriggeredPart(partId, point)] : [];
             };
@@ -996,8 +1008,19 @@ public static class Act1BossScripts
 
     static IEnumerable<byte[]> SpellHits(BossContextPoe2 b, BossMoveCastPoe2 cast, BossMovePoe2 shape, (int Min, int Max) damage)
     {
+        // A geometry skill hits in the client's shape (Poe2GeometryAttack) instead of the script's circle, cone or line.
+        var geometry = shape.Shape is BossShape.Circle or BossShape.Cone or BossShape.Line && shape.Effect is { } effect ? b.SkillData(effect) : null;
         foreach (double at in cast.HitTimes)
         {
+            if (geometry?.GeometryShape is not null && Poe2GeometryAttack.HitsEnabled)
+            {
+                b.Schedule(at, t =>
+                {
+                    b.HitGeometry(geometry, cast.From, cast.At, damage, t, cast.Shot ? cast.Sequence : null);
+                    return [];
+                });
+                continue;
+            }
             switch (shape.Shape)
             {
                 case BossShape.Circle:

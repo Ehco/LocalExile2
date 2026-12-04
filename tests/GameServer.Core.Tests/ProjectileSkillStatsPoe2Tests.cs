@@ -151,7 +151,7 @@ public class ProjectileSkillStatsPoe2Tests
     [Fact]
     public void Skills_that_fire_no_projectile_and_the_switch_send_nothing()
     {
-        Assert.Empty(Poe2SkillRecordStats.For("geometry_attack", new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 12 }, ["is_area_damage"]));
+        Assert.Empty(Poe2SkillRecordStats.For("melee", new Dictionary<string, int> { ["active_skill_base_area_of_effect_radius"] = 12 }, ["is_area_damage"]));
         bool was = Poe2SkillRecordStats.Enabled;
         try
         {

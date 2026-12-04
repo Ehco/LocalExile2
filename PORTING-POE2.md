@@ -8145,8 +8145,8 @@ rain, Asinia's spirit mortars) is an action of the same record, so it gets the s
 `Game_POE2_PROJECTILE_SKILL_STATS=0` sends none. Not done: `unscaled_number_of_additional_projectiles` (its calculator is
 not decoded), so a skill with `number_of_additional_projectiles` (98 skills) fires its base count; the GESSPL per-level
 AdditionalStats (four projectile skills: MPAMudBurrowerBloodProj, the Doryani crystal tosses, RapidShotIncendiaryBolt)
-are not in the json; the other skill kinds' records (GeometryAttack / GeometrySpell rows by `skill_behaviour_variation`,
-radii, durations) still carry nothing.
+are not in the json. The Geometry kinds' records carry theirs too since 2026-12-04 (*GeometryAttack and GeometrySpell:
+the record and the shape*, below).
 
 **Still not known.** Whether anything later in the chain stops a draw: the spawn's type check (object type `+0x2d0` = 2
 with the client flag, `0x141b29617`) and terrain check (`0x141b2963c`), and OnContact's line walk to the target
@@ -8205,12 +8205,79 @@ turns them off for the kits too. Decoded statically (build 26744644):
   4, the BloomPod type, whose default clip `emerge_01` has a `primed` event at 1 s and whose rig gives no length) for
   `base_number_of_arrows` 2 is the server's: not derivable from the client. The kit keeps its circle at the target.
 
-**GeometryAttack's radius (row 10685, GSCarrionCroneSpikeExplode).** Not decoded. The Geometry action class (creator
-`0x14147e330` for "GeometrySpell" / "GeometryAttack", constructor `0x141998e60`, vtable `0x14336a2f0`) keeps the row
-at `+0x548` (loaded by `skill_behaviour_variation`, `0x141999054`); its vtable functions read `+0x5f`, `+0x9f`,
-`+0x11b`, `+0x120`, `+0xb5`, none of them a radius. The row's first int after the two MiscAnimated lists (`+0x24`) is
-100 for 10685, 180 for FungalMineExplode, 132 for GAAzmeriVirulentPod and 0 for GSTwigMonsterVinePod (whose radius is
-then a stat), which looks like a radius in world units, but no reader was found: Beira's spike radius stays our 4 cells.
+**GeometryAttack and GeometrySpell: the record and the shape (2026-12-04, static; `Poe2GeometryAttack`,
+`Poe2SkillRecordStats`).** Every monster and boss skill of ActiveSkills `geometry_attack` / `geometry_spell` (and their
+`_channelled` kinds: ActiveSkills ActionType 241 "GeometryAttack" / 242 "GeometrySpell") is the client's Geometry action
+class: creator `0x14147e330` (registered for both names at `0x1414782c4` / `0x1414782de`), constructor `0x141998e60`,
+vtable `0x14336a2f0`. 1618 boss and 277 kit skills; with GeometryTrigger, GeometryProjectiles and GeometryMortars
+(GeometryTrigger's creator `0x1413fbfa0` looks its row up the same way at `0x1413fc0ef`) every Geometry* kind finds its row
+by its record's `skill_behaviour_variation`.
+- *The row* (GeometryAttack.datc64, 338-byte rows, found by its first column = GrantedEffects SkillID): the constructor
+  reads `skill_behaviour_variation` (stat `0x1733`) from the action's stats and keeps the row at `+0x548`
+  (`0x141999054`), its GeometryChannel at `+0x418` and its ExecuteGEAL (`+0x101`) at `+0x558`. Our records carried no
+  stat for these skills (only projectile and mortar kinds got theirs in c472d19), so every slam, cone and wave the client
+  drew used the row whose Id is 0, whatever the skill. The record now carries what the projectile records do (the stat
+  set, the implicit flags, GrantedEffects `+0x9b` / `+0x9f` / `+0xa3`) for every Geometry* kind
+  (`Poe2SkillRecordStats.GeometryKinds`), plus the action's area factor (below) when it is not 0.
+- *The stats the class reads* (every `call r8` with a stat key in the class's own vtable slots and their callees, 3
+  deep): `skill_behaviour_variation`, `geometry_attack_arc_angle` (`0x1962`, `0x1419a0090`: added to the row's arc) and
+  `total_skill_area_of_effect_radius_+%_including_final` (`0x1450`, through `0x14197cec0`: the factor (100 + it) / 100;
+  the function's other inputs, vtable `+0x4b8` `0x141a45ff0` and `+0x4c0` `0x141a460c0`, read combo, seal and totem
+  stats no monster has). The client takes stats from the record only, so the server computes that virtual stat as the
+  client's calculators do: `0x1422e7c70` (registered at `0x1400a5160`) = round(isqrt(100 × max(0, 100 +
+  `total_skill_area_of_effect_+%_including_final`)) (`0x141979980`) × max(0, (100 +
+  `active_skill_area_of_effect_radius_+%_final`) / 100) × max(0, (100 + `blight_tower_skill_area_of_effect_radius_+%_final`)
+  / 100) − 100), and that input `0x1422e7b50` (at `0x1400a5100`) = round((100 + `skill_area_of_effect_+%`) × max(0, (100 +
+  `skill_area_of_effect_+%_final`) / 100) − 100), single precision, rounded half away from zero; `skill_area_of_effect_+%`
+  is the sum `0x1422e5410`, which adds `base_skill_area_of_effect_+%` as it is (`0x1422e690a`; its other terms are stats
+  no monster skill has). 78 geometry skills have an `active_skill_area_of_effect_radius_+%_final`, 8 a
+  `base_skill_area_of_effect_+%`. The monster's own area modifiers (rare mods) are not added.
+- *The placement* (`0x14199ead0`, at the contact: vtable `+0x7b8` `0x141999a00` → `0x14199a580` → `0x14199a8b0`): the
+  centre is point(`+0x2c`) (`0x14199faf0`), plus `+0xf8` / `+0xfc` turned by the facing's angle a (Positioned `+0x44c`;
+  (cos a·f8 − sin a·fc, cos a·fc + sin a·f8), `0x14199ecb2`); the direction is point(`+0x39`) − point(`+0x3d`)
+  (`0x14199f490` subtracts what `0x14199eef0` wrote into the zeroed vector), turned by `+0xf4` degrees (`0x14199ee03`),
+  the caster's facing when zero (`0x14199ed4b`). One point enum for all three (jump tables `0x1419a0058`,
+  `0x14199f45c`, `0x14199fab4`): 2 the caster's cell (the action's start for `+0x3d`), 3 the contact event's locator on
+  the caster (`0x141df3bb0`: the event's offset `+0x48` turned by the caster, `0x141df3860`), 4 the action's target
+  location (`+0x474`), 5 the target object's cell, 6 the caster's cell + its facing × `+0x41` cells (`0x14016d170`), 10
+  another locator (`0x141d49530`), 11 the parent action's target, 12 the start position; 1, 7, 8, 9 assert
+  (`0x14219ef40`); 13 none. Origins in the data: 2 (91), 3 (460), 4 (291), 10, 11, 12.
+- *The sizes* (grid cells): `+0x30` the radius and the rectangle's length (0: the distance from the action's start
+  `+0x46c` to its target `+0x474`), `+0x34` the rectangle's width (`0x1419a0170`: else `+0x30`) or the ring's inner
+  radius (`0x1419a0270`); `+0x45` lets the area factor scale the radius, the width and the inner radius (`0x1419a0320`,
+  `0x1419a0170`, `0x1419a0270`), `+0xa3` the length (`0x1419a0410`), and `+0xec` the actor's scale scales all of them
+  (Positioned data `+0x74` × Positioned `+0x474`: ModelSizeMultiplier / 100). `+0x71` the arc in degrees (+
+  `geometry_attack_arc_angle`, × π/180; not above 0: a full turn). So GSCarrionCroneSpikeExplode (Id 10685, row 1649) is a
+  10-cell circle round its target location (`+0x24` = 100 was its expansion, not a radius; it was our 4 cells).
+- *The collection* (`0x14199c890`, its switch on `+0x28`), T the target's Positioned `+0x1fa` (its targeting size, the
+  player's 3), d its cell − the centre, sizes truncated (`cvttss2si`): 1 a circle |d|² ≤ (r + T)² (`0x1419aba90` →
+  `0x1419af640`); 2 a sector: that and d within ± half the arc (`0x1419a5330` builds the two edge normals of the
+  direction turned by ±(π/2 − half); `0x1419ade10` takes the smaller dot product, the larger for an arc over π, ≥ 0; no
+  T); 3 a rectangle from the centre's cell middle towards centre + direction, the length rounded per component
+  (`0x1419abdf0` → `0x14016cb70`), the width across (`0x1419afad0` → `0x1419ab070`), against the square ±T round the
+  target's cell on the world axes and the rectangle's (`0x1419aae30`); 4 a ring sector max(inner − T, 0)² ≤ |d|² ≤
+  (outer + T)² and the sector (`0x1419aeb60`); 5 (four rows) is not built. Each target once (the action's hit list,
+  `0x14199aff0`).
+- *The expansion*: `+0x7a` = 0 collects the whole shape at the contact (`0x14199a9d5`). Otherwise the shape grows over
+  `+0x24` ms (`+0x4fc`; with `+0x111` the length / `+0x24` cells per second, `0x14199a1b0`; divided by the action's speed
+  with `+0xf3`, `0x14199a150`) in steps of `+0x7a` ms (`+0x504`), each collecting a band [from, to] of it
+  (`0x14199c890`'s fraction arguments): circles and sectors a ring [r·from, r·to], rectangles the stretch [L·from, L·to],
+  rings [inner + (outer − inner)·from, …]; `+0x9f` 2 and 4 mirror the fractions (1 − to, 1 − from), 3 and 4 instead turn a
+  sub-sector (to − from) × the arc wide by (from + to − 1) × the arc / 2 (a full turn for circles and arc-less rings).
+  The timer that advances the fractions (the functor `0x143403d48`, its call `0x1419b05b0` → `0x14199aff0` is the hit
+  callback) was not traced: the server collects step k (fractions (k − 1)·step / E … k·step / E) when the expansion
+  reaches its end. A rectangle swept round its arc (`+0x9f` 3 / 4, six rows) is taken whole at the contact.
+
+Built (on by default): the records (`Game_POE2_GEOMETRY_SKILL_STATS=0` sends none; the projectile kinds keep
+`Game_POE2_PROJECTILE_SKILL_STATS`), and the hits (`Game_POE2_GEOMETRY_HITS=0` restores the circles, cones and lines):
+`bosses.py` / `monster_skills.py` write each Geometry-class skill's row as "geometry" (`geometry_attacks.py`); a kit's area
+move, its leap's slam and its on-death skill (`KitGeometry`), a boss's circle, cone or line move whose skill has a row
+(`ScheduleBossHit`, the Act 1 spells' `SpellHits`, the late bosses' spell moves, the Act 1 triggered parts at their
+points) and Beira's spike explosions hit in the row's shape; a kit move's radius for its AI is the row's (it was 12 area
+units, 11 cells, for every one). The kit takes a part's row only when the move's own action fires it (not a
+GeometryTrigger's or a TriggerBeam's part, which go off elsewhere). Not built: origin 3 / 10 (the rig's locator at the
+contact) stands at the caster's cell, as GeometryTriggerRun's origin 3; the server's targets are the player only; the
+monster's own area mods; shape 5.
 The IceSpike's life is its offering_start_01 (2000 ms); its `thrust` timer is server-side: nothing more to derive.
 
 **Not known (gaps, logged once per variety and key, counted at startup).**

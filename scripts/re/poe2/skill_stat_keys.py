@@ -27,7 +27,13 @@ OUT = os.path.join(REPO, "src", "GameServer.Core", "World", "Poe2SkillStatKeys.c
 # (skill_fires_projectiles 0x14238fd10, virtual_base_number_of_projectiles 0x142339540), with their inputs.
 EXTRA = ["skill_art_variation", "skill_behaviour_variation", "damage_hit_effect_index", "skill_fires_projectiles",
          "virtual_base_number_of_projectiles", "base_is_projectile", "show_number_of_projectiles",
-         "base_number_of_projectiles", "lightning_strike_base_number_of_projectiles_per_power_charge"]
+         "base_number_of_projectiles", "lightning_strike_base_number_of_projectiles_per_power_charge",
+         # The Geometry action's area factor (0x14197cec0 reads total_skill_area_of_effect_radius_+%_including_final,
+         # calculator 0x1422e7c70 over total_skill_area_of_effect_+%_including_final 0x1422e7b50) with their inputs,
+         # and its arc stat (0x1419a0090).
+         "total_skill_area_of_effect_radius_+%_including_final", "total_skill_area_of_effect_+%_including_final",
+         "skill_area_of_effect_+%_final", "base_skill_area_of_effect_+%", "active_skill_area_of_effect_radius_+%_final",
+         "blight_tower_skill_area_of_effect_radius_+%_final", "geometry_attack_arc_angle"]
 
 
 def names():

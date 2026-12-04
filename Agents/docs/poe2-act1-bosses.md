@@ -158,8 +158,10 @@ clip plays; what the skill triggers is not delivered), **gap**.
 ## What is not derivable from the client
 
 - The phase thresholds and every telegraph time a script gives (the `.ais` files are server-side).
-- The hit radius at a trigger point (GeometryAttack / GeometrySpell rows not decoded), the mortar parts' flight time
-  (the kit's 40 cells/s).
+- The mortar parts' flight time (the kit's 40 cells/s). (The hit shape of a GeometryAttack / GeometrySpell part, at a
+  trigger point or as a move of its own, is its row's since 2026-12-04, with bosses.json regenerated:
+  `Game_POE2_GEOMETRY_HITS`, PORTING-POE2.md, "GeometryAttack and GeometrySpell: the record and the shape"; the "ours
+  (shape)" circles, cones and lines in the tables above are then replaced by the row's shape.)
 - Origin 3's locator (a point of the boss's rig: taken as its cell), origin 6, the stat-scaled rows (the Rust King's
   cascades and combos), the rows that follow the caster's speed (the Putrid Wolf's icicles).
 - The body moves of charges, leaps and teleports (the boss stays where the server has it).

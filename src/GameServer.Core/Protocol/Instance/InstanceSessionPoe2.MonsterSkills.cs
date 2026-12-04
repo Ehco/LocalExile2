@@ -258,6 +258,9 @@ public sealed partial class InstanceSessionPoe2
                         Schedule(now + delay, t => MonsterAlive(i) ? [ReleasedEffectObject(released, blastAt, t)] : []);
                     KitCircle(i, aim, move.RadiusCells, damage, now + delay + move.LandsAfterSeconds, needsAlive: true);
                 }
+                // A geometry skill: the client's shape from the caster towards its target (Poe2GeometryAttack).
+                else if (move.Geometry is { } geometry)
+                    KitGeometry(i, geometry, move.ActorScale, at, aim, damage, now + delay, needsAlive: true, slow);
                 else KitCircle(i, aim, move.RadiusCells, damage, now + delay, needsAlive: true);
                 break;
             case MonsterMoveKind.Mortar:
@@ -283,7 +286,10 @@ public sealed partial class InstanceSessionPoe2
                 if (_walkable is { } walkable && !walkable(landing.X, landing.Y)) landing = player;
                 aim = landing;
                 ScheduleAction(now + delay, t => { if (MonsterAlive(i)) _monsterStates[i].Walk.Place(landing, t); });
-                if (damage.Item2 > 0) KitCircle(i, landing, Math.Max(move.RadiusCells, 2), damage, now + delay, needsAlive: true);
+                // The leap's slam: a geometry part from where it lands (the caster's cell then), facing the player.
+                if (damage.Item2 > 0 && move.Geometry is { } slam)
+                    KitGeometry(i, slam, move.ActorScale, landing, player, damage, now + delay, needsAlive: true, slow);
+                else if (damage.Item2 > 0) KitCircle(i, landing, Math.Max(move.RadiusCells, 2), damage, now + delay, needsAlive: true);
                 break;
             }
             case MonsterMoveKind.Teleport:
@@ -453,6 +459,39 @@ public sealed partial class InstanceSessionPoe2
         });
     }
 
+    /// <summary>
+    /// A geometry skill's hit (PORTING-POE2.md, "GeometryAttack and GeometrySpell: the record and the shape"): placed at
+    /// its contact as the client's Geometry action places it (<see cref="Poe2GeometryAttack.Place"/>, the caster facing
+    /// its target), the player taken once, at the first of the action's collections (<see cref="Poe2GeometryAttack.Steps"/>:
+    /// the contact, or each step of the expansion) whose shape holds the player's cell with the player's targeting size
+    /// (Character.ot's object_targeting_size 3, <see cref="Poe2ClientReach.Player"/>). With <paramref name="needsAlive"/>
+    /// the monster must live at the contact (the action reaches it); its expansion goes on after.
+    /// </summary>
+    private void KitGeometry(int i, GeometrySkill geometry, double actorScale, (int X, int Y) caster, (int X, int Y) target,
+        (int Min, int Max) damage, double contact, bool needsAlive, double actionSpeed)
+    {
+        if (damage.Max <= 0 || geometry.Place(caster, target, actorScale) is not { } cast) return;
+        bool done = false;
+        var steps = Poe2GeometryAttack.Steps(cast, actionSpeed);
+        for (int k = 0; k < steps.Count; k++)
+        {
+            var (seconds, band) = steps[k];
+            bool first = k == 0;
+            Schedule(contact + seconds, t =>
+            {
+                if (first && needsAlive && !MonsterAlive(i)) done = true;
+                if (done || _playerLife <= 0) return [];
+                var p = Walk.Cell(t);
+                if (!Poe2GeometryAttack.Contains(cast, p, Poe2ClientReach.Player.TargetingSize, band)) return [];
+                done = true;
+                var from = MonsterCell(i, t);
+                byte angle = InstanceSkillsPoe2.HitAngle(p.X - from.X, p.Y - from.Y);
+                return HitOnPlayer(InstanceSkillsPoe2.ActionHit(MonsterId(i), PlayerId, MonsterShotHitFlags, angle, sequence: null),
+                    DamagePlayer(Weakened(i, KitAttack(i, damage), t), t));
+            });
+        }
+    }
+
     // After a hit on a monster (from DamageMonster): a kit monster's on-death skills, once.
     private IEnumerable<byte[]> KitAfterDamage(int i, double now)
     {
@@ -465,7 +504,10 @@ public sealed partial class InstanceSessionPoe2
         {
             if (MonsterDeathActions)
                 yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, death.SkillId, MonsterActionFlags);
-            KitCircle(i, at, death.RadiusCells, death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds, needsAlive: false);
+            if (death.Geometry is { } geometry)   // facing the player (the server's corpse has no other facing)
+                KitGeometry(i, geometry, death.ActorScale, at, PlayerCellAt(now), death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds,
+                    needsAlive: false, 1);
+            else KitCircle(i, at, death.RadiusCells, death.Damage, now + Poe2MonsterSkills.DeathDelaySeconds, needsAlive: false);
             if (death.Ground is { } ground && GroundEffectsEnabled
                 && BossGroundSpec(ground.AsBossSkill(), at, death.Damage.Max > 0 ? death.Damage : (_monsters[i].Attack is { } a ? (a.MinimumDamage, a.MaximumDamage) : (1, 1)),
                     $"death:{i}:{ground.Id}") is { } spec)
