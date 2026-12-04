@@ -345,11 +345,15 @@ public static class Poe2Shops
     /// "Tried to calculate price for mod without entry in GoldModPrices");</item>
     /// <item>then × (100 + quality) / 100.</item>
     /// </list>
-    /// Uniques (UniqueGoldPrices Price + base) are not made by the server and take the base. The client's inherent-skill
+    /// A unique is the base + its UniqueGoldPrices Price (by its name word, <see cref="Poe2Uniques.Unique.Gold"/>), before
+    /// quality, whether identified or not (wave 109; before it the server priced uniques at the base alone). The client's
+    /// sale price (0x1426fb8e0) also pays 1 per unit for ItemClasses rows 66 / 71 (HeistContract, HeistBlueprint: no PoE2
+    /// item) and nothing for a few flags the server never sets. The client's inherent-skill
     /// price (GoldInherentSkillPricesPerLevel, from the Mods component's nested items) does not apply: the server sends
     /// those lists empty. Item level does not count (only through which mods roll).
     /// </summary>
-    public static int ItemValue(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1)
+    public static int ItemValue(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1,
+        Poe2Uniques? uniques = null)
     {
         uint price;
         if (gem is not null && item.Components.Contains("SkillGem"))
@@ -361,7 +365,11 @@ public static class Poe2Shops
         if (!item.Components.Contains("Mods")) return (int)price;
         int rarity = (int)item.Rarity;
         uint value;
-        if (item.Rarity == ItemRarity.Unique) value = price;
+        // A unique (rarity 3, identified or not): the base + UniqueGoldPrices' Price for its name word (0x1426fb1bd ..
+        // 0x1426fb4b6: the Mods component's name list, looked up by 0x1406ade80; "Unique item without a name!" or "has no
+        // entry in UniqueGoldPrices": the base alone).
+        if (item.Rarity == ItemRarity.Unique)
+            value = unchecked(price + (uint)(item.NameWords.Count > 0 && (uniques ?? Poe2Uniques.Current).ByWord(item.NameWords[0]) is { } u ? Math.Max(0, u.Gold) : 0));
         else if (!item.Identified) value = (uint)(long)(price * UnidentifiedMultiplier[rarity]);
         else
         {

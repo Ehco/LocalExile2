@@ -137,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
-        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithCheckpointFootprints(walkable));
+        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithQuestBlockers(WithCheckpointFootprints(walkable)));
         _walkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
@@ -207,7 +207,12 @@ public sealed partial class InstanceSessionPoe2
             using var input = measure is not null && message.Length >= 2 && message[0] == 1 && message[1] is >= 0xa5 and <= 0xad
                 ? measure.Enter(measure.Emit("input", now, PlayerId, null, new { bytes = Convert.ToHexString(message) }, action: true)) : null;
             var sprint = SprintInput(message, now);
-            var answers = HandleLocked(message, now);
+            // What a use schedules is the player's (InstanceSessionPoe2.FrameSync.cs).
+            bool outerWork = _playerWork;
+            _playerWork = true;
+            IReadOnlyList<byte[]> answers;
+            try { answers = HandleLocked(message, now); }
+            finally { _playerWork = outerWork; }
             _startsNow = false;
             NotePlayerActions(answers, now);
             if (measure is not null) MeasurePackets(answers, now);
@@ -318,9 +323,11 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleGuild(message) is { } guild) return guild;
         // Ctrl + click with the stash open (wave 52): into the tab shown or the affinity tab, or out of a tab.
         // The kind byte's low bits name the list the tab index is of: the personal one, or the Merchant's tabs (kind 2).
-        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit) return QuickDeposit(deposit.ItemId, (byte)(message[9] & 0x3f), [deposit.Tab]);
+        // 0x101's raw u64 (+0x20 of the builder's message) names a Map page shown (its sub-stash key).
+        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit)
+            return QuickDeposit(deposit.ItemId, (byte)(message[9] & 0x3f), [deposit.Tab], BinaryPrimitives.ReadUInt64LittleEndian(message[12..]));
         if (InWorld && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity) return QuickDeposit(affinity.ItemId, (byte)(message[7] & 0x3f), affinity.Tabs);
-        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw((byte)(message[9] & 0x7f), withdraw.Tab, withdraw.ItemId);
+        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw((byte)(message[9] & 0x7f), withdraw.Tab, withdraw.ItemId, withdraw.Bulk);
         if (InWorld && InstanceNpcsPoe2.IsSellHeld(message)) return SellHeld();
         // The sell window (InstanceSessionPoe2.Sale.cs): offer, take back, Accept (0xd7, or 0xd2 with an answer), Cancel.
         if (InWorld && InstanceNpcsPoe2.ReadTradeOffer(message) is { } offer) return OfferForSale(offer.InventoryId, offer.ItemId, offer.X, offer.Y);
@@ -346,6 +353,10 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && message.Length == 4 && message[0] == 0x02 && message[1] == 0x3d) return TutorialDone(message[3]);
         // /merchant: the async trade stash with the Merchant's tabs (wave 57; the game's way is Ange's "Manage Shop").
         if (InWorld && InstanceShopPoe2.ReadChat(message) is { } chat && IsMerchantCommand(chat)) return OpenMerchantTabs();
+        // The Merchant's tabs' prices (C→S 0x1bb, 0x1bc) and the local buyer (/merchant sell), wave 109.
+        if (InWorld && InstanceShopPoe2.ReadChat(message) is { } sellChat && IsMerchantSellCommand(sellChat)) return MerchantSellNow();
+        if (InWorld && InstanceAsyncTradePoe2.ReadSetPrice(message) is { } setPrice) return SetItemPrice(setPrice);
+        if (InWorld && InstanceAsyncTradePoe2.ReadPriceAndMove(message) is { } priceAndMove) return PriceAndMoveItem(priceAndMove);
         // The microtransaction shop: its balance, owned lists and purchases, and the /points chat command (wave 56).
         if (InWorld && HandleShop(message) is { } shop) return shop;
         if (InWorld && InstanceStashPoe2.ReadRequestTab(message) is { } tabRequest) return RequestStashTab(tabRequest.Kind, tabRequest.Tab);
@@ -819,18 +830,18 @@ public sealed partial class InstanceSessionPoe2
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
             ApproachTick(now);
-            var sent = QueueTick(now).ToList();   // a use that waited for the action in progress (.ActionQueue.cs)
-            sent.AddRange(HeldTick(now));
+            var sent = AsPlayer(() => QueueTick(now));   // a use that waited for the action in progress (.ActionQueue.cs)
+            sent.AddRange(AsPlayer(() => HeldTick(now)));
             sent.AddRange(ManaTick(now));
             sent.AddRange(CombatRulesTick(now));   // wave 104: life regeneration, leech (Game_POE2_COMBAT_RULES)
             sent.AddRange(MinionTick(now));
             sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
-            sent.AddRange(AttackTick(now));
+            sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now));
-            sent.AddRange(AreaHitTick(now));
-            sent.AddRange(SkillAttackTick(now));
+            sent.AddRange(AsPlayer(() => AreaHitTick(now)));
+            sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
             sent.AddRange(PickupTick(now));
             sent.AddRange(TalkTick(now));
             sent.AddRange(WaypointTick(now));
@@ -840,6 +851,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(SummonTick(now));         // a summoned ally out of its portal
             sent.AddRange(BarkTick(now));   // the server's NPC barks (S→C 0x1f2)
+            sent.AddRange(MerchantSalesTick());   // wave 109: the local buyer's offline sales
             sent.AddRange(MonsterTick(now));
             sent.AddRange(StunTick(now));
         sent.AddRange(MonsterModsTick(now));
@@ -921,6 +933,8 @@ public sealed partial class InstanceSessionPoe2
         // A summoned ally (AppearFlag) only once the character has summoned it; its id stays reserved.
         .. _objects.Select((o, i) => (o, i)).Where(p => p.o.Present(_questFlags)).Select(p => InstanceProtocolPoe2.CreateObject(
             ServerObjectId(p.i), InstanceEntities.ObjectTypeHash(p.o.CreationPath), p.o.Blob())),
+        // The fallen Hooded One and his controller linked (S→C 0x304; InstanceSessionPoe2.ObjectLinks.cs).
+        .. ObjectLinkMessages(),
         .. ChestMessages(),
         .. QuestMessages(),
         .. CheckpointMessages(),
@@ -1003,6 +1017,8 @@ public sealed partial class InstanceSessionPoe2
             else if (id == InstanceShopPoe2.ChatId) length = InstanceShopPoe2.ChatLength(tail) ?? 0;
             else if (InstanceGuildPoe2.IsFramed(id)) length = InstanceGuildPoe2.Length(tail) ?? 0;   // wave 60
             else if (id == InstanceStashTabsPoe2.RenameTabId) length = InstanceStashTabsPoe2.RenameTabLength(tail) ?? 0;
+            else if (id == InstanceAsyncTradePoe2.SetPriceId) length = InstanceAsyncTradePoe2.SetPriceLength(tail) ?? 0;   // wave 109
+            else if (id == InstanceAsyncTradePoe2.PriceAndMoveId) length = InstanceAsyncTradePoe2.PriceAndMoveLength(tail) ?? 0;
             // The messages wave 87 decoded (Poe2ClientMessages): framed so the split goes on past them.
             else if (Poe2ClientMessages.Length(tail) is int known) length = known <= tail.Length ? known : 0;
             else length = 0;

@@ -101,7 +101,8 @@ public sealed partial class InstanceSessionPoe2
         return new(inventoryId, e.X, e.Y, e.Item.TypeHash, e.Item.StackSize,
             ItemLevel: e.Item.ItemLevel == 1 ? (byte)0 : e.Item.ItemLevel, Rarity: (byte)e.Item.Rarity,
             RequiredLevel: e.Item.RequiredLevel, Mods: mods.Count > 0 ? mods : null, Implicits: implicits.Count > 0 ? implicits : null,
-            Name: e.Item.NameWords.Count > 0 ? [.. e.Item.NameWords] : null, Unidentified: !e.Item.Identified, Craft: SavedCraftOf(e.Item));
+            Name: e.Item.NameWords.Count > 0 ? [.. e.Item.NameWords] : null, Unidentified: !e.Item.Identified, Craft: SavedCraftOf(e.Item),
+            Note: string.IsNullOrEmpty(e.Item.Note) ? null : e.Item.Note);
     }
 
     /// <summary>What crafting changed beyond the mods (wave 72): quality, corruption, fractured mods, a mirror copy, the
@@ -139,7 +140,10 @@ public sealed partial class InstanceSessionPoe2
     /// that are still the type's, or the type's fixed roll for a save without them: wave 42), and as a magic or rare item
     /// the explicit mods the mod table still knows with a value per stat (an unknown mod would stop the client) and a
     /// rare's name.</summary>
-    private Item Restored(Poe2Items.ItemType type, SavedItem saved)
+    private Item Restored(Poe2Items.ItemType type, SavedItem saved) =>
+        RestoredItem(type, saved) is var item && !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item;
+
+    private Item RestoredItem(Poe2Items.ItemType type, SavedItem saved)
     {
         var item = Poe2Items.Create(type, saved.Stack);
         if (saved.ItemLevel > 0) item = item with { ItemLevel = saved.ItemLevel };

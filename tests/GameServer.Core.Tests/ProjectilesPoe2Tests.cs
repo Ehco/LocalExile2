@@ -148,6 +148,113 @@ public class ProjectilesPoe2Tests
         Assert.Null(old.Contact("Int", "SparkPlayer", null, null, 0.7).Timing!.ContactAt);
     }
 
+    // ---- an aim at the caster's own cell, the spawn walk, a target between (0x141b19bd0) ----
+
+    // The emulated client (spark_vectors.py "owncell"): the 5-word init 0x140bf0170's state, the float 0x1404fe230 draws
+    // in [0, 6.28318], and the cell offset −trunc(sinf θ × −60), −trunc(cosf θ × −60).
+    [Theory]
+    [InlineData(0xffffu, 0u, 0u, 0u, 0x1000u, 859204778u, 1389611860u, 259721835u, 886331296u, 1084012186u, -58, 11)]
+    [InlineData(0xffffu, 0u, 0u, 0u, 0x2au, 20311664u, 2357164684u, 535780636u, 3683558449u, 1084000892u, -59, 10)]
+    [InlineData(0xffffu, 0u, 0u, 0u, 0x12345u, 3454635124u, 1932964049u, 2098153777u, 1438236184u, 1084053599u, -58, 12)]
+    [InlineData(0x8001u, 0u, 0u, 2u, 0x77u, 3161454765u, 3287823056u, 3244088289u, 2104266447u, 1060201688u, 38, 46)]
+    [InlineData(0xffffu, 3u, 1u, 0u, 0x1000u, 2410015383u, 3998726444u, 1901999617u, 114510959u, 1083547233u, -59, -2)]
+    public void An_aim_at_the_own_cell_moves_as_the_clients_seeded_draw(uint seq, uint index, uint hits, uint repeats, uint id,
+        uint s0, uint s1, uint s2, uint s3, uint angle, int dx, int dy)
+    {
+        var mt = new Poe2TinyMt(seq, index, hits, repeats, id);
+        Assert.Equal([s0, s1, s2, s3], mt.State);
+        Assert.Equal(angle, B(mt.Uniform(0f, Poe2Projectiles.OwnCellTurn)));
+        var seed = new Poe2Projectiles.FireSeed((ushort)seq, (byte)index, hits, repeats, id);
+        Assert.Equal((500 + dx, 400 + dy), Poe2Projectiles.OwnCellAim((500, 400), seed));
+    }
+
+    [Fact]
+    public void A_cast_at_the_own_cell_flies_along_the_facing_as_far_as_the_moved_aim()
+    {
+        var seed = new Poe2Projectiles.FireSeed(0xffff, 0, 0, 0, 0x1000);
+        float facing = Poe2Projectiles.Facing((200, 200), (200, 230))!.Value;   // facing +y
+        Assert.Null(Poe2Projectiles.Fire((200, 200), (200, 200), (0f, -65f), facing, SparkRelease));
+        var r = Poe2Projectiles.Fire((200, 200), (200, 200), (0f, -65f), facing, SparkRelease, seed)!.Value;
+        Assert.Equal((142, 211), r.AimCell);                                // (−58, 11) from the emulated draw
+        // Spark's contact direction: the spawn and the target are along the facing, not towards the moved aim.
+        Assert.Equal(0f, r.Spawn.X - r.Origin.X, 3);
+        Assert.Equal(65f, r.Spawn.Y - r.Origin.Y, 3);
+        var aimed = Poe2Projectiles.CentreOf((142, 211)) - r.Origin;
+        Assert.Equal(aimed.Length, (r.Target - r.Spawn).Length, 2);
+        Assert.Equal(0f, r.Target.X - r.Spawn.X, 2);
+        // Without a contact direction it goes at the moved aim.
+        var plain = Poe2Projectiles.Fire((200, 200), (200, 200), null, facing, new(false, false, false), seed)!.Value;
+        Assert.Equal(Poe2Projectiles.CentreOf((142, 211)), plain.Target);
+    }
+
+    [Fact]
+    public void The_spawn_is_walked_to_its_cells_centre_and_stops_before_a_wall()
+    {
+        float facing = Poe2Projectiles.Facing((200, 200), (230, 200))!.Value;
+        var open = Poe2Projectiles.Fire((200, 200), (230, 200), (0f, -65f), facing, SparkRelease, passable: (_, _) => true)!.Value;
+        Assert.Equal(Poe2Projectiles.CentreOf((206, 200)), open.Spawn);
+        // A wall at x = 204: the spawn is the centre of the last open cell, 203.
+        var walled = Poe2Projectiles.Fire((200, 200), (230, 200), (0f, -65f), facing, SparkRelease, passable: (x, _) => x != 204)!.Value;
+        Assert.Equal(Poe2Projectiles.CentreOf((203, 200)), walled.Spawn);
+        // The aim's own centre ends the walk before it: aimed 5 cells ahead (54 units, pushed out to 60, so the cell
+        // centre at x = 205 is not the pushed aim) the walk reaches 206; aimed at the cell the walk crosses without a push
+        // (A' is a cell centre only beyond 60 units) it stops one short.
+        var line = Poe2Projectiles.SpawnWalk((200, 200), (206, 200), Poe2Projectiles.CentreOf((204, 200)), default, (_, _) => true);
+        Assert.Equal(Poe2Projectiles.CentreOf((203, 200)), line);
+    }
+
+    static readonly Poe2Projectiles.ReleaseStats SparkBetween = SparkRelease with { CheckTargetsBetween = true, CandidateRadius = 2 };
+
+    [Fact]
+    public void A_monster_between_the_caster_and_the_hand_pulls_the_spawn_back_onto_it()
+    {
+        float facing = Poe2Projectiles.Facing((200, 200), (230, 200))!.Value;
+        // A size-2 monster two cells in front: the spawn (6 cells ahead) moves back to its projection, x = 202.5 cells.
+        var r = Poe2Projectiles.Fire((200, 200), (230, 200), (0f, -65f), facing, SparkBetween, passable: (_, _) => true,
+            candidates: [new(7, (202, 200), 2)])!.Value;
+        Assert.Equal(7, r.Between);
+        Assert.Equal((202, 200), r.SpawnCell);
+        // The nearest of two wins; one off the corridor is ignored.
+        var two = Poe2Projectiles.Fire((200, 200), (230, 200), (0f, -65f), facing, SparkBetween, passable: (_, _) => true,
+            candidates: [new(1, (204, 200), 2), new(2, (202, 201), 2), new(3, (203, 210), 2)])!.Value;
+        Assert.Equal(2, two.Between);
+        Assert.Null(Poe2Projectiles.Fire((200, 200), (230, 200), (0f, -65f), facing, SparkBetween, passable: (_, _) => true,
+            candidates: [new(3, (203, 210), 2)])!.Value.Between);
+        // Without the flag (Fireball has none) the spawn stays at the hand.
+        var none = Poe2Projectiles.Fire((200, 200), (230, 200), (0f, -65f), facing, SparkRelease, passable: (_, _) => true,
+            candidates: [new(7, (202, 200), 2)])!.Value;
+        Assert.Null(none.Between);
+        Assert.Equal((206, 200), none.SpawnCell);
+    }
+
+    [Fact]
+    public void The_corridor_overlaps_a_square_on_all_four_axes()
+    {
+        var o = Poe2Projectiles.CentreOf((100, 100));
+        var s = o + new Poe2Projectiles.Point(65f, 0f);
+        float width = 2f * Poe2Projectiles.UnitsPerCell;   // CollisionCandidateRadius 2: one cell either side
+        // The corridor spans y in [99.5, 101.5] cells (centre 100.5): a size-1 square at y = 102 reaches down to 101.
+        Assert.NotNull(Poe2Projectiles.Between(o, s, width, [new(0, (103, 102), 1)]));
+        Assert.Null(Poe2Projectiles.Between(o, s, width, [new(0, (103, 103), 1)]));
+        // Behind the caster (x < 100.5 − size) is outside; beyond the spawn too.
+        Assert.Null(Poe2Projectiles.Between(o, s, width, [new(0, (98, 100), 1)]));
+        Assert.Null(Poe2Projectiles.Between(o, s, width, [new(0, (109, 100), 1)]));
+        Assert.Null(Poe2Projectiles.Between(o, o, width, [new(0, (100, 100), 3)]));
+    }
+
+    [Fact]
+    public void A_skill_that_cannot_fire_backwards_flies_on_from_a_spawn_past_its_aim()
+    {
+        // No contact direction, a spawn pushed 65 units forward by a forward distance override, the aim 60 units out.
+        float facing = Poe2Projectiles.Facing((100, 100), (103, 100))!.Value;
+        var back = new Poe2Projectiles.ReleaseStats(false, false, false, ForwardDistanceOverride: 100);
+        var r = Poe2Projectiles.Fire((100, 100), (103, 100), null, facing, back)!.Value;
+        Assert.True(r.Target.X < r.Spawn.X);                                // towards the pushed aim: backwards
+        var forward = Poe2Projectiles.Fire((100, 100), (103, 100), null, facing, back with { CannotFireBackwards = true })!.Value;
+        Assert.True(forward.Target.X > forward.Spawn.X);
+        Assert.Equal(60f, (forward.Target - forward.Spawn).Length, 2);
+    }
+
     // ---- in the session ----
 
     static readonly Poe2Gems.Gem Fireball = SpellsPoe2Tests.SpellGem("FireballPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Fire"], 1000,
@@ -172,6 +279,54 @@ public class ProjectilesPoe2Tests
         far.Handle(InstanceCombatPoe2Tests.Release, 0);
         for (double t = 0.033; t <= 3; t += 0.033) far.Tick(t);
         Assert.Equal(1000, far.MonsterLife(0));
+    }
+
+    // Spark with its real release flags (gems.json, SparkPlayer).
+    static readonly Poe2Gems.Gem Spark = SpellsPoe2Tests.SpellGem("SparkPlayer", ["Spell", "Projectile", "ProjectilesFromUser", "Lightning", "Duration"], 700,
+        [new("SparkPlayer", ["base_is_projectile", "projectile_uses_contact_position", "projectile_uses_contact_direction",
+            "check_for_targets_between_initiator_and_projectile_source", "can_perform_skill_while_moving"],
+            new() { ["base_skill_effect_duration"] = 2000, ["spark_pathing_width_bounds"] = 20, ["spark_min_time_between_target_clearing_ms"] = 660 },
+            new() { ["spell_minimum_base_lightning_damage"] = 1, ["spell_maximum_base_lightning_damage"] = 10 },
+            new() { ["base_number_of_projectiles"] = 4 })]);
+
+    static byte[] SparkAt(int dx, int dy) =>
+        Convert.FromHexString("01A500" + InstanceGemsPoe2.FirstGemSkillId.ToString("X8") + "0400FF00" + dx.ToString("X8") + dy.ToString("X8"));
+
+    [Fact]
+    public void A_spark_cast_at_point_blank_strikes_the_monster_between_the_player_and_its_hand()
+    {
+        // A monster two cells in front, the aim 30 cells on: the client's corridor finds it and the sparks start on it.
+        var s = SpellsPoe2Tests.InWorld(Spark, 1000, (202, 200));
+        s.Handle(SparkAt(30, 0), 0);
+        s.Handle(InstanceCombatPoe2Tests.Release, 0);
+        for (double t = 0.033; t <= 1; t += 0.033) s.Tick(t);
+        Assert.Equal(0, s.LastRelease!.Value.Release.Between);
+        Assert.Equal((202, 200), s.LastRelease!.Value.Release.SpawnCell);
+        Assert.True(s.MonsterLife(0) < 1000);
+    }
+
+    [Fact]
+    public void A_spark_cast_at_the_players_own_cell_flies_the_way_the_clients_seed_turns_it()
+    {
+        var s = SpellsPoe2Tests.InWorld(Spark, 1000, (300, 300));
+        s.Handle(SparkAt(0, 0), 0);
+        s.Handle(InstanceCombatPoe2Tests.Release, 0);
+        for (double t = 0.033; t <= 0.6; t += 0.033) s.Tick(t);
+        var moved = Poe2Projectiles.OwnCellAim((200, 200), new(InstanceSkillsPoe2.ServerActionSequence, 0, 0, 0, s.PlayerId));
+        Assert.NotEqual((200, 200), moved);
+        var release = s.LastRelease!.Value.Release;
+        Assert.Equal(moved, release.AimCell);
+        // The player turned to the moved aim: the sparks leave towards it.
+        var way = release.Target - release.Spawn;
+        var aimed = Poe2Projectiles.CentreOf(moved) - release.Origin;
+        Assert.True(way.X * aimed.X + way.Y * aimed.Y > 0.99f * way.Length * aimed.Length);
+
+        var off = SpellsPoe2Tests.InWorld(Spark, 1000, (300, 300));
+        off.OwnCellAim = false;
+        off.Handle(SparkAt(0, 0), 0);
+        off.Handle(InstanceCombatPoe2Tests.Release, 0);
+        for (double t = 0.033; t <= 0.6; t += 0.033) off.Tick(t);
+        Assert.Null(off.LastRelease);
     }
 
     [Fact]

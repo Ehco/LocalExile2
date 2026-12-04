@@ -18,7 +18,11 @@ public static class InstanceItemsPoe2
     /// <summary>C→S 0x39 (18 bytes; built by 0x142113b90 from the panel's click record, vtable 0x1434e5c68's
     /// neighbour, writer 0x141f36d30 "2 1 4 4 4 1 1 1"): u8 route, u32 BE inventory id (the panel's +0x6f0), u32 BE
     /// item id, u32 BE (the record's third word), u8 0xff, u8, u8. PoE1's 0x28 (inventory, item, three bytes).</summary>
-    public sealed record PickUp(uint InventoryId, uint ItemId, uint Extra, byte A, byte B);
+    public sealed record PickUp(uint InventoryId, uint ItemId, uint Extra, byte A, byte B)
+    {
+        /// <summary>How many of the stack to take (C→S 0x99's count), or null for the whole item.</summary>
+        public uint? Count { get; init; }
+    }
 
     public static PickUp? ReadPickUp(ReadOnlySpan<byte> m) =>
         m.Length == PickUpLength && m[0] == 0 && m[1] == PickUpId
@@ -46,9 +50,12 @@ public static class InstanceItemsPoe2
     {
         if (m.Length == GridPickUpLength && m[0] == 0 && m[1] == GridPickUpId)
             return new(U32(m[3..]) & 0x1FFFFF, U32(m[7..]), 0, 0xff, 0);
-        // C→S 0x99: u8 route, u32 BE inventory id, u32 BE item id, u32 BE count, u8, u16: the whole stack is taken.
+        // C→S 0x99 (builder 0x142122030: edx inventory, r8d item, r9d count): u8 route, u32 BE inventory id, u32 BE item id,
+        // u32 BE count, u8, u16. The grid's left click (0x140456dd0) sends it for an item with a Stack component, the count
+        // min(its stack +0x18, its type's Stack maximum +0x10 → +0x28): a plain click on a stack bigger than one inventory
+        // stack (a currency tab's slot) takes one stack and leaves the rest. The split window sends the count chosen.
         if (m.Length == GridStackPickUpLength && m[0] == 0 && m[1] == GridStackPickUpId)
-            return new(U32(m[3..]), U32(m[7..]), 0, 0xff, 0);
+            return new(U32(m[3..]) & 0x1FFFFF, U32(m[7..]), 0, 0xff, 0) { Count = U32(m[11..]) };
         return null;
     }
 

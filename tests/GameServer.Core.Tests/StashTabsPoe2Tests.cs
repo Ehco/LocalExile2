@@ -304,7 +304,125 @@ public class StashTabsPoe2Tests
         var none = InWorld(0);
         Assert.Equal(["0018"], Ids(none.Handle(Chat("/merchant"), 1)));
         var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")]);
-        Assert.Equal(InstanceWaypointsPoe2.OpenUi(0x49), Assert.Single(session.Handle(Chat(" /Merchant "), 1)));
+        // The Sales History (0x2e1, not new; empty: nothing sold yet), then the panel.
+        Assert.Equal([InstanceAsyncTradePoe2.SoldItems([], isNew: false), InstanceWaypointsPoe2.OpenUi(0x49)], session.Handle(Chat(" /Merchant "), 1));
+    }
+
+    // Wave 109: the Merchant's tabs' prices (C→S 0x1bb / 0x1bc, the client's price dialog) and the local buyer.
+    static byte[] SetPrice(uint inventory, uint item, string? note) =>
+        new LoginWriter().U16(InstanceAsyncTradePoe2.SetPriceId).U8(0).U32(inventory).U32(item | (note is null ? 0 : 0x80000000u)).WStr(note ?? "").ToArray();
+
+    static byte[] PriceAndMove(uint item, string note, uint tab, byte x, byte y) =>
+        new LoginWriter().U16(InstanceAsyncTradePoe2.PriceAndMoveId).U8(0).U8(0).U32(item).WStr(note).U32(tab).U8(x).U8(y).ToArray();
+
+    [Fact]
+    public void Price_notes_are_the_dialogs_and_name_item_note_codes()
+    {
+        Assert.Equal("~b/o 5 exalted", InstanceAsyncTradePoe2.Note(5, "exalted"));
+        Assert.Equal(new InstanceAsyncTradePoe2.Price(5, "Metadata/Items/Currency/CurrencyAddModToRare"), InstanceAsyncTradePoe2.ParseNote("~b/o 5 exalted"));
+        Assert.Equal(new InstanceAsyncTradePoe2.Price(2, "Metadata/Items/Currency/CurrencyDuplicate"), InstanceAsyncTradePoe2.ParseNote("~price 2 mirror"));
+        Assert.Null(InstanceAsyncTradePoe2.ParseNote("~b/o 0 chaos"));
+        Assert.Null(InstanceAsyncTradePoe2.ParseNote("~b/o 1.5 chaos"));
+        Assert.Null(InstanceAsyncTradePoe2.ParseNote("~b/o 3 gold"));
+        Assert.Null(InstanceAsyncTradePoe2.ParseNote(null));
+        Assert.Equal(24, InstanceAsyncTradePoe2.NoteCodes.Count);
+        // The splitter measures both by their wide strings.
+        var set = SetPrice(Tab4, 7, "~b/o 3 transmute");
+        var move = PriceAndMove(7, "~b/o 3 transmute", Tab4, 1, 2);
+        Assert.Equal(set.Length, InstanceAsyncTradePoe2.SetPriceLength([.. set, 0x00, 0x1c]));
+        Assert.Equal(move.Length, InstanceAsyncTradePoe2.PriceAndMoveLength([.. move, 0x00]));
+        Assert.Null(InstanceAsyncTradePoe2.SetPriceLength(set[..^2]));
+        Assert.Equal(new InstanceAsyncTradePoe2.SetPrice(Tab4, 7, null), InstanceAsyncTradePoe2.ReadSetPrice(SetPrice(Tab4, 7, null)));
+    }
+
+    [Fact]
+    public void A_note_goes_out_in_the_base_component_before_the_price()
+    {
+        var plain = Poe2Items.Create(Sword);
+        var noted = plain with { Note = "~b/o 1 chaos" };
+        byte[] a = plain.Payload(), b = noted.Payload();
+        // u32 type, u16 flags, then Base: u16 visual, u8, u8, u16 flags (bit 4 the note), u8, u32 LE count, UTF-16LE.
+        Assert.Equal(0x10, b[10] | b[11] << 8);
+        Assert.Equal(12, BitConverter.ToInt32(b, 13));
+        Assert.Equal("~b/o 1 chaos", System.Text.Encoding.Unicode.GetString(b, 17, 24));
+        Assert.Equal(a.Length + 4 + 24, b.Length);
+    }
+
+    [Fact]
+    public void An_item_is_priced_into_a_merchants_tab_saved_with_its_note_and_sold_to_the_local_buyer()
+    {
+        var saves = new Saves();
+        var session = InWorld(0, saves, bought: [new(InstanceStashPoe2.TradeStash, "M")], items: [new(Main, 0, 0, Sword.Hash, 1)]);
+        session.Tick(0);   // the offline sale: nothing listed yet
+        uint sword = session.MainInventory.Single().Id;
+
+        var moved = session.Handle(PriceAndMove(sword, "~b/o 25 transmute", Tab4, 3, 4), 1);
+
+        Assert.Equal(["00DE", "00DE"], Ids(moved));
+        Assert.Empty(session.MainInventory);
+        var listed = Assert.Single(session.StashTab(4));
+        Assert.Equal(((byte)3, (byte)4, "~b/o 25 transmute"), (listed.X, listed.Y, listed.Item.Note));
+        Assert.Equal("~b/o 25 transmute", Assert.Single(saves.Stash.Last()).Note);
+
+        // Repriced where it is (0x1bb), then unlisted (no note), then priced again.
+        Assert.Equal(["00DE"], Ids(session.Handle(SetPrice(Tab4, listed.Id, "~b/o 2 wisdom"), 1)));
+        Assert.Equal("~b/o 2 wisdom", session.StashTab(4).Single().Item.Note);
+        session.Handle(SetPrice(Tab4, session.StashTab(4).Single().Id, null), 1);
+        Assert.Null(session.StashTab(4).Single().Item.Note);
+        session.Handle(SetPrice(Tab4, session.StashTab(4).Single().Id, "~b/o 50 transmute"), 1);
+
+        // /merchant sell: the sword leaves the tab, 50 Transmutation Orbs (stacks of 40) arrive, 0x2e1 tells it.
+        var sold = session.Handle(Chat("/merchant sell"), 1);
+        Assert.Equal(["00DE", "00DE", "00DE", "02E1"], Ids(sold));
+        Assert.Empty(session.StashTab(4));
+        Assert.Equal(50, session.MainInventory.Where(e => e.Item.TypeHash == Transmute.Hash).Sum(e => e.Item.StackSize));
+        var r = new LoginReader(sold[^1]);
+        Assert.Equal((InstanceAsyncTradePoe2.SoldItemsId, (byte)0, 1u), (r.U16(), r.U8(), r.CompactUInt()));
+        r.RawU64();
+        Assert.Equal((Transmute.Hash, 50u, (byte)1), (r.U32(), r.U32(), r.U8()));
+        r.Blob();
+        Assert.Equal(1, r.U8());   // new: the notification
+        Assert.Single(session.MerchantLedger.Sales);
+
+        // Nothing left to sell: a chat line.
+        Assert.Equal(["0018"], Ids(session.Handle(Chat("/merchant sell"), 1)));
+    }
+
+    [Fact]
+    public void The_offline_sale_runs_once_at_the_first_tick_and_can_be_turned_off()
+    {
+        SavedItem listedSword = new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom");
+        var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")], stash: [listedSword]);
+        Assert.Equal("~b/o 3 wisdom", session.StashTab(4).Single().Item.Note);   // restored with its note
+        Assert.Contains("02E1", Ids(session.Tick(0)));
+        Assert.DoesNotContain("02E1", Ids(session.Tick(1)));
+        Assert.Equal(3, session.MainInventory.Single().Item.StackSize);
+
+        var off = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10, itemTypes: Types,
+            stash: [listedSword], stashTabs: [new(InstanceStashPoe2.TradeStash, "M")], stashLayouts: Layouts) { MerchantSales = false };
+        off.Handle(AreaGenerated, 0);
+        Assert.DoesNotContain("02E1", Ids(off.Tick(0)));
+        Assert.Single(off.StashTab(4));
+    }
+
+    // The client's value (0x1426fb140) of a unique: the base + UniqueGoldPrices' Price for its name word, then quality;
+    // no row for the word: the base alone.
+    [Fact]
+    public void A_uniques_value_adds_its_unique_gold_price()
+    {
+        var ring = new Poe2Items.ItemType("Metadata/Items/Rings/Ring1", 1586, "Iron Ring", 5555, 1, 1, 1, 6000, ["Base", "Mods"]) { Gold = 100 };
+        var uniques = new Poe2Uniques([new("Ring of Test", 77u, ring.Id, null, null, 1, null, null, null, false, [], Gold: 9091)]);
+        var unique = Poe2Items.Create(ring) with { Rarity = ItemRarity.Unique, NameWords = [77u] };
+        Assert.Equal(9191, Poe2Shops.ItemValue(unique, ring, Poe2ModTable.Empty, uniques: uniques));
+        Assert.Equal(9191, Poe2Shops.ItemValue(unique with { Identified = false }, ring, Poe2ModTable.Empty, uniques: uniques));
+        Assert.Equal(100, Poe2Shops.ItemValue(unique with { NameWords = [78u] }, ring, Poe2ModTable.Empty, uniques: uniques));    }
+
+    [Fact]
+    public void An_item_picked_up_from_a_merchants_tab_is_unlisted()
+    {
+        var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")], stash: [new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom")]);
+        session.Handle(GridPickUp(Tab4, session.StashTab(4).Single().Id), 1);
+        Assert.Null(session.Held!.Item.Note);
     }
 
     [Fact]

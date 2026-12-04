@@ -12,7 +12,7 @@ namespace GameServer.Core.World;
 /// the ellipse |n − start| + |n − goal| &lt; e, e = clamp(2 |goal − start|, 20, 136)). A jump runs at most
 /// <c>clamp(h0 × 0.33, 5, 22)</c> cells (a diagonal 0.7071 of the straight length), shorter the less it heads for the
 /// goal; it stops at a forced neighbour (a wall beside it ending), at the goal, at a cell already reached as cheaply,
-/// or at a wall. The bodies (<see cref="Body"/>: the mover's enemies, gathered lazily by 23-cell tile as the search
+/// or at a wall. The bodies (<see cref="Body"/>, gathered lazily by 23-cell tile as the search
 /// spreads) are stamped into the grid as rings of radius mover size + body size. The path is the cells walked back
 /// from the end, keeping a corner where the line to the last kept one is blocked (walls and stamped rings).
 /// </para>
@@ -24,8 +24,11 @@ namespace GameServer.Core.World;
 public static class Poe2Pathfinder
 {
     /// <summary>A body that blocks the mover: its cell and its size (Positioned max(object_size,
-    /// secondary_object_size); the player's is 4, Character.ot). Only the mover's enemies block it: the bodies of its own
-    /// team are left out by the client's filter (<c>0x141ee0180</c>, the team table <c>0x142f1cc20</c>).</summary>
+    /// secondary_object_size); the player's is 4, Character.ot). The client's filter (<c>0x141ee0180</c>) takes the tile
+    /// entries of category 0 (a `blocking` object, <c>0x141d11e40</c>), compares bit 15 of the two Positioned team words
+    /// and counts the body when it is the same, asking the team table <c>0x142f1cc20</c> only when it differs. By that
+    /// code a monster would be a body to every other; the client draws them overlapping, so the session passes only the
+    /// player and the minions (PORTING-POE2.md, "Monster bodies on the client").</summary>
     public readonly record struct Body(int X, int Y, int Size);
 
     /// <summary>The area as the search sees it: the walk values (0–4, or 255 for no limit; the client's nibble 5),
