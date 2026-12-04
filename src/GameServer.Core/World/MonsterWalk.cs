@@ -139,6 +139,21 @@ public sealed class MonsterWalk
         return ((int)Math.Round(x), (int)Math.Round(y));
     }
 
+    /// <summary>The cell at <paramref name="now"/> on the client paths already made, without making the re-paths due
+    /// by then: another object's path search asks this for the bodies round it (a re-path here would search again
+    /// and could ask the first object back).</summary>
+    public (int X, int Y) KnownCell(double now)
+    {
+        if (!(Walking && Simulating)) return Cell(now);
+        for (int k = _plans.Count - 1; k >= 0; k--)
+            if (_plans[k].T <= now)
+            {
+                var (x, y) = Along(_plans[k], now - _plans[k].T);
+                return CellOf(x, y);
+            }
+        return CellOf(_plans[0].X, _plans[0].Y);
+    }
+
     /// <summary>Moves the timers on by <paramref name="seconds"/> (the client was paused).</summary>
     public void Shift(double seconds)
     {
@@ -151,8 +166,7 @@ public sealed class MonsterWalk
 
     /// <summary>How far (cells) the client's object may be from the estimate, as far as the server can tell (wave 85):
     /// a share of every cell walked since the last hard set (<see cref="MonsterCrowd.SpeedTolerance"/>: a correction
-    /// bends the client back onto the line but does not fix a lag along it) and every push of the estimate
-    /// (<see cref="Displace"/>). <see cref="Synced"/> clears it.</summary>
+    /// bends the client back onto the line but does not fix a lag along it). <see cref="Synced"/> clears it.</summary>
     public double Drift { get; private set; }
 
     // Adds the walk since the last update to Drift.
@@ -166,27 +180,6 @@ public sealed class MonsterWalk
 
     /// <summary>The client was put on the estimate (a teleport, a create): no drift.</summary>
     public void Synced(double now) => (Drift, _driftAt) = (0, Position(now));
-
-    /// <summary>Puts the estimate at <paramref name="position"/> at <paramref name="now"/> without a message (the client's
-    /// own collision put the object there), still walking on to the leg's end at the same speed; the push adds to
-    /// <see cref="Drift"/>.</summary>
-    public void Displace((double X, double Y) position, double now)
-    {
-        TrackDrift(now);
-        var (x, y) = Position(now);
-        Drift += Math.Sqrt((position.X - x) * (position.X - x) + (position.Y - y) * (position.Y - y));
-        _driftAt = position;
-        if (!Walking || now >= Arrive)
-        {
-            var cell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
-            (_fromX, _fromY, To, Start, Arrive) = (position.X, position.Y, cell, now, now);
-            if (Simulating) Replan(position.X, position.Y, now);
-            return;
-        }
-        double dx = To.X - position.X, dy = To.Y - position.Y;
-        (_fromX, _fromY, Start, Arrive) = (position.X, position.Y, now, now + Math.Sqrt(dx * dx + dy * dy) / Math.Max(0.1, Speed));
-        if (Simulating) Replan(position.X, position.Y, now);
-    }
 
     /// <summary>
     /// Puts the estimate where the client shows the object (<paramref name="cell"/>, from a C→S 0x1a5 that names it as

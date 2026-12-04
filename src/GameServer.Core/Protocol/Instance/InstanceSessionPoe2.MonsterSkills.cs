@@ -59,7 +59,7 @@ public sealed partial class InstanceSessionPoe2
     /// (a move, a stand, a step back or an approach to range); false leaves the generic melee and chase to it.
     /// </summary>
     private (bool Acted, List<byte[]> Sent) KitDecide(int i, MonsterKit kit, (int X, int Y) at, (int X, int Y) foe,
-        (int X, int Y) player, MonsterCrowd? crowd, double now)
+        (int X, int Y) player, double now)
     {
         var sent = new List<byte[]>();
         var k = KitStateOf(i);
@@ -123,21 +123,21 @@ public sealed partial class InstanceSessionPoe2
         {
             k.KiteAt = now + Poe2MonsterSkills.KiteEverySeconds;
             s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(away, now, CorrectionFor(i)) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
+            if (s.Walk.Go(away, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
         if (toPlayer > kit.RangeCells || !clear)
         {
             double stopAt = toPlayer > kit.RangeCells ? kit.RangeCells * ShotApproach : 1;
             (int X, int Y) target;
-            if (_walkable is { } walkable) target = ChaseStep(i, walkable, at, player, stopAt, null, crowd, now);
+            if (_walkable is { } walkable) target = ChaseStep(i, walkable, at, player, stopAt);
             else
             {
                 double share = toPlayer <= 0 ? 0 : Math.Max(0, (toPlayer - stopAt) / toPlayer);
                 target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
             }
             s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(target, now, CorrectionFor(i)) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
+            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
         if (s.Walk.Stop(now) is { } hold) sent.Add(SendWalk(MonsterId(i), s.Walk, hold, now));
