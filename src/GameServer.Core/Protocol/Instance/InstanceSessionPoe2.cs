@@ -207,7 +207,12 @@ public sealed partial class InstanceSessionPoe2
             using var input = measure is not null && message.Length >= 2 && message[0] == 1 && message[1] is >= 0xa5 and <= 0xad
                 ? measure.Enter(measure.Emit("input", now, PlayerId, null, new { bytes = Convert.ToHexString(message) }, action: true)) : null;
             var sprint = SprintInput(message, now);
-            var answers = HandleLocked(message, now);
+            // What a use schedules is the player's (InstanceSessionPoe2.FrameSync.cs).
+            bool outerWork = _playerWork;
+            _playerWork = true;
+            IReadOnlyList<byte[]> answers;
+            try { answers = HandleLocked(message, now); }
+            finally { _playerWork = outerWork; }
             _startsNow = false;
             NotePlayerActions(answers, now);
             if (measure is not null) MeasurePackets(answers, now);
@@ -819,18 +824,18 @@ public sealed partial class InstanceSessionPoe2
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
             ApproachTick(now);
-            var sent = QueueTick(now).ToList();   // a use that waited for the action in progress (.ActionQueue.cs)
-            sent.AddRange(HeldTick(now));
+            var sent = AsPlayer(() => QueueTick(now));   // a use that waited for the action in progress (.ActionQueue.cs)
+            sent.AddRange(AsPlayer(() => HeldTick(now)));
             sent.AddRange(ManaTick(now));
             sent.AddRange(CombatRulesTick(now));   // wave 104: life regeneration, leech (Game_POE2_COMBAT_RULES)
             sent.AddRange(MinionTick(now));
             sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
-            sent.AddRange(AttackTick(now));
+            sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now));
-            sent.AddRange(AreaHitTick(now));
-            sent.AddRange(SkillAttackTick(now));
+            sent.AddRange(AsPlayer(() => AreaHitTick(now)));
+            sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
             sent.AddRange(PickupTick(now));
             sent.AddRange(TalkTick(now));
             sent.AddRange(WaypointTick(now));

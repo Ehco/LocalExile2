@@ -506,6 +506,8 @@ Environment variables of the Gateway (`Game_CLIENT=poe2`). The defaults are the 
 | `Game_POE2_COOLDOWN_BAR` | on | `0` leaves the cooldown out of the skill records (no sweep on the bar) | 83 |
 | `Game_POE2_HELD_QUEUE` | on | `0` answers a held continuation as a new use, as before | 84 |
 | `Game_POE2_ACTION_QUEUE` | on | `0` answers a use during the player's action at once and dates its cast to the end of the one in progress, as before. On, the client's own queue rule (0x141e4e340): the same skill again, and another after the cast's lock_cancelling start, wait for its end (dropped after 400 ms or the skill's `action_allowed_queue_time_override_ms`) and get their `0x1c8` then; another skill before the lock, a move or a pickup outside the lock, a dodge roll cut the cast now; a move against the facing inside the lock keeps it, outside it drops the cast's release too. The lock windows need `player-clips.json` from `player_clips.py` of 2026-12-01 ("lock"); an older file keeps the same-skill rule and otherwise answers at once (a gap, logged) | the action queue |
+| `Game_POE2_PRECISE_FRAMES` | on | `0` goes back to a frame end (`0x2f4`) every 33 ms, each 33 ms long. On, each frame is as long as the time it covers (a `0x2f5` before its `0x2f4` when the length changes, then 33 again), and the answers to a client message go in a 1 ms frame of their own at once: the client reads a use's `0x1c8` on arrival (median 24 → 7 ms on the 2026-12-01 session) and starts the action at the server's time, not 0–33 ms earlier ([poe2-hit-latency.md](Agents/docs/poe2-hit-latency.md)) | hit latency |
+| `Game_POE2_PLAYER_DUE` | on | `0` leaves the player's timed work (a cast's release and hits, a melee hit, a held skill's next cast, a waiting use) to the next 33 ms beat (it ran a median 16–17 ms late). On, the frame loop wakes at its time and sends it framed at once; the monsters stay on the beat. Needs `Game_POE2_PRECISE_FRAMES` | hit latency |
 | `Game_POE2_HELD_RETARGET` | off | `1` answers a held re-aim onto another monster during the action (`0x1aa` / `0x1a7`) with S→C `0x1cb`, the new monster's cell: the action drops its old target object without starting again. Keep off: for an ordinary attack or spell the cell is ignored (action vtable `+0x128` is a no-op in 1,173 of 1,213), so the cast in progress only stops following its monster; the next `0x1c8` already names the new one. Never sent in any log | held retarget, targeting |
 | `Game_POE2_MONSTER_CROWD` | off | `1` turns on the routing round bodies and the separation of the estimates | 85 |
 | `Game_POE2_MONSTER_BODY_REACH` | off | `1` measures melee reach between body edges, in world units | 85 |
@@ -578,6 +580,10 @@ objects`).
 ## Waves 80–107: what to check live
 
 Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
+- Hit latency (`Game_POE2_PRECISE_FRAMES`, `Game_POE2_PLAYER_DUE`): a fight with `Game_POE2_TRACE=1`, the recorder and
+  `poe2-hit-timing.js`, then `scripts/re/poe2/hit_latency.py` against the numbers in
+  [poe2-hit-latency.md](Agents/docs/poe2-hit-latency.md); no hitch in the monsters' walks and swings; the life drop of a
+  monster's hit still with its strike.
 - Wave 80: the Mud Burrow's larvae drop from the ceiling or leave their burrows near the player, and only then; the
   first chase after an emerge moves them; the aggro sounds.
 - Wave 81 (`Game_POE2_GROUND_EFFECTS=1 Game_POE2_GROUND_OBJECTS=1`): Ice Nova's chilled ground draws with no

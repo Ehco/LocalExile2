@@ -405,6 +405,12 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x304` | `0x301` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; count 0 removes the variable) | added: an object's GEAL variables (`this.x`); not seen live |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
 
+`0x2f4` / `0x2f5` (wire `0x2f7` / `0x2f8`, the lockstep frames): `0x2f5` sets world `+0x124` when it is read (intake
+`0x1421439a0` → world vtable `+0x178` = `0x140b2afc0`); each `0x2f4` queues a frame with the `+0x124` of that moment, so
+frames may differ in length; the client runs a frame once its accumulator covers that frame's length, applying its
+messages at its start (`0x14213fac0` → `0x14213fec0`). The Gateway's frames and the measured waits are in
+[poe2-hit-latency.md](poe2-hit-latency.md).
+
 `0x1cb` (a new aim for the action in progress, "held retarget" in PORTING-POE2.md): reader `0x141f789d0` (vtable
 `0x1434fe530`): object header, u16 action sequence, i32 x, i32 y (absolute cell), big-endian. The Actor handler's case
 `0x142159d80` needs a negative sequence (or an actor that is not predicted), a re-aimable action (`0x141e69620`) and the
