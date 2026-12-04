@@ -52,6 +52,33 @@ public static class InstanceStashPoe2
 
     public static InstanceInventoriesPoe2.Slot TabSlot => new(TabRow, TabKind, TabWidth, TabHeight, false, false);
 
+    /// <summary>
+    /// The inventory id of sub-stash <paramref name="sub"/> of the tab stored at <paramref name="storage"/> (manager 0):
+    /// 0x10000 + storage × 0x100 + sub, apart from the tabs' 0x800 + storage and the guild's 0x900 + tab. The grid's moves
+    /// (0x2a, 0x2c) carry other bits from bit 21 up (InstanceItemsPoe2.ReadGridPickUp masks them), so every id stays
+    /// below 0x200000; a stash holds at most <see cref="InstanceStashTabsPoe2.MaxTabs"/> tabs.
+    /// </summary>
+    public static uint SubStashInventoryId(int storage, int sub) => 0x10000u + (uint)storage * 0x100 + (uint)sub;
+
+    /// <summary>
+    /// The first item id of sub-stash <paramref name="sub"/>: (sub + 1) &lt;&lt; 16. Item ids count per inventory, and
+    /// Ctrl + click out of a tab (C→S 0x106) names a tab and an item only: so each sub-stash of a tab counts its items in
+    /// its own range, and an item id names one sub-stash of the tab.
+    /// </summary>
+    public static uint SubStashFirstItemId(int sub) => (uint)(sub + 1) << 16;
+
+    public const ushort TabLoadedId = 0xe8;
+
+    /// <summary>
+    /// S→C 0xe8 (reader 0x141f4ea90 → 0x141f5be10; the stash manager's pre-filter 0x1420fd9b0, case 0x1420fda20): PoE1's
+    /// tab loaded 0xc8. u8 route, u8 kind (+0x18), u16 BE tab (+0x1a), u32 BE inventory (+0x1c). The handler (kind &lt; 3)
+    /// writes the inventory into the record's +0x28, sets its loaded bit (+0x3d word bit 9) and tells the listeners at
+    /// stash manager +0x330 (kind, tab): the panel's 0x140b13560, which builds the tab's page, or for a sub-stash record
+    /// (flag 0x20) hands it to its parent's page (vtable +0x420).
+    /// </summary>
+    public static byte[] TabLoaded(byte kind, ushort tab, uint inventory) =>
+        new LoginWriter().U16(TabLoadedId).U8(0).U8(kind).U16(tab).U32(inventory).ToArray();
+
     /// <summary>StashType row 16, Folder: a folder's record. The panel (0x140b38d30) leaves such records (and 0x19, and
     /// hidden ones) out of its buttons, groups the other tabs by their parent (+0x3a), and builds one folder button per
     /// parent that has tabs, named and coloured from the parent's record: a folder with no tab is not shown.</summary>
@@ -98,10 +125,11 @@ public static class InstanceStashPoe2
     /// was. Folders hold storage indices (<see cref="ListedTabs"/>), which are the list's while no Merchant's tab was
     /// bought.</summary>
     public static IReadOnlyList<InstanceStash.Tab> Tabs(IReadOnlyList<SavedStashFolder>? folders = null,
-        IReadOnlyList<SavedStashTab>? bought = null)
+        IReadOnlyList<SavedStashTab>? bought = null, IReadOnlyList<SubStash>? subStashes = null)
     {
         folders ??= [];
         bought ??= [];
+        subStashes ??= [];
         List<int> listed = [.. ListedTabs(bought, InstanceStash.Personal)];
         int tabCount = listed.Count;
         ushort ParentOf(int tab)
@@ -115,7 +143,35 @@ public static class InstanceStashPoe2
                     Parent: ParentOf(s), Loaded: true)
                 : InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], ParentOf(s))),
             .. folders.Select((f, i) => new InstanceStash.Tab(FolderIndex(i, tabCount), f.Name, 0, Folder, 0x7c, 0x54, 0x36,
-                Position: (ushort)f.Tabs.Select(t => listed.IndexOf(t)).Where(t => t >= 0).DefaultIfEmpty(0).Min()))];
+                Position: (ushort)f.Tabs.Select(t => listed.IndexOf(t)).Where(t => t >= 0).DefaultIfEmpty(0).Min())),
+            .. SubStashRecords(subStashes, listed, bought, tabCount + folders.Count)];
+    }
+
+    /// <summary>A sub-stash of the tab stored at <paramref name="Storage"/>: its index among the tab's sub-stashes
+    /// (<paramref name="Sub"/>, its inventory <see cref="SubStashInventoryId"/>), its key, name and colour (record +0x2c).</summary>
+    public sealed record SubStash(int Storage, int Sub, ulong Key, string Name, uint Colour);
+
+    /// <summary>
+    /// The sub-stash records, after the folders (so neither a tab's nor a folder's index moves): one per sub-stash of a
+    /// listed tab, with flag 0x20 and its key (+0x00), its tab's list index as parent (+0x3a: the Map page's init
+    /// 0x140cfc110 and the Unique page's 0x140cf2afa take the records whose parent is their tab), its tab's type
+    /// (0x140b13560 checks it with StashAvailabilities, 0x140b42290), its own inventory, loaded. The pages' +0x420 builds
+    /// a grid on the record's inventory when it is not 0 (0x140cfb067, 0x140cf5665) and takes the name and colour as the
+    /// page button's (0x140cf7ec0: renamed / recoloured only when they differ from the page's own).
+    /// </summary>
+    static IEnumerable<InstanceStash.Tab> SubStashRecords(IReadOnlyList<SubStash> subStashes, List<int> listed,
+        IReadOnlyList<SavedStashTab> bought, int first)
+    {
+        int index = first;
+        foreach (var s in subStashes)
+        {
+            int parent = listed.IndexOf(s.Storage);
+            if (parent < 0 || s.Storage < TabCount || s.Storage - TabCount >= bought.Count) continue;
+            yield return new InstanceStash.Tab((ushort)index, s.Name, SubStashInventoryId(s.Storage, s.Sub), bought[s.Storage - TabCount].Type,
+                InstanceStashTabsPoe2.R, InstanceStashTabsPoe2.G, InstanceStashTabsPoe2.B, Position: (ushort)index, Parent: (ushort)parent,
+                Loaded: true, U2c: s.Colour, SubStash: s.Key);
+            index++;
+        }
     }
 
     /// <summary>

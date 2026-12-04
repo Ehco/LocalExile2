@@ -159,7 +159,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x92` | `0x92` | - | writer: `2 1 4 4 4` | `0x14211fc60` |  | Not handled (catalogued, not seen live) |
 | `0x93` | `0x93` | - | writer: `2 1 4 4 4 4` | `0x14211fcd0` |  | Not handled (catalogued, not seen live) |
 | `0x95` | `0x95` | - | writer: `2 1 4 4 4 2 2` | `0x14017b060` |  | Not handled (catalogued, not seen live) |
-| `0x99` | `0x99` | GridStackPickUp | u8 route, 3 × u32, 3 × u8 | `0x142122030` |  | Handled (split a stack, wave 31) |
+| `0x99` | `0x99` | GridStackPickUp | u8 route, u32 inventory, u32 item, u32 count, 3 × u8 (the grid's left click `0x140456dd0` sends it for any item with a Stack component, the count min(stack, the type's Stack maximum); the split window the count chosen) | `0x142122030` |  | Handled: takes the count, at most one stack of the item's size ("Special stash tabs", `Game_POE2_TAB_STACKS`) |
 | `0x9a` | `0x9a` | AreaGenerated | u8 route, u32 tile hash, u32 doodad hash | `0x1421303e0` | 143 | Handled (enters the world) |
 | `0x9d` | `0x9d` | - | writer: `2 1 c141d08330 1 1` | `0x142104630` |  | Not handled (catalogued, not seen live) |
 | `0x9f` | `0x9f` | - | writer: `2 1 c141d08330` | `0x140d4a5c0` |  | Not handled (catalogued, not seen live) |
@@ -193,7 +193,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0xd7` | `0xd7` | TradeAccept | u8 route, ... | - |  | Handled (wave 44) |
 | `0xd8` | `0xd8` | TradeUnaccept | u8 route, u16 | `0x140de7c20` |  | Handled (wave 44) |
 | `0xdb` | `0xdb` | - | writer: `2 1 4` | `0x142124ce0` |  | Not handled (catalogued, not seen live) |
-| `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47) |
+| `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
 | `0xea` | `0xea` | - | writer: `2 1` | `0x140ae0a10` |  | Not handled (catalogued, not seen live) |
 | `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Recorded (wave 87; per session, not saved) |
 | `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, wstr | `0x142103490` | 8 | Handled (wave 57) |
@@ -209,7 +209,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0xfb` | `0xfb` | - | writer: `2 1 1` | `0x140628170` (+2) |  | Not handled (catalogued, not seen live) |
 | `0xfe` | `0xfe` | SwapWeaponSet | u8 route, u8 set | `0x142124600` | 1 | Handled |
 | `0x100` | `0x100` | - | writer: `2 1 c141d08330 1 1` | `0x140a6d7e0` (+2) |  | Not handled (catalogued, not seen live) |
-| `0x101` | `0x101` | QuickDeposit | see InstanceStashPoe2 | `0x1403b4d30` (+2) | 7 | Handled (wave 52) |
+| `0x101` | `0x101` | QuickDeposit | see InstanceStashPoe2; its raw u64 is the Map page shown (sub-stash key) | `0x1403b4d30` (+2) | 7 | Handled (wave 52; sub-stashes) |
 | `0x102` | `0x102` | QuickDepositAffinity | see InstanceStashPoe2 | `0x142124100` |  | Handled (wave 52) |
 | `0x103` | `0x103` | - | writer: `2 1` | `0x140498310` (+8) |  | Not handled (catalogued, not seen live) |
 | `0x106` | `0x106` | QuickWithdraw | see InstanceStashPoe2 | `0x142124250` | 2 | Handled (wave 52) |
@@ -393,6 +393,8 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | Wire | Code | Reader | Checked |
 |---|---|---|---|
 | `0x24`, `0x5a`, `0x6b`, `0x6d`, `0x98`, `0xff`, `0x141`, `0x14a`, `0x229`, `0x239`, `0x242`, `0x2db`, `0x2f4` | same, `0x2f1` | fixed shapes | reads match |
+| `0xe8` | same | `0x141f4ea90` → `0x141f5be10`: u8 route, u8 kind, u16 BE tab, u32 BE inventory (stash manager pre-filter `0x1420fd9b0` case `0x1420fda20`: PoE1's tab loaded `0xc8`) | match; sent for a sub-stash record's request ("Special stash tabs") |
+| `0xdf` | same | `0x140ca8880` → `0x1425bb0f0`: flags bit 3 adds a raw u64 (the sub-stash key, inventory +0x158), bit 4 four u32 | match (key sent for sub-stash inventories) |
 | `0x166`–`0x16c` | same | details `0x141f44b60` (3 wstr, u64, u16), member (wstr, u64, u8, u8) | match (never live) |
 | `0x64`, `0x1c8`, `0x1cd`, `0x1cf`, `0x1d3`, `0x1d5`, `0x1dd`, `0x1e0`, `0x1fc`, `0x1fe`, `0xa3` | same | world readers | match |
 | `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches; the trailing u32 list is the row's Implementation data, which the client indexes without a bound check (ContagionDebuff reads 8: an empty list crashed the client). `0x1ec` is the Buffs component's removal (`0x141dc2990` case `0x141dc2a8e`), an unknown instance is ignored. PORTING-POE2.md "Contagion crash" |
