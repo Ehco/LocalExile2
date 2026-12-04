@@ -5085,8 +5085,8 @@ falls through to the panels); its message is not found.
 if the reading is wrong. `0x101` / `0x102` move the main inventory's item (the item ids count per inventory and these
 name none; the handler sends them from the main inventory) into the tab (`0x102`: the first tab named), onto its
 stacks first; `0x106` moves the tab's item into the main inventory. Whole or nothing (room checked first); each move
-is `0xde` from, `0xde` to, and saved with the stash in one call. Bulk and the flags are read but not used: a tab stack
-is never bigger than an inventory stack here. `0x101`, `0x106` are framed; `0x102` is measured by its count.
+is `0xde` from, `0xde` to, and saved with the stash in one call. Since the slots stack to CurrencyTab_StackSize ("Special
+stash tabs"), `0x106` takes one inventory stack and its bulk bit as much as fits; `0x101`'s u64 names a Map page. `0x101`, `0x106` are framed; `0x102` is measured by its count.
 
 **To check live** (`Game_POE2_TRACE=1`):
 1. Una's "Buy or Sell items", Ctrl + click a flask in the inventory: expect `00AD 00 <item> 00`, the flask gone, the gold
@@ -5444,30 +5444,26 @@ saved stash.
   item goes into its own slot wherever it is dropped, onto what is there; dropped on a spare slot (Generic rows of
   Currency and Essence, Delirium's map slots) it stays there; the CraftingSlot (Currency, Essence: 2 × 4) takes any item
   that fits. Ctrl + click: its own slot, else a spare slot of its type with room, else a free spare slot, else nowhere.
-  Stacks keep the item's own size. The data's limit is CurrencyItems.CurrencyTab_StackSize (build 26744644: 5000 for
-  most currency, fragments, shards and essences; 50 000 for the Harvest seeds; 0 for 567 rows, e.g. imprints, and the
-  shards of 10 / 20); the client's reader of that column is not traced. Not built: it needs the column in
-  `item-types.json` (`item_types.py`, a manifest bump) and the withdrawal split of PoE1 (#249: a click takes one
-  inventory stack), as no PoE2 grid move takes part of a stack yet.
+  Stacks in a slot go up to CurrencyItems.CurrencyTab_StackSize and leave one inventory stack at a time ("Special
+  stash tabs: sub-stashes and stack limits" below).
 - *Special grid tabs* (Gem, Flask, Relic): any cell, only items whose affinities list the tab: an item's
   StashTabAffinityByBaseItemType row and its class category's StashtabAffinityByItemClassCategory row, each affinity's
   StashType rows in StashTabAffinities ShowInStashes (Gem: skill, support, meta and uncut gems, 1238 bases; Flask:
   flasks and charms; Relic: relics). How the client arranges the Gem and Flask pages (PoE1's gem tab sorts its gems
   into sub-tabs itself) is not seen on PoE2.
-- *Not laid out* (Map / Waystone, Unique): take nothing. The Map tab groups waystones by tier
-  (WaystoneStashTabSubgroups) and the `0xed` names a sub-stash (u64), PoE1's map tab showed nothing saved at grid cells;
-  the Unique tab keys its slots by unique (UniqueStashLayout). Their pages' protocol is not decoded.
+- *Sub-stash tabs* (Map / Waystone, Unique): their own inventory takes nothing; their items live in sub-stashes, tab
+  records with a u64 key and inventories of their own ("Special stash tabs: sub-stashes and stack limits" below).
 
 | Tab (catalogue id) | StashType | Size | Purchase | Contents | Not done / unknown |
 |---|---|---|---|---|---|
 | Extra Stash Tab (`StashTab`, bundle ×6) | 0 Normal | 12 × 12 | granted | any item, any cell | not renamable (not premium) |
 | Premium (`PremiumStashTab`, bundle ×6) | 1 | 12 × 12 | granted | any item | — |
 | Merchant's (`TradeStashTab`, bundle ×6) | 2 | 12 × 12 | granted, in the trade list | any item | prices, listing and selling (async trade) not built |
-| Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot | slot stack limits |
-| Unique (`UniqueTab`) | 4 | 146 × 4 | granted | nothing | the per-unique layout |
-| Map (`MapTab`) | 5 | 12 × 8 | granted | nothing | the per-tier sub-stashes |
+| Currency (`CurrencyTab`) | 3 | 53 × 4 | granted | 37 currency slots, 14 spare, crafting slot; slots stack to CurrencyTab_StackSize ("Special stash tabs") | — |
+| Unique (`UniqueTab`) | 4 | 146 × 4 | granted | a sub-stash per category, each unique at its UniqueStashLayout cell ("Special stash tabs") | how the category view lays its items out |
+| Map (`MapTab`) | 5 | 12 × 8 | granted | 16 tiers × 6 pages of sub-stashes, waystones by Maps.Tier ("Special stash tabs") | page rename / colour |
 | Quad (`PremiumQuadTab`, bundle ×4) | 7 | 24 × 24 | granted | any item | — |
-| Essence (`EssenceTab`) | 8 | 88 × 4 | granted | 82 essence slots, 4 spare, crafting slot | slot stack limits |
+| Essence (`EssenceTab`) | 8 | 88 × 4 | granted | 82 essence slots, 4 spare, crafting slot; CurrencyTab_StackSize stacks | — |
 | Fragment (`FragmentTab`) | 9 | 18 × 6 | granted | 22 slots over its 6 rows (2 × 2 keys) | — |
 | Delirium (`DeliriumTab`) | 15 | 60 × 1 | granted | 29 item slots, 31 spare (its map slots) | — |
 | Flask (`FlaskTab`) | 17 | 250 × 4 | granted | flasks and charms, any cell | the client's ordering (FlaskStashBaseTypeOrdering) |
@@ -5570,6 +5566,104 @@ script again.
    shows a "Currency" tab beside the folders, which opens its slotted page, and the folders still hold their tabs.
 7. Buy the Exile's Stash Bundle: thirteen tabs in one purchase, `shop: bought bundle … tabs …`. Relog: every tab and its
    items back (`saves.db`, the account's `Poe2StashTabs`).
+
+## Special stash tabs: sub-stashes and stack limits (2026-12-04)
+
+Static, on build 26744644 (the 2026-11-29 exe; none of it seen live). Code: `InstanceSessionPoe2.SubStashes.cs`,
+`InstanceStashPoe2` (`SubStash`, `SubStashInventoryId`, `TabLoaded`), `InstanceStash.Tab.SubStash`,
+`InstanceInventoriesPoe2.AddInventory(subStash:)`, `Poe2StashLayouts` (map tiers, unique slots, tab stacks),
+`InstanceSessionPoe2.Stash.cs` / `.Items.cs` (Ctrl + click, the split), `scripts/re/poe2/stash_layouts.py`; tests in
+`SubStashesPoe2Tests`. Switches: **`Game_POE2_STASH_SUBSTASHES`** (on; `=0` the Map and Unique tabs take nothing, as
+before) and **`Game_POE2_TAB_STACKS`** (on; `=0` every stack keeps the item's own size and C→S `0x99` takes the whole
+stack, as before).
+
+**Sub-stashes are tab records with a u64 key.** The tab record reader `0x141cf0030` reads a raw u64 into record +0x00
+when +0x3d has bit 0x20 (the flag wave 47 called "hidden": PoE1's map-tab key). The panel's rebuild `0x140b13c20` gives
+such a record no button and no page group (`test byte [rbx+0x3d], 0x20` at `0x140b13d5a`, `0x140b13db0`, `0x140b14075`);
+instead the page of the tab its parent (+0x3a) names takes it through its vtable +0x420:
+- from the page's own init: the Map page's `0x140cfc110` walks the kind's list (`+0x1b0` → `(kind + 0x276) × 0x18`) and
+  calls +0x420 for every record with flag 0x20 whose parent is its tab; the Unique page's constructor does the same at
+  `0x140cf2afa` (parent = page +0x432, key ≠ 0);
+- from S→C **`0xe8`** (reader `0x141f4ea90` → `0x141f5be10`: u8 route, u8 kind, u16 BE tab, u32 BE inventory; the stash
+  manager's pre-filter `0x1420fd9b0` case `0x1420fda20`): the record's +0x28 = inventory, its loaded bit set, the +0x330
+  listeners told (kind, tab); the panel's `0x140b13560` hands a flag-0x20 record to its parent's page (+0x420), any
+  other to the page builder `0x140b14200`. This is PoE1's `0xc8`, which wave 47 did not find (it is not a case of the
+  local player dispatcher, only of the pre-filter).
+
+**Each sub-stash has its own inventory.** The 0xdf inventory reader (`0x140ca8880` → `0x1425bb0f0`) reads, after
+kind, row, width, height and flags, a raw u64 when flags bit 3 is set (bit 4: four u32) and passes it to the inventory
+constructor `0x1425b4ca0`, which keeps it at +0x158. The inventory manager files inventories by id (`0x141cfefb0`,
+sorted vector searched by `0x141cfed30`; row 26 skips the per-row table), so every sub-stash needs an id of its own.
+The page's +0x420 creates a grid on the record's inventory (`0x140cfc680` → `0x1404afe40`) when the record's +0x28 is
+not 0 and the page has none yet (`0x140cfb05d`).
+
+**The Map tab** (StashType 5, page `0x140cf9d10`, vtable `0x143125528`): the constructor reads
+`Data/Balance/WaystoneStashTabSubGroups.dat` (`0x140cf7b38`), walks its 32-byte rows and builds a tier button
+(`0x140cf9280`) and a tier panel (`0x140cf8160`) per row, keyed by the row's Tier (`0x140cfa60b`). The init
+(`0x140cfc110`) creates **six page entries per tier** (`cmp eax, 6` at `0x140cfc45f`; entry +0x108 tier, +0x10c page,
++0x114 record index 0xffff, label `page + 1` through `0x140255c60`, colour +0x160 `0xff638000`). The +0x420
+(`0x140cfaf70`) splits a record's key into the tier (`movzx edx, al`) and the page (`shr r8, 8`) and finds the entry in
+its two-level table (`0x140cfce90`); the record's name and +0x2c colour rename / recolour the page button only when they
+differ (`0x140cf7ec0`). Selecting a page (`0x140cfb950`) asks for its record (`0x142102cd0`, C→S `0xe7`) when the
+entry has no grid. So a Map tab has 16 × 6 sub-stashes, key `tier | page << 8`, each a 12 × 8 inventory (StashType's
+size); a waystone's tier is its **Maps** row's Tier (Maps.BaseItemType; the 16 `MapKeyTier1`–`16` bases, ItemClass 35
+as WaystoneStashTabSubgroups says).
+
+**The Unique tab** (StashType 4, page `0x140cf1f10`, vtable `0x143127650`): the +0x420 (`0x140cf5510`) takes the key −
+1 as a row of 0x35-byte UniqueStashTypes rows (`imul rdx, rdi, 0x35`), skips an IsDisabled one (`cmp byte [rdx+0x34],
+0`), finds the category view whose row it is (+0x5b8) and gives it the record's inventory (`0x140cf15d0`). So one
+sub-stash per enabled category, key `row + 1`. Inside a category each unique has its UniqueStashLayout cell: x `_3`,
+y `_4`, the size OverrideWidth / OverrideHeight or the category's Width / Height; in the data the cells never overlap
+within a category and fit StashType's 146 × 4 (Body Armour's 73 at x 0, 2 … 144 make the 146; Mace's and Spear's
+height 4 the 4), which `stash_layouts.py` checks. A unique item is found by its name word (the item's first name word,
+Words HASH32: wave 70) and its art (ItemVisualIdentity HASH16; IsAlternateArt rows share the word); all 411 non-legacy
+uniques of `uniques.json` land in the category `uniques.json` names. How the category view lays its items out (by cell
+or by unique) was not traced (`UniqueStashSubStash::UpdateInventoryViews`, `0x140cf5bd0`).
+
+**The server** sends every sub-stash loaded, as the tabs (wave 47): its inventory (0xdf with the key) on entering and
+with a purchase (after the tab's own 0xdf, before the list), its record in every personal list after the folders (so no
+tab or folder index moves; parent the tab's list index, type the tab's, name `1`–`6` / the category's Name, colour
+`0xff638000` / 0), and answers a C→S `0xe7` for a sub-stash record with `0xe8`. Inventory ids `0x10000 + storage ×
+0x100 + sub` (sub = tier row × 6 + page, or the UniqueStashTypes row), below the `0x200000` the grid moves leave for
+the id (`ReadGridPickUp` masks bits 21 up). Item ids count per inventory, and C→S `0x106` names only a tab and an item,
+so each sub-stash counts its items from `(sub + 1) << 16`. A click places onto a page only a waystone of its tier (any
+cell), onto a category only a unique of it (moved to its cell wherever dropped); the tab's own inventory takes nothing.
+Ctrl + click (`0x101`) puts a waystone on the page its u64 names when it is the waystone's tier (that u64 is what the
+page sends; 0 from elsewhere), else the tier's first page with room; a unique on its cell when free. `0x106` takes an
+item out by the sub-stash record's index or by the tab's (the item id names the sub-stash). Saved with the stash under
+the sub-stash inventory id; a saved item a sub-stash no longer takes goes to a normal tab.
+
+**Stack limits.** CurrencyItems.CurrencyTab_StackSize (> 0; build 26744644: 5000 for 932 bases, 50 000 for the Harvest
+seeds, Verisium and the Perandus coin, 10 000 for gold, 1 for five unique Verisium ores) is a base's stack in a slotted
+tab's slot; elsewhere, and for a base without it, CurrencyItems.StackSize (item-types.json `maxStack`). The client's
+own reader of the column was not found (a scan for `[reg + 0x81]` dword loads, the column's offset, found only unrelated
+structures); PoE1 verified the same column's meaning live (Agents/docs/protocol/18-stash.md §7, 50 000 lifeforce). A
+stack leaves a slot one inventory stack at a time: the grid's left click (`0x140456dd0`) sends **C→S `0x99` with the
+count** `min(stack +0x18, the type's Stack maximum +0x10 → +0x28)` for any item with a Stack component (builder
+`0x142122030`: edx inventory, r8d item, r9d count), so a plain click on a slot of 4000 asks for 40; the split window
+sends the count chosen. The server now takes that count (at most one stack of the item's own size) and leaves the
+rest; before, `0x99` took the whole stack. Ctrl + left click out (`0x106`) takes at most one stack, Ctrl + right click
+(bulk) as much as fits, in stacks of the item's size (PoE1's #249 rule); placing or Ctrl + clicking into a slot merges
+up to the tab's size.
+
+**Not done / not known.** Renaming or recolouring a Map page (`0xed` / `0xee` with the u64; the builder renames
+through `0x142104120`): answered with the list, which puts it back. The Fragment, Breach, Relic and Augment pages also
+compute "expected sub-stash keys" (`GenerateExpectedSubStashKeys`: Fragments `0x140ccc160`, Breach `0x140cad060`,
+Relics `0x140ce8270`; FragmentStashTabSubStashGroup, BreachStashTabSubStashGroup, RelicStashTabSubGroup,
+SocketableStashTabSubGroup): whether they need sub-stash records too (wave 57 serves them as one inventory) is not
+decoded. The guild's Map and Unique tabs get no sub-stashes. Gem and Flask tab ordering (FlaskStashBaseTypeOrdering)
+is the client's.
+
+**To check live** (Gateway with `Game_POE2_TRACE=1`, `stash_layouts.py` rerun, `/points 1000`):
+1. Buy a Map Stash Tab: `=> 0xdf` ×97, `=> 0x14e`; open it: the 16 tiers with pages 1–6 each, no client complaint. Drop a
+   waystone of tier 3 on page 2 of tier 3: two `0xde`, saved; on tier 4: refused. Ctrl + click a waystone with the page
+   shown: `0101 … <8 bytes>` (note the u64), it lands on that page. Relog: it is there.
+2. Click a page and watch for `00E7 00 00 <index>`: the server answers `0xe8`; a page that stays empty means the grid is
+   not built from the list and `0xe8` is needed on entering too.
+3. Buy a Unique Stash Tab: the categories (Claw, Dagger, Sword … disabled). Drop a unique: it lands in its category at its
+   cell; note whether the category shows it at that cell (the view's layout).
+4. A Currency tab with 120 Scrolls of Wisdom in their slot (three Ctrl + clicks): a plain click sends `0099 … 00000028`
+   (40), the cursor gets 40 and 80 stay; Ctrl + click out: 40; Ctrl + right click: the rest as stacks of 40.
 
 ## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
 

@@ -49,7 +49,8 @@ public static class InstanceStash
         Bit3 = 0x08,
         /// <summary>A u8 (+0x3c) follows the record.</summary>
         HasByte = 0x10,
-        /// <summary>A u64 (+0x00) follows; such a tab is left out of the panel.</summary>
+        /// <summary>A u64 (+0x00) follows; such a tab is left out of the panel. On PoE2 the u64 is a sub-stash key (PoE2
+        /// reader 0x141cf0030): the record is a sub-stash of the tab its parent (+0x3a) names (<see cref="Tab.SubStash"/>).</summary>
         Hidden = 0x20,
         /// <summary>Four affinity bytes (+0x3f, a bitset of StashTabAffinityId rows) follow.</summary>
         Affinities = 0x40,
@@ -59,10 +60,13 @@ public static class InstanceStash
     /// name. Inventory: its inventory id in manager 0 (+0x28). Type: a StashType row (+0x34: 0 NormalStash, 1
     /// PremiumStash, 3 CurrencyStash, 7 QuadStash, 16 Folder …). Position: its place among the tab buttons (+0x38; the
     /// panel sends C→S 0xcc when it differs from the button order). Parent: the folder tab's index, 0xffff none (+0x3a).
-    /// Loaded (flag bit 9, +0x3e bit 1): the contents are known; S→C 0xc8 sets it.</summary>
+    /// Loaded (flag bit 9, +0x3e bit 1): the contents are known; S→C 0xc8 sets it. SubStash (PoE2): the record's u64
+    /// (+0x00, flag 0x20), a sub-stash key of the tab <paramref name="Parent"/> names (a Map tab's tier and page, a Unique
+    /// tab's category); the panel gives it no button (0x140b13c20 skips flag 0x20) and the parent's page takes it
+    /// (its vtable +0x420, from its init and from S→C 0xe8).</summary>
     public sealed record Tab(ushort Index, string Name, uint Inventory, byte Type, byte R, byte G, byte B,
         TabFlags Flags = TabFlags.None, ushort Position = 0, ushort Parent = 0xffff, uint Affinities = 0, bool Loaded = false,
-        string Id = "", uint U2c = 0);
+        string Id = "", uint U2c = 0, ulong? SubStash = null);
 
     /// <summary>A tab record (0x141d4d1f0): u32 BE inventory id (+0x28), u32 BE (+0x2c, copied to the panel tab's +0x30),
     /// wstr name (+0x08), str id (+0x48), u16 BE position (+0x38), two flag bytes (+0x3d, +0x3e), u16 BE parent (+0x3a),
@@ -71,9 +75,12 @@ public static class InstanceStash
     {
         var flags = t.Flags & ~(TabFlags.Hidden | TabFlags.HasByte | TabFlags.Affinities);
         if (t.Affinities != 0) flags |= TabFlags.Affinities;
+        if (t.SubStash is not null) flags |= TabFlags.Hidden;
         w.U32(t.Inventory).U32(t.U2c).WStr(t.Name);
         StrNarrow(w, t.Id);
         w.U16(t.Position).U8((byte)flags).U8((byte)(t.Loaded ? 0x02 : 0)).U16(t.Parent).U8(t.R).U8(t.G).U8(t.B).U8(t.Type);
+        // The u64 is read raw into +0x00 (0x141cf0030), so it goes little-endian.
+        if (t.SubStash is ulong key) w.RawU64(key);
         // The affinity bitset is copied raw (memcpy to +0x3f), so it goes little-endian.
         if (t.Affinities != 0) w.U8((byte)t.Affinities).U8((byte)(t.Affinities >> 8)).U8((byte)(t.Affinities >> 16)).U8((byte)(t.Affinities >> 24));
         return w;

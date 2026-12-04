@@ -28,9 +28,10 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
   slotted tabs' slots and the special tabs' affinities come from the data (PORTING-POE2.md wave 57, per-type table);
   stash folders work (wave 53). None of the special pages is seen live.
 - **Start:** check each special page live (the slot columns are the client's, checked statically; how the Gem and
-  Flask pages arrange their items); the Map tab's per-tier sub-stashes and the Unique tab's layout (both take nothing
-  yet); which tab an "Upgrade to Premium" purchase targets; the special slots' stack limits (CurrencyItems
-  CurrencyTab_StackSize into `item-types.json`, with a withdrawal that takes one inventory stack); the Merchant's tab
+  Flask pages arrange their items); the Map and Unique sub-stashes and the slot stack split live (the "To check live"
+  list of PORTING-POE2.md "Special stash tabs"); renaming a Map page (`0xed` / `0xee` with the u64); whether the
+  Fragment, Breach, Relic and Augment pages want sub-stash records too (their `GenerateExpectedSubStashKeys`); which
+  tab an "Upgrade to Premium" purchase targets; the Merchant's tab
   live in the async trade stash (`/merchant`), then what the client sends to price an item; save the tab order
   C→S `0xec` (decoded and kept per session, wave 87); the flag message `0xef`.
 - **Done when:** every PoE2 tab type can be bought and used, and tabs can be reordered.

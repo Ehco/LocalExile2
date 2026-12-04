@@ -43,9 +43,11 @@ public sealed partial class InstanceSessionPoe2
     private Poe2Inventory AppendStashTab(SavedStashTab tab)
     {
         var (w, h) = InstanceStashTabsPoe2.Size(_stashLayouts, tab.Type);
-        var inventory = new Poe2Inventory(InstanceStashPoe2.TabInventoryId(_stashTabs.Count), w, h);
+        int storage = _stashTabs.Count;
+        var inventory = new Poe2Inventory(InstanceStashPoe2.TabInventoryId(storage), w, h);
         _stashTabs.Add(inventory);
         _boughtTabs.Add(tab);
+        _ = AppendSubStashes(storage, tab.Type).ToList();   // a Map or Unique tab's (InstanceSessionPoe2.SubStashes.cs)
         return inventory;
     }
 
@@ -114,15 +116,19 @@ public sealed partial class InstanceSessionPoe2
         foreach (var product in products)
             for (int i = 0; i < product.Count; i++)
             {
+                int storage = _stashTabs.Count;
                 var inventory = AppendStashTab(new(product.Type, InstanceStashTabsPoe2.DefaultName(_stashLayouts, product.Type, _stashTabs.Count)));
                 messages.Add(InstanceInventoriesPoe2.AddInventory(inventory.InventoryId, InstanceStashTabsPoe2.Slot(_stashLayouts, product.Type)));
+                // A Map or Unique tab's sub-stashes, before the list that names them.
+                messages.AddRange(SubStashInventories(storage));
             }
         if (messages.Count == 0) return messages;
         var added = _boughtTabs.Skip(boughtBefore).ToList();
         if (added.Any(t => t.Type != InstanceStashPoe2.TradeStash))
         {
             if (_stashFolders.Count > 0)
-                messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)])));
+                messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)],
+                    subStashes: [.. SubStashRecords().Where(s => s.Storage < InstanceStashPoe2.TabCount + boughtBefore)])));
             messages.Add(InstanceStashPoe2.TabList(StashTabs()));
         }
         if (added.Any(t => t.Type == InstanceStashPoe2.TradeStash))
@@ -197,6 +203,7 @@ public sealed partial class InstanceSessionPoe2
     // that fits, at its corner; an item without a slot goes onto a spare slot only.
     private (uint X, uint Y)? StashPlacement(Poe2Inventory into, Poe2Inventory.Entry held, uint x, uint y)
     {
+        if (SubStashOf(into) is { } sub) return SubStashPlacement(sub, held, x, y);   // a Map page, a Unique category
         if (StashTypeOf(into) is not byte type) return (x, y);
         if (!_stashLayouts.IsSlotted(type)) return TabHolds(into, held.Item.TypeHash) ? (x, y) : null;
         var at = _stashLayouts.SlotAt(type, x, y);
