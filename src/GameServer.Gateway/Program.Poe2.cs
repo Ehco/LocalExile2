@@ -852,6 +852,10 @@ partial class Program
         Console.WriteLine($"[gateway] PoE2 animation clock: {clips.VarietyCount} varieties; melee of {n}: {contact} by contact event, " +
                           $"{sweep} by sweep, {n - contact - sweep} gaps (" +
                           string.Join("; ", gaps.OrderByDescending(g => g.Value).Select(g => $"{g.Value} {g.Key}")) + ")");
+        // The keys an ACT lacks play their Animation.dat fallback (Game_POE2_ANIMATION_FALLBACK); an older file has none.
+        if (Poe2AnimationClips.FallbacksEnabled && clips.FallbackCount == 0)
+            Console.WriteLine($"[gateway] PoE2 animation clock: {Poe2AnimationClips.DefaultPath} has no Animation.dat fallbacks: " +
+                              "rerun scripts/re/poe2/animation_clips.py (a MeleeCombo or MeleeFire swing whose ACT has only Melee stays a gap)");
     }
     static readonly Lazy<IReadOnlyList<Poe2Monsters.LevelStats>> Poe2MonsterLevels = new(() => Poe2Monsters.LoadLevels());
     // Without data/poe2/item-types.json (scripts/re/poe2/item_types.py) monsters drop nothing.

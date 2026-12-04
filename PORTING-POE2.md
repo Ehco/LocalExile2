@@ -8469,25 +8469,115 @@ without it the scale is 1).
 - *Also fixed.* A kit melee's damage named no monster, so the player's evasion and block never applied to it, and its
   hit types and ailments were lost. `KitUse` now passes the monster to `DamagePlayer`.
 - *Skill coverage* (`monster_hit_timing_audit.py`, the 109 varieties of the Act 1 packs, the plain melee and every move
-  skill). Melee: 23 timed by contact events and 70 by sweeps the server ports, all queued. Melee gaps (fallback
-  timing, apply-now): PictBigMale's attack_01 (Circle/Forward), StatueWretchElite's GroundSlam clip (no event, no
-  pattern), 15 plain melees whose `MeleeCombo` / `MeleeFire` key the variety's ACT lacks (BloodCarrier1, five Picts,
-  three Incinerator mercenaries, two Burned Lumberjacks, Stalker, CorruptedEliteRanger_, MeleeUrchin1, SlingUrchin1;
-  the live trace shows the client asking Animation row 1, `Melee`, for MeleeUrchin1's and SlingUrchin1's MeleeCombo,
-  and Animation.dat's fourth column names row 1 for both keys, but the code that falls back was not found, so the
-  server keeps the fallback), and three keys with no ACT entry (PitifulFabrication02's and CorruptedEliteGuard's
-  Melee, FarmerZombieGood_'s OffFrenzy). The other kit moves (66: areas, slams, projectiles, the mortar, detonations,
-  a teleport, a summon, actions) land at their clips' contact events; with no event (fallback time): five dashes and
-  leaps, the Courtesan's blood draw, the Burdened Wretch's slam, the Reaper's submerge; with no clip: the werewolves'
-  howl_01b, the two skeleton casters' and the Rusted Soldier bow's clips, and three kit projectiles whose key the ACT
-  lacks (InfectedMercenaryCrossbow, SkeletalKnight, RustedSoldierCrossbow).
+  skill; as of 2026-12-01, superseded by "Animation keys the ACT lacks" below, which also covers Acts 2 and 3). Melee:
+  23 timed by contact events and 70 by sweeps the server ports, all queued. Melee gaps (fallback timing, apply-now):
+  PictBigMale's attack_01 (Circle/Forward), StatueWretchElite's GroundSlam clip (no event, no pattern), 15 plain melees
+  whose `MeleeCombo` / `MeleeFire` key the variety's ACT lacks (BloodCarrier1, five Picts, three Incinerator
+  mercenaries, two Burned Lumberjacks, Stalker, CorruptedEliteRanger_, MeleeUrchin1, SlingUrchin1: the client plays
+  their Animation.dat fallback, Melee, found since), and three keys with no ACT entry (PitifulFabrication02's and
+  CorruptedEliteGuard's Melee, FarmerZombieGood_'s OffFrenzy). The other kit moves (66: areas, slams, projectiles, the
+  mortar, detonations, a teleport, a summon, actions) land at their clips' contact events; with no event (fallback
+  time): five dashes and leaps, the Courtesan's blood draw, the Burdened Wretch's slam, the Reaper's submerge; with no
+  clip: the werewolves' howl_01b, the two skeleton casters' and the Rusted Soldier bow's clips (statement views, read
+  since), and three kit projectiles whose key the ACT lacks (InfectedMercenaryCrossbow, SkeletalKnight,
+  RustedSoldierCrossbow).
 - *Open.* Why the client walked 32 % of the swings into range: its range test is now mapped ("The client's walk-in
   range test"), and the server's swings met it on the server's own cells (229 of 251 in the session log; the old reach
   was the same rule for 281 of 283 varieties), so the walk-ins are the client's view drifting from the estimate
   ("Monster positions on the client's view"). Until that drift is fixed, those swings' life update stays early by the
   walk, though their flinch now waits for the strike. Also open: a sweep the client's view misses (the player beside
   the line on the client) plays its queued hit only at the action's end; the throws' queued play; the Forward Circle
-  and Cone and the lateral Rectangle; the MeleeCombo fallback's code.
+  and Cone and the lateral Rectangle.
+
+**Animation keys the ACT lacks (2026-12-04).** Static work on Steam build 26744644, checked against the live Frida logs
+of 2026-11-30 and 2026-12-01 (`logs/combat-client-20261201b.log`, `logs/hit-timing-session1.log` to `-session3.log`:
+`poe2-hit-timing.js` logs each PlayAnimation's asked row and the row it played); not yet seen live with the change.
+Code: `animation_clips.py` (`fallbacks`, `class_defaults`, `text_views`, the statement `then`, `act_movement_speed`),
+`Poe2AnimationClips` (`PlayedKey`, `FallbacksEnabled`, `ThenPartsMustAgree`), the audit `monster_hit_timing_audit.py`
+(now the Act 1-3 packs, `--speeds`); tests `Poe2AnimationFallbackTests`, `test_animation_clips.py`.
+Switches: `Game_POE2_ANIMATION_FALLBACK` (on), `Game_POE2_ACT_THEN_PARTS` (on). Rerun `animation_clips.py`.
+- *The fallback.* PlayAnimation `0x141e66040` resolves the asked row with `0x141e63680`: it binary-searches the
+  actor's ACT entries of its stance (`+0x218`, else the stance table `+0x210` indexed by `+0x2be`; 16-byte
+  {row, entry} pairs) for the row. When the ACT lacks it, it reads the Animation.dat row's `+0xa` (`0x141e63905`; the
+  shared schema calls the column `Mainhand_AnimationKey`, it is the fallback), turns the reference into a row index
+  (`0x14261af40`: (ptr − base) / 0x6a) and looks that up instead, recursively; at the end of the chain it returns no
+  entry and PlayAnimation plays nothing (`0x141e66237`). The log shows it: every MeleeCombo (row 749) MeleeUrchin1 and
+  SlingUrchin1 asked played row 1 Melee (7 swings), every MeleeChaos row 1 too (3), and every DeathWhileMoving (row 141)
+  of the Fungus zombies and others Death (81); no asked row played anything else but the player's base-layer
+  overrides (Idle → IdleLayerBaseStatic, `0x141e65750`'s remap while a layer-10 animation plays). Chains in
+  the data: MeleeCombo, MeleeFire, MeleeChaos → Melee; OffMelee → Melee; OffFrenzy → Frenzy; SpellProjectileFire /
+  Cold / Lightning / Chaos → SpellProjectile → SpellAreaOfEffect; SpellAreaOfEffectFire → SpellProjectileFire → …;
+  SpellNova* → SpellAreaOfEffect*; DeathWhileMoving → Death (350 rows have one). `animation_clips.py` writes them as
+  `fallbacks`; `Poe2AnimationClips.PlayedKey` follows them for `Swing`, `ActionSeconds`, `KeyLengthMs` and `KeyEventMs`.
+- *The row an action asks for.* The action start `0x141a4a500` takes it from `0x141a4df00` (attacks through
+  `0x141a48200` → `0x141a4ef50`, which then picks the hand: below): the skill's GrantedEffects Animation (`+0x71`,
+  through `0x14197b320`); else the class's vtable `+0x720`; else (logged as an error, hash `0x879dc77b`) Channel (93)
+  for a channelled skill (`+0x300`), SpellAreaOfEffect (33) for a spell, Melee (1) for an attack, Idle otherwise (the
+  kind is vtable `+0x10` = `0x141988e30`: 0 when the skill has ActiveSkillType Attack, 1 Spell, else 2;
+  `0x141e955b0` compares type row + 1). For a spell, rows 31–42 become the SpellNova rows 47–51 when the skill has
+  `virtual_projectiles_nova` (stat `0x4fab`; not modelled: no Act 1-3 monster skill seen with it). The classes read
+  (registered by name through `0x14198dcd0`, factory → vtable):
+  - Melee (vtable `0x14321e7c0`): `+0x720` = `0x140108820`, 1 (Melee): the plain melee's `DefaultMeleeKey`.
+  - MonsterProjectileWeapon (factory `0x141465970`, vtable `0x14348b038`; its start `0x141bfab70` ends in
+    `0x141b17400` → `0x141a4a500`): `+0x720` = `0x141bfae90`, Throw (56), or SpectralThrow (119) when the skill's
+    `animation_effect_variation` (stat `0x514`) is 1. TriggeredMonkeyBomb, the Black Strider's web, the javelins, the
+    Spiker's spike: they named no Animation.
+  - MonsterProjectileSpell (factory `0x14144a3a0`, vtable `0x143486888`, start `0x141becbc0` → `0x141b17400`): the
+    constructor keeps the `Data/Balance/MonsterProjectileSpell.dat` row whose Id is the skill's
+    `monster_projectile_variation` (stat `0x329`; `0x14144a53d` → `0x1423e9a10`) at `+0x6a0`, and `+0x720`
+    (`0x141becdb0`) is that row's Animation (`+0x14`).
+  - Not used: ShieldCharge (vtable `0x1434addf8`) and TableCharge return 0 and play their own rows (PaleFrog1's charge
+    asked ChargeEnd, row 11, 0.7 s after it started, its contact 0.3 s in); the curses TemporalChains, Enfeeble and
+    ChaosWeakness (vtables `0x14329ca18`, `0x1432c58c8`, `0x1432b6fc0`) return SpellBuff (`0x1413e4520`), but their
+    start `0x141b0cb60` runs `0x141a4a500` only when their `+0x480` is set, and `0x141aa2d30` otherwise, so their row
+    is not settled.
+  `class_defaults` writes these into a variety's `skills` for a GrantedEffects row without an Animation.
+- *The hand.* `0x141a4ef50` sets the action's main-hand flag `+0x395` from the clip key's hand tag (the ACT entry
+  `+0x224`) or the usable hands (`0x141a4ecb0`; with both, the parity of sequence + hit counter); an off-hand swing plays
+  the row's `+0x12` (Melee → OffMelee). Monsters are sent with an unarmed main hand and no off hand (`0x324`), so they
+  swing with the main hand. The Werewolf Prowler's OffMelee rows in the log (approach_attack_01) are its second melee
+  skill MeleeAtAnimationSpeed2 (1196), whose Animation is OffMelee, not a hand.
+- *Views.* An .ao's AnimationController names clips cut from another by statements: `view_of = "run_01"
+  view_name = "temp_strafe_left_01" view_begin = 220 view_end = 999` (the reader `0x141d4d660` at `0x141d4d720`, the
+  view made by `0x141d46270`; `0x141d50900` reads view_begin — at most the source's length, leaving length − begin —
+  and view_end ≥ begin, leaving end − begin; whole ms). `animation_clips.py` read only the JSON form; now both. That
+  gave 290 missing clips (the werewolves' howl_01a / b, SkeletonBasic.ao's spellcast_unarmed_0N_fire / cold /
+  lightning / chaos and attack_bow_lightning_01, …): none is missing now. A view keeps the source's .amd events in its
+  range and its own AnimationController events, as before. Open: whether it also gets the source's AnimationController
+  events (the Daemon's `view_exclude_event = "StandardEvent"` lines suggest a view inherits events): the skeleton
+  casters' spellcast views have no contact of their own, their source spellcast_unarmed_01 has one at 804 ms.
+- *`then` statements.* An ACT writes a chain inline (`Melee = "a" then "b";`) or as statements (`Melee = "attack_02";
+  then "attack_01";`, Carrier.act, Frog.act; the statement parser `0x142937c90` reads `then` at `0x14293864f`, calls the
+  key builder's vtable `+0x20` and parses the next part with `0x1429376c0`). `animation_clips.py` read the inline form
+  only, so a statement chain was timed by its first part. Which part a swing plays was not found: the ACT entry's
+  `+0x21c` redirect in `0x141e63680` is the moving-animation row (taken while the actor moves during its action:
+  `0x14197b890` → `0x141e50a00`), not a `then` part. So a chain is timed only when every part times it alike
+  (`Game_POE2_ACT_THEN_PARTS=0`: by its first part); 215 keys of the 722 varieties have one.
+- *Coverage now* (Act 1-3 packs, 378 varieties: the plain melee, the kit moves, and the ranged skill of a variety
+  monster-skills.json does not know). Melee: 56 by contact events and 194 by sweeps, all queued. Gaps: 91 `then`
+  chains whose parts time differently (BloodCarrier1, the Picts with a combo, the Death Knights, the Jungle Chieftain,
+  the Mutewind bandits, …), 21 sweeps the server does not port (PictBigMale, the Vaal zealots, Spiker3_, …), 20 skills
+  whose key and its fallbacks are not in the ACT, so the client plays nothing (TombStalker1's LeapSlam, TrenchHag's and
+  CorruptedEliteGuard's Melee, FarmerZombieGood_'s OffFrenzy, InfectedMercenaryCrossbow's and SkeletalKnight's
+  SpellProjectile, RustedSoldierCrossbow's LightningArrow, the Black Strider's and Spiker's Throw, …), 5 with no
+  Animation and no read class default (the two charges, PitifulFabrication02's three curses). Timed by no event
+  (fallback time): five dashes, five no-damage actions (the howls: howl_01b is a view with no contact), four
+  projectiles (the skeleton casters' views, RustedSoldierBow's attack_bow_lightning_01), the Courtesan's blood draw,
+  the Burdened Wretch's slam. Act 1 alone: melee 20 by contact, 76 by sweep; 12 `then` gaps (7 of them were timed by
+  their first part before: PictFemaleBow, the three Death Knights, ScarecrowBeast, SpinningWheelHag,
+  CorruptedEliteToothy).
+- *Walk speeds* (`monster_hit_timing_audit.py --speeds`). The server walks a monster at MonsterVarieties
+  MovementSpeed (cells/s), which fits the client (Rotting Guards: 7 against 7.3 measured, "Monster positions" above).
+  The ACT's `movement_speed` (world units/s, per stance; `0x142937fb7` hands it to the ACT builder) matches
+  MovementSpeed × 250/23 within a cell/s for 252 of the 378 varieties and not for 126 (FungusZombieMedium 400 units/s =
+  36.8 cells/s against 9; HuhuGrubLarvaeRanged1's stance2 0): it is the clips' reference speed, not the walk. What the
+  server lacks is the client's per-object roll: the Actor's setup draws a percent uniform in MonsterVarieties
+  `_75`..`_76` (`0x141e4cbe3`: TinyMT32 init_by_array `0x1418994c0` keyed by [object id, the object type's u32 at its
+  data +8], drawn by `0x1404ff0d0` → `0x1404eec00`), keeps 1 + percent / 100 as the actor scale `+0x230`, and
+  `0x141da1540` multiplies the Pathfinding speed `+0x550` by it when the variety's byte `+0x2d2` (`_84`, set for all 928
+  varieties served) is set. 525 of them roll in −5..5, 38 in −10..10, 245 not at all; the Rotting Guard's 7.3 is
+  inside 7 ± 5 %. Porting it needs the type word confirmed (PoE1's `MonsterSpeedRoll` takes it as the type hash and is
+  not confirmed live either).
 
 **Hit paths on the clock** (audit): the plain melee and throw (`Monsters.cs`), every kit move (`MonsterSkills.cs`
 `KitUse`: melee, projectile, area, mortar, detonate, dash, teleport, summon all wait the clip's contact), boss moves
