@@ -60,6 +60,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Hag's revive, the ranged larva's `multistage` 2 (mobile after emerging?).
   Monster mods: monster energy shield, the enemy auras and the other daemon mods (beacons, volatile plants, mana
   siphon, healing nova …), the grounds' client build-up art.
+  Monster hit timing gaps (`monster_hit_timing_audit.py`, PORTING-POE2.md "Animation keys the ACT lacks"): which part of
+  an ACT `then` chain a swing plays (91 Act 1-3 moves; the statement parser's `then` at `0x14293864f` is the start);
+  whether an .ao view inherits its source's AnimationController events (the skeleton casters' spellcast views);
+  the charges' own rows (ShieldCharge / TableCharge: the travel, then ChargeEnd's contact) and the curses' start
+  when their `+0x480` is clear; the Forward Circle and Cone, lateral Rectangle and Crescent sweeps (21 melees).
+  The monsters' per-object speed roll (MonsterVarieties `_75`..`_76`, ±5 % for most; `0x141e4cbe3`, applied to the
+  walk by `0x141da1540`): port it to the PoE2 walk once the key's type word is confirmed (Frida on `0x1418994c0`).
   Strongboxes with their monster waves (wave 68 leaves them out).
 - **Done when:** bosses burrow and emerge, the stun bar fills, boss hits carry their ailments, monsters use their
   skills and mods, and strongboxes spawn their waves as in the official game.
