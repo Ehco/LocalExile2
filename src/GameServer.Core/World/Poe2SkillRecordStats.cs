@@ -39,14 +39,28 @@ namespace GameServer.Core.World;
 /// <c>number_of_additional_projectiles</c>; its calculator is not decoded), so a skill with additional projectiles fires
 /// its base count.
 /// </para>
-/// Only for the skills whose action fires projectiles (the calculator's rule above, or the MonsterMortar classes);
-/// <c>Game_POE2_PROJECTILE_SKILL_STATS=0</c> sends none, as before.
+/// The stat set's stats and the projectile count go only to the skills whose action fires projectiles (the calculator's
+/// rule above, or the MonsterMortar classes). The three variation stats go to every skill that has them
+/// (<see cref="VariationStats"/>, 2026-12-04): every action class that works from a row of its own table finds that row
+/// through <c>skill_behaviour_variation</c> in the action's stats, so without it the client's action has no row: the
+/// GeometryAttack / GeometrySpell base constructor <c>0x141998e60</c> (stat 0x1733 at <c>0x141998ee5</c>, the row
+/// lookup <c>0x1423e9a10</c>, its art and shape from the row's +0xc8), ExecuteGEAL (constructor <c>0x1419d5190</c>: 0x1733
+/// at <c>0x1419d51fe</c> as text, the ExecuteGEAL Id, its row at +0x418; its preload <c>0x1419d5380</c> the same for the
+/// row's MiscAnimated: Beira's EGCarrionCroneRevive, Id "1108", plays CarrionCroneReviveWave, magic_wave.ao),
+/// MoveDaemon (factory <c>0x141ce8780</c>, row at +0x418), GeometryTrigger and SpawnObject (PORTING-POE2.md wave 76).
+/// A triggered part the server starts on the client (S→C 0x1f9) drew nothing without it.
+/// <c>Game_POE2_PROJECTILE_SKILL_STATS=0</c> sends none, as before 2026-12-03.
 /// </summary>
 public static class Poe2SkillRecordStats
 {
     /// <summary>Whether projectile skills' records carry their stats (env <c>Game_POE2_PROJECTILE_SKILL_STATS</c>, on unless
     /// "0").</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_SKILL_STATS") != "0";
+
+    /// <summary>Whether every skill's record carries its GrantedEffects variations (skill_behaviour_variation,
+    /// skill_art_variation, damage_hit_effect_index), not only a projectile or mortar skill's (env
+    /// <c>Game_POE2_SKILL_VARIATION_STATS</c>, on unless "0").</summary>
+    public static bool VariationStats { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SKILL_VARIATION_STATS") != "0";
 
     /// <summary>The ActiveSkills kinds of the client's MonsterMortar class (ActionTypes "MonsterMortar", id 0x8af4).</summary>
     public static readonly IReadOnlySet<string> MortarKinds = new HashSet<string>(StringComparer.Ordinal) { "monster_mortar", "monster_mortar_attack" };
@@ -72,8 +86,9 @@ public static class Poe2SkillRecordStats
     public static IReadOnlyList<(uint Key, int Value)> For(string active, IReadOnlyDictionary<string, int>? stats,
         IReadOnlyCollection<string>? flags, int skillId = 0, int artVariation = 0, int hitEffect = 0, int? mortarVariation = null)
     {
-        bool fires = FiresProjectiles(stats, flags);
-        if (!Enabled || !(fires || MortarKinds.Contains(active))) return [];
+        bool fires = FiresProjectiles(stats, flags), shells = fires || MortarKinds.Contains(active);
+        bool variations = VariationStats && (skillId != 0 || artVariation != 0 || hitEffect != 0);
+        if (!Enabled || !(shells || variations)) return [];
         var keys = Poe2SkillStatKeys.ByName;
         var list = new List<(uint Key, int Value)>();
         var seen = new HashSet<uint>();
@@ -81,8 +96,11 @@ public static class Poe2SkillRecordStats
         {
             if (keys.TryGetValue(name, out uint key) && seen.Add(key)) list.Add((key, value));
         }
-        foreach (var (name, value) in stats ?? new Dictionary<string, int>()) Add(name, value);
-        foreach (string flag in flags ?? []) Add(flag, 1);
+        if (shells)
+        {
+            foreach (var (name, value) in stats ?? new Dictionary<string, int>()) Add(name, value);
+            foreach (string flag in flags ?? []) Add(flag, 1);
+        }
         int behaviour = skillId != 0 ? skillId : mortarVariation ?? 0;
         if (behaviour != 0) Add("skill_behaviour_variation", behaviour);
         if (artVariation != 0) Add("skill_art_variation", artVariation);

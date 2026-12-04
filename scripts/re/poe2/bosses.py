@@ -15,7 +15,8 @@
   +0x9b / +0x9f / +0xa3, which become skill_behaviour_variation / skill_art_variation / damage_hit_effect_index) when
   not 0.
 - A geometry_trigger skill's "trigger" (its GeometryTrigger row) and a spawn_object skill's "spawn" (its SpawnObject
-  row and the objects it creates), decoded as the client reads them: spawned_objects.py.
+  row and the objects it creates), decoded as the client reads them, and a move_daemon skill's "daemon" (its MoveDaemon
+  row's monster): spawned_objects.py.
 
 The session gives a boss every skill in this order (its Actor skill ids 0x102 + k), so a boss action can name any of
 them. Files come from the Steam bundles (dat.py's POE2_BUNDLES) and are cached in Tools/re/out/poe2.
@@ -152,6 +153,9 @@ def main():
             out["trigger"] = t
         if out["active"] == "spawn_object" and (s := spawned_objects.spawn_object(e["SkillID"])):
             out["spawn"] = s
+        # A move_daemon skill's MoveDaemon row: the monster the server creates and moves (spawned_objects.move_daemon).
+        if out["active"] == "move_daemon" and (d := spawned_objects.move_daemon(e["SkillID"])):
+            out["daemon"] = d
         return out
 
     # Map areas' bosses too (B3's map bosses look their moves up here; wave 78), unless POE2_BOSSES_MAPS=0.

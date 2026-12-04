@@ -72,6 +72,17 @@ public sealed record SpawnedObjectType(string Id, string Type, string[]? Compone
 public sealed record SpawnObjectData(int Row, int Placement, int Orientation, bool ServerSpawns, SpawnedObjectType[] Objects);
 
 /// <summary>
+/// A MoveDaemon row (data/poe2/bosses.json "daemon", scripts/re/poe2/spawned_objects.py move_daemon): the monster a
+/// move_daemon skill moves (<paramref name="Variety"/>, the row's MonsterVarietiesKeys) and the row's other integer
+/// columns as they are (<paramref name="Columns"/>, _1 .. _5: the server's daemon logic reads them, the client does not,
+/// so they are not decoded). The client's MoveDaemon action (factory 0x141ce8780, vtable 0x1434b73a0) only preloads the
+/// variety (0x141cd1b00) and at its contact (0x141cd1c20) re-aims at its target: the daemon is a monster the server
+/// creates and moves (Beira's MDCarrionCroneWave: InvisibleFireMoveDaemonCarrionCroneWave.ot attaches frostWave.ao on
+/// construction and loops it in its shared state <c>move_daemon</c> 1).
+/// </summary>
+public sealed record MoveDaemonData(int Row, string Variety, int[]? Columns = null);
+
+/// <summary>
 /// The trigger points of one use of a GeometryTrigger skill, placed as the client's action places them (0x141a0af20 per
 /// wave, 0x141a0cd50 per generator, 0x141a0bbe0 per point). The server's random stands in for the client's seeded one
 /// (0x1419a7c20 from the action's sequence, its owner's id and the wave): for the rows built here the client draws

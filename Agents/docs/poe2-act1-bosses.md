@@ -6,6 +6,9 @@ Steam build 26744644, 2026-12-04. Code: `src/GameServer.Core/Protocol/Instance/B
 (`Act1BossScripts`), `GeometryTriggerPoe2.cs`, `InstanceSessionPoe2.Bosses.cs`, `BossBodyMovesPoe2.cs` and
 `InstanceSessionPoe2.BossBodyMoves.cs`; tests `BossesAct1Poe2Tests`, `Act1BossDeliveryPoe2Tests`,
 `GeometryTriggerPoe2Tests`, `BeiraSkillDeliveryPoe2Tests`, `BossBodyMovesPoe2Tests`. The framework is PORTING-POE2.md
+Steam build 26744644, 2026-12-03. Code: `src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs`
+(`Act1BossScripts`), `GeometryTriggerPoe2.cs`, `InstanceSessionPoe2.Bosses.cs`; tests `BossesAct1Poe2Tests`,
+`Act1BossDeliveryPoe2Tests`, `GeometryTriggerPoe2Tests`, `BeiraSkillDeliveryPoe2Tests`, `BeiraFullSkillsPoe2Tests`. The framework is PORTING-POE2.md
 waves 75 / 76 / 89; regular monsters are in [poe2-monster-skill-delivery.md](poe2-monster-skill-delivery.md).
 
 ## The delivery kinds
@@ -14,8 +17,10 @@ waves 75 / 76 / 89; regular monsters are in [poe2-monster-skill-delivery.md](poe
 |---|---|---|
 | action | the client plays the skill's Animation clip (and its .ot's voice lines and decals) | `0x1c8`; the hit at the clip's contact (or the script's telegraph time) |
 | projectile / mortar | the client, from the `0x1c8` | `0x1c8`; its own copy of the shot or a circle at the landing. Whether the client draws a monster projectile is open (owned by the projectile agent) |
-| triggered part | the client runs the part (GeometryAttack / GeometrySpell art, a projectile, a mortar) from S→C `0x1f9` at each trigger point | the trigger points of the GeometryTrigger row (`GeometryTriggerRun`), `0x1f9` per point (`Game_POE2_BOSS_TRIGGERED_PARTS`, on), a circle hit there (radius ours: the parts' GeometryAttack rows are not decoded) |
+| triggered part | the client runs the part (GeometryAttack / GeometrySpell art, a projectile, a mortar, an ExecuteGEAL's MiscAnimated) from S→C `0x1f9` at each trigger point; the part's row comes from its record's `skill_behaviour_variation` | the trigger points of the GeometryTrigger row (`GeometryTriggerRun`), `0x1f9` per point (`Game_POE2_BOSS_TRIGGERED_PARTS`, on), a circle hit there (radius ours: the parts' GeometryAttack rows are not decoded) |
+| triggered shot | the client fires a projectile skill the boss's clip releases at each contact (no data link: the server's AI) from S→C `0x1f9` | `0x1f9` of the shot's skill at the player (target object) per contact, the server's shot named after that action (`Game_POE2_BOSS_TRIGGERED_SHOTS`, on) |
 | spawned object | the server (SpawnObject `+0x4d` = 2: the client refuses to spawn it) | `0x2f7` of the MiscObjects type at each point, removed after its default clip (`Game_POE2_SPAWNED_OBJECTS`, on) |
+| daemon | the server: a move_daemon part's monster (MoveDaemon row → MonsterVarieties), the client only draws it | a dormant daemon woken at each trigger point (no AI, no damage taken), walked away from the boss at a clip event, removed when the clip ends (`Game_POE2_BOSS_DAEMONS`, on) |
 | summon | the server | a dormant add woken (`0x2f7`): at the trigger points when the summon is a GeometryTrigger part, else round the target |
 | stance / emerge | the client's basic action | `0x1c8` with the ActionTypes basic-action id (wave 89); an Emerge keeps the woken monster busy for its Emerge clip |
 | body move | the client's DashToTarget / Teleport action moves the boss (lockstep, from the `0x1c8`) | the `0x1c8` (a teleport's target cell is its end, no target object); the server's estimate follows with no walk message, the circle or line hit lands where the boss lands (`Game_POE2_BOSS_BODY_MOVES`, on; "Body moves" below) |
@@ -43,6 +48,34 @@ clip plays; what the skill triggers is not delivered), **gap**.
 | TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: TableCharge not decoded |
 | GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry) | built (10 adds) |
 | Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours |
+
+## Beira of the Rotten Pack (G1_2, level 2)
+
+Her skills are bosses.json's UrchinHagBoss row (Actor ids `0x102` + the skill's place); her clips are
+Carrion_Crone.act / .ao (animation-clips.json). Code: `Act1BossScripts.BeiraScript` and the helpers below it;
+`InstanceSessionPoe2.BossDaemons.cs`; tests `BeiraFullSkillsPoe2Tests`, `BeiraSkillDeliveryPoe2Tests`.
+
+| Skill | Data | Delivery | Server | Status |
+|---|---|---|---|---|
+| MeleeAtAnimationSpeedUnique | `melee`, attack_01 (contact 697 ms) | action | melee at the clip's contact | built |
+| HagBossIceSpearBarrage → HagBossIceSpear ("ice spears") | the barrage is `empty_action_spell`, SpellProjectileCold → ice_spear_combo_01 (contacts 502, 950, 1400, 1704, 2171 ms; `face` events between them) with on_IceSpearCombo.ao (muzzle flashes at the same five times); its stat set is empty. HagBossIceSpear (6967) is `monster_projectile_spell` with no Animation and `projectile_uses_contact_position` / `_direction`: a skill fired inside another's clip. No data links the two | action + triggered shots | the barrage's `0x1c8`; at each contact `0x1f9` of HagBossIceSpear (flags `0x0418` + `0x20`, the player as target object, a sequence of its own), the server's shot (CarrionCroneIceSpear, 2100 units/s) whose hit names that action's clone (index 2); BaseEffectiveness 4.25 | built (which skill the clip fires is the server's AI: read from the flags and the muzzle flashes) |
+| HagBossIceShard ("ice shards") | `monster_projectile_spell`, Puncture → charged_cleave_01 (13 contacts 1210–1318 ms), 13 projectiles, variation 1006, `distribute_projectiles_over_contact_points` | projectile (the client's own volley) | `0x1c8`; the record carries the stat set (13 shards); the hit names the volley's clone | built |
+| GTCarrionCroneIceSpikeField / …EnemyTargeted ("Rotten!") | GeometryTrigger 508 / 519 → SOCarrionCroneIceSpike → SpawnObject 66 → MiscObjects CarrionCroneIceSpike (IceSpike.ot: its `on_offering_start_01` draws IceSpikeMarker.ao, the glyph, until the clip's contact at 200 ms) | spawned objects | `0x2f7` IceSpike at each point, the hit at its contact (GSCarrionCroneSpikeExplode's spell damage, BaseEffectiveness 4.5; radius 4 cells ours), removed after offering_start_01 (2000 ms) | built |
+| GTCarrionCroneWolfSummon ("Feed!") | GeometryTrigger 510 (five waves, mode 3: one per contact of raise_freeze_01; polar from her, 30 → 80 cells by the wave's share, random turns, retrying) → SSMCarrionCroneRaiseWolves (alternate_minion 1051: RottenWolfHagSummonedDead) | summon at trigger points | a wolf woken per point at each contact, created in stance5 with `raising` 1 and its ChangeToStance4 (raise_01), `raising` 0 at `stop_beams` (2424 ms), ChangeToStance2 (revive_01) at `revive_wave` (3634 ms) | built |
+| EGCarrionCroneRevive (the revive wave) | `execute_geal`, SkillID 1108 → ExecuteGEAL row 230: MiscAnimated 8331 CarrionCroneReviveWave (magic_wave.ao), MetadataIDs RottenWolfHagSummonedDead, `triggerer.DoAction(ChangeToStance2);` | triggered part | `0x1f9` at her cell at raise_freeze_01's `revive_wave` | built (the event → skill link is read from the names; the AI is server-side) |
+| GTCarrionCroneFrostWaves ("Swell!") | GeometryTrigger 518 (eight waves, mode 3: one per contact of ice_nova_01, 641–1051 ms; polar from her, 10–11 cells, random turns) → MDCarrionCroneWave (`move_daemon`, SkillID 1038) → MoveDaemon row 38 → MonsterVarieties 94 MDCarrionCroneWave (InvisibleFireMoveDaemonCarrionCroneWave.ot: frostWave.ao attached on construction, looped in `move_daemon` 1; MovementSpeed 12). ice_nova_01 also has `move_daemons` 2417, `speed_up` 2484, `speed_down` 3092 ms | daemons | a daemon woken (`0x2f7`, no AI) at each point at its contact; at `move_daemons` `move_daemon` 1 and a walk straight away from her at its speed; removed when the clip ends (3733 ms). A player within 3 cells of one takes GSCarrionCroneWaveDamageShape's hit every 0.35 s (BaseEffectiveness 1.0) | built, ours (the band and rate: GeometryAttack 10712 not decoded; the speed changes and the end of the walk: server-side) |
+| HagExpandingConeTest | `expanding_cone_waves`, SpellAreaOfEffectChaos → ice_nova_01; the client's ExpandingConeWaves action (factory `0x1413fc930`, vtable `0x1432c6a50`, contact `0x1419d9750`) draws its waves itself | action | `0x1c8`; a 35-cell cone of half-angle 30° at the clip's contact | built, ours (shape) |
+| EGCarrionCroneCorpseDetonate ("Be still!") | `execute_geal`, SpellAreaOfEffect → detonate_corpses_01 (`detonate_corpses` 614 ms); ExecuteGEAL row 235 (Id 1113) collects corpses (`this.possible_corpses += triggerer;`), HagBossDetonateDead (`monster_detonate_dead_area`, 2000 ms fuse, IceCorpse_Explode.ao) explodes them | action | `0x1c8`; three 9-cell circles exploding after 2 s round the player | gap: the corpses it picks and the explosions at them (the GEAL's target rule, columns `_2` … `_5`, is not decoded) |
+| GAHagBossIcicleCleave, GSCarrionCroneIceNova, HagBossSummonWolves, EGCarrionCroneMinionKill | in her GrantedEffects; no clip of hers or row of the others names them | — | not used | gap: which action the server's AI ties them to is not in the client |
+| Phase two at 80 % | HagBoss.ot's shared state `raising_wolves` | state | set on entering | built, threshold a guide's (maxroll) |
+
+The spears' and the revive wave's `0x1f9` run inside her current action (flag `0x10`: the Actor handler `0x14215b000`
+skips its "can start" check and `0x141e5d780` runs the action at once: Actor `+0x350`, action `+0x3c8` `0x141981970`
+→ its event handler `+0x200`, then ends it); the handler detaches the action with index 1 (`0x14215b733`), and the
+projectiles' clone takes the counter's 2. Every boss and monster skill record now also carries its
+`skill_behaviour_variation` (and art and hit-effect variations): GeometryAttack's base constructor `0x141998e60`
+(stat `0x1733` at `0x141998ee5`), ExecuteGEAL's `0x1419d5190` (`0x1419d51fe`, the Id as text) and MoveDaemon's
+`0x141ce8780` look their row up by it, so a part started without it had no row (`Game_POE2_SKILL_VARIATION_STATS`, on).
 
 ## The Devourer (G1_3, level 3) and its tail
 
@@ -213,4 +246,6 @@ reads. The event names are matched by their hash (FNV-1, folded `(h >> 16 ^ h) |
 - Where the AI sends a teleport (the `0x1c8`'s target cell: the King's is ours), and the server-side moves of empty
   actions (the Putrid Wolf's blood teleport slam).
 - Which empty action triggers which GeometryTrigger or SpawnObject skill when the data does not link them (the
-  Druid's pods, the Putrid Wolf's moonbeams): server AI.
+  Druid's pods, the Putrid Wolf's moonbeams, Beira's spears and revive wave): server AI.
+- A daemon's motion (MoveDaemon's columns, read by the server only; Beira's `speed_up` / `speed_down` factors) and an
+  ExecuteGEAL's target rule (Beira's corpse detonation).

@@ -142,10 +142,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Boss moves are audited against the game data (Act 2/3 attack multipliers fixed), their stance and emerge basic
   actions are sent as `0x1c8` (on by default), a boss created in its pre-emerge stance starts with BossBase's
   CTS1BossFightStart and returns to that stance on a reset, a reset hides the big bar (`disable_life_bar`) and drops the
-  attempt's hits and adds, the bosses' adds are generated with the monsters (Beira's wolves rise one per contact of her
-  summon clip and revive at her revive wave; her spike fields create their IceSpike objects server-side at the points
-  the GeometryTrigger data gives, built and unit-tested, not yet seen live (`Game_POE2_SPAWNED_OBJECTS`); her shards and
-  spears were not drawn live; their records now carry their projectile stats, not yet seen live). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
+  attempt's hits and adds, the bosses' adds are generated with the monsters. Beira's whole skill set is delivered as
+  the data and the client say, unit-tested, not yet seen live (2026-12-04): her wolves rise one per contact of her
+  summon clip at their GeometryTrigger row's points and revive at her revive wave, whose art (EGCarrionCroneRevive)
+  starts with `0x1f9`; her spike fields create their IceSpike objects server-side (`Game_POE2_SPAWNED_OBJECTS`); each
+  ice spear is a HagBossIceSpear the server starts with `0x1f9` at each contact of the barrage's clip
+  (`Game_POE2_BOSS_TRIGGERED_SHOTS`); her frost waves are MDCarrionCroneWave daemons woken at the row's points and moved
+  out at her clip's `move_daemons` event (`Game_POE2_BOSS_DAEMONS`); her shards' and spears' records carry their
+  projectile stats, and every skill record its `skill_behaviour_variation`, without which the client's GeometryAttack,
+  ExecuteGEAL, MoveDaemon and GeometryTrigger actions have no row (`Game_POE2_SKILL_VARIATION_STATS`). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
   does (the line shape, the random direction, the jitter, the retrying placement) and use the part there: the Miller's
   ten Drowned, the Rust King's ring of seventeen soldiers, the Brambleghast's volatile-tree spawners, and the parts the
   client draws (the Brambleghast's vine cascade, Candlemass's candles, Asinia's mortars) started with S→C `0x1f9`

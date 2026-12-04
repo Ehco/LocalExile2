@@ -398,6 +398,8 @@ public sealed partial class InstanceSessionPoe2
     // next phase's threshold before that phase is entered.
     private int BossAdjustDamage(int i, int damage, double now)
     {
+        // A boss's daemon takes none (InvisibleFire.ot: base_cannot_be_damaged = 1).
+        if (_daemons.Contains(i)) return 0;
         if (!_bosses.TryGetValue(i, out var b) || b.Dead) return damage;
         if (now < b.UntargetableUntil) return 0;
         int max = (int)Math.Max(1, b.Object.Life);
@@ -509,6 +511,7 @@ public sealed partial class InstanceSessionPoe2
             _addObjects.Remove(k);   // the next attempt creates it with its type's states again
             var s = _monsterStates[k];
             (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
+            if (_daemons.Remove(k)) (s.NextDecision, s.FreeAt) = (now, now);
             s.Walk.Stop(now);
             yield return InstanceProtocolPoe2.RemoveObject(MonsterId(k));
         }
@@ -615,7 +618,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
-        (int Min, int Max) damage, double now)
+        (int Min, int Max) damage, double now, ushort? sequence = null)
     {
         var from = MonsterCell(i, now);
         double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
@@ -629,8 +632,9 @@ public sealed partial class InstanceSessionPoe2
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = rangeCells, Release = now,
-            // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone.
-            Sequence = _monsterStates[i].SwingSequence,
+            // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone;
+            // a shot of a triggered action of its own (0x1f9) names that action's.
+            Sequence = sequence ?? _monsterStates[i].SwingSequence,
         });
     }
 
@@ -739,8 +743,31 @@ public sealed class BossContextPoe2
     /// <summary>A straight shot from the boss towards <paramref name="to"/>, as a monster's (wave 45): it strikes the
     /// player within its width, stops at a wall.</summary>
     public void Shoot(string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
-        (int Min, int Max) damage, double now) =>
-        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now);
+        (int Min, int Max) damage, double now, ushort? sequence = null) =>
+        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now, sequence);
+
+    /// <summary>The boss runs one of its skills (GrantedEffects Id) as a triggered action of its own (S→C 0x1f9) at
+    /// <paramref name="at"/>, at the player as its target object when <paramref name="atPlayer"/>; the message to send
+    /// now and the action's sequence (what a shot of it names).</summary>
+    public (byte[] Message, ushort Sequence) TriggeredAction(string effect, (int X, int Y) at, bool atPlayer) =>
+        _session.BossTriggeredAction(Index, effect, at, atPlayer);
+
+    /// <summary>Wakes a dormant monster of <paramref name="variety"/> at <paramref name="cell"/> as the boss's daemon (no AI,
+    /// no damage taken, no Emerge): its index and the messages, or null when none is left.</summary>
+    public (int K, List<byte[]> Sent)? WakeDaemon(string variety, (int X, int Y) cell, double now) =>
+        _session.WakeDaemon(Index, variety, cell, now);
+
+    /// <summary>How many monsters of <paramref name="variety"/> are kept back dormant (pre-placed adds not yet woken).</summary>
+    public int DormantCount(string variety) => _session.DormantOf(variety).Count;
+
+    /// <summary>The k-th daemon walks straight to <paramref name="to"/> at its variety's speed.</summary>
+    public IEnumerable<byte[]> WalkDaemon(int k, (int X, int Y) to, double now) => _session.WalkDaemon(k, to, now).ToList();
+
+    /// <summary>The k-th daemon is removed and kept back for the next use.</summary>
+    public IEnumerable<byte[]> ReleaseDaemon(int k, double now) => _session.ReleaseDaemon(k, now).ToList();
+
+    /// <summary>Where the k-th monster is at <paramref name="now"/> (the server's estimate).</summary>
+    public (int X, int Y) MonsterCell(int k, double now) => _session.MonsterCell(k, now);
 
     /// <summary>Wakes up to <paramref name="count"/> dormant monsters of <paramref name="variety"/> (pre-placed by the
     /// Gateway from <see cref="BossScriptPoe2.Adds"/>) on walkable cells round <paramref name="around"/>. With
