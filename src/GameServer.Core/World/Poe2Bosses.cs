@@ -56,9 +56,14 @@ public sealed class Poe2Bosses
         bool Minion = false, bool Starting = false, GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null,
         int SkillId = 0, int ArtVariation = 0, int HitEffect = 0)
     {
-        /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>).</summary>
-        public IReadOnlyList<(uint Key, int Value)> RecordStats() =>
-            Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect);
+        /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>, and a body move's
+        /// distances: <see cref="Protocol.Instance.BossBodyMovesPoe2.RecordStats"/>).</summary>
+        public IReadOnlyList<(uint Key, int Value)> RecordStats()
+        {
+            var own = Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect);
+            var body = Protocol.Instance.BossBodyMovesPoe2.RecordStats(Active, Stats);
+            return body.Count == 0 ? own : [.. own.Concat(body.Where(b => own.All(o => o.Key != b.Key))).OrderBy(s => s.Key)];
+        }
 
         /// <summary>A constant stat of the main set, or <paramref name="fallback"/>.</summary>
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;

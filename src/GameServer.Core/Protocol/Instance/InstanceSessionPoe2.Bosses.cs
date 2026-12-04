@@ -273,6 +273,9 @@ public sealed partial class InstanceSessionPoe2
             BossAim.Ahead => BossToward(at, player, move.RadiusCells),
             _ => player,
         };
+        // A body move (a leap, a teleport): the client's action moves the boss; its 0x1c8 aims where the AI sends it.
+        var body = PlanBodyMove(i, b, move, skill, at, player, slow);
+        if (body is not null) aim = body.Aim;
         // A move without a telegraph read from its clips by hand: the animation clock of its skill's clip (its contact,
         // its melee sweep), which also gives its length when the move has none. The action's own sequence seeds the clip.
         s.SwingSequence = NextActionSequence(MonsterId(i));
@@ -295,19 +298,24 @@ public sealed partial class InstanceSessionPoe2
         double clip = ClipSecondsOf(i, clipKey, seconds * slow, s.SwingSequence) / slow;
         double busy = Math.Max(seconds, clip);
         uint skillId = SkillIdOf(b, move.Effect);
+        // A leap's hit lands when it lands (hit_ground); a teleport's keeps the move's own time, at its target cell.
+        if (body is { Kind: BossBodyMoveKind.DashToTarget }) delay = Math.Min(body.Land, busy);
         var hitTimes = contacts ?? [.. Enumerable.Range(0, Math.Max(1, move.Hits)).Select(h => now + delay + h * move.RepeatSeconds)];
         var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move))
         {
             HitTimes = hitTimes, Sequence = s.SwingSequence,
             Shot = skill?.Flags?.Contains("base_is_projectile", StringComparer.Ordinal) == true,
+            Body = body is null ? null : new BossBodyMoveState { Kind = body.Kind, From = at },
         };
         b.Current = cast;
         b.Ready[move] = now + move.CooldownSeconds;
         s.FreeAt = s.NextDecision = now + busy;
         (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
+        // A teleport names no target object: it ends on the 0x1c8's target cell (0x141517c10).
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
-            move.Aim == BossAim.Target ? PlayerId : null, s.SwingSequence);
+            move.Aim == BossAim.Target && body is not { Kind: BossBodyMoveKind.Teleport } ? PlayerId : null, s.SwingSequence);
         var ctx = Context(i);
+        if (body is not null) StartBodyMove(i, b, cast, body, skill!, now);
         foreach (double hitAt in cast.HitTimes) ScheduleBossHit(i, b, cast, hitAt);
         BossMoveLeavesGround(i, b, cast);   // wave 81: a ground skill's ground (InstanceSessionPoe2.GroundEffects.cs)
         if (move.Shape == BossShape.Summon && move.Variety is { } variety)
@@ -347,7 +355,9 @@ public sealed partial class InstanceSessionPoe2
                     : []);
                 break;
             case BossShape.Circle:
-                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting ? ctx.HitCircle(cast.At, move.RadiusCells, cast.Damage, t) : []);
+                // A body move's circle is where the boss lands (a leap's landing is known once it leaves the ground).
+                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
+                    ? ctx.HitCircle(cast.Body?.Landing ?? cast.At, move.RadiusCells, cast.Damage, t) : []);
                 break;
             case BossShape.Cone:
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
@@ -355,8 +365,13 @@ public sealed partial class InstanceSessionPoe2
                         cast.Shot ? cast.Sequence : null) : []);
                 break;
             case BossShape.Line:
+                // A body move's line is its course, from where it left to the cell it dashed at (it lands short of it,
+                // its cut reaching on: Draven's dash_cleave after hit_ground).
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
-                    ? ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t) : []);
+                    ? cast.Body is { Landing: { } landing } course
+                        ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
+                        : ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t)
+                    : []);
                 break;
             case BossShape.Projectile:
                 ctx.Schedule(at, t =>
