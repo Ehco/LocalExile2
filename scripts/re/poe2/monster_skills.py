@@ -14,9 +14,12 @@
       not a melee, charge or dash) or "death" (its Id says OnDeath / DeathExplode: the monster AI file (.ais) that triggers it is not
       in the client's bundles, so the name is the only hint);
     - "parts": a move's triggered skills (the parts sharing the most words of their Ids with it);
-    - "projectile": {"id", "speed", "radius"} through monster_projectile_variation (as monster_varieties.py's ranged);
+    - "types": the ActiveSkillTypes Ids (the action's kind and the projectile count's type flags, Poe2ProjectileCount);
+    - "projectile": {"id", "speed", "radius", "useTarget"} through monster_projectile_variation (as monster_varieties.py's
+      ranged; "useTarget": the Projectiles row's UseTargetLocation: it flies to its fan point, else its whole range);
       a mortar's ("monster_mortar", "monster_mortar_attack") through its skill_behaviour_variation, the MonsterMortar
-      row's Id (+ "mortar": that Id; the Flesh Larva's 1000, Metadata/Projectiles/HuhuGrubLarvaeMortar, 750 units/s).
+      row's Id (+ "mortar": that Id; the Flesh Larva's 1000, Metadata/Projectiles/HuhuGrubLarvaeMortar, 750 units/s;
+      + "single": the row's byte +0x38, a volley of one shell).
       The client draws these projectiles itself from the monster's 0x1c8 (Projectile.ot: BaseEvents no_serialise);
     - "spell": {"be", "inc", "min", "max"}: the main stat set's BaseEffectiveness, DamageIncrementalEffectiveness and
       the float spell damage factors summed over the damage types (Poe2BossesLate's monster spell formula reads them);
@@ -142,7 +145,9 @@ def main():
     projectiles = dat.table("Projectiles")
     variations = {"attack": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileAttack")},
                   "spell": {r["Id"]: r["Projectile"] for r in dat.table("MonsterProjectileSpell")}}
-    mortars = {r["Id"]: r["Projectile"] for r in dat.table("MonsterMortar") if r["Projectile"] is not None}
+    mortar_rows = {r["Id"]: r for r in dat.table("MonsterMortar") if r["Projectile"] is not None}
+    mortars = {k: r["Projectile"] for k, r in mortar_rows.items()}
+    skill_types = [r["Id"] for r in dat.table("ActiveSkillType")]
     summoned = {r["Id"]: mv[r["MonsterVarietiesKey"]]["Id"] for r in dat.table("SummonedSpecificMonsters")
                 if r["MonsterVarietiesKey"] is not None}
     misc_by_hash = {r["HASH32"]: r for r in dat.table("MiscAnimated")}
@@ -173,6 +178,14 @@ def main():
         first = gepl[levels[0][1]] if levels else None
         first_set = gesspl[levels[0][2]] if levels and levels[0][2] >= 0 else None
         out = {"effect": effect, "id": e["Id"], "active": a, "castMs": e["CastTime"], "levels": levels}
+        # The skill's ActiveSkillTypes (its ActiveSkill's, with the effect's added and without its excluded ones): the
+        # action's kind (vtable +0x10, 0x141988e30: Attack 0, Spell 1, else 2) and the type flag stats the projectile
+        # count's calculators read (Poe2ProjectileCount).
+        if e["ActiveSkill"] is not None:
+            ts = [t for t in (active[e["ActiveSkill"]]["ActiveSkillTypes"] or []) + (e["AddedActiveSkillTypes"] or [])
+                  if t not in (e["ExcludedActiveSkillTypes"] or [])]
+            if ts:
+                out["types"] = [skill_types[t] for t in sorted(set(ts))]
         if e["Animation"] is not None:
             out["animation"] = animations[e["Animation"]]
         if first and first["Cooldown"]:
@@ -191,7 +204,8 @@ def main():
             p = variations[kind].get(constants["monster_projectile_variation"])
             if p is not None:
                 out["projectile"] = {"id": projectiles[p]["Id"], "speed": projectiles[p]["ProjectileSpeed"],
-                                     "radius": projectiles[p]["CollisionRadius"]}
+                                     "radius": projectiles[p]["CollisionRadius"],
+                                     "useTarget": bool(projectiles[p]["UseTargetLocation"])}
         if a in MORTARS:
             # The shell: the MonsterMortar row whose Id is the skill's skill_behaviour_variation (stat 0x1733: the skill stat
             # builder writes GrantedEffects +0x9b, schema SkillID, at 0x141e9699f; the MonsterMortar action reads it in
@@ -200,7 +214,11 @@ def main():
             p = mortars.get(variation)
             if p is not None:
                 out["projectile"] = {"id": projectiles[p]["Id"], "speed": projectiles[p]["ProjectileSpeed"],
-                                     "radius": projectiles[p]["CollisionRadius"], "mortar": variation}
+                                     "radius": projectiles[p]["CollisionRadius"], "mortar": variation,
+                                     "useTarget": bool(projectiles[p]["UseTargetLocation"]),
+                                     # MonsterMortar row byte +0x38 (schema _5): the volley is one shell (the
+                                     # action's vtable +0x918, 0x141beae10).
+                                     "single": bool(mortar_rows[variation]["_5"])}
         if first_set and s is not None:
             floats = dict(zip([stat_ids[k] for k in first_set["FloatStats"] or []], first_set["FloatStatsValues"] or []))
             lo = sum(floats.get(f"spell_minimum_base_{t}_damage", floats.get(f"spell_maximum_base_{t}_damage", 0)) for t in TYPES)

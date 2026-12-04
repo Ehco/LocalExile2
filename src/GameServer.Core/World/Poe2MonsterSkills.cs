@@ -21,8 +21,10 @@ public sealed class Poe2MonsterSkills
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_MONSTER_SKILLS") == "1";
 
     /// <summary>A skill's projectile: its Projectiles Id, speed and radius, and for a mortar its MonsterMortar row (the
-    /// skill's skill_behaviour_variation, else its SkillID: the Flesh Larva's 1000).</summary>
-    public sealed record ShotData(string Id, int Speed, int Radius, int? Mortar = null);
+    /// skill's skill_behaviour_variation, else its SkillID: the Flesh Larva's 1000); <paramref name="UseTarget"/> the
+    /// Projectiles row's UseTargetLocation and <paramref name="Single"/> the MonsterMortar row's byte +0x38 (null / false in
+    /// a file written before them).</summary>
+    public sealed record ShotData(string Id, int Speed, int Radius, int? Mortar = null, bool? UseTarget = null, bool Single = false);
 
     /// <summary>A spell's damage: the stat set's BaseEffectiveness, DamageIncrementalEffectiveness, and its float damage
     /// factors summed over the types (Poe2BossesLate's monster spell formula).</summary>
@@ -49,12 +51,17 @@ public sealed class Poe2MonsterSkills
         int CooldownMs = 0, int Multiplier = 0, IReadOnlyDictionary<string, int>? Stats = null, string[]? Flags = null,
         bool Minion = false, string Role = "move", string[]? Parts = null, ShotData? Projectile = null, SpellData? Spell = null,
         SummonData? Summon = null, ReleasedData? Released = null, int SkillId = 0, int ArtVariation = 0, int HitEffect = 0,
-        GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null)
+        GeometryTriggerData? Trigger = null, SpawnObjectData? Spawn = null, TriggerBeamData? Beam = null, string[]? Types = null)
     {
         /// <summary>The stats only this skill's record carries (<see cref="Poe2SkillRecordStats.For"/>; a mortar's shell
         /// row from <see cref="ShotData.Mortar"/> in a file written before SkillId).</summary>
         public IReadOnlyList<(uint Key, int Value)> RecordStats() =>
-            Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect, Projectile?.Mortar);
+            Poe2SkillRecordStats.For(Active, Stats, Flags, SkillId, ArtVariation, HitEffect, Projectile?.Mortar, Types);
+
+        /// <summary>How the client fires this skill's projectile (<see cref="Poe2MonsterVolley"/>), or null without one.</summary>
+        public Poe2MonsterVolley? Volley() => Projectile is { } p
+            ? Poe2MonsterVolley.Of(Stats, Flags, Types, p.Speed, p.Radius, p.UseTarget, p.Mortar is not null && p.Single)
+            : null;
 
         public int Stat(string name, int fallback = 0) => Stats is { } s && s.TryGetValue(name, out int v) ? v : fallback;
 
@@ -224,7 +231,9 @@ public sealed class Poe2MonsterSkills
         // The skill that deals the damage: the move's own, else its first part with a multiplier or spell damage.
         var source = s.Spell is not null || s.Multiplier != 0 || parts.Count == 0 ? s
             : parts.FirstOrDefault(p => p.Spell is not null || p.Multiplier != 0) ?? parts[0];
-        var shot = s.Projectile ?? parts.Select(p => p.Projectile).FirstOrDefault(p => p is not null);
+        // The skill that fires the projectile (the move's own, else its first part with one): its stats give the volley.
+        var shooter = s.Projectile is not null ? s : parts.FirstOrDefault(p => p.Projectile is not null);
+        var shot = shooter?.Projectile;
         bool spell = source.Spell is not null;
         bool attackKind = !spell && (a == "melee" || a.Contains("attack", StringComparison.Ordinal) || a == "monster_projectile_weapon"
             || a == "leap_slam" || a.Contains("charge", StringComparison.Ordinal) || RangedAreas.Contains(a) || source.Active.Contains("attack", StringComparison.Ordinal)
@@ -284,7 +293,8 @@ public sealed class Poe2MonsterSkills
             _ => seconds * 0.6,
         };
         var projectile = shot is { } p
-            ? new Poe2Monsters.ShotProjectile(p.Id, p.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, p.Radius) + Poe2Monsters.ShotSlack)
+            ? new Poe2Monsters.ShotProjectile(p.Id, p.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, p.Radius) + Poe2Monsters.ShotSlack,
+                shooter!.Volley())
             : null;
         return new MonsterMove(s.Id, skillId, kind, cooldown, seconds, Math.Min(delay, seconds), min, fromReach ? Math.Max(0, max) : Math.Max(1, max),
             radius, damage, spell, projectile)
