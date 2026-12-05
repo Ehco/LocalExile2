@@ -56,9 +56,11 @@ public class GeometryAttackPoe2Tests
         var stats = AsMap(Poe2SkillRecordStats.For("geometry_spell", new Dictionary<string, int> { ["active_skill_shock_chance_+%_final"] = 100 },
             ["is_area_damage"], skillId: 10524));
         Assert.Equal(10524, stats[SkillBehaviourVariation]);       // was absent: every slam drew the row whose Id is 0
-        Assert.Equal(1, stats[IsAreaDamage]);
-        Assert.Equal(100, stats[Poe2SkillStatKeys.ByName["active_skill_shock_chance_+%_final"]]);
+        Assert.False(stats.ContainsKey(IsAreaDamage));             // the stat set stays off a non-shot record
         Assert.False(stats.ContainsKey(TotalAreaRadius));          // no area modifier: (100 + 0) / 100
+        // The arc stat the class reads goes on; the keys in order.
+        var arc = Poe2SkillRecordStats.For("geometry_attack", new Dictionary<string, int> { ["geometry_attack_arc_angle"] = 30 }, null, skillId: 10466);
+        Assert.Equal([(SkillBehaviourVariation, 10466), (GeometryAttackArcAngle, 30)], arc);
         // A GeometryTrigger and a GeometryProjectiles kind find their rows the same way.
         Assert.Equal(1066, AsMap(Poe2SkillRecordStats.For("geometry_trigger", null, null, skillId: 1066))[SkillBehaviourVariation]);
         Assert.Equal(1009, AsMap(Poe2SkillRecordStats.For("geometry_projectiles_spell", null, ["base_is_projectile"], skillId: 1009))[SkillBehaviourVariation]);
@@ -67,15 +69,19 @@ public class GeometryAttackPoe2Tests
     [Fact]
     public void The_geometry_switch_sends_nothing_and_leaves_the_projectiles()
     {
-        bool was = Poe2SkillRecordStats.GeometryEnabled;
+        bool was = Poe2SkillRecordStats.GeometryEnabled, variations = Poe2SkillRecordStats.VariationStats;
+        var area = new Dictionary<string, int> { ["active_skill_area_of_effect_radius_+%_final"] = 20 };
         try
         {
             Poe2SkillRecordStats.GeometryEnabled = false;
-            Assert.Empty(Poe2SkillRecordStats.For("geometry_attack", null, ["is_area_damage"], skillId: 10006));
+            // The row stays with the variation stats (Game_POE2_SKILL_VARIATION_STATS); the area factor goes.
+            Assert.Equal([(SkillBehaviourVariation, 10006)], Poe2SkillRecordStats.For("geometry_attack", area, ["is_area_damage"], skillId: 10006));
+            Poe2SkillRecordStats.VariationStats = false;
+            Assert.Empty(Poe2SkillRecordStats.For("geometry_attack", area, ["is_area_damage"], skillId: 10006));
             Assert.Contains(Poe2SkillRecordStats.For("monster_projectile_spell", null, ["base_is_projectile"], skillId: 0),
                 s => s.Key == Poe2SkillStatKeys.ByName["skill_fires_projectiles"]);
         }
-        finally { Poe2SkillRecordStats.GeometryEnabled = was; }
+        finally { (Poe2SkillRecordStats.GeometryEnabled, Poe2SkillRecordStats.VariationStats) = (was, variations); }
     }
 
     [Fact]

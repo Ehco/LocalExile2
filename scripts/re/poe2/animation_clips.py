@@ -32,6 +32,14 @@ an ACT pool names, its length (ms) and:
 
 "animations": Animation.dat by Id: [row, the row's second bool] (the Actor's slow clamp skips categories with it set:
 0x141e6642f reads the row's +9).
+"fallbacks": Animation.dat by Id: the key the client plays instead when the variety's ACT lacks it (the row's +0xa;
+the ACT lookup 0x141e63680 follows it recursively: MeleeCombo and MeleeFire -> Melee, OffFrenzy -> Frenzy,
+SpellAreaOfEffectFire -> SpellProjectileFire -> SpellProjectile -> SpellAreaOfEffect).
+"actMovementSpeed" (per variety): the ACT's `movement_speed` in the variety's stance (world units per second), for the
+walk-speed audit.
+
+Views: an .ao's AnimationController names clips cut from another (`view_of = "run_01" view_name = "x" view_begin = 220
+view_end = 999`, ms; or the JSON "view": {"of", "begin", "end"}, seconds); both are read.
 
 A clip the data cannot resolve is listed in "gaps" with the reason; nothing is guessed.
 """
@@ -240,10 +248,14 @@ def act_statement(toks, i, keys):
     return end + 1
 
 
-def act_block(toks, i, keys, stance=None, stance_keys=None):
+def act_block(toks, i, keys, stance=None, stance_keys=None, meta=None, stance_meta=None):
     """Reads the statements of the block whose body starts at toks[i] (after its "{") into keys, up to its "}"; returns
     the index after it. A nested `stance Name ["wildcard"] { ... }` block is read into stance_keys when Name is the
-    stance asked for (its keys apply in that stance only, over the ones outside it); any other nested block is skipped."""
+    stance asked for (its keys apply in that stance only, over the ones outside it); any other nested block is skipped.
+    A statement `then "pool";` after `Key = "pool";` is a further part of that key (the statement parser 0x142937c90
+    reads `then` at 0x14293864f: Frog.act's `Melee = "attack1"; then "attack2";`), kept in its "then" as the inline
+    form is. `movement_speed N` (the same parser, 0x142937fb7) goes into meta["movement_speed"]."""
+    last = None
     while i < len(toks):
         t = toks[i]
         if t == "}":
@@ -254,7 +266,7 @@ def act_block(toks, i, keys, stance=None, stance_keys=None):
                 j -= 1
             name = toks[j] if j >= 1 and toks[j - 1] == "stance" else None
             if stance is not None and stance_keys is not None and name == stance:
-                i = act_block(toks, i + 1, stance_keys)
+                i = act_block(toks, i + 1, stance_keys, meta=stance_meta)
                 continue
             d = 1
             i += 1
@@ -262,11 +274,52 @@ def act_block(toks, i, keys, stance=None, stance_keys=None):
                 d += (toks[i] == "{") - (toks[i] == "}")
                 i += 1
             continue
+        if t == "movement_speed" and i + 1 < len(toks) and re.fullmatch(r"-?\d+(?:\.\d+)?", toks[i + 1]):
+            if meta is not None:
+                meta["movement_speed"] = float(toks[i + 1])
+            i += 2
+            continue
+        if t == "then" and last is not None and i + 1 < len(toks) and toks[i + 1].startswith('"'):
+            v = toks[i + 1][1:-1]
+            if last in keys and not v.startswith("@") and v != "delete":
+                keys[last].setdefault("then", []).append(pool_of(v))
+            i += 2
+            continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9:]*", t) and i + 1 < len(toks) and toks[i + 1] == "=":
+            last = t
             i = act_statement(toks, i, keys)
             continue
         i += 1
     return i
+
+
+def act_movement_speed(text, stance=None):
+    """The ACT's `movement_speed` in force for a stance: the stance block's, else the animated_object's (inside its block
+    or after it, as Frog.act writes it), else None. The value is in world units per second (Pathfinding speeds are in
+    those units; a cell is 250/23 units, 0x1421a3680)."""
+    toks = tokens(text)
+    top, inner = None, {}
+    depth, i, current = 0, 0, None
+    while i < len(toks):
+        t = toks[i]
+        if t == "{":
+            j = i - 1
+            if j >= 0 and toks[j].startswith('"'):
+                j -= 1
+            current = toks[j] if depth == 1 and j >= 1 and toks[j - 1] == "stance" else current
+            depth += 1
+        elif t == "}":
+            depth -= 1
+            if depth <= 1:
+                current = None
+        elif t == "movement_speed" and i + 1 < len(toks) and re.fullmatch(r"-?\d+(?:\.\d+)?", toks[i + 1]):
+            if depth <= 1:
+                top = float(toks[i + 1])
+            elif current is not None:
+                inner.setdefault(current, float(toks[i + 1]))
+            i += 1
+        i += 1
+    return inner.get(stance, top) if stance else top
 
 
 def act_keys(path, seen=None, stance=None):
@@ -283,10 +336,16 @@ def act_keys(path, seen=None, stance=None):
     text = read_text(path)
     if text is None:
         return {}
-    toks = tokens(text)
     keys = {}
     if (m := re.search(r'^\s*parent\s+"([^"]+)"', text, re.M)):
         keys.update(act_keys(m.group(1), seen, stance))
+    return act_keys_of_text(text, keys, stance)
+
+
+def act_keys_of_text(text, keys=None, stance=None):
+    """act_keys on an ACT's text, over the parent's keys given in keys."""
+    keys = {} if keys is None else keys
+    toks = tokens(text)
     # The animated_object's body: the first { after animated_object.
     try:
         start = toks.index("{")
@@ -326,6 +385,30 @@ def ao_chain(ao):
             continue
         out.append((p, t))
         todo = [e if e.endswith(".ao") else e + ".ao" for e in extends_of(t)] + todo
+    return out
+
+
+def text_views(body):
+    """The AnimationController's statement views: `view_of = "clip"` starts one, `view_name = "name"`, `view_begin = ms`,
+    `view_end = ms` complete it (the .ao reader 0x141d4d660 reads view_of / view_name, 0x141d50900 the rest: view_begin
+    must not pass the source's length and leaves length − begin, view_end ≥ begin leaves end − begin; whole ms, as the
+    .amd's lengths). {name: {"of", "begin" (ms), "end" (ms, optional)}}; the JSON form ("view": {"of", "begin", "end"}
+    in seconds) is read by rig() itself. WerewolfProwler.ao's howl_01b (its Frenzy) and SkeletonBasic.ao's
+    spellcast_unarmed_01_fire / attack_bow_lightning_01 are such views."""
+    head = (body or "").split("animations", 1)[0]
+    out, cur = {}, None
+    for m in re.finditer(r'\b(view_of|view_name|view_begin|view_end)\s*=\s*("([^"]*)"|-?\d+)', head):
+        key, raw, text = m.group(1), m.group(2), m.group(3)
+        if key == "view_of":
+            cur = {"of": text}
+        elif cur is None:
+            continue
+        elif key == "view_name":
+            out.setdefault(text, cur)
+        elif key == "view_begin":
+            cur["begin"] = int(raw)
+        else:
+            cur["end"] = int(raw)
     return out
 
 
@@ -380,6 +463,10 @@ def rig(ao):
     exclude = any(re.search(r'\bexclude_metadata_events\s*=\s*true\b', block(t, "AnimationController") or "") for _, t in chain)
     controller, melee, views = {}, {}, {}
     for path, t in chain:
+        for name, v in text_views(block(t, "AnimationController")).items():
+            # Statement views are in ms; the JSON form's are seconds.
+            views.setdefault(name, {"of": v["of"], "begin": v.get("begin", 0) / 1000,
+                                    **({"end": v["end"] / 1000} if "end" in v else {})})
         listed = json_list(block(t, "AnimationController"))
         if listed is None:
             notes.append(f"{path}: unreadable AnimationController animations")
@@ -440,6 +527,69 @@ def rig(ao):
     return clips, amd, notes
 
 
+# ---- Animation.dat ----------------------------------------------------------------------------------------------------
+
+def fallbacks(animation):
+    """{Id: fallback Id} of Animation.dat: the row column at +0xa (the shared schema calls it Mainhand_AnimationKey). The
+    ACT lookup 0x141e63680 binary-searches the actor's stance entries for the asked row; when the ACT lacks it, it reads
+    the row's +0xa (0x141e63905), turns the reference into a row index (0x14261af40: (ptr − base) / 0x6a) and looks that
+    up instead, recursively; with no fallback nothing plays (PlayAnimation 0x141e66040 returns at 0x141e66237). Live
+    (logs/hit-timing-session3.log, poe2-hit-timing.js on PlayAnimation): MeleeUrchin1's and SlingUrchin1's MeleeCombo
+    (row 749) played row 1 Melee, Fungus zombies' DeathWhileMoving played Death."""
+    return {r["Id"]: animation[r["Mainhand_AnimationKey"]]["Id"] for r in animation
+            if r["Mainhand_AnimationKey"] is not None}
+
+
+def class_defaults(animation, effects):
+    """A function effect -> the Animation Id the client asks for a GrantedEffects row that names no Animation, for the
+    action classes whose default was read; None for any other.
+
+    The action start 0x141a4a500 (reached by these classes' own starts) takes the row from 0x141a4df00 (attacks through
+    0x141a48200 -> 0x141a4ef50, which then picks the hand): the skill's Animation when set, else the class's vtable
+    +0x720, else Channel / SpellAreaOfEffect / Melee / Idle by the skill's kind. The classes (ActionTypes Id, registered
+    by name through 0x14198dcd0 with their factory):
+    - Melee (factory 0x1413d40d0, vtable 0x14321e7c0): +0x720 is 0x140108820, row 1 Melee;
+    - MonsterProjectileWeapon (factory 0x141465970, vtable 0x14348b038, start 0x141bfab70 -> 0x141b17400 -> 0x141a4a500):
+      +0x720 is 0x141bfae90: SpectralThrow (row 119) when the skill's animation_effect_variation (stat 0x514) is 1, else
+      Throw (row 56);
+    - MonsterProjectileSpell (factory 0x14144a3a0, vtable 0x143486888, start 0x141becbc0 -> 0x141b17400): the constructor
+      keeps the MonsterProjectileSpell.dat row whose Id is the skill's monster_projectile_variation (stat 0x329;
+      0x14144a53d) at +0x6a0, and +0x720 (0x141becdb0) is that row's Animation (+0x14).
+    ShieldCharge (vtable 0x1434addf8) and TableCharge return 0 from +0x720 and play their own rows (live: PaleFrog1's
+    charge asked ChargeEnd, row 11, on arrival); the curse classes (TemporalChains, Enfeeble, ChaosWeakness: +0x720 is
+    0x1413e4520, SpellBuff) start through 0x141a4a500 only when their +0x480 is set (0x141b0cb60), so neither is listed."""
+    import dat as _dat
+    active = _dat.table("ActiveSkills")
+    action_types = _dat.table("ActionTypes")
+    stat_ids = [r["Id"] for r in _dat.table("Stats")]
+    set_rows = _dat.table("GrantedEffectStatSets")
+    spell_rows = {r["Id"]: r for r in _dat.table("MonsterProjectileSpell")}
+    ids = {r["Id"]: i for i, r in enumerate(animation)}
+
+    def constant(effect, stat):
+        s = effects[effect]["StatSet"]
+        if s is None:
+            return None
+        names = [stat_ids[k] for k in set_rows[s]["ConstantStats"] or []]
+        return set_rows[s]["ConstantStatsValues"][names.index(stat)] if stat in names else None
+
+    def default(effect):
+        a = effects[effect]["ActiveSkill"]
+        if a is None or active[a]["ActionType"] is None:
+            return None
+        cls = action_types[active[a]["ActionType"]]["Id"]
+        if cls == "Melee":
+            return animation[1]["Id"]
+        if cls == "MonsterProjectileWeapon":
+            return "SpectralThrow" if constant(effect, "animation_effect_variation") == 1 else "Throw"
+        if cls == "MonsterProjectileSpell":
+            row = spell_rows.get(constant(effect, "monster_projectile_variation"))
+            return animation[row["Animation"]]["Id"] if row and row.get("Animation") is not None else None
+        return None
+    assert ids.get("Throw") == 56 and ids.get("SpectralThrow") == 119 and animation[1]["Id"] == "Melee"
+    return default
+
+
 # ---- main -------------------------------------------------------------------------------------------------------------
 
 def prefetch(roots, children):
@@ -474,11 +624,11 @@ def main():
             out.append(m.group(1))
         return out if p.endswith(".ao") else []
     prefetch({a for r in rows for a in r["AOFiles"] or []}, ao_children)
-    types = dat.table("MonsterTypes") if False else None
     animation = dat.table("Animation")
     effects = dat.table("GrantedEffects")
+    class_default = class_defaults(animation, effects)
     out = {"build": BUILD, "animations": {r["Id"]: [i, bool(r["_2"])] for i, r in enumerate(animation)},
-           "rigs": {}, "varieties": {}, "gaps": []}
+           "fallbacks": fallbacks(animation), "rigs": {}, "varieties": {}, "gaps": []}
     rigs = {}
     for vid in varieties:
         row = table.get(vid)
@@ -489,9 +639,12 @@ def main():
         chain = ot_chain(base)
         acts = {}
         stance = row.get("Stance") or None
+        act_speed = None
         for act in row["ACTFiles"] or []:
             for k, e in act_keys(act, stance=stance).items():
                 acts.setdefault(k, e)
+            if act_speed is None and (text := read_text(act)) is not None:
+                act_speed = act_movement_speed(text, stance)
         aos = list(row["AOFiles"] or [])
         wanted = {x["clip"] for e in acts.values() for p in [e.get("pool", [])] + e.get("then", []) for x in p}
         for ao in aos:
@@ -499,16 +652,22 @@ def main():
                 clips, amd, notes = rig(ao)
                 rigs[ao] = {"amd": amd, "clips": clips or {}, "notes": notes, "wanted": set()}
             rigs[ao]["wanted"] |= wanted
-        # The ACT key each GrantedEffects entry of the variety plays (its Animation row's Id): the server's 0x1c8 names the
-        # skill, the client plays the key's pool (PORTING-POE2.md wave 45: UrchinSlingProjectile -> Snipe).
-        skills = {str(e): animation[effects[e]["Animation"]]["Id"] for e in row["GrantedEffects"] or []
-                  if effects[e]["Animation"] is not None}
+        # The ACT key each GrantedEffects entry of the variety asks for (its Animation row's Id, else its action class's
+        # default: class_default): the server's 0x1c8 names the skill, the client plays the key's pool (PORTING-POE2.md
+        # wave 45: UrchinSlingProjectile -> Snipe). A key the ACT lacks falls back through "fallbacks".
+        skills = {}
+        for e in row["GrantedEffects"] or []:
+            if effects[e]["Animation"] is not None:
+                skills[str(e)] = animation[effects[e]["Animation"]]["Id"]
+            elif (k := class_default(e)) is not None:
+                skills[str(e)] = k
         out["varieties"][vid] = {
             "aos": aos,
             **({"stance": stance} if stance else {}),
             "skills": skills,
             "slowToIdle": ot_bool(chain, "Actor", "slow_animations_go_to_idle"),
             "usesAnimationLength": ot_stat(chain, "action_attack_or_cast_time_uses_animation_length") == 1,
+            **({"actMovementSpeed": act_speed} if act_speed is not None else {}),
             "acts": acts,
         }
         print(f"{vid}: {len(acts)} keys, {len(aos)} ao", file=sys.stderr)

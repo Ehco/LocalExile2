@@ -162,4 +162,25 @@ for (sx, sy), (ex, ey) in [((100, 100), (114, 103)), ((100, 100), (97, 112)), ((
         cells.append(list(struct.unpack('<2i', mu.mem_read(PT, 8))))
     out['line'].append({'from': [sx, sy], 'to': [ex, ey], 'cells': cells})
 
+# A projectile aimed at the caster's own cell (0x141b1a03a in the fire 0x141b19bd0): a TinyMT32 seeded by the inlined
+# 5-word init_by_array 0x140bf0170 from {sequence +0x122, clone index +0x124, hit count +0x5a0, repeats +0x398, the
+# caster's id}, one float in [0, 6.28318] (0x1436232a8) through 0x1404fd600 / 0x1404fe230, then the target cell moves by
+# -trunc(sin * -60), -trunc(cos * -60) (0x140225680 = sinf 0x142c55400, 0x140225670 = cosf 0x142c54f00, 0x143624a08 = -60)
+# (Poe2Projectiles.OwnCellAim).
+TWO_PI_ISH = struct.unpack('<f', mu.mem_read(0x1436232a8, 4))[0]
+MINUS_60 = struct.unpack('<f', mu.mem_read(0x143624a08, 4))[0]
+out['owncell'] = []
+for key in [[0xffff, 0, 0, 0, 0x1000], [0xffff, 0, 0, 0, 0x2a], [0xffff, 0, 0, 0, 0x12345], [0x8001, 0, 0, 2, 0x77], [0xffff, 3, 1, 0, 0x1000]]:
+    mu.mem_write(RNG, b'\0' * 0x20)
+    mu.mem_write(KEY, struct.pack('<5I', *key))
+    call(0x140bf0170, RNG, KEY)
+    state = list(struct.unpack('<4I', mu.mem_read(RNG + 4, 16)))
+    call(0x1404fd600, DIST, xmm=(None, 0.0, TWO_PI_ISH))
+    _, angle, angle_bits = call(0x1404fe230, DIST, RNG)
+    s = call(0x142c55400, xmm=(angle,))[1]
+    c = call(0x142c54f00, xmm=(angle,))[1]
+    sx = struct.unpack('<f', struct.pack('<f', s * MINUS_60))[0]
+    cy = struct.unpack('<f', struct.pack('<f', c * MINUS_60))[0]
+    out['owncell'].append({'key': key, 'state': state, 'angle': angle_bits, 'dx': -int(sx), 'dy': -int(cy)})
+
 json.dump(out, sys.stdout, indent=1)

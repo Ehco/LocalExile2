@@ -64,7 +64,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   out of its point's portal and is shown at its clip's end; the quest-flag changes the client animates (the Tree of
   Souls' release, the summoned Una's lines and walk, an option's DirtyStateMachine / DirtyTransition: Una's lute and
   song, the ring's convulsion, Leitis' portal) are sent in place, and the fallen Hooded One lies by the tree on a
-  later visit.
+  later visit, linked to his HoodedMentorController (S→C `0x304` with an object value; `Game_POE2_MENTOR_CONTROLLER`).
+  The quest blockers close the way as the official game does (`Game_POE2_QUEST_BLOCKERS`, on by default; not seen
+  live): the Grim Tangle's roots until Una clears them, the memorial gate until the keys are used, the Cemetery arena's
+  exit gate (drawn, opening in place) until Lachlann is put to rest; the walk estimate stops at them too. Lachlann's and
+  Shambrin's dialogues open with their `*_interaction_start` client Function (S→C `0x2ba`).
+  Every Act 1 and Act 2 main quest step, its setter and status: [poe2-quests-act1-2.md](../docs/poe2-quests-act1-2.md).
   The quest reward window (S→C `0xa8`) opens for every offer that is not the direct hand-over of one quest item, as
   the official server does for Renly's single gem (on by default, `Game_POE2_REWARD_WINDOW=0` gives the first item;
   the pick `0xa9` is not seen live yet), NPC

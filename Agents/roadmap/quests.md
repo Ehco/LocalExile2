@@ -34,9 +34,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   King fights out of the obelisks, the tree Hooded One's barks (NPCTextAudio 7704–7706: the S→C message that plays an
   NPCTextAudio is not found; poe2-npcs.md "Open" has the leads), Delwyn's encounter lines and Count Geonor's
   pre-fight sequence (the message is found, S→C `0x2ba`; their triggers, the sighting zones' radius, the miners'
-  fight and the Countess' placement, are server scripts: poe2-npcs.md "The server's call of a client Function"), Lachlann's idle bark timer, and the fallen Hooded One's HoodedMentorController (the server object his
-  `controller` variable names; how the server links them is not decoded, [poe2-npcs.md](../docs/poe2-npcs.md) "A
-  later visit").
+  fight and the Countess' placement, are server scripts: poe2-npcs.md "The server's call of a client Function"), Lachlann's idle bark timer, and the
+  flag that transitions the fallen Hooded One's HoodedMentorController (linked since 2026-12-04; its questcomplete
+  would hide him; [poe2-npcs.md](../docs/poe2-npcs.md) "A later visit"). Live checks of 2026-12-04: the roots, gate
+  and exit-gate blockers, Lachlann's options for his `@level` type and his interaction start, the controller link.
+  The step-by-step list of what is still open: [poe2-quests-act1-2.md](../docs/poe2-quests-act1-2.md).
   The proximity "Nearby" / "Seen" flags (the tree, the Mausoleum, ManorSeenCountBelow), the Riverbank (G1_1) prologue,
   and TheIronCount's reward offer, which no Act 1 NPCTalk row references.
 - **Done when:** Act 1 can be played through with every quest step, object and reward of the official game.
@@ -47,7 +49,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   held-before flags, forced dialogues, transitions and the caravan stops' flags are built behind
   `Game_POE2_LATER_ACTS=1`, not seen live; the later NPCs are served since wave 99.
 - **Start:** the quest objects: the Halani gate mechanisms, the Titan seals and the Rite of Flame altar, the Water
-  Goddess' fires and the Essence drop, the relic altar and the relics, the Waterways and Machinarium altars and
+  Goddess' fires and the Essence drop (per step: [poe2-quests-act1-2.md](../docs/poe2-quests-act1-2.md)), the caravan's
+  blockers (CaravanBlocker / 2, CaravanUnblocker: Poe2QuestBlocking takes them once quest_objects.py lists them), the relic altar and the relics, the Waterways and Machinarium altars and
   generators, the elevator and the time portal, the Sunken City entrance, and the corpse and glyph objects (the
   suicide note, the venom, the Kuam glyph).
   The proximity "Seen" flags with no setter (LockedGateSeen, A2FoundryEntranceSeen, G3_Town_Water_Seen,

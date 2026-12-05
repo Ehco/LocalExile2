@@ -54,6 +54,12 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
   The mana pool index of `0x1cf`: the code sends 1, which the Life handler `0x141d9c120` confirms (wave 93); check
   that mana updates land on the mana globe.
   The client's own on/off message for persistent Spirit skills (today they switch on by themselves).
+  The early skills' hit shapes left as ours (PORTING-POE2.md, "The early skills' hit shapes"): the Projectiles row of
+  a skill whose row is not named after it (Essence Drain, Stormcaller Arrow, Snipe, Freezing Salvo, the crossbow
+  shots: find where the client's skill metadata names it), the grenades' ballistic arc and bounces, Escape Shot's
+  ground arrow, the slams' centres and Rolling Slam's roll, Lightning Spear's split, Stormcaller's bolt, Twister's
+  wander; the attack projectiles still sample their line instead of stepping its cells. First live check: a Spark at
+  the player's own feet and one at a monster in melee range (`Game_POE2_OWN_CELL_AIM`).
 - **Done when:** ground effects draw on the client, the skill bar shows cooldowns and charges, buffs end on screen,
   and persistent skills toggle as in the official game.
 

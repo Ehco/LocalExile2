@@ -3,16 +3,17 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// One PoE2 grid inventory as the server keeps it (PORTING-POE2.md, wave 25): its items by cell, the revision the client
 /// expects next and the item ids. Changes go out as S→C 0xde (<see cref="InstanceInventoriesPoe2.InventoryChange"/>), in
-/// <paramref name="manager"/>'s inventories (1 for an NPC's, as the sell window's offers, wave 44).
+/// <paramref name="manager"/>'s inventories (1 for an NPC's, as the sell window's offers, wave 44). Item ids count from
+/// <paramref name="firstItemId"/> (a stash sub-stash's own range, <see cref="InstanceStashPoe2.SubStashFirstItemId"/>).
 /// </summary>
-public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byte manager = 0)
+public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byte manager = 0, uint firstItemId = 1)
 {
     /// <summary>An item at a cell, with its grid size and stack size.</summary>
     public sealed record Entry(uint Id, byte X, byte Y, byte Width, byte Height, int MaxStack, Item Item);
 
     private readonly List<Entry> _items = [];
     private uint _revision;
-    private uint _nextId = 1;
+    private uint _nextId = firstItemId;
 
     public uint InventoryId => inventoryId;
     public byte Width => width;

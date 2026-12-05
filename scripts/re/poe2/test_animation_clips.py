@@ -69,5 +69,71 @@ class ActStances(unittest.TestCase):
         self.assertEqual(keys_of(LARVA_ACT, "stance3")["Idle"]["pool"], [{"clip": "other_idle"}])
 
 
+FROG_ACT = '''animated_object "Metadata/Monsters/Frog/Frog.ao"
+{
+	Idle = "idle";
+	Melee = "attack1";
+	then "attack2";
+
+	LeapSlam = "leapslam" ;
+	SpellAreaOfEffectFire = "@SpellAreaOfEffect";
+	SpellAreaOfEffect = "attack2";
+}
+movement_speed 240
+action_set monster
+'''
+
+PROWLER_ACT = '''animated_object "Metadata/Monsters/Werewolves/WerewolfProwler.ao"
+{
+	movement_speed 400
+	Run = "run_01" ;
+	stance stance2
+	{
+		movement_speed 800
+		Run = "charge_01";
+	}
+}
+'''
+
+PROWLER_AO = '''AnimationController
+{
+	metadata = "Art/Models/MONSTERS/WerewolfProwler/rig.amd"
+	view_of = "run_01"
+		view_name = "temp_strafe_left_01"
+		view_begin = 220
+		view_end = 999
+		view_blend_in_time = 250
+	view_of = "charge_01"
+		view_name = "temp_charge_end_01"
+		view_end = 528
+	view_of = "howl_01"
+		view_name = "howl_01b"
+	animations = '[ { "name": "howl_01a", "events": [] } ]'
+}
+'''
+
+
+class ActStatementsAndViews(unittest.TestCase):
+    def test_a_statement_then_is_a_further_part_of_the_key_before_it(self):
+        keys = clips.act_keys_of_text(FROG_ACT)
+        self.assertEqual(keys["Melee"]["pool"], [{"clip": "attack1"}])
+        self.assertEqual(keys["Melee"]["then"], [[{"clip": "attack2"}]])
+        self.assertNotIn("then", keys["LeapSlam"])
+        self.assertEqual(keys["SpellAreaOfEffectFire"]["pool"], [{"clip": "attack2"}])   # @ resolved after the block
+
+    def test_movement_speed_in_and_after_the_block_and_per_stance(self):
+        self.assertEqual(clips.act_movement_speed(FROG_ACT), 240.0)
+        self.assertEqual(clips.act_movement_speed(PROWLER_ACT), 400.0)
+        self.assertEqual(clips.act_movement_speed(PROWLER_ACT, "stance2"), 800.0)
+        self.assertEqual(clips.act_movement_speed(PROWLER_ACT, "stance3"), 400.0)
+
+    def test_statement_views_in_ms(self):
+        views = clips.text_views(clips.block(PROWLER_AO, "AnimationController"))
+        self.assertEqual(views["temp_strafe_left_01"], {"of": "run_01", "begin": 220, "end": 999})
+        self.assertEqual(views["temp_charge_end_01"], {"of": "charge_01", "end": 528})
+        self.assertEqual(views["howl_01b"], {"of": "howl_01"})
+        self.assertNotIn("howl_01a", views)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -273,6 +273,9 @@ public sealed partial class InstanceSessionPoe2
             BossAim.Ahead => BossToward(at, player, move.RadiusCells),
             _ => player,
         };
+        // A body move (a leap, a teleport): the client's action moves the boss; its 0x1c8 aims where the AI sends it.
+        var body = PlanBodyMove(i, b, move, skill, at, player, slow);
+        if (body is not null) aim = body.Aim;
         // A move without a telegraph read from its clips by hand: the animation clock of its skill's clip (its contact,
         // its melee sweep), which also gives its length when the move has none. The action's own sequence seeds the clip.
         s.SwingSequence = NextActionSequence(MonsterId(i));
@@ -295,19 +298,24 @@ public sealed partial class InstanceSessionPoe2
         double clip = ClipSecondsOf(i, clipKey, seconds * slow, s.SwingSequence) / slow;
         double busy = Math.Max(seconds, clip);
         uint skillId = SkillIdOf(b, move.Effect);
+        // A leap's hit lands when it lands (hit_ground); a teleport's keeps the move's own time, at its target cell.
+        if (body is { Kind: BossBodyMoveKind.DashToTarget }) delay = Math.Min(body.Land, busy);
         var hitTimes = contacts ?? [.. Enumerable.Range(0, Math.Max(1, move.Hits)).Select(h => now + delay + h * move.RepeatSeconds)];
         var cast = new BossMoveCastPoe2(move, skillId, at, aim, now, now + delay, seconds, BossDamage(i, b, move))
         {
             HitTimes = hitTimes, Sequence = s.SwingSequence,
             Shot = skill?.Flags?.Contains("base_is_projectile", StringComparer.Ordinal) == true,
+            Body = body is null ? null : new BossBodyMoveState { Kind = body.Kind, From = at },
         };
         b.Current = cast;
         b.Ready[move] = now + move.CooldownSeconds;
         s.FreeAt = s.NextDecision = now + busy;
         (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
+        // A teleport names no target object: it ends on the 0x1c8's target cell (0x141517c10).
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, aim.X, aim.Y, skillId, MonsterActionFlags,
-            move.Aim == BossAim.Target ? PlayerId : null, s.SwingSequence);
+            move.Aim == BossAim.Target && body is not { Kind: BossBodyMoveKind.Teleport } ? PlayerId : null, s.SwingSequence);
         var ctx = Context(i);
+        if (body is not null) StartBodyMove(i, b, cast, body, skill!, now);
         foreach (double hitAt in cast.HitTimes) ScheduleBossHit(i, b, cast, hitAt);
         BossMoveLeavesGround(i, b, cast);   // wave 81: a ground skill's ground (InstanceSessionPoe2.GroundEffects.cs)
         if (move.Shape == BossShape.Summon && move.Variety is { } variety)
@@ -359,7 +367,9 @@ public sealed partial class InstanceSessionPoe2
                     : []);
                 break;
             case BossShape.Circle:
-                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting ? ctx.HitCircle(cast.At, move.RadiusCells, cast.Damage, t) : []);
+                // A body move's circle is where the boss lands (a leap's landing is known once it leaves the ground).
+                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
+                    ? ctx.HitCircle(cast.Body?.Landing ?? cast.At, move.RadiusCells, cast.Damage, t) : []);
                 break;
             case BossShape.Cone:
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
@@ -367,8 +377,13 @@ public sealed partial class InstanceSessionPoe2
                         cast.Shot ? cast.Sequence : null) : []);
                 break;
             case BossShape.Line:
+                // A body move's line is its course, from where it left to the cell it dashed at (it lands short of it,
+                // its cut reaching on: Draven's dash_cleave after hit_ground).
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
-                    ? ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t) : []);
+                    ? cast.Body is { Landing: { } landing } course
+                        ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
+                        : ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t)
+                    : []);
                 break;
             case BossShape.Projectile:
                 ctx.Schedule(at, t =>
@@ -395,6 +410,8 @@ public sealed partial class InstanceSessionPoe2
     // next phase's threshold before that phase is entered.
     private int BossAdjustDamage(int i, int damage, double now)
     {
+        // A boss's daemon takes none (InvisibleFire.ot: base_cannot_be_damaged = 1).
+        if (_daemons.Contains(i)) return 0;
         if (!_bosses.TryGetValue(i, out var b) || b.Dead) return damage;
         if (now < b.UntargetableUntil) return 0;
         int max = (int)Math.Max(1, b.Object.Life);
@@ -506,6 +523,7 @@ public sealed partial class InstanceSessionPoe2
             _addObjects.Remove(k);   // the next attempt creates it with its type's states again
             var s = _monsterStates[k];
             (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
+            if (_daemons.Remove(k)) (s.NextDecision, s.FreeAt) = (now, now);
             s.Walk.Stop(now);
             yield return InstanceProtocolPoe2.RemoveObject(MonsterId(k));
         }
@@ -612,22 +630,27 @@ public sealed partial class InstanceSessionPoe2
     }
 
     internal void BossShoot(int i, string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
-        (int Min, int Max) damage, double now)
+        (int Min, int Max) damage, double now, ushort? sequence = null)
     {
         var from = MonsterCell(i, now);
         double dx = to.X - from.X, dy = to.Y - from.Y, length = Math.Sqrt(dx * dx + dy * dy);
         if (length == 0) (dx, dy, length) = (0, 1, 1);
         // No speed of its own: the variety's projectile (its monster_projectile_variation's Projectiles row: Beira's
         // CarrionCroneIceSpear, 2100 units/s, CollisionRadius 2).
+        Poe2MonsterVolley? volley = null;
         if (speedCells <= 0 && _monsters[i].Ranged?.Projectile is { } own)
-            (projectile, speedCells, widthCells) = (own.Id, own.CellsPerSecond, own.Width);
+            (projectile, speedCells, widthCells, volley) = (own.Id, own.CellsPerSecond, own.Width, own.Volley);
         var attack = new Poe2Monsters.Attack(damage.Min, Math.Max(damage.Min, damage.Max), 1000, (int)rangeCells, 0, 0,
-            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells)));
+            Projectile: new Poe2Monsters.ShotProjectile(projectile, Math.Max(1, speedCells), Math.Max(0.5, widthCells), volley));
+        // The variety's own projectile flies as the client's (Poe2MonsterVolley: its row's range, steps and touch); a
+        // script's own speed and width keep the earlier line.
+        if (LaunchVolley(i, attack, from, to, now, _monsterStates[i].SwingSequence)) return;
         _monsterShots.Add(new MonsterShot
         {
             Monster = i, Attack = attack, X = from.X, Y = from.Y, Ux = dx / length, Uy = dy / length, Length = rangeCells, Release = now,
-            // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone.
-            Sequence = _monsterStates[i].SwingSequence,
+            // The boss's action in progress fired it (released at its telegraph's end): its hit names that action's clone;
+            // a shot of a triggered action of its own (0x1f9) names that action's.
+            Sequence = sequence ?? _monsterStates[i].SwingSequence,
         });
     }
 
@@ -760,8 +783,31 @@ public sealed class BossContextPoe2
     /// <summary>A straight shot from the boss towards <paramref name="to"/>, as a monster's (wave 45): it strikes the
     /// player within its width, stops at a wall.</summary>
     public void Shoot(string projectile, (int X, int Y) to, double speedCells, double widthCells, double rangeCells,
-        (int Min, int Max) damage, double now) =>
-        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now);
+        (int Min, int Max) damage, double now, ushort? sequence = null) =>
+        _session.BossShoot(Index, projectile, to, speedCells, widthCells, rangeCells, damage, now, sequence);
+
+    /// <summary>The boss runs one of its skills (GrantedEffects Id) as a triggered action of its own (S→C 0x1f9) at
+    /// <paramref name="at"/>, at the player as its target object when <paramref name="atPlayer"/>; the message to send
+    /// now and the action's sequence (what a shot of it names).</summary>
+    public (byte[] Message, ushort Sequence) TriggeredAction(string effect, (int X, int Y) at, bool atPlayer) =>
+        _session.BossTriggeredAction(Index, effect, at, atPlayer);
+
+    /// <summary>Wakes a dormant monster of <paramref name="variety"/> at <paramref name="cell"/> as the boss's daemon (no AI,
+    /// no damage taken, no Emerge): its index and the messages, or null when none is left.</summary>
+    public (int K, List<byte[]> Sent)? WakeDaemon(string variety, (int X, int Y) cell, double now) =>
+        _session.WakeDaemon(Index, variety, cell, now);
+
+    /// <summary>How many monsters of <paramref name="variety"/> are kept back dormant (pre-placed adds not yet woken).</summary>
+    public int DormantCount(string variety) => _session.DormantOf(variety).Count;
+
+    /// <summary>The k-th daemon walks straight to <paramref name="to"/> at its variety's speed.</summary>
+    public IEnumerable<byte[]> WalkDaemon(int k, (int X, int Y) to, double now) => _session.WalkDaemon(k, to, now).ToList();
+
+    /// <summary>The k-th daemon is removed and kept back for the next use.</summary>
+    public IEnumerable<byte[]> ReleaseDaemon(int k, double now) => _session.ReleaseDaemon(k, now).ToList();
+
+    /// <summary>Where the k-th monster is at <paramref name="now"/> (the server's estimate).</summary>
+    public (int X, int Y) MonsterCell(int k, double now) => _session.MonsterCell(k, now);
 
     /// <summary>Wakes up to <paramref name="count"/> dormant monsters of <paramref name="variety"/> (pre-placed by the
     /// Gateway from <see cref="BossScriptPoe2.Adds"/>) on walkable cells round <paramref name="around"/>. With

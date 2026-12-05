@@ -35,20 +35,30 @@ namespace GameServer.Core.World;
 /// <c>virtual_base_number_of_projectiles</c> (<c>0x142339540</c>, registered at <c>0x1400ba520</c>: 0 unless the skill
 /// fires projectiles; with <c>lightning_strike_base_number_of_projectiles_per_power_charge</c>, max(0, removed power
 /// charges × it + <c>base_number_of_projectiles</c>), a monster removing none; else max(1, <c>base_number_of_projectiles</c>)).
-/// Not computed: <c>unscaled_number_of_additional_projectiles</c> (the virtual <c>0x141b1b230</c> adds from
-/// <c>number_of_additional_projectiles</c>; its calculator is not decoded), so a skill with additional projectiles fires
-/// its base count.
+/// And <c>unscaled_number_of_additional_projectiles</c> when it is not 0 (its calculator 0x142338b80, which 0x141b1b230
+/// adds to the base: <see cref="Poe2ProjectileCount"/>), so a skill with <c>number_of_additional_projectiles</c> (98 monster
+/// skills, the Fungus Behemoth's three shells, Balbala's six glaives) fires them all.
 /// </para>
 /// <para>
-/// Only for the skills whose action fires projectiles (the calculator's rule above, or the MonsterMortar classes);
-/// <c>Game_POE2_PROJECTILE_SKILL_STATS=0</c> sends none, as before.
+/// The stat set's stats and the projectile count go only to the skills whose action fires projectiles (the calculator's
+/// rule above, or the MonsterMortar classes). The three variation stats go to every skill that has them
+/// (<see cref="VariationStats"/>, 2026-12-04): every action class that works from a row of its own table finds that row
+/// through <c>skill_behaviour_variation</c> in the action's stats, so without it the client's action has no row: the
+/// GeometryAttack / GeometrySpell base constructor <c>0x141998e60</c> (stat 0x1733 at <c>0x141998ee5</c>, the row
+/// lookup <c>0x1423e9a10</c>, its art and shape from the row's +0xc8), ExecuteGEAL (constructor <c>0x1419d5190</c>: 0x1733
+/// at <c>0x1419d51fe</c> as text, the ExecuteGEAL Id, its row at +0x418; its preload <c>0x1419d5380</c> the same for the
+/// row's MiscAnimated: Beira's EGCarrionCroneRevive, Id "1108", plays CarrionCroneReviveWave, magic_wave.ao),
+/// MoveDaemon (factory <c>0x141ce8780</c>, row at +0x418), GeometryTrigger and SpawnObject (PORTING-POE2.md wave 76).
+/// A triggered part the server starts on the client (S→C 0x1f9) drew nothing without it.
+/// <c>Game_POE2_PROJECTILE_SKILL_STATS=0</c> sends none, as before 2026-12-03.
 /// </para>
 /// <para>
-/// The geometry kinds (<see cref="GeometryKinds"/>) carry the same (stat set, flags, the three GrantedEffects columns):
-/// their action finds its Geometry row by <c>skill_behaviour_variation</c> and reads <c>geometry_attack_arc_angle</c>
-/// (0x1419a0090) and its area factor <c>total_skill_area_of_effect_radius_+%_including_final</c> (0x14197cec0) from the
-/// record, so a record without them drew every slam, cone and wave with the GeometryAttack row whose Id is 0 (PORTING-POE2.md,
-/// "GeometryAttack and GeometrySpell: the record and the shape"). <c>Game_POE2_GEOMETRY_SKILL_STATS=0</c> sends none.
+/// The geometry kinds (<see cref="GeometryKinds"/>) carry their row (<c>skill_behaviour_variation</c>, even with
+/// <see cref="VariationStats"/> off) and the other stats their Geometry action reads from the record:
+/// <c>geometry_attack_arc_angle</c> (0x1419a0090) and the area factor <c>total_skill_area_of_effect_radius_+%_including_final</c>
+/// (0x14197cec0) with its input, as the client's calculators make them; their stat set stays off, as every non-shot
+/// skill's (PORTING-POE2.md, "GeometryAttack and GeometrySpell: the record and the shape").
+/// <c>Game_POE2_GEOMETRY_SKILL_STATS=0</c> sends those no more.
 /// </para>
 /// </summary>
 public static class Poe2SkillRecordStats
@@ -56,6 +66,11 @@ public static class Poe2SkillRecordStats
     /// <summary>Whether projectile skills' records carry their stats (env <c>Game_POE2_PROJECTILE_SKILL_STATS</c>, on unless
     /// "0").</summary>
     public static bool Enabled { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_SKILL_STATS") != "0";
+
+    /// <summary>Whether every skill's record carries its GrantedEffects variations (skill_behaviour_variation,
+    /// skill_art_variation, damage_hit_effect_index), not only a projectile or mortar skill's (env
+    /// <c>Game_POE2_SKILL_VARIATION_STATS</c>, on unless "0").</summary>
+    public static bool VariationStats { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SKILL_VARIATION_STATS") != "0";
 
     /// <summary>The ActiveSkills kinds of the client's MonsterMortar class (ActionTypes "MonsterMortar", id 0x8af4).</summary>
     public static readonly IReadOnlySet<string> MortarKinds = new HashSet<string>(StringComparer.Ordinal) { "monster_mortar", "monster_mortar_attack" };
@@ -138,11 +153,13 @@ public static class Poe2SkillRecordStats
     /// skill_behaviour_variation, else its SkillID), for a file written before "skillId". A geometry skill also carries
     /// <see cref="TotalAreaPercent"/> and <see cref="TotalAreaRadiusPercent"/> when not 0 (its area factor).</summary>
     public static IReadOnlyList<(uint Key, int Value)> For(string active, IReadOnlyDictionary<string, int>? stats,
-        IReadOnlyCollection<string>? flags, int skillId = 0, int artVariation = 0, int hitEffect = 0, int? mortarVariation = null)
+        IReadOnlyCollection<string>? flags, int skillId = 0, int artVariation = 0, int hitEffect = 0, int? mortarVariation = null,
+        IReadOnlyCollection<string>? types = null)
     {
-        bool fires = FiresProjectiles(stats, flags);
+        bool fires = FiresProjectiles(stats, flags), shells = Enabled && (fires || MortarKinds.Contains(active));
         bool geometry = GeometryEnabled && GeometryKinds.Contains(active);
-        if (!(Enabled && (fires || MortarKinds.Contains(active)) || geometry)) return [];
+        bool variations = Enabled && VariationStats && (skillId != 0 || artVariation != 0 || hitEffect != 0);
+        if (!(shells || geometry || variations)) return [];
         var keys = Poe2SkillStatKeys.ByName;
         var list = new List<(uint Key, int Value)>();
         var seen = new HashSet<uint>();
@@ -150,8 +167,11 @@ public static class Poe2SkillRecordStats
         {
             if (keys.TryGetValue(name, out uint key) && seen.Add(key)) list.Add((key, value));
         }
-        foreach (var (name, value) in stats ?? new Dictionary<string, int>()) Add(name, value);
-        foreach (string flag in flags ?? []) Add(flag, 1);
+        if (shells)
+        {
+            foreach (var (name, value) in stats ?? new Dictionary<string, int>()) Add(name, value);
+            foreach (string flag in flags ?? []) Add(flag, 1);
+        }
         int behaviour = skillId != 0 ? skillId : mortarVariation ?? 0;
         if (behaviour != 0) Add("skill_behaviour_variation", behaviour);
         if (artVariation != 0) Add("skill_art_variation", artVariation);
@@ -160,14 +180,54 @@ public static class Poe2SkillRecordStats
         {
             Add("skill_fires_projectiles", 1);
             Add("virtual_base_number_of_projectiles", VirtualBaseNumberOfProjectiles(stats, flags));
+            if (AdditionalCount && Poe2ProjectileCount.UnscaledAdditionalProjectiles(Poe2ProjectileCount.Stats(stats, flags, types)) is not 0 and var more)
+                Add("unscaled_number_of_additional_projectiles", more);
         }
         if (geometry)
         {
+            // Only what the Geometry class reads beside its row (the stat set stays off, as for every non-shot skill):
+            // its arc stat (0x1419a0090) and its area factor (0x14197cec0) as the client's calculators make it.
+            if (Value(stats, flags, "geometry_attack_arc_angle") is int arc and not 0) Add("geometry_attack_arc_angle", arc);
             if (TotalAreaPercent(stats, flags) is int area and not 0) Add("total_skill_area_of_effect_+%_including_final", area);
             if (TotalAreaRadiusPercent(stats, flags) is int radius and not 0) Add("total_skill_area_of_effect_radius_+%_including_final", radius);
         }
+        // One list, each key once, in key order (the record's stats are binary-searched, 0x1426bf120).
+        return [.. list.OrderBy(s => s.Key)];
+    }
+
+    /// <summary>Whether a record also carries <c>unscaled_number_of_additional_projectiles</c> (and the player's
+    /// projectile gems their count, <see cref="PlayerProjectileStats"/>): env <c>Game_POE2_PROJECTILE_COUNT</c>, on unless
+    /// "0".</summary>
+    public static bool AdditionalCount { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_COUNT") != "0";
+
+    /// <summary>The stats of a player's gem projectile skill whose fan and count the client reads from the record (the
+    /// release, the fan, the count's virtuals): the gem's own values of <see cref="PlayerRecordStatNames"/> and the
+    /// virtuals made from them with the supports' additional projectiles (<paramref name="supportAdditional"/>), so the
+    /// client's volley fires what the server flies. Empty unless the stat set fires projectiles, or when off.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> PlayerProjectileStats(IReadOnlyDictionary<string, int>? stats,
+        IReadOnlyCollection<string>? flags, IReadOnlyCollection<string>? types, int supportAdditional)
+    {
+        if (!Enabled || !AdditionalCount || !FiresProjectiles(stats, flags)) return [];
+        var extra = supportAdditional != 0 ? new Dictionary<string, int> { ["number_of_additional_projectiles"] = supportAdditional } : null;
+        var view = Poe2ProjectileCount.RecordView(Poe2ProjectileCount.Stats(stats, flags, types, extra), innateMinimum: false);
+        var keys = Poe2SkillStatKeys.ByName;
+        var list = new List<(uint Key, int Value)>();
+        foreach (string name in PlayerRecordStatNames)
+            if (view(name) is not 0 and var v && keys.TryGetValue(name, out uint key)) list.Add((key, v));
         return list;
     }
+
+    /// <summary>What a player's projectile record carries (each when not 0): the count's virtuals and inputs
+    /// (0x141b1b390), the release's flags and offsets (0x141b19860 / 0x141b19bd0) and the fan's (0x141b29270 → 0x141b359d0).</summary>
+    public static readonly IReadOnlyList<string> PlayerRecordStatNames =
+    [
+        "skill_fires_projectiles", "virtual_base_number_of_projectiles", "unscaled_number_of_additional_projectiles",
+        "number_of_projectiles_override", "number_of_projectiles_does_not_get_modified", "modifiers_to_projectile_count_do_not_apply",
+        "projectile_uses_contact_position", "projectile_uses_contact_direction", "maintain_projectile_direction_when_using_contact_position",
+        "projectiles_not_offset", "projectile_firing_forward_distance_override", "minimum_projectile_target_distance_+",
+        "total_projectile_spread_angle_override", "multiple_projectiles_projectile_spread_+%", "fixed_projectile_spread",
+        "projectile_remove_default_spread", "minimum_per_projectile_spread_angle_degrees", "reverse_projectile_spread",
+    ];
 
     static bool Has(IReadOnlyDictionary<string, int>? stats, IReadOnlyCollection<string>? flags, string name) =>
         Value(stats, flags, name) != 0;

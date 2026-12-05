@@ -41,12 +41,16 @@ public static class Poe2Monsters
     /// <param name="Minion">The effect has a MinionType.</param>
     /// <param name="ReleaseMs">When the shot leaves (ms into the attack: the "contact" event of the clip the client plays
     /// for the effect's Animation), 0 when not known.</param>
+    /// <param name="UseTarget">The Projectiles row's UseTargetLocation (null in a file written before it).</param>
     public sealed record RangedSkill(int Effect, int[][] Levels, string Projectile, int Speed, int Radius,
-        int ActionDistance = 0, bool Minion = false, int ReleaseMs = 0);
+        int ActionDistance = 0, bool Minion = false, int ReleaseMs = 0, bool? UseTarget = null);
 
     /// <summary>The projectile a ranged attack flies: its Projectiles Id, speed in cells per second and how near its line
-    /// the target must be to be struck (cells: the row's CollisionRadius plus <see cref="ShotSlack"/>).</summary>
-    public sealed record ShotProjectile(string Id, double CellsPerSecond, double Width);
+    /// the target must be to be struck (cells: the row's CollisionRadius plus <see cref="ShotSlack"/>; the earlier test,
+    /// <c>Game_POE2_MONSTER_PROJECTILE_FLIGHT=0</c>). <paramref name="Volley"/> is how the client fires and flies it
+    /// (<see cref="Poe2MonsterVolley"/>: the count, the release, the fan, the range, the cell steps and the touch with the
+    /// row's CollisionRadius); null for a shot whose row is not known (a boss script's own).</summary>
+    public sealed record ShotProjectile(string Id, double CellsPerSecond, double Width, Poe2MonsterVolley? Volley = null);
 
     /// <summary>Cells added to a projectile's CollisionRadius for the player's body and the estimates' error (the
     /// player's Chaos Bolt needed 4 in all, live 2026-11-29).</summary>
@@ -96,7 +100,10 @@ public static class Poe2Monsters
         if (v.Ranged is not { } r) return null;
         int range = Math.Max(1, (int)Math.Round(BaseShotCells * (100 + r.ActionDistance) / 100.0));
         if (HitOf(v, level, r.Levels, range, r.ReleaseMs) is not { } a) return null;
-        var projectile = new ShotProjectile(r.Projectile, r.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, r.Radius) + ShotSlack);
+        // The record of a monster without a kit carries no stat set (Poe2SkillRecordStats is the kits' and bosses'), so
+        // its volley is the plain one: one projectile, the default fan, no contact flags.
+        var projectile = new ShotProjectile(r.Projectile, r.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, r.Radius) + ShotSlack,
+            Poe2MonsterVolley.Of(null, null, null, r.Speed, r.Radius, r.UseTarget));
         uint id = v.AttackLevels is { Length: > 0 } && level is not null ? ActorSkillsPoe2.FirstSkillId + 1 : ActorSkillsPoe2.FirstSkillId;
         return a with { Minion = r.Minion, Projectile = projectile, SkillId = id };
     }
