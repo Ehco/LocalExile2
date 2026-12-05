@@ -152,6 +152,8 @@ public sealed partial class InstanceSessionPoe2
     {
         yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
         yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
+        // A new object has no GEAL variables: its links again (the fallen Hooded One's controller).
+        foreach (var m in ObjectLinks(i)) yield return m;
     }
 
     // Activates the area's waypoint for the character: its list (saved through the callback) and the client's bitset

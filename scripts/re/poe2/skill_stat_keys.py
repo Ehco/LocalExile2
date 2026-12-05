@@ -28,6 +28,25 @@ OUT = os.path.join(REPO, "src", "GameServer.Core", "World", "Poe2SkillStatKeys.c
 EXTRA = ["skill_art_variation", "skill_behaviour_variation", "damage_hit_effect_index", "skill_fires_projectiles",
          "virtual_base_number_of_projectiles", "base_is_projectile", "show_number_of_projectiles",
          "base_number_of_projectiles", "lightning_strike_base_number_of_projectiles_per_power_charge",
+         # The projectile count (Poe2ProjectileCount): the volley's count 0x141b1b390 / 0x141b1b230 and the calculators
+         # of unscaled_number_of_additional_projectiles (0x142338b80) and _arrows (0x1423393a0), with their inputs.
+         "unscaled_number_of_additional_projectiles", "unscaled_number_of_additional_arrows",
+         "number_of_additional_projectiles", "spells_number_of_additional_projectiles",
+         "attacks_number_of_additional_projectiles", "melee_attacks_number_of_additional_projectiles",
+         "totem_number_of_additional_projectiles", "base_number_of_projectiles_in_spiral_nova", "additional_1_projectile",
+         "spell_projectile_skills_fire_X_additional_projectiles_in_a_circle", "number_of_additional_arrows",
+         "base_number_of_arrows", "skill_projectiles_are_arrows",
+         "object_innate_minimum_number_of_projectiles_to_fire_is_1", "number_of_projectiles_does_not_get_modified",
+         "modifiers_to_projectile_count_do_not_apply", "virtual_maximum_number_of_projectiles",
+         "combined_projectile_count_+permyriad_final", "number_of_projectiles_override",
+         "casting_spell", "skill_is_attack", "skill_is_projectile_skill", "skill_is_melee_skill",
+         # The release and the fan (Poe2Projectiles.Fire / Fan) and the range (0x141b1ba30).
+         "total_projectile_spread_angle_override", "multiple_projectiles_projectile_spread_+%", "fixed_projectile_spread",
+         "projectile_remove_default_spread", "minimum_per_projectile_spread_angle_degrees", "reverse_projectile_spread",
+         "projectile_uses_contact_position", "projectile_uses_contact_direction",
+         "maintain_projectile_direction_when_using_contact_position", "projectiles_not_offset",
+         "projectile_firing_forward_distance_override", "minimum_projectile_target_distance_+",
+         "projectile_maximum_range_override", "projectile_maximum_duration_override_ms", "projectile_attack_range_+%",
          # The Geometry action's area factor (0x14197cec0 reads total_skill_area_of_effect_radius_+%_including_final,
          # calculator 0x1422e7c70 over total_skill_area_of_effect_+%_including_final 0x1422e7b50) with their inputs,
          # and its arc stat (0x1419a0090).

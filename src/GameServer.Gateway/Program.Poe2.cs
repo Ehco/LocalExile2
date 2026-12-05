@@ -137,17 +137,34 @@ partial class Program
 
                 var ciphers = keyring.Ciphers(opening.Ticket);
                 var gate = new SemaphoreSlim(1, 1);
-                async Task Send(byte[] message, string? log)
+                // The id as the client's build numbers it, encrypted in wire order (the caller holds the gate); the
+                // entry's inventories are one buffer of messages.
+                byte[] Seal(byte[] message, string? log)
                 {
-                    // The id as the client's build numbers it; the entry's inventories are one buffer of messages.
                     bool inventories = message.Length > 2 && (message[0] << 8 | message[1]) == InstanceInventoriesPoe2.AddInventoryId;
                     message = Poe2Ids.ToWire(message, inventories ? InstanceInventoriesPoe2.AddInventoryLength : 0);
+                    if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
+                    ciphers.Send.Process(message);
+                    return message;
+                }
+                async Task Send(byte[] message, string? log)
+                {
+                    await gate.WaitAsync(closed.Token);
+                    try { await stream.WriteAsync(Seal(message, log), closed.Token); }
+                    finally { gate.Release(); }
+                }
+                // Messages that must reach the client together (a frame's work and its end, an answer framed by
+                // Poe2FrameClock.Flush): built under the gate, so the frame lengths are worked out in wire order, and
+                // written in one go.
+                var frames = new Poe2Frames();
+                async Task SendBatch(Func<IEnumerable<(byte[] Message, string? Log)>> build)
+                {
                     await gate.WaitAsync(closed.Token);
                     try
                     {
-                        if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
-                        ciphers.Send.Process(message);
-                        await stream.WriteAsync(message, closed.Token);
+                        var wire = new List<byte>();
+                        foreach (var (message, log) in build()) wire.AddRange(Seal(message, log));
+                        if (wire.Count > 0) await stream.WriteAsync(wire.ToArray(), closed.Token);
                     }
                     finally { gate.Release(); }
                 }
@@ -292,6 +309,10 @@ partial class Program
                     TownPortalSpot = Poe2TownPortals.Spot(objects),
                     // The character's vendor stocks, kept across its area visits (a level up's refresh is seen on return).
                     VendorStocks = Poe2VendorStockStore.GetOrAdd(ticket.Character, _ => new Poe2VendorStocks()),
+                    // Wave 109: the Merchant's tabs' local buyer (on unless Game_POE2_MERCHANT_SALES=0) and the Sales History,
+                    // kept for the character across its area visits.
+                    MerchantSales = Environment.GetEnvironmentVariable("Game_POE2_MERCHANT_SALES") != "0",
+                    MerchantLedger = Poe2MerchantLedgerStore.GetOrAdd(ticket.Character, _ => new Poe2MerchantLedger()),
                 };
                 session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
                 leaveInstance = () => Poe2LeaveInstance(monsterVisit, session);   // wave 107
@@ -389,8 +410,14 @@ partial class Program
                         // connection down (and with it the client) mid-session. A dead socket still ends the read loop.
                         try
                         {
-                            foreach (var answer in session.Handle(message, clock.Elapsed.TotalSeconds))
-                                await Send(answer, DescribePoe2(answer));
+                            var answers = session.Handle(message, clock.Elapsed.TotalSeconds);
+                            // With the frames running, the answers go in a frame of their own that ends at once
+                            // (Poe2FrameClock.Flush): the client reads them on arrival instead of at the next beat.
+                            if (frames.Clock is { } frameClock && answers.Count > 0)
+                                await SendBatch(() => frameClock.Flush(clock.Elapsed.TotalSeconds, answers).Select(Poe2FrameLog));
+                            else
+                                foreach (var answer in answers) await Send(answer, DescribePoe2(answer));
+                            frames.Poke();   // a use may have made player work due before the next beat
                         }
                         catch (Exception e) when (e is not (IOException or ObjectDisposedException or OperationCanceledException or SocketException))
                         {
@@ -398,7 +425,9 @@ partial class Program
                         }
                         if (!wasInWorld && session.InWorld)
                         {
-                            _ = RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
+                            _ = InstanceSessionPoe2.PreciseFramesDefault
+                                ? RunPoe2PreciseFrames(SendBatch, session, clock, frames, closed.Token)
+                                : RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
                             if (tour is not null)
                                 _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
                             // wave 90: an area past Act 1 the server could not generate sends the player back to a town.
@@ -547,6 +576,7 @@ partial class Program
     // the stock outlives the area visit, so a vendor shows the same lines on a return to town, part of them rerolled per
     // level gained (Poe2Shops.RefreshTo). Not saved with the character: a Gateway restart rolls them anew.
     static readonly ConcurrentDictionary<string, Poe2VendorStocks> Poe2VendorStockStore = new(StringComparer.Ordinal);
+    static readonly ConcurrentDictionary<string, Poe2MerchantLedger> Poe2MerchantLedgerStore = new(StringComparer.Ordinal);
 
     // The whole skill bar goes to Auth ("set_skill_slots") after each change: the next area's session starts from it.
     static async Task SavePoe2SkillSlots(string remote, uint ticket, IReadOnlyList<int> slots)
@@ -601,6 +631,13 @@ partial class Program
     static readonly Lazy<Poe2StashLayouts> Poe2StashLayoutTable = new(() =>
     {
         var layouts = Poe2StashLayouts.Load();
+        // The Map and Unique tabs' sub-stashes (Game_POE2_STASH_SUBSTASHES=0: they take nothing) and the slotted tabs'
+        // CurrencyTab_StackSize stacks with their split on the way out (Game_POE2_TAB_STACKS=0: the item's own size).
+        layouts.SubStashesOn = Environment.GetEnvironmentVariable("Game_POE2_STASH_SUBSTASHES") != "0";
+        layouts.TabStacksOn = Environment.GetEnvironmentVariable("Game_POE2_TAB_STACKS") != "0";
+        if (layouts.ShopTabs.Count > 0 && (layouts.MapTiers.Count == 0 || layouts.UniqueTypes.Count == 0))
+            Console.WriteLine($"[gateway] {Poe2StashLayouts.DefaultPath}: no map tiers or unique categories (written before the " +
+                "sub-stashes): Map and Unique tabs take nothing and slots keep the items' own stacks; run python scripts/re/poe2/stash_layouts.py");
         if (layouts.ShopTabs.Count == 0)
             Console.WriteLine($"[gateway] {Poe2StashLayouts.DefaultPath}: no shop stash tabs (missing or old): stash tab purchases are " +
                 "refused; run python scripts/re/poe2/stash_layouts.py");
@@ -852,6 +889,10 @@ partial class Program
         Console.WriteLine($"[gateway] PoE2 animation clock: {clips.VarietyCount} varieties; melee of {n}: {contact} by contact event, " +
                           $"{sweep} by sweep, {n - contact - sweep} gaps (" +
                           string.Join("; ", gaps.OrderByDescending(g => g.Value).Select(g => $"{g.Value} {g.Key}")) + ")");
+        // The keys an ACT lacks play their Animation.dat fallback (Game_POE2_ANIMATION_FALLBACK); an older file has none.
+        if (Poe2AnimationClips.FallbacksEnabled && clips.FallbackCount == 0)
+            Console.WriteLine($"[gateway] PoE2 animation clock: {Poe2AnimationClips.DefaultPath} has no Animation.dat fallbacks: " +
+                              "rerun scripts/re/poe2/animation_clips.py (a MeleeCombo or MeleeFire swing whose ACT has only Melee stays a gap)");
     }
     static readonly Lazy<IReadOnlyList<Poe2Monsters.LevelStats>> Poe2MonsterLevels = new(() => Poe2Monsters.LoadLevels());
     // Without data/poe2/item-types.json (scripts/re/poe2/item_types.py) monsters drop nothing.
@@ -954,6 +995,7 @@ partial class Program
         {
             types = Poe2QuestObjectsOn ? Poe2QuestObjects.Merge(Poe2ObjectTypes.Value, Poe2QuestObjectTypes.Value) : Poe2ObjectTypes.Value;
             if (Poe2Benches.Enabled) types = Poe2Benches.With(types);
+            types = Poe2WithControllerType(types);
         }
         catch (System.Text.Json.JsonException e)
         {
@@ -970,6 +1012,10 @@ partial class Program
         var notes = new List<string>();
         // A monster-shaped NPC (Lachlann, Delwyn) is registered at the area's monster level, as the area's monsters are.
         byte level = Poe2Areas.ByHash(hash)?.Level ?? 1;
+        // 2026-12-04: the fallen Hooded One's controller by him; the quest blockers only when they are on and this server
+        // can open them (Program.Poe2QuestObjects.cs).
+        if (Poe2MentorController.Enabled && types.ContainsKey(Poe2MentorController.Controller)) objects = Poe2MentorController.WithController(objects);
+        objects = Poe2ServedBlockers(remote, id, objects);
         var placed = Poe2ServerObjects.InArea(objects, types, notes, level, Poe2MonsterLevels.Value);
         if (Poe2Benches.Enabled) placed = Poe2Benches.WithTransitions(placed);
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");

@@ -15,7 +15,8 @@
   +0x9b / +0x9f / +0xa3, which become skill_behaviour_variation / skill_art_variation / damage_hit_effect_index) when
   not 0.
 - A geometry_trigger skill's "trigger" (its GeometryTrigger row) and a spawn_object skill's "spawn" (its SpawnObject
-  row and the objects it creates), decoded as the client reads them: spawned_objects.py.
+  row and the objects it creates), decoded as the client reads them, and a move_daemon skill's "daemon" (its MoveDaemon
+  row's monster): spawned_objects.py.
 - A geometry_attack / geometry_spell skill's "geometry" (its GeometryAttack row: the shape the client collects its
   targets in), decoded as the client reads it: geometry_attacks.py.
 - POE2_BOSSES_OUT writes elsewhere (to compare with the file in use).
@@ -156,6 +157,9 @@ def main():
             out["trigger"] = t
         if out["active"] == "spawn_object" and (s := spawned_objects.spawn_object(e["SkillID"])):
             out["spawn"] = s
+        # A move_daemon skill's MoveDaemon row: the monster the server creates and moves (spawned_objects.move_daemon).
+        if out["active"] == "move_daemon" and (d := spawned_objects.move_daemon(e["SkillID"])):
+            out["daemon"] = d
         # The shape the client's Geometry action collects its targets in (geometry_attacks.py): the server's hit test.
         if out["active"] in geometry_attacks.KINDS and (g := geometry_attacks.geometry_attack(e["SkillID"])) is not None:
             out["geometry"] = g

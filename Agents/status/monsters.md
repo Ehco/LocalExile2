@@ -100,7 +100,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   (PORTING-POE2.md, "The client's monster path search"; `Game_POE2_MONSTER_CLIENT_PATH`, on; not seen live): the
   client's path search (`0x141edeb10`, a jump-point search with PoE1's A* behind it, `Poe2Pathfinder`) ported and
   matched path for path against the client's code run under an emulator, re-pathed every 0.25 s to the Move's aim,
-  round the player's and the minions' bodies, standing at a short path's end.
+  round the player's and the minions' bodies, standing at a short path's end. Monsters are not bodies to each other:
+  the client draws them overlapping (tracked Rotting Guards on one cell while walking; replaying the 2026-12-01 log with
+  them as bodies moves the estimates further from the client), so wave 85's separation and routing round bodies
+  (`Game_POE2_MONSTER_CROWD`) are removed (PORTING-POE2.md, "Monster bodies on the client"). The client code's own body
+  rule is ported behind `Game_POE2_MONSTER_BODIES=1` (off) until it is known why the client skips them.
 - PoE2 monster melee swings start on the client's own walk-in range test (PORTING-POE2.md, "The client's walk-in range
   test"; `Game_POE2_MONSTER_CLIENT_REACH`, on; unit-tested and checked on the 2026-12-01 log, not seen live): whole
   cells, the two bodies' sizes (the player 0/4/3, a monster its ObjectSize), MinimumAttackDistance and
@@ -138,14 +142,24 @@ Part of [Status](../Status.md); what to build next in this area is in
   Boss moves are audited against the game data (Act 2/3 attack multipliers fixed), their stance and emerge basic
   actions are sent as `0x1c8` (on by default), a boss created in its pre-emerge stance starts with BossBase's
   CTS1BossFightStart and returns to that stance on a reset, a reset hides the big bar (`disable_life_bar`) and drops the
-  attempt's hits and adds, the bosses' adds are generated with the monsters (Beira's wolves rise one per contact of her
-  summon clip and revive at her revive wave; her spike fields create their IceSpike objects server-side at the points
-  the GeometryTrigger data gives, built and unit-tested, not yet seen live (`Game_POE2_SPAWNED_OBJECTS`); her shards and
-  spears were not drawn live; their records now carry their projectile stats, not yet seen live). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
+  attempt's hits and adds, the bosses' adds are generated with the monsters. Beira's whole skill set is delivered as
+  the data and the client say, unit-tested, not yet seen live (2026-12-04): her wolves rise one per contact of her
+  summon clip at their GeometryTrigger row's points and revive at her revive wave, whose art (EGCarrionCroneRevive)
+  starts with `0x1f9`; her spike fields create their IceSpike objects server-side (`Game_POE2_SPAWNED_OBJECTS`); each
+  ice spear is a HagBossIceSpear the server starts with `0x1f9` at each contact of the barrage's clip
+  (`Game_POE2_BOSS_TRIGGERED_SHOTS`); her frost waves are MDCarrionCroneWave daemons woken at the row's points and moved
+  out at her clip's `move_daemons` event (`Game_POE2_BOSS_DAEMONS`); her shards' and spears' records carry their
+  projectile stats, and every skill record its `skill_behaviour_variation`, without which the client's GeometryAttack,
+  ExecuteGEAL, MoveDaemon and GeometryTrigger actions have no row (`Game_POE2_SKILL_VARIATION_STATS`). The other Act 1 bosses' GeometryTrigger moves now place their points as the client
   does (the line shape, the random direction, the jitter, the retrying placement) and use the part there: the Miller's
   ten Drowned, the Rust King's ring of seventeen soldiers, the Brambleghast's volatile-tree spawners, and the parts the
   client draws (the Brambleghast's vine cascade, Candlemass's candles, Asinia's mortars) started with S→C `0x1f9`
-  (`Game_POE2_BOSS_TRIGGERED_PARTS`, on); not yet seen live. Per boss and skill:
+  (`Game_POE2_BOSS_TRIGGERED_PARTS`, on); not yet seen live. Their leaps and teleports (the client's DashToTarget and
+  Teleport actions: the Putrid Wolf's jump, Draven's dash, the Crowbell's leap, the Devourer's eruption, the King in the
+  Mists' teleport) are followed by the server's estimate as the client moves them, the skill records carry the
+  distances the client reads, and the hit lands where the boss lands (`Game_POE2_BOSS_BODY_MOVES`, on); Geonor and the
+  King hand over with their own transform action while the next form emerges, timed by the clips' events; not yet seen
+  live. Per boss and skill:
   [poe2-act1-bosses.md](../docs/poe2-act1-bosses.md). One scale
   sets boss damage
   (`Game_POE2_BOSS_DAMAGE_SCALE`, default 0.5; Path of Building PoE2 confirms base damage ignores the attack time).
@@ -154,16 +168,27 @@ Part of [Status](../Status.md); what to build next in this area is in
   Transitionable carries their aggro sound step it on aggro.
   Monsters are light- and heavy-stunned by the game data's rules; the `0x1fc` animation and player stun are behind
   `Game_POE2_STUN=1`.
-  Monster bodies, routing round them, a drift bound, a resync and body-edge melee reach are written and off by default
-  (`Game_POE2_MONSTER_CROWD=1`, `Game_POE2_MONSTER_BODY_REACH=1`, `Game_POE2_MONSTER_RESYNC`).
+  A drift bound, a resync and body-edge melee reach are written and off by default (`Game_POE2_MONSTER_BODY_REACH=1`,
+  `Game_POE2_MONSTER_RESYNC`).
   Monster hits land on the clip the client plays: the plain melee of an attack without an Animation is timed by its
-  `Melee` clip (177 of 250 melee varieties were clock gaps before), and a swing timed by its clip's `contact` event or
+  `Melee` clip (177 of 250 melee varieties were clock gaps before); a key the variety's ACT lacks plays its
+  Animation.dat fallback as the client's ACT lookup does (MeleeCombo / MeleeFire → Melee, OffFrenzy → Frenzy, the
+  spell chains; `Game_POE2_ANIMATION_FALLBACK`), a monster projectile skill without an Animation its class's row (Throw,
+  or the MonsterProjectileSpell row's), the .ao statement views (`view_of`) are read (no clip of the Act 1-3 monsters is
+  missing), and a `then` chain whose parts hit at different times is a gap (`Game_POE2_ACT_THEN_PARTS`); Act 1-3 melee
+  timed: 56 by contact, 194 by sweep, gaps listed by `monster_hit_timing_audit.py` (PORTING-POE2.md, "Animation keys
+  the ACT lacks"). A swing timed by its clip's `contact` event or
   by its damage pattern's sweep (Circle, Cone with or without a width, Forward Rectangle: the Rotting Wolf, Bone
   Stalker, Rabid Dog, Bramble Rhoa) sends its hit queued two frames ahead, so the client plays the flinch at its own
   contact or when its own sweep reaches the player, even when it walked the monster into range first; the life update
   follows one frame before the server's strike, not with the hit (`Game_POE2_MONSTER_HIT_SYNC`,
   `Game_POE2_MONSTER_HIT_DAMAGE_AT_STRIKE`, both on; PORTING-POE2.md, "Monster hits on the client's contact frame").
-  A walked-in swing's life update is still early by the walk; throws keep their apply-now hit at the server's flight.
+  A walked-in swing's life update is still early by the walk. Monster projectiles (throws, kit shots, a boss's own
+  projectile, mortar shells) fly the client's volley: its count, fan, range, cell steps and touch with the row's
+  CollisionRadius against the player's body, and the hit (naming its own clone, 2 + k) goes out only when a stepped cell
+  touches the player's cell at that moment, so walking out of the line dodges it; a shell lands at its fan point after
+  its flight (`Game_POE2_MONSTER_PROJECTILE_FLIGHT`, on, once `monster_skills.py` / `monster_varieties.py` are rerun for
+  `useTarget`; PORTING-POE2.md, "Projectile count and monster projectile flight"). Unit-tested, not seen live.
   The stun bar fills from the four build-up bytes at the end of `0x1cd` (heavy stun, freeze, electrocute, pin), with
   the client's threshold, freeze and electrocution from spells, behind `Game_POE2_STUN_BAR=1`.
   Regular monsters fight with their whole skill set from `data/poe2/monster-skills.json` (cooldowns, casts,
@@ -175,10 +200,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   [poe2-monster-skill-delivery.md](../docs/poe2-monster-skill-delivery.md). No monster projectile was drawn (the
   larva's shell, Beira's shards): the client reads a skill's stats from its Actor record only, and with none the volley's
   count was 0; a projectile or mortar skill's record now carries its stat set and projectile count
-  (`Game_POE2_PROJECTILE_SKILL_STATS`, on), unit-tested, not yet seen live (PORTING-POE2.md, "Why no monster projectile
-  was drawn"). The same held for every geometry skill (slams, cones, waves of monsters and bosses): with no
-  `skill_behaviour_variation` in its record the client drew the GeometryAttack row whose Id is 0. Geometry records now
-  carry their stat set, row and area factor (`Game_POE2_GEOMETRY_SKILL_STATS`), and the server hits in the row's own
+  (`Game_POE2_PROJECTILE_SKILL_STATS`, on), with `unscaled_number_of_additional_projectiles` from the client's own
+  calculator, so `number_of_additional_projectiles` (98 skills) fires them all (`Game_POE2_PROJECTILE_COUNT`, on);
+  unit-tested, not yet seen live (PORTING-POE2.md, "Why no monster projectile was drawn").
+  The same held for every geometry skill (slams, cones, waves of monsters and bosses): with no `skill_behaviour_variation` in its record the client drew the GeometryAttack row whose Id is 0. Geometry records now
+  carry their row, arc stat and area factor (`Game_POE2_GEOMETRY_SKILL_STATS`), and the server hits in the row's own
   shape (circle, sector, rectangle, ring sector, placed from the caster or the target and expanding in the client's
   steps), not a default 11-cell circle at the target or a script's guess (`Game_POE2_GEOMETRY_HITS`; needs bosses.json and
   monster-skills.json regenerated); unit-tested, not yet seen live (PORTING-POE2.md, "GeometryAttack and GeometrySpell:

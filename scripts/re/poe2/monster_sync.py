@@ -1,6 +1,7 @@
 """Where the client shows a monster against where the server has it, from a Gateway trace log (Game_POE2_TRACE=1).
 
-    python scripts/re/poe2/monster_sync.py <gateway log> [--detail] [--speed <factor>] [--model server|client]
+    python scripts/re/poe2/monster_sync.py <gateway log> [--detail] [--speed <factor>] [--model server|client|path]
+        [--anchor] [--bodies] [--packs <cells>] [--no-push]
 
 Ground truth: a skill use on an object (C->S 0x1a5 with a target, builder 0x14211ef20 called from 0x14211ee50) carries
 that object's grid position as the client shows it ([entity +0x98] +0x444), so each targeted press is one sample of the
@@ -12,6 +13,10 @@ docs): a 0x64 with a direction walks the object along it at the client's speed u
 0x64 whose cell is 46 cells or more from the client's object puts it there first (0x1421593c8); closer, the direction is
 bent towards the sent cell + the sent vector (0x142159271). It prints the same error table, so the two can be compared:
 the closer model is the one the client runs.
+
+--model path --bodies makes the other monsters bodies to each search and cuts each walk at a step into one (the client
+code's rule, Poe2Bodies; PORTING-POE2.md "Monster bodies on the client"); --packs <cells> also summarises the presses on
+a monster with another monster's logged position that close. A removed object (0x2fa) is no longer a body.
 """
 import argparse
 import math
@@ -87,6 +92,7 @@ class ClientObject:
         self.dx, self.dy, self.speed = float(dx), float(dy), speed
 
 
+REMOVE = re.compile(r"=> 0x2fa remove object 0x([0-9a-fA-F]+)")
 ECHO = re.compile(r"=> 0x64 move echo ([0-9A-F]+) object 0x([0-9a-fA-F]+)")
 AREA = re.compile(r"=> 0x1e area 0x([0-9a-f]+) seed (\d+)")
 UNITS_TO_CELLS = 0.092     # 0x1421a36c0 (0x143622a04): a direction in world units to cells, floored
@@ -157,6 +163,13 @@ class PathObject:
             if p[0] <= t:
                 return self._along(p, t - p[0])
         return (self.plans[0][1], self.plans[0][2])
+
+    def peek(self, t):
+        """Where the object is at t on the paths already made (no new re-path: another object's search asks this)."""
+        for p in reversed(self.plans):
+            if p[0] <= t:
+                return self._along(p, t - p[0])
+        return (self.plans[0][1], self.plans[0][2]) if self.plans else (self.x, self.y)
 
     def move(self, t, dx, dy, x, y, speed):
         cx, cy = self.at(t)
@@ -230,6 +243,53 @@ def path_model(path):
     return pv, per_peer
 
 
+def line_cells(a, b):
+    """The cells the Positioned stepper (0x141ed72b0, Poe2Projectiles.LineCells) enters from cell a to cell b."""
+    import numpy as np
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    swap = abs(dy) > abs(dx)
+    major0, major1 = (a[1], b[1]) if swap else (a[0], b[0])
+    minor0 = a[0] if swap else a[1]
+    steps = abs(major1 - major0)
+    if steps == 0:
+        return []
+    f = np.float32
+    slope = f(1) / f(abs(major1 - major0)) * f((b[0] if swap else b[1]) - minor0)
+    acc = f(minor0) + (f(0.49) if slope > 0 else f(0.5))
+    sign = 1 if major0 < major1 else -1
+    out, major = [], major0
+    for _ in range(steps):
+        major += sign
+        acc = f(acc + slope)
+        minor = int(math.floor(acc))
+        out.append((minor, major) if swap else (major, minor))
+    return out
+
+
+def walk_until_blocked(path, size, bodies):
+    """The client's walk of a path cell by cell (0x141dea180 -> 0x141dea740): a step into a cell within the mover's and a
+    body's sizes of that body (d^2 < (s + b)^2, whole cells; 0x141dfdb80 -> 0x141e00b30 -> 0x141deb190; a body of
+    pushiness 0, every monster, is never pushed aside) is refused and the object stands where it is."""
+    if len(path) < 2:
+        return path
+    out, cur = [path[0]], path[0]
+    for wp in path[1:]:
+        for c in line_cells(cur, wp):
+            for o in bodies:
+                r = size + max(o["size"], o.get("secondary", 0))
+                if (c[0] - o["x"]) ** 2 + (c[1] - o["y"]) ** 2 < r * r:
+                    if cur != out[-1]:
+                        out.append(cur)
+                    return out
+            cur = c
+        out.append(wp)
+    return out
+
+
+monster_bodies = False
+ignore_pushes = False
+
+
 def replay(path, model, speed_factor, anchor=False):
     """anchor: what the server does since it takes each targeted press's cell as the monster's position
     (InstanceSessionPoe2.AnchorOnUse): each sample is measured first, then the estimate is moved onto the client's cell,
@@ -257,11 +317,22 @@ def replay(path, model, speed_factor, anchor=False):
                 k -= 1
             if k >= 0:   # the player's body (Character.ot: object_size 0, secondary 4), an enemy
                 bodies.append({"x": cells[k][1], "y": cells[k][2], "size": 0, "secondary": 4, "team": 1})
+            if monster_bodies:
+                # The other monsters: the filters 0x141ee0180 / 0x141deb190 compare the Positioned team words' bit 15
+                # first and, equal (every monster, minion and the player: 0), count the body without asking the team
+                # table, so a monster is a body to every other monster (team 1, as the server sends them).
+                for other_id, other in objects.items():
+                    if other_id == oid or not isinstance(other, PathObject):
+                        continue
+                    ox, oy = other.peek(t)
+                    bodies.append({"x": round(ox), "y": round(oy), "size": other.size, "secondary": 0, "team": 1})
             out = pv.search(info["tr"], cell, aim, size, bodies)
-            return [tuple(p) for p in reversed(out["path"])]
+            path = [tuple(p) for p in reversed(out["path"])]
+            return walk_until_blocked(path, size, bodies) if monster_bodies else path
         return PathObject(x, y, info["sizes"].get(oid, 0), finder)
     last_move = {}
     offset = {}
+    logged = {}   # each object's last position in the log (spawn, or the server's estimate at its last move)
     conn = None
     for raw in open(path, encoding="utf-8", errors="replace"):
         m = LINE.match(raw.rstrip("\n"))
@@ -271,11 +342,13 @@ def replay(path, model, speed_factor, anchor=False):
         if peer != conn and "CONNECT" not in rest:
             if conn is not None and peer != conn:
                 objects.clear()
+                logged.clear()
             conn = peer
         if (s := TRACE_SPAWN.search(rest)):
             oid, x, y = int(s.group(1)), int(s.group(2)), int(s.group(3))
             objects[oid] = make(peer, oid, x, y)
             types[oid] = s.group(4)
+            logged[oid] = (x, y)
             offset.pop(oid, None)
             continue
         if (s := TRACE_ANCHOR.search(rest)) and model == "server":
@@ -305,17 +378,22 @@ def replay(path, model, speed_factor, anchor=False):
                 c = objects.get(oid) or objects.setdefault(oid, make(peer, oid, ax, ay))
                 c.move(t, dx, dy, ax, ay, speed * speed_factor)
             last_move[oid] = (t, dx, dy, speed)
+            logged[oid] = (px, py)
             continue
         if model == "path" and (s := ECHO.search(rest)) and int(s.group(2), 16) == peers.get(peer, {}).get("player"):
             v = compact_ints(bytes.fromhex(s.group(1)))
             if len(v) >= 4:
                 peers[peer]["cells"].append((t, v[2], v[3]))
             continue
-        if (s := TRACE_PUSH.search(rest)) and model == "server":
+        if (s := TRACE_PUSH.search(rest)) and model == "server" and not ignore_pushes:
             oid = int(s.group(1))
             e = objects.get(oid)
             if e:
                 e.fx, e.fy, e.to, e.start, e.arrive = float(s.group(2)), float(s.group(3)), (int(s.group(4)), int(s.group(5))), t, t + float(s.group(6))
+            continue
+        if (s := REMOVE.search(rest)):
+            objects.pop(int(s.group(1), 16), None)   # a killed monster's object leaves: no longer a body
+            logged.pop(int(s.group(1), 16), None)
             continue
         if (s := TELEPORT.search(rest)) or (s := TRACE_RESYNC.search(rest)):
             oid = int(s.group(1), 16) if s.re is TELEPORT else int(s.group(1))
@@ -344,7 +422,8 @@ def replay(path, model, speed_factor, anchor=False):
             lm = last_move.get(oid)
             samples.append(dict(t=t, oid=oid, type=types.get(oid, "?"), client=(x, y), server=(px, py),
                                 err=math.hypot(px - x, py - y), since=t - lm[0] if lm else None,
-                                walking=bool(lm and (lm[1] or lm[2])), speed=lm[3] if lm else None))
+                                walking=bool(lm and (lm[1] or lm[2])), speed=lm[3] if lm else None,
+                                near=min((math.hypot(p[0] - x, p[1] - y) for o, p in logged.items() if o != oid), default=math.inf)))
     return samples
 
 
@@ -365,10 +444,20 @@ def main():
     ap.add_argument("--model", choices=["server", "client", "path"], default="server")
     ap.add_argument("--speed", type=float, default=1.0, help="client model: factor on the traced speed")
     ap.add_argument("--detail", action="store_true")
+    ap.add_argument("--bodies", action="store_true", help="path model: the other monsters are bodies to the search and "
+                    "the walk stops at a step into one (the client's rule; without it only the player is)")
+    ap.add_argument("--no-push", action="store_true", help="server model: leave out the crowd's push lines (the estimates "
+                    "as they were without wave 85's separation)")
+    ap.add_argument("--packs", type=float, default=0, help="also summarise the presses on a monster with another "
+                    "monster's estimate within this many cells (packs)")
     ap.add_argument("--anchor", action="store_true", help="server model: also replay with each press anchoring the estimate")
     a = ap.parse_args()
+    global monster_bodies, ignore_pushes
+    monster_bodies, ignore_pushes = a.bodies, a.no_push
     samples = replay(a.log, a.model, a.speed)
     summary(samples, a.model)
+    if a.packs > 0:
+        summary([s for s in samples if s["near"] <= a.packs], f"  in packs (another monster within {a.packs:g} cells)")
     if a.anchor and a.model in ("server", "path"):
         before = samples
         samples = replay(a.log, a.model, a.speed, anchor=True)
@@ -376,6 +465,8 @@ def main():
         repeat = [k for k, s in enumerate(samples) if any(p["oid"] == s["oid"] and p["t"] < s["t"] and s["t"] - p["t"] < 60 for p in samples[:k])]
         summary([before[k] for k in repeat], "  repeat presses (same monster within 60 s), before")
         summary([samples[k] for k in repeat], "  repeat presses, anchored")
+        if a.packs > 0:
+            summary([s for s in samples if s["near"] <= a.packs], "  in packs, anchored")
     by_type = defaultdict(list)
     for s in samples:
         by_type[s["type"].rsplit("/", 1)[-1]].append(s)

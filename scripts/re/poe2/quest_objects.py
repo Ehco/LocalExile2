@@ -31,6 +31,18 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
     arena_bloodsparrow.arm beside CanopyBossRitualAltar). Their .ot preloads the Finn they bring;
   - Metadata/NPC/Four_Act1/FinnHuntingGrounds and FinnCanopy (NPCs rows 292, 293; NPCTalk 208-209 and 210-212): no
     level line; the server summons each at its point (Poe2QuestObjects.Summons);
+  - QuestObjects/Four_Act1/GrimTangleRootsBlocking (the Grim Tangle's roots blocker: Positioned object_size 6, blocking,
+    unblock_quest_flag GrimTangleRootsUnblocked, model Tools/Blocker_Proj_1_1_01.ao): four room lines of
+    1_6/Rooms/entrance_1.arm, by the area's waypoint and SummonAlly. The Grim Tangle Una's "Fey Spirits" (NPCTalk 162)
+    sets the flag (triggerer.Delay( 8.0, {SetQuestFlag(GrimTangleRootsUnblocked);}));
+  - 1_7 GraveyardArenaDoorBlocker (the memorial gate's blockers: object_size 6, blocking, unblock_quest_flag_all
+    GraveyardKeysUsed) and 1_7 GraveyardArenaExitDoor (the arena's exit door: object_size 3, blocking,
+    unblock_quest_flag_all BitterGuyDestroyed; Transitionable: create_transitioned idle_open, on_transition open): room
+    lines of the Cemetery's arena;
+  - 1_4 HoodedMentorController (Positioned, Transitionable, an empty StateMachine; server_only): the object the fallen
+    Hooded One's Preload names. No room line places it; the server spawns it by him and links them (S→C 0x304,
+    Poe2MentorController).
+  Each row gets "blocking" (Positioned object_size and its quest-flag keys) when the type blocks.
   The quest chests (Una/Lutebox and 1_13_2 BlacksmithChest: named points of 1_13_1's Road/feature_una_quest_01.arm and
   1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
   data/poe2/chests.json with their models; the Gateway takes them from there.
@@ -60,7 +72,8 @@ import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402
 from server_objects import ot_of, talk_option  # noqa: E402
 
-OUT = os.path.join(REPO, "data", "poe2", "quest-objects.json")
+# QUEST_OBJECTS_OUT writes elsewhere (to compare a new output with the one in data/poe2 first).
+OUT = os.environ.get("QUEST_OBJECTS_OUT") or os.path.join(REPO, "data", "poe2", "quest-objects.json")
 TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_town_ExileEncampment/Objects/CraftingBenchEzomyte",
     "Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase",
@@ -77,7 +90,12 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_12/Objects/SummonFinnBoss",
     "Metadata/NPC/Four_Act1/FinnHuntingGrounds",
     "Metadata/NPC/Four_Act1/FinnCanopy",
+    "Metadata/QuestObjects/Four_Act1/GrimTangleRootsBlocking",
+    "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoorBlocker",
+    "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaExitDoor",
+    "Metadata/Terrain/Gallows/Act1/1_4/Objects/HoodedMentorController",
 ]
+BLOCK_KEYS = ("block_quest_flag", "unblock_quest_flag", "block_quest_flag_all", "unblock_quest_flag_all")
 LEFT_OUT = {
     "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyRitualAltar": "Buffs and Life components",
     "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyBossRitualAltar": "Buffs and Life components",
@@ -130,6 +148,10 @@ def main():
             rows[-1]["sharedTimers"] = len(m["shared_timers"])
         if ots[t] != t:
             rows[-1]["ot"] = ots[t]
+        pos = m["positioned"]
+        if str(pos.get("blocking", "false")).lower() == "true" and any(k in pos for k in BLOCK_KEYS):
+            # Positioned's quest-flag blocking (the client applies it to its own walk; the server's estimate follows it).
+            rows[-1]["blocking"] = {"size": int(pos.get("object_size", 0)), **{k: pos[k] for k in BLOCK_KEYS if k in pos}}
         print(f"{t}: {', '.join(components)}", file=sys.stderr)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
