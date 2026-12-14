@@ -158,6 +158,7 @@ static async Task Serve(LoginServerKeys keys)
     var poe2 = Poe2Login.FromEnvironment();
     if (poe2 is not null)
     {
+        Console.WriteLine($"[auth] PoE2 profile {(Poe2Build.Is100 ? "1.0" : "0.5.5")}");
         // Created now, so a bad Game_POE2_ACCOUNT stops Auth instead of failing every login.
         var steam = accounts.LoginTrusted(poe2.Account);
         if (!steam.Ok)
@@ -210,6 +211,8 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts)
             {
+                InstancePort = poe2 is not null && ushort.TryParse(Environment.GetEnvironmentVariable("Game_GATEWAY_PORT"), out var port)
+                    && port != 0 ? port : (ushort)6112,
                 Keyring = keyring, Leagues = LeagueCatalog.FromEnvironment(), CharacterDeleted = SetSaveAside,
                 Assign = s => directory.AssignStart(s, link!, poe2 is null ? null : Poe2Login.StartArea),
                 SteamAccount = poe2?.Account, SteamCharacter = poe2?.Character ?? "Exile",

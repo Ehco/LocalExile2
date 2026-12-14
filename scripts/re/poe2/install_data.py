@@ -150,6 +150,8 @@ def main():
     inputs = preflight(args, steps, steamdump, levelgen)
     build = steam_build(args.bundles)
     profile = os.getenv("Game_POE2_BUILD") or ("1.0" if build in ("27347227", "27353744") else None)
+    if profile and profile.strip() in {"1.0", "1.0.0"}:
+        profile = "1.0"
     if profile != "1.0":
         raise SystemExit("This staging tool uses the 1.0 schema. Set Game_POE2_BUILD=1.0 for a verified 1.0 installation.")
     print(f"Steam build {build}, {args.bundles}, {len(steps)} steps", flush=True)

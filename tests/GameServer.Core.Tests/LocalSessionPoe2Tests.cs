@@ -8,7 +8,7 @@ using GameServer.Storage;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>Run in separate test processes with Game_POE2_BUILD unset and set to 1.0.
+/// <summary>Run in separate test processes with Game_POE2_BUILD unset and set to 0.5.5.
 /// The instance layouts are selected at process start. All sessions and saves here are in memory.</summary>
 public class LocalSessionPoe2Tests
 {

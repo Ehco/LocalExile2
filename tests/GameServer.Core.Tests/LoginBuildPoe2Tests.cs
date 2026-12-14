@@ -10,6 +10,19 @@ public class LoginBuildPoe2Tests
     const LoginDialect Current = LoginDialect.Poe2V100;
     const LoginDirection Up = LoginDirection.ClientToServer, Down = LoginDirection.ServerToClient;
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("1.0", true)]
+    [InlineData("1.0.0", true)]
+    [InlineData("0.5.5", false)]
+    public void Current_protocol_is_the_default_and_archived_builds_are_explicit(string? setting, bool current) =>
+        Assert.Equal(current, Poe2Build.SelectProfile(setting));
+
+    [Fact]
+    public void Mistyped_build_settings_fail_instead_of_silently_using_a_different_layout() =>
+        Assert.Throws<ArgumentException>(() => Poe2Build.SelectProfile("1.1"));
+
     // Each prefix must wait for the rest. The adjacent keepalive must remain a separate message.
     static T Check<T>(LoginDirection direction, T message, byte[] expected, LoginDialect dialect = Current)
         where T : class, ILoginMessage

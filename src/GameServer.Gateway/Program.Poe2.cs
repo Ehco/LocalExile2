@@ -50,6 +50,7 @@ partial class Program
 
     static async Task<int> RunPoe2Gateway(int port, InstanceKeyring keyring)
     {
+        Console.WriteLine($"[gateway] PoE2 profile {(GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5")}");
         var bind = IPAddress.Parse(Environment.GetEnvironmentVariable("Game_BIND") ?? "127.0.0.1");
         var listener = new TcpListener(bind, port);
         listener.Start();
