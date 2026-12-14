@@ -3,13 +3,19 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Protocol;
 
 /// <summary>
-/// The PoE2 client build being served. Default: 0.5.5f to Steam build 26744644 (0.5.5h). Game_POE2_BUILD=1.0 serves
-/// PoE2 1.0.0 (Steam build 27347227, exe sha256 27094115…), whose message ids moved: found by matching each message
-/// reader's fingerprint between both builds (111 of 116 instance readers are unchanged).
+/// PoE2 uses the 1.0 profile by default (Steam builds 27347227 and 27353744).
+/// Game_POE2_BUILD=0.5.5 explicitly selects the archived protocol for compatibility testing.
 /// </summary>
 public static class Poe2Build
 {
-    public static readonly bool Is100 = Environment.GetEnvironmentVariable("Game_POE2_BUILD") == "1.0";
+    public static readonly bool Is100 = SelectProfile(Environment.GetEnvironmentVariable("Game_POE2_BUILD"));
+
+    internal static bool SelectProfile(string? value) => value?.Trim() switch
+    {
+        null or "" or "1.0" or "1.0.0" => true,
+        "0.5.5" => false,
+        _ => throw new ArgumentException("Unknown Game_POE2_BUILD. Use 1.0 or 0.5.5.")
+    };
 
     /// <summary>Selected once per PoE2 connection. PoE1 connections always use their own dialect.</summary>
     public static LoginDialect Login => Is100 ? LoginDialect.Poe2V100 : LoginDialect.Poe2;

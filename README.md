@@ -1,9 +1,11 @@
 # LocalExile2 · PoE2 1.0 development
 
-The 1.0 server work is experimental. An offline session test covers login, area entry, movement,
-inventory changes and reconnecting. A live playthrough is still unverified.
-See [1.0 status and test instructions](Agents/docs/poe2-1.0.md) for build selection, local data generation
-and known gaps. The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available.
+**PoE2 1.0 is the active server profile.** The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5)
+is archived for older installations. Start with the [1.0 test instructions](Agents/docs/poe2-1.0.md).
+
+Server tests on Steam build 27353744 cover login, reconnecting, movement, talking to Renly, leaving camp,
+combat, manual pickup and returning to camp. They use simulated client input. A graphical 1.0 client session
+remains unverified. The older client instructions below refer to 0.5.5.
 
 ## Important Notice
 It's important to note that LocalExile2 is not an official Grinding Gear Games product, and it is not affiliated with or endorsed by Path of Exile 2 or Grinding Gear Games. LocalExile2 does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
@@ -12,10 +14,10 @@ This project is for fun and education only. It is intended for local-gameplay wi
 People contribute to this project with help from Claude Opus 5.5. Pull requests are welcome. I'm running only on two pro subs
 and Im broke and unemployed, so help out folks.
 
-# To get started [Humans]
-- Open up a Frontier Model (such as Claude Opus 5.5) and tell them to set-up this project on your machine. 
-- Tell them to read all the Agents/ folder and all the MD files, and then
-  [HANDOFF-POE2.md](HANDOFF-POE2.md) — that is the PoE2 handoff, and for this fork it is the file that matters.
+## Getting started
+
+The [1.0 guide](Agents/docs/poe2-1.0.md) covers the build, data generation and offline walkthrough.
+The [older handoff](HANDOFF-POE2.md) preserves the 0.5.5 setup notes.
 
 ## About the project
 A local, from-scratch server for the **Path of Exile 2** Steam client. It is the PoE2 fork of
