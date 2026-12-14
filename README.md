@@ -2,7 +2,7 @@
 It's important to note that LocalExile2 is not an official Grinding Gear Games product, and it is not affiliated with or endorsed by Path of Exile 2 or Grinding Gear Games. LocalExile2 does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
 
 This project is for fun and education only. It is intended for local-gameplay with no internet much like MMO Solutions (TrinityCore, AzerothCore, MangOS).
-Everything here is made by Claude Opus 5.5. You can pull-request and are encouraged to. I'm running only on two pro subs
+People contribute to this project with help from Claude Opus 5.5. Pull requests are welcome. I'm running only on two pro subs
 and Im broke and unemployed, so help out folks.
 
 # To get started [Humans]
@@ -20,7 +20,20 @@ protocol. You play on your own machine against servers running on 127.0.0.1.
 This project is not affiliated with or endorsed by Grinding Gear Games. It contains **no game files, keys or game data**.
 You need your own installed copy of the client, and everything the servers need is generated locally from it.
 
-## Status — it logs in and plays on the current client
+## Contributors
+
+LocalExile2 builds on the work of the [LocalExile contributors](https://github.com/LocalExile/LocalExile/graphs/contributors).
+
+- [@fdarkam](https://github.com/fdarkam) brought the PoE2 port from login and character creation through
+  Clearfell gameplay on 0.5.5e and 0.5.5f, including combat, area travel and progression
+  ([PR #1](https://github.com/Ehco/LocalExile2/pull/1), waves 3–36).
+- [@sealils](https://github.com/sealils) (Catwarezz) contributed work on movement, skill bar saves, minion gems,
+  level generation, combat, items and stash support for Steam build 26744644 in
+  [PR #5](https://github.com/Ehco/LocalExile2/pull/5). See that PR for its integration status and testing notes.
+
+## Status on PoE2 0.5.5
+
+The results below cover the November 2026 builds. PoE2 1.0 support on this branch is unverified.
 
 The whole session is served by these servers: Steam login → character screen → camp → walking, and on the build before
 the 2026-11-13 hotfix, the rest of the gameplay below as well.
