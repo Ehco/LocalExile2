@@ -27,6 +27,9 @@ from track_player import (CELL_OFFSET, PIECE, PROCESS_QUERY_INFORMATION, PROCESS
 
 TRACE = re.compile(r"monster-trace (\d+) (.*)$")
 MOVE = re.compile(r"move (\d+) (-?\d+),(-?\d+) at (-?\d+),(-?\d+) pos ([-\d.]+),([-\d.]+) to (-?\d+),(-?\d+) speed ([\d.]+) in ([\d.]+)")
+# Wave 85: a walking estimate pushed out of another body (no message sent), and a teleport onto the estimate.
+PUSH = re.compile(r"push (\d+) pos ([-\d.]+),([-\d.]+) to (-?\d+),(-?\d+) in ([\d.]+)")
+RESYNC = re.compile(r"resync (\d+) at (-?\d+),(-?\d+)")
 SPEED_FIELDS = 0x550
 
 
@@ -143,6 +146,14 @@ def compare(args):
     estimates = {oid: Estimate() for oid in spawns}
     speeds = {}
     for now, text in trace_lines(args.gateway_log):
+        if (p := PUSH.match(text)) and int(p.group(1)) in estimates:
+            px, py, tx, ty, secs = (float(p.group(i)) for i in (2, 3, 4, 5, 6))
+            estimates[int(p.group(1))].moves.append((now, px, py, tx, ty, secs, True))
+            continue
+        if (r := RESYNC.match(text)) and int(r.group(1)) in estimates:
+            x, y = float(r.group(2)), float(r.group(3))
+            estimates[int(r.group(1))].moves.append((now, x, y, x, y, 0, False))
+            continue
         m = MOVE.match(text)
         if not m or int(m.group(1)) not in estimates:
             continue

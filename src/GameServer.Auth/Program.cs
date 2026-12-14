@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Storage;
@@ -204,7 +205,8 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
             Console.WriteLine($"[auth] {peer} key exchange answered; traffic is now Salsa20");
 
             // Anything the client sent after its 0x0002 is already ciphertext.
-            var incoming = new LoginMessageStream(LoginDirection.ClientToServer, poe2 is null ? LoginDialect.Poe1 : LoginDialect.Poe2);
+            var dialect = poe2 is null ? LoginDialect.Poe1 : Poe2Build.Login;
+            var incoming = new LoginMessageStream(LoginDirection.ClientToServer, dialect);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts)
             {
@@ -213,9 +215,11 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                 SteamAccount = poe2?.Account, SteamCharacter = poe2?.Character ?? "Exile",
                 Notice = text => Console.WriteLine($"[auth] {peer} {text}"),
                 // The character screen shows what each PoE2 character wears (data/poe2/item-types.json).
-                Poe2Preview = poe2 is null ? null : c => GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value),
+                // Wave 94: dressed in the worn cosmetics with Game_POE2_MTX_DRAW=1 (data/poe2/mtx-looks.json).
+                Poe2Preview = poe2 is null ? null : c => GameServer.Core.World.Poe2CosmeticLooks.DressPreview(
+                    GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value), c.Poe2Cosmetics),
             };
-            link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer);
+            link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer, dialect);
             byte[] rest = buf[used..have];
             try
             {

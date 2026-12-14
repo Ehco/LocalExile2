@@ -70,7 +70,8 @@ public static class InstanceGemsPoe2
     /// build 26744644. The skill's cost getter 0x141e953b0 reads the skill's stats (+0x170, the record's stats list over
     /// its source) through 0x141e958c0: mana_cost, life_cost 0x3333, es_cost 0x3659, rage_cost 0x3356 ... into the
     /// cost the skill bar and tooltip show and check; the GEPL row's CostAmounts are not read there.</summary>
-    public const uint ManaCostStat = 0x2ac2, BaseManaCostStat = 0x2ac3;
+    public static uint ManaCostStat => Poe2Build.Is100 ? 0x29fau : 0x2ac2u;
+    public static uint BaseManaCostStat => Poe2Build.Is100 ? 0x29fbu : 0x2ac3u;
 
     /// <summary>A gem level's combat values with its supports applied (server side): the mana cost times each
     /// support's CostMultiplier and cost final, each area radius times the square root of 1 + the area increases (area
@@ -200,8 +201,13 @@ public static class InstanceGemsPoe2
     /// cref="ManaCostStat"/> and <see cref="BaseManaCostStat"/>, which the skill bar and tooltip show.</remarks>
     /// <remarks>wave 46 follow-up: only the supports that can support the gem's skill (<see cref="SupportsPoe2.Compatible"/>) go
     /// in the record and count; their damage and speed are in the hand's stats (<see cref="SupportedStats"/>).</remarks>
+    /// <remarks>Wave 83: a skill with a cooldown (<see cref="SkillCooldownPoe2.Of"/>: GEPL Cooldown and StoredUses with
+    /// the supports and <paramref name="playerRecoveryPercent"/>) carries its base time in the record (<see
+    /// cref="GrantedSkillPoe2.CooldownMs"/>) and its uses and recovery in the stats (<see
+    /// cref="SkillCooldownPoe2.RecordStats"/>), so the client keeps the cooldown and the skill bar greys and sweeps;
+    /// off with <see cref="CooldownsOnSkillBar"/>.</remarks>
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
-        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null)
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
     {
         if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
@@ -211,12 +217,86 @@ public static class InstanceGemsPoe2
         int mana = Supported(rows.Combat, modifiers)?.Mana ?? 0;
         var handStats = SupportedStats(hand?.Stats, modifiers);
         IReadOnlyList<(uint Key, int Value)>? stats = mana > 0
-            ? [.. (handStats ?? []).Where(s => s.Key is not ManaCostStat and not BaseManaCostStat), (BaseManaCostStat, rows.Combat?.Mana ?? 0), (ManaCostStat, mana)]
+            ? [.. (handStats ?? []).Where(s => s.Key != ManaCostStat && s.Key != BaseManaCostStat), (BaseManaCostStat, rows.Combat?.Mana ?? 0), (ManaCostStat, mana)]
             : handStats;
+        var cooldown = CooldownsOnSkillBar
+            ? SkillCooldownPoe2.Of(rows.Combat, modifiers, playerRecoveryPercent, SkillCooldownPoe2.SkillStats(gem, level))
+            : SkillCooldownPoe2.None;
+        if (cooldown.HasCooldown)
+            stats = [.. (stats ?? []).Where(s => s.Key != SkillCooldownPoe2.BaseCooldownCountStat && s.Key != SkillCooldownPoe2.TotalCooldownCountStat
+                && s.Key != SkillCooldownPoe2.CooldownSpeedStat), .. cooldown.RecordStats()];
+        if (CastTimeStats(gem.Effect, Supported(rows.Combat, modifiers), modifiers) is { Count: > 0 } cast)
+            stats = [.. (stats ?? []).Where(s => !cast.Any(c => c.Key == s.Key)), .. cast];
+        if (AttackTimeStats(gem.Effect, Supported(rows.Combat, modifiers), stats) is { Count: > 0 } speed)
+            stats = [.. (stats ?? []).Where(s => !speed.Any(c => c.Key == s.Key)), .. speed];
+        // A projectile skill's count, release and fan, which the client reads from the record only (Poe2ProjectileCount):
+        // without them its volley fired the innate one projectile while the server flew the gem's and supports' count.
+        var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(SkillCooldownPoe2.SkillStats(gem, level),
+            gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
-            Supports: refs.Count > 0 ? refs : null);
+            Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),
+            SkillStats: projectile.Count > 0 ? projectile : null);
     }
+
+    /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows
+    /// 8677, 7344, 7345 + 1), build 26744644.</summary>
+    public static uint VirtualBaseSpellCastTimeMsStat => Poe2Build.Is100 ? 0x217du : 0x21e6u;
+    public static uint CombinedCastSpeedStat => Poe2Build.Is100 ? 0x1c58u : 0x1cb1u;
+    public static uint CombinedCastSpeedFinalStat => Poe2Build.Is100 ? 0x1c59u : 0x1cb2u;
+
+    /// <summary>
+    /// The stats a spell's record carries for the client to time its cast (PORTING-POE2.md, "Hit timing from animation
+    /// data", "The player", *The requested duration*). The generic action's request 0x141a48000 asks the animation for
+    /// duration = base × vt+0x6f0 + vt+0x730. For a spell (action vt+0x738: the action's kind, vt+0x10, is 1) the base
+    /// 0x141a4e260 is the skill's virtual_base_spell_cast_time_ms / 1000 (0x141a4e4e9), and when that is 0 the client logs
+    /// "Skill {} missing attack d…" (0x143425000) and takes 1.0 s; vt+0x6f0 (0x141a4e8e0) is
+    /// 1 / max(0.01, (1 + combined_cast_speed_+% / 100) × (1 + combined_cast_speed_+%_final / 100) × the action speed);
+    /// vt+0x730 (0x141a4eb90) adds total_cast_time_+_ms. Without these stats every spell asked for 1.0 s: live
+    /// (logs/combat-client-20261201b) Spark (CastTime 700), Unearth (950) and Contagion (1000) all played their
+    /// 1000 ms `_01` clip with the contact at clip 0.425 s about 395 ms in, while the server timed Spark's `_02` (750 ms,
+    /// contact 386 ms) at 0.7 s: release 360 ms. The values are the server's own (<see
+    /// cref="InstanceSessionPoe2.BaseCastMs"/>, <see cref="SkillModifiers.CastSpeedIncrease"/> / <see
+    /// cref="SkillModifiers.CastSpeedMore"/>), so the client's cast and the server's agree. Empty for a non-spell.
+    /// </summary>
+    public static IReadOnlyList<(uint Key, int Value)> CastTimeStats(Poe2Gems.Effect effect, Poe2Gems.Combat? combat, SkillModifiers m)
+    {
+        if (!effect.Is("Spell") || effect.Is("Attack")) return [];
+        int ms = InstanceSessionPoe2.BaseCastMs(effect, combat);
+        if (ms <= 0) return [];
+        var stats = new List<(uint Key, int Value)> { (VirtualBaseSpellCastTimeMsStat, ms) };
+        if (m.CastSpeedIncrease != 0) stats.Add((CombinedCastSpeedStat, m.CastSpeedIncrease));
+        // The client takes one final factor; the supports' "more" multipliers are their product (an integer percent,
+        // rounded: the server's own factor is the unrounded product, which differs by under 0.5 %).
+        int final = (int)Math.Round((m.CastSpeedMore - 1) * 100, MidpointRounding.AwayFromZero);
+        if (final != 0) stats.Add((CombinedCastSpeedFinalStat, final));
+        return stats;
+    }
+
+    /// <summary>
+    /// The stats an attack's record carries for the client to time its swing (<see cref="Poe2AttackTime"/>; PORTING-POE2.md,
+    /// "The player", *The attack duration*): the hand's base duration is already in the hand's stats
+    /// (main_hand_total_base_attack_duration_ms, and off_hand_total_base_attack_duration_ms with a weapon in the off hand,
+    /// <see cref="Poe2StartingSkills.OffHandStats"/>); the speed is main_hand_attack_speed_+% (and off_hand_attack_speed_+%
+    /// when the off hand's base is there), the gem's AttackSpeedMultiplier and its supports' attack speed folded into one
+    /// whole percent (<see cref="AttacksPoe2.SpeedPercent"/>), which the server times the attack with too. Before, the
+    /// record carried no speed: a gem attack asked the client for its weapon's time (Boneshatter's −40 % ignored).
+    /// total_attack_time_+_ms is a constant stat of the gem's stat set, which the client reads itself. Empty for a
+    /// non-attack and for an attack at its weapon's speed.
+    /// </summary>
+    public static IReadOnlyList<(uint Key, int Value)> AttackTimeStats(Poe2Gems.Effect effect, Poe2Gems.Combat? combat,
+        IReadOnlyList<(uint Key, int Value)>? handStats)
+    {
+        if (!effect.Is("Attack") || AttacksPoe2.SpeedPercent(combat) is not (not 0 and var pct)) return [];
+        bool offHand = handStats?.Any(s => s.Key == Poe2AttackTime.OffHandTotalBaseAttackDurationStat) == true;
+        return offHand
+            ? [(Poe2AttackTime.MainHandAttackSpeedStat, pct), (Poe2AttackTime.OffHandAttackSpeedStat, pct)]
+            : [(Poe2AttackTime.MainHandAttackSpeedStat, pct)];
+    }
+
+    /// <summary>Whether the gem skills' records carry their cooldowns (wave 83): on unless <c>Game_POE2_COOLDOWN_BAR=0</c>.
+    /// Off, the client keeps no cooldown and shows none (as before wave 83); the server refuses early uses either way.</summary>
+    public static bool CooldownsOnSkillBar { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_COOLDOWN_BAR") != "0";
 
     /// <summary>The server's values of the supports socketed in a gem (<see cref="Poe2Gems.Support"/>).</summary>
     public static IEnumerable<Poe2Gems.Support> SupportValues(IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports) =>

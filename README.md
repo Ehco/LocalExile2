@@ -1,4 +1,11 @@
-# Important Notice
+# LocalExile2 · PoE2 1.0 development
+
+The 1.0 server work is experimental. An offline session test covers login, area entry, movement,
+inventory changes and reconnecting. A live playthrough is still unverified.
+See [1.0 status and test instructions](Agents/docs/poe2-1.0.md) for build selection, local data generation
+and known gaps. The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available.
+
+## Important Notice
 It's important to note that LocalExile2 is not an official Grinding Gear Games product, and it is not affiliated with or endorsed by Path of Exile 2 or Grinding Gear Games. LocalExile2 does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
 
 This project is for fun and education only. It is intended for local-gameplay with no internet much like MMO Solutions (TrinityCore, AzerothCore, MangOS).
@@ -10,7 +17,7 @@ and Im broke and unemployed, so help out folks.
 - Tell them to read all the Agents/ folder and all the MD files, and then
   [HANDOFF-POE2.md](HANDOFF-POE2.md) — that is the PoE2 handoff, and for this fork it is the file that matters.
 
-# LocalExile2
+## About the project
 A local, from-scratch server for the **Path of Exile 2** Steam client. It is the PoE2 fork of
 [LocalExile](https://github.com/LocalExile/LocalExile), which serves Path of Exile 1: the crypto, the GGPK/bundle/`.dat`
 readers, the account store and most of the test suite are shared, and everything that differs per game sits behind the
@@ -29,11 +36,16 @@ LocalExile2 builds on the work of the [LocalExile contributors](https://github.c
   ([PR #1](https://github.com/Ehco/LocalExile2/pull/1), waves 3–36).
 - [@sealils](https://github.com/sealils) (Catwarezz) contributed work on movement, skill bar saves, minion gems,
   level generation, combat, items and stash support for Steam build 26744644 in
-  [PR #5](https://github.com/Ehco/LocalExile2/pull/5). See that PR for its integration status and testing notes.
+  [PR #5](https://github.com/Ehco/LocalExile2/pull/5). This branch also incorporates
+  [their later work](https://github.com/sealils/LocalExile2/commit/49d4914c4825b6070fb9654db6052d138ce8591e)
+  on later acts, endgame, monster behavior, skills and server timing.
+- [@overabstractor](https://github.com/overabstractor) mapped the 1.0 login and instance messages, inventory layouts,
+  stat IDs and table changes. The 1.0 server and staged data tools adapt
+  [their work](https://github.com/overabstractor/LocalExile2/tree/c70a7e49c576598fd641d34f2182122f5e1f7e7f).
 
 ## Status on PoE2 0.5.5
 
-The results below cover the November 2026 builds. PoE2 1.0 support on this branch is unverified.
+The results below describe older November 2026 client sessions. The 1.0 test results are [tracked separately](Agents/docs/poe2-1.0.md).
 
 The whole session is served by these servers: Steam login → character screen → camp → walking, and on the build before
 the 2026-11-13 hotfix, the rest of the gameplay below as well.

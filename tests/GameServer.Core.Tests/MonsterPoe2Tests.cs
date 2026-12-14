@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -27,13 +28,21 @@ public class MonsterPoe2Tests
     }
 
     [Fact]
-    public void A_zombie_blob_is_the_313_bytes_the_client_reads()
+    public void A_zombie_blob_puts_the_model_after_the_life_pools()
     {
         // Live 2026-11-04: each CourtGuardZombie blob was read 310/310, with its 59-character model; wave 22 adds
         // maximum_life to Stats (3 bytes), read live too.
         const string model = "Metadata/Monsters/Zombies/CourtGuards/CourtGuardZombie01.ao";
-        Assert.Equal(191, Zombie().Blob().Length);
-        Assert.Equal(313, Zombie(model).Blob().Length);
+        var plain = Zombie().Blob();
+        var modeled = Zombie(model).Blob();
+        Assert.Equal(Poe2Build.Is100 ? 205 : 191, plain.Length);
+        Assert.Equal(Poe2Build.Is100 ? 327 : 313, modeled.Length);
+        int animated = Poe2Build.Is100 ? 156 : 142;
+        Assert.Equal(0, plain[animated]);
+        Assert.Equal(1, modeled[animated]);
+        Assert.Equal(59u, BinaryPrimitives.ReadUInt32LittleEndian(modeled.AsSpan(animated + 1)));
+        Assert.Equal(model, System.Text.Encoding.Unicode.GetString(modeled, animated + 5, 118));
+        Assert.Equal(plain[(animated + 1)..], modeled[(animated + 123)..]);
     }
 
     [Fact]
@@ -47,7 +56,7 @@ public class MonsterPoe2Tests
         Assert.Equal(1326, BinaryPrimitives.ReadInt32LittleEndian(blob.AsSpan(6)));
         Assert.Equal(1.5f, BinaryPrimitives.ReadSingleLittleEndian(blob.AsSpan(10)));
         Assert.Equal(1, BinaryPrimitives.ReadUInt16LittleEndian(blob.AsSpan(14)));  // team
-        Assert.Equal("0180EF1E", Convert.ToHexString(blob, 19, 4));               // Stats: maximum_life 30
+        Assert.Equal(Poe2Build.Is100 ? "0180F01E" : "0180EF1E", Convert.ToHexString(blob, 19, 4));  // maximum_life 30
         Assert.Equal(30u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(35))); // Life's pool
     }
 

@@ -634,7 +634,7 @@ shrinks the overlay exclusion of rooms whose own overlap (`.arm` header after ve
    flag-1 tile ground); with the default ground `1_3_13`, `2_8_6` and `2_9_8` had walls a level off (2026-10-25). The
    "special" rooms of `1_3_9` (`dockarm_end_special*.arm`) do not have it. Not ported: the master's level overrides
    +0x146 / +0x144. Then, only with FillTiles (master +0x218), the unique rooms (`0x1420f1590`, below), the
-   shrines (`0x1420f2340`), the pre-unique rooms (`0x1420f3100`, not ported), the **edge fill** (`0x141feed20` on the
+   shrines (`0x1420f2340`), the pre-unique rooms (`0x1420f3100`; PoE2 `0x1420cdf30`, ported 2026-12-01, below), the **edge fill** (`0x141feed20` on the
    tiler +0x40 records, as for tile graphs, below), the records sorted by (x, y) (`0x14212d520`), the first
    **overlay** pass (`0x141ffe240` on the tiler's view with the context's placed rooms, `0x141fff1a0` with bit 1; as
    for tile graphs), the **fill**, and the second overlay pass; map +0x10 (ground checks) is off from the overlays to
@@ -674,7 +674,14 @@ shrinks the overlay exclusion of rooms whose own overlap (`.arm` header after ve
    vertices spread outwards and the buffer is tiled. Then StoreyHeight scales every origin's height (`0x14204cbd0`).
 
 Not ported on this path (no draws in the cave): `0x1420f4010` / `0x1420f4ae0` (RoomOverlap), `0x1420f7960`,
-`0x1420f3100` (pre-unique rooms). **Unique rooms** (`0x1420f1590`, ported 2026-10-27): with rows left in the extra
+`0x1420f3100` (pre-unique rooms; ported 2026-12-01 from PoE2's copy: `0x1420ce230` calls it after the unique rooms
+`0x1420cd0d0` and the shrines `0x1420cd950`, with the RoomSet's +0x148 list not empty: the openings once (`0x1420cce80`:
+the view's empty entries row by row whose vertex has no ground or one with .gt flags 4 and 8 and no vertex flag 8,
+`Next(count)`, the shuffle), then per room `0x1420cdf30`: the openings in order, `Next(840)` from the line's mask for
+every one tried, the first where the turned room lies inside the view on empty entries (`0x141d1aa00`) takes it, tilised
+(`0x141f9b630` kind 0xb) at the vertex height with the vertex ground, open for none or flag 4; fatal when it fits
+nowhere. As the tile graphs' `0x1420ab740`. `LevelGenerator.PreUniqueRooms`; Ogham Village's `story_glyph_01.arm` and
+Holten's are the build's only two). **Unique rooms** (`0x1420f1590`, ported 2026-10-27): with rows left in the extra
 room pool (§3c2's mission rooms take the others first): when the RoomSet has "mission" rooms (+0x130) and master
 +0x15a is clear (taken to be so), only the oversize rows (+0x61), and nothing without one; then, for the first
 subgraph (+0x92 = 0, or a "teleport" record's +0x91 bit 1, not tracked), the fill records are shuffled
@@ -1433,7 +1440,10 @@ y, +0x18 height, +0x1b orientation code). Order:
    its entries go to the same callback after +0x178's, with no Reskin. Each 0x58-byte entry goes
    through `0x1420415e0` = the room-line path with the tile's size (+0x60 / +0x61), the entry's origin and
    orientation code (+0x36) and height (+0x30); the `.ao` is the record's, else the virtual
-   `<.tdt folder>/<record name>.ao`. **Tiles made of sub-tiles** (flags word 0x200, read only from `.tdt` version 13;
+   `<.tdt folder>/<record name>.ao`. A record with a mesh has its model built and cached at `.tmd` load under
+   `<mesh>;<.ao>` (`0x141d0ec60` → `0x141d3b4b0`, a `Metadata/FmtParent` virtual; the captures' `….fmt;….ao`
+   models), whatever its type: what a server object of a tile record sends in Animated ([poe2-npcs.md](../poe2-npcs.md)
+   "Tile NPCs"). **Tiles made of sub-tiles** (flags word 0x200, read only from `.tdt` version 13;
    0x100 only from 14, `0x1429f31a0`) run per slot of the +0x90 grid, row by row (`0x141d7eda0`). The slot entry
    (`0x141d7d860` from the `.tdt` record: u16 F | G << 8, a byte, then three bytes) has G at +0x31, the mesh index
    (first extra byte, ≤ 0x3e) at +0x36 bits 2–7, the placement code (second) at +0x37 bits 5–7 and a signed height

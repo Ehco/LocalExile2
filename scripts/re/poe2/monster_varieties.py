@@ -10,7 +10,8 @@ client deserializes for them (PORTING-POE2.md, wave 20).
   keeping its first place; client blocks are not deserialized), checked live on CourtGuardZombie (14 components).
 - The StateMachine's shared states: define_shared_state and PoE2's define_shared_checkpoint_state, in .ot order.
 - The variety's combat columns (dat.py): Name, LifeMultiplier, DamageMultiplier, ExperienceMultiplier (percent),
-  AttackSpeed (ms), Minimum/MaximumAttackDistance, MovementSpeed, ObjectSize (wave 22), MaxAgroRange and its
+  AttackSpeed (ms), Minimum/MaximumAttackDistance, MovementSpeed, ObjectSize (wave 22), MaxAgroRange, ModelSizeMultiplier
+  (the actor scale the melee range and swing offsets scale by: Poe2AnimationClock.MeleeRange) and its
   MonsterTypes DamageSpread (wave 23).
 - Its attack (wave 23): the first GrantedEffects entry, with its GrantedEffectsPerLevel and
   GrantedEffectStatSetsPerLevel rows by level ([level, GEPL row, GESSPL row]; the monster takes the highest level
@@ -22,7 +23,8 @@ client deserializes for them (PORTING-POE2.md, wave 20).
 - ranged (wave 45): its first monster projectile skill (ActiveSkills monster_projectile_*) whose projectile resolves
   (the stat set's monster_projectile_variation -> MonsterProjectileAttack / MonsterProjectileSpell -> Projectiles):
   {"effect", "levels" (as attackLevels), "projectile" (Projectiles Id), "speed" (ProjectileSpeed, units/s), "radius"
-  (CollisionRadius), "actionDistance" (spell_maximum_action_distance_+%), "minion" (a MinionType), "releaseMs" (the
+  (CollisionRadius), "useTarget" (UseTargetLocation: it flies to its target point, else its whole range),
+  "actionDistance" (spell_maximum_action_distance_+%), "minion" (a MinionType), "releaseMs" (the
   "contact" event of the clips its .act gives the effect's Animation key)}. attackMinion: the melee effect has a
   MinionType.
 
@@ -36,7 +38,6 @@ import re
 import json
 import os
 import struct
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,12 +45,15 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.dirname(HERE))
 import ot_components  # noqa: E402  (parse and merge of .ot files)
 import dat  # noqa: E402  (.datc64 tables with the community schema)
+import extractor  # noqa: E402
 
-BUNDLES = sys.argv[1] if len(sys.argv) > 1 else r"G:\SteamLibrary\steamapps\common\Path of Exile 2\Bundles2"
-CACHE = os.path.join(REPO, "Tools", "re", "out", "poe2")
+BUNDLES = sys.argv[1] if len(sys.argv) > 1 else dat.BUNDLES
+CACHE = dat.CACHE
 OUT = os.path.join(REPO, "data", "poe2", "monster-varieties.json")
 LEVELS_OUT = os.path.join(REPO, "data", "poe2", "default-monster-stats.json")
 PACKS_OUT = os.path.join(REPO, "data", "poe2", "monster-packs.json")
+LATER_OUT = os.path.join(REPO, "data", "poe2", "monster-varieties-later.json")
+LATER_PACKS_OUT = os.path.join(REPO, "data", "poe2", "monster-packs-later.json")
 # The minions the player's skills summon: Unearth's Bone Crawler (GrantedEffects UnearthPlayer, MinionType
 # SkeletalConstruct), and those of the other minion skills (Poe2MinionSkills.cs: Raise Zombie, the eight Skeletal
 # gems, Summon Infernal Hound, Raging Spirits).
@@ -66,11 +70,11 @@ MINIONS = ["Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned",
            "Metadata/Monsters/Hellhound/HellhoundPlayerSummoned",
            "Metadata/Monsters/RagingSpirit/RagingSpiritPlayerSummoned"]
 COMBAT = ["Name", "LifeMultiplier", "DamageMultiplier", "ExperienceMultiplier", "AttackSpeed", "MinimumAttackDistance",
-          "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange"]
+          "MaximumAttackDistance", "MovementSpeed", "ObjectSize", "MaxAgroRange", "ModelSizeMultiplier"]
 LEVEL_FIELDS = {"MonsterLife": "life", "Damage": "damage", "Experience": "experience", "Accuracy": "accuracy",
                 "Evasion": "evasion", "Armour": "armour"}
 VARIETIES = "Data/Balance/MonsterVarieties.datc64"
-ROW_SIZE, ID, BASE_TYPE = 1030, 0, 72
+ROW_SIZE, ID, BASE_TYPE = 1046, 0, 72  # 1.0.0: a 16-byte column at the end (0.5.5h: 1030)
 
 
 def cached(path):
@@ -81,9 +85,8 @@ def fetch(paths):
     todo = [p for p in paths if not os.path.exists(cached(p)) and not os.path.exists(cached(p) + ".missing")]
     if not todo:
         return
-    cmd = ["dotnet", "run", "--project", os.path.join(HERE, "steamdump"), "-c", "Release", "--", BUNDLES, CACHE] + todo
-    out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
-    for line in out.splitlines():
+    os.makedirs(CACHE, exist_ok=True)
+    for line in extractor.dump(BUNDLES, CACHE, todo):
         if line.endswith(": not found"):
             open(cached(line[:-len(": not found")]) + ".missing", "w").close()
 
@@ -256,6 +259,14 @@ ACT1 = ["G1_town", "G1_1", "G1_2", "G1_3", "G1_4", "G1_5", "G1_6", "G1_7", "G1_8
         "G1_13_1", "G1_13_2", "G1_14", "G1_15"]
 
 
+def later_campaign_areas():
+    """The campaign areas past Act 1 that GameServer.Data's Poe2Campaign.IsLaterCampaign serves: G2_… to G9_… and the
+    interludes' P1_…, with topologies, not an act's world map, a map or a hideout (wave 90)."""
+    import re
+    return {r["Id"] for r in dat.table("WorldAreas") if re.match(r"^(G[2-9]|P\d+)_", r["Id"]) and "WorldMap" not in r["Id"]
+            and r["Topologies"] and not r["IsMapArea"] and not r["IsHideout"]}
+
+
 def bosses(areas):
     """The varieties of each area's WorldAreas Bosses column (its unique bosses, wave 66): written as varieties so the
     server can create them where the level or a boss script places them."""
@@ -277,14 +288,58 @@ def boss_varieties():
     return sorted(out | set(bosses.EXTRA_VARIETIES))
 
 
+def boss_adds():
+    """The monsters the bosses summon or hand over to, so the Gateway can place them dormant with their boss (wave 75;
+    live 2026-12-01: "RottenWolfHagSummonedDead not in data/poe2/monster-varieties.json: Beira of the Rotten Pack cannot
+    summon it", and no Act 1 boss had any add): each boss skill's alternate_minion (SummonedSpecificMonsters Id ->
+    MonsterVarietiesKey; Beira's SSMCarrionCroneRaiseWolves 1051 -> RottenWolfHagSummonedDead) from bosses.json
+    (every non-map and map boss), and every MonsterVarieties Id the boss scripts name (src/.../Instance/Bosses/*.cs: their Adds and
+    second stages; a summon the .ais drives, such as the Rust King's soldiers, has no data link)."""
+    columns = dat.table("MonsterVarieties")
+    by_ssm = {r["Id"]: r for r in dat.table("SummonedSpecificMonsters")}
+    out = set()
+    for name in ("bosses.json",):
+        path = os.path.join(REPO, "data", "poe2", name)
+        if not os.path.exists(path):
+            continue
+        for boss in json.load(open(path, encoding="utf-8")).get("bosses", []):
+            for s in boss.get("skills", []):
+                ssm = by_ssm.get((s.get("stats") or {}).get("alternate_minion"))
+                if ssm and ssm["MonsterVarietiesKey"] is not None:
+                    out.add(columns[ssm["MonsterVarietiesKey"]]["Id"])
+                # A move_daemon skill's daemon (its MoveDaemon row's monster: Beira's MDCarrionCroneWave), which the
+                # server creates and moves.
+                if (s.get("daemon") or {}).get("variety"):
+                    out.add(s["daemon"]["variety"])
+    return out | boss_script_monsters()
+
+
+def boss_script_monsters():
+    """The MonsterVarieties Ids the boss scripts name. An installed server has no sources: empaquetar.ps1 leaves the list
+    next to this file."""
+    scripts = os.path.join(REPO, "src", "GameServer.Core", "Protocol", "Instance", "Bosses")
+    if not os.path.isdir(scripts):
+        return set(json.load(open(os.path.join(HERE, "boss-script-monsters.json"), encoding="utf-8")))
+    return {m for f in glob.glob(os.path.join(scripts, "*.cs"))
+            for m in re.findall(r'"(Metadata/Monsters/[^"]+)"', open(f, encoding="utf-8").read())}
+
+
 def main():
     captures = glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
     placed = {o["type"] for f in captures for o in json.load(open(f, encoding="utf-8")) if o["type"].startswith("Metadata/Monsters/")}
     # Every Act 1 area, with or without a capture, and any other captured area.
     areas = sorted(set(ACT1) | {os.path.basename(f).rsplit("_seed", 1)[0] for f in captures})
+    # POE2_LATER_ACTS=1 (wave 90, opt-in: the default output is unchanged) adds every campaign area past Act 1 the Gateway
+    # serves with Game_POE2_LATER_ACTS=1 (Poe2Campaign.IsLaterCampaign), for their packs and bosses.
+    # Wave 99: the result then goes to monster-varieties-later.json and monster-packs-later.json (a superset of the Act 1
+    # files, read by the Gateway only with Game_POE2_LATER_ACTS=1), and default-monster-stats.json is not rewritten.
+    later = os.environ.get("POE2_LATER_ACTS") == "1"
+    out_path, packs_path = (LATER_OUT, LATER_PACKS_OUT) if later else (OUT, PACKS_OUT)
+    if later:
+        areas = sorted(set(areas) | later_campaign_areas())
     area_packs = packs(areas)
     placed = sorted(placed | {variety for rows in area_packs.values() for r in rows for variety in members(r)}
-                    | bosses(areas) | set(MINIONS) | set(boss_varieties()))
+                    | bosses(areas) | set(MINIONS) | set(boss_varieties()) | boss_adds())
     table = varieties()
     wanted = [t for t in placed if t in table]
     files = load([table[t][1] for t in wanted])
@@ -358,7 +413,8 @@ def main():
             p = projectile_of(e)
             key = animations[effects[e]["Animation"]] if effects[e]["Animation"] is not None else None
             ranged = {"effect": e, "levels": levels_of(e), "projectile": p["Id"], "speed": p["ProjectileSpeed"],
-                      "radius": p["CollisionRadius"], "actionDistance": constant(e, "spell_maximum_action_distance_+%") or 0}
+                      "radius": p["CollisionRadius"], "useTarget": bool(p["UseTargetLocation"]),
+                      "actionDistance": constant(e, "spell_maximum_action_distance_+%") or 0}
             if effects[e]["MinionType"] is not None:
                 ranged["minion"] = True
             if key and (release := release_ms(columns[row], key)) is not None:
@@ -383,14 +439,15 @@ def main():
         if (contact := contact_ms(columns[row])) is not None:
             rows[-1]["contactMs"] = contact
         print(f"{t} (row {row}, {base}): {len(rows[-1]['components'])} components", file=sys.stderr)
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")
-    print(f"{len(rows)} varieties -> {OUT}", file=sys.stderr)
-    levels = [{"level": i + 1, **{v: r[k] for k, v in LEVEL_FIELDS.items()}} for i, r in enumerate(dat.table("DefaultMonsterStats"))]
-    with open(LEVELS_OUT, "w", encoding="utf-8") as f:
-        f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in levels) + "\n]\n")
-    print(f"{len(levels)} levels -> {LEVELS_OUT}", file=sys.stderr)
+    print(f"{len(rows)} varieties -> {out_path}", file=sys.stderr)
+    if not later:
+        levels = [{"level": i + 1, **{v: r[k] for k, v in LEVEL_FIELDS.items()}} for i, r in enumerate(dat.table("DefaultMonsterStats"))]
+        with open(LEVELS_OUT, "w", encoding="utf-8") as f:
+            f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in levels) + "\n]\n")
+        print(f"{len(levels)} levels -> {LEVELS_OUT}", file=sys.stderr)
     written = {r["id"] for r in rows}
     for rows_of in area_packs.values():
         for r in rows_of:
@@ -405,9 +462,9 @@ def main():
     for v in left_out:
         print(f"{v}: left out of the packs (no written variety: see the lines above)", file=sys.stderr)
     area_packs = {a: [r for r in rs if r["entries"]] for a, rs in area_packs.items()}
-    with open(PACKS_OUT, "w", encoding="utf-8") as f:
+    with open(packs_path, "w", encoding="utf-8") as f:
         json.dump({a: rs for a, rs in area_packs.items() if rs}, f, indent=1)
-    print(f"{sum(len(rs) for rs in area_packs.values())} packs in {len(area_packs)} areas -> {PACKS_OUT}", file=sys.stderr)
+    print(f"{sum(len(rs) for rs in area_packs.values())} packs in {len(area_packs)} areas -> {packs_path}", file=sys.stderr)
     for area in areas:
         print(f"  {area}: {len(area_packs.get(area, []))} packs", file=sys.stderr)
 

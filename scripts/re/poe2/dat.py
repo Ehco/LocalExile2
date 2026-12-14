@@ -9,13 +9,15 @@ monster_varieties.py. Foreign rows read as the row index (None when null), array
 import json
 import os
 import struct
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import extractor  # noqa: E402
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-BUNDLES = os.environ.get("POE2_BUNDLES", r"G:\SteamLibrary\steamapps\common\Path of Exile 2\Bundles2")
-CACHE = os.path.join(REPO, "Tools", "re", "out", "poe2")
+BUNDLES = os.getenv("POE2_BUNDLES") or extractor.DEFAULT_BUNDLES
+CACHE = os.environ.get("POE2_CACHE") or os.path.join(REPO, "Tools", "re", "out", "poe2")
 SCHEMA = os.path.join(REPO, "data", "schema", "schema.min.json")
 NULL = 0xfefefefefefefefe
 
@@ -34,13 +36,7 @@ def fetch(paths):
     if not todo:
         return
     os.makedirs(CACHE, exist_ok=True)
-    # Batches: Windows refuses a command line over 32 k characters (the equipment's .it files are 2000+ paths of ~70
-    # characters); each batch is one steamdump run, which loads the bundle index again.
-    for i in range(0, len(todo), 300):
-        cmd = ["dotnet", "run", "--project", os.path.join(HERE, "steamdump"), "-c", "Release", "--", BUNDLES, CACHE] + todo[i:i + 300]
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if r.returncode:
-            raise SystemExit(f"steamdump failed ({r.returncode}): {r.stdout[-2000:]}{r.stderr[-2000:]}")
+    extractor.dump(BUNDLES, CACHE, todo)
 
 
 # Columns whose type the shared schema has wrong for PoE2, by table: {column name: type}.
@@ -65,15 +61,34 @@ def width(col):
     return 16 if col.get("array") else SIZES[col["type"]]
 
 
+_tables = {}
+
+
 def table(name, folder="Data/Balance"):
+    """The rows of a table, read once: the generators ask for the same few again and again (install_data.py runs them all
+    in one process). The rows are shared: not to be changed."""
+    # table_changes.py switches CACHE between the old and new builds in one process.
+    key = (os.path.abspath(CACHE), name, folder)
+    if key not in _tables:
+        _tables[key] = _read_table(name, folder)
+    return _tables[key]
+
+
+def _read_table(name, folder):
     path = f"{folder}/{name}.datc64"
     fetch([path])
     if not os.path.exists(cached(path)):
         raise SystemExit(f"{path}: not in the bundles")
     d = open(cached(path), "rb").read()
+    var = d.find(b"\xbb" * 8, 4)
+    if var < 0:
+        raise SystemExit(f"{name}: missing variable data marker")
     n = struct.unpack_from("<I", d, 0)[0]
-    var = d.index(b"\xbb" * 8)
-    row_size = (var - 4) // max(n, 1)
+    if not n and var == 4:
+        return []
+    if not n or var == 4 or (var - 4) % n:
+        raise SystemExit(f"{name}: cannot divide {var - 4} bytes into {n} rows")
+    row_size = (var - 4) // n
     cols = columns(name)
     known = sum(width(c) for c in cols)
     if known > row_size:
@@ -82,8 +97,10 @@ def table(name, folder="Data/Balance"):
     def text(off):
         p = var + off
         e = p
-        while d[e:e + 2] != b"\0\0":
+        while e + 2 <= len(d) and d[e:e + 2] != b"\0\0":
             e += 2
+        if e + 2 > len(d):
+            raise SystemExit(f"{name}: invalid or unterminated string at offset {off}")
         return d[p:e].decode("utf-16le")
 
     def one(t, at):
@@ -109,6 +126,8 @@ def table(name, folder="Data/Balance"):
                     row[key] = {"count": count}
                 else:
                     step = SIZES[c["type"]]
+                    if count and var + off + count * step > len(d):
+                        raise SystemExit(f"{name}[{i}].{key}: array outside variable data")
                     row[key] = [one(c["type"], var + off + j * step) for j in range(count)]
             else:
                 row[key] = one(c["type"], base + at)

@@ -62,6 +62,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automated checks cover native Ruthless shop rows, restricted stock and vendor resource/flask refills.
   Other vendor, quest-reward and pricing cases are covered by automated checks.
   See [league modes](../docs/game/league-modes.md).
+- PoE2 (not yet seen live): a vendor's rolled stock belongs to the character for the Gateway's lifetime, not to one
+  area visit, and gets one partial reroll per level gained at its next opening (the share is the server's own: the
+  client and the shop tables hold no refresh rule). The camp's healing well fills life, mana and the flask bar on a
+  click (ClientStrings 7528); the camp no longer refills them by itself unless `Game_POE2_TOWN_REFILL=1`.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) "Vendor stock refresh" (wave 71) and "The healing well" (wave 87).
 - Quest rewards open the native reward inventory for every `QuestRewardOffers` row whose items the server can build,
   and grant the class-filtered choices (level-one gems, normal flasks; unbuildable magic armour rows are skipped).
   The item and claimed flag are saved together, with duplicate, prerequisite, full-inventory and save-failure guards.
@@ -87,8 +92,48 @@ Part of [Status](../Status.md); what to build next in this area is in
   (their areas are not reachable/captured yet).
   Shops send one inventory per tab and their names in 0x8c.
   See [17](../docs/protocol/17-npcs.md) §5.
+- PoE2 dialogue (2026-12-01): an NPC placed under an NPCs Id without an .ot of its own is built from its Metadata .ot
+  (the Tree of Souls' kneeling Una with "The Wound", Clearfell's notice), a variant's options are its NPCs `_10`
+  base's or none (the Grelwood's Hooded One in the tree has none, as the client showed live), and the Hooded One's
+  "Identify Items" identifies the inventory; needs `server-objects.json` regenerated, not seen live.
+  The Grelwood's Hooded One hangs in the Tree of Souls at his room line's fixed height (z −192, sent as Positioned's
+  fixed height; a capture takes the line heights from its generation), the fallen one is placed (its Preload carries
+  nothing; Farrow waits for his `serialisation_start_flag`), and the release is sent in place so the client plays the
+  descent; not seen live, regenerate `server-objects.json` ([poe2-npcs.md](../docs/poe2-npcs.md) "Bound in the tree").
+  Checked option by option against poe2wiki.net (Act 1 to the endgame hub): the NPCs the generated Act 1 areas place
+  (the Cemetery's, Hunting Grounds' and Manor's story glyphs) and the endgame hub's (Doryani, Alva, Zelina, Zolin,
+  Dannig …) are now in the server-objects files, the Grim Tangle's Una is created under her NPCs Id, and every
+  `SendOpenScreen` name of the client's screen table is known (Alva's hideout list); regenerate the three files.
+  Monster-shaped NPCs (Lachlann the Lost in the Cemetery, Delwyn in the Hunting Grounds) are written with the
+  monster's components and the NPC's under their `"<Id>@<level>"` monster type, on the player's team, with their 13 and
+  17 options, and an option's `SetStateTo` on the NPC itself is sent (Finn's leaving line); regenerate
+  `server-objects.json`, not seen live.
+  The server's call of an object's client Function (GEAL `CallOnClient`) is S→C `0x2ba` and an object's GEAL variables
+  S→C `0x304` (`InstanceGealPoe2`); Count Geonor's pre-fight Functions, the Countess' `interloper` and Delwyn's lines
+  are catalogued (`Poe2ClientFunctions`), but their triggers are server scripts, so only the `/geal <Function>` test
+  command sends them; not seen live ([poe2-npcs.md](../docs/poe2-npcs.md) "The server's call of a client Function").
+  Finn in the Hunting Grounds and Freythorn: the "Summon Finn" points beside the ritual altars are served with the quest
+  objects and bring him (Hunting Grounds: "Ominous Altars", which gives the quest and sends him off; Freythorn:
+  "Freythorn", and after the King in the Mists the boss point's "The King in the Mists" and the reward). A voiced
+  option whose script ends the chat now plays its talk first (64 NPCTalk rows), and an option's other flags (NPCTalk
+  `_5`: the glyphs' Read flags, Finn's CanopyQuestReceived) are set; regenerate `server-objects.json` and
+  `quest-objects.json`, not seen live.
+  Story glyphs that tiles place (a tile's `.tmd` record, which no capture holds) are served
+  (`Game_POE2_TILE_NPCS`, on): the camp's "Proclamation", the Grelwood's "Count's Sentencing", Root Hollow's "The Way
+  Out"; Ogham Village's "Count's Decree" comes from its pre-unique room, now placed by the dungeon generation.
+  Live 2026-12-01: the camp's notice opens its text and plays its line. It is drawn with the model the client built
+  for the tile record, `<mesh>;<.ao>`; that drawing is not seen live yet. Six Act 1 glyphs are in no game file but
+  their tables.
+  A status per NPC and the comparison: [poe2-npcs.md](../docs/poe2-npcs.md).
 - PoE2: vendor stock per NPCShop, gambling and disenchanting for shards (wave 71), and guilds behind
   `Game_POE2_GUILDS=1` (wave 60) are built but not seen live.
+  The gamble window's tabs are the client's GambleTabName strings (Weapons, Armour, Off-Hands, Jewellery, Augments,
+  sent as ClientStrings rows); the gamble's rarity odds and its limited stock (S→C `0x2dd`, "{n}/100") are not in the
+  data and stay ours / unbuilt.
+  Wave 109: a unique's value (sale price) adds its UniqueGoldPrices Price, as the client's `0x1426fb140`; the Currency
+  Exchange's messages are decoded (PORTING-POE2.md wave 109) but the exchange is not served (no market data).
+  The later acts' and interludes' vendors sell from their own NPCShop rows behind `Game_POE2_LATER_ACTS=1` (wave 99),
+  not seen live.
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
 
 ## Not working yet

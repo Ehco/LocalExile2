@@ -67,8 +67,8 @@ public class ShopServicesPoe2Tests
         var answers = session.Handle(Purchase(item, price), 1);
 
         Assert.Equal(2, answers.Count);
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[0]));
-        Assert.Equal(200 - price, BalanceOf(answers[1]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[^1]));
+        Assert.Equal(200 - price, BalanceOf(answers[0]));
         Assert.Equal(200 - price, session.ShopPoints);
         Assert.Equal(2 + slots, session.BoughtCharacterSlots);
         Assert.Equal([(2 + slots, 200 - price)], saved);
@@ -99,7 +99,7 @@ public class ShopServicesPoe2Tests
         var saved = new List<(int Slots, uint Points)>();
         var session = InWorld(30, 24, 230, saved);
 
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(session.Handle(Purchase("CharacterSlot", 30), 1)[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(session.Handle(Purchase("CharacterSlot", 30), 1)[^1]));
         Assert.Equal([(231, 0u)], saved);
     }
 

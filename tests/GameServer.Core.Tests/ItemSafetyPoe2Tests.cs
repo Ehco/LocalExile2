@@ -13,7 +13,7 @@ public class ItemSafetyPoe2Tests
     static readonly Poe2Items.ItemType Gold = new(Poe2Items.GoldCoin, 1943, "Gold", 0xaabbccdd, 1, 1, 1, 1,
         ["Base", "Stack"], MaxStack: 10000);
     static readonly Poe2Items.ItemType Flask = new(Poe2Items.LesserLifeFlask, 20, "Lesser Life Flask", 0x22222222, 1, 2, 1, 3,
-        ["Base", "Mods", "Flask", "Charges"], Flask: new(1, 50, 0, 30, 60, 10));
+        ["Base", "Quality", "Mods", "Flask", "Charges"], Flask: new(1, 50, 0, 30, 60, 10));
     static readonly Poe2Items.ItemType Bound = new("Test/Bound", 25, "Bound Item", 0x33333333, 1, 1, 1, 4, ["Base"], Unsellable: true);
 
     static byte[] Pick(uint inventory, uint id) => Convert.FromHexString($"002A00{inventory:X8}{id:X8}000000");
@@ -29,6 +29,36 @@ public class ItemSafetyPoe2Tests
             quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: 85);
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
+    }
+
+    [Fact]
+    public void An_equipped_flask_keeps_its_quality_when_refilled_on_entry()
+    {
+        var saved = new SavedItem(InstanceFlasksPoe2.FlaskInventoryId, 0, 0, Flask.Hash, 1, Craft: new SavedCraft(Quality: 10));
+        var session = Enter(items: [saved]);
+        var flask = Assert.Single(session.Flasks).Item;
+        Assert.Equal(60, flask.Charges);
+        Assert.Equal(saved, Assert.Single(session.SavedItems));
+    }
+
+    [Fact]
+    public void An_oversized_currency_stack_survives_a_missing_layout_and_reloads_at_its_tab_limit()
+    {
+        var layouts = new Poe2StashLayouts([new(3, "CurrencyStash", 53, 4)], [],
+            new Dictionary<byte, IReadOnlyList<Poe2StashLayouts.Slot>> { [3] = [new(14, Scroll.Id, Scroll.Id, 1, 1)] },
+            tabStacks: new Dictionary<string, int> { [Scroll.Id] = 5000 });
+        var saved = new SavedItem(Tab + 4, 14, 0, Scroll.Hash, 120);
+        InstanceSessionPoe2 Restore(IReadOnlyList<SavedItem> stash, Poe2StashLayouts? layout) =>
+            new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30),
+                itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Scroll.Id] = Scroll },
+                stashTabs: [new(3, "Currency")], stashLayouts: layout, stash: stash);
+
+        var missing = Restore([saved], null);
+        Assert.Empty(missing.StashTab(4));
+        Assert.Equal(saved, Assert.Single(missing.SavedStash));
+        var again = Restore(missing.SavedStash, layouts);
+        Assert.Equal(120, (int)Assert.Single(again.StashTab(4)).Item.StackSize);
+        Assert.Equal(saved, Assert.Single(again.SavedStash));
     }
 
     [Fact]

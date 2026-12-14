@@ -391,7 +391,18 @@ Part of [Status](../Status.md); what to build next in this area is in
 - PoE2: unidentified magic and rare drops with the Scroll of Wisdom, modifier pools and weights per class, item
   bases and their properties, 432 uniques, data-driven loot, every crafting currency, vendors' stock and gambling are
   unit-tested but not seen live; runes, soul cores and omens cannot exist yet (their components are not decoded).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72.
+  Flasks follow the data: charges per kill by monster Power and rarity, the flask mods and global stats on a use, a
+  recovery ending at full; the flask bar takes flasks and charms in its open cells; charms trigger on their implicit
+  (ailments, damage taken, stun, a rare kill) with their buffs and immunities behind `Game_POE2_CHARMS=1`.
+  None of this is seen live.
+  The camp's Salvage Bench, its window and salvaging into quality currencies and shards, Renly's tools hand-in and the
+  league quest flags in the Player are built behind `Game_POE2_BENCHES=1`, not seen live; its two client messages are
+  framed. The tools come from the Blacksmith's Chest with `Game_POE2_QUEST_OBJECTS=1` (wave 102), and the hand-in
+  runs with either switch.
+  Dropping the cursor item onto the ground outside towns (C→S `0x2b`) puts it at the player's cell, saved off the
+  cursor and picked up again like any drop; the town popup's Destroy (C→S `0x17` command 9, `/destroy`) removes it.
+  Both are unit-tested, not seen live.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 42, 67, 69–72, 92, 95, 102, 106, 108.
 
 ## Not working yet
 

@@ -25,8 +25,11 @@ public class ShopPoe2Tests
     static readonly Poe2Items.ItemType Helmet = new("Metadata/Items/Armours/Helmets/FourHelmetStr1", 31, "Rusted Greathelm",
         0x44444444, 2, 2, 1, 5, ["Base", "Mods", "Armour"], Armour: new(20, 0, 0), ClassName: "Helmet", Gold: 50);
     static readonly Poe2Items.ItemType Late = Mace with { Id = "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace9", Hash = 0x55555555, DropLevel = 50 };
+    // A gamble base (Base alone, HiddenItem) that becomes the helmet.
+    static readonly Poe2Items.ItemType HelmetGamble = new("Metadata/Items/Armours/Helmets/FourHelmetStrGamble", 32, "Random Helmet",
+        0x66666666, 2, 2, 1, 6, ["Base"], ClassName: "HiddenItem", Gold: 90, Unsellable: true);
     static readonly Dictionary<string, Poe2Items.ItemType> Types =
-        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late }.ToDictionary(t => t.Id);
+        new[] { Gold, Wisdom, LifeFlask, Mace, Helmet, Late, HelmetGamble }.ToDictionary(t => t.Id);
 
     static readonly string[] NpcComponents =
         ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"];
@@ -39,11 +42,12 @@ public class ShopPoe2Tests
 
     // In the camp before Una with her buy window open, with 100 gold.
     static InstanceSessionPoe2 AtVendor(string type, out IReadOnlyList<byte[]> opened, uint gold = 100, Action<IReadOnlyList<SavedItem>>? onItems = null,
-        Action<uint, uint>? onProgress = null)
+        Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false)
     {
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, Experience: experience), walkSpeed: 10,
             itemTypes: Types, serverObjects: [Npc(type)], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: gold,
-            onItems: onItems, onProgress: onProgress) { SaleWithShop = true };
+            onItems: onItems, onProgress: onProgress, levelStarts: LevelStarts, random: new Random(seed)) { SaleWithShop = true, Barks = barks };
+        if (stocks is not null) session.VendorStocks = stocks;
         session.Handle(AreaGenerated, 0);
         session.Handle(Click(0x1001), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);
@@ -52,7 +56,82 @@ public class ShopPoe2Tests
         return session;
     }
 
+    // Levels 1 to 60, a hundred experience each.
+    static readonly IReadOnlyList<uint> LevelStarts = [.. Enumerable.Range(0, 60).Select(i => (uint)(i * 100))];
+
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
+
+    // The 0xde of the window's first stock tab (inventory 0x400) as sent.
+    static byte[] FirstTab(IEnumerable<byte[]> opened) =>
+        opened.First(m => m[1] == InstanceInventoriesPoe2.InventoryChangeId && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(4)) == 0x400);
+
+    [Fact]
+    public void A_vendor_s_stock_outlives_the_area_visit()
+    {
+        // Two visits of the same character (two sessions, as two areas are) share the Gateway's store: the second shows the
+        // lines the first rolled, whatever its own random rolls.
+        var stocks = new Poe2VendorStocks();
+        var first = AtVendor("Metadata/NPC/Four_Act1/Renly", out var opened, stocks: stocks, seed: 1);
+        var row = Poe2Shops.ShopRow("Metadata/NPC/Four_Act1/Renly");
+        var kept = stocks.Get(row);
+        Assert.NotNull(kept);
+        Assert.Equal(1, kept.Level);
+
+        AtVendor("Metadata/NPC/Four_Act1/RenlyAfterIronCount", out var again, stocks: stocks, seed: 2);
+
+        Assert.Same(kept, stocks.Get(row));
+        Assert.Equal(FirstTab(opened), FirstTab(again));
+    }
+
+    [Fact]
+    public void A_line_bought_on_one_visit_is_gone_on_the_next()
+    {
+        var stocks = new Poe2VendorStocks();
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, stocks: stocks);
+        session.Handle(Buy(0x10000, 0, 0), 2);          // the mace, the Weapons tab's only line
+
+        AtVendor("Metadata/NPC/Four_Act1/Renly", out var again, stocks: stocks);
+
+        Assert.Equal(["Armour"], stocks.Get(12)!.Tabs.Select(t => t.Name));
+        Assert.DoesNotContain(again, m => m[1] == InstanceInventoriesPoe2.InventoryChangeId
+            && System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(4)) == 0x401);   // one stock tab now
+    }
+
+    [Fact]
+    public void A_stock_seen_levels_ago_is_refreshed_once_per_level_and_sent_whole()
+    {
+        var stocks = new Poe2VendorStocks();
+        AtVendor("Metadata/NPC/Four_Act1/Renly", out _, stocks: stocks);
+        Assert.Equal(1, stocks.Get(12)!.Level);
+
+        // Back at level 50 (an area visit later): the stock is brought to the level and the window carries it.
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out var opened, stocks: stocks, experience: 4900);
+
+        Assert.Equal(50, session.Level);
+        var stock = stocks.Get(12)!;
+        Assert.Equal(50, stock.Level);
+        Assert.Contains(Late.Id, stock.Tabs[0].Offers.Select(o => o.TypeId));   // a level 50 base came in with a refresh
+        // Every line of the refreshed stock is in the window (0xdf + 0xde per tab, then 0xaf).
+        Assert.Equal(stock.Tabs.Sum(t => t.Offers.Count), session.ShopItems.Count);
+        Assert.Contains(opened, m => m[0] == 0x00 && m[1] == InstanceNpcsPoe2.ShopWindowId);
+    }
+
+    [Fact]
+    public void Refresh_to_a_level_applies_one_refresh_per_level_gained()
+    {
+        var old = Poe2Shops.Stock("Metadata/NPC/Four_Act1/Renly", Types, 5, new Random(1));
+
+        Assert.Same(old, Poe2Shops.RefreshTo(old, 5, 5, "Metadata/NPC/Four_Act1/Renly", Types, new Random(2)));
+        Assert.Same(old, Poe2Shops.RefreshTo(old, 7, 5, "Metadata/NPC/Four_Act1/Renly", Types, new Random(2)));
+
+        var stepwise = old;
+        var random = new Random(3);
+        for (int level = 6; level <= 8; level++) stepwise = Poe2Shops.Refresh(stepwise, "Metadata/NPC/Four_Act1/Renly", Types, level, random);
+        var at8 = Poe2Shops.RefreshTo(old, 5, 8, "Metadata/NPC/Four_Act1/Renly", Types, new Random(3));
+
+        Assert.Equal(stepwise.Select(t => (t.Name, string.Join(",", t.Offers.Select(o => o.TypeId)))),
+            at8.Select(t => (t.Name, string.Join(",", t.Offers.Select(o => o.TypeId)))));
+    }
 
     [Fact]
     public void The_buy_window_lists_its_tab_inventories_and_tabs()
@@ -195,6 +274,31 @@ public class ShopPoe2Tests
     }
 
     [Fact]
+    public void A_sale_and_a_buyback_have_the_vendor_say_its_line()
+    {
+        var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, barks: true);
+        session.Handle(Buy(0x10000, 0, 0), 2);
+
+        var sold = session.Handle(CtrlBuy(Assert.Single(session.MainInventory).Id), 3);
+        var back = session.Handle(Buy(0x10002, 3, 1), 4);
+
+        // S→C 0x2e5: route 0, the event (NPCVendorDialogueConditions _5: 1 Sell, 7 Buyback), the vendor's object.
+        Assert.Equal("02E5" + "00" + "0001" + "00001001", Convert.ToHexString(sold[^1]));
+        Assert.Equal(InstanceNpcsPoe2.VendorDialogue(0x1001, InstanceNpcsPoe2.VendorEvent.Buyback), back[^1]);
+    }
+
+    [Fact]
+    public void A_buy_has_no_vendor_line_from_the_server_and_the_barks_switch_turns_them_off()
+    {
+        // The client plays a buy's line itself (0x14064f640, with the item); with the barks off a sale sends none either.
+        var on = AtVendor("Metadata/NPC/Four_Act1/Renly", out _, barks: true);
+        Assert.DoesNotContain(on.Handle(Buy(0x10000, 0, 0), 2), m => Ids([m]).Single() == "02E5");
+        var off = AtVendor("Metadata/NPC/Four_Act1/Renly", out _);
+        off.Handle(Buy(0x10000, 0, 0), 2);
+        Assert.DoesNotContain(off.Handle(CtrlBuy(Assert.Single(off.MainInventory).Id), 3), m => Ids([m]).Single() == "02E5");
+    }
+
+    [Fact]
     public void The_buyback_list_outlives_the_window_and_shows_at_the_next_vendor()
     {
         var session = AtVendor("Metadata/NPC/Four_Act1/Renly", out _);
@@ -214,6 +318,19 @@ public class ShopPoe2Tests
             [new(0x10001, 0, 0, Assert.Single(session.Buyback).Item with { Price = [(Gold.Hash, (uint)Assert.Single(session.Buyback).Gold)] })],
             InstanceNpcsPoe2.ShopManager), grid);
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 12, [0x400, InstanceNpcsPoe2.BuybackTabId], [new(0, "Armour")]), opened[4]);
+    }
+
+    // Finn's window names its tabs with the client's GambleTabName strings: each tab element carries its ClientStrings row
+    // and an empty name, which the window's setup (0x1406168d0) replaces with the row's text.
+    [Fact]
+    public void Finns_gamble_tabs_are_named_by_the_clients_strings()
+    {
+        AtVendor("Metadata/NPC/Four_Act1/Finn", out var opened);
+
+        var window = opened.Single(m => m[0] == 0 && m[1] == InstanceNpcsPoe2.ShopWindowId);
+        Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 14, [0x400, InstanceNpcsPoe2.BuybackTabId],
+            [new(0, "", ClientString: Poe2Shops.GambleTabArmour)]), window);
+        Assert.EndsWith("0001" + "00" + "00002323" + "0000" + "01", Convert.ToHexString(window));   // 8995 = 0x2323
     }
 
     [Fact]

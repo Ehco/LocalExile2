@@ -19,7 +19,7 @@ public class MinionsPoe2Tests
     }
 
     // A corpse 10 cells east of the player, a live zombie 20 cells east; Unearth aimed east.
-    static InstanceSessionPoe2 InWorld()
+    internal static InstanceSessionPoe2 InWorld()
     {
         var session = new InstanceSessionPoe2(
             new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: [new(Unearth, 1, 1, Minion: true)]),
@@ -29,7 +29,7 @@ public class MinionsPoe2Tests
         return session;
     }
 
-    static byte[] CastEast => Convert.FromHexString("01A500" + Unearth.ToString("X8") + "0400FF00" + "0000000A" + "00000000");
+    internal static byte[] CastEast => Convert.FromHexString("01A500" + Unearth.ToString("X8") + "0400FF00" + "0000000A" + "00000000");
 
     static ushort Id(byte[] m) => (ushort)(m[0] << 8 | m[1]);
 

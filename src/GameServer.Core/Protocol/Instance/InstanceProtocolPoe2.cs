@@ -11,7 +11,7 @@ public static class InstanceProtocolPoe2
     /// (0x1421220f0, case at 0x1421221be) does not use it: it builds the Salsa20 pair from the 0x14 key (info +0x38) with
     /// the client flag, as PoE1 and the login connection do, so <see cref="InstanceKeyring.Ciphers"/> stays correct.
     /// </summary>
-    public static byte[] StartEncryption(byte u8 = 0) => new LoginWriter().U16(InstanceProtocol.StartEncryptionId).U8(u8).ToArray();
+    public static byte[] StartEncryption(byte u8 = 0) => new LoginWriter().U16(Poe2Build.Opening(InstanceProtocol.StartEncryptionId)).U8(u8).ToArray();
 
     public const ushort AreaGeneratedId = 0x9a, EnterAreaId = 0x23, LocalPlayerId = 0x24, CreateObjectId = 0x2f7;
 
@@ -45,6 +45,8 @@ public static class InstanceProtocolPoe2
     /// u8 (+4), 5 bytes (+5: the skill bar slots holding the skill, bit n = slot n, as the client's own bind 0x142138c90
     /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 (+0xa), 3 bytes (+0xb; the client toggles them
     /// through C→S 0x67), 24 bytes (+0x26), 24 bytes (+0xe). The rest is written as 0.
+    /// On build 26744644 (case 0x142116218) the full list goes to 0x142148000 and a merge to 0x142148430, which only
+    /// overwrites entries it finds by id: a merge cannot add a skill to the list (InstanceSessionPoe2.SkillListUpdate).
     /// </summary>
     public static byte[] SkillList(IReadOnlyList<(uint Id, ulong Slots)> skills, bool merge = false)
     {
@@ -112,7 +114,10 @@ public static class InstanceProtocolPoe2
     /// drawn (the screen stays the fog colour behind the HUD, mana does not regenerate). Live 2026-11-03: 0x2f5 then one
     /// 0x2f4 every 33 ms draws the area and the player.
     /// </summary>
-    public static byte[] FrameEnd() => [FrameEndId >> 8, FrameEndId & 0xff];
+    /// <remarks>1.0.0 (wire 0x318, reader 0x142169f80) has a compact number after the id; Game_POE2_FRAME_VALUE sets it.</remarks>
+    public static byte[] FrameEnd() => Poe2Build.Is100 ? [FrameEndId >> 8, FrameEndId & 0xff, FrameValue] : [FrameEndId >> 8, FrameEndId & 0xff];
+
+    private static readonly byte FrameValue = byte.TryParse(Environment.GetEnvironmentVariable("Game_POE2_FRAME_VALUE"), out byte v) ? v : (byte)1;
 
     /// <summary>S→C 0x2f5 (same factory, class 0x14350c330: u8 at +0x10): PoE1's frame length 0x2b6, the length in ms of
     /// the server frames that follow.</summary>
@@ -154,7 +159,13 @@ public static class InstanceProtocolPoe2
 
     /// <summary>Enter area with the personal stash's tabs in each entry's first list (<see cref="InstanceStashPoe2"/>;
     /// PoE1 sends its personal tabs in 0x21's first list, its trade tabs in the second).</summary>
-    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, params uint[] localPlayerIds)
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, params uint[] localPlayerIds) =>
+        EnterArea(stash, [], localPlayerIds);
+
+    /// <summary>Enter area with the personal stash's tabs in each entry's first list and the Merchant's tabs in its second
+    /// (<see cref="InstanceStashPoe2.TradeTabs"/>): the entry's handler 0x1420fd140 copies the first list to the stash
+    /// manager's kind-0 list (+0x3b10) and the second to its kind-2 list (+0x3b40), then runs 0x1420fb8c0 on the latter.</summary>
+    public static byte[] EnterArea(IReadOnlyList<InstanceStash.Tab> stash, IReadOnlyList<InstanceStash.Tab> trade, params uint[] localPlayerIds)
     {
         var w = new LoginWriter().U16(EnterAreaId).U8(0);
         InstanceProtocol.CompactUInt(w, 0);
@@ -162,7 +173,7 @@ public static class InstanceProtocolPoe2
         foreach (var _ in localPlayerIds)
         {
             InstanceStash.WriteTabs(w, stash);
-            InstanceStash.WriteTabs(w, []);
+            InstanceStash.WriteTabs(w, trade);
             w.U8(0).WStr("").Bytes([0, 0, 0]);
         }
         w.U8((byte)localPlayerIds.Length);

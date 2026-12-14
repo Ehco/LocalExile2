@@ -7,6 +7,36 @@ public class Poe2WireIdsTests
     private static readonly Poe2WireIds Shifted = Poe2WireIds.Parse("9b:1, 2f0:3");
 
     [Theory]
+    [InlineData(0x0e, 0x13)]
+    [InlineData(0x11, 0x16)]
+    [InlineData(0x5a, 0x65)]
+    [InlineData(0xa9, 0xb8)]
+    [InlineData(0xaa, 0xb9)]
+    [InlineData(0xad, 0xba)]
+    [InlineData(0xae, 0xbb)]
+    [InlineData(0xe8, 0xf6)]
+    [InlineData(0x14a, 0x15c)]
+    [InlineData(0x2db, 0x2fc)]
+    [InlineData(0x2f4, 0x318)]
+    [InlineData(0x2f7, 0x31b)]
+    public void One_point_zero_handles_both_insertions_and_removals(ushort id, ushort wire)
+    {
+        Assert.Equal(wire, Poe2WireIds.Client100.ToWire(id));
+        Assert.True(Poe2WireIds.Client100.TryFromWire(wire, out ushort decoded));
+        Assert.Equal(id, decoded);
+    }
+
+    [Fact]
+    public void Removed_messages_cannot_alias_purchases_or_the_following_messages()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => Poe2WireIds.Client100.ToWire(0xab));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Poe2WireIds.Client100.ToWire(0xac));
+        Assert.False(Poe2WireIds.Client100.TryFromWire(0xb6, out _));
+        Assert.False(Poe2WireIds.Client100.TryFromWire(0xb7, out _));
+        Assert.Equal(0xab, Poe2WireIds.Client055f.ToWire(0xab));
+    }
+
+    [Theory]
     [InlineData(0x24, 0x24)]      // below the first inserted id
     [InlineData(0x9a, 0x9a)]
     [InlineData(0x9b, 0x9c)]

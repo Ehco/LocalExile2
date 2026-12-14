@@ -38,8 +38,9 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The share of the cast at which a spell is released (Chaos Bolt's contact, wave 26).</summary>
     public const double SpellRelease = SpellReleasePoint;
 
-    /// <summary>Total spread (degrees) of several projectiles of one cast (ours: PoE spreads them in a fan); Spark's
-    /// erratic sparks get <see cref="SparkSpreadDegrees"/>.</summary>
+    /// <summary>Total spread (degrees) of several projectiles of one cast when <see cref="ProjectileGeometry"/> is off
+    /// (ours; with it on, the client's fan, <see cref="Poe2Projectiles.Fan"/>); Spark's sparks get
+    /// <see cref="SparkSpreadDegrees"/>.</summary>
     public const double SpellSpreadDegrees = 30, SparkSpreadDegrees = 70;
 
     /// <summary>How far (cells) a chain jumps without the skill's own arc_chain_distance (ours).</summary>
@@ -106,6 +107,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (SpellDefOf(cast) is not { } def) return [];
         var (more, area) = SpellSupports(cast);
+        // A projectile aimed at the player's own cell goes where the client's action start sends it (StartAim).
+        if (def.Kind == SpellKind.Projectile && StartAim(cast, def.First.Has("projectiles_rain")) is { } moved)
+            cast = cast with { Aim = (moved.X - cast.From.X, moved.Y - cast.From.Y) };
         var c = new SpellCast(cast, def, more, area);
         var sent = new List<byte[]>();
         if (Poe2SpellKeys.Channels.Contains(def.EffectId))
@@ -123,7 +127,7 @@ public sealed partial class InstanceSessionPoe2
                 return sent;
             }
         }
-        Schedule(cast.Start + cast.Seconds * SpellRelease, t => SpellReleaseAt(c, t), cancellable: true);
+        Schedule(cast.Start + PlayerContact(cast.Effect?.Id ?? def.EffectId, cast.SkillId, cast.Seconds, SpellRelease), t => SpellReleaseAt(c, t), cancellable: true);
         return sent;
     }
 
@@ -150,14 +154,21 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> SpellReleaseAt(SpellCast c, double now)
     {
         var from = Walk.Cell(now);
+        // Where the client's action aims when the spell leaves: its target object's position now, else its own cell
+        // (ReleaseAim). The cast's aim was taken at the use, a cast time earlier.
+        var aimed = ReleaseAim(c.Cast, from, now);
+        using var release = measure?.Enter(measure.Emit("release", now, PlayerId, c.Cast.Target,
+            new { family = c.Def.Kind.ToString(), c.Cast.Key, aim_at_use = c.Cast.AimCell, aim = (from.X + aimed.X, from.Y + aimed.Y) }, c.SkillId));
+        c = c with { Cast = c.Cast with { From = from, Aim = aimed } };
         var def = c.Def;
         var main = def.Main!;
         double radius = SpellRadius(main.Radius > 0 ? main.Radius : def.First.Radius, c);
         var at = SpellClamp(from, c.Aim, Poe2Spells.DefaultRange);
+        SpellLeavesGround(c, from, at, now);   // wave 81: the ground it leaves (InstanceSessionPoe2.GroundEffects.cs)
         switch (def.Kind)
         {
             case SpellKind.Projectile:
-                SpellLaunch(c, main, (from.X, from.Y), c.Aim, main.Projectiles + c.Cast.ExtraProjectiles, now);
+                SpellLaunch(c, main, (from.X, from.Y), c.Aim, SpellProjectileCount(c, main), now);
                 return [];
             case SpellKind.Area or SpellKind.Storm when main.Hit.Count == 0 && main.Dot.Count > 0:
                 // Only a damage over time (Profane Ritual, Tornado): a burning circle at the aim for its duration.
@@ -197,6 +208,23 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    /// <summary>
+    /// The aim of a cast's release, relative to <paramref name="from"/> (the player's cell then): the target monster's
+    /// cell at <paramref name="now"/> when the use named one (where it fell, once dead), else the cell the use aimed at.
+    /// The client's action reads its target the same way whenever it aims: its target object's position when it has
+    /// one, else its own cell (action <c>+0x148</c> entity → its Positioned <c>+0x444</c>, else <c>+0x150</c>: the
+    /// target getter 0x141971330, and the turn-to-target 0x14197d4a0 that 30-odd action classes call, which reads the
+    /// entity's world position × 0.092, 23/250, into cells). The <c>+0x150</c> cell is the 0x1c8's (0x141988600 from the
+    /// 0x1c8 case 0x14215969b). A monster that died stays where it fell, so the aim stays there. So a spell cast at a
+    /// walking monster leaves towards where the monster is when it leaves, not where it was when the cast began (before,
+    /// Spark's sparks went at the old cell, a release time, about 0.36 s, behind a walking monster).
+    /// </summary>
+    private (int X, int Y) ReleaseAim(SkillCastPoe2 cast, (int X, int Y) from, double now)
+    {
+        var cell = cast.Monster is int m && m >= 0 && m < _monsters.Count ? MonsterCell(m, now) : cast.AimCell;
+        return (cell.X - from.X, cell.Y - from.Y);
+    }
+
     private static double SpellRadius(int units, SpellCast c) => units * CellsPerRadiusUnit * c.Area + SpellSlack;
 
     private static (int X, int Y) SpellClamp((int X, int Y) from, (int X, int Y) aim, double range)
@@ -207,6 +235,27 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // ---- projectiles ----
+
+    /// <summary>
+    /// How many projectiles a player's spell fires: the client's volley count (<see cref="Poe2ProjectileCount.Volley"/>,
+    /// 0x141b19bd0 → 0x141b1b390) over the record's stats, which the gem's record carries since the client reads them
+    /// there only (<see cref="Poe2SkillRecordStats.PlayerProjectileStats"/>): the main stat set's base count and the
+    /// supports' <c>number_of_additional_projectiles</c>, with Character.ot's innate minimum of one. With
+    /// <see cref="Poe2SkillRecordStats.AdditionalCount"/> off, the earlier base + supports.
+    /// </summary>
+    private static int SpellProjectileCount(SpellCast c, SpellPayload main)
+    {
+        var first = c.Def.First;
+        bool fires = Poe2SkillRecordStats.FiresProjectiles(first.Stats, first.Flags);
+        // Off, or a part the record's rule does not count (no projectile flag in either set): base + supports as before.
+        if (!Poe2SkillRecordStats.AdditionalCount || !fires && !Poe2SkillRecordStats.FiresProjectiles(main.Stats, main.Flags))
+            return main.Projectiles + c.Cast.ExtraProjectiles;
+        var stats = fires ? first.Stats : main.Stats;
+        var flags = fires ? first.Flags : main.Flags;
+        var extra = c.Cast.ExtraProjectiles != 0 ? new Dictionary<string, int> { ["number_of_additional_projectiles"] = c.Cast.ExtraProjectiles } : null;
+        var view = Poe2ProjectileCount.RecordView(Poe2ProjectileCount.Stats(stats, flags, c.Def.Types, extra), innateMinimum: true);
+        return Math.Max(1, Poe2ProjectileCount.Volley(view, Poe2ProjectileCount.KindOf(c.Def.Types)));
+    }
 
     /// <summary>A spell's projectile speed in cells per second (<see cref="Poe2Spells.ProjectileSpeeds"/>).</summary>
     public static double SpellProjectileSpeed(SpellDef def) =>
@@ -222,8 +271,10 @@ public sealed partial class InstanceSessionPoe2
         return ms > 0 ? Math.Min(150, speed * ms / 1000.0) : Poe2Spells.DefaultRange;
     }
 
-    // n projectiles from `origin` towards `aim` (relative): the first along the aim, the others alternately either side
-    // of it over the spread; all round for a nova of projectiles.
+    // n projectiles from `origin` towards `aim` (relative). With ProjectileGeometry, from where the client starts them
+    // (the contact, Poe2Projectiles.Fire) in its fan (Poe2Projectiles.Fan), each stepping cell by cell and touching a
+    // monster by the client's rule; else as before: the first along the aim, the others alternately either side of it
+    // over the spread. All round for a nova of projectiles.
     private void SpellLaunch(SpellCast c, SpellPayload part, (double X, double Y) origin, (int X, int Y) aim, int n, double now)
     {
         double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
@@ -232,6 +283,26 @@ public sealed partial class InstanceSessionPoe2
         double spread = (c.Def.EffectId == "SparkPlayer" ? SparkSpreadDegrees : SpellSpreadDegrees) * Math.PI / 180;
         double speed = SpellProjectileSpeed(c.Def), range = SpellProjectileRange(c.Def, part, speed);
         n = Math.Max(1, n);
+        bool spark = SparkPaths && !round && c.Def.First.Stat("spark_pathing_width_bounds") > 0;
+        var own = ((int)Math.Round(origin.X), (int)Math.Round(origin.Y));
+        if (ProjectileGeometry && !round && ProjectileRelease(c, part, own, (own.Item1 + aim.X, own.Item2 + aim.Y), now) is { } release)
+        {
+            var points = Poe2Projectiles.Fan(release, n, FanStatsOf(c.Def, part));
+            LastRelease = (release, points);
+            if (spark)
+            {
+                SparkLaunch(c, part, release.SpawnCell, [.. points.Select(Poe2Projectiles.CellOf)], now);
+                return;
+            }
+            foreach (var point in points) SpellFlyCells(c, part, release.Spawn, point, speed, range, now);
+            return;
+        }
+        LastRelease = null;
+        if (spark)
+        {
+            SparkLaunch(c, part, own, SparkFanAims(own, angle, spread, n), now);
+            return;
+        }
         for (int k = 0; k < n; k++)
         {
             double step = n == 1 ? 0 : spread / (n - 1), side = k == 0 ? 0 : (k % 2 == 1 ? 1 : -1) * ((k + 1) / 2) * step;
@@ -256,7 +327,7 @@ public sealed partial class InstanceSessionPoe2
                 double along = t * speed;
                 (double X, double Y) p = (origin.X + dir.X * along, origin.Y + dir.Y * along);
                 Schedule(now + t, at => SpellNearest(((int)Math.Round(p.X), (int)Math.Round(p.Y)), radius, [], at) is int m
-                    ? SpellHit(c, part, m, p, at) : []);
+                    ? SpellHit(c, part, m, p, at, projectile: true) : []);
             }
             return;
         }
@@ -276,7 +347,7 @@ public sealed partial class InstanceSessionPoe2
             if (hit is not int monster) continue;
             struck.Add(monster);
             Provoke(monster);
-            Schedule(t, at => SpellHit(c, part, monster, origin, at));
+            Schedule(t, at => SpellHit(c, part, monster, origin, at, projectile: true));
             if (!pierce) { end = along; break; }
         }
         // Fireball's ring of secondary projectiles needs a Fire Infusion (not modelled), so it is not launched.
@@ -284,17 +355,317 @@ public sealed partial class InstanceSessionPoe2
         (double X, double Y) stop = (origin.X + dir.X * end, origin.Y + dir.Y * end);
         var damage = explosion.Hit.Count > 0 ? explosion : part;
         double blast = SpellRadius(explosion.Radius, c);
-        Schedule(now + end / speed, at => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, at));
+        Schedule(now + end / speed, at => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, at, projectile: true));
+    }
+
+    // ---- the client's projectile geometry (Poe2Projectiles) ----
+
+    /// <summary>Whether the player's spell projectiles start, fan, step and touch as the client's do
+    /// (<see cref="Poe2Projectiles"/>: the contact spawn, the fan 0x141b359d0, the cell stepper and the collision test
+    /// 0x141e00b30); on by default, Game_POE2_PROJECTILE_GEOMETRY=0 keeps the earlier straight lines from the player's
+    /// cell with a 4-cell width.</summary>
+    public bool ProjectileGeometry { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_GEOMETRY") != "0";
+
+    /// <summary>The last cast's release and fan points (tests, logs); null when the geometry was not used.</summary>
+    internal (Poe2Projectiles.Release Release, Poe2Projectiles.Point[] Points)? LastRelease { get; private set; }
+
+    /// <summary>Whether a projectile aimed at the player's own cell is played as the client plays it: the action's start
+    /// moves its target cell by the cast's seeded draw and turns the player to it (<see cref="StartAim"/>), and the release
+    /// does the same when the player stands on the target cell then (<see cref="Poe2Projectiles.Fire"/>). On by default;
+    /// Game_POE2_OWN_CELL_AIM=0 keeps the earlier rule (a fixed direction, the old fan).</summary>
+    public bool OwnCellAim { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_OWN_CELL_AIM") != "0";
+
+    /// <summary>
+    /// The target cell a projectile action of the player's moves to when it starts aimed at the player's own cell, or
+    /// null when it does not move. The projectile action's start (0x141b17400, which every projectile action class calls
+    /// first) compares the action's target cell (+0x150) with the caster's (+0x444, or +0x158 with +0x142 bit 13); when
+    /// they are the same and the skill is not projectiles_rain (vtable +0x810, 0x141b16960: stat 0x2668), it draws the
+    /// same seeded angle as the release's (<see cref="Poe2Projectiles.OwnCellAim"/>, here x − trunc(sin θ × −60), y +
+    /// trunc(cos θ × 60), 0x141b17548-0x141b17593) and stores the cell (0x141988600). The start then turns the player to
+    /// that cell (0x141a4a500 → 0x14197d540 with +0x150, 0x141a4a7f2), so the cast leaves that way: a Spark cast at the
+    /// player's own feet flies about 60 cells off in the direction the seed picks, always the same one for one player.
+    /// </summary>
+    private (int X, int Y)? StartAim(SkillCastPoe2 cast, bool rain) =>
+        OwnCellAim && ProjectileGeometry && !rain && cast.Monster is null && cast.AimCell == cast.From
+            ? Poe2Projectiles.OwnCellAim(cast.From, ReleaseSeed) : null;
+
+    // The release of a projectile spell cast from `own` at `aim` (cells): the caster turned to the aim at the start
+    // (0x141de9a10), the contact of the clip the client plays is turned with it, and Poe2Projectiles.Fire places the spawn
+    // and the target. When the player stands on the aimed cell at the release, the facing is the start's (from the use's
+    // cell to its aim) and Fire moves the aim by the cast's seed (OwnCellAim off: null, the earlier rule). The spawn is
+    // walked out from the player's cell (walls stop it) and, for a skill that checks for targets between, pulled back onto
+    // the nearest live monster in the corridor to the hand (Poe2Projectiles.Between). Null (the earlier rule) for
+    // use_scaled_contact_offset (Glacial Lance's), not ported.
+    private Poe2Projectiles.Release? ProjectileRelease(SpellCast c, SpellPayload part, (int X, int Y) own, (int X, int Y) aim, double now)
+    {
+        float facing = Poe2Projectiles.Facing(own, aim) ?? Poe2Projectiles.Facing(c.Cast.From, c.Cast.AimCell) ?? 0f;
+        var first = c.Def.First;
+        bool F(string flag) => part.Has(flag) || first.Has(flag);
+        if (F("use_scaled_contact_offset")) return null;
+        var row = Poe2Spells.ProjectileRows.GetValueOrDefault(c.Def.EffectId);
+        var stats = ReleaseStatsOf(F, first.Stat("projectile_firing_forward_distance_override"),
+            first.Stat("minimum_projectile_target_distance_+"), row?.CandidateRadius, c.Def.EffectId);
+        string effect = c.Cast.Effect?.Id ?? c.Def.EffectId;
+        var contact = PlayerContactAt(effect, c.Cast.Seconds);
+        if (contact is null && (stats.ContactPosition || stats.ContactDirection))
+            Poe2AnimationClips.NoteGap($"player {ClassRow.ObjectType} {effect} contact position",
+                "player-clips.json has no contactAt for the clip (regenerate it with scripts/re/poe2/player_clips.py): the projectiles start 30 units ahead of the player's cell");
+        return Poe2Projectiles.Fire(own, aim, contact, facing, stats, OwnCellAim ? ReleaseSeed : null, _walkable,
+            stats.CheckTargetsBetween ? ProjectileCandidates(now) : null);
+    }
+
+    /// <summary>The seed of a release of the player's (<see cref="Poe2Projectiles.FireSeed"/>): the server's 0x1c8
+    /// sequence, the cast itself (clone index 0, no hits yet, no repeats: spell_repeat_count is not in our records) and the
+    /// player's object id.</summary>
+    private Poe2Projectiles.FireSeed ReleaseSeed => new(InstanceSkillsPoe2.ServerActionSequence, 0, 0, 0, PlayerId);
+
+    // The release flags of a skill (its stat sets' flags through `has`): the corridor check needs the Projectiles row's
+    // CollisionCandidateRadius, which only the rows known by name give; without one it is skipped and the gap logged.
+    private static Poe2Projectiles.ReleaseStats ReleaseStatsOf(Func<string, bool> has, int forwardOverride, int minimumBonus,
+        int? candidateRadius, string effectId)
+    {
+        bool between = has("check_for_targets_between_initiator_and_projectile_source");
+        if (between && candidateRadius is null)
+        {
+            Poe2AnimationClips.NoteGap($"projectile row of {effectId}",
+                "its Projectiles row is not known (Poe2Spells.ProjectileRows): no CollisionCandidateRadius, so a monster between the player and the hand is not checked");
+            between = false;
+        }
+        return new(has("projectile_uses_contact_position"), has("projectile_uses_contact_direction"),
+            has("maintain_projectile_direction_when_using_contact_position"), has("projectiles_not_offset"),
+            forwardOverride, minimumBonus, between, candidateRadius ?? 0, has("projectile_cannot_fire_backwards"));
+    }
+
+    // The live monsters a release's corridor may find: their cells at `now` and their targeting size (MonsterVarieties
+    // ObjectSize, Poe2ClientReach.Body.Monster).
+    private List<Poe2Projectiles.Candidate> ProjectileCandidates(double now)
+    {
+        var list = new List<Poe2Projectiles.Candidate>();
+        for (int i = 0; i < _monsters.Count; i++)
+            if (MonsterAlive(i))
+                list.Add(new(i, MonsterCell(i, now), Poe2ClientReach.Body.Monster(_monsters[i].Variety?.ObjectSize ?? 0).TargetingSize));
+        return list;
+    }
+
+    // The fan's values of a spell: its stats and its Projectiles row's UseTargetLocation.
+    private static Poe2Projectiles.FanStats FanStatsOf(SpellDef def, SpellPayload part)
+    {
+        var first = def.First;
+        int S(string stat) => part.Stats.ContainsKey(stat) ? part.Stat(stat) : first.Stat(stat);
+        return new(S("total_projectile_spread_angle_override"), S("multiple_projectiles_projectile_spread_+%"),
+            S("fixed_projectile_spread"), part.Has("projectile_remove_default_spread") || first.Has("projectile_remove_default_spread"),
+            S("minimum_per_projectile_spread_angle_degrees"),
+            Poe2Spells.ProjectileRows.TryGetValue(def.EffectId, out var row) && row.UseTargetLocation,
+            part.Has("reverse_projectile_spread") || first.Has("reverse_projectile_spread"));
+    }
+
+    // The collision radius of a spell's projectile: its Projectiles row's CollisionRadius when the row is known.
+    private static int ProjectileCollisionRadius(SpellDef def) =>
+        Poe2Spells.ProjectileRows.TryGetValue(def.EffectId, out var row) ? row.CollisionRadius : Poe2Spells.BaseProjectileCollisionRadius;
+
+    /// <summary>Whether a projectile of collision radius <paramref name="collisionRadius"/> entering
+    /// <paramref name="cell"/> at <paramref name="t"/> touches the i-th monster (its cell then and its MonsterVarieties
+    /// ObjectSize, <see cref="Poe2Projectiles.Touches"/>).</summary>
+    private bool ProjectileTouches(int i, (int X, int Y) cell, int collisionRadius, double t) =>
+        Poe2Projectiles.Touches(cell, collisionRadius, MonsterCell(i, t), Poe2ClientReach.Body.Monster(_monsters[i].Variety?.ObjectSize ?? 0).Size);
+
+    // One projectile from `spawn` towards `point` (world units) for `range` cells: it steps into each cell of its line
+    // (Poe2Projectiles.LineCells), the k-th at k / steps of its flight; a cell the walk map blocks stops it before it
+    // enters (the move's terrain test comes first, 0x141dea88c); else the first live monster it touches there is struck
+    // (each once: a piercing one goes on). An explosion part bursts where it stops; Ball Lightning pulses as before.
+    private void SpellFlyCells(SpellCast c, SpellPayload part, Poe2Projectiles.Point spawn, Poe2Projectiles.Point point,
+        double speed, double range, double now)
+    {
+        var start = Poe2Projectiles.CellOf(spawn);
+        var u = (point - spawn).Unit();
+        if (c.Def.First.Stat("ball_lightning_base_hit_frequency_ms") > 0)
+        {
+            SpellFly(c, part, (start.X, start.Y), (u.X, u.Y), speed, range, now);
+            return;
+        }
+        var dest = Poe2Projectiles.CellOf(spawn + u.Scale((float)(range * UnitsPerCell)));
+        var cells = Poe2Projectiles.LineCells(start, dest);
+        double total = speed > 0 ? Math.Sqrt(Math.Pow(dest.X - start.X, 2) + Math.Pow(dest.Y - start.Y, 2)) / speed : 0;
+        double per = cells.Count > 0 ? total / cells.Count : 0;
+        bool pierce = part.Has("always_pierce") || c.Def.First.Has("always_pierce");
+        int radius = ProjectileCollisionRadius(c.Def);
+        var struck = new HashSet<int>();
+        var stop = start;
+        double end = 0;
+        for (int k = 0; k < cells.Count; k++)
+        {
+            var cell = cells[k];
+            double t = now + (k + 1) * per;
+            if (_walkable is { } walkable && !walkable(cell.X, cell.Y)) { end = k * per; break; }
+            int? hit = null;
+            for (int i = 0; i < _monsters.Count && hit is null; i++)
+                if (MonsterAlive(i) && !struck.Contains(i) && ProjectileTouches(i, cell, radius, t)) hit = i;
+            if (hit is int monster)
+            {
+                struck.Add(monster);
+                Provoke(monster);
+                (double X, double Y) from = (spawn.X * Poe2Projectiles.CellsPerUnit, spawn.Y * Poe2Projectiles.CellsPerUnit);
+                Schedule(t, at => SpellHit(c, part, monster, from, at, projectile: true));
+                // The touch is tested before the move into the cell: a projectile that stops stays where it was.
+                if (!pierce) { end = (k + 1) * per; break; }
+            }
+            (stop, end) = (cell, (k + 1) * per);
+        }
+        if (c.Def.Explosion is not { } explosion) return;
+        var damage = explosion.Hit.Count > 0 ? explosion : part;
+        double blast = SpellRadius(explosion.Radius, c);
+        var at = stop;
+        Schedule(now + end, x => SpellHitArea(c, damage, at, blast, x, projectile: true));
+    }
+
+    // ---- Spark: the client's own wandering paths ----
+
+    /// <summary>Whether Spark's sparks fly the client's paths (<see cref="Poe2SparkPath"/>: same seed, same legs, same
+    /// end) instead of a straight line; on by default, Game_POE2_SPARK_PATHS=0 flies them straight as before.</summary>
+    public bool SparkPaths { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_SPARK_PATHS") != "0";
+
+    /// <summary>How far along each spark's fan direction the aim point lies (cells): 150 world units (the default fan
+    /// 0x141b359d0, 0x141b35ae0, when the action's +0xa88 and reverse_projectile_spread are both off). Only its
+    /// direction reaches the spark (0x141bdd8b6), rounded to whole cells as the client's is.</summary>
+    public const double SparkAimCells = 150 / UnitsPerCell;
+
+    /// <summary>The sparks the last cast flew (tests, logs): their seeds and flights.</summary>
+    internal IReadOnlyList<(Poe2SparkPath.Seed Seed, Poe2SparkPath.Flight Flight)> LastSparks { get; private set; } = [];
+
+    // The earlier fan of sparks (ProjectileGeometry off, or a release not ported): SparkSpreadDegrees round the aim, each
+    // aimed SparkAimCells out.
+    private static (int X, int Y)[] SparkFanAims((int X, int Y) from, double angle, double spread, int n) =>
+        [.. Enumerable.Range(0, n).Select(k =>
+        {
+            double a = angle + (n == 1 ? 0 : (k - (n - 1) / 2.0) * spread / (n - 1));
+            return (from.X + (int)Math.Round(Math.Cos(a) * SparkAimCells), from.Y + (int)Math.Round(Math.Sin(a) * SparkAimCells));
+        })];
+
+    // The sparks of a cast, in the client's firing order (0x141b35bd0: left to right over the fan, the clone indices 2, 3,
+    // … from the cast's counter, 0x141b2bbbc). Each flies its own path from the spawn cell towards its aim cell
+    // (Poe2SparkPath.Fly): with ProjectileGeometry, the client's contact spawn and fan points (Poe2Projectiles).
+    private void SparkLaunch(SpellCast c, SpellPayload part, (int X, int Y) from, (int X, int Y)[] aims, double now)
+    {
+        int n = aims.Length;
+        var first = c.Def.First;
+        var stats = new Poe2SparkPath.Stats(
+            DurationMs: part.DurationMs > 0 ? part.DurationMs : first.DurationMs,
+            PathingWidthBounds: first.Stat("spark_pathing_width_bounds"),
+            RandomDurationPercent: first.Stat("spark_random_duration_%"),
+            AlternateSideChancePercent: first.Stat("spark_chance_to_force_alternate_angle_side_%"),
+            AbsoluteAngleOverrideDegrees: first.Stat("spark_projectile_absolute_angle_override_deg"));
+        double clearMs = first.Stat("spark_min_time_between_target_clearing_ms");
+        float speed = (float)(SpellProjectileSpeed(c.Def) * UnitsPerCell);
+        bool pierce = part.Has("always_pierce") || first.Has("always_pierce");
+        var flown = new List<(Poe2SparkPath.Seed, Poe2SparkPath.Flight)>();
+        for (int k = 0; k < n; k++)
+        {
+            var seed = new Poe2SparkPath.Seed(InstanceSkillsPoe2.ServerActionSequence, (byte)(2 + k), 0, PlayerId);
+            var flight = Poe2SparkPath.Fly(seed, from, aims[k], speed, stats, _walkable);
+            flown.Add((seed, flight));
+            SparkFly(c, part, flight, clearMs > 0 ? clearMs / 1000 : double.PositiveInfinity, pierce, now);
+        }
+        LastSparks = flown;
+    }
+
+    // One spark along its legs: it strikes the first live monster it touches (with ProjectileGeometry, stepping each leg's
+    // cells and the client's touch test, SparkFlyCells; else within ProjectileWidth of where it is); a piercing one goes
+    // on; its own hit list forgets the monsters it struck every spark_min_time_between_target_clearing_ms since its spawn
+    // (0x141bddff0: +0x6bc), so a spark that goes on can strike a monster again in a later window. An explosion part
+    // bursts where it stops.
+    private void SparkFly(SpellCast c, SpellPayload part, Poe2SparkPath.Flight flight, double clearSeconds, bool pierce, double now)
+    {
+        if (ProjectileGeometry)
+        {
+            SparkFlyCells(c, part, flight, clearSeconds, pierce, now);
+            return;
+        }
+        double cellsPerSecond = SpellProjectileSpeed(c.Def);
+        double step = cellsPerSecond > 0 ? FlightStep / cellsPerSecond : 0.01;
+        var struck = new Dictionary<int, long>();   // monster → the hit-list window it was struck in
+        double end = flight.End;
+        for (double t = 0; t <= end; t += step)
+        {
+            long window = double.IsInfinity(clearSeconds) ? 0 : (long)(t / clearSeconds);
+            var (bx, by) = Poe2SparkPath.At(flight, t);
+            double at = now + t;
+            int? hit = null;
+            for (int i = 0; i < _monsters.Count && hit is null; i++)
+            {
+                if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window)) continue;
+                var m = MonsterPosition(i, at);
+                if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) hit = i;
+            }
+            if (hit is not int monster) continue;
+            struck[monster] = window;
+            Provoke(monster);
+            var point = (bx, by);
+            Schedule(at, x => SpellHit(c, part, monster, point, x, projectile: true));
+            if (!pierce) { end = t; break; }
+        }
+        if (c.Def.Explosion is not { } explosion) return;
+        var stop = Poe2SparkPath.At(flight, end);
+        var damage = explosion.Hit.Count > 0 ? explosion : part;
+        double blast = SpellRadius(explosion.Radius, c);
+        Schedule(now + end, x => SpellHitArea(c, damage, ((int)Math.Round(stop.X), (int)Math.Round(stop.Y)), blast, x, projectile: true));
+    }
+
+    // A spark's legs stepped as the client's move does (Poe2Projectiles.LineCells, the k-th cell of a leg at k / steps of
+    // it), each cell tested against the monsters there then with the spark's collision radius (Spark's Projectiles row:
+    // 1) before it is entered.
+    private void SparkFlyCells(SpellCast c, SpellPayload part, Poe2SparkPath.Flight flight, double clearSeconds, bool pierce, double now)
+    {
+        int radius = ProjectileCollisionRadius(c.Def);
+        var struck = new Dictionary<int, long>();   // monster → the hit-list window it was struck in
+        double end = flight.End;
+        var stop = flight.Legs.Count > 0 ? flight.Legs[0].From : default;
+        bool stopped = false;
+        foreach (var leg in flight.Legs)
+        {
+            var cells = Poe2Projectiles.LineCells(leg.From, leg.To);
+            double per = cells.Count > 0 ? (leg.End - leg.Start) / cells.Count : 0;
+            for (int k = 0; k < cells.Count; k++)
+            {
+                double t = leg.Start + (k + 1) * per;
+                if (t > flight.End) { stopped = true; break; }
+                var cell = cells[k];
+                long window = double.IsInfinity(clearSeconds) ? 0 : (long)(t / clearSeconds);
+                double at = now + t;
+                int? hit = null;
+                for (int i = 0; i < _monsters.Count && hit is null; i++)
+                {
+                    if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window)) continue;
+                    if (ProjectileTouches(i, cell, radius, at)) hit = i;
+                }
+                if (hit is int monster)
+                {
+                    struck[monster] = window;
+                    Provoke(monster);
+                    (double X, double Y) point = (stop.X, stop.Y);
+                    Schedule(at, x => SpellHit(c, part, monster, point, x, projectile: true));
+                    if (!pierce) { end = t; stopped = true; break; }
+                }
+                stop = cell;
+            }
+            if (stopped) break;
+        }
+        if (c.Def.Explosion is not { } explosion) return;
+        var damage = explosion.Hit.Count > 0 ? explosion : part;
+        double blast = SpellRadius(explosion.Radius, c);
+        var where = stop;
+        Schedule(now + end, x => SpellHitArea(c, damage, where, blast, x, projectile: true));
     }
 
     // ---- areas, chains, cones ----
 
-    // Every live monster within `radius` cells of `centre` takes the part's hit.
-    private IEnumerable<byte[]> SpellHitArea(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now)
+    // Every live monster within `radius` cells of `centre` takes the part's hit (a projectile's explosion: bound to the
+    // projectile's action, as its strike).
+    private IEnumerable<byte[]> SpellHitArea(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now,
+        bool projectile = false)
     {
         var sent = new List<byte[]>();
         for (int i = 0; i < _monsters.Count; i++)
-            if (MonsterAlive(i) && Distance(MonsterCell(i, now), centre) <= radius) sent.AddRange(SpellHit(c, part, i, (centre.X, centre.Y), now));
+            if (MonsterAlive(i) && Distance(MonsterCell(i, now), centre) <= radius) sent.AddRange(SpellHit(c, part, i, (centre.X, centre.Y), now, projectile));
         return sent;
     }
 
@@ -447,6 +818,7 @@ public sealed partial class InstanceSessionPoe2
         public required int Monster;
         public required string Key;
         public double PerSecond, Until, Due;
+        public CombatMeasurementPoe2.Link? Trace;
         public SpellCast? Spreads;
     }
 
@@ -456,17 +828,22 @@ public sealed partial class InstanceSessionPoe2
     public double MonsterSpellDot(int i) { lock (_lock) return _spellDots.Where(d => d.Monster == i).Sum(d => d.PerSecond); }
 
     // A damage over time on a monster: one of a key at a time (PoE: the same skill's debuff does not stack), the stronger
-    // kept, the duration refreshed; its buff when it has one (ignited, contagion).
+    // kept, the duration refreshed; its buff when it has one (contagion), with the buff's implementation data.
     private IEnumerable<byte[]> SpellAddDot(int monster, string key, double perSecond, double until, double now, string? buff = null,
-        SpellCast? spreads = null)
+        SpellCast? spreads = null, IReadOnlyList<uint>? data = null)
     {
         var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
+        var previous = dot?.Trace;
+        double oldRate = dot?.PerSecond ?? 0;
         if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key });
         dot.PerSecond = Math.Max(dot.PerSecond, perSecond);
         dot.Until = Math.Max(dot.Until, until);
         dot.Spreads ??= spreads;
+        var application = measure?.Emit("dot_apply", now, null, MonsterId(monster), new { key, candidate_rate = perSecond, prior_rate = oldRate,
+            rate = dot.PerSecond, until = dot.Until, previous = previous?.Id, mode = previous is null ? "new" : "refresh" });
+        if (previous is null || perSecond > oldRate) dot.Trace = application;
         SpellWakeTick(now);
-        return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0);
+        return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0, data: data);
     }
 
     // Contagion: every monster in the area gets its chaos damage over time; a monster that dies with it passes it on to
@@ -488,10 +865,34 @@ public sealed partial class InstanceSessionPoe2
     {
         int ms = part.DurationMs > 0 ? part.DurationMs : c.Def.First.DurationMs;
         var sent = new List<byte[]>();
+        var data = ContagionDebuffVisual ? ContagionDebuffData(c) : null;
         foreach (var (type, perSecond) in part.Dot)
-            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c));
+            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c, data));
         return sent;
     }
+
+    /// <summary>Sends the contagion debuff (BuffDefinitions 499, Implementation ContagionDebuff) to the client with its
+    /// implementation data (<see cref="ContagionDebuffData"/>). Off (the default) the debuff is the server's only and the
+    /// client shows none (Game_POE2_CONTAGION_DEBUFF=1; PORTING-POE2.md "Contagion crash", to check live).</summary>
+    public bool ContagionDebuffVisual { get; set; }
+
+    /// <summary>MiscAnimated ContagionSpread (row 716, contagion_sml.ao): its HASH32 on build 26744644, the key the
+    /// ContagionDebuff object looks its death effect up by (0x1418af930 → 0x1423f5da0).</summary>
+    public const uint ContagionSpreadHash = 4263802907;
+
+    /// <summary>
+    /// The 8 u32s ContagionDebuff's object reads from 0x1eb's trailing list (buff +0xa0; scripts/re/poe2/buff_impls.py):
+    /// [0] the distance (grid cells round the dead monster) of the client's own spread query (0x142019890 →
+    /// 0x14201a770): the skill's area radius; [2] kept at +0x1c (no reader found): 0; [4] kept at +0x18: when not 0 the
+    /// object also listens to the Actor (+0x648) and 0x1420197d0 fires it under that value: 0, so only the death fires
+    /// it (the Life listener 0x142019780); [5] the MiscAnimated HASH32 spawned on the corpse (0x141f20470):
+    /// ContagionSpread; [7] a MiscEffectPacks row, read only when [5] is InvisibleMiscAnimated: 0. [1], [3] and [6]
+    /// are not read.
+    /// </summary>
+    internal static uint[] ContagionDebuffData(int radiusUnits, double area) =>
+        [(uint)Math.Max(0, Math.Round(radiusUnits * area)), 0, 0, 0, 0, ContagionSpreadHash, 0, 0];
+
+    private static uint[] ContagionDebuffData(SpellCast c) => ContagionDebuffData(c.Def.First.Radius, c.Area);
 
     // The bombs (Living Bomb) and the periodic work: damage over time and ground effects every DotTickSeconds, while any
     // is there (a scheduled entry of the engine; no tick of its own).
@@ -506,6 +907,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> SpellDotTick(double now)
     {
+        using var globalTick = measure?.Enter(null);
         var sent = new List<byte[]>();
         double dt = DotTickSeconds;
         foreach (var g in _spellGrounds.ToList())
@@ -516,10 +918,12 @@ public sealed partial class InstanceSessionPoe2
                     foreach (var (type, perSecond) in g.Dot) sent.AddRange(SpellAddDot(i, $"{g.Key}:{type}", perSecond, now + dt, now));
         }
         var accrued = new Dictionary<int, double>();
+        var contributors = measure is null ? null : new Dictionary<int, List<long>>();
         foreach (var d in _spellDots.ToList())
         {
             if (!MonsterAlive(d.Monster))
             {
+                using var ended = measure?.Enter(measure.Emit("dot_end", now, null, MonsterId(d.Monster), new { d.Key, reason = "death" }, parent: d.Trace));
                 _spellDots.Remove(d);
                 if (d.Spreads is { } c) sent.AddRange(SpellSpread(c, d.Monster, now));
                 continue;
@@ -528,17 +932,31 @@ public sealed partial class InstanceSessionPoe2
             if (d.Due >= 1)
             {
                 accrued[d.Monster] = accrued.GetValueOrDefault(d.Monster) + Math.Floor(d.Due);
+                var component = measure?.Emit("dot_tick", now, null, MonsterId(d.Monster), new { key = d.Key, rate = d.PerSecond,
+                    whole = (int)Math.Floor(d.Due), fraction = d.Due - Math.Floor(d.Due) }, parent: d.Trace);
+                if (component is not null && contributors is not null)
+                {
+                    if (!contributors.TryGetValue(d.Monster, out var ids)) contributors[d.Monster] = ids = [];
+                    ids.Add(component.Id);
+                }
                 d.Due -= Math.Floor(d.Due);
             }
-            if (now >= d.Until) _spellDots.Remove(d);
+            if (now >= d.Until)
+            {
+                measure?.Emit("dot_end", now, null, MonsterId(d.Monster), new { d.Key, reason = "expired", remainder = d.Due }, parent: d.Trace);
+                _spellDots.Remove(d);
+            }
         }
         foreach (var (i, damage) in accrued)
         {
             if (!MonsterAlive(i)) continue;
+            using var combined = measure?.Enter(measure.Emit("dot_application", now, null, MonsterId(i),
+                new { contributors = contributors?.GetValueOrDefault(i)?.ToArray(), amount = (int)damage }));
             sent.AddRange(DamageMonsterQuietly(i, (int)damage, now));
             if (MonsterAlive(i)) continue;
             foreach (var d in _spellDots.Where(d => d.Monster == i && d.Spreads is not null).ToList())
             {
+                using var ended = measure?.Enter(measure.Emit("dot_end", now, null, MonsterId(i), new { d.Key, reason = "death_spread" }, parent: d.Trace));
                 _spellDots.Remove(d);
                 sent.AddRange(SpellSpread(d.Spreads!, i, now));
             }
@@ -561,7 +979,7 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Living Bomb, Lightning Warp ----
 
-    private sealed record SpellBomb(int Monster, SpellCast Cast, double Until);
+    private sealed record SpellBomb(int Monster, SpellCast Cast, double Until, CombatMeasurementPoe2.Link? Trace);
 
     private readonly List<SpellBomb> _spellBombs = [];
 
@@ -574,7 +992,8 @@ public sealed partial class InstanceSessionPoe2
         int limit = Math.Max(1, c.Def.First.Stat("living_bomb_base_number_of_bombs_allowed", 1));
         while (_spellBombs.Count(b => b.Cast.SkillId == c.SkillId) >= limit) _spellBombs.Remove(_spellBombs.First(b => b.Cast.SkillId == c.SkillId));
         Provoke(m);
-        _spellBombs.Add(new(m, c, now + Math.Max(1000, c.Def.First.DurationMs) / 1000.0));
+        _spellBombs.Add(new(m, c, now + Math.Max(1000, c.Def.First.DurationMs) / 1000.0,
+            measure?.Emit("plant_bomb", now, PlayerId, MonsterId(m), new { limit }, c.SkillId)));
         SpellWakeTick(now);
         return [];
     }
@@ -588,6 +1007,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (now < b.Until && MonsterAlive(b.Monster)) continue;
             _spellBombs.Remove(b);
+            using var trigger = measure?.Enter(measure.Emit("trigger", now, PlayerId, MonsterId(b.Monster),
+                new { reason = now >= b.Until ? "timer_due" : "target_dead" }, b.Cast.SkillId, parent: b.Trace));
             sent.AddRange(SpellHitArea(b.Cast, b.Cast.Def.Main!, MonsterCell(b.Monster, now), SpellRadius(b.Cast.Def.First.Radius, b.Cast), now));
         }
         return sent;
@@ -610,13 +1031,23 @@ public sealed partial class InstanceSessionPoe2
         (ushort)(0x4080 | types.Aggregate(0, (f, t) => f | 1 << (int)t));
 
     // One spell hit on the i-th monster: each element rolled and scaled, the engine's hit (0x1cd with the elements'
-    // flags, 0x1cf, the death), the cull, the ailments, and the spell's damage over time on it (Essence Drain).
-    private IEnumerable<byte[]> SpellHit(SpellCast c, SpellPayload part, int i, (double X, double Y) from, double now)
+    // flags, 0x1cf, the death), the cull, the ailments, and the spell's damage over time on it (Essence Drain). A
+    // projectile's hit names the cast's detached clone, the action that owns the client's projectile
+    // (InstanceSkillsPoe2.ProjectileHit).
+    private IEnumerable<byte[]> SpellHit(SpellCast c, SpellPayload part, int i, (double X, double Y) from, double now,
+        bool projectile = false)
     {
         if (!MonsterAlive(i) || part.Hit.Count == 0) return [];
-        var rolled = part.Hit.Select(h => (h.Type, Amount: (int)Math.Round(Roll((h.Minimum, h.Maximum)) * c.More, MidpointRounding.AwayFromZero))).ToList();
+        using var impact = measure?.Enter(measure.Emit("spell_impact", now, PlayerId, MonsterId(i), new { more = c.More }, c.SkillId));
+        var rolled = part.Hit.Select(h =>
+        {
+            int raw = Roll((h.Minimum, h.Maximum));
+            int amount = (int)Math.Round(raw * c.More, MidpointRounding.AwayFromZero);
+            measure?.Emit("damage_roll", now, PlayerId, MonsterId(i), new { type = h.Type.ToString(), h.Minimum, h.Maximum, raw, amount, more = c.More }, c.SkillId);
+            return (h.Type, Amount: amount);
+        }).ToList();
         var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
-            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct())));
+            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile));
         if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
             || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
             && _monsterLife[i] * 10 <= SpellMaximumLife(i))

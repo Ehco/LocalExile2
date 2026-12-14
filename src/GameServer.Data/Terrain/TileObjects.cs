@@ -27,6 +27,23 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
         int slash = tdtPath.LastIndexOf('/');
         return (slash < 0 ? "" : tdtPath[..(slash + 1)]) + Name + ".ao";
     }
+
+    /// <summary>The name of the model the PoE2 client builds for the record when it loads the tile's .tmd: for a record
+    /// with a mesh, <c>"&lt;mesh&gt;;&lt;.ao&gt;"</c> (<see cref="VirtualModel"/> as the .ao), else the .ao itself.
+    /// <para>The .tmd record callback <c>0x141d0ec60</c> keeps every record's model handle in its 0x58-byte entry
+    /// (+0x38), whatever the record's type: with a mesh (+0x50) through <c>0x141d3b4b0</c>, which names the model
+    /// mesh + ";" + .ao and builds it as a virtual .ao (<c>Metadata/FmtParent</c>, <c>fmt_table</c> = the mesh,
+    /// registered under the name less ".ao" only while <c>0x141d3a920</c> constructs it); without one through the plain
+    /// loader <c>0x140bcfc00</c>. Both look the name up in the same resource cache (hash <c>0x1421a55c0</c>, seed
+    /// <c>0xde59dbf86f8bd67c</c>). The Animated creation reader (<c>0x141db3d80</c>, flags bit 0 without bit 1) loads its
+    /// string with <c>0x140bcfc00</c>, so a server object finds a mesh record's model only under that name, while its
+    /// tile is loaded; the record's .ao alone is no file and stops the client ("… is non-virtual and does not have a
+    /// physical file", <c>0x142638250</c>). The walk-map captures hold these names for the client's own doodads
+    /// (G1_2 seed 1: <c>Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao</c>,
+    /// the Clearfell copy of the camp's notice, typed Doodad there). The .ao part of a record that names none (a name
+    /// only: the binary form, the Grim Tangle's <c>boss_01_REPLACE_storyglyph</c>) is taken to be the virtual
+    /// <c>&lt;.tdt folder&gt;/&lt;name&gt;.ao</c>, which the client's record +0x30 was not traced to hold.</para></summary>
+    public string ClientModel(string tdtPath) => Mesh.Length > 0 ? Mesh + ";" + VirtualModel(tdtPath) : VirtualModel(tdtPath);
 }
 
 /// <summary><c>.tmd</c> (tile metadata, version 5): u8 version, u32 count, count × 36-byte records (f32 x, f32 y, f32 z,

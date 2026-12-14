@@ -32,7 +32,7 @@ sealed class ExtraRoomPool
 
     ExtraRoomPool(Func<string, byte[]?> read) => _read = read;
 
-    RawDat Table => _table ??= new RawDat(_read("Data/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64"));
+    RawDat Table => _table ??= new RawDat(_read("Data/ExtraTerrainFeatures.datc64") ?? _read("Data/Balance/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64"));
 
     /// <summary><c>0x14204a570</c>'s adds (<c>0x141f28aa0</c>: by id): every rolled feature that is a row, in roll order.
     /// The features without a row (the Vaal side area flag, the discoverable hideout, the shrine count) stay out.</summary>
@@ -41,7 +41,11 @@ sealed class ExtraRoomPool
         var list = features.ToList();
         var pool = new ExtraRoomPool(read) { Shrines = Count(list, "(shrines)") };
         foreach (var f in list)
-            if (!f.Name.StartsWith('(') && f.Name != ExtraTerrainFeatures.VaalSideArea) pool.Add(f.Name, f.Count);
+        {
+            // PoE2's Incursion tile (0x14200bf3c): straight into the tile store.
+            if (f.Name.StartsWith(PoolTile, StringComparison.Ordinal)) pool.AddTile(f.Name[PoolTile.Length..]);
+            else if (!f.Name.StartsWith('(') && f.Name != ExtraTerrainFeatures.VaalSideArea) pool.Add(f.Name, f.Count);
+        }
         return pool;
 
         static int Count(List<ExtraTerrainFeatures.Feature> l, string name) => l.Where(f => f.Name == name).Sum(f => f.Count);
@@ -86,6 +90,31 @@ sealed class ExtraRoomPool
     /// <summary>A row added tiles to the pool's tile store (+0x90): the second store a fill room's tagged slot falls
     /// back to (<c>0x141fe89e0</c>). The tiles stay when their row leaves.</summary>
     public bool HasTiles { get; private set; }
+
+    /// <summary>The tiles added to the tile store, by path (.tdt / .tst).</summary>
+    public readonly List<string> Tiles = [];
+
+    /// <summary>A feature name "(pool tile) &lt;path&gt;" puts that tile in the store (<see cref="AddTile"/>).</summary>
+    public const string PoolTile = "(pool tile) ";
+
+    /// <summary>PoE2 <c>0x141d16bb0</c> / <c>0x141d16620</c>: a tile (or tile set) added to the store (generator +0xd0).</summary>
+    public void AddTile(string path)
+    {
+        Tiles.Add(path);
+        HasTiles = true;
+        _store = null;
+    }
+
+    TileStore? _store;
+
+    /// <summary>The store of <see cref="Tiles"/> (a .tdt at weight 1 and every orientation, <c>0x141d16bb0</c> →
+    /// <c>0x141d16c30</c>; a .tst's lines), null while empty.</summary>
+    public TileStore? Store(TerrainCache files) => Tiles.Count == 0 ? null : _store ??= new TileStore(files,
+        Tiles.SelectMany(p => p.EndsWith(".tst", StringComparison.OrdinalIgnoreCase) ? files.TileList(p) : [(1, p, 0xff)]));
+
+    /// <summary><c>0x141fe89e0</c>'s second store: the tiles of the pool's store for a slot the tile set has none for.</summary>
+    public List<(TileDef Tile, int Orientation, int Weight)> Candidates(TerrainCache files, string tag, TileKey key) =>
+        Store(files)?.Candidates(tag, key) ?? [];
 
     /// <summary><c>0x141d8bba0</c>: the subgraph's share of the rows by its weight (its master's +0x152): all of them
     /// when no weight is left to share by; else rows × weight / left, plus one when <c>Next(left)</c> falls below the

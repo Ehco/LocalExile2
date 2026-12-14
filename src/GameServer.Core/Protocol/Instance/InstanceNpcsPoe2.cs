@@ -6,9 +6,9 @@ namespace GameServer.Core.Protocol.Instance;
 public static class InstanceNpcsPoe2
 {
     /// <summary>The action id of C→S 0x1a5 on an NPC or another interactive object (the client's interact action;
-    /// PoE1's 0x0266 with the top bits of PoE2's skill ids). Live 2026-11-04 a click on Una sent
-    /// <c>01A5 00 2000 C266 0400 FF 08 00001009 ...</c>.</summary>
-    public const ushort InteractSkillId = 0xc266;
+    /// the basic action Interaction, HASH16 49766 with bit 29: <see cref="ActorSkillsPoe2.BasicActionId"/>). Live
+    /// 2026-11-04 a click on Una sent <c>01A5 00 2000 C266 0400 FF 08 00001009 ...</c>.</summary>
+    public const uint InteractSkillId = ActorSkillsPoe2.BasicActionFlag | 0xc266;
 
     public const ushort TalkId = 0xa3;
 
@@ -38,6 +38,77 @@ public static class InstanceNpcsPoe2
     /// </summary>
     public static byte[] Talk(uint npcObjectId, byte mode = OpenDialogue, byte playerSlot = 0) =>
         new LoginWriter().U16(TalkId).U32(npcObjectId).U32(0).U8(0).U16(0).U8(mode).U8(playerSlot).ToArray();
+
+    public const ushort TextAudioId = 0x1f2;
+
+    /// <summary>How 0x1f2 queues its line (+0x28, the 6th argument of the instance's text audio slot <c>+0x220</c>). The
+    /// client's own GEAL calls pass these values: PlayTextAudio (<c>0x1418d3560</c>) 1, QueueTextAudio (<c>0x1418d2a50</c>)
+    /// 2. In the player <c>0x14168d460</c> (slot <c>+0x228</c>) a line with a priority (NPCTextAudio <c>_7</c>, row
+    /// +0x3a) waits for the lines playing (<c>0x14168c7a0</c>); with mode 1 (or 3) a line that would have to wait is
+    /// dropped instead (<c>0x14168dcf1</c>), with mode 2 it is queued.</summary>
+    public enum TextAudioMode : byte { Play = 1, Queue = 2 }
+
+    /// <summary>
+    /// S→C <b>0x1f2</b>: an NPC says an NPCTextAudio line (voice, speech bubble and subtitle) at an object, the server's
+    /// SendTextAudio. World group (factory <c>0x142197070</c>; vtable <c>0x143522cd8</c>, reader <c>0x1421962c0</c>): the
+    /// object header (<c>0x141f5a300</c>: u32 BE object → +0x10, u32, u8, u16), u16 BE NPCs row (+0x20, the speaker),
+    /// u16 BE NPCTextAudio row (+0x22), u32 BE delay in ms (+0x24), u8 <see cref="TextAudioMode"/> (+0x28), u8 bool
+    /// (+0x2c), u32 BE bone (+0x30).
+    /// <para>The world handler <c>0x142143b00</c> (case <c>0x142143bb1</c>: id − 0xa3 − 0xde − 0x71 = 0) looks both rows up
+    /// ("Data/Balance/NPCs.dat", row size 0xbf; NPCTextAudio, row size 0x8f at <c>0x142143d07</c>; a row past the table is
+    /// read as none) and calls the instance's slot <c>+0x220</c> (<c>0x14168e240</c> in the game's instance vtables
+    /// <c>0x1430f7228</c> / <c>0x1433b2608</c>) with (speaker, line, object, delay, mode, 0, the bool, 1, bone). Object 0
+    /// plays the line without an object; an object the client does not have yet is kept with the delay ÷ 1000 until it
+    /// is created (the handler's list at instance +0x878). The bone is the hash of a bone of the object's
+    /// ClientAnimationController (<c>0x14286f260</c>); 0 plays the line at the object itself. The bool is the client's
+    /// interrupt (<c>0x14168d765</c> → <c>0x14168ca70</c>: lines of a lower priority playing are faded out); the
+    /// client's own PlayTextAudio and QueueTextAudio pass 0. The player (<c>0x14168d460</c>) rolls the row's chance
+    /// (<c>_14</c>, +0x7a, percent), drops a line whose Id it keeps from an earlier play (<c>0x14168d5b4</c>, the list at
+    /// +0x1328), and keeps the Id for the row's <c>_8</c> ms (+0x3e, <c>0x14168dbb5</c>; the barks' 100000): a repeat
+    /// within that time is not played.</para>
+    /// </summary>
+    public static byte[] TextAudio(uint objectId, ushort npcRow, ushort textAudioRow, uint delayMs = 0,
+        TextAudioMode mode = TextAudioMode.Play, bool interrupt = false, uint bone = 0) =>
+        new LoginWriter().U16(TextAudioId).U32(objectId).U32(0).U8(0).U16(0)
+            .U16(npcRow).U16(textAudioRow).U32(delayMs).U8((byte)mode).U8((byte)(interrupt ? 1 : 0)).U32(bone).ToArray();
+
+    public const ushort VendorDialogueId = 0x2e5;
+
+    /// <summary>The vendor event a vendor line answers: NPCVendorDialogueConditions column <c>_5</c> (build 26744644: 0
+    /// the Buy rows, 1 DefaultSell / SellHeadhunter, 2 ShopOpen, 3 ShopClose, 4 ShopCloseNoPurchase, 5 ExpeditionTake*,
+    /// 7 BuybackGeneric).</summary>
+    public enum VendorEvent : ushort { Buy = 0, Sell = 1, ShopOpen = 2, ShopClose = 3, ShopCloseNoPurchase = 4, ExpeditionTake = 5, Buyback = 7 }
+
+    /// <summary>
+    /// S→C <b>0x2e5</b>: a vendor says its line for an event (instance factory case, class 0x20, vtable <c>0x143521528</c>,
+    /// reader <c>0x14217aff0</c>): u8 route (+0x10), u16 BE <see cref="VendorEvent"/> (+0x18), u32 BE NPC object (+0x1c).
+    /// The per-player dispatcher <c>0x1421160a0</c> (case <c>0x14211a41e</c>) looks the object up (0: the NPC in dialogue,
+    /// <c>+0x81d8</c>) and calls the instance's slot <c>+0x230</c> (<c>0x14168e570</c>), which picks the NPC's
+    /// NPCVendorDialogue row for the event (<c>0x1416992e0</c>, table loader <c>0x141683d80</c>) and plays its NPCTextAudio
+    /// through slot <c>+0x220</c>. The client plays the open (kind 2, the vendor window <c>0x140612f30</c>), close (3/4,
+    /// <c>0x140613160</c>) and buy (0, with the item, <c>0x14064f640</c>) lines itself; no client code passes Sell or
+    /// Buyback, so those are the server's.
+    /// </summary>
+    public static byte[] VendorDialogue(uint npcObjectId, VendorEvent kind) =>
+        new LoginWriter().U16(VendorDialogueId).U8(0).U16((ushort)kind).U32(npcObjectId).ToArray();
+
+    public const ushort QuestRewardWindowId = 0xa8;
+
+    /// <summary>
+    /// S→C 0xa8 (wave 102; main factory case <c>0x142180efa</c>, class vtable <c>0x143520e38</c>, reader <c>0x1421662e0</c>):
+    /// the quest reward window, PoE1's 0x87 with the route byte. u8 route (+0x10), u32 BE the reward inventory (+0x18),
+    /// u16 BE the QuestRewardOffers row, bit 15 split off into a flag (+0x1e; the row & 0x7fff → +0x1c). The local
+    /// player's dispatcher (<c>0x1421160a0</c>, case <c>0x142116d6a</c>) sets the dialogue state +0x81d0 to 2, calls the
+    /// listeners at +0x12d0 with the inventory and the row, and plays "FourQuestReward" (UTF-16 at <c>0x14351dbd8</c>).
+    /// As PoE1's, the inventory (manager 1) is created first with the choices (0xdf, 0xde); the pick is taken to come back
+    /// as PoE1's did, the shop's buy (C→S 0xa9, or 0xad with Ctrl). Not 0xa6 (same layout, shared class
+    /// <c>0x1434fb900</c>; its dispatcher case is the default). Not seen live.
+    /// </summary>
+    public static byte[] QuestRewardWindow(uint inventoryId, ushort offerRow, bool flag = false) =>
+        new LoginWriter().U16(QuestRewardWindowId).U8(0).U32(inventoryId).U16((ushort)((offerRow & 0x7fff) | (flag ? 0x8000 : 0))).ToArray();
+
+    /// <summary>The reward window's inventory (manager 1), as PoE1's 0x600, apart from the shop tabs.</summary>
+    public const uint RewardInventoryId = 0x600;
 
     public const ushort ShopWindowId = 0xaf;
 

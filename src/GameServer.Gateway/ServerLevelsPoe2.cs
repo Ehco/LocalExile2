@@ -36,6 +36,22 @@ sealed class ServerLevelsPoe2
         /// <summary>The rooms' named points of the generated level (a boss room's "mapboss", wave 75); a capture has
         /// none of its own, the generation's are added when the boss framework asks (<see cref="WithPoints"/>).</summary>
         public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
+
+        /// <summary>The generated level's rooms' "uniqueXN" tags (room path → "A1" …): Ogham Manor's stairs pair by letter
+        /// into in-area ways (Poe2InAreaExits, wave 86). A capture takes its generation's, as for the entrances.</summary>
+        public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>Room path → the area its several "entranceK" descriptions agree on (wave 88's entrance sets; wave 90,
+        /// only with Game_POE2_LATER_ACTS=1, <see cref="Destinations"/>).</summary>
+        public IReadOnlyDictionary<string, string> RoomDestinations { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The Act 1 quest objects the generated level's tiles place (Poe2Level.QuestTiles, wave 102); a capture
+        /// takes its generation's with the points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> QuestTiles { get; init; } = [];
+
+        /// <summary>The NPCs the generated level's tiles place (Poe2Level.TileNpcs: the Act 1 story glyphs no room line
+        /// places); a capture takes its generation's with the points (<see cref="WithPoints"/>).</summary>
+        public IReadOnlyList<Poe2Areas.PlacedObject> TileNpcs { get; init; } = [];
     }
 
     /// <summary>The area's data with the generated level's room points (the boss framework, wave 75): a generated
@@ -45,7 +61,18 @@ sealed class ServerLevelsPoe2
     {
         if (data.Points.Count > 0 || data.Source != "capture" || Policy == Mode.Off) return data;
         if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
-        return data with { Points = level.Points };
+        return data with { Points = level.Points, QuestTiles = [.. level.QuestTiles.Select(ToArea)], TileNpcs = [.. level.TileNpcs.Select(ToArea)] };
+    }
+
+    /// <summary>A captured area's objects with their room lines' fixed heights, from its generation at the same seed
+    /// (Poe2Areas.WithHeights; a capture records none): the Grelwood's Hooded One hangs 192 units up the Tree of Souls
+    /// (tree_of_souls.arm). Unchanged when the generation is off, fails or differs in size, or when the area is
+    /// generated already (its objects carry their heights).</summary>
+    public async Task<AreaData> WithHeights(AreaData data, string area, uint seed)
+    {
+        if (data.Source != "capture" || data.Objects is null || Policy == Mode.Off) return data;
+        if (await Generated(area, seed) is not { } level || level.Width != data.Width || level.Height != data.Height) return data;
+        return data with { Objects = Poe2Areas.WithHeights(data.Objects, [.. level.Objects.Select(ToArea)]) };
     }
 
     public const int Kept = 8;
@@ -83,7 +110,7 @@ sealed class ServerLevelsPoe2
         var oodle = new NodeOodleDecoder("node", Path.GetFullPath(Path.Combine("Tools", "ooz", "ooz_worker.mjs")));
         var fs = GameFileSystem.OpenBundles(Bundles, oodle);
         byte[]? Read(string path) => fs.TryReadFile(path, out var d) ? d : null;
-        return (new TerrainCache(Read), Read);
+        return (new TerrainCache(Read) { Poe2 = true }, Read);
     });
 
     static Poe2Level GenerateFromGameFiles(string area, uint seed) => Poe2Level.Generate(GameFiles.Value.Files, GameFiles.Value.Read, area, seed);
@@ -136,10 +163,15 @@ sealed class ServerLevelsPoe2
             // The generation failed: the capture, if any, still serves.
         }
         var entrances = _none;
+        IReadOnlyDictionary<string, string> roomTags = new Dictionary<string, string>();
+        IReadOnlyDictionary<string, string> roomDestinations = new Dictionary<string, string>();
         if (Policy != Mode.Off && objects is not null && Poe2Areas.ById(area) is { } known && !Poe2Areas.ExitsRuled(known, objects)
             && await Generated(area, seed) is { } forExits)
-            entrances = Entrances(forExits);
-        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances);
+        {
+            (entrances, roomTags) = (Entrances(forExits), forExits.RoomTags);
+            roomDestinations = Destinations(forExits);
+        }
+        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances) { RoomTags = roomTags, RoomDestinations = roomDestinations };
     }
 
     IReadOnlyList<Poe2Areas.PlacedObject>? LoadObjects(string area, uint seed)
@@ -153,9 +185,27 @@ sealed class ServerLevelsPoe2
     }
 
     internal static AreaData From(Poe2Level level) =>
-        new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level)) { Points = level.Points };
+        new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
+        {
+            Points = level.Points, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
+            TileNpcs = [.. level.TileNpcs.Select(ToArea)],
+        };
 
-    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
+    /// <summary>The rooms of <paramref name="level"/> whose entrance sets name one area (Poe2Exits.Destination over the
+    /// area's connections), by room path; none unless Game_POE2_LATER_ACTS=1 (Act 1 keeps its rules, wave 90).</summary>
+    internal static IReadOnlyDictionary<string, string> Destinations(Poe2Level level)
+    {
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!GameServer.Core.World.Poe2Travel.Enabled || Poe2Areas.ById(level.Area) is not { } area) return found;
+        foreach (var (room, set) in level.EntranceSets)
+            if (Poe2Exits.Destination(set, area.Connections) is { } to) found[room] = to;
+        return found;
+    }
+
+    /// <summary>A file of PoE2's game files (opened on first use), for the tables wave 90 reads (Poe2Campaign).</summary>
+    internal static byte[]? ReadGameFile(string path) => GameFiles.Value.Read(path);
+
+    internal static Poe2Areas.PlacedObject ToArea(Poe2PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation, o.Height);
 
     static Poe2PlacedObject ToData(Poe2Areas.PlacedObject o) => new(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation);
 

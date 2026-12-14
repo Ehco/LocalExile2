@@ -86,6 +86,10 @@ public sealed partial class InstanceSessionPoe2
         };
     }
     private Poe2Items.ItemType? OffHand => WornType(Poe2Equipment.OffRow(_weaponSet));
+
+    // The off hand with its own weapon values (as MainHand): what a dual-wielded attack is timed with (its attack
+    // speed), null for an empty off hand. A shield or a focus has no weapon values (Poe2StartingSkills.OffHandStats).
+    private Poe2Items.ItemType? OffHandWeapon => EffectiveWeapon(Poe2Equipment.OffRow(_weaponSet));
     private Poe2Inventory MainHandInventory => Equipment[Poe2Equipment.MainRow(_weaponSet)];
 
     // The rows whose items count now: every equipment row but the inactive weapon set's.
@@ -121,7 +125,7 @@ public sealed partial class InstanceSessionPoe2
             && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
         var sheet = CurrentSheet();
-        var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand);
+        var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon);
         var replaced = new HashSet<uint>([.. sheet.Stats.Select(s => s.Key), .. HandKeys, .. DefenceKeys]);
         _player = _player with
         {
@@ -153,13 +157,14 @@ public sealed partial class InstanceSessionPoe2
             && (SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))).ToList() : [];
         if (empty) _lookRows = [.. Poe2Equipment.Rows.Where(row => WornType(row) is not null)];
         // In an update (`empty`) the hands go out only with SendHandLooks (see above).
-        return
+        // Dressed in the worn cosmetics when they are drawn (wave 94, InstanceSessionPoe2.CosmeticLooks.cs).
+        return DressLooks(
         [
             .. emptied.Select(row => VisibleItem.Empty(Poe2Equipment.VisualSlot(row))),
             .. Poe2Equipment.Rows.Where(row => !empty || SendHandLooks || row is not (Poe2Equipment.Weapon1Row or Poe2Equipment.Offhand1Row))
                 .Select(row => WornType(row) is { } type ? Poe2Equipment.Visible(type, row) : null)
                 .Where(v => v is not null).Select(v => v!),
-        ];
+        ], update: empty);
     }
 
     // The rows the client's model last showed an item in.
@@ -199,7 +204,8 @@ public sealed partial class InstanceSessionPoe2
     // The stat keys a main hand's values use, and the defences: an update after an equipment change sends each, 0 for one
     // the new equipment no longer gives.
     private static readonly uint[] HandKeys =
-        [.. Poe2StartingSkills.WeaponStats(1, 1, 1000, 1).Select(s => s.Key), Poe2StartingSkills.MainHandWeaponType];
+        [.. Poe2StartingSkills.WeaponStats(1, 1, 1000, 1).Select(s => s.Key), Poe2StartingSkills.MainHandTotalBaseAttackDurationMs,
+            Poe2StartingSkills.MainHandWeaponType, .. Poe2StartingSkills.OffHandKeys];
     private static readonly uint[] DefenceKeys = [Poe2CharacterStats.Armour, Poe2CharacterStats.EvasionRating, Poe2CharacterStats.MaximumEnergyShield,
         BaseSpiritKey];
 
@@ -208,7 +214,7 @@ public sealed partial class InstanceSessionPoe2
     // (InstanceGemsPoe2.Skill), and any other skill as it is.
     private IReadOnlyList<GrantedSkillPoe2> HandSkills()
     {
-        var starting = Poe2StartingSkills.For(ClassRow, MainHand);
+        var starting = Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon);
         var hand = InstanceGemsPoe2.HandOf(starting);
         var startingIds = new HashSet<uint> { Poe2StartingSkills.PunchId, Poe2StartingSkills.DodgeRollId, Poe2StartingSkills.WeaponAttackId,
             Poe2StartingSkills.WeaponGrantedSkillId };
@@ -223,11 +229,13 @@ public sealed partial class InstanceSessionPoe2
     // An item went into or out of an equipment row: the Actor's hands (0x324), the skills whose record changed (an Actor
     // update removing them, then one adding them again: an update's removals run after its additions, 0x14219bbd0), what
     // the model wears with every skill's weapon check run again (0x2f9 to Inventories), the skill bar's entries for the
-    // changed skills (0x66 merge), and the stats (0x1d3, with the energy shield pool when its maximum moved).
+    // changed skills (0x66: a merge, or the full list for a new one), and the stats (0x1d3, with the energy shield pool
+    // when its maximum moved).
     private IReadOnlyList<byte[]> EquipmentChanged()
     {
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
         // armour change sent a skill removal and addition too, and the client stopped on "Buffer Underflow".)
+        ForgetCombatStats();   // wave 104
         var hands = EquippedHands();
         if (hands == _handsWorn)
         {
@@ -261,7 +269,8 @@ public sealed partial class InstanceSessionPoe2
         if (SendEquipmentLook) messages.Add(InstanceEquipmentPoe2.Worn(PlayerId, WornLooks(empty: true, hands: true), [.. _clientSkills.Order()]));
         // A skill that is gone keeps its place on the skill bar (the client keeps the skill, greyed): the wand's Chaos Bolt
         // was missing from the bar after the wand came off and went back on (live 2026-11-29).
-        if (changed.Count > 0) messages.Add(InstanceProtocolPoe2.SkillList([.. changed.Select(s => (s.Id, SlotMask(s.Id)))], merge: true));
+        // A skill new to the client's list (the first time a weapon's skill comes) needs the full list (SkillListUpdate).
+        if (changed.Count > 0) messages.Add(SkillListUpdate(changed.Select(s => s.Id)));
         messages.AddRange(EquipmentStatsMessages());
         return messages;
     }
@@ -293,11 +302,14 @@ public sealed partial class InstanceSessionPoe2
     {
         if (set >= Poe2Equipment.WeaponSets || set == _weaponSet)
             return [InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, _weaponSet), InstanceEquipmentPoe2.WeaponSetAnswered()];
+        NoteWeaponSetPassives();   // wave 101
         _weaponSet = set;
         _player = _player with { WeaponSet = set };
         _onWeaponSet?.Invoke(set);
+        if (measure is not null) MeasureLoadout();
         var messages = new List<byte[]> { InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, set) };
         messages.AddRange(EquipmentChanged());
+        messages.AddRange(WeaponSetPassiveStats());
         messages.Add(InstanceEquipmentPoe2.WeaponSetAnswered());
         return messages;
     }
@@ -310,7 +322,7 @@ public sealed partial class InstanceSessionPoe2
         var sheet = CurrentSheet();
         var stats = new Dictionary<uint, int>();
         foreach (uint key in HandKeys.Concat(DefenceKeys)) stats[key] = 0;
-        foreach (var (key, value) in sheet.Stats.Concat(Poe2StartingSkills.MainHandStats(ClassRow, MainHand))) stats[key] = value;
+        foreach (var (key, value) in sheet.Stats.Concat(Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon))) stats[key] = value;
         _player = _player with { Stats = [.. (_player.Stats ?? []).Where(s => !stats.ContainsKey(s.Key)), .. stats.Where(s => s.Value != 0).Select(s => (s.Key, s.Value))] };
         // The worn mods' life and mana move the maximums as a passive does (not refilled; wave 42).
         (_maximumLife, _maximumMana) = (sheet.MaximumLife, sheet.MaximumMana);
@@ -335,7 +347,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The Spirit pool as SpiritMaximum computes it, for callers that already hold the lock.
-    private int SpiritMaximumUnlocked() => BonusSpirit + (_player.Stats ?? []).Where(s => s.Key is BaseSpiritKey or SpiritKey).Sum(s => s.Value);
+    private int SpiritMaximumUnlocked() => BonusSpirit + (_player.Stats ?? []).Where(s => s.Key == BaseSpiritKey || s.Key == SpiritKey).Sum(s => s.Value);
 
     private static bool SameRecord(GrantedSkillPoe2 a, GrantedSkillPoe2 b)
     {

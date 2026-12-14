@@ -22,11 +22,14 @@ public static class Poe2Monsters
     /// entry] (wave 23).</param>
     /// <param name="AttackMinion">That effect has a GrantedEffects MinionType: its skill record carries the minion list.</param>
     /// <param name="Ranged">Its projectile skill, when it has one (wave 45).</param>
+    /// <param name="ModelSizeMultiplier">MonsterVarieties ModelSizeMultiplier (percent, +0x74): the actor's scale, which the
+    /// Monster component writes to the Positioned data (0x141da101e) and the melee range and swing offsets scale by
+    /// (Poe2AnimationClock.MeleeRange). 100 when the file predates it.</param>
     public sealed record Variety(string Id, ushort Row, string[] Components, string[]? SharedStates = null,
         string? Name = null, int LifeMultiplier = 100, int DamageMultiplier = 100, int ExperienceMultiplier = 100,
         int AttackSpeed = 0, int MinimumAttackDistance = 0, int MaximumAttackDistance = 0, int MovementSpeed = 0,
         int ObjectSize = 0, int MaxAgroRange = 0, int DamageSpread = 20, int AttackEffect = -1, int[][]? AttackLevels = null,
-        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null);
+        int ContactMs = 0, bool AttackMinion = false, RangedSkill? Ranged = null, int ModelSizeMultiplier = 100);
 
     /// <summary>A variety's monster projectile skill (ActiveSkills monster_projectile_*, wave 45), as
     /// monster_varieties.py writes it.</summary>
@@ -38,12 +41,16 @@ public static class Poe2Monsters
     /// <param name="Minion">The effect has a MinionType.</param>
     /// <param name="ReleaseMs">When the shot leaves (ms into the attack: the "contact" event of the clip the client plays
     /// for the effect's Animation), 0 when not known.</param>
+    /// <param name="UseTarget">The Projectiles row's UseTargetLocation (null in a file written before it).</param>
     public sealed record RangedSkill(int Effect, int[][] Levels, string Projectile, int Speed, int Radius,
-        int ActionDistance = 0, bool Minion = false, int ReleaseMs = 0);
+        int ActionDistance = 0, bool Minion = false, int ReleaseMs = 0, bool? UseTarget = null);
 
     /// <summary>The projectile a ranged attack flies: its Projectiles Id, speed in cells per second and how near its line
-    /// the target must be to be struck (cells: the row's CollisionRadius plus <see cref="ShotSlack"/>).</summary>
-    public sealed record ShotProjectile(string Id, double CellsPerSecond, double Width);
+    /// the target must be to be struck (cells: the row's CollisionRadius plus <see cref="ShotSlack"/>; the earlier test,
+    /// <c>Game_POE2_MONSTER_PROJECTILE_FLIGHT=0</c>). <paramref name="Volley"/> is how the client fires and flies it
+    /// (<see cref="Poe2MonsterVolley"/>: the count, the release, the fan, the range, the cell steps and the touch with the
+    /// row's CollisionRadius); null for a shot whose row is not known (a boss script's own).</summary>
+    public sealed record ShotProjectile(string Id, double CellsPerSecond, double Width, Poe2MonsterVolley? Volley = null);
 
     /// <summary>Cells added to a projectile's CollisionRadius for the player's body and the estimates' error (the
     /// player's Chaos Bolt needed 4 in all, live 2026-11-29).</summary>
@@ -93,7 +100,10 @@ public static class Poe2Monsters
         if (v.Ranged is not { } r) return null;
         int range = Math.Max(1, (int)Math.Round(BaseShotCells * (100 + r.ActionDistance) / 100.0));
         if (HitOf(v, level, r.Levels, range, r.ReleaseMs) is not { } a) return null;
-        var projectile = new ShotProjectile(r.Projectile, r.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, r.Radius) + ShotSlack);
+        // The record of a monster without a kit carries no stat set (Poe2SkillRecordStats is the kits' and bosses'), so
+        // its volley is the plain one: one projectile, the default fan, no contact flags.
+        var projectile = new ShotProjectile(r.Projectile, r.Speed / InstanceSessionPoe2.UnitsPerCell, Math.Max(0, r.Radius) + ShotSlack,
+            Poe2MonsterVolley.Of(null, null, null, r.Speed, r.Radius, r.UseTarget));
         uint id = v.AttackLevels is { Length: > 0 } && level is not null ? ActorSkillsPoe2.FirstSkillId + 1 : ActorSkillsPoe2.FirstSkillId;
         return a with { Minion = r.Minion, Projectile = projectile, SkillId = id };
     }
@@ -138,6 +148,18 @@ public static class Poe2Monsters
     }
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+    /// <summary>The later acts' varieties (wave 99: `POE2_LATER_ACTS=1 monster_varieties.py`, a superset of
+    /// <see cref="DefaultPath"/> written apart), read only with Game_POE2_LATER_ACTS=1.</summary>
+    public const string LaterPath = "data/poe2/monster-varieties-later.json";
+
+    /// <summary>Act 1's varieties with the later file's added; Act 1's row wins for an Id both have.</summary>
+    public static IReadOnlyDictionary<string, Variety> WithLater(IReadOnlyDictionary<string, Variety> act1, IReadOnlyDictionary<string, Variety> later)
+    {
+        var merged = new Dictionary<string, Variety>(act1, StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, v) in later) merged.TryAdd(id, v);
+        return merged;
+    }
 
     /// <summary>The captured objects that are monster varieties the server can write, at <paramref name="level"/>, with
     /// their life from <paramref name="levels"/>; one note per monster left out.</summary>

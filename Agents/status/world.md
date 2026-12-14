@@ -149,8 +149,51 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [re/011](../docs/re/011-level-generation.md).
 - PoE2: the other 13 Act 1 areas generate at seed 1 and are served without a capture, but are not checked against a
   live trace; lit checkpoints and waypoints are saved per character (not seen live since the fix); chests and
-  breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours).
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79.
+  breakables are behind `Game_POE2_CHESTS=1` (opening seen live, amounts are ours); the opening is S→C `0x1e4`, which
+  plays the open or shatter animation (decoded from the client, not seen live yet: the earlier re-creation showed the
+  broken figurine with no animation).
+  Not seen live: the current checkpoint (S→C `0x6b`, behind `Game_POE2_CHECKPOINT_CURRENT=1`) is saved; checkpoint
+  travel the client's way (the destination list S→C wire `0x355`, a click on a lit checkpoint opening the area map with
+  `0x98` kind `0x2a`, the map's pick C→S wire `0x356` answered with a teleport beside it while standing at a lit
+  checkpoint); Resurrect at Checkpoint uses the current one, checkpoints block the walk estimate, and Ogham Manor's
+  in-area stairs move the player within the area.
+  `lg.ps1 poe2 census` runs the generator over all 436 WorldAreas rows with topologies: 417 generate (Acts 1–4,
+  interludes, world maps, endgame maps, hideouts), with the league feature rolls, `MatchAllTileKeys`, `required=`,
+  dungeon edges of several priorities, quoted FileGroups and the EndgameMaps check ported; only Act 1's four captured
+  areas are checked.
+  Acts 2–4 and the interludes are served behind `Game_POE2_LATER_ACTS=1` (not seen live): 88 areas from WorldAreas,
+  84 of them generating at seed 1; exits by entrance sets and "entranceK" points, arrivals without an exit back, the
+  Act 2 caravan's stop travel (C→S `0x143`) and way out, travel from a town to its connections (`0x5b`), and an area
+  that does not generate sends the player to a town.
+  With the same switch the later towns get their NPCs, vendors and objects from `server-objects-later.json`
+  (`Game_POE2_LATER_OBJECTS`, default `live`), the later areas their varieties and packs, the caravan's 26
+  ExitTransition objects are mapped to its connections, and a stop's travel sets the stop's quest flag.
+  The endgame is served behind `Game_POE2_ENDGAME=1` (not seen live): The Ziggurat Refuge, a server-side Atlas with
+  saved progress, waystone runs (area level, quantity, rarity, pack size, magic and rare packs) with 6 portals, and
+  completion by the map boss or the rares.
+  The town portal (not seen live; on unless `Game_POE2_TOWN_PORTAL=0`): the HUD's "Create a Portal to Town" (C→S
+  `0xd0`) or a Portal Scroll casts BasicTownPortal and opens a MultiplexPortal beside the player, listed in S→C `0xb2`,
+  to the act's town; the town shows the portal back at its TownPortal marker; both ways travel, the way back into the
+  same instance at the portal, which then closes. One portal per character, none from a town.
+  Every C→S message of the live logs is named and framed; client error reports are logged, Exit to Character
+  Selection closes the connection, and flasks refill in town.
+  Every S→C message the server builds matches its client reader; the passive tree's alternative Choose / Confirm are
+  framed at their real ids, and the "Buffer Underflow" reports of 2026-11-29 were a misrouted `0x2f9`, fixed since.
+  The Salvage Bench's `0x7a` and window close (code `0x36e`, wire `0x371`) are framed too (wave 106), and the quest
+  reward window is S→C `0xa8` (wave 102).
+  The catalogue is [poe2-client-messages.md](../docs/poe2-client-messages.md).
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93, 99, 100, 102, 103, 105, 106, and
+  "Town portal".
+- PoE2 lockstep frames (not seen live; on unless `Game_POE2_PRECISE_FRAMES=0`): each frame is as long as the time it
+  covers (S→C `0x2f5` before its `0x2f4` when the length changes), the answers to a client message go in a 1 ms frame
+  of their own at once, and the player's timed work (a release, its hits, a held skill's next cast, a waiting use) runs
+  at its time instead of at the next 33 ms beat (`Game_POE2_PLAYER_DUE`).
+  Measured on the 2026-12-01 session: the player's `0x1c8` was applied by the client a median 24 ms after it was sent
+  (7 ms when sent on the beat), and the player's releases and hits ran a median 16–17 ms after their time; replayed
+  with the frame ended at once, 25 → 7 ms.
+  The monsters stay on the beat.
+  Code: `Poe2FrameClock.cs`, `InstanceSessionPoe2.FrameSync.cs`, `Program.Poe2Frames.cs`.
+  Docs: [poe2-hit-latency.md](../docs/poe2-hit-latency.md).
 
 ## Not working yet
 

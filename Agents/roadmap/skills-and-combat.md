@@ -13,6 +13,8 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
 
 ## 3. Gameplay
 
+- Capture fresh PoE2 client pool updates during a measured encounter, then compare the double application of Controlled Destruction against an independent reference. The field-level gaps and exact capture commands are in the [combat measurement handoff](../../scripts/dev/combat-measure/handoff.json).
+
 - **Fortification extensions:** the hit-generated system is implemented and native-verified separately from Behemoth.
   Other conditional sources, permanent grants and specialised monster ailment thresholds remain separate work.
   See [Fortification](../docs/game/fortification.md).
@@ -33,13 +35,45 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
 ### PoE2: ground effects and skill feedback (Steam build 26744644)
 
 - **Known:** PoE2 skills, supports, curses and minions run on the server (PORTING-POE2.md waves 61–64, 46 follow-up).
-  Buffs are shown with S→C `0x1eb`; the removal `0x1ec` is placed by adjacency only (medium confidence).
-  Ground effects (Flame Wall, Firestorm, burning or chilled ground, boss telegraphs) exist only on the server.
-- **Start:** the PoE2 GroundEffect reader (not traced on this build); the skill bar cooldown (likely the skill
-  record's third u32 with the cooldown and the stat `virtual_total_cooldown_count`, key `0x437e`); skill charges;
-  the client's own on/off message for persistent Spirit skills (today they switch on by themselves).
+  Buffs are shown with S→C `0x1eb` and removed with `0x1ec` (the Buffs component's cases, traced); a buff whose
+  client implementation reads `0x1eb`'s trailing list is sent only with that list (Contagion's, behind
+  `Game_POE2_CONTAGION_DEBUFF=1`; PORTING-POE2.md "Contagion crash").
+  The GroundEffect component is decoded and the grounds run server-side, off by default (wave 81); cooldowns and
+  stored uses go in the skill record (wave 83); held skills follow the client's continuations (wave 84).
+  None of these is seen live.
+- **Start:** the live checks of waves 81, 83, 84, 92 and 95 (the ground object drawn with
+  `Game_POE2_GROUND_OBJECTS=1`, the bar's sweep, a held Chaos Bolt, the player's ailment buffs, charges from Killing
+  Palm and whether the client drops them on death), and the dodge roll's (PORTING-POE2.md "Dodge roll", To check live).
+  The dodge roll's avoidable hits (`base_skill_can_be_avoided_by_dodge_roll` in the dodge window, 0–0.5285 s).
+  Grounds: the player's chill, shock and slows (tar, oil, quicksand), consecrated ground, the attack skills' and
+  supports' grounds, the component update (slot 22).
+  The charge sources left (armour break itself, parry, block, perfect timing, combo, critical hits) and the per-skill
+  effects of consumed charges; the chill's slow on the server's walk estimate (wave 92).
+  The end of a lockstep channel on release (the S→C `0x1ca` layout) and combo stages (Whirling Slash, Tempest Bell).
+  Player stun from monster hits (`Game_POE2_STUN=1`), checked live.
+  The mana pool index of `0x1cf`: the code sends 1, which the Life handler `0x141d9c120` confirms (wave 93); check
+  that mana updates land on the mana globe.
+  The client's own on/off message for persistent Spirit skills (today they switch on by themselves).
+  The early skills' hit shapes left as ours (PORTING-POE2.md, "The early skills' hit shapes"): the Projectiles row of
+  a skill whose row is not named after it (Essence Drain, Stormcaller Arrow, Snipe, Freezing Salvo, the crossbow
+  shots: find where the client's skill metadata names it), the grenades' ballistic arc and bounces, Escape Shot's
+  ground arrow, the slams' centres and Rolling Slam's roll, Lightning Spear's split, Stormcaller's bolt, Twister's
+  wander; the attack projectiles still sample their line instead of stepping its cells. First live check: a Spark at
+  the player's own feet and one at a monster in melee range (`Game_POE2_OWN_CELL_AIM`).
 - **Done when:** ground effects draw on the client, the skill bar shows cooldowns and charges, buffs end on screen,
   and persistent skills toggle as in the official game.
+
+### PoE2: hit and defence rules (Steam build 26744644)
+
+- **Known:** accuracy, crits, armour, evasion, block, resistances with the act penalties, penetration, regeneration
+  and leech follow PoE2's rules behind `Game_POE2_COMBAT_RULES=1` (PORTING-POE2.md wave 104), not seen live; the
+  passives' increased damage is behind `Game_POE2_PASSIVE_DAMAGE=1` (wave 101).
+- **Start:** wave 104's live checks (a miss or an evade in `0x1cd`, the panel's resistances, the 4 s ES delay).
+  The passives' and items' added and more damage on attacks; conversion and gain as per type; spell crits; monster
+  crits (+30 %); deflection; armour against elemental damage (`armour_%_applies_to_*`); the monster ailment threshold
+  from DefaultMonsterStats; the ailment durations on monsters (the data says 8 s chill and shock); accuracy, evasion and
+  armour per monster variety; then the 50 % monster damage scale removed.
+- **Done when:** the player's hits and the monsters' hits on the player resolve as in the official game.
 
 ### The player's real stats
 

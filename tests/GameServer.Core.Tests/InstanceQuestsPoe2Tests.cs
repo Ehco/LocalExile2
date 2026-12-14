@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -31,8 +32,10 @@ public class InstanceQuestsPoe2Tests
 
         Assert.Equal(PlayerObjectPoe2.BlobLength, none.Length);
         Assert.Equal(PlayerObjectPoe2.BlobLength + 2 * 9, withFlags.Length);
-        // Player: u32 name count 0, u8 class, u32 experience, u32, u32, u16, u16, then the first set.
-        int at = PlayerObjectPoe2.PlayerOffset + 4 + 1 + 4 + 12;
+        // 1.0 adds a u64 before the first set as well as a short pool in Life.
+        int at = Poe2Build.Is100 ? 207 : 185;
+        Assert.Equal(PlayerObjectPoe2.PlayerOffset + 4 + 1 + 4 + 12 + (Poe2Build.Is100 ? 8 : 0), at);
+        Assert.Equal(none[..at], withFlags[..at]);
         Assert.Equal("0000" + "0000", Convert.ToHexString(none[at..(at + 4)]));
         Assert.Equal("0200" + "00" + "0200000000000000" + "2D" + "0004000000000000" + "0000",
             Convert.ToHexString(withFlags[at..(at + 2 + 18 + 2)]));

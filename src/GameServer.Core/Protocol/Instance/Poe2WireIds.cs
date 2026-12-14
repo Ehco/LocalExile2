@@ -21,15 +21,30 @@ public sealed class Poe2WireIds
     /// the three sit below 0x2f1 is not known: no id of 0x2e9–0x2f0 is used.</summary>
     public static readonly Poe2WireIds Client055f = new([(0x2f1, 3)]);
 
+    /// <summary>PoE2 1.0.0 (Steam build 27347227): the readers' fingerprints (111 of 116 unchanged), the shape of the
+    /// messages sent here (0x5a → 0x65, 0xe8 → 0xf6, 0x14a → 0x15c, 0x14e → 0x160, 0x2db → 0x2fc) and what the client
+    /// sends on entering (0xbc, 0x13d, 0x14c, 0x17a, 0x23d, 0x357). Where a shift starts between two known ids is a guess (0xa3 is 13 higher, seen live):
+    /// 0x10b, 0x230, 0x2bb and 0x340 are (logs/diag/comprobar.py runs the client's readers on the
+    /// server's messages: all the ids sent consume their whole body). The buy 0xa9 came as 0xb8: two ids were added before
+    /// it and the two after 0xaa, 0xab and 0xac, are gone (0xad is 13 higher again).</summary>
+    public static readonly Poe2WireIds Client100 = new([(0x0e, 5), (0x55, 11), (0x96, 12), (0xa2, 13), (0xa9, 15), (0xad, 13), (0xe8, 14), (0x10b, 18),
+        (0x1c9, 19), (0x1d8, 21), (0x1fc, 24), (0x1ff, 25), (0x221, 27), (0x230, 28), (0x26f, 32), (0x2bb, 33), (0x2f1, 36), (0x30e, 38),
+        (0x316, 39), (0x318, 45), (0x340, 47)], removed: [0xab, 0xac]);
+
     private readonly (ushort From, int Delta)[] _shifts;
 
-    public Poe2WireIds(IEnumerable<(ushort From, int Delta)> shifts)
+    private readonly ushort[] _removed;
+
+    public Poe2WireIds(IEnumerable<(ushort From, int Delta)> shifts) : this(shifts, []) { }
+
+    private Poe2WireIds(IEnumerable<(ushort From, int Delta)> shifts, ushort[] removed)
     {
+        _removed = removed;
         _shifts = [.. shifts.OrderBy(s => s.From)];
         for (int i = 0; i < _shifts.Length; i++)
         {
             int previous = i == 0 ? 0 : _shifts[i - 1].Delta;
-            if (_shifts[i].Delta < previous || (i > 0 && _shifts[i].From == _shifts[i - 1].From))
+            if ((_shifts[i].Delta < previous && removed.Length == 0) || (i > 0 && _shifts[i].From == _shifts[i - 1].From))
                 throw new ArgumentException("id shifts must grow with the id: an update only inserts ids", nameof(shifts));
         }
     }
@@ -47,13 +62,15 @@ public sealed class Poe2WireIds
     /// <summary>The id the client knows this message by.</summary>
     public ushort ToWire(ushort id)
     {
+        if (_removed.AsSpan().Contains(id))
+            throw new ArgumentOutOfRangeException(nameof(id), $"Message 0x{id:x} was removed in this build.");
         int delta = 0;
         foreach (var (from, shift) in _shifts)
         {
             if (id < from) break;
             delta = shift;
         }
-        return (ushort)(id + delta);
+        return checked((ushort)(id + delta));
     }
 
     /// <summary>The code's id for a client id; false for an id the update added, which the code has no number for.</summary>
@@ -63,7 +80,7 @@ public sealed class Poe2WireIds
         for (int i = 0; i <= _shifts.Length; i++)
         {
             int end = i < _shifts.Length ? _shifts[i].From : 0x10000;
-            if (wire - delta >= from && wire - delta < end)
+            if (wire - delta >= from && wire - delta < end && !_removed.AsSpan().Contains((ushort)(wire - delta)))
             {
                 id = (ushort)(wire - delta);
                 return true;

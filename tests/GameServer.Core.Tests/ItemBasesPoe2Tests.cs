@@ -6,6 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 item bases' properties (weapon damage, defences, block, Spirit, requirements, sockets, flasks and charms,
 /// runes), the new item classes' data, and unique items (PORTING-POE2.md, wave 70; written without a live test).</summary>
+[Collection(nameof(Poe2Uniques))]   // sets Poe2Uniques.Current, as SubStashesPoe2Tests does
 public class ItemBasesPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");

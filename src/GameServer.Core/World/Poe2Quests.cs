@@ -28,8 +28,17 @@ public sealed class Poe2Quests
     public sealed record QuestItem(string Held, string? Used, string Script = "");
 
     /// <summary>A quest reward (QuestRewardOffers and its QuestRewards rows; wave 50): the flag taking it sets (null when
-    /// the offer has none: UnaLute) and the items it offers (BaseItemTypes Id, level, stack).</summary>
-    public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards);
+    /// the offer has none: UnaLute), the items it offers (BaseItemTypes Id, level, stack; in RewardOrder) and its gold
+    /// (QuestRewardOffers column _14: MudBurrower 100; wave 97). <paramref name="Row"/>: its QuestRewardOffers row, the order of
+    /// quests.json's rewardOffers (quests.py writes every row in order; S→C 0xa8 names it, wave 102), -1 when unknown.
+    /// <paramref name="Direct"/>: QuestRewardOffers column _6 (the row's +0x3d), quests.json's "direct". On all 139 rows of
+    /// build 26744644 it is set exactly when every reward is a quest item and the offer has no QuestFlag (UnaLute's
+    /// Book of Specialisation, TreeOfSouls' Spikes, FindTheSuicideNote ...): a single item is handed over. Every other
+    /// offer is taken in the reward window (S→C 0xa8), one item or several: live 2026-12-01 the official client showed the
+    /// window for Renly's TheMiller (a single Uncut Skill Gem, _6 false). The client's window code (0x140ddbce0,
+    /// 0x140669be0) reads the row's +0x2c, +0x3c, +0x3e and +0x52 but not +0x3d: the choice is the server's.</summary>
+    public sealed record RewardOffer(string Id, string? Taken, IReadOnlyList<(string Item, int Level, int Stack)> Rewards, int Gold = 0, int Row = -1,
+        bool Direct = false);
 
     public const string DefaultPath = "data/poe2/quests.json";
 
@@ -40,6 +49,7 @@ public sealed class Poe2Quests
     readonly IReadOnlyDictionary<string, PassiveReward> _rewards;
     readonly IReadOnlyDictionary<string, QuestItem> _questItems;
     readonly IReadOnlyDictionary<string, RewardOffer> _offers;
+    readonly IReadOnlyDictionary<int, string> _metFlags;
 
     /// <param name="entered">Per area, the flags entering it sets (WorldAreas FlagOnEntered).</param>
     /// <param name="granted">Per area, the flags the game expects a character there to have (its RequiredFlags, and a
@@ -48,8 +58,10 @@ public sealed class Poe2Quests
     public Poe2Quests(IReadOnlyList<string> flags, IReadOnlyList<WaypointArea> waypoints,
         IReadOnlyDictionary<string, string[]>? entered = null, IReadOnlyDictionary<string, string[]>? granted = null,
         IReadOnlyDictionary<string, PassiveReward>? passiveRewards = null,
-        IReadOnlyDictionary<string, QuestItem>? questItems = null, IEnumerable<RewardOffer>? offers = null)
+        IReadOnlyDictionary<string, QuestItem>? questItems = null, IEnumerable<RewardOffer>? offers = null,
+        IReadOnlyDictionary<int, string>? metFlags = null)
     {
+        _metFlags = metFlags ?? new Dictionary<int, string>();
         _questItems = questItems ?? new Dictionary<string, QuestItem>();
         _offers = (offers ?? []).GroupBy(o => o.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         for (int i = 0; i < flags.Count; i++) _flagRows.TryAdd(flags[i], i);
@@ -109,12 +121,26 @@ public sealed class Poe2Quests
                     offer.Value.TryGetProperty("rewards", out var list)
                         ? [.. list.EnumerateArray().Select(r => (r.GetProperty("item").GetString() ?? "",
                             r.TryGetProperty("level", out var l) ? l.GetInt32() : 1, r.TryGetProperty("stack", out var s) ? s.GetInt32() : 1))]
-                        : []));
-        return new(flags, waypoints, entered, granted, rewards, questItems, offers);
+                        : [],
+                    offer.Value.TryGetProperty("gold", out var gold) ? gold.GetInt32() : 0, offers.Count,
+                    offer.Value.TryGetProperty("direct", out var direct) && direct.ValueKind == JsonValueKind.True));
+        var met = new Dictionary<int, string>();
+        if (root.TryGetProperty("npcMetFlags", out var metFlags))
+            foreach (var npc in metFlags.EnumerateObject())
+                if (int.TryParse(npc.Name, out int row) && npc.Value.GetString() is { Length: > 0 } flag) met[row] = flag;
+        return new(flags, waypoints, entered, granted, rewards, questItems, offers, met);
     }
 
     /// <summary>The quest item of this BaseItemTypes Id (QuestItems), or null for any other item.</summary>
     public QuestItem? QuestItemOf(string itemTypeId) => _questItems.GetValueOrDefault(itemTypeId);
+
+    /// <summary>The flag a dialogue with the NPC of this NPCs row sets (its QuestFlags column: Met-Renly), or null.</summary>
+    public string? NpcMetFlag(int? npcRow) => npcRow is int row ? _metFlags.GetValueOrDefault(row) : null;
+
+    /// <summary>The quest items (BaseItemTypes Ids) whose "used" flag is this flag: Una's lute for
+    /// UnaLuteQuestDeliveredLute, the three Runed Artifacts for TreeOfSoulsRedValeRunesForged.</summary>
+    public IEnumerable<string> QuestItemsUsedBy(string flag) =>
+        _questItems.Where(q => q.Value.Used == flag).Select(q => q.Key);
 
     /// <summary>The quest reward with this QuestRewardOffers Id, or null.</summary>
     public RewardOffer? Offer(string? id) => id is not null ? _offers.GetValueOrDefault(id) : null;

@@ -11,7 +11,7 @@ partial class Program
     /// <param name="rows">Each pack's MonsterPacks row (by pack index), or null: every pack can be magic or rare.</param>
     static IReadOnlyList<Poe2Monster> Poe2RarityMonsters(string remote, string area, IReadOnlyList<Poe2Monster> monsters,
         IReadOnlyDictionary<(int X, int Y), int> packCells, int packs, Random random,
-        IReadOnlyList<Poe2MonsterPacks.Pack>? rows = null)
+        IReadOnlyList<Poe2MonsterPacks.Pack>? rows = null, Func<Poe2MonsterRarity.AreaRules?, Poe2MonsterRarity.AreaRules?>? adjust = null)
     {
         var table = Poe2MonsterMods.Value;
         if (table.Affixes.Count == 0)
@@ -20,7 +20,8 @@ partial class Program
                 Console.WriteLine($"[gateway] {remote} {area}: no {Poe2MonsterRarity.DefaultPath} (scripts/re/poe2/monster_mods.py): every monster normal");
             return monsters;
         }
-        var rules = table.RulesFor(area);
+        // A waystone's magic and rare pack increases (wave 105) change the area's rules.
+        var rules = adjust is null ? table.RulesFor(area) : adjust(table.RulesFor(area));
         if (packs == 0 && rules is not { Bosses.Count: > 0 }) return monsters;
         MonsterRarity[] rarities;
         if (rules is null)

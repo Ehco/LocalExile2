@@ -75,10 +75,10 @@ public class MtxBundlesPoe2Tests
 
         var answers = shop.Session.Handle(Purchase(Armour.Id, 200), 1);
 
-        // One result for the one 0x140 (the cart then moves on), and the balance.
+        // The balance, then one result for the one 0x140 (the cart then moves on), last.
         Assert.Equal(2, answers.Count);
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[0]));
-        Assert.Equal(300u, BalanceOf(answers[1]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[^1]));
+        Assert.Equal(300u, BalanceOf(answers[0]));
         Assert.Equal(new[] { Helmet.Hash, Boots.Hash }.Order(), shop.Session.OwnedMicrotransactions);
         var (points, owned) = Assert.Single(shop.Saved);
         Assert.Equal(300u, points);
@@ -86,15 +86,18 @@ public class MtxBundlesPoe2Tests
     }
 
     [Fact]
-    public void With_the_owned_lists_on_a_bundle_sends_them_after_the_balance()
+    public void With_the_owned_lists_on_a_bundle_sends_them_before_the_balance_and_the_result()
     {
         var shop = InWorld(500, sendLists: true);
 
         var answers = shop.Session.Handle(Purchase(Armour.Id, 200), 1);
 
+        // The 0x141 handler refreshes the shop page's Equip button from the records: they go first (InstanceShopPoe2.Completed).
         Assert.Equal(4, answers.Count);
-        Assert.Equal(InstanceShopPoe2.OwnedId, answers[2][0] << 8 | answers[2][1]);
-        Assert.Equal(InstanceShopPoe2.OwnedId, answers[3][0] << 8 | answers[3][1]);
+        Assert.Equal(InstanceShopPoe2.OwnedId, answers[0][0] << 8 | answers[0][1]);
+        Assert.Equal(InstanceShopPoe2.OwnedId, answers[1][0] << 8 | answers[1][1]);
+        Assert.Equal(InstanceShopPoe2.BalanceId, answers[2][0] << 8 | answers[2][1]);
+        Assert.Equal(InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success), answers[3]);
     }
 
     [Fact]
@@ -104,7 +107,7 @@ public class MtxBundlesPoe2Tests
 
         var answers = shop.Session.Handle(Purchase(Armour.Id, 200), 1);
 
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(answers[^1]));
         Assert.Equal(300u, shop.Session.ShopPoints);
         Assert.Equal(new[] { Helmet.Hash, Boots.Hash }.Order(), shop.Session.OwnedMicrotransactions);
         Assert.Contains(shop.Log, l => l.Contains("1 cosmetics owned (TheStonefistBoots), 1 already owned"));
@@ -154,14 +157,14 @@ public class MtxBundlesPoe2Tests
         var yes = new Grants(true);
         var shop = InWorld(1000, grants: yes);
 
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(Hoarder.Id, 530), 1)[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(Hoarder.Id, 530), 1)[^1]));
         Assert.Equal([("CurrencyTab", 1)], yes.Asked);
         Assert.Equal([("CurrencyTab", 1)], yes.Granted);
         Assert.Equal(470u, shop.Session.ShopPoints);
         Assert.Equal([Helmet.Hash], shop.Session.OwnedMicrotransactions);
 
         // A part granted anew is reason enough to buy even when every cosmetic is owned.
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(Hoarder.Id, 300), 2)[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(Hoarder.Id, 300), 2)[^1]));
         Assert.Equal(170u, shop.Session.ShopPoints);
 
         var no = new Grants(false);
@@ -176,7 +179,7 @@ public class MtxBundlesPoe2Tests
     {
         var shop = InWorld(100);
 
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(ByHash.Id, 80), 1)[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(ByHash.Id, 80), 1)[^1]));
         Assert.Equal([Rain.Hash], shop.Session.OwnedMicrotransactions);
     }
 
@@ -186,7 +189,7 @@ public class MtxBundlesPoe2Tests
         var shop = InWorld(500, bundles: Poe2ShopBundles.Empty);
 
         Assert.Equal(InstanceShopPoe2.DoesNotExist, ResultOf(Assert.Single(shop.Session.Handle(Purchase(Armour.Id, 200), 1))));
-        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(Helmet.Id, 150), 2)[0]));
+        Assert.Equal(InstanceShopPoe2.Success, ResultOf(shop.Session.Handle(Purchase(Helmet.Id, 150), 2)[^1]));
         Assert.Equal(350u, shop.Session.ShopPoints);
     }
 

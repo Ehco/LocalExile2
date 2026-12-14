@@ -64,6 +64,12 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// creation blob and <see cref="StateMachineData"/> send them (wave 75: a boss's <c>introsequence</c>).</summary>
     public IReadOnlyList<int>? StateValues { get; init; }
 
+    /// <summary>The states the server set (<see cref="WithState"/>), the only ones sent with flag 0x02. Any other goes
+    /// with flag 0, for which the StateMachine reader (0x141e3f4a0) takes the type's .ot default: BossBase's
+    /// <c>arena_sector_id = 1</c>, <c>am_final_boss_in_fight = 1</c>, <c>bb_visible = 1</c> ... (they were all sent as a
+    /// set 0 once any state was set).</summary>
+    public IReadOnlySet<int> ServerSet { get; init; } = new HashSet<int>();
+
     /// <summary>A shared state's value by its .ot name (0 when not set), or null when the type has no such state.</summary>
     public int? State(string name)
     {
@@ -80,7 +86,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
         var values = new int[SharedStates!.Count];
         for (int k = 0; k < values.Length; k++) values[k] = StateValues is { } v && k < v.Count ? v[k] : 0;
         values[i] = value;
-        return this with { StateValues = values };
+        return this with { StateValues = values, ServerSet = new HashSet<int>(ServerSet) { i } };
     }
 
     /// <summary>The index of a component in the client's list (the component update 0x2f9 names it): its place among
@@ -111,8 +117,8 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
         for (int k = 0; k < (SharedStates?.Count ?? 0); k++)
         {
             int v = StateValues is { } values && k < values.Count ? values[k] : 0;
-            // 0x02 keeps the sent value (ServerObjectPoe2); a monster with all states at 0 keeps its old bytes.
-            w.CompactI(v).U8((byte)(StateValues is null ? 0 : 0x02));
+            // 0x02 keeps the sent value (ServerObjectPoe2) of a state the server set; 0 leaves the type's default.
+            w.CompactI(v).U8((byte)(ServerSet.Contains(k) ? 0x02 : 0));
         }
     }
 
@@ -139,7 +145,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
                     Pool(w, Life); w.Zeros(14);
                     Pool(w, 0); w.Zeros(14);
                     Pool(w, 0);
-                    w.Zeros(3 * 6).Zeros(6).U8(0);
+                    w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).U8(0);
                     break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "Inventories": w.U8(0).U8(0); break;
@@ -160,17 +166,13 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// <summary>
     /// ObjectMagicProperties (component reader 0x141dd5850 on build 26744644): the base magic properties at the
     /// component's +0xc8 (0x1423d3830, <see cref="MagicProperties"/> with poe2: true), then a u8 of flags (bit 0 →
-    /// +0x2d0; bit 1 → a u16 FlavourText row, not sent). A normal monster keeps the four zero bytes it has always had.
-    /// A magic or rare one is identified (bit 3; the name and the explicit list are read only then), its rarity in bits
-    /// 0–2, its affixes in the explicit list (bit 5: u8 n, per mod u16 HASH16, u8, a compact per stat), a rare's name as
-    /// Words keys (bit 8: u8 n × u32; resolved by 0x142413e40 in Data/Balance/Words.dat's key index).
+    /// +0x2d0; bit 1 → a u16 FlavourText row, not sent). Every monster is identified (bit 3; the name and the explicit
+    /// list are read only then): a clear bit draws "Unidentified" under its life bar (0x1403e1960,
+    /// <see cref="MagicProperties.WriteObjectPoe2"/>), so a normal monster is 08 00 00 00. Its rarity in bits 0–2, its
+    /// affixes in the explicit list (bit 5: u8 n, per mod u16 HASH16, u8, a compact per stat), a rare's name as Words keys
+    /// (bit 8: u8 n × u32; resolved by 0x142413e40 in Data/Balance/Words.dat's key index).
     /// </summary>
-    public void WriteMagicProperties(BlobWriter w)
-    {
-        if (Rarity == MonsterRarity.Normal && Mods.Count == 0) { w.U16(0).U8(0).U8(0); return; }
-        MagicProperties.Write(w, (byte)Rarity, identified: true, Mods, NameWords, poe2: true);
-        w.U8(0);
-    }
+    public void WriteMagicProperties(BlobWriter w) => MagicProperties.WriteObjectPoe2(w, (byte)Rarity, Mods, NameWords);
 
     private static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).U32(0);
 }
@@ -191,4 +193,11 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
     /// registered with the area's on entering, but the object is created only when the boss wakes it
     /// (<see cref="BossContextPoe2.Summon"/>); until then it neither acts nor counts as alive.</summary>
     public bool Dormant { get; init; }
+
+    /// <summary>It waits hidden until it emerges, or steps its Transitionable when it aggroes (wave 80,
+    /// InstanceSessionPoe2.Emerge.cs); null for neither.</summary>
+    public World.Poe2MonsterEmerge.Entry? Emerge { get; init; }
+
+    /// <summary>Its skill set and AI hints (wave 96, InstanceSessionPoe2.MonsterSkills.cs); null: the generic AI.</summary>
+    public World.MonsterKit? Kit { get; init; }
 }

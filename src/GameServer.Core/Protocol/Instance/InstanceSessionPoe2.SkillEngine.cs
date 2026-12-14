@@ -84,22 +84,27 @@ public sealed partial class InstanceSessionPoe2
     // ---- Dispatch ----------------------------------------------------------------------------------------------------
 
     /// <summary>The time a use's action takes, in seconds: a spell's cast time (base_spell_cast_time_ms of its main set,
-    /// else GrantedEffects CastTime), an attack's weapon time plus total_attack_time_+_ms over the level's
-    /// AttackSpeedMultiplier; 0.5 s without either (ours).</summary>
+    /// else GrantedEffects CastTime), an attack's weapon time over its record's attack speed (the level's
+    /// AttackSpeedMultiplier and the supports', <see cref="AttacksPoe2.AttackSeconds"/>) plus total_attack_time_+_ms;
+    /// 0.5 s without either (ours).</summary>
     internal static double ActionSeconds(Poe2Gems.Effect? effect, Poe2Gems.Combat? combat, AttackPoe2? weapon)
     {
-        int cast = combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("base_spell_cast_time_ms") is > 0 and var c ? c
-            : effect?.Sets is [var main, ..] && main.Stats.GetValueOrDefault("base_spell_cast_time_ms") > 0 ? main.Stats["base_spell_cast_time_ms"]
-            : effect?.CastMs ?? 0;
+        int cast = BaseCastMs(effect, combat);
         bool attack = effect?.Is("Attack") == true || (effect?.Is("Spell") != true && weapon is not null);
-        if (attack && weapon is { } w)
-        {
-            double ms = w.AttackMs + (combat?.AddedAttackMs ?? 0);
-            return ms / Math.Max(0.1, 1 + (combat?.AttackSpeed ?? 0) / 100.0) * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
-        }
+        // An attack: the main hand's time as the client asks for it (Poe2AttackTime; the off hand's choice is the
+        // session's, PlayerAttackClock).
+        if (attack && weapon is { } w) return AttacksPoe2.AttackSeconds(w.AttackMs, combat);
         // K4: the supports' attack / cast speed (Poe2Gems.Combat.ActionTimeMultiplier, 1 without supports).
         return (cast > 0 ? cast / 1000.0 : weapon is { } any ? any.AttackMs / 1000.0 : 0.5) * (combat?.ActionTimeMultiplier ?? 1);
     }
+
+    /// <summary>A spell's base cast time in ms before any speed: base_spell_cast_time_ms of its main set when set, else
+    /// GrantedEffects CastTime (0 without either). The skill record sends it as virtual_base_spell_cast_time_ms
+    /// (<see cref="InstanceGemsPoe2.CastTimeStats"/>), from which the client times the cast's animation.</summary>
+    internal static int BaseCastMs(Poe2Gems.Effect? effect, Poe2Gems.Combat? combat) =>
+        combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("base_spell_cast_time_ms") is > 0 and var c ? c
+        : effect?.Sets is [var main, ..] && main.Stats.GetValueOrDefault("base_spell_cast_time_ms") > 0 ? main.Stats["base_spell_cast_time_ms"]
+        : effect?.CastMs ?? 0;
 
     // The cast of a use: the gem's data with the supports applied, where it goes and when its action runs.
     private SkillCastPoe2 CastOf(GrantedSkillPoe2 skill, string key, ushort flags, uint? target, (int X, int Y) aim, double now,
@@ -133,25 +138,32 @@ public sealed partial class InstanceSessionPoe2
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
         // from building after the first one.
+        using var source = measure?.Enter(measure.Emit("cast_attempt", now, PlayerId, target,
+            new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
+                cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = Poe2SpellKeys.Channels.Contains(key);
-        if (!(channel && repeat) && !CooldownReady(skillId, cast.Combat, now)) return [];
+        if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (!SpendMana(skillId, out var spent)) { if (repeat) _held = null; return []; }
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
         if (!channel) StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
+        NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();
+        var charges = ConsumeSkillCharges(cast, now);   // wave 83: before the behaviour, which reads ConsumedCharges
         if (behaviour.Echo)
         {
             var at = cast.AimCell;
             sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, skillId, flags,
                 cast.Monster is not null ? target : null));
+            NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }
         sent.AddRange(behaviour.Use(this, cast));
         sent.AddRange(spent);
+        sent.AddRange(charges);
         return sent;
     }
 
@@ -202,42 +214,14 @@ public sealed partial class InstanceSessionPoe2
         return [];
     }
 
-    // ---- Cooldowns and stored uses ------------------------------------------------------------------------------------
-
-    // skill id → when each spent use comes back (a skill with StoredUses n has n uses; GEPL Cooldown each).
-    private readonly Dictionary<uint, List<double>> _cooldowns = [];
-
-    /// <summary>Whether a skill can be used at <paramref name="now"/>: it has no cooldown (GEPL Cooldown 0), or fewer
-    /// of its uses (StoredUses, at least 1) are recharging than it has.</summary>
-    internal bool CooldownReady(uint skillId, Poe2Gems.Combat? combat, double now)
-    {
-        if (combat is not { CooldownMs: > 0 }) return true;
-        if (!_cooldowns.TryGetValue(skillId, out var spent)) return true;
-        spent.RemoveAll(t => t <= now);
-        return spent.Count < Math.Max(1, combat.Uses);
-    }
-
-    // A use spends one: it comes back a cooldown after the previous spent one (uses recharge one at a time). The
-    // supports may change the cooldown (AdjustCooldown).
-    private void StartCooldown(SkillCastPoe2 cast)
-    {
-        if (cast.Combat is not { CooldownMs: > 0 } combat) return;
-        double seconds = combat.CooldownMs / 1000.0;
-        AdjustCooldown(cast, ref seconds);
-        var spent = _cooldowns.TryGetValue(cast.SkillId, out var list) ? list : _cooldowns[cast.SkillId] = [];
-        double from = spent.Count > 0 ? Math.Max(cast.Start, spent.Max()) : cast.Start;
-        spent.Add(from + Math.Max(0, seconds));
-    }
-
-    /// <summary>When a skill's next use is free again (null: now).</summary>
-    public double? CooldownEnds(uint skillId)
-    {
-        lock (_lock) return _cooldowns.TryGetValue(skillId, out var spent) && spent.Count > 0 ? spent.Min() : null;
-    }
+    // ---- Cooldowns and stored uses: InstanceSessionPoe2.Cooldowns.cs (wave 83) ------------------------------------------
 
     // ---- The scheduler -----------------------------------------------------------------------------------------------
 
-    private sealed record Scheduled(double At, long Order, Func<double, IEnumerable<byte[]>> Run, bool Cancellable);
+    // Player: scheduled while the player's own work ran (a use, a cast's release, a projectile's flight: _playerWork,
+    // InstanceSessionPoe2.FrameSync.cs), so the frames wake for it at its time (PlayerDueAt).
+    private sealed record Scheduled(double At, long Order, Func<double, IEnumerable<byte[]>> Run, bool Cancellable, CombatMeasurementPoe2.Link? Trace,
+        bool Player = false);
 
     private readonly List<Scheduled> _scheduled = [];
     private long _scheduleOrder;
@@ -247,7 +231,7 @@ public sealed partial class InstanceSessionPoe2
     /// that tick. <paramref name="cancellable"/>: dropped by
     /// the next use or by a dodge (a cast not released yet; a released projectile's flight must not be).</summary>
     internal void Schedule(double at, Func<double, IEnumerable<byte[]>> run, bool cancellable = false) =>
-        _scheduled.Add(new(at, _scheduleOrder++, run, cancellable));
+        _scheduled.Add(new(at, _scheduleOrder++, run, cancellable, measure?.Current, _playerWork));
 
     /// <summary>The same for an action without messages.</summary>
     internal void ScheduleAction(double at, Action<double> run, bool cancellable = false) =>
@@ -260,22 +244,31 @@ public sealed partial class InstanceSessionPoe2
     private void ShiftSkillEngine(double seconds)
     {
         for (int i = 0; i < _scheduled.Count; i++) _scheduled[i] = _scheduled[i] with { At = _scheduled[i].At + seconds };
-        foreach (var spent in _cooldowns.Values)
-            for (int i = 0; i < spent.Count; i++) spent[i] += seconds;
+        _skillCooldowns.Shift(seconds);
+        _charges.Shift(seconds);
         foreach (var b in _buffs.Values) b.Ends += seconds;
     }
 
     // The entries due by now, in time then schedule order. Each runs with its own time (the event's, not the tick's: a
     // strike 10 ms after a release is worked out where things were then), so what it schedules that is due by now runs
     // in this tick too; its messages go out now.
-    private IEnumerable<byte[]> ScheduledTick(double now)
+    // playerOnly: only the player's entries (DueTick); the others wait for the frame's tick, as before.
+    private IEnumerable<byte[]> ScheduledTick(double now, bool playerOnly = false)
     {
         for (int guard = 0; guard < 256; guard++)
         {
-            var next = _scheduled.Where(s => s.At <= now).OrderBy(s => s.At).ThenBy(s => s.Order).FirstOrDefault();
+            var next = _scheduled.Where(s => s.At <= now && (s.Player || !playerOnly)).OrderBy(s => s.At).ThenBy(s => s.Order).FirstOrDefault();
             if (next is null) yield break;
             _scheduled.Remove(next);
-            foreach (var m in next.Run(next.At)) yield return m;
+            using var source = measure?.Enter(next.Trace);
+            // What it schedules belongs to the same side (a release's flights, a flight's hits).
+            bool outer = _playerWork;
+            _playerWork = next.Player;
+            try
+            {
+                foreach (var m in next.Run(next.At)) yield return m;
+            }
+            finally { _playerWork = outer; }
         }
     }
 
@@ -307,18 +300,28 @@ public sealed partial class InstanceSessionPoe2
     /// after-hit messages; the monster turns on the player. Nothing when it is already dead.
     /// </summary>
     internal List<byte[]> HitMonster(SkillCastPoe2 cast, int monster, int damage, double now, bool withAction = false,
-        ushort? flags = null)
+        ushort? flags = null, bool projectile = false)
     {
         var sent = new List<byte[]>();
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
+        using var source = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(monster),
+            new { input = damage, cast.Key, weapon = MainHand?.Id }, cast.SkillId));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Damage is { } change) damage = change(cast, monster, damage);
+        int supported = damage;
+        damage = PassiveDamage(cast, damage);   // wave 101, Game_POE2_PASSIVE_DAMAGE
+        int afterPassives = damage;
         BeforeSkillHit(cast, monster, ref damage);
+        measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
+        NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);
         var to = MonsterCell(monster, now);
-        sent.Add(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast),
-            InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y), withAction ? (ushort)0xffff : null));
+        byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
+        sent.Add(TrackHit(projectile && ProjectileHitAction
+            ? PlayerProjectileHit(cast.SkillId, MonsterId(monster), flags ?? HitFlags(cast), angle, now)
+            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? (ushort)0xffff : null),
+            monster, now));
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
@@ -326,14 +329,57 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
+    /// <summary>Whether a projectile's hit (0x1cd) names the cast's detached clone, the action that owns the client's
+    /// projectiles (<see cref="InstanceSkillsPoe2.ProjectileHit"/>); on by default, Game_POE2_PROJECTILE_HIT_ACTION=0
+    /// sends it with no action as before.</summary>
+    public bool ProjectileHitAction { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_HIT_ACTION") != "0";
+
+    /// <summary>Whether a player projectile's hit names the cast itself while it is still the client's current action
+    /// (<see cref="PlayerProjectileHit"/>); on by default, Game_POE2_PROJECTILE_HIT_CAST=0 names the detached clone
+    /// always, as before.</summary>
+    public bool ProjectileHitCast { get; set; } = Environment.GetEnvironmentVariable("Game_POE2_PROJECTILE_HIT_CAST") != "0";
+
+    // The player's action the client was last sent (0x1c8 with sequence 0xffff: the client's current action, Actor
+    // +0x238): its skill, and when it ends (its action time; a direction move that drops it ends it at once).
+    private uint? _clientActionSkill;
+    private double _clientActionEnds;
+
+    // A 0x1c8 of the player's has gone (or is going) out ahead of what follows.
+    private void NoteClientAction(uint skillId, double ends) => (_clientActionSkill, _clientActionEnds) = (skillId, ends);
+
+    /// <summary>
+    /// The action hit (0x1cd) of a player projectile of <paramref name="skillId"/> due at <paramref name="now"/>: bound to
+    /// the cast itself (kind 0x11, sequence 0xffff, no detach index) while a cast of that skill is the client's current
+    /// action, else to the cast's first detached clone (kind 0x31, <see cref="InstanceSkillsPoe2.ProjectileHit"/>).
+    /// Why: the hit's handler (0x141e56ae0) and ProcessDamagePackageInternal (0x141e59bab) look an indexed hit up in the
+    /// detached list +0x270 only, and an unindexed one in the current action +0x238 / +0x240 only, by sequence. The clone
+    /// is made in the client's animation pass of the contact frame, after that frame's messages, and is in +0x270 only
+    /// until it finishes (Finish 0x141987e30; the Actor's update 0x141e52624 calls vtable +0x110 = 0x141e5a7c0, which
+    /// erases it at 0x141e5a8db). Live (logs/combat-client-20261201b.log, Spark) the clone was found
+    /// only from the contact to 110-160 ms after it: 141 of 803 hits; the release's own hits came before the clone and
+    /// the farther ones after it, with no action, so without the skill's stats (0x141e56c00: a zeroed pair instead of
+    /// 0x141980eb0's; Spark's damage_hit_effect_index 1009 among them) and no hit effect. The cast was the current
+    /// action at 786 of those 803 hits. The clone and the cast carry the same action id (+0x120), skill (+0xf8) and
+    /// sequence (copy constructor 0x14197a7b0), so the skill's stats (0x141980eb0), the action's hit calls (every
+    /// projectile action's vtable +0x450 is 0x14010c9b0, a no-op; +0x458 the base 0x141a4c6e0 in 97 of 100) and its hit
+    /// events (0x141e5ebd0: the Actor's table +0x450 by action id) are the same either way. A queued hit (kind bit 0
+    /// clear, 0x141e56ccb) is no way out: when its action reaches its hit point (0x14197d780) or ends (0x141e5a7c0), the
+    /// queue's pass (0x141e56e20 → 0x141e57020) plays only entries with bit 0 set; an unconfirmed one goes to the Actor's
+    /// vtable +0x320 (0x14010c9b0, a no-op) or stays, until a confirming message (Actor case 0x14215a7d4 → 0x141e567d0),
+    /// which looks the action up as the hit itself would.
+    /// </summary>
+    internal byte[] PlayerProjectileHit(uint skillId, uint target, ushort flags, byte angle, double now) =>
+        ProjectileHitCast && _clientActionSkill == skillId && now < _clientActionEnds
+            ? InstanceSkillsPoe2.ActionHit(PlayerId, target, flags, angle, InstanceSkillsPoe2.ServerActionSequence)
+            : InstanceSkillsPoe2.ProjectileHit(PlayerId, target, flags, angle);
+
     // Hooks for one generic pass over a cast's supports (K4's InstanceSessionPoe2.Supports.cs may implement them; an
     // unimplemented one is a no-op): the cast before it runs (more projectiles, damage, radius, action time), a hit's
     // damage before it lands (conditional more, culling), what follows a hit (leech, life on cull), and a use's
-    // cooldown (Hourglass's added cooldown, cooldown recovery).
+    // cooldown (Hourglass's added cooldown, cooldown recovery: SkillCooldownPoe2.Of since wave 83).
     partial void ApplySupportModifiers(ref SkillCastPoe2 cast);
     partial void BeforeSkillHit(SkillCastPoe2 cast, int monster, ref int damage);
     partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int damage, double now, List<byte[]> sent);
-    partial void AdjustCooldown(SkillCastPoe2 cast, ref double cooldownSeconds);
 
     /// <summary>Damage without a hit (damage over time, a degen): 0x1cf only, and the death at 0.</summary>
     internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now) =>
@@ -426,7 +472,11 @@ public sealed partial class InstanceSessionPoe2
         Func<int, double, IEnumerable<byte[]>>? OnHit = null, Func<(double X, double Y), double, IEnumerable<byte[]>>? OnEnd = null);
 
     /// <summary>Launches a projectile (<see cref="ProjectilePoe2"/>): its flight is worked out at its release.</summary>
-    internal void LaunchProjectile(ProjectilePoe2 p) => ScheduleAction(p.Release, _ => FlyProjectile(p, p.Release, [], p.Pierce, p.Chains));
+    internal void LaunchProjectile(ProjectilePoe2 p) => ScheduleAction(p.Release, t =>
+    {
+        using var shot = measure?.Enter(measure.Emit("release", t, PlayerId, p.Cast.Target, new { p.Speed, p.Range, p.Pierce, p.Chains }, p.Cast.SkillId));
+        FlyProjectile(p, p.Release, [], p.Pierce, p.Chains);
+    });
 
     /// <summary><paramref name="count"/> projectiles of a cast spread evenly over <paramref name="spreadDegrees"/>
     /// around the aim (one goes straight at it), as Spark's and a bow's volley.</summary>
@@ -498,47 +548,60 @@ public sealed partial class InstanceSessionPoe2
 
     // ---- Buffs and debuffs -------------------------------------------------------------------------------------------
 
-    // A buff on an object: its instance (what 0x1ec removes), its definition row, when it ends, its stacks.
+    // A buff on an object: its instance (what 0x1ec removes), its definition row, when it ends, its stacks, and whether
+    // the client was told (0x1eb sent): only then does a removal or a refresh send 0x1ec.
     private sealed class BuffState
     {
         public ushort Instance;
         public int Row;
         public double Ends;
         public int Stacks = 1;
+        public bool Sent;
     }
 
     private readonly Dictionary<(uint Object, int Row), BuffState> _buffs = [];
     private ushort _nextBuffInstance = 1;
+
+    /// <summary>The buff messages that were not sent because the client's implementation object for the row would read
+    /// more of 0x1eb's trailing list than the server has for it (tests, logs).</summary>
+    public int BuffsWithheld { get; private set; }
 
     /// <summary>
     /// Puts the buff (BuffDefinitions Id, data/poe2/buffs.json) on an object (the player, a monster: <c>MonsterId(i)</c>,
     /// a minion) for <paramref name="seconds"/> (infinity: until removed), from <paramref name="skillId"/>'s use. A buff
     /// already there is refreshed (its time and stacks; one message removing and adding it again). The server keeps it
     /// (<see cref="HasBuff"/>) and ends it on time (0x1ec). <paramref name="values"/>: the row's u32 values (its
-    /// <see cref="Poe2Buffs.Buff.Values"/> many, e.g. chilled's slow); missing ones are sent as 0. Without the row in
-    /// <see cref="Buffs"/> nothing is sent (the client would misread an unknown row's fields) but the buff is still kept.
+    /// <see cref="Poe2Buffs.Buff.Values"/> many, e.g. chilled's slow); missing ones are sent as 0.
+    /// <paramref name="data"/>: the trailing list for the row's implementation object (Contagion's). Nothing is sent
+    /// (the buff is still kept) without the row in <see cref="Buffs"/> (the client would misread an unknown row's
+    /// fields), or when the row's implementation reads more of the list than <paramref name="data"/> holds
+    /// (<see cref="Poe2Buffs.Buff.Sendable"/>: the client dies on it, the Contagion crash).
     /// </summary>
     internal IEnumerable<byte[]> ApplyBuff(uint objectId, string buffId, double seconds, double now, uint skillId = 0,
-        int stacks = 1, IReadOnlyList<int>? values = null, uint sourceId = 0)
+        int stacks = 1, IReadOnlyList<int>? values = null, uint sourceId = 0, IReadOnlyList<uint>? data = null)
     {
         var def = Buffs.Find(buffId);
         int row = def?.Row ?? -1 - (buffId.GetHashCode() & 0x7fff);
         var sent = new List<byte[]>();
         if (_buffs.TryGetValue((objectId, row), out var old))
         {
-            if (def is not null) sent.Add(InstanceBuffsPoe2.RemoveBuff(objectId, old.Instance));
+            if (old.Sent) sent.Add(InstanceBuffsPoe2.RemoveBuff(objectId, old.Instance));
             _buffs.Remove((objectId, row));
         }
         var state = new BuffState { Instance = _nextBuffInstance++, Row = row, Ends = now + seconds, Stacks = stacks };
         if (_nextBuffInstance == 0) _nextBuffInstance = 1;
         _buffs[(objectId, row)] = state;
-        if (def is not null)
+        if (def is not null && !def.Sendable(data?.Count ?? 0)) BuffsWithheld++;
+        else if (def is not null)
         {
             int[] carried = [.. Enumerable.Range(0, def.Values).Select(k => values is not null && k < values.Count ? values[k] : 0)];
             sent.Add(InstanceBuffsPoe2.AddBuff(objectId, state.Instance, (ushort)def.Row, sourceId == 0 ? PlayerId : sourceId, 0,
                 seconds: double.IsFinite(seconds) ? (float)seconds : null, stacks: stacks != 1 ? (ushort)stacks : null,
-                skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null));
+                skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
+            state.Sent = true;
         }
+        measure?.Emit("buff", now, sourceId == 0 ? null : sourceId, objectId, new { buffId, instance = state.Instance, old_instance = old?.Instance,
+            stacks, ends = double.IsFinite(state.Ends) ? (double?)state.Ends : null, values = values?.ToArray() }, skillId == 0 ? null : skillId);
         // The end: at the buff's own time (a pause moves it on, ShiftSkillEngine), unless refreshed or removed since.
         IEnumerable<byte[]> Expire(double t)
         {
@@ -550,7 +613,7 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    /// <summary>Takes the buff off the object (0x1ec when it was sent); nothing when it is not there.</summary>
+    /// <summary>Takes the buff off the object (0x1ec when its 0x1eb was sent); nothing when it is not there.</summary>
     internal IEnumerable<byte[]> RemoveBuff(uint objectId, string buffId)
     {
         int row = Buffs.Find(buffId)?.Row ?? -1 - (buffId.GetHashCode() & 0x7fff);
@@ -560,7 +623,29 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> RemoveBuffNow(uint objectId, int row)
     {
         if (!_buffs.Remove((objectId, row), out var s)) return [];
-        return row >= 0 ? [InstanceBuffsPoe2.RemoveBuff(objectId, s.Instance)] : [];
+        measure?.Emit("buff_end", observationTime, null, objectId, new { row, instance = s.Instance });
+        return s.Sent ? [InstanceBuffsPoe2.RemoveBuff(objectId, s.Instance)] : [];
+    }
+
+    /// <summary>The object leaves the world (0x2fa): its buffs are dropped without a message (the client has dropped
+    /// them with the object, and a removal for it would name an object it no longer has).</summary>
+    private void ForgetBuffs(uint objectId)
+    {
+        foreach (var key in _buffs.Keys.Where(k => k.Object == objectId).ToList()) _buffs.Remove(key);
+    }
+
+    /// <summary>S→C 0x2fa for an object the session made, its buffs forgotten (<see cref="ForgetBuffs"/>).</summary>
+    private byte[] RemoveWorldObject(uint objectId)
+    {
+        ForgetBuffs(objectId);
+        return InstanceProtocolPoe2.RemoveObject(objectId);
+    }
+
+    /// <summary>The 0x1eb messages the server sent and has not removed yet, by object (tests: the add / remove
+    /// bookkeeping).</summary>
+    public IReadOnlyList<(uint Object, ushort Instance)> BuffInstancesShown
+    {
+        get { lock (_lock) return [.. _buffs.Where(b => b.Value.Sent).Select(b => (b.Key.Object, b.Value.Instance))]; }
     }
 
     /// <summary>Whether the object has the buff (the server's record) at <paramref name="now"/>.</summary>
@@ -586,6 +671,7 @@ public sealed partial class InstanceSessionPoe2
     /// 0x1cf every <see cref="DotTickSeconds"/> (whole points, the remainder carried), stopping at its death.</summary>
     internal void DamageOverTime(int monster, double perSecond, double seconds, double now)
     {
+        using var dot = measure?.Enter(measure.Emit("dot_apply", now, null, MonsterId(monster), new { perSecond, seconds }));
         double carried = 0, end = now + seconds;
         void Next(double from)
         {
@@ -597,6 +683,7 @@ public sealed partial class InstanceSessionPoe2
                 int whole = (int)carried;
                 carried -= whole;
                 if (at < end) Next(at);
+                measure?.Emit("dot_tick", t, null, MonsterId(monster), new { whole, carried, end = at == end });
                 return whole > 0 ? DamageMonsterQuietly(monster, whole, t) : [];
             });
         }

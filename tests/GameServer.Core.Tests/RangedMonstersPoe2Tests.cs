@@ -32,8 +32,9 @@ public class RangedMonstersPoe2Tests
         return session;
     }
 
-    static byte[] Throw(int x, int y = 200) => InstanceSkillsPoe2.ActionStarted(Imp, x, y, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
-        InstanceSessionPoe2.MonsterActionFlags);
+    // The imp's n-th action, a throw (each action carries its own sequence).
+    static byte[] Throw(int x, int y = 200, int n = 1) => InstanceSkillsPoe2.ActionStarted(Imp, x, y, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
+        InstanceSessionPoe2.MonsterActionFlags, sequence: InstanceSessionPoe2.ActionSequence(n));
 
     static bool IsPlayerLife(byte[] m) => m[0] == 0x01 && m[1] == 0xcf;
 
@@ -113,11 +114,37 @@ public class RangedMonstersPoe2Tests
         var hit = session.Tick(1.0);
 
         byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
-        Assert.Equal([InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle, sequence: null),
+        // The stone's hit names the throw's first detached clone (kind 0x31, the throw's sequence, index 2), the action that
+        // owns the client's own stone (InstanceSessionPoe2.MonsterProjectileHit).
+        Assert.Equal([InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
+                InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone),
             InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, session.PlayerLife)], hit);
         Assert.True(session.PlayerLife < 58);
         Assert.Empty(session.Tick(1.31));                                 // the throw lasts 1.32 s
-        Assert.Equal(Throw(220), session.Tick(1.32).Single());
+        Assert.Equal(Throw(220, n: 2), session.Tick(1.32).Single());
+    }
+
+    [Fact]
+    public void A_shot_that_stuns_carries_the_light_stun_in_its_action_hit()
+    {
+        // Game_POE2_STUN: the damage is dealt first, then the shot's action hit goes out with the stun on it (flag 0x400 and
+        // 500 ms), before the life update (InstanceSessionPoe2.Stun.cs).
+        var imp = new Poe2Monster(SlingImp.Id, SlingImp.Row, 1, new MonsterObjectPoe2(220, 200, 20, MonsterObjectPoe2.BaseComponents),
+            SlingImp, Level1, Poe2Monsters.AttackOf(SlingImp, Level1), Poe2Monsters.RangedOf(SlingImp, Level1));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 12, Skills: WarriorSkills),
+            monsters: [imp], random: new Random(1)) { StunMessages = true };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        session.Tick(0.95);
+        var hit = session.Tick(1.0);
+
+        // 4 damage: 8 stun (physical, not melee) against 12 life: 67 %; the stun roll's first draw (seed 82) is 0.57.
+        Assert.Equal(8, session.PlayerLife);
+        Assert.True(session.PlayerStunned(1.0));
+        byte angle = InstanceSkillsPoe2.HitAngle(-20, 0);
+        var plain = InstanceSkillsPoe2.ActionHit(Imp, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.MonsterShotHitFlags, angle,
+            InstanceSessionPoe2.ActionSequence(1), InstanceSkillsPoe2.FirstDetachedClone);
+        Assert.Equal([StunPoe2.WithLightStun(plain, 500), InstanceCombatPoe2.LifeUpdate(InstanceSessionPoe2.DefaultPlayerId, 8)], hit);
     }
 
     [Fact]
@@ -139,7 +166,8 @@ public class RangedMonstersPoe2Tests
         var session = InWorld(205);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 205, 200, 200, 200, ActorSkillsPoe2.FirstSkillId,
-            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), session.Tick(0).Single());
+            InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+            MonsterAiPoe2Tests.SwingAtPlayer(session.Tick(0)));
     }
 
     [Fact]
@@ -178,7 +206,8 @@ public class RangedMonstersPoe2Tests
         try
         {
             Assert.Equal(InstanceSkillsPoe2.ActionStarted(Imp, 220, 200, 200, 200, ActorSkillsPoe2.FirstSkillId + 1,
-                InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId), session.Tick(0).Single());
+                InstanceSessionPoe2.MonsterActionFlags, InstanceSessionPoe2.DefaultPlayerId, InstanceSessionPoe2.ActionSequence(1)),
+                session.Tick(0).Single());
         }
         finally { InstanceSessionPoe2.RangedTargetsPlayer = false; }
     }

@@ -30,7 +30,9 @@ public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): base_spirit, spirit (virtual) and spirit_reservation
     /// (virtual).</summary>
-    public const uint BaseSpiritKey = 0x3edf, SpiritKey = 0x3ee1, SpiritReservationKey = 0x3ef3;
+    public static uint BaseSpiritKey => Poe2Build.Is100 ? 0x3de9u : 0x3edfu;
+    public static uint SpiritKey => Poe2Build.Is100 ? 0x3debu : 0x3ee1u;
+    public static uint SpiritReservationKey => Poe2Build.Is100 ? 0x3dfdu : 0x3ef3u;
 
     /// <summary>Spirit added to the player's pool (a test aid: Game_POE2_SPIRIT).</summary>
     public int BonusSpirit { get; set; }
@@ -63,7 +65,7 @@ public sealed partial class InstanceSessionPoe2
         get
         {
             lock (_lock)
-                return BonusSpirit + (_player.Stats ?? []).Where(s => s.Key is BaseSpiritKey or SpiritKey).Sum(s => s.Value);
+                return SpiritMaximumUnlocked();
         }
     }
 
@@ -242,6 +244,7 @@ public sealed partial class InstanceSessionPoe2
     // A monster died of a hit that went `overkill` past its life: Herald of Ash's burning round it.
     private void OnMonsterKilled(int i, int overkill, double now)
     {
+        MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)
         if (overkill <= 0 || !PersistentOn("HeraldOfAshPlayer")) return;
         var slot = _activePersistent.First(a => SkillKind(a.Value.SkillId)?.Gem.Effect.Id == "HeraldOfAshPlayer");
         if (SkillKind(slot.Value.SkillId) is not { } k) return;

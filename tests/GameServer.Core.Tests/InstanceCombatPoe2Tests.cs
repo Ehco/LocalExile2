@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -47,17 +48,18 @@ public class InstanceCombatPoe2Tests
 
         session.Handle(PunchZombie, 0);
         session.Handle(Release, 0);   // the client lets go at once
-        // Punch's reach is 8 world units, under a cell: the player walks up to the monster's body (reach + 2 cells
-        // slack), 7.3 of the 10 cells at 37 cells/s, then swings for half of 606 ms: the hit at 0.5 s.
-        var early = session.Tick(0.45);
-        var hit = session.Tick(0.55);
+        // The client walks until its range test holds (Poe2ClientReach: Punch's maximum distance 8, the zombie's
+        // targeting size 0, the player's body 4): within max(8 − 1 + 0, 0 + 1 + 4) = 7 cells, so 3 of the 10 cells at
+        // 37 cells/s, then swings for half of 606 ms: the hit at 0.384 s (before: 7.3 cells to 2.7 apart, 0.5 s).
+        var early = session.Tick(0.37);
+        var hit = session.Tick(0.40);
 
         Assert.Empty(early);
         // The action hit (0x1cd: the punch's effects on the zombie, east of the player), then its life.
         Assert.Equal([InstanceSkillsPoe2.ActionHit(0x1000, 0x1001, InstanceSkillsPoe2.MeleeHitFlags, 64),
             InstanceCombatPoe2.LifeUpdate(0x1001, 20 - damage)], hit);
         Assert.Equal(20 - damage, session.MonsterLife(0));
-        Assert.Equal((207, 200), session.Walk.Cell(0.55));
+        Assert.Equal((203, 200), session.Walk.Cell(0.40));
         Assert.Empty(session.Tick(1));
     }
 
@@ -75,7 +77,7 @@ public class InstanceCombatPoe2Tests
         Assert.Equal([InstanceSkillsPoe2.ActionHit(0x1000, 0x1001, InstanceSkillsPoe2.MeleeHitFlags, 64),
             InstanceCombatPoe2.StatsUpdate(0x1001, [(InstanceCombatPoe2.HideMiniLifeBar, 1)]),
             InstanceCombatPoe2.LifeUpdate(0x1001, 0)], kill);
-        Assert.Equal("01D3" + "00001001" + "00000000" + "00" + "0000" + "00" + "01" + "A733" + "01", Convert.ToHexString(kill[1]));
+        Assert.Equal("01D3" + "00001001" + "00000000" + "00" + "0000" + "00" + "01" + (Poe2Build.Is100 ? "A674" : "A733") + "01", Convert.ToHexString(kill[1]));
         Assert.Equal(InstanceSkillsPoe2.ActionStartedId, (ushort)(echo.Single()[0] << 8 | echo.Single()[1]));
         Assert.Empty(session.Tick(5));
     }
@@ -113,6 +115,9 @@ public class InstanceCombatPoe2Tests
             Convert.ToHexString(InstanceSkillsPoe2.ActionHit(0x1000, 0x1005, InstanceSkillsPoe2.MeleeHitFlags, 0x40)));
         Assert.Equal("01CD" + "00001000" + "00000000" + "00" + "0000" + "4090" + "01" + "9005" + "0000" + "80" + "00000000",
             Convert.ToHexString(InstanceSkillsPoe2.ActionHit(0x1000, 0x1005, InstanceSkillsPoe2.SpellChaosHitFlags, 0x80, sequence: null)));
+        // A projectile's hit: kind 0x31, the sequence, then the detach index (u8, before the target: reader 0x1419a3e66).
+        Assert.Equal("01CD" + "00001000" + "00000000" + "00" + "0000" + "4088" + "31" + "FFFF" + "02" + "9005" + "0000" + "80" + "00000000",
+            Convert.ToHexString(InstanceSkillsPoe2.ProjectileHit(0x1000, 0x1005, 0x4088, 0x80)));
         Assert.Equal(64, InstanceSkillsPoe2.HitAngle(1, 0));      // east: a quarter turn
         Assert.Equal(128, InstanceSkillsPoe2.HitAngle(0, 1));     // south
     }
@@ -174,7 +179,10 @@ public class InstanceCombatPoe2Tests
         session.Handle(PunchZombie, 0);
         session.Handle(Release, 0);   // the client lets go at once
         Assert.Equal(2, session.Tick(0.55).Count);                     // the action hit and the life
-        session.Handle(PunchZombie, 0.6);    // the first swing ends at 0.196 + 0.606; the second hits 0.303 s later
+        // The first swing ends at 0.196 + 0.606; the second press, of the same skill, waits for it (the client's queue,
+        // InstanceSessionPoe2.ActionQueue.cs): its 0x1c8 goes out at the first frame after 0.802, and it hits 0.303 s later.
+        Assert.Empty(session.Handle(PunchZombie, 0.6));
+        Assert.Single(session.Tick(0.81), m => m[0] == 0x01 && m[1] == 0xc8);
         Assert.Empty(session.Tick(1.05));
         Assert.Equal(2, session.Tick(1.15).Count);
     }

@@ -36,12 +36,11 @@ public class ChestsPoe2Tests
     sealed class Saved { public IReadOnlyList<int>? Opened; }
 
     // The player at (200, 200) walking 10 cells/s; no monsters, exits or server objects: chest i is 0x1001 + i.
-    static InstanceSessionPoe2 Session(Saved saved, IReadOnlyList<ChestObjectPoe2> chests, IEnumerable<int>? opened = null,
-        bool newId = false)
+    static InstanceSessionPoe2 Session(Saved saved, IReadOnlyList<ChestObjectPoe2> chests, IEnumerable<int>? opened = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
             walkSpeed: 10, random: new Random(3), chests: chests, openedChests: opened, onChests: list => saved.Opened = list,
-            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom }) { ChestsAgainUnderNewId = newId };
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom });
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
     }
@@ -55,9 +54,10 @@ public class ChestsPoe2Tests
         string b = Hex(chest.Blob());
 
         // Flags 02, no base data; Positioned 17 bytes; Animated 01 + u32 4 + "m.ao"; Chest 00 00 00; Stats 7 bytes;
-        // ObjectMagicProperties 00 00 00 00; InteractionAction 00; tasks 00.
+        // ObjectMagicProperties 08 00 00 00 (normal, identified: a clear bit 3 draws "Unidentified", 0x1403e1960);
+        // InteractionAction 00; tasks 00.
         Assert.Equal("0200" + "88040000" + "44050000" + "00000000" + "0000" + "000000" + "01" + "04000000" + Hex("m.ao"u8.ToArray().SelectMany(c => new[] { c, (byte)0 }).ToArray())
-            + "000000" + "00000000000000" + "00000000" + "00" + "00", b);
+            + "000000" + "00000000000000" + "08000000" + "00" + "00", b);
         Assert.Equal("010000", Hex(chest.Open().ChestData()));
         Assert.Equal(3, chest.ComponentIndex("Chest"));
     }
@@ -68,7 +68,7 @@ public class ChestsPoe2Tests
         var chest = Poe2Chests.Of(Mossy, 0, 0, model: "m.ao", rarity: 1);
         string plain = Hex(chest.Blob()), rarity = Hex((chest with { SendRarity = true }).Blob());
 
-        Assert.EndsWith("00000000" + "00" + "00", plain);
+        Assert.EndsWith("08000000" + "00" + "00", plain);
         // u16 flags 09 00 (magic, identified), u8 0, the component's u8 0, then InteractionAction and tasks.
         Assert.EndsWith("0900" + "00" + "00" + "00" + "00", rarity);
     }
@@ -139,10 +139,10 @@ public class ChestsPoe2Tests
         Assert.Empty(session.Tick(2.0));                              // 30 cells off, reach 3 + 1: 2.6 s of walking
         var opened = session.Tick(2.7);
 
-        Assert.Equal(InstanceProtocolPoe2.RemoveObject(0x1001), opened[0]);
-        var opening = Poe2Chests.Of(Mossy, 230, 200).Open();
-        Assert.Equal(InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(Mossy.Id), opening.Blob()), opened[1]);
-        Assert.True(opened.Count > 2);                                // ten rolls of a 35 % scroll
+        // The chest the client has opens (0x1e4, the player the opener: its open clip plays); it is not created again.
+        Assert.Equal(ChestObjectPoe2.OpenedMessage(0x1001, InstanceSessionPoe2.DefaultPlayerId), opened[0]);
+        Assert.DoesNotContain(opened, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)));
+        Assert.True(opened.Count > 1);                                // then the drops
         Assert.All(session.GroundItems, g => Assert.Equal((230, 200), (g.Value.GridX, g.Value.GridY)));
         Assert.All(session.GroundItems.Keys, id => Assert.True(id >= 0x1002));
         Assert.Equal([0], saved.Opened);
@@ -175,21 +175,42 @@ public class ChestsPoe2Tests
 
         Assert.Single(session.Handle(Punch(0x1002), 0));
         var broken = session.Tick(5);
-        Assert.Equal(InstanceProtocolPoe2.RemoveObject(0x1002), broken[0]);
+        Assert.Equal(ChestObjectPoe2.OpenedMessage(0x1002, InstanceSessionPoe2.DefaultPlayerId), broken[0]);
+        Assert.DoesNotContain(broken, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1002)));
         Assert.Equal([0, 1], saved.Opened);
     }
 
     [Fact]
-    public void An_opened_chest_can_come_again_under_a_new_id()
+    public void The_opened_message_is_the_header_the_opened_flag_and_the_opener()
     {
-        var session = Session(new(), [Poe2Chests.Of(Boulder, 202, 200)], newId: true);
-        session.Handle(Click(0x1001), 0);
-        var sent = session.Tick(1);
+        // Reader 0x141f7b0a0: object header (u32 id, u32, u8, u16), u8 flags (bit 0 opened), u8, u32 opener; big-endian.
+        Assert.Equal("01E4" + "00001001" + "00000000" + "00" + "0000" + "01" + "00" + "00001000",
+            Hex(ChestObjectPoe2.OpenedMessage(0x1001, 0x1000)));
+    }
 
-        Assert.Equal(InstanceProtocolPoe2.RemoveObject(0x1001), sent[0]);
-        Assert.Equal(0x1002u, session.ChestId(0));
-        Assert.Equal(InstanceProtocolPoe2.CreateObject(0x1002, InstanceEntities.ObjectTypeHash(Boulder.Id),
-            Poe2Chests.Of(Boulder, 202, 200).Open().Blob()), sent[1]);
+    [Fact]
+    public void Opening_the_campsite_chest_updates_its_open_state_after_the_opened_message()
+    {
+        var closed = Poe2Chests.Of(Campsite, 1160, 1348);
+        var sent = InstanceSessionPoe2.ChestOpenedMessages(0x1001, closed, closed.Open(), 0x1000).ToList();
+
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(ChestObjectPoe2.OpenedMessage(0x1001, 0x1000), sent[0]);
+        // 0x2f9 to the StateMachine (component 7): 1 state, 0 timers, open = 1, 02.
+        Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(0x1001, 7, Convert.FromHexString("0100" + "0102")), sent[1]);
+        // A figurine has neither: the opened message alone.
+        var boulder = Poe2Chests.Of(Boulder, 0, 0);
+        Assert.Single(InstanceSessionPoe2.ChestOpenedMessages(0x1002, boulder, boulder.Open(), 0x1000));
+    }
+
+    [Fact]
+    public void A_transitionable_chest_steps_to_its_opened_state()
+    {
+        var type = Boulder with { Components = [.. ChestComponents, "Transitionable"] };
+        var closed = Poe2Chests.Of(type, 0, 0);
+        var sent = InstanceSessionPoe2.ChestOpenedMessages(0x1001, closed, closed.Open(), 0x1000).ToList();
+
+        Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(0x1001, 7, [2]), sent[^1]);
     }
 
     [Fact]

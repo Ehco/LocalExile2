@@ -2,11 +2,14 @@
 place (NPCs, the waypoint, the stash, ...), with the components the client deserializes for them and the quest flags
 that drive their shared states (PORTING-POE2.md, wave 27).
 
-    python scripts/re/poe2/server_objects.py ["G:/SteamLibrary/steamapps/common/Path of Exile 2/Bundles2"]
+    python scripts/re/poe2/server_objects.py [path/to/Bundles2]
+    POE2_EXTRA_OBJECTS=later python scripts/re/poe2/server_objects.py [...]   # data/poe2/server-objects-later.json
 
-- The types: every type in data/walkability/*.objects.json (scripts/walkmaps/poe2_walkmap.py) under Metadata/NPC/ or
-  Metadata/MiscellaneousObjects/ whose components include InteractionAction (NPCs, the waypoint, the stash, the well),
-  except the exits (AreaTransition*, written by AreaTransitionObjectPoe2). The others are the client's own: live, an
+- The types: every type in data/walkability/*.objects.json (scripts/walkmaps/poe2_walkmap.py) and, since 2026-12-01,
+  every type the Gateway's generation places in the Act 1 areas (`lg.ps1 poe2 objects`; POE2_ACT1_GENERATED=0 skips
+  it), under Metadata/NPC/ or Metadata/MiscellaneousObjects/ or an NPCs row's Id, whose components include
+  InteractionAction (NPCs, the waypoint, the stash, the well), except the exits (AreaTransition*, written by
+  AreaTransitionObjectPoe2). The others are the client's own: live, an
   unknown type (DogTrader_Entrance, which extends "nothing") crashed the client on its 0x2f7 (type lookup 0x141693840
   found nothing), and the townspeople extend Doodad.
 - The components: ot_components.py's merge of the .ot chain (Positioned first, then the sections parent-first; client
@@ -14,11 +17,17 @@ that drive their shared states (PORTING-POE2.md, wave 27).
 - The StateMachine's shared states with their .ot defaults, and PoE2's per_player_quest_flag_state_<state>_<value> =
   "Flag" rules: the server sets the state to the value when the player has the flag (Renly's "visible" goes to 0 with
   IronCountKilled, the injured Hooded One's to 1 with TreeOfSoulsMentorReleased).
-- The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id: index (what C→S 0xa1 sends),
+- An NPCs row's Id is built from the .ot its Metadata column names (ot_of: the client's object-type register), and
+  "ot" says which when it is not the Id's own (the Grelwood's kneeling Una).
+- A type's define_shared_timer count ("sharedTimers"), and for a monster-shaped NPC (a Monster component: Lachlann,
+  Delwyn) its MonsterVarieties row and LifeMultiplier ("monster"; since 2026-12-01, poe2-npcs.md).
+- The NPC's dialogue options, one per NPCTalk row of the NPCs row with the type's Id, or of its base row (NPCs column
+  _10) when it has none of its own; "talkFrom" names the row they are keyed on (null: no options). Each: index (what C→S 0xa1 sends),
   category (NPCTalkCategory Id: BuyItems opens the buy window), requires / excludes (the QuestFlags Ids of columns _3 /
   _4, PoE1's QuestFlag1 / QuestFlag2: the client offers the option when the player has all of the first and none of the
   second), start (QuestFlags1, set when the option is picked), finish (QuestFlag2, set after its talk; NEVER_SET is
-  none) and the row's Script (SetQuestFlag(...) sets more flags; triggerer.FinishNPCChat() ends the dialogue at once).
+  none), sets (column _5's other flags, set with the finish), voiced (it has NPCTextAudio) and the row's Script
+  (SetQuestFlag(...) sets more flags; triggerer.FinishNPCChat() ends the dialogue: after the talk when voiced).
   A QuestReward option also has "offer": its QuestRewardOffersKey's Id (Una's UnaLute, the Book of Specialisation;
   quests.json "rewardOffers" has the items; wave 50).
 
@@ -27,67 +36,241 @@ Files come from the Steam bundles through scripts/re/poe2/steamdump and are cach
 import glob
 import json
 import os
+import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-BUNDLES = sys.argv[1] if len(sys.argv) > 1 else None
-sys.argv = sys.argv[:1] + ([BUNDLES] if BUNDLES else [])
 import dat  # noqa: E402
 import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402  (fetch and load of .ot chains from the Steam bundles)
 
 OUT = os.path.join(REPO, "data", "poe2", "server-objects.json")
+LATER_OUT = os.path.join(REPO, "data", "poe2", "server-objects-later.json")
 PREFIXES = ("Metadata/NPC/", "Metadata/MiscellaneousObjects/")
 # Written elsewhere: the exits and their arrival markers.
 SKIP = ("Metadata/MiscellaneousObjects/AreaTransition",)
 
 
 def main():
-    placed = sorted({o["type"] for f in glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
-                     for o in json.load(open(f, encoding="utf-8"))
-                     if o["type"].startswith(PREFIXES) and not o["type"].startswith(SKIP)})
-    files = monster_varieties.load(placed)
-    npc_rows = {r["Id"]: i for i, r in enumerate(dat.table("NPCs"))}
+    if len(sys.argv) > 1:
+        dat.BUNDLES = monster_varieties.BUNDLES = os.path.abspath(sys.argv[1])
+    npcs = dat.table("NPCs")
+    npc_rows = {r["Id"]: i for i, r in enumerate(npcs)}
+
+    def server_type(t):
+        # Under the NPC / object folders, or any NPCs row's Id: the client's register files every NPCs row (ot_of), so
+        # the client knows the type wherever its .ot lives (an unknown type crashed it on its 0x2f7: DogTrader_Entrance,
+        # no NPCs row). Some NPCs live outside the NPC folder: Lachlann in the Cemetery (row 299
+        # "Metadata/Monsters/NPC/BitterGuy"), the Act 2 caravan's map table (row 329, 2_town/Objects/MapTable), Act 4's
+        # arena totems.
+        return (t.startswith(PREFIXES) or t in npc_rows) and not t.startswith(SKIP)
+
+    captured = {o["type"] for f in glob.glob(os.path.join(REPO, "data", "walkability", "*.objects.json"))
+                for o in json.load(open(f, encoding="utf-8"))}
+    # The Act 1 areas without a capture are generated by the Gateway (ServerLevelsPoe2): their NPCs are the ones the
+    # generation places (POE2_ACT1_GENERATED=0 skips this, e.g. without the Steam bundles).
+    placed = sorted({t for t in captured | generated_types() if server_type(t)})
+    # POE2_EXTRA_OBJECTS=<file> (wave 90): more types, one "Metadata/…" token per line, as `lg.ps1 poe2 objects <area>`
+    # prints them for the generated areas past Act 1 (their NPCs and waypoints); POE2_EXTRA_OBJECTS=later generates them
+    # here (`lg.ps1 poe2 objects later`: every area Game_POE2_LATER_ACTS serves and the endgame hub, whose NPCs a
+    # hand-made list had left out). Wave 99: the result then goes to data/poe2/server-objects-later.json
+    # (POE2_OBJECTS_OUT overrides), which the Gateway reads with Game_POE2_LATER_ACTS=1.
+    later = bool(os.environ.get("POE2_EXTRA_OBJECTS"))
+    out = os.environ.get("POE2_OBJECTS_OUT") or (LATER_OUT if later else OUT)
+    if later:
+        source = os.environ["POE2_EXTRA_OBJECTS"]
+        words = (generated_types("later") if source == "later"
+                 else {w for line in open(source, encoding="utf-8") for w in line.split()})
+        placed = sorted(set(placed) | {w for w in words if server_type(w)})
+    files = monster_varieties.load(sorted(set(placed) | {ot_of(npcs, npc_rows, t) for t in placed}))
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
-
-    def flags(v):
-        return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
+    shops = npc_shops() if later else []
 
     talk = {}
     for r in dat.table("NPCTalk"):
         if r["NPCKey"] is not None and r["Category"] is not None:
-            finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
-            option = {
-                "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
-                "excludes": flags(r["_4"]), "start": flags(r["QuestFlags1"]),
-                "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
-            if r["QuestRewardOffersKey"] is not None:
-                option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
-            talk.setdefault(r["NPCKey"], []).append(option)
+            talk.setdefault(r["NPCKey"], []).append(talk_option(r, categories, flag_ids, offer_ids))
     rows = []
     for t in placed:
-        m = ot_components.merge(t, files, {})
+        ot = ot_of(npcs, npc_rows, t)
+        m = ot_components.merge(ot, files, {})
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
             continue
         if "InteractionAction" not in m["components"][:m["read"]]:
             continue
-        if m["shared_timers"]:
-            print(f"{t}: shared timers {m['shared_timers']} not written", file=sys.stderr)
-            continue
         rows.append({"id": t, "components": m["components"][:m["read"]], "model": m["animated_object"],
                      "sharedStates": m["shared_states"], "questFlagStates": m["quest_flag_states"],
                      "talk": talk.get(npc_rows.get(t), []), "npcRow": npc_rows.get(t)})
+        # The StateMachine's define_shared_timer count (ServerObjectPoe2 writes a u32 + u8 per timer, as the quest
+        # objects' summoned Una): Lachlann's idle_talking_timer. Before 2026-12-01 such a type was left out.
+        if m["shared_timers"]:
+            rows[-1]["sharedTimers"] = len(m["shared_timers"])
+        # BaseEvents' serialisation_start_flag (null without one), written for every row since 2026-12-01: the server
+        # sends a type with one only to a character with the flag (the Grelwood's FarrowTreeOfSoulsSummon,
+        # ExpeditionQuestCatacombsUnlocked). Its presence also tells the Gateway the file is new enough to write a type
+        # whose only unwritten component was Preload (the fallen Hooded One, HoodedMentorOldForest).
+        rows[-1]["baseEvents"] = {"serialisationStartFlag": m["base_events"].get("serialisation_start_flag") or None}
+        # A monster-shaped NPC (its .ot extends Metadata/Monsters/Monster: Lachlann, NPCs 299 / MonsterVarieties 198;
+        # Delwyn, 693 / 2274): its MonsterVarieties row, which the server registers at the area's level (S→C 0x21) and
+        # creates the object under ("<Id>@<level>"), and its LifeMultiplier for the life it is sent with.
+        if "Monster" in m["components"][:m["read"]]:
+            variety = monster_rows().get(t)
+            if variety is None:
+                print(f"{t}: a Monster component but no MonsterVarieties row: left out", file=sys.stderr)
+                rows.pop()
+                continue
+            rows[-1]["monster"] = variety
+        if ot != t:
+            rows[-1]["ot"] = ot
+        if t in npc_rows:
+            rows[-1].update(talk_fields(npcs, npc_rows[t], talk))
+        if later and t in npc_rows:
+            rows[-1].update(later_fields(npcs, npc_rows[t], talk, shops))
         print(f"{t}: {', '.join(rows[-1]['components'])}", file=sys.stderr)
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")
-    print(f"{len(rows)} types -> {OUT}", file=sys.stderr)
+    print(f"{len(rows)} types -> {out}", file=sys.stderr)
+
+
+def talk_option(r, categories, flag_ids, offer_ids):
+    """One NPCTalk row as the server's option (quest_objects.py writes the same).
+
+    - "sets": the flags of column _5 that neither start nor finish names. _5 holds every flag the option sets: it has
+      the finish flag on 1458 of the 1464 rows that fill it, and the extras are what the option does besides: Finn in
+      the Hunting Grounds' "Ominous Altars" (row 208) gives the quest, CanopyQuestReceived (as the camp Finn's row 202
+      does through its QuestFlags1); the story glyphs set their Read* flag (row 235 ReadClearfellPosting1, whose start
+      and finish are NEVER_SET); "Follow the Beast's trail" (286) TravelledToPlainsOfVastiri. Set with the finish flag.
+    - "voiced": the row has NPCTextAudio (its talk plays in the window). 64 rows have both NPCTextAudio and
+      triggerer.FinishNPCChat() (Finn's "Ominous Altars" 208/209, 7638/7639): their talk is heard before the chat ends.
+    """
+    def flags(v):
+        return [flag_ids[i] for i in (v if isinstance(v, list) else [v] if v is not None else [])]
+
+    finish = flag_ids[r["QuestFlag2"]] if r["QuestFlag2"] is not None else None
+    start = [f for f in flags(r["QuestFlags1"]) if f != "NEVER_SET"]
+    option = {
+        "index": r["_1"] or 0, "category": categories[r["Category"]], "requires": flags(r["_3"]),
+        # NEVER_SET is the table's "no flag" (the story glyphs' QuestFlags1, the finish column's): never set.
+        "excludes": flags(r["_4"]), "start": start,
+        "finish": None if finish == "NEVER_SET" else finish, "script": r["Script"] or ""}
+    sets = [f for f in flags(r["_5"]) if f != "NEVER_SET" and f != finish and f not in start]
+    if sets:
+        option["sets"] = sets
+    if r["NPCTextAudioKeys"]:
+        option["voiced"] = True
+    if r["QuestRewardOffersKey"] is not None:
+        option["offer"] = offer_ids[r["QuestRewardOffersKey"]]
+    return option
+
+
+def objects_types(text):
+    """The types of `lg.ps1 poe2 objects` output: the room lines' ("  N <type> first (x, y)"), the NPCs the tiles place
+    ("tile npc <type> (x, y)") and every NPC a tile of the level's TileSets can place with any seed ("tileset npc
+    <type>"; since 2026-12-01: the story glyphs of tiles, the camp's ClearfellPosting1, the Grelwood's OldForestGlyph1,
+    Root Hollow's GrimTangleGlyph1)."""
+    return ({m.group(1) for m in re.finditer(r"^\s*\d+ (Metadata/\S+) first ", text, re.M)}
+            | {m.group(1) for m in re.finditer(r"^\s*tile(?:set)? npc (Metadata/\S+)", text, re.M)})
+
+
+def generated_types(which=None):
+    """The object types the Gateway's generation places (`lg.ps1 poe2 objects`): by default in every Act 1 area
+    (scripts/re/levelgen/Poe2.cs's Act1, the areas ServerLevelsPoe2 generates when they have no capture), with "later"
+    in every area past Act 1 and the endgame hub. Without them the NPCs of the uncaptured Act 1 areas had no row and were
+    dropped: the story glyphs of G1_7 (the Cemetery's four), G1_11, G1_14 and G1_15. The quest tiles are
+    quest_objects.py's. Empty (with a note) when POE2_ACT1_GENERATED=0 (Act 1) or the generation cannot run."""
+    if which is None and os.environ.get("POE2_ACT1_GENERATED") == "0":
+        return set()
+    # POE2_LEVELGEN: a built levelgen.exe; an installed server has no sources to build it from.
+    built = os.environ.get("POE2_LEVELGEN")
+    command = [built] if built else ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                     os.path.join(REPO, "scripts", "re", "levelgen", "lg.ps1")]
+    strict = os.environ.get("POE2_STRICT_GENERATION") == "1"
+    env = dict(os.environ, LEVELGEN_LOCAL="1")
+    if strict or os.getenv("POE2_BUNDLES") or len(sys.argv) > 1:
+        env["LEVELGEN_POE2_BUNDLES"] = os.path.abspath(dat.BUNDLES)
+    try:
+        r = subprocess.run(command + ["poe2", "objects"] + ([which] if which else []),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO,
+                           env=env)
+    except OSError as e:
+        if strict:
+            raise SystemExit(f"Cannot start LevelGen: {e}") from e
+        print(f"Act 1 generation not run ({e}): only the captured areas' objects", file=sys.stderr)
+        return set()
+    types = objects_types(r.stdout)
+    # LevelGen reports errors per area and can exit successfully even after one or more failures.
+    if strict and (r.returncode or not types or re.search(r"^\s*stop:", r.stdout, re.M)):
+        print(r.stdout, r.stderr, file=sys.stderr)
+        raise SystemExit(f"Incomplete LevelGen objects (exit {r.returncode}, {len(types)} types)")
+    if r.returncode or not types:
+        print(f"Act 1 generation failed ({r.returncode}): only the captured areas' objects\n{r.stdout[-1000:]}{r.stderr[-1000:]}",
+              file=sys.stderr)
+        return set()
+    return types
+
+
+_MONSTER_ROWS = None
+
+
+def monster_rows(table=None):
+    """MonsterVarieties Id -> {"row", "lifeMultiplier"}: the client's object-type register files every MonsterVarieties
+    row (0x406 bytes) under its Id as it does the NPCs rows (GameObjectRegister 0x141e83130), and the monster-shaped NPCs'
+    NPCs Id is their MonsterVarieties Id. `table` (the rows) is for the self-check; else the game's, read once."""
+    global _MONSTER_ROWS
+    if table is not None:
+        return {r["Id"]: {"row": i, "lifeMultiplier": r["LifeMultiplier"]} for i, r in enumerate(table)}
+    if _MONSTER_ROWS is None:
+        _MONSTER_ROWS = monster_rows(dat.table("MonsterVarieties"))
+    return _MONSTER_ROWS
+
+
+def npc_shops():
+    """NPCs ShopSet row -> (NPCShops Id, NPCShop row): NPCs +ShopSet -> NPCShops (Id, _1, Shop) -> NPCShop, the row the
+    buy window names (0xaf). Renly ShopSet 10 -> NPCShops G1_weapons -> NPCShop 12 G1_Weapons, as wave 71's constant;
+    Shambrin 13 -> G2_Weapons 15, Zarka 14 -> G2_Magic 16, Risu 15 -> G2_Gamble 17, Oswald / Servi / Alva -> G3_*
+    18-20, Act 4's Rog 19 -> G4_Magic 22, Dannig 20 -> G4_Weapons 21, Tujen 21 -> G4_Gamble 23, the interludes' three
+    28-30 -> G6_Weapons / G6_Magic / G6_Gamble 27-29 (wave 99)."""
+    return [(r["Id"], r["Shop"]) for r in dat.table("NPCShops")]
+
+
+def ot_of(npcs, npc_rows, type_id):
+    """The .ot an NPCs row's Id is created from: the row's Metadata column when set, else the Id itself. The client's
+    object-type register files every NPCs row under its Id on the .ot its Metadata names (row +0x10; PoE1's
+    Agents/docs/protocol/17-npcs.md "Types without an .ot", PoE2's GameObjectRegister 0x141e83130, PORTING-POE2.md wave
+    68), so a room may place an Id with no .ot of its own: the Grelwood's Metadata/NPC/Four_Act1/UnaTreeSummonKneeling
+    is Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot, G1_2's ClearfellPosting3 Metadata/NPC/Info/StoryGlyphBase.ot.
+    The object keeps the Id (its 0x2f7 type, the row the client takes the dialogue from)."""
+    row = npc_rows.get(type_id)
+    return (npcs[row]["Metadata"] or type_id) if row is not None else type_id
+
+
+def talk_fields(npcs, row, talk):
+    """The NPC's dialogue options: its own NPCTalk rows, else its base NPC's (NPCs column _10: RenlyIntro -> Renly,
+    RisuCaravan -> RisuCouncil), else none. "talkFrom" names the NPCs Id the options are keyed on, null for none: the
+    client offers no option for the Grelwood's Hooded One in the tree (row 300, no rows and no base; live 2026-12-01),
+    where a type-name prefix rule gave him the camp Hooded One's."""
+    if talk.get(row):
+        return {"talkFrom": npcs[row]["Id"]}
+    base = npcs[row]["_10"]
+    if base is not None and talk.get(base):
+        return {"talk": talk[base], "talkFrom": npcs[base]["Id"]}
+    return {"talkFrom": None}
+
+
+def later_fields(npcs, row, talk, shops):
+    """Wave 99, the later-act file only: the NPC's shop ({"shop": NPCShops Id, "shopRow": NPCShop row})."""
+    r, fields = npcs[row], {}
+    if r["ShopSet"] is not None and 0 <= r["ShopSet"] < len(shops):
+        fields["shop"], fields["shopRow"] = shops[r["ShopSet"]]
+    return fields
 
 
 if __name__ == "__main__":

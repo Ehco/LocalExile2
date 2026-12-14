@@ -157,7 +157,7 @@ public class LoginServerSessionPoe2Tests
         var replies = RoundTrip(session, new PlayPoe2(0, [new U32Pair(0, 0)]));
 
         Assert.Equal(9u, Assert.IsType<CharacterListPoe2>(replies[0]).U32_70);
-        Assert.Equal(LoginServerSession.ResultLeagueDoesNotExist, Assert.IsType<U16Message>(replies[1]).Value);
+        Assert.Equal(new ResultPoe2(0x0f, LoginServerSession.ResultLeagueDoesNotExist, 9), replies[1]);
     }
 
     [Fact]

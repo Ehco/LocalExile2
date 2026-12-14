@@ -39,7 +39,7 @@ static class Poe2
         bool noWiggle = Environment.GetEnvironmentVariable("LEVELGEN_POE2_NOWIGGLE") is { Length: > 0 };
         if (_files is not null && _filesNoWiggle == noWiggle) return _files;
         _filesNoWiggle = noWiggle;
-        return _files = new TerrainCache(noWiggle ? p => NoWiggle(p, fs.Read(p)) : fs.Read);
+        return _files = new TerrainCache(noWiggle ? p => NoWiggle(p, fs.Read(p)) : fs.Read) { Poe2 = true };
     }
 
     static bool _filesNoWiggle;
@@ -129,6 +129,133 @@ static class Poe2
                     foreach (var id in ids) Level(id, seed);
                 }
                 return 0;
+            case "rooms":
+                // poe2 rooms <area> [seed]: the placed rooms that carry graph descriptions, the area transitions with their
+                // rooms, and the in-area pairs (Poe2InAreaTransitions) the Gateway would make of them (wave 86).
+                {
+                    uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
+                    var area = Poe2Level.LoadArea(Open().Read, args[1]);
+                    var result = LevelGenerator.Generate(Files(), area, seed, Poe2Level.DefaultVariant);
+                    foreach (var r in result.Records)
+                        foreach (var p in r.Rooms.Where(p => p.Descriptions.Count > 0))
+                            Console.WriteLine($"room {p.Room.Path} [{string.Join(", ", p.Descriptions)}]");
+                    var objects = Poe2Objects.Of(Files(), result);
+                    foreach (var o in objects.Where(o => o.Type.Contains("Transition") || o.Type.Contains("Stair")))
+                        Console.WriteLine($"object {o.Type} ({o.X}, {o.Y}) rot {o.Rotation:0.###} room {o.Room} model {o.Model}");
+                    var notes = new List<string>();
+                    var placed = objects.Select(o => new GameServer.Core.World.Poe2Areas.PlacedObject(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation)).ToList();
+                    foreach (var end in GameServer.Core.World.Poe2InAreaExits.Pair(placed, Poe2InAreaTransitions.RoomTags(result), notes))
+                        Console.WriteLine($"in-area {end}");
+                    foreach (var note in notes) Console.WriteLine(note);
+                }
+                Shared.ResetHooks();
+                return 0;
+            case "tiles":
+                // poe2 tiles <.tst> [regex]: the tile set's tiles (whose path or key text matches) with weight, mask, tag and key
+                // as PoE2's readers take them (wave 91).
+                {
+                    var cache = Files();
+                    var match = args.Length > 2 ? new System.Text.RegularExpressions.Regex(args[2], System.Text.RegularExpressions.RegexOptions.IgnoreCase) : null;
+                    foreach (var (weight, path, mask) in cache.TileList(args[1]))
+                    {
+                        if (cache.Tile(path) is not { } tile) { Console.WriteLine($"{path}: unreadable"); continue; }
+                        string line = $"{weight} 0x{mask:x2} {path} tag '{tile.Tag}' {tile.Key}";
+                        if (match is null || match.IsMatch(line)) Console.WriteLine(line);
+                    }
+                }
+                return 0;
+            case "objects":
+                // poe2 objects <area> [seed]: what Poe2Level.Generate places (the Gateway's server objects), one line per type
+                // with its count and first cell (wave 90: which NPCs, waypoints and exits a later-act area has). Without an
+                // area: every Act 1 area, each after a "== <area>" line (server_objects.py reads it for the NPCs the
+                // generated Act 1 areas place: Lachlann in the Cemetery, the story glyphs).
+                // "later": every area Game_POE2_LATER_ACTS serves (Poe2Campaign) and the endgame hub (Poe2EndgameData's
+                // Rules.Hub, G_Endgame_Town): server_objects.py's later file (POE2_EXTRA_OBJECTS=later).
+                if (args.Length >= 2 && args[1] == "later")
+                {
+                    var (laterAreas, _) = Poe2Campaign.Load(Open().Read);
+                    var hub = Poe2EndgameData.Load(Open().Read)?.Rules.Hub;
+                    foreach (var id in laterAreas.Select(a => a.Id).Concat(hub is null ? [] : [hub]).Distinct())
+                    {
+                        Console.WriteLine($"== {id}");
+                        try { Run(["objects", id]); }
+                        catch (Exception e) { Console.WriteLine($"   stop: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); Shared.ResetHooks(); }
+                    }
+                    return 0;
+                }
+                if (args.Length < 2)
+                {
+                    foreach (var id in Act1)
+                    {
+                        Console.WriteLine($"== {id}");
+                        try { Run(["objects", id]); }
+                        catch (Exception e) { Console.WriteLine($"   stop: {e.GetType().Name}: {e.Message.Split('\n')[0]}"); Shared.ResetHooks(); }
+                    }
+                    return 0;
+                }
+                {
+                    uint seed = args.Length > 2 ? uint.Parse(args[2]) : 1;
+                    var level = Poe2Level.Generate(Files(), Open().Read, args[1], seed, tileSetNpcs: true);
+                    foreach (var g in level.Objects.GroupBy(o => o.Type).OrderBy(g => g.Key, StringComparer.Ordinal))
+                        Console.WriteLine($"{g.Count(),4} {g.Key} first ({g.First().X}, {g.First().Y})");
+                    // LEVELGEN_OBJECTS_OF=<type regex>: every object of the matching types in placing order (wave 99: the
+                    // caravan's ExitTransition objects, whose order is their connection index), with the model each is
+                    // created with and whether the bundles have it as a file ("virtual": a tile record's "<mesh>;<.ao>").
+                    if (Environment.GetEnvironmentVariable("LEVELGEN_OBJECTS_OF") is { Length: > 0 } of)
+                        foreach (var (o, i) in level.Objects.Concat(level.TileNpcs).Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
+                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}) {o.Model ?? "(type's model)"}" +
+                                (o.Model is { } m && Open().Read(m) is null ? " (no file)" : ""));
+                    // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
+                    foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
+                    // The NPCs the tiles place (the story glyphs no room line places), and every NPC type a tile of the
+                    // level's TileSets can place with another seed: server_objects.py reads both.
+                    foreach (var o in level.TileNpcs) Console.WriteLine($"   tile npc {o.Type} ({o.X}, {o.Y})");
+                    foreach (var t in level.TileSetNpcTypes) Console.WriteLine($"   tileset npc {t}");
+                    foreach (var p in level.Points.Where(p => p.Name.StartsWith("Metadata/", StringComparison.Ordinal)))
+                        Console.WriteLine($"   typed point {p.Name} ({p.X}, {p.Y})");
+                }
+                Shared.ResetHooks();
+                return 0;
+            case "atlas":
+                // poe2 atlas [seed]: what the Gateway serves with Game_POE2_ENDGAME=1 (wave 105): the hub, the maps per biome
+                // and the Atlas layout of a seed, ring by ring.
+                {
+                    uint seed = args.Length > 1 && uint.TryParse(args[1], out uint s) ? s : 1;
+                    if (Poe2EndgameData.Load(Open().Read) is not { } endgame) { Console.WriteLine("no WorldAreas or EndgameMaps"); return 1; }
+                    Console.WriteLine($"hub {endgame.Rules.Hub}; {endgame.Areas.Count} areas served; biomes {string.Join(", ", endgame.Rules.Biomes)}; " +
+                        $"tiers {string.Join(" ", Enumerable.Range(1, 16).Select(t => $"{t}:{endgame.Tiers.LevelOf(t)}"))}");
+                    foreach (string biome in endgame.Rules.Biomes)
+                        Console.WriteLine($"  {biome}: {string.Join(", ", endgame.Rules.Maps.Where(m => m.Weights.GetValueOrDefault(biome) > 0).Select(m => $"{m.Area} {m.Weights[biome]}"))}");
+                    Console.WriteLine($"  maps with a boss: {endgame.Rules.Bosses.Count}");
+                    var layout = GameServer.Core.World.Poe2Atlas.Generate(endgame.Rules, seed);
+                    Console.WriteLine($"seed {seed}: {layout.Nodes.Count} nodes");
+                    foreach (var ring in layout.Nodes.GroupBy(n => GameServer.Core.World.Poe2Atlas.Distance(n.Q, n.R, 0, 0)).OrderBy(g => g.Key).Take(4))
+                        Console.WriteLine($"  ring {ring.Key}: {string.Join(", ", ring.Select(n => $"{n.Id} {n.Area} ({n.Biome})"))}");
+                }
+                return 0;
+            case "serve":
+                // poe2 serve [seed] [area…]: what the PoE2 Gateway serves with Game_POE2_LATER_ACTS=1 (wave 90): the areas
+                // Poe2Campaign reads from the game's tables, then per area its level, exits with their destinations (the
+                // entrance sets' agreed area included), the caravan's way out and where a player with no exit back arrives.
+                {
+                    uint seed = args.Length > 1 && uint.TryParse(args[1], out uint s) ? s : 1;
+                    var ids = args.Skip(args.Length > 1 && uint.TryParse(args[1], out _) ? 2 : 1).ToList();
+                    var (areas, caravan) = Poe2Campaign.Load(Open().Read);
+                    GameServer.Core.World.Poe2Areas.ServeLaterActs(areas);
+                    (GameServer.Core.World.Poe2Travel.Current, GameServer.Core.World.Poe2Travel.Enabled) = (caravan, true);
+                    Console.WriteLine($"{areas.Count} areas past Act 1; caravan {caravan?.Town ?? "none"} with {caravan?.Stops.Count ?? 0} stops: " +
+                        string.Join(", ", caravan?.Stops.Select(st => $"{st.Index}={st.Area}{(st.QuestFlag is null ? "" : $" ({st.QuestFlag})")}") ?? []));
+                    if (ids.Count == 0) ids = [.. areas.Select(a => a.Id)];
+                    foreach (var id in ids) Serve(id, seed, caravan);
+                }
+                Shared.ResetHooks();
+                return 0;
+            case "census":
+                // poe2 census [seed] [area regex] [--out file.jsonl] [--timeout s]: every WorldAreas row with topologies
+                // through Poe2Level.Generate, where it stops or what exits it finds (Poe2Census.cs).
+                return Poe2Census.Run(args.Skip(1).ToArray());
+            case "tdtscan":
+                return Poe2Census.TdtScan(args.Skip(1).ToArray());
             case "all":
                 foreach (var a in new[] { "G1_town", "G1_2", "G1_3", "G1_4" })
                 {
@@ -184,6 +311,43 @@ static class Poe2
             $"{level.Walk.Count(c => c >= 1)} walkable, {level.Doodads} doodads, {level.Objects.Count} objects, tile hash {level.TileHash}; " +
             $"exits {(exits.Length == 0 ? "none" : exits)}" + check +
             string.Concat(level.Notes.Where(n => n.StartsWith("doodad stage stops")).Select(n => "; " + n)));
+    }
+
+    // One line per area for `poe2 serve` (wave 90): what Program.Poe2's Poe2Layout / Poe2CaravanExits / Poe2Spawn would make
+    // of the generated level (the Gateway's ServerLevelsPoe2.Destinations is repeated here).
+    static void Serve(string id, uint seed, GameServer.Core.World.Poe2Travel.Caravan? caravan)
+    {
+        if (GameServer.Core.World.Poe2Areas.ById(id) is not { } area) { Console.WriteLine($"{id}: not served"); return; }
+        Poe2Level level;
+        try { level = Poe2Level.Generate(Files(), Open().Read, id, seed); }
+        catch (Exception e)
+        {
+            Console.WriteLine($"{id} (level {area.Level}{(area.Town ? ", town" : "")}): NOT GENERATED ({e.GetType().Name}: {e.Message.Split('\n')[0]})");
+            return;
+        }
+        var objects = level.Objects.Select(o => new GameServer.Core.World.Poe2Areas.PlacedObject(o.Type, o.Model, o.Room, o.X, o.Y, o.Rotation)).ToList();
+        var destinations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (room, set) in level.EntranceSets)
+            if (Poe2Exits.Destination(set, area.Connections) is { } to) destinations[room] = to;
+        var notes = new List<string>();
+        var exits = GameServer.Core.World.Poe2Areas.Exits(area, objects,
+            notes, level.Entrances.ToDictionary(e => e.Key, e => e.Value.Index, StringComparer.OrdinalIgnoreCase), level.RoomTags, destinations,
+            Poe2Campaign.EntrancePoints(level.Points)).ToList();
+        if (caravan is not null && caravan.Town == id && GameServer.Core.World.Poe2Travel.CaravanExit(area, objects, caravan.At(0)?.Area) is { } door)
+            exits.Add(door);
+        string Name(ushort hash) => GameServer.Core.World.Poe2Areas.ByHash(hash)?.Id ?? $"0x{hash:x4}";
+        bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] >= 1;
+        var fallback = GameServer.Core.World.Poe2Travel.FallbackArrival(objects, exits, Walkable);
+        var unreached = area.Connections.Distinct().Where(c => exits.All(e => Name(e.DestinationHash16) != c)).ToList();
+        Console.WriteLine($"{id} (level {area.Level}{(area.Town ? ", town" : "")}): exits " +
+            (exits.Count == 0 ? "none" : string.Join(", ", exits.Select(e => e.InAreaTarget is null ? $"({e.GridX}, {e.GridY})→{Name(e.DestinationHash16)}" : $"({e.GridX}, {e.GridY})→in-area"))) +
+            $"; no exit to {(unreached.Count == 0 ? "-" : string.Join(" ", unreached))}; fallback arrival {(fallback is { } f ? $"({f.X}, {f.Y})" : "none")}; " +
+            $"{objects.Count(o => o.Type.StartsWith("Metadata/NPC/"))} NPC objects, {objects.Count(o => o.Type.StartsWith("Metadata/Monsters/"))} monsters, " +
+            $"{notes.Count} exit notes");
+        foreach (var note in notes) Console.WriteLine($"    {note}");
+        if (Environment.GetEnvironmentVariable("LEVELGEN_SERVE_POINTS") == "1")
+            foreach (var p in level.Points.Where(p => p.Name.StartsWith("entrance", StringComparison.Ordinal)))
+                Console.WriteLine($"    point {p.Name} ({p.X}, {p.Y}) {Path.GetFileName(p.Room)}");
     }
 
     static bool LooksText(byte[] d) => d.Length >= 2 && ((d[0] == 0xff && d[1] == 0xfe) || d.Take(64).All(b => b == 0 || b == 9 || b == 10 || b == 13 || (b >= 32 && b < 127)));
@@ -448,7 +612,7 @@ sealed class Poe2Files
 static class Poe2Area
 {
     /// <summary>The topology variant of a plain load (PoE1's 60): the variant of most Topologies rows.</summary>
-    public const int DefaultVariant = 57;
+    public static int DefaultVariant => AreaInfo.Poe2DefaultVariant;
 
     public static RawDat Table(Func<string, byte[]?> read, string name) =>
         new(read($"Data/Balance/{name}.datc64") ?? read($"Data/{name}.datc64") ?? throw new FileNotFoundException($"Data/Balance/{name}.datc64"));

@@ -47,7 +47,8 @@ public sealed partial class InstanceSessionPoe2
     {
         var combat = GemCombat(skillId);
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
-        double seconds = (attack.AttackMs + (combat?.AddedAttackMs ?? 0)) * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
+        // The time the client asks the swing's animation for (InstanceSessionPoe2.PlayerAttackTime.cs).
+        double seconds = PlayerAttackClock(skillId, attack, combat).Seconds;
         double start = Math.Max(now, _attackFreeAt);
         double weapon = attack.Range / UnitsPerCell;
         double far = (attack.Range + (combat?.AddedReach ?? 0)) / UnitsPerCell + (hits.Count > 1 ? RollCells : 0);

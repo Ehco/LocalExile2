@@ -49,8 +49,14 @@ public sealed partial class InstanceSessionPoe2
         _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)gold);
         ItemsChanged();
         ProgressChanged();
-        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, gold)])];
+        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, gold)]), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Sell)];
     }
+
+    // The vendor's line for a sale or a buyback (S→C 0x2e5; the client plays open, close and buy itself): the NPC's
+    // NPCVendorDialogue row for the event, picked by the client (Renly 2 Sell 12205, Finn 21 Sell 13313, Una 26 Sell 13414;
+    // no Act 1 vendor has a Buyback row, the client then says nothing). With the barks (Game_POE2_BARKS=0 turns both off).
+    private IEnumerable<byte[]> VendorLine(InstanceNpcsPoe2.VendorEvent kind) =>
+        Barks && _talkingTo != 0 ? [InstanceNpcsPoe2.VendorDialogue(_talkingTo, kind)] : [];
 
     // Sold items join the Buyback list (the oldest past BuybackLimit go); with the window open its Buyback tab is laid
     // out again (0xde manager 1).
@@ -93,31 +99,35 @@ public sealed partial class InstanceSessionPoe2
     // BuyItems: every tab as a manager-1 inventory with its priced items, then the Buyback grid with what the player sold
     // (InstanceNpcsPoe2.BuybackTabId), then 0xaf naming the stock tabs (+0x36 = their count, so the grid after them is the
     // client's "Buyback" tab). Without the item types (or gold's) the window opens empty, as before.
-    // Each vendor's stock this session (wave 71): rolled at the character's level on the first opening, part of it rerolled
-    // after a level up (Poe2Shops.Refresh); a rolled line bought leaves it.
-    private sealed record VendorStock(string NpcType, int Level, IReadOnlyList<Poe2Shops.Tab> Tabs);
-    private readonly Dictionary<Poe2Shops.Vendor, VendorStock> _stocks = [];
-    private Poe2Shops.Vendor _shopVendor;
+    // Each vendor's stock (wave 71): rolled at the character's level on the first opening, part of it rerolled at each
+    // level up since (Poe2Shops.RefreshTo, applied when the vendor is next opened: the stock is only seen in the window,
+    // which every opening sends whole); a rolled line bought leaves it. By the NPCShop row (wave 99: Act 2's weapon vendor
+    // is not Renly; Act 1's rows are one per vendor, as before).
+    /// <summary>The character's vendor stocks. The Gateway gives every session of a character the same one, so a stock
+    /// outlives the area visit; left alone it is the session's own.</summary>
+    public Poe2VendorStocks VendorStocks { get; set; } = new();
+    private ushort _shopRow;
 
     private IReadOnlyList<Poe2Shops.Tab> StockOf(string npcType)
     {
-        var vendor = Poe2Shops.VendorOf(npcType);
+        var vendor = Poe2Shops.ShopRow(npcType);
         int level = Math.Max(1, _level);
-        var stock = !_stocks.TryGetValue(vendor, out var had) ? new VendorStock(npcType, level, Poe2Shops.Stock(npcType, _itemTypes, level, _random, _modTable))
-            : had.Level < level ? new VendorStock(npcType, level, Poe2Shops.Refresh(had.Tabs, npcType, _itemTypes, level, _random, _modTable))
+        var had = VendorStocks.Get(vendor);
+        var stock = had is null ? new Poe2VendorStocks.Stock(npcType, level, Poe2Shops.Stock(npcType, _itemTypes, level, _random, _modTable))
+            : had.Level < level ? new Poe2VendorStocks.Stock(npcType, level, Poe2Shops.RefreshTo(had.Tabs, had.Level, level, npcType, _itemTypes, _random, _modTable))
             : had;
-        _stocks[vendor] = stock;
+        VendorStocks.Set(vendor, stock);
         return stock.Tabs;
     }
 
     // A rolled line bought: it leaves its vendor's stock (by reference: two lines can be alike).
     private void TakeFromStock(Poe2Shops.Offer offer)
     {
-        if (!_stocks.TryGetValue(_shopVendor, out var stock)) return;
-        _stocks[_shopVendor] = stock with
+        if (VendorStocks.Get(_shopRow) is not { } stock) return;
+        VendorStocks.Set(_shopRow, stock with
         {
             Tabs = [.. stock.Tabs.Select(t => t with { Offers = [.. t.Offers.Where(o => !ReferenceEquals(o, offer))] }).Where(t => t.Offers.Count > 0)],
-        };
+        });
     }
 
     /// <summary>The unique items a gamble can give (null: none); <see cref="Uniques"/> unless set apart.</summary>
@@ -127,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _shop.Clear();
         _shopOpen = _itemTypes.TryGetValue(Poe2Items.GoldCoin, out var gold);
-        _shopVendor = Poe2Shops.VendorOf(_objects[npc].TypePath);
+        _shopRow = Poe2Shops.ShopRow(_objects[npc].TypePath);
         var tabs = _shopOpen ? StockOf(_objects[npc].TypePath) : [];
         var ids = new List<uint>();
         var windowTabs = new List<InstanceNpcsPoe2.ShopTab>();
@@ -149,7 +159,9 @@ public sealed partial class InstanceSessionPoe2
             }
             _shopRevisions[tab] = 1;
             ids.Add(tab);
-            windowTabs.Add(new(0, tabs[t].Name));   // colour 0: the tab bar's default
+            // Colour 0: the tab bar's default. A tab with a ClientStrings row (the gamble's) goes with an empty name, so the
+            // window shows the row's text.
+            windowTabs.Add(tabs[t].ClientString is uint row ? new(0, "", ClientString: row) : new(0, tabs[t].Name));
             yield return InstanceInventoriesPoe2.AddInventory(tab, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
             yield return InstanceInventoriesPoe2.InventoryChange(tab, 1, [], items, InstanceNpcsPoe2.ShopManager);
         }
@@ -161,8 +173,8 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceInventoriesPoe2.AddInventory(InstanceNpcsPoe2.BuybackTabId, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
             yield return BuybackChange()!;
         }
-        // The NPCShop row (wave 71: G1_Weapons / G1_Magic / G1_Gamble), 0 without stock.
-        yield return InstanceNpcsPoe2.ShopWindow(_talkingTo, _shopOpen ? Poe2Shops.ShopRow(_shopVendor) : (ushort)0, ids, windowTabs);
+        // The NPCShop row (wave 71: G1_Weapons / G1_Magic / G1_Gamble; wave 99: the later acts' own), 0 without stock.
+        yield return InstanceNpcsPoe2.ShopWindow(_talkingTo, _shopOpen ? _shopRow : (ushort)0, ids, windowTabs);
     }
 
     // Câ†’S 0xa9 / 0xad: a shop line bought. A supplies line stays (sent again, as PoE1's gem vendors replenish); a rolled
@@ -211,7 +223,8 @@ public sealed partial class InstanceSessionPoe2
         }
         ProgressChanged();
         ItemsChanged();
-        return [shown, change, GoldMessage()];
+        return line.Sold is not null ? [shown, change, GoldMessage(), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Buyback)]
+            : [shown, change, GoldMessage()];
     }
 
     // The dialogue's end closes the buy window too (the Buyback list stays for the next one).

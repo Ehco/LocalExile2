@@ -156,6 +156,25 @@ public class LootPoe2Tests
     }
 
     [Fact]
+    public void A_usable_quest_item_on_the_ground_carries_the_stack_the_client_reads()
+    {
+        // Beira's head (CroneDrop, HASH32 0x02489F61, visual 60849): its QuestItems row has a Script (skill_book), so the
+        // client builds it from AbstractUsableQuestItem (Base, Quest, Usable, Stack; QuestItems pass 0x1426de0e0). As
+        // Base, Quest (item-types.json before the fix) the WorldItem blob was 44 bytes, the 62-byte 0x2f7 of the kill:
+        // the item reader took the Stack's u16 out of InteractionAction's byte and the task count, and InteractionAction
+        // (0x141d8eb30) threw BufferUnderflow at offset 0x2c of 0x2c (live 2026-12-01, client-beira-kill.dmp).
+        var crashed = new Item(0x02489F61, ["Base", "Quest"], 60849) { Poe2 = true };
+        Assert.Equal(44, new WorldItemObjectPoe2(1142, 1037, crashed).Blob().Length);
+
+        var head = Poe2Items.Create(new Poe2Items.ItemType("Metadata/Items/QuestItems/Gallows/Act1/CroneDrop", 3650,
+            "Head of the Winter Wolf", 38313825, 2, 2, 1, 60849, ["Base", "Quest", "Usable", "Stack"], 1));
+        Assert.Equal("619F4802" + "0000" + "B1ED" + "00" + "00" + "0000" + "00" + "0100", Convert.ToHexString(head.Payload()));
+        var blob = new WorldItemObjectPoe2(1142, 1037, head).Blob();
+        Assert.Equal(46, blob.Length);                                       // as every currency drop's (64-byte 0x2f7)
+        Assert.Equal("0100" + "00" + "00", Convert.ToHexString(blob[^4..])); // the stack, then InteractionAction and the tasks
+    }
+
+    [Fact]
     public void A_kill_drops_the_item_where_the_monster_fell_or_nothing()
     {
         // The punch's damage roll comes first; the drop roll follows it on the same generator.
@@ -200,8 +219,8 @@ public class LootPoe2Tests
 
         var echo = session.Handle(Pick(id), 2);
         session.Handle(InstanceCombatPoe2Tests.Release, 2);   // the client lets go at once
-        // 3 cells from the item (the punch brought the player there): in reach with the slack for the server's estimate,
-        // so taken at once (live 2026-11-29 a first click beside an item took nothing).
+        // 3 cells from the item (the punch brought the player there): inside the client's interaction distance, so taken
+        // at once without a step (live 2026-11-29 a first click beside an item took nothing).
         var taken = session.Tick(2.01);
 
         Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, start.X, start.Y, 210, 200, 0x2000C266, 0x0400, id),
@@ -212,6 +231,49 @@ public class LootPoe2Tests
             InstanceInventoriesPoe2.InventoryChange(1, 1, [], [new InventoryItem(entry.Id, 0, 0, ground.Item)])], taken);
         Assert.Equal("02FA" + id.ToString("X8") + "00000000" + "00" + "0000", Convert.ToHexString(taken[0]));
         Assert.Empty(session.GroundItems);
+    }
+
+    // A C→S 0x63 of the patched client: the direction and the client's own cell.
+    static byte[] Move(int dx, int dy, int x, int y)
+    {
+        var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
+        foreach (int v in new[] { dx, dy, x, y }) InstanceProtocol.CompactInt(w, v);
+        return w.U8(0).ToArray();
+    }
+
+    [Fact]
+    public void A_click_on_an_item_farther_than_the_interaction_distance_walks_only_up_to_it()
+    {
+        // The client's interaction distance of a WorldItem is 20 cells (0x14198e1fb): from 30 cells away it walks 10 and
+        // takes the item there (live: it stopped 19.4-19.9 cells short), so the estimate ends 20 cells from the item.
+        var (session, id, _) = Dropped();
+        session.Handle(Move(0, 0, 240, 200), 2);   // the client reports it stands at (240, 200)
+
+        var echo = session.Handle(Pick(id), 2);
+        session.Handle(InstanceCombatPoe2Tests.Release, 2);
+
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 240, 200, 210, 200, 0x2000C266, 0x0400, id),
+            echo.Single());
+        Assert.Empty(session.Tick(2.2));                     // 10 cells at 37 cells/s: on the way
+        var taken = session.Tick(2.3);
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(id), taken[0]);
+        Assert.Equal((230, 200), session.Walk.Cell(2.3));
+    }
+
+    [Fact]
+    public void A_click_on_an_item_within_the_interaction_distance_takes_it_where_the_player_stands()
+    {
+        // 15 cells: the client does not walk (live: items taken from up to 17.9 cells, the next report in the same cell),
+        // so the next action's from-cell stays the client's (before: the estimate walked to 2 cells from the item).
+        var (session, id, _) = Dropped();
+        session.Handle(Move(0, 0, 225, 200), 2);
+
+        session.Handle(Pick(id), 2);
+        session.Handle(InstanceCombatPoe2Tests.Release, 2);
+        var taken = session.Tick(2.01);
+
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(id), taken[0]);
+        Assert.Equal((225, 200), session.Walk.Cell(3));
     }
 
     [Fact]

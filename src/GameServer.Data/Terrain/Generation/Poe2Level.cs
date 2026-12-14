@@ -24,8 +24,27 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// "mapboss", PORTING-POE2.md wave 75).</summary>
     public IReadOnlyList<Poe2RoomPoint> Points { get; init; } = [];
 
+    /// <summary>The placed rooms' "uniqueXN" graph tags (room path → "A1" …, <see cref="Poe2InAreaTransitions"/>): Ogham
+    /// Manor's stairs rooms pair by letter into in-area ways (PORTING-POE2.md wave 86).</summary>
+    public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The Act 1 quest objects tiles place (<see cref="AreaObjects.Poe2QuestTiles"/>: Leitis, the rune stakes;
+    /// wave 102), apart from <see cref="Objects"/>, which a capture is compared with.</summary>
+    public IReadOnlyList<Poe2PlacedObject> QuestTiles { get; init; } = [];
+
+    /// <summary>The NPCs the level's tiles place (<see cref="AreaObjects.Poe2TileNpcs"/>: the Act 1 story glyphs of the
+    /// camp, the Grelwood and the Grim Tangle), apart from <see cref="Objects"/> as <see cref="QuestTiles"/>.</summary>
+    public IReadOnlyList<Poe2PlacedObject> TileNpcs { get; init; } = [];
+
+    /// <summary>Every NPC type a tile of the level's TileSets can place (<see cref="AreaObjects.Poe2TileSetNpcTypes"/>),
+    /// for `lg.ps1 poe2 objects` (server_objects.py's type list); only when <see cref="Generate"/> is asked for them.</summary>
+    public IReadOnlyCollection<string> TileSetNpcTypes { get; init; } = [];
+
+    /// <summary>Every placed room's "entranceK" descriptions, several per room included (<see cref="Poe2Exits"/>).</summary>
+    public IReadOnlyDictionary<string, Poe2EntranceSet> EntranceSets { get; init; } = new Dictionary<string, Poe2EntranceSet>();
+
     /// <summary>PoE2's topology variant of a plain load (PoE1's 60): the variant of most Topologies rows.</summary>
-    public const int DefaultVariant = AreaInfo.Poe2DefaultVariant;
+    public static int DefaultVariant => AreaInfo.Poe2DefaultVariant;
 
     /// <summary>The area's row from PoE2's tables (<see cref="AreaInfo.LoadPoe2"/>), its level from WorldAreas +0x26 unless
     /// given, with the sub-area lookups (a graph node's "subarea=…", an extra terrain feature's world area).</summary>
@@ -51,7 +70,7 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// pre-pass included), the walk grid with the doodads' collision, the objects and the exit rooms. Throws where the
     /// port stops (the stage is in the message); a doodad stage that stops leaves the walk grid without the rest of the
     /// doodads, with a note.</summary>
-    public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed)
+    public static Poe2Level Generate(TerrainCache files, Func<string, byte[]?> read, string areaId, uint seed, bool tileSetNpcs = false)
     {
         var clock = Stopwatch.StartNew();
         var area = LoadArea(read, areaId);
@@ -67,7 +86,15 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         }
         return new Poe2Level(areaId, seed, walk.Width, walk.Height, walk.Walk, Poe2Objects.Of(files, result), AreaObjects.Rooms(result),
             FindEntrances(result), result.Grid.Hash(), stage.Placed.Count, notes)
-        { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result) };
+        { Milliseconds = clock.ElapsedMilliseconds, Points = AreaObjects.RoomPoints(result), RoomTags = Poe2InAreaTransitions.RoomTags(result),
+          EntranceSets = Poe2Exits.Sets(result),
+          QuestTiles = [.. AreaObjects.Poe2QuestTiles(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          // The model the client built for the record when it loaded the tile (TileObject.ClientModel): a story glyph's
+          // type (StoryGlyphBase) has none of its own, so without it the glyph is clickable but not drawn (live
+          // 2026-12-01), and the record's .ao alone is no file (the client stops: "… is non-virtual and does not have a
+          // physical file").
+          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          TileSetNpcTypes = tileSetNpcs ? AreaObjects.Poe2TileSetNpcTypes(files, result) : [] };
     }
 
     /// <summary>The generated level against a capture (its walk grid of <paramref name="width"/> × <paramref name="height"/>

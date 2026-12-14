@@ -96,7 +96,7 @@ public class BossesAct1Poe2Tests
     public void Summons_name_adds_the_Gateway_places_and_multi_form_fights_their_next_form()
     {
         foreach (var (keys, script) in Act1BossScripts.All)
-            foreach (var move in script.Phases.SelectMany(p => p.Moves).Where(m => m.Shape == BossShape.Summon))
+            foreach (var move in script.Phases.SelectMany(p => p.Moves).Where(m => m.Variety is not null))
                 Assert.True(script.Adds.Any(a => a.Variety == move.Variety), $"{keys[0]}: {move.Variety}");
         var scripts = Scripts();
         Assert.Equal(Act1BossScripts.PutridWolf, scripts[Act1BossScripts.Geonor].NextVariety);
@@ -202,6 +202,56 @@ public class BossesAct1Poe2Tests
         Assert.Contains("IronCountKilled", session.QuestFlags);
     }
 
+    [Fact]
+    public void Count_Geonor_starts_his_fight_with_BossBases_starting_effect_which_plays_his_intro_line()
+    {
+        // bosses.py's Count Geonor: his melee, then BossBase.ot's starting effect (his .ot's on_effect_start_CTS1BossFightStart
+        // queues Count_NoNooseThisTime). He is created standing (MonsterVarieties Stance ""), so only his script sends it.
+        var table = Poe2Bosses.Parse("""
+            {"bosses": [
+             {"id":"Metadata/Monsters/Baron/BaronBossHumanForm","row":1542,"name":"Count Geonor","areas":[{"area":"G1_15","level":15}],
+              "killFlag":null,"bar":true,"skills":[{"effect":1199,"id":"MeleeAtAnimationSpeedBoss","active":"melee","castMs":1000,"levels":[[1,500,600]]},
+               {"effect":2735,"id":"CTS1BossFightStart","active":"change_to_stance1","castMs":1000,"levels":[[1,22701,28137]],"starting":true}]}
+            ]}
+            """);
+        string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
+        var v = new Poe2Monsters.Variety(Act1BossScripts.Geonor, 1542, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: human,
+            AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 30, ObjectSize: 4, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
+        var attack = Poe2Monsters.AttackOf(v, Level15);
+        var geonor = new Poe2Monster(Act1BossScripts.Geonor, 1542, 15, new MonsterObjectPoe2(205, 200, 9000, v.Components, SharedStates: human,
+            Skills: Poe2Bosses.SkillsFor(table.Find(Act1BossScripts.Geonor)!, 15, attack)), v, Level15, attack);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [geonor], random: new Random(1)) { BossTable = table };
+        session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        var start = Run(session, 0, 0.1);
+
+        Assert.True(session.BossFighting(0));
+        uint skill = table.Find(Act1BossScripts.Geonor)!.SkillId(InstanceSessionPoe2.IntroStanceEffect)!.Value;
+        Assert.Equal(0x103u, skill);   // after his own skill (0x102)
+        Assert.Contains(start, m => m.SequenceEqual(InstanceSkillsPoe2.ActionStarted(0x1001, 205, 200, 205, 200, skill,
+            InstanceSessionPoe2.MonsterActionFlags)));
+        Assert.Equal(0, session.BossStateValue(0, "sitting"));
+    }
+
+    [Fact]
+    public void An_intro_effect_the_boss_does_not_have_is_not_sent_as_its_first_skill()
+    {
+        // The test table's Count Geonor has his melee only: no action may name 0x102 (the melee) as the intro.
+        string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(Act1BossScripts.Geonor, 1542, human, 230, 9000)], random: new Random(1)) { BossTable = Table };
+        session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        var start = Run(session, 0, 0.1);
+
+        Assert.True(session.BossFighting(0));
+        Assert.DoesNotContain(start, m => m.SequenceEqual(InstanceSkillsPoe2.ActionStarted(0x1001, 230, 200, 230, 200, 0x102,
+            InstanceSessionPoe2.MonsterActionFlags)));
+    }
+
     static InstanceSessionPoe2 BeiraWith(BossMovePoe2 move, int bossX)
     {
         string[] states = [.. BossBase, "generic1", "intro", "raising_wolves"];
@@ -254,17 +304,26 @@ public class BossesAct1Poe2Tests
         // Beira's Ice Spear at level 2: 4.25 × 4.2737 × 1.0175 × 0.65 × the playability scale, 0.8–1.2 of it.
         double hit = 4.25 * (3.885209 + 0.3885) * 1.0175 * 0.65 * Poe2Monsters.DamageScalePercent / 100.0;
         Assert.Equal(((int)Math.Round(hit * 0.8), (int)Math.Round(hit * 1.2)), Act1BossScripts.SpellDamage(2, 4.25));
-        var spear = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpear");
+        // The spears are the barrage's (HagBossIceSpearBarrage has the Animation; HagBossIceSpear is its part): one per
+        // contact of its clip, at her own projectile's speed.
+        var spear = Act1BossScripts.BeiraScript.Phases[0].Moves.Single(m => m.Effect == "HagBossIceSpearBarrage");
         Assert.Equal(BossShape.Nothing, spear.Shape);                        // resolved by its own Use, with the spell's damage
         Assert.NotNull(spear.Use);
+        Assert.True(spear.HitPerContact);
+        Assert.Equal(0, spear.SpeedCells);
+        Assert.DoesNotContain(Act1BossScripts.BeiraScript.Phases.SelectMany(p => p.Moves), m => m.Effect == "HagBossIceSpear");
     }
 
     [Fact]
     public void Beiras_Feed_raises_wolves_without_damage()
     {
+        // Its summon is its own (the GeometryTrigger row's points, else one wolf per contact) and it hits nothing: no
+        // shape the framework resolves, the wolves as its variety (the pick waits for one kept back).
         var feed = Act1BossScripts.BeiraScript.Phases[1].Moves.Single(m => m.Effect == "GTCarrionCroneWolfSummon");
-        Assert.Equal(BossShape.Summon, feed.Shape);
-        Assert.Null(feed.Use);
+        Assert.Equal(BossShape.Nothing, feed.Shape);
+        Assert.Equal(Act1BossScripts.BeiraWolf, feed.Variety);
+        Assert.NotNull(feed.Use);
+        Assert.NotNull(feed.OnSummoned);
     }
 
     [Fact]

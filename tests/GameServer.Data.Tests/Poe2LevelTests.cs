@@ -124,6 +124,36 @@ public class Poe2LevelTests
         Assert.False(level.Check([5, 5, 0, 1, 2, 0], 3, 2, []).Same);
     }
 
+    [Theory]
+    [InlineData("Metadata/NPC/Four_Act1/ClearfellPosting1", true)]
+    [InlineData("Metadata/NPC/Four_Act1/GrimTangleGlyph1", true)]
+    [InlineData("Metadata/NPC/Four_Act1/ExecutedMaleNPC.ao", false)]          // a model some records name as their type
+    [InlineData("Metadata/NPC/Four_Act1/ExecutionerFemaleNPC", false)]         // Leitis: a quest tile (Poe2QuestTileTypes)
+    [InlineData("Metadata/MiscellaneousObjects/DoodadNoBlocking", false)]
+    public void A_tiles_npc_is_an_npc_type_of_its_tmd(string type, bool npc) => Assert.Equal(npc, AreaObjects.IsPoe2TileNpc(type));
+
+    [Fact]
+    public void The_story_glyph_tiles_name_their_npc_in_a_version_8_tmd()
+    {
+        // Metadata/Terrain/Woods/Lumbermill/Encampment_01.tmd (the camp's tile set: "Proclamation") and
+        // Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02.tmd (the Grelwood: "Count's Sentencing", a record
+        // without the trailing field), as in build 26744644.
+        const string text = "version 8\r\n" +
+            "277 203 0 -151.711 -1.30899 0 0 -0.608758 0.793356 0 1 \"Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao\" \"\" " +
+            "\"Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt\" \"Metadata/NPC/Four_Act1/ClearfellPosting1\" 0\r\n" +
+            "24 46 1 266.957 509.957 -128.485 -0.33732 0.415191 -0.136035 -0.237002 0.867722 0 1 " +
+            "\"Metadata/Terrain/Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02_notice.ao\" \"\" " +
+            "\"Art/Models/Terrain/Woods/Tiles/GrimTangle/areatransitions/GrimtangleTransitionDown_02_notice.fmt\" \"Metadata/NPC/Four_Act1/OldForestGlyph1\"\r\n";
+        byte[] data = [0xff, 0xfe, .. Encoding.Unicode.GetBytes(text)];
+
+        var objects = TileObjectFile.Parse(data);
+
+        Assert.Equal(["Metadata/NPC/Four_Act1/ClearfellPosting1", "Metadata/NPC/Four_Act1/OldForestGlyph1"], objects.Select(o => o.Type));
+        Assert.Equal((277, 203), (objects[0].CellX, objects[0].CellY));
+        Assert.Equal((24, 46), (objects[1].CellX, objects[1].CellY));
+        Assert.All(objects, o => Assert.True(AreaObjects.IsPoe2TileNpc(o.Type)));
+    }
+
     [Fact]
     public void A_version_6_tmd_record_has_a_quaternion_and_a_flip_byte()
     {

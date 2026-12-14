@@ -121,10 +121,46 @@ public static class Poe2Spells
         ["BallLightningPlayer"] = 400,         // Metadata/Projectiles/BallLightningPlayer
         ["BonestormPlayer"] = 2700,            // Metadata/Projectiles/BoneSpikePlayer
         ["FireboltPlayer"] = 1040,             // as Fireball's (Firebolt's projectile is not found by name)
+        ["FrostDartsPlayer"] = 2000,           // Metadata/Projectiles/FrostDarts
+        // Attack gems whose projectile row carries the effect's name (InstanceSessionPoe2.Attacks.cs).
+        ["LightningArrowPlayer"] = 5400,       // Metadata/Projectiles/LightningArrow
+        ["PoisonBurstArrowPlayer"] = 3260,     // Metadata/Projectiles/PoisonBurstArrow
+        ["LightningSpearPlayer"] = 2500,       // Metadata/Projectiles/LightningSpear
+        ["ExplosiveGrenadePlayer"] = 800,      // Metadata/Projectiles/ExplosiveGrenade
+        ["FlashGrenadePlayer"] = 800,          // Metadata/Projectiles/FlashGrenade
     };
 
     /// <summary>A projectile speed for the spells not in <see cref="ProjectileSpeeds"/> (world units per second; ours).</summary>
     public const int DefaultProjectileSpeed = 1500;
+
+    /// <summary>A Projectiles.datc64 row's collision values: CollisionRadius (+0x3d, the projectile's Positioned
+    /// object_size, written by the clone 0x141b2bcf2), UseTargetLocation (+0x3c, the action's vtable +0xa88,
+    /// 0x141b22010: a fan aims at the target's distance instead of 150 units) and CollisionCandidateRadius (+0x5b: the
+    /// width of the release's corridor for a skill that checks for targets between the caster and the spawn,
+    /// 0x141b1a4b5).</summary>
+    public sealed record ProjectileRow(string Id, int CollisionRadius, bool UseTargetLocation, int CandidateRadius);
+
+    /// <summary>The Projectiles rows of the spells whose projectile is known by name (as <see cref="ProjectileSpeeds"/>).</summary>
+    public static readonly IReadOnlyDictionary<string, ProjectileRow> ProjectileRows = new Dictionary<string, ProjectileRow>
+    {
+        ["SparkPlayer"] = new("Metadata/Projectiles/Spark", 1, true, 2),                    // row 17
+        ["FireballPlayer"] = new("Metadata/Projectiles/Fireball", 2, false, 2),             // row 0
+        ["FrostboltPlayer"] = new("Metadata/Projectiles/FrostBolt", 2, false, 4),           // row 207
+        ["BallLightningPlayer"] = new("Metadata/Projectiles/BallLightningPlayer", 2, false, 2), // row 111
+        ["BonestormPlayer"] = new("Metadata/Projectiles/BoneSpikePlayer", 2, false, 2),     // row 1667
+        ["FrostDartsPlayer"] = new("Metadata/Projectiles/FrostDarts", 2, false, 2),         // row 1961
+        // Attack gems whose projectile row carries the effect's name (the attacks' release, InstanceSessionPoe2.Attacks.cs).
+        ["LightningArrowPlayer"] = new("Metadata/Projectiles/LightningArrow", 1, false, 1),       // row 73
+        ["PoisonBurstArrowPlayer"] = new("Metadata/Projectiles/PoisonBurstArrow", 1, false, 1),   // row 1676
+        ["LightningSpearPlayer"] = new("Metadata/Projectiles/LightningSpear", 2, true, 3),        // row 1110
+        ["ExplosiveGrenadePlayer"] = new("Metadata/Projectiles/ExplosiveGrenade", 2, false, 2),   // row 1608
+        ["FlashGrenadePlayer"] = new("Metadata/Projectiles/FlashGrenade", 2, false, 2),           // row 1613
+    };
+
+    /// <summary>The collision radius of a projectile whose Projectiles row is not known: the object_size of
+    /// Metadata/Projectiles/Projectile.ot (Positioned, 1), which every player projectile row inherits; the row's own
+    /// CollisionRadius replaces it on the client, so for these spells it is not derived.</summary>
+    public const int BaseProjectileCollisionRadius = 1;
 
     /// <summary>The cast range of a spell aimed at the ground and of a projectile without projectile_maximum_range_override
     /// (cells; ours).</summary>

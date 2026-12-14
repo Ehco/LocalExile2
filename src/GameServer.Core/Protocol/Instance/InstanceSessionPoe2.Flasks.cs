@@ -17,6 +17,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public byte Pool = pool;
         public int Amount = amount, Applied;
+        public CombatMeasurementPoe2.Link? Trace;
         public double Start = start, Seconds = Math.Max(0.1, seconds);
     }
 
@@ -43,8 +44,9 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> FlaskMessages() => _flaskChanges;
 
-    /// <summary>Mana regenerates this share of the maximum per second (PoE2's base, ours until the stat is read).</summary>
-    public const double ManaRegenPerSecond = 0.04;
+    /// <summary>Mana regenerates this share of the maximum per second: Character.ot
+    /// character_inherent_mana_regeneration_rate_per_minute_% 240 (wave 104).</summary>
+    public const double ManaRegenPerSecond = World.Poe2CombatRules.ManaRegenerationPerSecond;
 
     private double _manaRegenFrom, _manaFraction;
 
@@ -56,6 +58,8 @@ public sealed partial class InstanceSessionPoe2
         if (GemCombat(skillId) is not { Mana: > 0 } combat) return true;
         if (_playerMana < combat.Mana) return false;
         _playerMana -= combat.Mana;
+        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + combat.Mana,
+            after = _playerMana, maximum = _maximumMana, cost = combat.Mana }, skillId);
         sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
         return true;
     }
@@ -63,9 +67,12 @@ public sealed partial class InstanceSessionPoe2
     // The mana's regeneration since the last tick, in whole points.
     private IEnumerable<byte[]> ManaTick(double now)
     {
-        // In a town the pools are full (PoE2's towns restore everything; live 2026-11-29 a ring's life put on in the camp
-        // was not filled).
-        if (_area is { Town: true } && _playerLife > 0)
+        // Game_POE2_TOWN_REFILL=1 only: in a town the pools and the flasks are kept full (waves 87 and earlier). The client
+        // data names the well, not the town, as what does that: ClientStrings 7528 TutorialHealingWellDescription "Wells are
+        // used to replenish your Life, Mana, and refill your equipped Flasks", 888 / 889 (the flask's and the charm's
+        // description) "Refill at Wells or by killing monsters". So by default the camp's well does it
+        // (InstanceSessionPoe2.Wells.cs).
+        if (TownRefill && _area is { Town: true } && _playerLife > 0)
         {
             if (_playerLife < _maximumLife) { _playerLife = _maximumLife; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife); }
             if (_playerMana < _maximumMana) { _playerMana = _maximumMana; yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool); }
@@ -74,15 +81,19 @@ public sealed partial class InstanceSessionPoe2
                 _playerEnergyShield = _maximumEnergyShield;
                 yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
             }
+            // And the flasks' charges (wave 87).
+            foreach (var change in RefillFlaskCharges()) yield return change;
         }
         double elapsed = Math.Max(0, now - _manaRegenFrom);
         _manaRegenFrom = now;
         if (_playerLife <= 0 || _playerMana >= _maximumMana) { _manaFraction = 0; yield break; }
-        _manaFraction += elapsed * _maximumMana * ManaRegenPerSecond;
+        _manaFraction += elapsed * _maximumMana * ManaRegenPerSecond * ManaRegenFactor(now);   // wave 104: mana_regeneration_rate_+%
         int gain = (int)_manaFraction;
         if (gain <= 0) yield break;
         _manaFraction -= gain;
+        int before = _playerMana;
         _playerMana = Math.Min(_maximumMana, _playerMana + gain);
+        measure?.Emit("pool", now, PlayerId, PlayerId, new { pool = "mana", cause = "regeneration", before, after = _playerMana, maximum = _maximumMana, gain });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
     }
 
@@ -91,18 +102,17 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> UseFlask(InstanceFlasksPoe2.UseFlask use, double now)
     {
         if (use.InventoryId != _flasks.InventoryId || _flasks.Find(use.ItemId) is not { } entry || _playerLife <= 0) return [];
-        if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges < flask.PerCharge) return [];
-        if (_flasks.Replace(entry.Id, entry.Item with { Charges = entry.Item.Charges - flask.PerCharge }) is not { } change) return [];
-        double seconds = flask.RecoveryTenths / 10.0;
-        if (flask.LifePerUse > 0) _recoveries.Add(new(InstanceCombatPoe2.LifePool, flask.LifePerUse, now, seconds));
-        if (flask.ManaPerUse > 0) _recoveries.Add(new(InstanceCombatPoe2.ManaPool, flask.ManaPerUse, now, seconds));
-        return [change];
+        if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { Flask: { } flask } type) return [];
+        // Wave 95: with the flask's mods and the player's stats (InstanceSessionPoe2.FlaskRules.cs).
+        return UseFlaskWithRules(entry, type, flask, now);
     }
 
     // The recoveries' due amounts since the last tick go into the pools (capped at the maximums): a life update (0x1cf)
     // per pool that moved.
     private IEnumerable<byte[]> FlaskTick(double now)
     {
+        // Wave 95: charge generation, the death and stun watch (charges, charms).
+        foreach (var m in FlaskRulesTick(now)) yield return m;
         if (_recoveries.Count == 0) yield break;
         bool life = false, mana = false;
         foreach (var r in _recoveries)
@@ -111,25 +121,20 @@ public sealed partial class InstanceSessionPoe2
             int give = due - r.Applied;
             if (give <= 0) continue;
             r.Applied = due;
+            int before = r.Pool == InstanceCombatPoe2.LifePool ? _playerLife : _playerMana;
             if (r.Pool == InstanceCombatPoe2.LifePool && _playerLife > 0 && _playerLife < _maximumLife)
                 (_playerLife, life) = (Math.Min(_maximumLife, _playerLife + give), true);
             else if (r.Pool == InstanceCombatPoe2.ManaPool && _playerMana < _maximumMana)
                 (_playerMana, mana) = (Math.Min(_maximumMana, _playerMana + give), true);
+            bool isLife = r.Pool == InstanceCombatPoe2.LifePool;
+            int after = isLife ? _playerLife : _playerMana;
+            measure?.Emit("pool", now, PlayerId, PlayerId, new { pool = isLife ? "life" : "mana", cause = "flask", before, after,
+                maximum = isLife ? _maximumLife : _maximumMana, due = give, cap_loss = isLife && _playerLife <= 0 ? (int?)null : give - (after - before) }, parent: r.Trace);
         }
         _recoveries.RemoveAll(r => r.Applied >= r.Amount || _playerLife <= 0);
+        EndFullRecoveries();   // wave 95: at full life (mana) the flask's effect ends
         if (life) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (mana) yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool);
-    }
-
-    // A kill gives every flask ChargesPerKill charges up to its maximum (0xde per flask that gained).
-    private IEnumerable<byte[]> FlaskChargesOnKill()
-    {
-        foreach (var entry in _flasks.Items.ToList())
-        {
-            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges >= flask.MaxCharges) continue;
-            int charges = Math.Min(flask.MaxCharges, entry.Item.Charges + InstanceFlasksPoe2.ChargesPerKill);
-            if (_flasks.Replace(entry.Id, entry.Item with { Charges = charges }) is { } change) yield return change;
-        }
     }
 
     // Resurrecting refills the flasks and the mana, as a town visit does.
@@ -137,10 +142,59 @@ public sealed partial class InstanceSessionPoe2
     {
         _playerMana = _maximumMana;
         _recoveries.Clear();
+        return RefillFlaskCharges();
+    }
+
+    // Every flask not full back to its most charges (0xde per flask refilled).
+    private IEnumerable<byte[]> RefillFlaskCharges()
+    {
         foreach (var entry in _flasks.Items.ToList())
         {
-            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.Flask is not { } flask || entry.Item.Charges >= flask.MaxCharges) continue;
-            if (_flasks.Replace(entry.Id, entry.Item with { Charges = flask.MaxCharges }) is { } change) yield return change;
+            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { Flask: { } flask } type) continue;
+            int max = FlaskMaxCharges(entry, type, flask);   // with its mods (wave 95)
+            if (entry.Item.Charges >= max) continue;
+            if (_flasks.Replace(entry.Id, entry.Item with { Charges = max }) is { } change) yield return change;
         }
+    }
+
+    /// <summary>The flask bar's first charm cell (Inventories row 11 "Flask1": the life flask at x 0, the mana flask at
+    /// x 1, charms from x 2).</summary>
+    public const int FirstCharmSlot = 2;
+
+    // ---- The flask bar as a move target (wave 92) --------------------------------------------------------------------
+
+    // The flask bar as an inventory the player moves items into and out of.
+    private Poe2Inventory? FlaskBarOf(uint id) => id == _flasks.InventoryId ? _flasks : null;
+
+    /// <summary>The charm cells the worn items open (local_charm_slots on the belt, num_charm_slots), at most three; a
+    /// worn belt opens one at least (ours: not every belt base has the implicit).</summary>
+    private int CharmSlots()
+    {
+        int slots = 0;
+        bool belt = false;
+        foreach (byte row in ActiveRows)
+            foreach (var worn in Equipment[row].Items)
+                if (_itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } t)
+                {
+                    belt |= t.ClassName == "Belt";
+                    var stats = Poe2ItemProperties.Stats(worn.Item, t, _modTable, Poe2Uniques.Current).ToList();
+                    if (stats.Count == 0)
+                        stats = [.. (t.Implicits ?? []).SelectMany(m => m.Stats.Select(s => (s.Id, s.Max)))];
+                    slots += stats.Where(s => s.Id is "local_charm_slots" or "num_charm_slots").Sum(s => s.Value);
+                }
+        return Math.Clamp(Math.Max(slots, belt ? 1 : 0), 0, 3);
+    }
+
+    // What the flask bar takes at a cell: a life flask at x 0, a mana flask at x 1, a charm at the open charm cells; row 0.
+    private bool FlaskBarAccepts(Poe2Items.ItemType? type, uint x, uint y)
+    {
+        if (type?.Flask is not { } f || y != 0) return false;
+        return f.Type switch
+        {
+            1 => x == 0,
+            2 => x == 1,
+            Poe2Items.CharmFlaskType => x >= FirstCharmSlot && x < FirstCharmSlot + CharmSlots(),
+            _ => false,
+        };
     }
 }

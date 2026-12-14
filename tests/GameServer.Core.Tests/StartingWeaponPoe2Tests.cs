@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -69,7 +70,10 @@ public class StartingWeaponPoe2Tests
         string record = "00" + "0D" + "85CE" + "00000000" + "00" + "0000" + "00000000" + "00" + "FF" + "85CE" + "000000";
         Assert.Equal(PlayerObjectPoe2.BlobLength, bare.Length);
         Assert.Equal(bare.Length + record.Length / 2, armed.Length);
-        Assert.Contains("01" + record + "00", Convert.ToHexString(armed));
+        // In 1.0 the Life and Player components grow by 14 and 9 bytes, respectively.
+        int inventories = Poe2Build.Is100 ? 226 : 203;
+        Assert.Equal("0000", Convert.ToHexString(bare, inventories, 2));
+        Assert.Equal("01" + record + "00", Convert.ToHexString(armed, inventories, record.Length / 2 + 2));
     }
 
     [Fact]

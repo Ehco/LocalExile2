@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol;
+
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>PoE2's game data for the generator (Steam build 26744644, 0.5.5f tables). The terrain files' formats are
@@ -7,9 +9,8 @@ namespace GameServer.Data.Terrain.Generation;
 /// (0x141faad90, from the entry 0x14200d7c0) turns randomness off for row +0x12a or area type 0x29.</summary>
 public static class Poe2Data
 {
-    /// <summary>The default topology variant: every Act 1 PoE2 topology without its own variant has 57 (PoE1: 60);
-    /// Clearfell's base graphs have 1 and its league graphs 54.</summary>
-    public const int DefaultVariant = 57;
+    /// <summary>The topology variant of a plain load is 57 in 0.5.5 and 58 in 1.0.0.</summary>
+    public static int DefaultVariant => Poe2Build.Is100 ? 58 : 57;
 
     /// <summary>"Data/X.datc64" (the PoE1 port's table paths) → PoE2's "Data/Balance/X.datc64"; any other path as is.</summary>
     public static string Path(string path) =>

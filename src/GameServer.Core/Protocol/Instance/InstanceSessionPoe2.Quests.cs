@@ -46,11 +46,13 @@ public sealed partial class InstanceSessionPoe2
             // directly; live 2026-11-04 the World panel hid the camp's pin without them). A town's waypoint is active
             // from the first visit, as PoE1's server does.
             int entered = 0;
-            foreach (string flag in _quests.EnteredFlags(area.Id).Concat(_quests.GrantedFlags(area.Id))) if (_questFlags.Add(flag)) entered++;
+            // Wave 103 (Poe2LaterQuests.Granted): never NEVER_SET, and no Act 2/3 town grants a flag-gated connection's visit.
+            foreach (string flag in _quests.EnteredFlags(area.Id).Concat(Poe2LaterQuests.Granted(_quests, area))) if (_questFlags.Add(flag)) entered++;
             if (entered > 0) _onQuestFlags?.Invoke([.. _questFlags]);
             if (area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
         }
-        _objects = [.. (objects ?? []).Select(o => o.ForFlags(_questFlags))];
+        // Wave 102: the obelisks the character has activated are created open.
+        _objects = Poe2QuestObjects.Prepare([.. (objects ?? []).Select(o => o.ForFlags(_questFlags))], _questFlags);
         _waypointObject = Array.FindIndex(_objects, o => o.IsWaypoint);
     }
 
@@ -69,25 +71,57 @@ public sealed partial class InstanceSessionPoe2
     // objects whose states the flags change, created again (0x2fa, 0x2f7). Nothing for flags already set.
     private IEnumerable<byte[]> SetQuestFlags(IEnumerable<string> flags)
     {
-        var added = flags.Where(_questFlags.Add).ToList();
+        var added = WithLaterImplied(flags).Where(_questFlags.Add).ToList();   // wave 103: Act 2/3's implied flags
         if (added.Count == 0) yield break;
+        // A quest item handed over (wave 97: Una's lute for UnaLuteQuestDeliveredLute, the Runed Artifacts to Renly)
+        // leaves the inventory with its held flag; using one from the inventory removed it already.
+        var delivered = DeliverQuestItems(added);
+        delivered.AddRange(HandOverLaterItems(added));   // wave 103: the Hammer of Kamasa to Oswald
         _onQuestFlags?.Invoke([.. _questFlags]);
+        foreach (var m in delivered) yield return m;
         if (_quests.FlagCount > 0) yield return InstanceQuestsPoe2.PlayerQuestFlags(PlayerId, _quests.FlagRows(_questFlags));
         // A flag with a QuestStaticRewards row (a skill book used, a Spirit Draught ...): the tree again with the new
         // point totals, and the player's stats again with the reward's stats.
         var rewards = _quests.PassivePoints(added);
-        if (rewards.Points != 0 || rewards.WeaponSetPoints != 0) yield return PassivesMessage();
+        if (rewards.Points != 0 || rewards.WeaponSetPoints != 0 || AscendancyPointsOf(added) != 0) yield return PassivesMessage();
         if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
         for (int i = 0; i < _objects.Length; i++)
         {
-            // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value.
-            if (_objects[i].StateRules.Count == 0) continue;
+            // An ally not summoned yet has no object on the client (its point's click creates it).
+            if (_objects[i].AwaitsSummon) continue;
+            // An object sent only from a flag on (FarrowTreeOfSoulsSummon's serialisation_start_flag): created when its
+            // flag comes, for the flags the character has then.
+            if (_objects[i].AppearFlag is { } appear)
+            {
+                if (!_questFlags.Contains(appear)) continue;
+                if (added.Contains(appear))
+                {
+                    _objects[i] = _objects[i].ForFlags(_questFlags);
+                    yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
+                    continue;
+                }
+            }
+            // Only quest flag rules move a state here; the others (a lit checkpoint's) keep the server's value. A
+            // transition flag (wave 97: Renly to the forge with Met-Renly) creates the object again too.
+            if (!_objects[i].FollowsQuestFlags) continue;
             var updated = _objects[i].ForFlags(_questFlags);
-            if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? [])) continue;
+            if (updated.SharedStates!.SequenceEqual(_objects[i].SharedStates ?? []) && updated.TransitionState == _objects[i].TransitionState) continue;
+            if (_objects[i].UpdatesInPlace(updated, added))
+            {
+                // The Tree of Souls' release (Poe2QuestTriggers.PlayedInPlace), an option's DirtyStateMachine() /
+                // DirtyTransition() (Una's lute, her song, Leitis' portal): the client plays it from the change.
+                foreach (var m in InPlaceUpdates(i, _objects[i], updated)) yield return m;
+                _objects[i] = updated;
+                continue;
+            }
             _objects[i] = updated;
             // The NPC whose dialogue is open keeps its object until the dialogue ends.
             if (ServerObjectId(i) == _talkingTo) _staleObjects.Add(i);
-            else foreach (var m in ObjectAgain(i)) yield return m;
+            else
+            {
+                _staleObjects.Remove(i);
+                foreach (var m in ObjectAgain(i)) yield return m;
+            }
         }
     }
 
@@ -100,10 +134,26 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // A server object's quest flag change in place (S→C 0x2f9): its StateMachine's states (the layout of the creation
+    // blob, as a checkpoint's) and its Transitionable's target state (u8, as an emerging monster's), each only when it
+    // changed. The client runs the on_state_* and on_transition events.
+    internal static IEnumerable<byte[]> InPlaceUpdates(uint objectId, ServerObjectPoe2 before, ServerObjectPoe2 after)
+    {
+        if (!(after.SharedStates ?? []).SequenceEqual(before.SharedStates ?? []) && after.ComponentIndex("StateMachine") is int machine and >= 0)
+            yield return InstanceProgressionPoe2.ComponentUpdate(objectId, (byte)machine, after.StateMachineData());
+        if (after.TransitionState != before.TransitionState && after.ComponentIndex("Transitionable") is int transitionable and >= 0)
+            yield return InstanceProgressionPoe2.ComponentUpdate(objectId, (byte)transitionable, [after.TransitionState]);
+    }
+
+    private IEnumerable<byte[]> InPlaceUpdates(int i, ServerObjectPoe2 before, ServerObjectPoe2 after) =>
+        InPlaceUpdates(ServerObjectId(i), before, after);
+
     private IEnumerable<byte[]> ObjectAgain(int i)
     {
         yield return InstanceProtocolPoe2.RemoveObject(ServerObjectId(i));
-        yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].TypePath), _objects[i].Blob());
+        yield return InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(_objects[i].CreationPath), _objects[i].Blob());
+        // A new object has no GEAL variables: its links again (the fallen Hooded One's controller).
+        foreach (var m in ObjectLinks(i)) yield return m;
     }
 
     // Activates the area's waypoint for the character: its list (saved through the callback) and the client's bitset
@@ -134,7 +184,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (LeavingTo is not null) return [];
         if (_quests.WaypointOf(travel.AreaHash16) is not { } destination || !_waypoints.Contains(destination.Id)
-            || destination.Hash == _area?.Hash) return [];
+            || destination.Hash == _area?.Hash) return EndgameTravel(travel) ?? TownTravel(travel) ?? [];   // waves 105, 90
         (LeavingTo, LeavingAtWaypoint) = (destination.Hash, true);
         return [InstanceProtocolPoe2.ChangeArea(destination.Hash)];
     }
