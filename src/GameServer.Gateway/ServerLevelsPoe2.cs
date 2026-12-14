@@ -12,7 +12,7 @@ using GgDump;
 /// Game_POE2_BUNDLES; Node and Tools/ooz for the Oodle blocks) instead of reading its walk-map capture
 /// (data/walkability/&lt;area&gt;_seed&lt;seed&gt;.bin / .json / .objects.json, scripts/walkmaps/poe2_walkmap.py).
 /// <list type="bullet">
-/// <item>A capture, when present, wins (<see cref="Mode.Fallback"/>, the default); env Game_POE2_SERVER_LEVELS=1 prefers
+/// <item>A complete capture wins (<see cref="Mode.Fallback"/>, the default). Game_POE2_SERVER_LEVELS=1 prefers
 /// the generator (<see cref="Mode.Prefer"/>, for testing), =0 turns it off.</item>
 /// <item>Each (area, seed) is generated once, off the connection's thread, one at a time (the game file caches are not
 /// thread-safe), and kept while among the last <see cref="Kept"/>; the time is logged.</item>
@@ -126,9 +126,11 @@ sealed class ServerLevelsPoe2
     public async Task<AreaData> Load(string area, uint seed)
     {
         byte[]? cells = LoadCells(_folder, area, seed, out int w, out int h);
-        var objects = Poe2Areas.LoadObjects(area, seed, _folder);
+        var objects = LoadObjects(area, seed);
         bool captured = cells is not null || objects is not null;
-        if (Policy == Mode.Prefer || (Policy == Mode.Fallback && !captured))
+        // Both filesets belong to the same layout. Prefer a complete generation to serving
+        // either a grid without exits or objects without collision data.
+        if (Policy == Mode.Prefer || (Policy == Mode.Fallback && (cells is null || objects is null)))
         {
             if (await Generated(area, seed) is { } level) return From(level);
             // The generation failed: the capture, if any, still serves.
@@ -138,6 +140,16 @@ sealed class ServerLevelsPoe2
             && await Generated(area, seed) is { } forExits)
             entrances = Entrances(forExits);
         return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances);
+    }
+
+    IReadOnlyList<Poe2Areas.PlacedObject>? LoadObjects(string area, uint seed)
+    {
+        try { return Poe2Areas.LoadObjects(area, seed, _folder); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"{area} seed {seed}: unreadable object capture ({e.GetType().Name})");
+            return null;
+        }
     }
 
     internal static AreaData From(Poe2Level level) =>
@@ -154,7 +166,7 @@ sealed class ServerLevelsPoe2
     public async Task<string?> Check(string area, uint seed)
     {
         if (LoadCells(_folder, area, seed, out int w, out int h) is not { } cells) return null;
-        var objects = Poe2Areas.LoadObjects(area, seed, _folder);
+        var objects = LoadObjects(area, seed);
         string line;
         if (await Generated(area, seed) is not { } level) line = $"self-check {area} seed {seed}: not generated, the capture serves";
         else
@@ -187,12 +199,13 @@ sealed class ServerLevelsPoe2
         if (!File.Exists(bin) || !File.Exists(meta)) return null;
         try
         {
-            var m = JsonDocument.Parse(File.ReadAllText(meta)).RootElement;
+            using var document = JsonDocument.Parse(File.ReadAllText(meta));
+            var m = document.RootElement;
             (w, h) = (m.GetProperty("w").GetInt32(), m.GetProperty("h").GetInt32());
             byte[] cells = File.ReadAllBytes(bin);
-            return cells.Length == w * h ? cells : null;
+            return w > 0 && h > 0 && cells.Length == (long)w * h ? cells : null;
         }
-        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             return null;
         }

@@ -84,10 +84,10 @@ public sealed record SavedCosmeticPoe2(byte Slot, uint Hash, byte Option = 0);
 /// size; since wave 39 also its item level (0: level 1, as a save without it), rarity (ItemRarity), level requirement
 /// (null: the base's) and explicit mods, so a crafted item comes back as it was; since wave 42 its implicit mods' rolls
 /// (null: rolled again from the base, as a save from before) and a rare item's name (Words HASH32s). Other item data is
-/// not kept.</summary>
+/// not kept. GemExperience stores the SkillGem value for a loose gem (a support's level).</summary>
 public sealed record SavedItem(uint InventoryId, byte X, byte Y, uint TypeHash, int Stack, byte ItemLevel = 0, byte Rarity = 0,
     int? RequiredLevel = null, IReadOnlyList<SavedMod>? Mods = null, IReadOnlyList<SavedMod>? Implicits = null,
-    IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null);
+    IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null, int GemExperience = 0);
 
 /// <summary>A mod of a <see cref="SavedItem"/>: its Mods HASH16 and rolled values, one per stat.</summary>
 public sealed record SavedMod(ushort Hash, IReadOnlyList<int> Values);

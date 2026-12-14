@@ -15,8 +15,14 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<byte[]> _equipmentChanges = [];
     private Poe2Items.ItemType? _startingWeapon;
 
-    // The main hand's and off hand's types the client has (set on entering, after the equipment is restored).
-    private (uint?, uint?) _handsWorn;
+    // A craft or a swap between two copies of the same base can change the attack's values.
+    private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon) _handsWorn;
+
+    private (uint? Main, uint? Off, Poe2Items.WeaponValues? Weapon) EquippedHands()
+    {
+        var main = MainHand;
+        return (main?.Hash, OffHand?.Hash, main?.Weapon);
+    }
 
     // The Actor's three hand records as last sent (0x324): the hands in use, weapon set I's, weapon set II's.
     private ((byte, byte), (byte, byte), (byte, byte))? _recordsSent;
@@ -107,11 +113,12 @@ public sealed partial class InstanceSessionPoe2
         if (_startingWeapon is { } weapon && !savedEquipment && !savedTypes.Contains(weapon.Hash)
             && _weapon1.Add(Poe2Items.Create(weapon), weapon.Width, weapon.Height, 1) is { } given)
             _equipmentChanges.Insert(0, given);
-        _handsWorn = (MainHand?.Hash, OffHand?.Hash);
+        _handsWorn = EquippedHands();
         _lookRows = [.. Poe2Equipment.Rows.Where(row => WornType(row) is not null)];
         _clientSkills.UnionWith((_player.Skills ?? []).Select(sk => sk.Id));
         bool asBuilt = Equipment.All(e => e.Key == Poe2Equipment.Weapon1Row || e.Value.Items.Count == 0)
-            && MainHand?.Hash == _startingWeapon?.Hash && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
+            && _handsWorn.Main == _startingWeapon?.Hash && _handsWorn.Weapon == _startingWeapon?.Weapon
+            && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
         var sheet = CurrentSheet();
         var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand);
@@ -221,9 +228,10 @@ public sealed partial class InstanceSessionPoe2
     {
         // Armour, rings and the like leave the hands and skills as they are: only the stats go out. (Live 2026-11-29 an
         // armour change sent a skill removal and addition too, and the client stopped on "Buffer Underflow".)
-        var hands = (MainHand?.Hash, OffHand?.Hash);
+        var hands = EquippedHands();
         if (hands == _handsWorn)
         {
+            WeaponModsChanged(); // same wand base, possibly a different spell damage roll
             _player = _player with { Visible = WornLooks(empty: false) };
             var statsOnly = new List<byte[]>();
             // A change in the inactive weapon set: its hand record only.
@@ -239,6 +247,7 @@ public sealed partial class InstanceSessionPoe2
         var changed = after.Where(s => !before.TryGetValue(s.Id, out var old) || !SameRecord(old, s)).ToList();
         var gone = before.Keys.Where(id => after.All(s => s.Id != id)).ToList();
         _player = _player with { Skills = after, Visible = WornLooks(empty: false) };
+        WeaponModsChanged();
         // One update: the changed skills as additions (an added id that exists replaces that skill) and the skills now
         // gone as removals (the wand's Chaos Bolt leaves the bar with the wand). The "Buffer Underflow" once blamed on a
         // removal was the update going to the wrong component (InstanceEquipmentPoe2.InventoriesComponent).
@@ -289,7 +298,6 @@ public sealed partial class InstanceSessionPoe2
         _onWeaponSet?.Invoke(set);
         var messages = new List<byte[]> { InstanceEquipmentPoe2.ActiveWeaponSet(PlayerId, set) };
         messages.AddRange(EquipmentChanged());
-        WeaponModsChanged();
         messages.Add(InstanceEquipmentPoe2.WeaponSetAnswered());
         return messages;
     }

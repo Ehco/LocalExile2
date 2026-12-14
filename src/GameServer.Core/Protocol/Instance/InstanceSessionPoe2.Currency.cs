@@ -69,7 +69,7 @@ public sealed partial class InstanceSessionPoe2
         bool worn = EquipmentOf(use.TargetInventoryId) is not null;
         if (outcome.Kind == Poe2Crafting.OutcomeKind.Destroyed && worn) return [];
         if (outcome.Kind == Poe2Crafting.OutcomeKind.Copied && _mainInventory.FreeCell(targetType.Width, targetType.Height) is null) return [];
-        var sheet = into == _weapon1 ? CurrentSheet().Stats : null;
+        var sheet = worn ? CurrentSheet().Stats : null;
         byte[]? change = outcome.Kind switch
         {
             Poe2Crafting.OutcomeKind.Destroyed => into.Remove(target.Id),
@@ -85,10 +85,15 @@ public sealed partial class InstanceSessionPoe2
                 if (_mainInventory.Take(still.Id, 1) is { } omenChange) replies.Add(omenChange);
                 if (_mainInventory.Find(still.Id) is null) _activeOmens.Remove(still.Id);
             }
-        if (into == MainHandInventory) WeaponModsChanged();
         ItemsChanged();
-        // A worn item's new mod the sheet counts (Intelligence on the wand ...) sends the stats again (wave 42).
-        if (sheet is not null && !sheet.SequenceEqual(CurrentSheet().Stats)) replies.AddRange(EquipmentStatsMessages());
+        // Local weapon values are also embedded in attack records, separate from the character sheet.
+        if (into == MainHandInventory && MainHand?.Weapon != _handsWorn.Weapon)
+            replies.AddRange(EquipmentChanged());
+        else
+        {
+            if (into == MainHandInventory) WeaponModsChanged();
+            if (sheet is not null && !sheet.SequenceEqual(CurrentSheet().Stats)) replies.AddRange(EquipmentStatsMessages());
+        }
         return replies;
     }
 
@@ -101,7 +106,8 @@ public sealed partial class InstanceSessionPoe2
         return new(inventoryId, e.X, e.Y, e.Item.TypeHash, e.Item.StackSize,
             ItemLevel: e.Item.ItemLevel == 1 ? (byte)0 : e.Item.ItemLevel, Rarity: (byte)e.Item.Rarity,
             RequiredLevel: e.Item.RequiredLevel, Mods: mods.Count > 0 ? mods : null, Implicits: implicits.Count > 0 ? implicits : null,
-            Name: e.Item.NameWords.Count > 0 ? [.. e.Item.NameWords] : null, Unidentified: !e.Item.Identified, Craft: SavedCraftOf(e.Item));
+            Name: e.Item.NameWords.Count > 0 ? [.. e.Item.NameWords] : null, Unidentified: !e.Item.Identified, Craft: SavedCraftOf(e.Item),
+            GemExperience: e.Item.GemExperience);
     }
 
     /// <summary>What crafting changed beyond the mods (wave 72): quality, corruption, fractured mods, a mirror copy, the
@@ -142,6 +148,8 @@ public sealed partial class InstanceSessionPoe2
     private Item Restored(Poe2Items.ItemType type, SavedItem saved)
     {
         var item = Poe2Items.Create(type, saved.Stack);
+        if (saved.GemExperience > 0 && item.Components.Contains("SkillGem"))
+            item = item with { GemExperience = saved.GemExperience };
         if (saved.ItemLevel > 0) item = item with { ItemLevel = saved.ItemLevel };
         if (saved.RequiredLevel is int required) item = item with { RequiredLevel = required };
         if (saved.Implicits is { } implicits)

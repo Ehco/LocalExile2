@@ -596,6 +596,8 @@ public sealed partial class InstanceSessionPoe2
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).
         if (dropCasts) { _groundBolts.Clear(); CancelScheduled(now); }
         if (_attack is not { } a || now >= a.Hit) return;
+        // A targeted wand cast, like one aimed at the ground, continues through direction changes.
+        if (!dropCasts && a.Attack is { Projectile: true, Ranged: false } && now < a.Released) return;
         if (a.Attack.Projectile && now >= a.Released)
         {
             _flying.Add(a);

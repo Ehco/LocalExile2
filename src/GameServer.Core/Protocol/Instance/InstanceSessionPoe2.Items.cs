@@ -11,6 +11,7 @@ public sealed partial class InstanceSessionPoe2
         InstanceInventoriesPoe2.PlayerDefaults[InstanceInventoriesPoe2.CursorRow].Width, InstanceInventoriesPoe2.PlayerDefaults[InstanceInventoriesPoe2.CursorRow].Height);
     private Action<IReadOnlyList<SavedItem>>? _onItems;
     private readonly List<byte[]> _itemChanges = [];
+    private readonly List<SavedItem> _itemOverflow = [];
 
     /// <summary>The item held on the cursor, if any.</summary>
     public Poe2Inventory.Entry? Held { get { lock (_lock) return _cursor.Items.FirstOrDefault(); } }
@@ -25,12 +26,12 @@ public sealed partial class InstanceSessionPoe2
         .. _flasks.Items.Select(e => Saved(_flasks.InventoryId, e)),
         .. SaveEquipment(),
         .. SaveOffered(),
+        .. _itemOverflow,
     ];
 
     // The saved items take their cells again (0xde on entering, after the equipment); what was on the cursor goes back
-    // into the inventory where it fits, and so does a piece of equipment its row no longer takes. Items of a type the
-    // server does not know are dropped from the save. Called after InitLoot: the item types are needed. Then the starting
-    // weapon and the player's equipment (InitEquipment), and the main hand's mods on its granted spell.
+    // into the inventory when possible, otherwise back onto the cursor. Preserve unknown and unplaceable records
+    // unchanged in the next save so they can be retried when data or space becomes available.
     private void InitItems(IEnumerable<SavedItem>? items, Action<IReadOnlyList<SavedItem>>? onItems, byte weaponSet = 0,
         Action<byte>? onWeaponSet = null)
     {
@@ -41,11 +42,16 @@ public sealed partial class InstanceSessionPoe2
         {
             savedTypes.Add(saved.TypeHash);
             savedEquipment |= EquipmentRowOf(saved.InventoryId) is not null;
-            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type) continue;
+            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type)
+            {
+                _itemOverflow.Add(saved);
+                continue;
+            }
             if (saved.InventoryId == _flasks.InventoryId && type.Flask is not null)
             {
                 // A flask comes back full (a relog is a town visit's worth of refill).
                 if (_flasks.Restore(Poe2Items.CreateFlask(type), type.Width, type.Height, saved.X, saved.Y) is { } refilled) _flaskChanges.Add(refilled);
+                else _itemOverflow.Add(saved);
                 continue;
             }
             var item = Restored(type, saved);
@@ -53,7 +59,10 @@ public sealed partial class InstanceSessionPoe2
             byte[]? change = saved.InventoryId == _mainInventory.InventoryId
                 ? _mainInventory.Restore(item, type.Width, type.Height, saved.X, saved.Y) ?? _mainInventory.Add(item, type.Width, type.Height, type.MaxStack)
                 : _mainInventory.Add(item, type.Width, type.Height, type.MaxStack);
+            if (change is null && saved.InventoryId == _cursor.InventoryId)
+                change = _cursor.Restore(item, type.Width, type.Height, saved.X, saved.Y) ?? _cursor.Add(item, type.Width, type.Height, 1);
             if (change is not null) _itemChanges.Add(change);
+            else _itemOverflow.Add(saved);
         }
         InitEquipment(savedEquipment, savedTypes, weaponSet, onWeaponSet);
         WeaponModsChanged();
@@ -109,6 +118,7 @@ public sealed partial class InstanceSessionPoe2
         if (place.X > byte.MaxValue || place.Y > byte.MaxValue
             || place.X + held.Width > into.Width || place.Y + held.Height > into.Height) return [];
         var type = _itemTypesByHash.GetValueOrDefault(held.Item.TypeHash);
+        if (into == _saleMine && (type is null || !CanSell(held.Item, type))) return [];
         int maxStack = type?.MaxStack ?? 1;
         var put = place.One && held.Item.StackSize > 1 ? held.Item with { StackSize = 1 } : held.Item;
         var over = into.Overlaps((byte)place.X, (byte)place.Y, held.Width, held.Height);

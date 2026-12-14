@@ -235,6 +235,71 @@ public class CurrencyPoe2Tests
     }
 
     [Fact]
+    public void Re_equipping_a_crafted_wand_and_swapping_for_a_plain_one_refreshes_chaos_bolt()
+    {
+        var wand = Wand with { Grants = new(177, "WeaponGrantedChaosboltPlayer", "Chaos Bolt", 750, [[1, 6193, 7957, 5, 9]]) };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch), wand)),
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [wand.Id] = wand }, weapon: wand, mods: Table,
+            items: [new SavedItem(Weapon1, 0, 0, wand.Hash, 1, Rarity: 1, Mods: [new(SpellDamage.Hash, [30])]),
+                    new SavedItem(Main, 0, 0, wand.Hash, 1)]);
+        session.Handle(AreaGenerated, 0);
+        var crafted = session.WeaponSpell!;
+        Assert.Equal((6, 11), (crafted.MinimumDamage, crafted.MaximumDamage));
+        static byte[] Pick(uint inventory, uint item) => Convert.FromHexString($"003900{inventory:X8}{item:X8}00000000FF0000");
+        var equip = Convert.FromHexString($"003800{Weapon1:X8}000000000000000000FF0000");
+
+        session.Handle(Pick(Weapon1, session.Weapon1.Single().Id), 1);
+        Assert.Null(session.WeaponSpell);
+        session.Handle(equip, 2);
+        Assert.Equal(crafted, session.WeaponSpell);
+        session.Handle(Pick(Main, session.MainInventory.Single().Id), 3);
+        session.Handle(equip, 4);
+        Assert.Equal((5, 9), (session.WeaponSpell!.MinimumDamage, session.WeaponSpell.MaximumDamage));
+    }
+
+    [Fact]
+    public void Crafting_a_worn_helmet_immediately_updates_the_shield_pool()
+    {
+        var helmet = new Poe2Items.ItemType("Metadata/Items/Armours/Helmets/Test", 2400, "Test Circlet", 1234,
+            2, 2, 1, 1, ["Base", "Mods", "Armour"], Armour: new(0, 0, 20), ClassName: "Helmet", Tags: ["helmet"]);
+        var shield = Mod("Shield", 123, Poe2ModTable.Prefix, 1, "Shield", [("helmet", 1)], ("local_energy_shield", 10, 10));
+        uint slot = InstanceInventoriesPoe2.InventoryId(Poe2Equipment.HelmRow);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58),
+            itemTypes: new Dictionary<string, Poe2Items.ItemType>(Types) { [helmet.Id] = helmet }, mods: new Poe2ModTable([shield]),
+            items: [new SavedItem(slot, 0, 0, helmet.Hash, 1), new SavedItem(Main, 0, 0, Transmute.Hash, 1)]);
+        session.Handle(AreaGenerated, 0);
+        Assert.Equal(20, session.PlayerEnergyShield);
+
+        var reply = session.Handle(UseOn(Main, session.MainInventory.Single().Id, slot, session.Worn[Poe2Equipment.HelmRow].Single().Id), 1);
+        Assert.Equal(30, session.Sheet.MaximumEnergyShield);
+        Assert.Equal(30, session.PlayerEnergyShield);
+        Assert.Contains("01D3", Ids(reply));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Crafting_the_active_weapon_updates_the_attack_in_either_set(byte set)
+    {
+        var club = new Poe2Items.ItemType("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/Test", 2040, "Test Club", 1234,
+            2, 3, 1, 1, ["Base", "Mods", "Weapon"], Weapon: new(6, 10, 690, 13, 500), ClassName: "One Hand Mace", Tags: ["mace"]);
+        var physical = Mod("Damage", 123, Poe2ModTable.Prefix, 1, "Damage", [("mace", 1)], ("local_physical_damage_+%", 50, 50));
+        byte row = Poe2Equipment.MainRow(set);
+        uint slot = InstanceInventoriesPoe2.InventoryId(row);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, 58), weaponSet: set,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType>(Types) { [club.Id] = club }, mods: new Poe2ModTable([physical]),
+            items: [new SavedItem(slot, 0, 0, club.Hash, 1), new SavedItem(Main, 0, 0, Transmute.Hash, 1)]);
+        session.Handle(AreaGenerated, 0);
+        AttackPoe2 Attack() => AttackPoe2.Of(session.PlayerSkills.Single(s => s.Id == Poe2StartingSkills.PunchId))!;
+        Assert.Equal((6, 10), (Attack().MinimumDamage, Attack().MaximumDamage));
+
+        var reply = session.Handle(UseOn(Main, session.MainInventory.Single().Id, slot, session.Worn[row].Single().Id), 1);
+        Assert.Equal((9, 15), (Attack().MinimumDamage, Attack().MaximumDamage));
+        Assert.Contains("01D3", Ids(reply));
+    }
+
+    [Fact]
     public void The_mod_table_is_read_from_its_file()
     {
         string path = Path.Combine(Path.GetTempPath(), $"poe2-mods-{Guid.NewGuid():N}.json");

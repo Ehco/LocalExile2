@@ -44,6 +44,21 @@ public class WeaponSpellPoe2Tests
 
     static bool HitsZombie(IEnumerable<byte[]> sent) => sent.Any(m => m[0] == 0x01 && m[1] == 0xcf && m[5] == (Zombie & 0xff));
 
+    [Fact]
+    public void Walking_during_a_targeted_chaos_bolt_preserves_the_cast()
+    {
+        var session = InWorld(240, 201);
+        var cast = Convert.FromHexString($"01A500{Poe2StartingSkills.WeaponGrantedSkillId:X8}0400FF08{Zombie:X8}000000F0000000C9");
+        session.Handle(cast, 1);
+        session.Handle(InstanceCombatPoe2Tests.Release, 1);
+        session.Handle(Convert.FromHexString("00630080B400000000"), 1.1); // walk east before release at 1.5
+
+        Assert.False(HitsZombie(session.Tick(1.49)));
+        Assert.True(HitsZombie(session.Tick(1.65)));
+        Assert.InRange(session.MonsterLife(0), 11, 15);
+        Assert.False(HitsZombie(session.Tick(1.9)));
+    }
+
     // Live 2026-11-29: a Chaos Bolt cast again while the last was in the air (a held or quick second cast) took that bolt
     // back; it flew through the monster and did nothing.
     [Fact]

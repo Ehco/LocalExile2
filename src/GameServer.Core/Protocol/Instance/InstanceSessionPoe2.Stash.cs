@@ -11,6 +11,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<Poe2Inventory> _stashTabs = [.. Enumerable.Range(0, InstanceStashPoe2.TabCount)
         .Select(i => new Poe2Inventory(InstanceStashPoe2.TabInventoryId(i), InstanceStashPoe2.TabWidth, InstanceStashPoe2.TabHeight))];
     private readonly List<byte[]> _stashChanges = [];
+    private readonly List<SavedItem> _stashOverflow = [];
     private Action<IReadOnlyList<SavedItem>, IReadOnlyList<SavedItem>>? _onStashMove;
     private IReadOnlyList<SavedItem> _savedStash = [];
 
@@ -25,24 +26,28 @@ public sealed partial class InstanceSessionPoe2
         InstanceStashPoe2.TabIndex(inventoryId, _stashTabs.Count) is int i ? _stashTabs[i] : null;
 
     private IReadOnlyList<SavedItem> SaveStash() =>
-        [.. _stashTabs.SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e)))];
+        [.. _stashTabs.SelectMany(tab => tab.Items.Select(e => Saved(tab.InventoryId, e))), .. _stashOverflow];
 
     // The saved stash takes its cells again (0xde on entering, after the tabs' 0xdf). An item whose cell is taken goes
-    // into the first free cell of its tab, then of any tab (a Currency tab takes items in its slots only); items of a type
-    // the server does not know are kept out of the tabs (and so out of the next save, as the inventory does). Called after
-    // InitLoot (the item types) and InitStashTabs (the bought tabs).
+    // into the first free cell of its tab, then of any tab (a Currency tab takes items in its slots only). As in the
+    // guild stash, keep unresolved records off the grid and retry them on the next entry.
     private void InitStash(IEnumerable<SavedItem>? stash, Action<IReadOnlyList<SavedItem>, IReadOnlyList<SavedItem>>? onStashMove)
     {
         _onStashMove = onStashMove;
         foreach (var saved in stash ?? [])
         {
-            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type) continue;
+            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type)
+            {
+                _stashOverflow.Add(saved);
+                continue;
+            }
             var item = Restored(type, saved);
             var tab = StashTabOf(saved.InventoryId) ?? _stashTabs[0];
             byte[]? change = tab.Restore(item, type.Width, type.Height, saved.X, saved.Y)
                 ?? (IsCurrencyTab(tab) ? null : tab.Add(item, type.Width, type.Height, 1))
                 ?? _stashTabs.Where(t => !IsCurrencyTab(t)).Select(t => t.Add(item, type.Width, type.Height, 1)).FirstOrDefault(c => c is not null);
             if (change is not null) _stashChanges.Add(change);
+            else _stashOverflow.Add(saved);
         }
         _savedStash = SaveStash();
     }

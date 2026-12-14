@@ -148,13 +148,14 @@ public class StashPoe2Tests
     }
 
     [Fact]
-    public void A_saved_item_on_a_taken_cell_moves_to_a_free_one_and_unknown_types_stay_out()
+    public void A_saved_item_on_a_taken_cell_moves_to_a_free_one_and_unknown_types_stay_off_the_grid()
     {
         var session = InWorld(stash: [new(Tab0, 0, 0, Wisdom.Hash, 1), new(Tab0, 0, 0, Wisdom.Hash, 2), new(Tab0, 1, 1, 0xdead, 1),
             new(0x9999, 0, 0, Wisdom.Hash, 3)]);
 
-        Assert.Equal([new SavedItem(Tab0, 0, 0, Wisdom.Hash, 1), new SavedItem(Tab0, 1, 0, Wisdom.Hash, 2), new SavedItem(Tab0, 2, 0, Wisdom.Hash, 3)],
-            session.SavedStash);
+        Assert.Equal(3, session.StashTab(0).Count);
+        Assert.Equal([new SavedItem(Tab0, 0, 0, Wisdom.Hash, 1), new SavedItem(Tab0, 1, 0, Wisdom.Hash, 2),
+            new SavedItem(Tab0, 2, 0, Wisdom.Hash, 3), new SavedItem(Tab0, 1, 1, 0xdead, 1)], session.SavedStash);
     }
 
     // Ctrl + click with the stash open (wave 52): 0x101 into the tab shown, 0x102 into an affinity tab, 0x106 out.
