@@ -30,7 +30,7 @@ public class WeaponSpellPoe2Tests
     static InstanceSessionPoe2 InWorld(int x, int y)
     {
         var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
-            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 1);
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, ObjectSize: 3, MaxAgroRange: 1);
         var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(x, y, 20, MonsterObjectPoe2.BaseComponents), variety);
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58,
             Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch), Wand)), monsters: [zombie], random: new Random(1));

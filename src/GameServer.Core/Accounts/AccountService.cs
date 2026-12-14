@@ -369,6 +369,20 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
+    /// <summary>Replaces a PoE2 character's endgame Atlas progress, found by name (wave 105): its layout seed and completed
+    /// nodes (duplicates dropped, in order).</summary>
+    public Result<Character> SetAtlas(string characterName, SavedAtlasPoe2 atlas)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null) return Result<Character>.Fail(AuthError.NotFound);
+            var u = c with { Poe2Atlas = new SavedAtlasPoe2(atlas.Seed, [.. atlas.Completed.Distinct().Order()]) };
+            store.UpdateCharacter(u);
+            return Result<Character>.Success(u);
+        }
+    }
+
     /// <summary>Replaces a PoE2 character's worn cosmetics, found by name (wave 56): one per slot, the last one given wins.</summary>
     public Result<Character> SetCosmetics(string characterName, IReadOnlyList<SavedCosmeticPoe2> cosmetics)
     {

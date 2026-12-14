@@ -614,6 +614,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- PoE2 combat measurement records server roll stages and pool mutations. The local session scenarios cover both hit directions, flask recovery, recharge, skill order and a held-out Spark prediction. Archived patched-client hits provide delivery evidence. Fresh client pool observation is pending. [Agent commands and evidence](../../scripts/dev/combat-measure/handoff.json)
+
 - Selected supported-spell panel: final linked-support damage replaces both spell and inherited hand ranges,
   clearing removed types and updating pre-critical average/DPS from the supported cast time.
   Eight pipeline controls cover damage, projectiles, added damage, gem level, type prohibition, link lifecycle
@@ -1205,9 +1207,61 @@ and can require explicit recipes.
   Cyclone's additional melee-range and stage modifiers remain partial.
   See protocol/11-skills.md.
 - PoE2: the skill engine with spells, attacks, minion skills, curses, buffs, warcries, elemental ailments and the
-  support gems' effects (waves 61–64, 46 follow-up) is unit-tested but not seen live; ground effects and the skill
-  bar's cooldowns are not sent.
-  Docs: [PORTING-POE2.md](../../PORTING-POE2.md).
+  support gems' effects (waves 61–64, 46 follow-up) is unit-tested but not seen live.
+  Ground effects (burning, chilled, shocked, caustic and the other GroundEffectTypes) from Incinerate, Ice Nova,
+  Lightning Warp, Corpse Cloud and the bosses' ground skills hurt and ail what stands in them, server-side; they are
+  off unless `Game_POE2_GROUND_EFFECTS=1`, and the client object is behind `Game_POE2_GROUND_OBJECTS=1`.
+  Skill cooldowns and stored uses go in the skill record (its third u32 and `virtual_total_cooldown_count`) and are
+  kept on the server with recovery and refusal without cost; endurance, frenzy and power charges are consumed by
+  skills and granted by their sources in the data (Killing Palm, Cull the Weak, Enduring Impact, Wing Blast, on-kill
+  stats, passives), with Character.ot's maximum of 3 and 15 s, and lost on death.
+  Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
+  key release (`0x1ad`) and a steady repeat rate; a heavy stun or a freeze pauses the hold instead of ending it (live
+  2026-11-30: a held cast stopped for good at the first heavy stun). The target highlight is the client's own input
+  selector, not set by the server. Every repeat names the monster the client last named (live 2026-12-01, 54 of 54);
+  S→C `0x1cb` stays off because, for an ordinary action, it only drops the action's target (PORTING-POE2.md, "Held
+  retarget").
+  A spell or a volley used on a monster leaves towards where that monster is at its release, as the client's action
+  aims at its target object; before, it went at the monster's cell from the start of the cast. Unit-tested, not seen
+  live. The server's monster positions were often several cells away from the client's; a use on a monster now puts the
+  server's estimate on the client's own cell of it (PORTING-POE2.md, "Monster positions on the client's view").
+  Spark's sparks fly the client's own wandering paths (the client seeds each from the action sequence, the spark's
+  clone index, the repeats and the player's id, so the server draws the same legs), each with its own hit list cleared
+  every 660 ms; the generator and geometry match the client's code under an emulator, not yet seen live. The player's
+  spell projectiles (sparks included) now start where the client starts them (the clip's contact position turned by
+  the player's facing: 65 units ahead for Spark), fan as the client fans them (atan(60 / distance) between
+  neighbours), step cell by cell along the client's line and strike a monster by the client's touch test (its
+  ObjectSize plus the projectile's CollisionRadius) instead of a 4-cell width; the wand and bow projectiles use the
+  same touch test. Fan steps, facings and stepped cells match the client's code under an emulator; not yet seen live
+  (`Game_POE2_PROJECTILE_GEOMETRY`, PORTING-POE2.md, "Projectile flight and collision").
+  A projectile gem's count is the client's (the volley's count 0x141b1b390 with `unscaled_number_of_additional_projectiles`
+  from its calculator 0x142338b80: the gem's base, its supports' and its own `number_of_additional_projectiles`, the
+  spell / attack variants, the final permyriad, the overrides and caps), and the gem's record now carries that count,
+  its release and its fan stats, which the client reads from the record only: before, its volley fired the innate one
+  projectile while the server flew the gem's count. An attack's volley fans with the client's fan, not 8° steps. The
+  count matches the client's code under an emulator; not seen live (`Game_POE2_PROJECTILE_COUNT`, PORTING-POE2.md,
+  "Projectile count and monster projectile flight").
+  A projectile skill aimed at the player's own cell goes where the client's action sends it (the start's seeded draw,
+  about 60 cells off and always the same way for one player, then the turn to it), and a point-blank Spark, Lightning
+  Arrow or Lightning Spear starts on the nearest monster between the player and the hand (the client's corridor of
+  CollisionCandidateRadius) instead of past it; the spawn is walked out to a cell centre before any wall. Gem
+  projectile attacks leave from the same release, at their Projectiles row's speed when it is known by name; grenades
+  burst at the aim after their fuse and ground-targeted shots that never collide (Freezing Salvo) land their area at
+  the aim. The seeded draw matches the client's code under an emulator; not seen live (`Game_POE2_OWN_CELL_AIM`,
+  PORTING-POE2.md, "Aim at the own cell and point-blank releases", with a table of the early skills' hit shapes).
+  The dodge roll is started by the server's `0x1c8` (the client is in lockstep), its record carries its travel
+  distance (46 cells, or the roll does not move), and the walk estimate follows the roll for 1 s; not seen live
+  (PORTING-POE2.md, "Dodge roll"). Hits are not avoided by rolling yet.
+  Monster hits on the player are split by their variety's damage types and apply chill, freeze, shock, ignite, poison
+  and bleed against GameConstants' numbers, behind `Game_POE2_PLAYER_AILMENTS=1`.
+  PoE2's hit and defence rules (armour, evasion with entropy, block, resistances with the act penalties, attack crits,
+  accuracy with falloff, penetration, regeneration, leech over time) are unit-tested behind
+  `Game_POE2_COMBAT_RULES=1`, not seen live; the energy shield recharges 4 s after damage.
+  Buff messages: a buff whose client implementation object reads `0x1eb`'s trailing list (buffs.json `list`) is sent
+  only with that list; Contagion crashed the client twice live with the empty list and now keeps its debuff
+  server-side unless `Game_POE2_CONTAGION_DEBUFF=1` (its 8 values, not seen live). A removal goes only for a buff
+  that was sent, and an object's buffs are dropped when it leaves the world.
+  Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 61–64, 81, 83, 84, 92, 95, 104, "Contagion crash", "Dodge roll".
 
 ## Not working yet
 

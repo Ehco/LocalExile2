@@ -241,7 +241,8 @@ public class BossesAct2And3Poe2Tests
     {
         var lacerate = Assert.Single(Script("Metadata/Monsters/HyenaMonster/RathbreakerBoss").Phases[0].Moves,
             m => m.Effect == "EAARathbreakerLacerateSlam");
-        Assert.Equal(2.05, lacerate.DamageMore!.Value, 3);
+        // Its lacerates (GARathbreakerLacerateLeft / Right, BaseMultiplier 10000); wave 89 (2.05 was the charge slash's).
+        Assert.Equal(2.0, lacerate.DamageMore!.Value, 3);
     }
 
     [Fact]

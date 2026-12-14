@@ -112,7 +112,10 @@ public sealed class Poe2WorldMap
 
     /// <summary><c>0x141fb4670</c>: the act's world map for a world-map seed, null when the act has none (Acts +0x5d) or
     /// its world map lists no topologies.</summary>
-    public static Poe2WorldMap? Build(TerrainCache files, int act, uint seed, int variant = AreaInfo.Poe2DefaultVariant)
+    public static Poe2WorldMap? Build(TerrainCache files, int act, uint seed) =>
+        Build(files, act, seed, AreaInfo.Poe2DefaultVariant);
+
+    public static Poe2WorldMap? Build(TerrainCache files, int act, uint seed, int variant)
     {
         Func<string, byte[]?> read = files.Raw;
         var areas = Dat(read, "WorldAreas");
@@ -142,7 +145,7 @@ public sealed class Poe2WorldMap
         return map;
     }
 
-    /// <summary><c>0x141feebb0</c>: the area's Topologies rows of the variant, else of 57, else of 1.</summary>
+    /// <summary><c>0x141feebb0</c>: the area's Topologies rows of the variant, else of the client's default, else of 1.</summary>
     static List<int> Choices(RawDat areas, RawDat topologies, int area, int variant)
     {
         var all = areas.RefList(area, 0x60);

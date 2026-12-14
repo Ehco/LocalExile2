@@ -29,14 +29,22 @@ public sealed record TokenLoginPoe2(byte Realm, byte[] MachineIdB, byte[] Machin
 /// the vector at login+0xef0 that holds U32_10, Data (converted by 0x141020fb0) and the Flags0/Flags1 bits. Either way the
 /// listeners at +0xa08 get (result, digest, name).
 /// </summary>
-public sealed record LoginResultPoe2(uint U32_10, ushort Result, string AccountName, byte[] Digest, byte Flags0, byte Flags1, byte[] Data) : ILoginMessage
+public sealed record LoginResultPoe2(uint U32_10, ushort Result, string AccountName, byte[] Digest, byte Flags0, byte Flags1,
+    byte[] Data, byte Extra = 0) : ILoginMessage
 {
     public const ushort Id = 0x04;
     public ushort MessageId => Id;
     public void WriteFields(LoginWriter w) =>
         w.U32(U32_10).U16(Result).WStr(AccountName).Fixed(Digest, 32).U8(Flags0).U8(Flags1).Blob(Data);
+    public void WriteFields(LoginWriter w, LoginDialect dialect)
+    {
+        WriteFields(w);
+        if (dialect == LoginDialect.Poe2V100) w.U8(Extra);
+    }
     internal static LoginResultPoe2 Read(ushort id, ref LoginReader r) =>
         new(r.U32(), r.U16(), r.WStr(), r.Fixed(32), r.U8(), r.U8(), r.Blob());
+    internal static LoginResultPoe2 Read100(ushort id, ref LoginReader r) =>
+        Read(id, ref r) with { Extra = r.U8() };
 }
 
 /// <summary>
@@ -47,12 +55,20 @@ public sealed record LoginResultPoe2(uint U32_10, ushort Result, string AccountN
 /// neither is checked on PoE2.
 /// </summary>
 public sealed record CharacterEntryPoe2(string Name, string League, byte B4d, byte B51, byte Level, uint U40, byte B4e,
-    ushort U44, ushort U46, ushort U48, ushort U4a, byte B4f, byte B50)
+    ushort U44, ushort U46, ushort U48, ushort U4a, byte B4f, byte B50, byte ExtraFlags = 0)
 {
-    internal void Write(LoginWriter w) =>
-        w.WStr(Name).WStr(League).U8(B4d).U8(B51).U8(Level).U32(U40).U8(B4e).U16(U44).U16(U46).U16(U48).U16(U4a).U8(B4f).U8(B50);
-    internal static CharacterEntryPoe2 Read(ref LoginReader r) =>
-        new(r.WStr(), r.WStr(), r.U8(), r.U8(), r.U8(), r.U32(), r.U8(), r.U16(), r.U16(), r.U16(), r.U16(), r.U8(), r.U8());
+    internal void Write(LoginWriter w, LoginDialect dialect)
+    {
+        w.WStr(Name).WStr(League).U8(B4d).U8(B51);
+        if (dialect == LoginDialect.Poe2V100) w.U8(ExtraFlags);
+        w.U8(Level).U32(U40).U8(B4e).U16(U44).U16(U46).U16(U48).U16(U4a).U8(B4f).U8(B50);
+    }
+    internal static CharacterEntryPoe2 Read(ref LoginReader r, bool hasExtraFlags)
+    {
+        string name = r.WStr(), league = r.WStr();
+        byte b4d = r.U8(), b51 = r.U8(), extra = hasExtraFlags ? r.U8() : (byte)0;
+        return new(name, league, b4d, b51, r.U8(), r.U32(), r.U8(), r.U16(), r.U16(), r.U16(), r.U16(), r.U8(), r.U8(), extra);
+    }
 }
 
 /// <summary>An element of 0x15's pair list (+0x48, write 0x1423bac30): u16, then a signed compact int.</summary>
@@ -71,10 +87,11 @@ public sealed record CharacterListPoe2(uint U32_70, IReadOnlyList<CharacterEntry
 {
     public const ushort Id = 0x15;
     public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w)
+    public void WriteFields(LoginWriter w) => WriteFields(w, LoginDialect.Poe2);
+    public void WriteFields(LoginWriter w, LoginDialect dialect)
     {
         w.U32(U32_70).U8(checked((byte)Entries.Count));
-        foreach (var e in Entries) e.Write(w);
+        foreach (var e in Entries) e.Write(w, dialect);
         w.U8(B28).U8(B29).U16(U16_74).U16(U16_76).Blob(Data);
         WritePairs(w, Pairs);
         w.U32(U32_68).U32(U32_6c);
@@ -97,18 +114,36 @@ public sealed record CharacterListPoe2(uint U32_70, IReadOnlyList<CharacterEntry
         for (uint i = 0; i < count && !r.Short; i++) pairs.Add(new(r.U16(), r.CompactInt()));
         return pairs;
     }
-    internal static CharacterListPoe2 Read(ushort id, ref LoginReader r)
+    internal static CharacterListPoe2 Read(ushort id, ref LoginReader r) => ReadList(ref r, false);
+    internal static CharacterListPoe2 Read100(ushort id, ref LoginReader r) => ReadList(ref r, true);
+    private static CharacterListPoe2 ReadList(ref LoginReader r, bool hasExtraFlags)
     {
         uint u70 = r.U32();
         int n = r.U8();
         var entries = new List<CharacterEntryPoe2>(n);
-        for (int i = 0; i < n && !r.Short; i++) entries.Add(CharacterEntryPoe2.Read(ref r));
+        for (int i = 0; i < n && !r.Short; i++) entries.Add(CharacterEntryPoe2.Read(ref r, hasExtraFlags));
         byte b28 = r.U8(), b29 = r.U8();
         ushort u74 = r.U16(), u76 = r.U16();
         byte[] data = r.Blob();
         var pairs = ReadPairs(ref r);
         return new(u70, entries, b28, b29, u74, u76, data, pairs, r.U32(), r.U32());
     }
+}
+
+/// <summary>C→S 0x0c on PoE2: PoE1's wide string and u8, then the login record id (seen live on 1.0.0).</summary>
+public sealed record DeleteCharacterPoe2(string Name, byte Value, uint RecordId) : ILoginMessage
+{
+    public ushort MessageId => LoginServerSession.DeleteCharacterId;
+    public void WriteFields(LoginWriter w) => w.WStr(Name).U8(Value).U32(RecordId);
+    internal static DeleteCharacterPoe2 Read(ushort id, ref LoginReader r) => new(r.WStr(), r.U8(), r.U32());
+}
+
+/// <summary>S→C 0x0d and 0x0f on PoE2: PoE1's u16 result, then the login record id (reader 0x14252f200 on 1.0.0, the
+/// same code as 0x14215ddd0 of build 26744644).</summary>
+public sealed record ResultPoe2(ushort MessageId, ushort Result, uint RecordId) : ILoginMessage
+{
+    public void WriteFields(LoginWriter w) => w.U16(Result).U32(RecordId);
+    internal static ResultPoe2 Read(ushort id, ref LoginReader r) => new(id, r.U16(), r.U32());
 }
 
 /// <summary>An element of PoE2's Play (0x0e): two u32s from the list the character screen builds.</summary>
@@ -148,12 +183,18 @@ public sealed record PlayPoe2(byte Flags, IReadOnlyList<U32Pair> Pairs) : ILogin
 /// 0x1420e6d40 pops the queue on a timer and sends it only if a login record with that id exists. Seen live right after
 /// 0x15 as 0010 00000000 00 (2026-11-03). The reply is S→C 0x11 (<see cref="CharacterDetailPoe2"/>).
 /// </summary>
-public sealed record CharacterDetailRequestPoe2(uint RecordId, byte Index) : ILoginMessage
+public sealed record CharacterDetailRequestPoe2(uint RecordId, byte Index, byte Extra = 0) : ILoginMessage
 {
     public const ushort Id = 0x10;
     public ushort MessageId => Id;
     public void WriteFields(LoginWriter w) => w.U32(RecordId).U8(Index);
+    public void WriteFields(LoginWriter w, LoginDialect dialect)
+    {
+        WriteFields(w);
+        if (dialect == LoginDialect.Poe2V100) w.U8(Extra);
+    }
     internal static CharacterDetailRequestPoe2 Read(ushort id, ref LoginReader r) => new(r.U32(), r.U8());
+    internal static CharacterDetailRequestPoe2 Read100(ushort id, ref LoginReader r) => new(r.U32(), r.U8(), r.U8());
 }
 
 /// <summary>

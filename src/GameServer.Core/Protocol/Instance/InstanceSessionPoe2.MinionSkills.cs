@@ -169,7 +169,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (c.Index >= 0) _usedCorpses.Add(c.Index);
         else _minionCorpses.RemoveAll(m => m.Id == c.Id);
-        return InstanceProtocolPoe2.RemoveObject(c.Id);
+        return RemoveWorldObject(c.Id);
     }
 
     private sealed record SkillRaise(double At, Corpse Corpse, uint SkillId);
@@ -313,10 +313,18 @@ public sealed partial class InstanceSessionPoe2
             if (Distance(at, c) <= Math.Min(attack.Reach, MinionRangedReach))
             {
                 if (m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
-                (m.Hit, m.HitTarget, m.Target, m.FreeAt) = (now + attack.AttackMs / 1000.0 * ContactPoint, -1, -1, now + attack.AttackMs / 1000.0);
+                // The animation clock: the heal's clip (its variety's attack key, chosen by the action's own sequence) lands
+                // at its contact, else half-way as before.
+                ushort sequence = NextActionSequence(m.Id);
+                double contact = attack.AttackMs / 1000.0 * ContactPoint, seconds = attack.AttackMs / 1000.0;
+                if (m.Monster.Variety is { } mv && ClockedAction(m.Monster, AnimationKeyOf(m.Monster, mv.AttackEffect), at, c,
+                        attack.AttackMs, melee: false, sequence) is { } clocked)
+                    (contact, seconds) = (clocked.Contact, clocked.Duration);
+                (m.Hit, m.HitTarget, m.Target, m.FreeAt) = (now + contact, -1, -1, now + seconds);
                 m.Focus = -1;
                 _healTargets[m.Id] = hurt.Id;
-                yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId, MonsterActionFlags, hurt.Id);
+                yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId, MonsterActionFlags,
+                    hurt.Id, sequence);
                 yield break;
             }
             foreach (var msg in WalkMinion(m, at, c, MinionRangedReach / 2.0, now)) yield return msg;

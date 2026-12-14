@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -29,9 +30,9 @@ public class InstanceInventoriesPoe2Tests
     {
         var rows = InstanceInventoriesPoe2.PlayerDefaults;
 
-        Assert.Equal(121, rows.Length);
+        Assert.Equal(Poe2Build.Is100 ? 134 : 121, rows.Length);
         Assert.All(rows.Select((s, i) => (s, i)), x => Assert.Equal(x.i, x.s.Row));
         Assert.Equal(new InstanceInventoriesPoe2.Slot(12, 11, 4, 4, true, false), rows[InstanceInventoriesPoe2.CursorRow]);
-        Assert.Equal(new InstanceInventoriesPoe2.Slot(11, 10, 5, 2, false, true), rows[11]);
+        Assert.Equal(new InstanceInventoriesPoe2.Slot(11, 10, Poe2Build.Is100 ? (byte)8 : (byte)5, 2, false, true), rows[11]);
     }
 }

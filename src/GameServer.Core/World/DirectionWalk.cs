@@ -18,7 +18,7 @@ public sealed class DirectionWalk
 
     private double _speed;
     private readonly Func<int, int, bool>? _walkable;
-    private double _x, _y, _since, _dx, _dy;
+    private double _x, _y, _since, _dx, _dy, _pausedUntil = double.NegativeInfinity;
 
     /// <summary>Starts standing in cell (<paramref name="x"/>, <paramref name="y"/>), at its centre. Without
     /// <paramref name="walkable"/> the walk goes through everything.</summary>
@@ -29,6 +29,9 @@ public sealed class DirectionWalk
     }
 
     public bool Walking => _dx != 0 || _dy != 0;
+
+    /// <summary>The direction walked (a unit vector; 0, 0 when standing), kept while the walk is paused.</summary>
+    public (double X, double Y) Direction => (_dx, _dy);
 
     /// <summary>The walking speed in grid cells per second.</summary>
     public double Speed => _speed;
@@ -59,6 +62,24 @@ public sealed class DirectionWalk
         return here;
     }
 
+    /// <summary>The walk does not advance before <paramref name="until"/>, while the direction stays: the player's own
+    /// action holds the client's walk (Actor 0x141e5e000: a direction move during an action that cannot be performed
+    /// while moving, not against its facing, waits; the client tries the stored direction again each frame,
+    /// 0x141e516f8-0x141e5171b, and walks once the action has ended). <paramref name="until"/> at or before now ends
+    /// the pause.</summary>
+    public void PauseUntil(double until) => _pausedUntil = until;
+
+    /// <summary>When the walk may advance again (<see cref="PauseUntil"/>).</summary>
+    public double PausedUntil => _pausedUntil;
+
+    /// <summary>Puts the walker in a cell at <paramref name="now"/>, keeping its direction (an action's start cell, which
+    /// the client takes without stopping the stored direction walk). The same cell keeps the walker where it is in it.</summary>
+    public void SetCell(int x, int y, double now)
+    {
+        if (Cell(now) == (x, y)) return;
+        (_x, _y, _since) = (x + 0.5, y + 0.5, Math.Max(_since, now));
+    }
+
     /// <summary>Puts the walker in a cell, standing (e.g. the client reported where it is).</summary>
     public void Place(int x, int y, double now)
     {
@@ -69,7 +90,7 @@ public sealed class DirectionWalk
 
     private void Advance(double now)
     {
-        double elapsed = now - _since;
+        double elapsed = now - Math.Max(_since, _pausedUntil);
         _since = Math.Max(_since, now);
         if (elapsed <= 0 || !Walking) return;
         double distance = _speed * elapsed;

@@ -75,13 +75,22 @@ public static class AttacksPoe2
     public static bool WeaponAllows(Poe2Gems.Gem gem, int wieldable) =>
         gem.Weapons is not { Count: > 0 } weapons || weapons.Contains(wieldable);
 
-    /// <summary>The attack time (ms): the weapon's at the gem's attack speed (AttackSpeedMultiplier −40: 60 % of the speed,
-    /// the time / 0.6), plus the gem's added time (total_attack_time_+_ms).</summary>
-    public static int AttackMs(int weaponMs, Poe2Gems.Combat? combat)
-    {
-        int speed = Math.Max(-90, combat?.AttackSpeed ?? 0);
-        return (int)Math.Round(weaponMs * 100.0 / (100 + speed), MidpointRounding.AwayFromZero) + (combat?.AddedAttackMs ?? 0);
-    }
+    /// <summary>
+    /// The attack's whole speed as the one hand_attack_speed_+% its skill record carries (<see
+    /// cref="Poe2AttackTime"/>): the gem level's AttackSpeedMultiplier (−40: 60 % of the speed, Boneshatter) times the
+    /// supports' increased and more attack speed (<see cref="Poe2Gems.Combat.ActionTimeMultiplier"/>, 1 / that product),
+    /// to the nearest whole percent. 0 without either.
+    /// </summary>
+    public static int SpeedPercent(Poe2Gems.Combat? combat) =>
+        combat is null ? 0 : Poe2AttackTime.SpeedPercent((1 + combat.AttackSpeed / 100.0) / combat.ActionTimeMultiplier);
+
+    /// <summary>
+    /// The attack's time (seconds) as the client asks its animation for it (<see cref="Poe2AttackTime.Seconds"/>): the
+    /// hand's base attack duration <paramref name="baseMs"/> over the speed the record carries (<see cref="SpeedPercent"/>),
+    /// plus the gem's total_attack_time_+_ms (not sped up: vt+0x730 adds it after the speed).
+    /// </summary>
+    public static double AttackSeconds(int baseMs, Poe2Gems.Combat? combat) =>
+        Poe2AttackTime.Seconds(baseMs, SpeedPercent(combat), combat?.AddedAttackMs ?? 0);
 
     /// <summary>A hit's damage range: the weapon's times the hit's multiplier (1/10000 more or less).</summary>
     public static (int Minimum, int Maximum) Damage(AttackPoe2 attack, Poe2Gems.Hit hit)
@@ -93,7 +102,31 @@ public static class AttacksPoe2
 
     /// <summary>The unit directions of a volley of <paramref name="count"/> projectiles fanned round the aim (relative),
     /// <see cref="SpreadDegrees"/> apart up to <see cref="MaxSpreadDegrees"/> in all; straight down without an aim.</summary>
-    public static IReadOnlyList<(double X, double Y)> Volley((int X, int Y) aim, int count)
+    public static IReadOnlyList<(double X, double Y)> Volley((int X, int Y) aim, int count) =>
+        ClientFan && ClientVolley(aim, count, new Poe2Projectiles.FanStats()) is { } client ? client : OwnVolley(aim, count);
+
+    /// <summary>Whether an attack's volley fans as the client's does (<see cref="ClientVolley"/>); on with
+    /// <see cref="Poe2SkillRecordStats.AdditionalCount"/> (env <c>Game_POE2_PROJECTILE_COUNT=0</c> keeps the earlier
+    /// <see cref="SpreadDegrees"/> fan).</summary>
+    public static bool ClientFan { get; set; } = Poe2SkillRecordStats.AdditionalCount;
+
+    /// <summary>
+    /// The unit directions of an attack's volley as the client fans it (<see cref="Poe2Projectiles.Fire"/> without a
+    /// contact position, 30 units ahead of the cell centre, then <see cref="Poe2Projectiles.Fan"/>: the default width 60
+    /// over |T − S|), from the attacker's cell towards <paramref name="aim"/> (relative). Null for an aim at the own cell
+    /// (the client's random direction, not ported).
+    /// </summary>
+    public static IReadOnlyList<(double X, double Y)>? ClientVolley((int X, int Y) aim, int count, Poe2Projectiles.FanStats fan)
+    {
+        if (Poe2Projectiles.Facing((0, 0), aim) is not float facing
+            || Poe2Projectiles.Fire((0, 0), aim, null, facing, new Poe2Projectiles.ReleaseStats(false, false, false)) is not { } release)
+            return null;
+        var points = Poe2Projectiles.Fan(release, Math.Max(1, count), fan);
+        return [.. points.Select(p => { var u = (p - release.Spawn).Unit(); return ((double)u.X, (double)u.Y); })];
+    }
+
+    // The earlier fan (SpreadDegrees apart, at most MaxSpreadDegrees).
+    private static IReadOnlyList<(double X, double Y)> OwnVolley((int X, int Y) aim, int count)
     {
         double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
         double ux = length == 0 ? 0 : aim.X / length, uy = length == 0 ? 1 : aim.Y / length;
@@ -125,13 +158,7 @@ public static class AttacksPoe2
         return end;
     }
 
-    /// <summary>Stun (ours, after PoE2's rules as the game describes them; not checked against the client): a monster's
-    /// stun threshold is its maximum life; each hit builds up its damage times (100 + the hit's stun multiplier) %. A hit
-    /// that alone reaches <see cref="LightStunShare"/> of the threshold interrupts the monster (a light stun, <see
-    /// cref="LightStunSeconds"/>); a build-up that reaches the threshold heavy-stuns it for <see cref="HeavyStunSeconds"/>
-    /// and starts again. The build-up is lost <see cref="StunDecaySeconds"/> after the last hit.</summary>
-    public const double LightStunShare = 0.15, LightStunSeconds = 0.35, HeavyStunSeconds = 3, StunDecaySeconds = 4;
-
-    /// <summary>A hit's stun build-up: its damage at the hit's stun multiplier (−100: none, Boneshatter's strike).</summary>
+    /// <summary>A hit's stun build-up before the physical and melee multipliers: its damage at the hit's stun multiplier
+    /// (−100: none, Boneshatter's strike). The light and heavy stun rules are <see cref="StunPoe2"/>'s (wave 82).</summary>
     public static double StunBuildup(int damage, int stunPercent) => Math.Max(0, damage * (100 + stunPercent) / 100.0);
 }

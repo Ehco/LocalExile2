@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -7,11 +8,14 @@ public class InstanceOpeningPoe2Tests
 {
     // The first bytes the PoE2 Steam client (0.5.5e) sent to 127.0.0.1:6112 after login 0x14 with ticket 1, 2026-11-03.
     private static readonly byte[] RealOpening = Convert.FromHexString("000F00000001000E12BEA056029C953E6AE9B7C87F0000010000000004");
+    // Replay the same synthetic ticket with the two 1.0 message IDs.
+    private static readonly byte[] Opening100 = Convert.FromHexString("001400000001001312BEA056029C953E6AE9B7C87F0000010000000004");
+    private static byte[] SelectedOpening => Poe2Build.Is100 ? Opening100 : RealOpening;
 
     [Fact]
-    public void Real_opening_parses_as_ticket_then_hello()
+    public void Opening_for_the_selected_build_parses_as_ticket_then_hello()
     {
-        var o = InstanceOpeningPoe2.TryRead(RealOpening)!;
+        var o = InstanceOpeningPoe2.TryRead(SelectedOpening)!;
         Assert.Equal(1u, o.Ticket);
         Assert.Equal("12BEA056029C953E", Convert.ToHexString(o.Digest));
         Assert.Equal(0x6AE9B7C8u, o.Time); // 3 s after the login server's 0x1b time, 1793701829
@@ -23,7 +27,7 @@ public class InstanceOpeningPoe2Tests
     [Fact]
     public void Last_byte_packs_the_flag_in_the_low_nibble_and_four_bools_above()
     {
-        byte[] wire = [.. RealOpening];
+        byte[] wire = [.. SelectedOpening];
         wire[^1] = 0xa7;
         var o = InstanceOpeningPoe2.TryRead(wire)!;
         Assert.Equal(7, o.Flag);
@@ -31,11 +35,12 @@ public class InstanceOpeningPoe2Tests
     }
 
     [Fact]
-    public void Opening_needs_all_29_bytes_and_starts_with_0x0f()
+    public void Opening_needs_all_29_bytes_and_the_selected_ticket_id()
     {
         Assert.Equal(29, InstanceOpeningPoe2.Length);
-        Assert.Null(InstanceOpeningPoe2.TryRead(RealOpening.AsSpan(0, 28)));
-        byte[] bad = [.. RealOpening];
+        Assert.Null(InstanceOpeningPoe2.TryRead(SelectedOpening.AsSpan(0, 28)));
+        Assert.Throws<InvalidDataException>(() => InstanceOpeningPoe2.TryRead(Poe2Build.Is100 ? RealOpening : Opening100));
+        byte[] bad = [.. SelectedOpening];
         bad[1] = 0x0e;
         Assert.Throws<InvalidDataException>(() => InstanceOpeningPoe2.TryRead(bad));
     }
@@ -72,6 +77,6 @@ public class InstanceOpeningPoe2Tests
     {
         // Live 2026-11-03: after a bare 00 11 the client took our first encrypted byte as a 0x11 field and decrypted from
         // the second ("Unable to deserialise packet with pid 6628/40109. Last PID was 17" both match that offset exactly).
-        Assert.Equal([0x00, 0x11, 0x00], InstanceProtocolPoe2.StartEncryption());
+        Assert.Equal(Poe2Build.Is100 ? new byte[] { 0, 0x16, 0 } : [0, 0x11, 0], InstanceProtocolPoe2.StartEncryption());
     }
 }

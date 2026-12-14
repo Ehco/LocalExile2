@@ -86,6 +86,7 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (_monsterLife[i] <= 0 || _monsters[i].Level > p.MaximumLevel || Distance(MonsterCell(i, now), p.Centre) > p.Radius) continue;
+            if (MonsterCurseShare(i) <= 0) continue;     // hexproof (wave 98, InstanceSessionPoe2.MonsterMods.cs)
             if (_debuffs.TryGetValue(i, out var list))
                 foreach (var old in list.Where(d => d.Kind == Poe2SkillKinds.Kind.Curse && d.EffectId != p.Debuff.EffectId).ToList())
                 {
@@ -123,20 +124,25 @@ public sealed partial class InstanceSessionPoe2
         _debuffs.TryGetValue(i, out var list) ? list.Where(d => now < d.Until) : [];
 
     /// <summary>The share of its damage the i-th monster deals now (Enfeeble: 0.8).</summary>
-    public double MonsterDamageMore(int i, double now) => DebuffsOn(i, now).Aggregate(1.0, (a, d) => a * d.DamageMore);
+    public double MonsterDamageMore(int i, double now) =>
+        DebuffsOn(i, now).Aggregate(1.0, (a, d) => a * Scaled(d.DamageMore, MonsterCurseShare(i))) * AuraDamageMore(i);
 
     /// <summary>The i-th monster's action speed now (Temporal Chains: 0.6): its walk speed and attack times.</summary>
-    public double MonsterActionSpeed(int i, double now) => Math.Max(0.1, DebuffsOn(i, now).Aggregate(1.0, (a, d) => a * d.ActionSpeedMore));
+    public double MonsterActionSpeed(int i, double now) => Math.Max(0.1, DebuffsOn(i, now)
+        .Aggregate(1.0, (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))) * AuraSpeedMore(i));
 
     /// <summary>What a hit of these elements on the i-th monster is multiplied by: 1 + the largest resistance its curses
     /// take off one of the hit's elements (Flammability −23 %: a fire hit × 1.23).</summary>
     public double MonsterTakenMore(int i, Poe2SkillKinds.Element elements, double now)
     {
+        // Wave 104 (Game_POE2_COMBAT_RULES): the lowering added to each type's resistance, the player's penetration.
+        if (CombatRules) return RulesTakenMore(i, elements, now, byPlayer: _hitBy is null);
         int lowered = 0;
         foreach (var d in DebuffsOn(i, now))
             foreach (var (element, value) in d.Resist)
                 if ((element & elements) != 0) lowered = Math.Min(lowered, value);
-        return 1 - lowered / 100.0;
+        // Wave 98: the rarity's lesser curse effect, and the monster's own and its auras' resistances.
+        return (1 - lowered * MonsterCurseShare(i) / 100.0) * MonsterResistFactor(i, elements);
     }
 
     // A monster's attack with its curses' damage applied (Enfeeble), for its hit on the player.

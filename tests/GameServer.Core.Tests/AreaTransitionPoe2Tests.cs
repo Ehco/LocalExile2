@@ -19,6 +19,7 @@ public class AreaTransitionPoe2Tests
         Assert.Equal(0, blob[19]);                                                   // no model
         Assert.Equal("000270" + "3F", Convert.ToHexString(blob, 20, 4));             // state 0, variant 2, HASH16 (LE)
         Assert.Equal(0x02, blob[^3]);                                                // minimap icon shown
+        Assert.Equal(new byte[] { 0x08, 0, 0, 0 }, blob[^7..^3]);                    // ObjectMagicProperties: identified
         Assert.Equal(2 + 17 + 1 + 4 + 7 + 4 + 1 + 1 + 1, blob.Length);
     }
 

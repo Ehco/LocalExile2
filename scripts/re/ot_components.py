@@ -278,7 +278,7 @@ def parse(text):
     r = {"extends": [], "abstract": False, "sections": [], "client": [], "server": [], "version": None,
          "shared_states": [], "shared_timers": [], "transitionable": {}, "tags": [], "basic_actions": [],
          "client_transitionable": {}, "client_targetable": None, "life": {}, "positioned": {}, "animated": {},
-         "quest_flag_states": []}
+         "quest_flag_states": [], "base_events": {}}
     i = 0
 
     def block(i):  # i at '{' -> index after matching '}', plus the names of sections directly inside
@@ -321,9 +321,15 @@ def parse(text):
                     # Unknown literals must not become true through Python's truthiness.
                     r["life"].update({k: {"true": True, "false": False}.get(v.lower()) for k, v in keys.items()})
                 elif t == "Positioned":
-                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag"))
+                    # The quest-flag blocking keys (block_quest_flag … unblock_quest_flag_all) are Positioned type data the
+                    # client parses itself (0x141de43f0) and applies against the player's quest flags.
+                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag",
+                                                                         "block_quest_flag", "unblock_quest_flag",
+                                                                         "block_quest_flag_all", "unblock_quest_flag_all"))
                 elif t == "Animated":
                     top_level_keys(toks[i + 2:j - 1], r["animated"], ("animated_object",))
+                elif t == "BaseEvents":
+                    top_level_keys(toks[i + 2:j - 1], r["base_events"], ("server_only", "serialisation_start_flag"))
                 elif t == "Actor":  # basic actions (ActionTypes Ids): basic_action = "Emerge"
                     body = toks[i + 2:j - 1]
                     r["basic_actions"] += [body[k + 2].strip("\"'") for k in range(len(body) - 2)
@@ -457,6 +463,9 @@ def merge(type_path, files, otc, first=("Positioned",)):
     result = {"type": type_path, "chain": [p for p, _ in ch], "missing": [p for p, f in ch if f is None],
             "abstract": bool(files.get(type_path, {}).get("abstract")), "components": comps, "read": read,
             "positioned": {k: v for _, f in ch for k, v in (f or {}).get("positioned", {}).items()},
+            # BaseEvents' server_only and serialisation_start_flag (later files override): a type with a start flag is
+            # sent only to a character with that flag (FarrowTreeOfSoulsSummon: ExpeditionQuestCatacombsUnlocked).
+            "base_events": {k: v for _, f in ch for k, v in (f or {}).get("base_events", {}).items()},
             "animated_object": next((f["animated"]["animated_object"] for _, f in reversed(ch)
                                      if f and "animated_object" in f.get("animated", {})), None),
             "shared_states": [[k, v] for k, v in states.items()], "shared_timers": timers,

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using GameServer.Core.Protocol;
 using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Data.Tests;
@@ -50,17 +51,20 @@ public class LevelGenerationPoe2Tests
         new(id, town, tops.Length == 0 ? [new TopologyInfo("a.tgr", [0], 1)] : tops, AreaType: type, LeagueChance: chance, Poe2: true);
 
     [Fact]
-    public void Poe2VariantFallsBackFrom57ToOne()
+    public void Poe2VariantFallsBackToTheClientDefaultThenOne()
     {
-        // Clearfell lists 18 plain graphs as variant 1 and 15 league graphs as 54: with the default variant (57), no
-        // topology matches, nor 57, so 0x141feebb0 retries with 1.
+        // Clearfell has no default topology, so 0x141feebb0 retries with 1.
         TopologyInfo[] tops = [new("plain1.tgr", [0], 1), new("league.tgr", [0], 54), new("plain2.tgr", [0], 1)];
         var choices = LevelGenerator.Choices(Poe2Area(tops: tops), AreaInfo.Poe2DefaultVariant);
         Assert.Equal(["plain1.tgr", "plain2.tgr"], choices.Select(c => c.Graph));
         Assert.Equal(["league.tgr"], LevelGenerator.Choices(Poe2Area(tops: tops), 54).Select(c => c.Graph));
-        // Grelwood's graphs are all 57.
-        TopologyInfo[] grelwood = [new("a.tgr", [0], 57), new("b.tgr", [0], 57)];
-        Assert.Equal(2, LevelGenerator.Choices(Poe2Area(tops: grelwood), AreaInfo.Poe2DefaultVariant).Count);
+        // An unavailable variant falls back to the selected build's graphs before variant 1.
+        int expected = Poe2Build.Is100 ? 58 : 57;
+        Assert.Equal(expected, Poe2Level.DefaultVariant);
+        TopologyInfo[] mixed = [new("a.tgr", [0], 57), new("b.tgr", [0], 58), new("plain.tgr", [0], 1)];
+        var area = Poe2Area(tops: mixed);
+        Assert.Equal(expected, area.DefaultVariant);
+        Assert.Equal(expected, Assert.Single(LevelGenerator.Choices(area, 99)).Variant);
         // PoE1 keeps 60 as the fallback.
         var poe1 = new AreaInfo("1_1_2", false, [new TopologyInfo("x.tgr", [0], 60), new TopologyInfo("y.tgr", [0], 57)]);
         Assert.Equal(["x.tgr"], LevelGenerator.Choices(poe1, 1).Select(c => c.Graph));

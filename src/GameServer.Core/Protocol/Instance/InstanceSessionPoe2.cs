@@ -30,12 +30,13 @@ public sealed partial class InstanceSessionPoe2
     // the split, as the stream has no length prefix.
     static readonly Dictionary<ushort, int> FixedLengths = new()
     {
-        [0x1c] = 7, [0x5c] = 8, [0x62] = 4, [InstanceCombatPoe2.ResurrectId] = 4, [InstanceProtocolPoe2.AreaGeneratedId] = 11, [0xbc] = 5, [0x13d] = 3,
+        [0x1c] = 7, [0x5c] = 8, [InstanceCombatPoe2.ResurrectId] = 4, [InstanceProtocolPoe2.AreaGeneratedId] = 11, [0xbc] = 5, [0x13d] = 3,
         [InstanceNpcsPoe2.ChooseTalkId] = 4, [InstanceNpcsPoe2.CloseTalkId] = 3, [InstanceWaypointsPoe2.TravelId] = InstanceWaypointsPoe2.TravelLength,
         [InstancePassivesPoe2.AllocateId] = InstancePassivesPoe2.AllocateLength, [InstancePassivesPoe2.RefundId] = InstancePassivesPoe2.RefundLength,
         [InstancePassivesPoe2.RefundAllId] = InstancePassivesPoe2.RefundAllLength, [InstancePassivesPoe2.ChooseId] = InstancePassivesPoe2.ChooseLength,
         [InstancePassivesPoe2.ChooseAltId] = InstancePassivesPoe2.ChooseLength, [InstancePassivesPoe2.ConfirmId] = InstancePassivesPoe2.ConfirmLength,
         [InstancePassivesPoe2.ConfirmAltId] = InstancePassivesPoe2.ConfirmLength, [0x137] = 4,
+        [InstancePassivesPoe2.AscendancyChoiceId] = InstancePassivesPoe2.AscendancyChoiceLength,
         [InstanceGemsPoe2.CutGemId] = InstanceGemsPoe2.CutGemLength, [InstanceGemsPoe2.CutGemIntoSlotId] = InstanceGemsPoe2.CutGemIntoSlotLength,
         [InstanceItemsPoe2.PickUpId] = InstanceItemsPoe2.PickUpLength, [InstanceItemsPoe2.PlaceId] = InstanceItemsPoe2.PlaceLength,
         [InstanceItemsPoe2.UseOnId] = InstanceItemsPoe2.UseOnLength,
@@ -45,11 +46,13 @@ public sealed partial class InstanceSessionPoe2
         [InstanceItemsPoe2.GridPickUpId] = InstanceItemsPoe2.GridPickUpLength,
         [InstanceItemsPoe2.GridStackPickUpId] = InstanceItemsPoe2.GridStackPickUpLength,
         [InstanceItemsPoe2.GridPlaceId] = InstanceItemsPoe2.GridPlaceLength, [InstanceSkillsPoe2.AimId] = InstanceSkillsPoe2.AimLength,
-        [0x173] = 3, [0x17a] = 3, [0x1ac] = 3,
+        [0x173] = 3, [0x17a] = 3, [0x1ac] = 3, [Poe2Travel.CaravanStopId] = Poe2Travel.CaravanStopLength,
+        [InstanceHeldPoe2.AimAbsoluteId] = InstanceHeldPoe2.AimAbsoluteLength, [InstanceHeldPoe2.AimObjectId] = InstanceHeldPoe2.AimObjectLength,
+        [InstanceHeldPoe2.HeldAimId] = InstanceHeldPoe2.HeldAimLength, [InstanceHeldPoe2.HeldTargetId] = InstanceHeldPoe2.HeldTargetLength,
         [InstanceMysteryBoxesPoe2.OpenId] = InstanceMysteryBoxesPoe2.OpenLength,
-        [0x221] = 3, [0x23d] = 4, [InstanceShopPoe2.BalanceRequestId] = InstanceShopPoe2.BalanceRequestLength,
+        [LoadedId] = 3, [0x23d] = 4, [InstanceShopPoe2.BalanceRequestId] = InstanceShopPoe2.BalanceRequestLength,
         [InstanceShopPoe2.ListsRequestId] = InstanceShopPoe2.ListsRequestLength, [InstanceShopPoe2.PickCosmeticId] = InstanceShopPoe2.PickCosmeticLength, [InstanceProtocolPoe2.PauseRequestId] = 4, [0x2e6] = 4, [0x357] = 3,
-        [InstanceProtocolPoe2.LeavingId] = 3, [InstanceNpcsPoe2.CtrlBuyId] = InstanceNpcsPoe2.CtrlBuyLength, [ReleaseSkillId] = ReleaseSkillLength,
+        [InstanceNpcsPoe2.CtrlBuyId] = InstanceNpcsPoe2.CtrlBuyLength, [ReleaseSkillId] = ReleaseSkillLength,
         [InstanceNpcsPoe2.ShopOtherId] = InstanceNpcsPoe2.ShopOtherLength,
         [InstanceNpcsPoe2.SellHeldId] = InstanceNpcsPoe2.SellHeldLength,
         [InstanceStashPoe2.RequestTabId] = InstanceStashPoe2.RequestTabLength, [InstanceStashPoe2.MoveTabId] = InstanceStashPoe2.MoveTabLength,
@@ -58,6 +61,8 @@ public sealed partial class InstanceSessionPoe2
         [InstanceNpcsPoe2.TradeAnswerId] = InstanceNpcsPoe2.TradeAnswerLength, [InstanceNpcsPoe2.TradeOfferId] = InstanceNpcsPoe2.TradeOfferLength,
         [InstanceNpcsPoe2.TradeMoveId] = InstanceNpcsPoe2.TradeMoveLength, [InstanceNpcsPoe2.TradeMoveAllId] = InstanceNpcsPoe2.TradeMoveLength,
         [InstanceNpcsPoe2.TradeAcceptId] = InstanceNpcsPoe2.TradeAcceptLength, [InstanceNpcsPoe2.TradeUnacceptId] = InstanceNpcsPoe2.TradeUnacceptLength,
+        // The Salvage Bench (wave 106): salvage 0x7a and the window closed, code 0x36e (wire 0x371).
+        [InstanceBenchesPoe2.SalvageId] = InstanceBenchesPoe2.SalvageLength, [InstanceBenchesPoe2.CloseUiId] = InstanceBenchesPoe2.CloseUiLength,
     };
 
     /// <summary>How near (in cells) the walk estimate must come to an exit to take it. The client's click on an exit
@@ -119,7 +124,8 @@ public sealed partial class InstanceSessionPoe2
         IEnumerable<SavedItem>? stash = null, Action<IReadOnlyList<SavedItem>, IReadOnlyList<SavedItem>>? onStashMove = null,
         IEnumerable<SavedStashFolder>? stashFolders = null, Action<IReadOnlyList<SavedStashFolder>>? onStashFolders = null,
         IEnumerable<SavedStashTab>? stashTabs = null, Action<IReadOnlyList<SavedStashTab>, uint?>? onStashTabs = null,
-        IReadOnlyList<ChestObjectPoe2>? chests = null, IEnumerable<int>? openedChests = null, Action<IReadOnlyList<int>>? onChests = null)
+        IReadOnlyList<ChestObjectPoe2>? chests = null, IEnumerable<int>? openedChests = null, Action<IReadOnlyList<int>>? onChests = null,
+        Poe2StashLayouts? stashLayouts = null)
     {
         _minionType = minion;
         _minionAt = minionAt;
@@ -131,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
-        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, walkable);
+        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithQuestBlockers(WithCheckpointFootprints(walkable)));
         _walkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
@@ -141,7 +147,7 @@ public sealed partial class InstanceSessionPoe2
         InitLoot(itemTypes, weapon);
         InitCurrency(mods);
         InitItems(items, onItems, weaponSet, onWeaponSet);
-        InitStashTabs(stashTabs, onStashTabs);
+        InitStashTabs(stashTabs, onStashTabs, stashLayouts);
         InitStash(stash, onStashMove);
         InitStashFolders(stashFolders, onStashFolders);
         InitFlasks(startingFlasks);
@@ -196,8 +202,20 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            RollTick(now);   // the walk estimate along a dodge roll (InstanceSessionPoe2.Dodge.cs)
+            observationTime = now;
+            using var input = measure is not null && message.Length >= 2 && message[0] == 1 && message[1] is >= 0xa5 and <= 0xad
+                ? measure.Enter(measure.Emit("input", now, PlayerId, null, new { bytes = Convert.ToHexString(message) }, action: true)) : null;
             var sprint = SprintInput(message, now);
-            var answers = HandleLocked(message, now);
+            // What a use schedules is the player's (InstanceSessionPoe2.FrameSync.cs).
+            bool outerWork = _playerWork;
+            _playerWork = true;
+            IReadOnlyList<byte[]> answers;
+            try { answers = HandleLocked(message, now); }
+            finally { _playerWork = outerWork; }
+            _startsNow = false;
+            NotePlayerActions(answers, now);
+            if (measure is not null) MeasurePackets(answers, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
         }
     }
@@ -216,6 +234,7 @@ public sealed partial class InstanceSessionPoe2
             ArriveMonsters(now);
             return EnterWorld();
         }
+        if (InWorld && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == LoadedId) NoteClientReady(now);
         // Outside towns the client asks to pause while it loads the area, then to resume: answer with the state, as
         // PoE1's server answers 0x1d4 with 0x1d3.
         if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause)
@@ -227,35 +246,89 @@ public sealed partial class InstanceSessionPoe2
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
             InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
+        // A use on a monster tells where the client shows it (InstanceSessionPoe2.MonsterSync.cs, AnchorOnUse).
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: not null } seen) AnchorOnUse(seen, now);
+        // A stunned player does not act until the stun ends (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN). A held skill's
+        // continuation starts nothing anyway: it still names the hold's next target (the cursor moved onto a monster, or
+        // its target died), which the hold takes up after the stun.
+        if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stunnedUse)
+            return UseDuringStun(stunnedUse, now);
+        // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
+        if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
+        // A use while the player's action plays starts now (cutting it) or waits for it, as the client's own queue
+        // decides (InstanceSessionPoe2.ActionQueue.cs).
+        // (Once per use: a noted use handled again, MergeAnswer, has passed it.)
+        if (InWorld && _playerLife > 0 && !_noteDone && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gated && GateUse(message, gated, now) is { } waiting)
+            return waiting;
+        // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rollUse && UseDodgeRoll(rollUse, now) is { } rolled) return rolled;
+        // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
+        // re-aims it also frames (0x1aa, 0x1a9) are answered above by the hold.
+        // The camp's Salvage Bench (wave 106, Game_POE2_BENCHES=1): salvage (0x7a) and the window closed (code 0x36e, wire 0x371).
+        if (InWorld && HandleBench(message) is { } bench) return bench;
+        if (InWorld && HandleTownPortal(message, now) is { } townPortal) return townPortal;   // C→S 0xd0, a Portal Scroll, a portal's click
+        // Checkpoint travel: the destination list asked for (wire 0x354) and a node of the area map picked (wire 0x356).
+        if (HandleCheckpointMessage(message, now) is { } checkpointAnswer) return checkpointAnswer;
+        if (HandleClientMessage(message, now) is { } wave87) return wave87;
+        if (InWorld && HandleTravel(message) is { } travelAnswer) return travelAnswer;   // wave 90: the caravan's 0x143
+        if (InWorld && HandleEndgame(message) is { } endgame) return endgame;   // wave 105: /atlas, Game_POE2_ENDGAME
+        if (InWorld && HandleGeal(message, now) is { } geal) return geal;      // /geal: a client Function (S→C 0x2ba)
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
-            // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos Bolt is
-            // cast while moving). Outside lockstep the client reports its own cell: start from it instead of the estimate.
-            CancelAttack(now, dropCasts: false);
+            // The player's own action in progress and a direction the client does not let cancel it (Actor 0x141e5e000,
+            // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it, and the walk waits for its end.
+            // Cutting it here started the held skill again at once: a second 0x1c8 within 1-32 ms of each move, whose
+            // cast restarted and whose cell put the player back (live 2026-11-30).
+            // A dodge roll is never cancelled by a direction (0x141e5e388, InstanceSessionPoe2.Dodge.cs).
+            bool actionKept = RollKeepsMove(now) || MoveKeepsAction(move.Dx, move.Dy, now);
+            if (!actionKept)
+            {
+                // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos
+                // Bolt is cast while moving). An action the client stands for (the walk paused) that the move cancels
+                // (against the facing, outside its lock window: MoveKeepsAction) is gone on the client before its
+                // release, so its casts go too (the action queue, Game_POE2_ACTION_QUEUE).
+                bool castCancelled = QueuePlayerActions && now < Walk.PausedUntil && _approach is null
+                    && !(_attack is { } approaching && approaching.Stop != approaching.From && now < approaching.Arrive);
+                CancelAttack(now, dropCasts: castCancelled);
+                _approach = null;
+                _clientActionEnds = Math.Min(_clientActionEnds, now);   // its later projectile hits name the clone
+                EndPlayerAction(now);   // a use from now starts at once (the action queue)
+                // The client cancelled its action and walks now; a stun or a freeze still holds it (HoldWalk).
+                if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
+            }
             CancelPickup(now);
             CancelTalk(now);
             CancelChestAction(now);
-            _approach = null;
             // A held spell goes on while the player walks (Chaos Bolt: can_perform_skill_while_moving; a WASD step ended
-            // the hold, live 2026-11-29); a held melee attack ends.
-            if (_held is { } walking && _player.Skills?.FirstOrDefault(sk => sk.Id == walking.SkillId) is { } heldSkill
+            // the hold, live 2026-11-29); a held melee attack ends, unless its swing goes on.
+            if (actionKept) { }
+            else if (_held is { } walking && _player.Skills?.FirstOrDefault(sk => sk.Id == walking.SkillId) is { } heldSkill
                 && (AttackPoe2.Of(heldSkill) is { Projectile: true } || HeldWhileMoving(walking.SkillId))) { }
             else _held = null;
-            if (move.X != 0 || move.Y != 0) Walk.Place(move.X, move.Y, now);
+            // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
+            // the estimate.
+            if (move.X != 0 || move.Y != 0)
+            {
+                Walk.Place(move.X, move.Y, now);
+                RebaseRoll(move.X, move.Y, now);
+            }
             var (x, y) = Walk.Turn(move.Dx, move.Dy, now);
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];
         }
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk();
-        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
-        if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return CtrlClickWithVendor(ctrlClick);
+        if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId, buy.InventoryId, buy.X, buy.Y) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
+        if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return ClaimReward(ctrlClick) ?? CtrlClickWithVendor(ctrlClick);
         // Guilds (wave 60): the Guild panel, /myguild, and the guild stash's Ctrl + clicks (before the personal stash's).
         if (InWorld && HandleGuild(message) is { } guild) return guild;
         // Ctrl + click with the stash open (wave 52): into the tab shown or the affinity tab, or out of a tab.
-        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit) return QuickDeposit(deposit.ItemId, [deposit.Tab]);
-        if (InWorld && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity) return QuickDeposit(affinity.ItemId, affinity.Tabs);
-        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw(withdraw.Tab, withdraw.ItemId);
+        // The kind byte's low bits name the list the tab index is of: the personal one, or the Merchant's tabs (kind 2).
+        // 0x101's raw u64 (+0x20 of the builder's message) names a Map page shown (its sub-stash key).
+        if (InWorld && InstanceStashPoe2.ReadQuickDeposit(message) is { } deposit)
+            return QuickDeposit(deposit.ItemId, (byte)(message[9] & 0x3f), [deposit.Tab], BinaryPrimitives.ReadUInt64LittleEndian(message[12..]));
+        if (InWorld && InstanceStashPoe2.ReadQuickDepositAffinity(message) is { } affinity) return QuickDeposit(affinity.ItemId, (byte)(message[7] & 0x3f), affinity.Tabs);
+        if (InWorld && InstanceStashPoe2.ReadQuickWithdraw(message) is { } withdraw) return QuickWithdraw((byte)(message[9] & 0x7f), withdraw.Tab, withdraw.ItemId, withdraw.Bulk);
         if (InWorld && InstanceNpcsPoe2.IsSellHeld(message)) return SellHeld();
         // The sell window (InstanceSessionPoe2.Sale.cs): offer, take back, Accept (0xd7, or 0xd2 with an answer), Cancel.
         if (InWorld && InstanceNpcsPoe2.ReadTradeOffer(message) is { } offer) return OfferForSale(offer.InventoryId, offer.ItemId, offer.X, offer.Y);
@@ -268,6 +341,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstancePassivesPoe2.ReadAllocate(message) is { } allocate) return AllocatePassive(allocate);
         if (InWorld && InstancePassivesPoe2.ReadRefund(message) is { } refund) return RefundPassive(refund.Node);
         if (InWorld && InstancePassivesPoe2.IsRefundAll(message)) return RefundAllPassives();
+        if (InWorld && HandlePassiveExtras(message) is { } passiveExtra) return passiveExtra;   // wave 101
         if (InWorld && InstanceGemsPoe2.ReadCutGem(message) is { } cut) return CutGem(cut);
         if (InWorld && InstanceGemsPoe2.ReadSocketClick(message) is { } click && IsGemSocket(click)) return SocketGem(click);
         if (InWorld && InstanceItemsPoe2.ReadPickUp(message) is { } pickUp) return PickUpItem(pickUp);
@@ -278,6 +352,12 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceItemsPoe2.ReadPlace(message) is { } place) return PlaceItem(place);
         if (InWorld && InstanceItemsPoe2.ReadUseOn(message) is { } useOn) return UseItemOn(useOn);
         if (InWorld && message.Length == 4 && message[0] == 0x02 && message[1] == 0x3d) return TutorialDone(message[3]);
+        // /merchant: the async trade stash with the Merchant's tabs (wave 57; the game's way is Ange's "Manage Shop").
+        if (InWorld && InstanceShopPoe2.ReadChat(message) is { } chat && IsMerchantCommand(chat)) return OpenMerchantTabs();
+        // The Merchant's tabs' prices (C→S 0x1bb, 0x1bc) and the local buyer (/merchant sell), wave 109.
+        if (InWorld && InstanceShopPoe2.ReadChat(message) is { } sellChat && IsMerchantSellCommand(sellChat)) return MerchantSellNow();
+        if (InWorld && InstanceAsyncTradePoe2.ReadSetPrice(message) is { } setPrice) return SetItemPrice(setPrice);
+        if (InWorld && InstanceAsyncTradePoe2.ReadPriceAndMove(message) is { } priceAndMove) return PriceAndMoveItem(priceAndMove);
         // The microtransaction shop: its balance, owned lists and purchases, and the /points chat command (wave 56).
         if (InWorld && HandleShop(message) is { } shop) return shop;
         if (InWorld && InstanceStashPoe2.ReadRequestTab(message) is { } tabRequest) return RequestStashTab(tabRequest.Kind, tabRequest.Tab);
@@ -336,12 +416,13 @@ public sealed partial class InstanceSessionPoe2
         // The button of a held use let go (C→S 0x1ac, 3 bytes; live 2026-11-29, also right after a plain click).
         if (message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId)
         {
+            ReleaseQueuedUse(null);
             _held = null;
             return ReleaseRegistered(now);
         }
         // An attack at the ground (x, y relative to the player) waits for the server too: unanswered, the client sent no
         // further use (live 2026-11-04). It hits the monsters in its area (InstanceSessionPoe2.Slams.cs). The dodge roll
-        // runs by itself and gets no answer; holding its key sprints (InstanceSessionPoe2.Sprint.cs).
+        // is answered above (InstanceSessionPoe2.Dodge.cs); holding its key sprints (InstanceSessionPoe2.Sprint.cs).
         if (InWorld && _approach is not null) ApproachTick(now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: null } raise &&
             _player.Skills?.FirstOrDefault(s => s.Id == raise.SkillId) is { Minion: true })
@@ -354,22 +435,9 @@ public sealed partial class InstanceSessionPoe2
             _held = new(ground.SkillId, ground.Flags, null, (ground.X, ground.Y));
             return [UseAtGround(ground.SkillId, ground.Flags, groundAttack, (ground.X, ground.Y), now), .. spentOnGround];
         }
-        // The re-aims of an action in progress (C→S 0x1a8, sent when the aim changes while the button is held) steer the
-        // approach to the ground; they get no answer. A held button swings once: what the client needs from a lockstep
-        // server to repeat is not known (PORTING-POE2.md, "A later client"). A skill with a behaviour takes its own.
-        if (InWorld && InstanceSkillsPoe2.ReadAim(message) is { } engineAim
-            && ReAimRegistered(engineAim.SkillId, (engineAim.X, engineAim.Y), now) is { } reAimed) return reAimed;
-        if (InWorld && InstanceSkillsPoe2.ReadAim(message) is { } aim &&
-            _player.Skills?.FirstOrDefault(s => s.Id == aim.SkillId) is { } aimed && AttackPoe2.Of(aimed) is { } aimedAttack)
-        {
-            if (_held is { Target: null } held && held.SkillId == aim.SkillId) _held = held with { Aim = (aim.X, aim.Y) };
-            if (_approach is not null && !aimedAttack.Projectile)
-            {
-                var at = ApproachCell(now);
-                Approach(at, (at.X + aim.X, at.Y + aim.Y), aimedAttack, now);
-            }
-            return [];
-        }
+        // The re-aims of an action in progress (C→S 0x1a8, sent when the aim changes) steer the hold and the approach to
+        // the ground; they get no answer. A skill with a behaviour takes its own (InstanceSessionPoe2.HeldSkills.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadAim(message) is { } aim) return ReAimHeld(aim.SkillId, (aim.X, aim.Y), now);
         // Anything else gets no answer.
         return [];
     }
@@ -401,7 +469,10 @@ public sealed partial class InstanceSessionPoe2
     // The next swing of a held use, once the last one has ended.
     private IEnumerable<byte[]> HeldTick(double now)
     {
-        if (_held is not { } held || now < _attackFreeAt) yield break;
+        // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
+        // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)) yield break;
+        now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {
             foreach (var m in next) yield return m;
@@ -453,8 +524,9 @@ public sealed partial class InstanceSessionPoe2
             // A bolt at the ground: what it strikes is decided when it leaves, along its flight (ReleaseBolts). Chosen at
             // the click, a monster that walked into its way during the cast was flown through (live 2026-11-29).
             double swing = Math.Max(now, _attackFreeAt), seconds = attack.AttackMs / 1000.0;
-            _groundBolts.Add(new(attack, aim, swing + seconds * SpellReleasePoint));
+            _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint)));
             _attackFreeAt = swing + seconds;
+            NoteActionTiming(skillId, swing, seconds);
         }
         return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
     }
@@ -508,7 +580,7 @@ public sealed partial class InstanceSessionPoe2
     // The attack in progress on a monster: the player walks from From (at Start) to Stop (at Arrive), and the hit lands
     // at Hit. A projectile leaves at Released: from then a move no longer takes the hit back.
     private sealed record PendingAttack(int Monster, AttackPoe2 Attack, (int X, int Y) From, (int X, int Y) Stop,
-        double Start, double Arrive, double Hit, double Released, uint SkillId = 0);
+        double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null);
 
     private PendingAttack? _attack;
     private double _attackFreeAt;
@@ -524,6 +596,10 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The step (cells) at which a bolt's flight is checked against the monsters.</summary>
     public const double FlightStep = 0.5;
+
+    // The earlier touch: a monster within ProjectileWidth of the point (ProjectileGeometry off).
+    private static bool WithinProjectileWidth((double X, double Y) m, double bx, double by) =>
+        (m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth;
 
     // The bolts that have left by now: each flies from where the player stood at its release towards its aim, and
     // strikes the first live monster it passes within ProjectileWidth, where that monster is when the bolt gets there.
@@ -545,8 +621,8 @@ public sealed partial class InstanceSessionPoe2
                 for (int i = 0; i < _monsters.Count && struck is null; i++)
                 {
                     if (_monsterLife[i] <= 0) continue;
-                    var m = MonsterPosition(i, t);
-                    if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) struck = i;
+                    if (ProjectileGeometry ? ProjectileTouches(i, ((int)Math.Round(bx), (int)Math.Round(by)), Poe2Spells.BaseProjectileCollisionRadius, t)
+                        : WithinProjectileWidth(MonsterPosition(i, t), bx, by)) struck = i;
                 }
                 if (struck is not int hit) continue;
                 Provoke(hit);
@@ -577,20 +653,31 @@ public sealed partial class InstanceSessionPoe2
         // projectile is cast from where the player stands: the client does not walk (live 2026-11-29, a Chaos Bolt at a
         // far monster put the server's player 60 cells short of it, and the next action moved the client there, into
         // a pile of logs).
-        double walk = attack.Projectile ? 0 : Math.Max(0, distance - (attack.Range / UnitsPerCell + ReachSlack));
-        var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        double arrive = now + walk / _walkSpeed, swing = Math.Max(arrive, _attackFreeAt);
-        double seconds = attack.AttackMs * (GemCombat(skillId)?.ActionTimeMultiplier ?? 1) / 1000.0;   // the supports' speed (wave 46 follow-up)
-        double released = swing + seconds * (attack.Projectile ? SpellReleasePoint : ContactPoint);
+        // A melee one walks until the client's range test holds (InstanceSessionPoe2.PlayerAttackTime.cs).
+        var combat = GemCombat(skillId);
+        double reach = attack.Projectile ? double.PositiveInfinity : PlayerMeleeReach(skillId, attack, combat, monster);
+        var (stop, arrive, _) = WalkUp(from, m, reach, now);
+        double swing = Math.Max(arrive, _attackFreeAt);
+        // The time the client asks the animation for: a melee attack's by its hand and speed (PlayerAttackClock); a
+        // weapon's spell (the wand's Chaos Bolt) its cast time, with the supports' speed.
+        var clock = attack.Projectile && !attack.Ranged ? null : PlayerAttackClock(skillId, attack, combat);
+        double seconds = clock?.Seconds ?? attack.AttackMs * (combat?.ActionTimeMultiplier ?? 1) / 1000.0;
+        // The contact of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier share.
+        double released = swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, attack.Projectile ? SpellReleasePoint : ContactPoint,
+            clock?.ByHand);
         // A projectile then flies to the monster.
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
-        _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId);
+        _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,
+            measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
+                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true));
         _attackFreeAt = swing + seconds;
+        NoteActionTiming(skillId, swing, seconds);
     }
 
     // Drops the attack in progress, the walk estimate where the approach has brought the player by now.
     private void CancelAttack(double now, bool dropCasts = true)
     {
+        if (_startsNow) InterruptPlayerAction(now);   // a use the action queue let through (.ActionQueue.cs)
         CancelSkillHits(now, dropCasts);
         ReleaseBolts(now);
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).
@@ -630,18 +717,28 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The hit: the action hit (0x1cd: the hit's effects on the client) then the damage. A melee swing is still the
-    // player's current action and goes with its sequence; a bolt lands after its cast has ended, so it goes without one.
+    // player's current action and goes with its sequence; a bolt belongs to the cast's detached clone, which owns the
+    // client's projectile and outlives the cast (InstanceSkillsPoe2.ProjectileHit).
     private IEnumerable<byte[]> Land(PendingAttack a, double now)
     {
         if (_monsterLife[a.Monster] <= 0) yield break;
         var from = Walk.Cell(now);
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        yield return a.Attack.Projectile
-            ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster),
-                a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags, angle, sequence: null)
-            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle);
-        foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1), now)) yield return m;
+        int damage = _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1);
+        // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour.
+        bool attack = !a.Attack.Projectile || a.Attack.Ranged;
+        using var ancestry = measure?.Enter(a.Trace);
+        using var hit = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(a.Monster),
+            new { rolled = damage, minimum = a.Attack.MinimumDamage, maximum = a.Attack.MaximumDamage, weapon = MainHand?.Id }, a.SkillId));
+        if (CombatRules && attack && !PlayerAttackRoll(a.Monster, a.SkillId, from, now, ref damage)) yield break;
+        ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
+        yield return TrackHit(a.Attack.Projectile
+            ? ProjectileHitAction
+                ? PlayerProjectileHit(a.SkillId, MonsterId(a.Monster), shotFlags, angle, now)
+                : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), shotFlags, angle, sequence: null)
+            : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(a.Monster), InstanceSkillsPoe2.MeleeHitFlags, angle), a.Monster, now);
+        foreach (var m in DamageMonsterWith(a.SkillId, a.Monster, damage, now)) yield return m;
     }
 
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
@@ -649,22 +746,30 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
+        int before = _monsterLife[i], input = damage;
         damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
+        int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
         damage = AdjustHit(i, damage, now);
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
+        int afterModifiers = damage;
         damage = BossAdjustDamage(i, damage, now);
         int overkill = damage - _monsterLife[i];
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
+        measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
+            maximum = _monsters[i].Object.Life, input, afterShock, afterModifiers, afterBoss = damage, owner = _hitBy is null ? (uint?)null : PlayerId,
+            elements_used_by_adjust_hit = (_hitSourceSet ? _hitElements : _playerHitElements).ToString() });
         if (_monsterLife[i] == 0 && overkill < damage) OnMonsterKilled(i, overkill, now);
-        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
             yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]);
         yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i]);
+        // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
+        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         if (_monsterLife[i] == 0)
-            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(FlaskChargesOnKill())) yield return m;
+            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
+        foreach (var m in KitAfterDamage(i, now)) yield return m;   // wave 96: on-death skills
     }
 
     // Skill bar: slot → skill id, as the client set it (C→S 0x5c), saved with the character: each change of area is a
@@ -683,8 +788,36 @@ public sealed partial class InstanceSessionPoe2
         if (_slots.TryGetValue(slot, out uint old)) { _slots.Remove(slot); changed.Add(old); }
         if (skillId != 0 && SkillIds.Contains(skillId)) { _slots[slot] = skillId; changed.Add(skillId); }
         if (changed.Count > 0) _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | s.Value)).Order()]);
-        return changed.Count == 0 ? [] :
-            [InstanceProtocolPoe2.SkillList([.. changed.Distinct().Select(id => (id, SlotMask(id)))], merge: true)];
+        return changed.Count == 0 ? [] : [SkillListUpdate(changed)];
+    }
+
+    // The ids the client's skill list (S→C 0x66) holds: the last full list's, and the ids added since. On build 26744644
+    // the local player's 0x66 case (0x142116218) sends a merge (merge byte != 0) to 0x142148430, which binary-searches
+    // each entry by id in the list at +0x140 and only overwrites the one it finds: an id the list lacks is copied to the
+    // vector's end without growing it, so it is lost. A full list (merge 0) goes to 0x142148000, which clears the list and
+    // inserts every entry in id order; both then refresh the skill bar (0x1421246e0). A skill learned in the session
+    // (a gem cut, a weapon's skill) therefore needs a full list: with a merge it stayed out of the skill bar and the
+    // picker until the next area's full list (live 2026-11-30: Rolling Slam cut at 19:17:23, bound only after the change
+    // of area at 19:19:12).
+    private readonly HashSet<uint> _skillListIds = [];
+
+    /// <summary>The skill list's entries for <paramref name="changed"/> skills with their slot masks: a merge when the
+    /// client's list has them all, else the full list with them added (the ones it had stay, as a merge leaves them).</summary>
+    private byte[] SkillListUpdate(IEnumerable<uint> changed)
+    {
+        var ids = changed.Distinct().ToList();
+        return ids.All(_skillListIds.Contains)
+            ? InstanceProtocolPoe2.SkillList([.. ids.Select(id => (id, SlotMask(id)))], merge: true)
+            : FullSkillList(_skillListIds.Union(ids));
+    }
+
+    /// <summary>The full skill list (0x66, merge 0) of <paramref name="ids"/>, which the client's list then holds.</summary>
+    private byte[] FullSkillList(IEnumerable<uint> ids)
+    {
+        var list = ids.Distinct().Order().ToList();
+        _skillListIds.Clear();
+        _skillListIds.UnionWith(list);
+        return InstanceProtocolPoe2.SkillList([.. list.Select(id => (id, SlotMask(id)))]);
     }
 
     private IEnumerable<uint> SkillIds => (_player.Skills ?? []).Select(s => s.Id);
@@ -696,26 +829,40 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            observationTime = now;
             if (!InWorld || LeavingTo is not null) return [];
+            RollTick(now);
             ApproachTick(now);
-            var sent = HeldTick(now).ToList();
+            var sent = AsPlayer(() => QueueTick(now));   // a use that waited for the action in progress (.ActionQueue.cs)
+            sent.AddRange(AsPlayer(() => HeldTick(now)));
             sent.AddRange(ManaTick(now));
+            sent.AddRange(CombatRulesTick(now));   // wave 104: life regeneration, leech (Game_POE2_COMBAT_RULES)
             sent.AddRange(MinionTick(now));
+            sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
-            sent.AddRange(AttackTick(now));
+            sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now));
-            sent.AddRange(AreaHitTick(now));
-            sent.AddRange(SkillAttackTick(now));
+            sent.AddRange(AsPlayer(() => AreaHitTick(now)));
+            sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
             sent.AddRange(PickupTick(now));
             sent.AddRange(TalkTick(now));
             sent.AddRange(WaypointTick(now));
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));
+            sent.AddRange(TownPortalTick(now));   // the town portal: its cast, lists and the walk to it
+            sent.AddRange(QuestTriggerTick(now));   // wave 102
+            sent.AddRange(SummonTick(now));         // a summoned ally out of its portal
+            sent.AddRange(BarkTick(now));   // the server's NPC barks (S→C 0x1f2)
+            sent.AddRange(MerchantSalesTick());   // wave 109: the local buyer's offline sales
             sent.AddRange(MonsterTick(now));
+            sent.AddRange(StunTick(now));
+        sent.AddRange(MonsterModsTick(now));
             sent.AddRange(FlaskTick(now));
             sent.AddRange(SprintTick(now));
             if (ExitTick(now) is { } change) sent.Add(change);
+            NotePlayerActions(sent, now);
+            if (measure is not null) MeasurePackets(sent, now);
             return sent;
         }
     }
@@ -754,6 +901,7 @@ public sealed partial class InstanceSessionPoe2
         var near = _exits.Where((e, i) => Math.Abs(_exitTriggers[i].X - x) <= ExitReach && Math.Abs(_exitTriggers[i].Y - y) <= ExitReach).FirstOrDefault();
         if (near is null) { _awayFromExits = true; return null; }
         if (!_awayFromExits) return null;
+        if (near.InAreaTarget is { } inArea) return TakeInAreaTransition(inArea, now);   // wave 86: stairs within the area
         (LeavingBy, LeavingTo) = (near, near.DestinationHash16);
         return InstanceProtocolPoe2.ChangeArea(near.DestinationHash16);
     }
@@ -766,7 +914,7 @@ public sealed partial class InstanceSessionPoe2
     public IReadOnlyList<byte[]> EnterWorld() =>
     [
         InstanceProtocolPoe2.SetLocalPlayer(PlayerId),
-        InstanceProtocolPoe2.CreateObject(PlayerId, InstanceEntities.ObjectTypeHash(_objectType), _player.Blob()),
+        InstanceProtocolPoe2.CreateObject(PlayerId, InstanceEntities.ObjectTypeHash(_objectType), PlayerBlob()),
         [.. InstanceInventoriesPoe2.PlayerDefaults.SelectMany(slot =>
             InstanceInventoriesPoe2.AddInventory(InstanceInventoriesPoe2.InventoryId(slot.Row), slot)), .. StashInventories().SelectMany(m => m)],
         .. EquipmentMessages(),
@@ -774,9 +922,9 @@ public sealed partial class InstanceSessionPoe2
         .. FlaskMessages(),
         .. GemMessages(),
         .. StashMessages(),
-        InstanceProtocolPoe2.EnterArea(StashTabs(), PlayerId),
+        InstanceProtocolPoe2.EnterArea(StashTabs(), TradeStashTabs(), PlayerId),
         InstanceProtocolPoe2.FrameLength(FrameMs),
-        InstanceProtocolPoe2.SkillList([.. SkillIds.Select(id => (id, SlotMask(id)))]),
+        FullSkillList(SkillIds),
         // With a weapon in hand, the Actor's weapon records again (0x324): the client resets them after the creation
         // blob, which greys the weapon's own attack (wave 28). The off hand's too (wave 39).
         .. EnterWeaponRecords(),
@@ -785,10 +933,14 @@ public sealed partial class InstanceSessionPoe2
         .. _exits.Select((exit, i) => InstanceProtocolPoe2.CreateObject(ExitId(i),
             InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), exit.Blob())),
         .. MonsterMessages(),
-        .. _objects.Select((o, i) => InstanceProtocolPoe2.CreateObject(ServerObjectId(i), InstanceEntities.ObjectTypeHash(o.TypePath),
-            o.Blob())),
+        // A summoned ally (AppearFlag) only once the character has summoned it; its id stays reserved.
+        .. _objects.Select((o, i) => (o, i)).Where(p => p.o.Present(_questFlags)).Select(p => InstanceProtocolPoe2.CreateObject(
+            ServerObjectId(p.i), InstanceEntities.ObjectTypeHash(p.o.CreationPath), p.o.Blob())),
+        // The fallen Hooded One and his controller linked (S→C 0x304; InstanceSessionPoe2.ObjectLinks.cs).
+        .. ObjectLinkMessages(),
         .. ChestMessages(),
         .. QuestMessages(),
+        .. CheckpointMessages(),
         .. CosmeticMessages(),
         .. GuildEnterMessages(),
     ];
@@ -796,11 +948,13 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MonsterMessages()
     {
         var minions = MinionTypes();
-        if (_monsters.Count == 0 && minions.Count == 0) yield break;
+        // The monster-shaped NPCs' types (Lachlann, Delwyn: ServerObjectPoe2.Monster), created after the monsters.
+        var npcMonsters = _objects.Select(o => o.Monster).OfType<NpcMonsterPoe2>().Select(m => (m.Row, m.Level)).ToList();
+        if (_monsters.Count == 0 && minions.Count == 0 && npcMonsters.Count == 0) yield break;
         // The minion's types too (one per level the socketed gems raise it at): a type registered later is not known to
         // work, so they go with the area's.
         yield return InstanceProtocolPoe2.MonsterTypes([.. _monsters.Select(m => (m.Row, m.Level))
-            .Concat(minions.Select(m => (m.Row, m.Level))).Distinct()]);
+            .Concat(minions.Select(m => (m.Row, m.Level))).Concat(npcMonsters).Distinct()]);
         for (int i = 0; i < _monsters.Count; i++)
         {
             // A boss's add or second stage kept back (wave 75): its type is registered above, the object comes when woken.
@@ -811,6 +965,7 @@ public sealed partial class InstanceSessionPoe2
             // client builds no action for the monster's swings (0x141e97870 refuses an unusable skill; live 2026-11-29).
             if (_monsters[i].Object.Skills is { Count: > 0 })
                 yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(i), InstanceSkillsPoe2.UnarmedType);
+            foreach (var m in MonsterModCreated(i)) yield return m;     // the rarity's glow (wave 98)
         }
     }
 
@@ -831,7 +986,7 @@ public sealed partial class InstanceSessionPoe2
         FixedLengths.ContainsKey(id) || id == InstanceMovementPoe2.DirectionMoveId || id == InstanceSkillsPoe2.UseSkillId
         || id == InstanceNpcsPoe2.BuyId || id == InstanceStashPoe2.QuickDepositAffinityId
         || id == InstanceShopPoe2.PurchaseId || id == InstanceShopPoe2.ChatId || id == InstanceStashTabsPoe2.RenameTabId
-        || InstanceGuildPoe2.IsFramed(id);
+        || InstanceGuildPoe2.IsFramed(id) || Poe2ClientMessages.CanFrame(id);
 
     /// <summary>
     /// Splits decrypted client bytes into messages: the fixed-length ids above and 0x63. Stops at the first other id
@@ -865,6 +1020,10 @@ public sealed partial class InstanceSessionPoe2
             else if (id == InstanceShopPoe2.ChatId) length = InstanceShopPoe2.ChatLength(tail) ?? 0;
             else if (InstanceGuildPoe2.IsFramed(id)) length = InstanceGuildPoe2.Length(tail) ?? 0;   // wave 60
             else if (id == InstanceStashTabsPoe2.RenameTabId) length = InstanceStashTabsPoe2.RenameTabLength(tail) ?? 0;
+            else if (id == InstanceAsyncTradePoe2.SetPriceId) length = InstanceAsyncTradePoe2.SetPriceLength(tail) ?? 0;   // wave 109
+            else if (id == InstanceAsyncTradePoe2.PriceAndMoveId) length = InstanceAsyncTradePoe2.PriceAndMoveLength(tail) ?? 0;
+            // The messages wave 87 decoded (Poe2ClientMessages): framed so the split goes on past them.
+            else if (Poe2ClientMessages.Length(tail) is int known) length = known <= tail.Length ? known : 0;
             else length = 0;
             if (length == 0) break;
             messages.Add(tail[..length].ToArray());

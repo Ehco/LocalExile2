@@ -107,7 +107,10 @@ public sealed partial class InstanceSessionPoe2
             if (Poe2BossesLate.SpellHit(source, b, level, ctx.Hit) is not { } hit) return [];
             if (shot)
                 ctx.Schedule(cast.HitAt, t => { ctx.Shoot(m.Effect, cast.At, 80, 2.5, range, hit, t); return []; });
-            else
+            // A geometry spell the boss's own action fires hits in the client's shape (Poe2GeometryAttack), from the boss
+            // towards the action's target; a GeometryTrigger's or a beam's part goes off elsewhere and keeps the circle.
+            else if (m.Skill.ActiveSkill is "geometry_trigger" or "trigger_beam"
+                || !ctx.HitGeometry(ctx.SkillData(source.Effect), cast.From, cast.At, hit, cast.HitAt))
                 ctx.Schedule(cast.HitAt, t => ctx.HitCircle(cast.At, radius, hit, t));
             return [];
         }, weight, cooldown > 0 ? cooldown : 4, range) with { DelaySeconds = delay, ActionSeconds = action, DamageMore = 1 };

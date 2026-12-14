@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -238,14 +239,15 @@ public class SkillEnginePoe2Tests
     }
 
     [Fact]
-    public void The_add_buff_message_has_the_build_26744644_layout()
+    public void The_add_buff_message_has_the_selected_builds_layout()
     {
         byte[] m = InstanceBuffsPoe2.AddBuff(0x1001, 7, 91, 0x1000, 0, seconds: 4, stacks: 3, skillId: 0x112, values: [25], extra: 0);
         Assert.Equal(0x01EB, BinaryPrimitives.ReadUInt16BigEndian(m));
         // header (11), instance 7, row 91, source 0x1000, skill 0, flags bit1|bit2|bit3
-        Assert.Equal("0007" + "005B" + "00001000" + "0000" + "000E", Convert.ToHexString(m, 13, 12));
-        Assert.Equal(BitConverter.SingleToUInt32Bits(4f), BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(25)));
-        Assert.Equal("0003" + "0000" + "00000112" + "00" + "0000" + "00000019" + "00000000", Convert.ToHexString(m, 29, m.Length - 29));
+        int extra = Poe2Build.Is100 ? 2 : 0;
+        Assert.Equal("0007" + "005B" + "00001000" + "0000" + (Poe2Build.Is100 ? "0000" : "") + "000E", Convert.ToHexString(m, 13, 12 + extra));
+        Assert.Equal(BitConverter.SingleToUInt32Bits(4f), BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(25 + extra)));
+        Assert.Equal("0003" + "0000" + "00000112" + "00" + "0000" + "00000019" + "00000000", Convert.ToHexString(m, 29 + extra, m.Length - 29 - extra));
         Assert.Equal("01EC" + "00001001" + "00000000" + "00" + "0000" + "0007", Convert.ToHexString(InstanceBuffsPoe2.RemoveBuff(0x1001, 7)));
     }
 

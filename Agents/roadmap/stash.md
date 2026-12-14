@@ -24,10 +24,18 @@ verify the corrected fossil/resonator presentation in the real client (18-stash.
 
 ### PoE2: special stash tabs (Steam build 26744644)
 
-- **Known:** PoE2 normal, premium, currency and quad tabs can be bought, renamed and recoloured (PORTING-POE2.md
-  wave 57); stash folders work (wave 53).
-- **Start:** the page layouts of the map, fragment, essence, gem, flask, unique, relic and league tabs; which tab
-  an "Upgrade to Premium" purchase targets; the tab order message C→S `0xec` and the flag message `0xef`.
+- **Known:** every PoE2 tab type the shop sells can be bought (ShopItemToStashId), renamed and recoloured; the
+  slotted tabs' slots and the special tabs' affinities come from the data (PORTING-POE2.md wave 57, per-type table);
+  stash folders work (wave 53). None of the special pages is seen live.
+- **Start:** check each special page live (the slot columns are the client's, checked statically; how the Gem and
+  Flask pages arrange their items); the Map and Unique sub-stashes and the slot stack split live (the "To check live"
+  list of PORTING-POE2.md "Special stash tabs"); renaming a Map page (`0xed` / `0xee` with the u64); whether the
+  Fragment, Breach, Relic and Augment pages want sub-stash records too (their `GenerateExpectedSubStashKeys`); which
+  tab an "Upgrade to Premium" purchase targets; the Merchant's tab
+  live in the async trade stash (`/merchant`) with wave 109's listing and sale (`0x1bc`, `0x1bb`, `0x2e1`), then the
+  Earnings tab (the seller's currency page `0x140ca8b80` listens to the main inventory set, `0x140caa640`: which
+  inventory it shows is open) and the Sales History button's own request, if any; save the tab order
+  C→S `0xec` (decoded and kept per session, wave 87); the flag message `0xef`.
 - **Done when:** every PoE2 tab type can be bought and used, and tabs can be reordered.
 
 ### Special-tab crafting follow-up

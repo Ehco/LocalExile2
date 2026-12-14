@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1
+    },
+    "case": {
+      "type": "string",
+      "minLength": 1
+    },
+    "prediction_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "test_started": {
+      "type": "string",
+      "minLength": 1
+    },
+    "finished": {
+      "type": "string",
+      "minLength": 1
+    },
+    "expected_factor": {
+      "type": "number"
+    },
+    "observed_factors": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "comparisons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "minLength": 1
+          },
+          "raw": {
+            "type": "integer"
+          },
+          "expected_points": {
+            "type": "number"
+          },
+          "actual_points": {
+            "type": "number"
+          },
+          "error_points": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "event",
+          "raw",
+          "expected_points",
+          "actual_points",
+          "error_points"
+        ]
+      }
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "fail",
+        "inconclusive"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "v",
+    "rule",
+    "case",
+    "prediction_sha256",
+    "test_started",
+    "finished",
+    "expected_factor",
+    "observed_factors",
+    "comparisons",
+    "verdict",
+    "scope"
+  ]
+}

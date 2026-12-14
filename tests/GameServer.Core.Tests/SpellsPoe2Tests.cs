@@ -51,8 +51,11 @@ public class SpellsPoe2Tests
         int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48,
             Skills: [.. WitchSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WitchSkills))]);
+        // The Rotting Guard's body: MonsterVarieties ObjectSize 3 (monster-varieties.json), which a projectile's touch
+        // test reads (Poe2Projectiles.Touches).
         var list = monsters.Select(m => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
-            new MonsterObjectPoe2(m.X, m.Y, (uint)life, MonsterObjectPoe2.BaseComponents))).ToList();
+            new MonsterObjectPoe2(m.X, m.Y, (uint)life, MonsterObjectPoe2.BaseComponents),
+            new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [], ObjectSize: 3))).ToList();
         var session = new InstanceSessionPoe2(player, monsters: list, random: new Random(1), gems: gems, gemTable: table);
         session.Handle(AreaGenerated, 0);
         return session;
@@ -122,16 +125,160 @@ public class SpellsPoe2Tests
             Assert.Equal(100, s.MonsterLife(1));                             // off every spark's line
         }
 
+        // The kind byte of a 0x1cd (after the header and the u16 flags) and what follows it.
+        const int KindAt = 2 + 4 + 4 + 1 + 2 + 2;
+
         [Fact]
-        public void Several_projectiles_fan_out_and_each_strikes_once()
+        public void A_spark_hit_after_the_cast_has_ended_names_the_casts_detached_clone()
         {
-            // 4 sparks over 70°: along the aim, +23°, −23°, +47°.
-            var s = InWorld(Spark, 1000, (240, 200), (237, 216), (237, 184));
+            var s = InWorld(Spark, 1000, (230, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            // The hit lands about 0.79 s in, after the 700 ms action: the client's current action is gone.
+            var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            // Apply now (0x01), a sequence (0x10) and a detach index (0x20): the server's action sequence 0xffff and the
+            // first clone, 2; then the target.
+            Assert.Equal(0x31, hit[KindAt]);
+            Assert.Equal(0xffff, hit[KindAt + 1] << 8 | hit[KindAt + 2]);
+            Assert.Equal(InstanceSkillsPoe2.FirstDetachedClone, hit[KindAt + 3]);
+            Assert.Equal(2, InstanceSkillsPoe2.FirstDetachedClone);
+            Assert.Equal(InstanceSkillsPoe2.ProjectileHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5]), hit);
+        }
+
+        [Fact]
+        public void A_spark_hit_while_the_cast_is_the_clients_current_action_names_the_cast()
+        {
+            // A monster beside the player: struck at the release (2/3 of 700 ms), before the client's volley has made
+            // the clone and while the cast is its current action (PlayerProjectileHit).
+            var s = InWorld(Spark, 1000, (203, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 0.69).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            // Apply now and a sequence (0x11), no detach index: matched to the current action by its sequence.
+            Assert.Equal(0x11, hit[KindAt]);
+            Assert.Equal(InstanceSkillsPoe2.ActionHit(InstanceSessionPoe2.DefaultPlayerId, s.MonsterId(0), 0x4088, hit[^5],
+                InstanceSkillsPoe2.ServerActionSequence), hit);
+        }
+
+        [Fact]
+        public void A_spark_hit_names_whichever_cast_of_spark_the_client_is_playing_and_the_clone_after_the_last()
+        {
+            // Two casts 0.75 s apart. The first cast's hit (about 0.79 s) lands while the second is the current action:
+            // the same skill, so the same stats. The second's (about 1.54 s) lands after its action (0.75 + 0.7 s).
+            var s = InWorld(Spark, 100000, (230, 200));
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 0.75);
+            Cast(s, CastAt(30, 0), 0.75);
+            var during = Run(s, 0.783, 1.44).Where(m => Convert.ToHexString(m, 0, 2) == "01CD").ToList();
+            var after = Run(s, 1.473, 2.5).Where(m => Convert.ToHexString(m, 0, 2) == "01CD").ToList();
+
+            Assert.NotEmpty(during);
+            Assert.All(during, h => Assert.Equal(0x11, h[KindAt]));
+            Assert.NotEmpty(after);
+            Assert.All(after, h => Assert.Equal(0x31, h[KindAt]));
+        }
+
+        [Fact]
+        public void A_spark_hit_after_a_move_has_dropped_the_cast_names_the_clone()
+        {
+            // A step away from the aim drops the client's action (MoveKeepsAction); the spark released already (at 2/3 of
+            // the 0.7 s cast without clip data) flies on. A step before the release drops the cast with it (the client
+            // never released it; InstanceSessionPoe2.ActionQueue.cs).
+            var s = InWorld(Spark, 1000, (230, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 0.47);
+            var w = new GameServer.Core.Protocol.Login.LoginWriter().U16(0x63).U8(0);
+            foreach (int v in new[] { -1, 0, 0, 0 }) InstanceProtocol.CompactInt(w, v);
+            s.Handle(w.U8(0).ToArray(), 0.48);
+            var hit = Run(s, 0.5, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x31, hit[KindAt]);
+        }
+
+        [Fact]
+        public void Without_the_cast_switch_a_spark_hit_names_the_clone_even_while_the_cast_plays()
+        {
+            var s = InWorld(Spark, 1000, (203, 200));
+            s.ProjectileHitCast = false;
+
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 0.69).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x31, hit[KindAt]);
+        }
+
+        [Fact]
+        public void Without_the_switch_a_spark_hit_goes_without_an_action_as_before()
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+            s.ProjectileHitAction = false;
+
+            Cast(s, CastAt(30, 0), 0);
+            var hit = Run(s, 0.033, 1.2).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x01, hit[KindAt]);
+        }
+
+        [Fact]
+        public void An_area_spell_hit_is_not_bound_to_a_clone()
+        {
+            var s = InWorld(Areas.IceNova, 1000, (205, 200));
+
+            Cast(s, CastAt(0, 0), 0);
+            var hit = Run(s, 0.033, 1.5).First(m => Convert.ToHexString(m, 0, 2) == "01CD");
+
+            Assert.Equal(0x01, hit[KindAt]);
+        }
+
+        [Fact]
+        public void Several_projectiles_fan_out_as_the_clients_fan()
+        {
+            // 4 sparks at a target 40 cells away (Spark's row aims at the target's distance): the client's step
+            // atan(60 / D) between neighbours, symmetric round the aim, left to right (Poe2Projectiles.Fan).
+            var s = InWorld(Spark, 1000, (300, 300));
 
             Cast(s, CastAt(40, 0), 0);
+            Run(s, 0.033, 1);
+
+            var (release, points) = s.LastRelease!.Value;
+            Assert.Equal(4, points.Length);
+            var v = release.Target - release.Spawn;
+            double aim = Math.Atan2(v.Y, v.X), step = Math.Atan(60.0 / v.Length);
+            double[] angles = [.. points.Select(p => Math.Atan2(p.Y - release.Spawn.Y, p.X - release.Spawn.X) - aim)];
+            Assert.Equal([-1.5 * step, -0.5 * step, 0.5 * step, 1.5 * step], angles, (a, b) => Math.Abs(a - b) < 1e-4);
+        }
+
+        [Fact]
+        public void A_spark_cast_on_a_monster_leaves_towards_where_the_monster_is_at_the_release()
+        {
+            // The monster walks from the aim (30 cells along x) to 40 cells along y during the cast (released at about
+            // 0.47 s): the client's action aims at its target object's position (0x14197d4a0), so the sparks go there.
+            var s = InWorld(Spark, 1000, (230, 200));
+            var walk = s.MonsterWalkOf(0);
+            walk.Speed = 200;
+            walk.Go((200, 240), 0);
+
+            Cast(s, CastOn(s.MonsterId(0), 230, 200), 0);
             Run(s, 0.033, 2);
 
-            Assert.All([0, 1, 2], i => Assert.True(s.MonsterLife(i) < 1000));
+            Assert.True(s.MonsterLife(0) < 1000);
+        }
+
+        [Fact]
+        public void A_spark_cast_at_the_ground_keeps_its_cell_when_a_monster_walks_away_from_it()
+        {
+            var s = InWorld(Spark, 1000, (230, 200));
+            var walk = s.MonsterWalkOf(0);
+            walk.Speed = 200;
+            walk.Go((200, 240), 0);
+
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 2);
+
+            Assert.Equal(1000, s.MonsterLife(0));                           // no spark's line passes (200, 240)
         }
 
         // Frostbolt: 5-8 cold, piercing, 4 s at 300 units/s; its explosion 9-13 cold, radius 24.

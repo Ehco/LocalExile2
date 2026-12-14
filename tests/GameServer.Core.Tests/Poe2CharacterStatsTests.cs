@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -49,7 +50,10 @@ public class Poe2CharacterStatsTests
         var sheet = new Poe2CharacterStats.Sheet(MaximumLife: 42, MaximumMana: 64, Strength: 7, Dexterity: 8, Intelligence: 15);
 
         // Then the attributes again as the client's requirement stats (it checks gems and items against those, 0x141e0b1f0).
-        Assert.Equal(new (uint, int)[] { (0xef, 42), (0xf0, 64), (0x233, 7), (0x239, 8), (0x236, 15),
+        Assert.Equal(Poe2Build.Is100
+            ? new (uint, int)[] { (0xf0, 42), (0xf1, 64), (0x232, 7), (0x238, 8), (0x235, 15),
+                (0x3782, 7), (0x3783, 8), (0x3784, 15), (0x4c22, 7), (0x4c23, 8), (0x4c24, 15) }
+            : new (uint, int)[] { (0xef, 42), (0xf0, 64), (0x233, 7), (0x239, 8), (0x236, 15),
             (0x3876, 7), (0x3877, 8), (0x3878, 15), (0x4d41, 7), (0x4d42, 8), (0x4d43, 15) }, sheet.Stats);
     }
 

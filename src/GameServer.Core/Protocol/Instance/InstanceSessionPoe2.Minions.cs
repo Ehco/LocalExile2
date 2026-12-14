@@ -131,7 +131,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> MinionTick(double now)
     {
         for (int r = 0; r < _removals.Count; r++)
-            if (now >= _removals[r].At) { yield return InstanceProtocolPoe2.RemoveObject(_removals[r].Id); _removals.RemoveAt(r--); }
+            if (now >= _removals[r].At) { yield return RemoveWorldObject(_removals[r].Id); _removals.RemoveAt(r--); }
         for (int r = 0; r < _raises.Count; r++)
         {
             if (now < _raises[r].At) continue;
@@ -159,8 +159,8 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var target = MonsterCell(t, now);
                     Provoke(t, m.Id);
-                    yield return InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
-                        InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y));
+                    yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
+                        InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
                     foreach (var msg in MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
                 }
             }
@@ -228,13 +228,20 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (m.Walk.Stop(now) is { } stop) yield return SendWalk(m.Id, m.Walk, stop, now);
                 // Pain Offering's attack and cast speed shortens the attack (InstanceSessionPoe2.MinionSkills.cs).
-                double seconds = attack.AttackMs / 1000.0 / MinionSpeedMore(m, now);
-                m.Hit = now + (attack.ContactMs > 0 ? attack.ContactMs / 1000.0 / MinionSpeedMore(m, now) : seconds * ContactPoint)
-                    + (m.Ranged ? Distance(at, c) / MinionShotCellsPerSecond : 0);
+                double more = MinionSpeedMore(m, now), seconds = attack.AttackMs / 1000.0 / more;
+                double contact = attack.ContactMs > 0 ? attack.ContactMs / 1000.0 / more : seconds * ContactPoint;
+                // The animation clock: the minion's clip (its variety's melee or shot key, chosen by the action's own
+                // sequence) lands at its contact.
+                ushort sequence = NextActionSequence(m.Id);
+                if (m.Monster.Variety is { } mv && ClockedAction(m.Monster,
+                        AnimationKeyOf(m.Monster, m.Ranged && mv.Ranged is { } r ? r.Effect : mv.AttackEffect), at, c, attack.AttackMs,
+                        melee: !m.Ranged, sequence) is { } clocked)
+                    (contact, seconds) = (clocked.Contact / more, clocked.Duration / more);
+                m.Hit = now + contact + (m.Ranged ? Distance(at, c) / MinionShotCellsPerSecond : 0);
                 m.HitTarget = best;
                 m.FreeAt = now + seconds;
                 yield return InstanceSkillsPoe2.ActionStarted(m.Id, at.X, at.Y, c.X, c.Y, ActorSkillsPoe2.FirstSkillId,
-                    MonsterActionFlags, MonsterId(best));
+                    MonsterActionFlags, MonsterId(best), sequence);
                 yield break;
             }
             (goal, stopAt) = (c, Math.Max(1, SwingReach(m, attack) - 1));
@@ -310,7 +317,9 @@ public sealed partial class InstanceSessionPoe2
         // Enfeeble on the monster, Bone Offering on the minion (InstanceSessionPoe2.Curses.cs / .MinionSkills.cs).
         int damage = (int)Math.Round(_random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) * MonsterDamageMore(i, now)
             * MinionTakenMore(m, now), MidpointRounding.AwayFromZero);
+        int before = m.Life;
         m.Life = Math.Max(0, m.Life - damage);
+        measure?.Emit("pool", now, MonsterId(i), m.Id, new { pool = "life", cause = "damage", before, after = m.Life, maximum = m.MaximumLife, rolled = damage, owner = PlayerId });
         if (m.Life > 0)
         {
             yield return InstanceCombatPoe2.LifeUpdate(m.Id, m.Life);
@@ -350,7 +359,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (index >= 0) _usedCorpses.Add(index);
             else _minionCorpses.RemoveAll(c => c.Id == corpseId);
-            yield return InstanceProtocolPoe2.RemoveObject(corpseId);
+            yield return RemoveWorldObject(corpseId);
             foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now)) yield return msg;
         }
     }
@@ -372,6 +381,8 @@ public sealed partial class InstanceSessionPoe2
         };
         setup?.Invoke(minion);
         _minions.Add(minion);
+        measure?.Emit("minion_spawn", now, PlayerId, minion.Id, new { type = type.VarietyId, maximum = minion.MaximumLife,
+            expires = double.IsFinite(minion.Expires) ? (double?)minion.Expires : null }, skillId);
         var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = 0 };
         sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), obj.Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, InstanceSkillsPoe2.UnarmedType));
@@ -409,7 +420,7 @@ public sealed partial class InstanceSessionPoe2
         _minionCorpses.Add((m.Id, MinionCell(m, now)));
         while (_minionCorpses.Count > MinionCorpseLimit)
         {
-            yield return InstanceProtocolPoe2.RemoveObject(_minionCorpses[0].Id);
+            yield return RemoveWorldObject(_minionCorpses[0].Id);
             _minionCorpses.RemoveAt(0);
         }
     }

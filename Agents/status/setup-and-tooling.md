@@ -61,7 +61,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Debugging aids: timestamped server logs, whole exceptions with stack traces (a failing packet handler names its
   messages), the reason on every `DISCONNECT` line, archived logs of the last 10 full runs, each connection's last 256
   packets (printed after an error or an unexplained disconnect, dumped to `logs\packets`, `/lastpackets`), `Game_TRACE`
-  categories, `scripts/dev/bugreport.ps1` and `scripts/re/frida/trace-crash.js`.
+  categories, `scripts/dev/bugreport.ps1` and `scripts/re/frida/trace-crash.js` (for the PoE2 client
+  `scripts/re/frida/poe2-crash.js`: the faulting VA, registers, backtrace and the last S→C messages with the buff
+  messages decoded; HANDOFF-POE2.md step 7, not run live yet).
   Unit-tested (`ServerLogTests`, `PacketHistoryTests`), the archive pruning and the bug report (logs held open, names
   in every form) checked with scripts; a live run that catches a client crash with the dumps and `trace-crash.js` is
   still to do, and so is checking that `trace-crash.js` reads the client's receive pump right.

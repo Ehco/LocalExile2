@@ -42,19 +42,20 @@ public sealed partial class InstanceSessionPoe2
         {
             savedTypes.Add(saved.TypeHash);
             savedEquipment |= EquipmentRowOf(saved.InventoryId) is not null;
-            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type)
+            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type || saved.Stack > Math.Max(1, type.MaxStack))
             {
                 _itemOverflow.Add(saved);
                 continue;
             }
-            if (saved.InventoryId == _flasks.InventoryId && type.Flask is not null)
+            var item = Restored(type, saved);
+            if (saved.InventoryId == _flasks.InventoryId && type.Flask is { } flask)
             {
-                // A flask comes back full (a relog is a town visit's worth of refill).
-                if (_flasks.Restore(Poe2Items.CreateFlask(type), type.Width, type.Height, saved.X, saved.Y) is { } refilled) _flaskChanges.Add(refilled);
+                // Refill on entry while keeping the equipped flask's saved mods and quality.
+                if (_flasks.Restore(item with { Charges = flask.MaxCharges }, type.Width, type.Height, saved.X, saved.Y) is { } refilled)
+                    _flaskChanges.Add(refilled);
                 else _itemOverflow.Add(saved);
                 continue;
             }
-            var item = Restored(type, saved);
             if (EquipmentRowOf(saved.InventoryId) is not null && RestoreWorn(item, type, saved.InventoryId)) continue;
             byte[]? change = saved.InventoryId == _mainInventory.InventoryId
                 ? _mainInventory.Restore(item, type.Width, type.Height, saved.X, saved.Y) ?? _mainInventory.Add(item, type.Width, type.Height, type.MaxStack)
@@ -74,13 +75,14 @@ public sealed partial class InstanceSessionPoe2
     private void ItemsChanged()
     {
         if (!SaveWithGuildStash() && !SaveWithStash()) _onItems?.Invoke(SaveItems());
+        if (measure is not null) MeasureLoadout();
     }
 
     /// <summary>The inventories a click may name: the main inventory, the cursor, the equipment and the open sell window's
-    /// "Your Offer" (the flasks and the skill slots are not moved yet).</summary>
+    /// "Your Offer", the flask bar (wave 92, its cells checked by FlaskBarAccepts; the skill slots are not moved yet).</summary>
     private Poe2Inventory? InventoryOf(uint id) =>
         id == _mainInventory.InventoryId ? _mainInventory : id == _cursor.InventoryId ? _cursor
-        : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? StashTabOf(id) ?? GuildTabOf(id);
+        : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? StashTabOf(id) ?? GuildTabOf(id) ?? FlaskBarOf(id);
 
     // C→S 0x39: the item leaves its inventory for the cursor (0xde to each). Nothing goes out for an unknown inventory
     // or item, or with a hand already full: the client then keeps what it has. The cursor's room is checked before the
@@ -89,14 +91,44 @@ public sealed partial class InstanceSessionPoe2
     {
         if (InventoryOf(pick.InventoryId) is not { } from || from == _cursor || _cursor.Items.Count > 0) return [];
         if (from.Find(pick.ItemId) is not { } entry || _cursor.FreeCell(entry.Width, entry.Height) is null) return [];
+        // Part of a stack (C→S 0x99's count, which the client caps at the item's own stack: 0x140456dd0): the cursor takes
+        // that many, at most one stack of the item's own size (a currency tab's slot holds more, CurrencyTab_StackSize),
+        // and the rest stays where it was.
+        if (PartOfStack(entry, pick.Count) is int part && part < entry.Item.StackSize)
+        {
+            if (from.Take(pick.ItemId, part) is not { } smaller) return [];
+            if (_cursor.Add(entry.Item with { StackSize = (ushort)part }, entry.Width, entry.Height, 1) is not { } taken)
+            {
+                // unreachable after the FreeCell check; the stack goes back whole
+                var left = from.Items.FirstOrDefault(e => e.X == entry.X && e.Y == entry.Y && e.Item.TypeHash == entry.Item.TypeHash);
+                return left is not null && from.Replace(left.Id, entry.Item) is { } back ? [smaller, back] : [smaller];
+            }
+            ItemsChanged();
+            return [smaller, taken];
+        }
         if (from.Remove(pick.ItemId) is not { } removed) return [];
-        if (_cursor.Add(entry.Item, entry.Width, entry.Height, 1) is not { } held)
+        if (_cursor.Add(Unlisted(from, entry.Item), entry.Width, entry.Height, 1) is not { } held)
             return from.Restore(entry.Item, entry.Width, entry.Height, entry.X, entry.Y) is { } back
                 ? [removed, back] : [removed];   // unreachable after the FreeCell check; keeps the item anyway
         ItemsChanged();
         // Taken off: the hands, skills, look and stats follow (wave 40).
         return EquipmentRowOf(from.InventoryId) is not null ? [removed, held, .. EquipmentChanged()] : [removed, held];
     }
+
+    // How many of a stack a pick up takes: C→S 0x99's count (1 … the stack; 0 or none: all of it), at most one stack of
+    // the item's own size (CurrencyItems.StackSize, item-types.json maxStack). Null with Game_POE2_TAB_STACKS=0: the
+    // whole item, as before.
+    private int? PartOfStack(Poe2Inventory.Entry entry, uint? count)
+    {
+        if (!_stashLayouts.TabStacksOn) return null;
+        int stack = entry.Item.StackSize;
+        int want = count is uint c && c > 0 ? (int)Math.Min(c, (uint)stack) : stack;
+        return Math.Min(want, ItemStack(entry));
+    }
+
+    /// <summary>An item's own stack size: its type's (CurrencyItems.StackSize), else what its entry was given.</summary>
+    private int ItemStack(Poe2Inventory.Entry entry) =>
+        Math.Max(1, _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.MaxStack ?? entry.MaxStack);
 
     // C→S 0x38: the held item goes to the cell clicked: into a free place, onto a stack of its type (what does not fit
     // stays held), or in exchange for the item there (now held). With Shift, one of the held stack.
@@ -113,13 +145,15 @@ public sealed partial class InstanceSessionPoe2
         if (wornRow is byte row && (_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash) is not { } wear || !CanWear(wear, row)))
             return [];
         if (worn) place = place with { X = 0, Y = 0, One = false };
+        // The flask bar (wave 92): a life flask at x 0, a mana flask at x 1, charms in the open charm cells.
+        if (into == _flasks && !FlaskBarAccepts(_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash), place.X, place.Y)) return [];
         if (StashPlacement(into, held, place.X, place.Y) is not { } cell) return [];   // a Currency tab's slots (wave 57)
         place = place with { X = cell.X, Y = cell.Y };
         if (place.X > byte.MaxValue || place.Y > byte.MaxValue
             || place.X + held.Width > into.Width || place.Y + held.Height > into.Height) return [];
         var type = _itemTypesByHash.GetValueOrDefault(held.Item.TypeHash);
         if (into == _saleMine && (type is null || !CanSell(held.Item, type))) return [];
-        int maxStack = type?.MaxStack ?? 1;
+        int maxStack = StackLimit(into, type);   // a slotted tab's slot: CurrencyTab_StackSize
         var put = place.One && held.Item.StackSize > 1 ? held.Item with { StackSize = 1 } : held.Item;
         var over = into.Overlaps((byte)place.X, (byte)place.Y, held.Width, held.Height);
         if (over.Count > 1) return [];

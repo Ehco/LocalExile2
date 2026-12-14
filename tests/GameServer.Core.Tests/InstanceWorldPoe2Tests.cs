@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -63,10 +64,10 @@ public class InstanceWorldPoe2Tests
     }
 
     [Fact]
-    public void Server_frames_are_poe1s_moved_to_0x2f5_with_a_length_and_0x2f4_with_nothing()
+    public void Server_frames_end_with_the_extra_value_only_on_one_point_zero()
     {
         // World-group factory 0x142186c20: 0x2f4 builds an id-only message, 0x2f5 one with a u8 at +0x10.
         Assert.Equal("02F5" + "21", Convert.ToHexString(InstanceProtocolPoe2.FrameLength(33)));
-        Assert.Equal("02F4", Convert.ToHexString(InstanceProtocolPoe2.FrameEnd()));
+        Assert.Equal(Poe2Build.Is100 ? "02F401" : "02F4", Convert.ToHexString(InstanceProtocolPoe2.FrameEnd()));
     }
 }

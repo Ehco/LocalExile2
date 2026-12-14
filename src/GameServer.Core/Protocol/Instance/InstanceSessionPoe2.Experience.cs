@@ -30,6 +30,22 @@ public sealed partial class InstanceSessionPoe2
     // The experience and the gold go to the save together whenever either moves (wave 29).
     private void ProgressChanged() => _onProgress?.Invoke(_experience, _gold);
 
+    /// <summary>PoE2's own progression rules (wave 107, <see cref="Poe2ProgressionRules"/>): the endgame death penalty
+    /// and the level 95+ penalty. Off unless Game_POE2_PROGRESSION_RULES=1.</summary>
+    public bool ProgressionRules { get; set; } = Poe2ProgressionRules.Enabled;
+
+    // The death's experience penalty (wave 107): in the endgame, 10 % of the level's experience, never below its start;
+    // the client is sent the new total (0x2f9) and the save follows. Called once per death, at its first tick.
+    private IEnumerable<byte[]> DeathExperiencePenalty()
+    {
+        if (!ProgressionRules || !Poe2ProgressionRules.DeathPenaltyApplies(_area)) yield break;
+        uint loss = Poe2ProgressionRules.DeathExperienceLoss(_experience, _levelStarts);
+        if (loss == 0) yield break;
+        _experience -= loss;
+        yield return InstanceProgressionPoe2.PlayerExperience(PlayerId, _experience);
+        ProgressChanged();
+    }
+
     // A kill's experience, as PoE1's server: DefaultMonsterStats' Experience at the monster's level × the variety's
     // ExperienceMultiplier, with the level penalty (S→C 0x2f9 on the player). A new level refills life and mana at the
     // class's new maximums.
@@ -39,6 +55,7 @@ public sealed partial class InstanceSessionPoe2
         if (m.LevelStats is not { } stats || _playerLife <= 0) yield break;
         uint gain = Progression.MonsterExperience(stats.Experience, m.Variety?.ExperienceMultiplier ?? 100,
             MonsterRarity.Normal, _level, m.Level);
+        if (ProgressionRules) gain = Poe2ProgressionRules.WithHighLevelFactor(gain, _level);   // wave 107
         uint after = Progression.AddExperience(_experience, gain, _levelStarts);
         if (after == _experience) yield break;
         _experience = after;

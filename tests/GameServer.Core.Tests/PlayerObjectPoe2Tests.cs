@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -7,13 +8,13 @@ namespace GameServer.Core.Tests;
 public class PlayerObjectPoe2Tests
 {
     [Fact]
-    public void Blob_is_the_242_bytes_the_client_reads_for_a_character()
+    public void An_empty_character_blob_has_the_length_for_its_build()
     {
-        // Frida 2026-11-03: the client's reader consumed exactly 242 bytes of a character blob with life above zero.
+        // 0.5.5 has 242 bytes plus 4 for weapon-set lists. 1.0 adds 14 in Life and 9 in Player.
         byte[] blob = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100).Blob();
 
         Assert.Equal(PlayerObjectPoe2.BlobLength, blob.Length);
-        Assert.Equal(246, blob.Length);   // 242, then 4 for the two weapon-set stat lists (wave 48 follow-up)
+        Assert.Equal(Poe2Build.Is100 ? 269 : 246, blob.Length);
     }
 
     [Fact]
@@ -40,7 +41,9 @@ public class PlayerObjectPoe2Tests
         // The Stats tail's two empty weapon-set stat lists: count 2, (0x40, 0), (0x41, 0).
         Assert.Equal(new byte[] { 2, 0x40, 0, 0x41, 0 }, blob[25..30]);
         blob[25] = blob[26] = blob[28] = 0;
+        Assert.Equal(1, blob[38]);
         blob[38] = 0;
+        Assert.Equal(1, blob[PlayerObjectPoe2.PlayerOffset + 4]);
         blob[PlayerObjectPoe2.PlayerOffset + 4] = 0;   // the Witch's row, 1
         Assert.All(blob, b => Assert.Equal(0, b));
     }
@@ -50,7 +53,8 @@ public class PlayerObjectPoe2Tests
     {
         byte[] blob = new PlayerObjectPoe2(GridX: 0, GridY: 0, Life: 1, Name: "Ilse", ClassRow: 9, Experience: 525).Blob();
 
-        int at = PlayerObjectPoe2.PlayerOffset;
+        int at = Poe2Build.Is100 ? 178 : 164;
+        Assert.Equal(at, PlayerObjectPoe2.PlayerOffset);
         Assert.Equal(4u, BinaryPrimitives.ReadUInt32LittleEndian(blob.AsSpan(at)));
         Assert.Equal("Ilse", System.Text.Encoding.Unicode.GetString(blob, at + 4, 8));
         Assert.Equal(9, blob[at + 12]);
@@ -62,7 +66,8 @@ public class PlayerObjectPoe2Tests
     public void The_stats_follow_positioned_as_compact_pairs()
     {
         var stats = new List<(uint Key, int Value)> { (Poe2CharacterStats.MaximumLife, 42), (Poe2CharacterStats.Strength, 7) };
-        byte[] expected = new BlobWriter().Stats(stats).ToArray();
+        // maximum_life and strength both changed stat keys in 1.0.
+        byte[] expected = Convert.FromHexString(Poe2Build.Is100 ? "0280F02A823207" : "0280EF2A823307");
 
         byte[] blob = new PlayerObjectPoe2(GridX: 0, GridY: 0, Life: 42, Stats: stats).Blob();
 
@@ -79,8 +84,7 @@ public class PlayerObjectPoe2Tests
     [Fact]
     public void The_player_component_follows_animated()
     {
-        // Positioned 17, Stats 17 (13, then the two weapon-set lists), Buffs 2, Life 125 and Animated 1 after the object
-        // flags and base data count.
-        Assert.Equal(2 + 17 + 17 + 2 + 125 + 1, PlayerObjectPoe2.PlayerOffset);
+        // Positioned 17, Stats 17, Buffs 2, Life (one additional short pool in 1.0), Animated 1.
+        Assert.Equal(2 + 17 + 17 + 2 + (Poe2Build.Is100 ? 139 : 125) + 1, PlayerObjectPoe2.PlayerOffset);
     }
 }

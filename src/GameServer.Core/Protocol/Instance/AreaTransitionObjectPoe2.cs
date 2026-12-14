@@ -10,8 +10,11 @@ namespace GameServer.Core.Protocol.Instance;
 /// only when a flag of the area is set ([[object +8] +0x78] +0x98, byte +0x14) and the state is 0: live, it read one
 /// in Clearfell Encampment and none in Clearfell, where a sent one shifts every later component (Buffer Underflow).
 /// Null writes none.</param>
+/// <param name="InAreaTarget">For an in-area transition (Ogham Manor's stairs, wave 86): the cell of its partner
+/// transition in the same area, where taking it puts the player (S→C 0x1dd) instead of changing area. Its
+/// <paramref name="DestinationHash16"/> is then the area's own. Null for an exit to another area.</param>
 public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort DestinationHash16, int? Index = null, float Rotation = 0,
-    string? Model = null)
+    string? Model = null, (int X, int Y)? InAreaTarget = null)
 {
     public const string MetadataPath = AreaTransitionObject.MetadataPath;
 
@@ -27,7 +30,7 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         w.U8(0).U8(2).U16(DestinationHash16);                            // AreaTransition: state, HASH16 variant
         if (Index is { } index) w.CompactI(index);
         w.Stats(null).U32(0).U8(0).U8(0);                                 // Stats (no player part)
-        w.U16(0).U8(0).U8(0);                                             // ObjectMagicProperties
+        MagicProperties.WriteObjectPoe2(w);                               // ObjectMagicProperties: normal, identified
         // MinimapIcon (0x141d91260): bit1 → shown (+0x39, object +0x8d |= 8), bit2 → +0x38, bit0 → u16 icon, bit3 → variant.
         w.U8(0x02);
         w.U8(0);            // InteractionAction

@@ -187,4 +187,49 @@ public class ServerLevelsPoe2Tests : IDisposable
         var off = Levels(ServerLevelsPoe2.Mode.Off, WithPoint);
         Assert.Empty((await off.WithPoints(await off.Load("G1_2", 1), "G1_2", 1)).Points);
     }
+
+    [Fact]
+    public async Task The_tiles_story_glyphs_come_with_a_generated_level_and_a_captures_generation()
+    {
+        // The camp's "Proclamation" stands on its Encampment_01 tile, which no capture records (room lines only).
+        const string Posting = "Metadata/NPC/Four_Act1/ClearfellPosting1";
+        // Its model is the client's name for the .tmd record's model, "<mesh>;<.ao>" (TileObject.ClientModel).
+        const string Notice = "Art/Models/Terrain/Woods/Tiles/Lumbermill/Encampment_01_notice.fmt;Metadata/Terrain/Woods/Lumbermill/Encampment_01_notice.ao";
+        var glyph = new Poe2PlacedObject(Posting, Notice, null, 2, 1, 1.5f);
+        Poe2Level WithGlyph(string a, uint s) => MadeUp(a, s) with { TileNpcs = [glyph] };
+        var expected = new Poe2Areas.PlacedObject(Posting, glyph.Model, null, 2, 1, 1.5f);
+
+        var generated = await Levels(ServerLevelsPoe2.Mode.Fallback, WithGlyph).Load("G1_5", 1);
+        Assert.Equal([expected], generated.TileNpcs);
+        Assert.DoesNotContain(generated.Objects!, o => o.Type == Posting);    // apart from the compared objects
+
+        Capture("G1_town", 1, [1, 1, 1, 1, 1, 1], 3, 2);
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback, WithGlyph);
+        var captured = await levels.Load("G1_town", 1);
+        Assert.Empty(captured.TileNpcs);
+        Assert.Equal([expected], (await levels.WithPoints(captured, "G1_town", 1)).TileNpcs);
+    }
+
+    [Fact]
+    public async Task A_capture_takes_its_room_lines_fixed_heights_from_the_generation()
+    {
+        // The Grelwood's Hooded One bound in the Tree of Souls: tree_of_souls.arm gives his line z −192; the walk-map
+        // capture records the line without it.
+        const string InTree = "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", Room = "Metadata/Terrain/Gallows/Act1/1_4/Rooms/tree_of_souls.arm";
+        Poe2Level WithTree(string a, uint s) => MadeUp(a, s) with
+        {
+            Objects = [new(InTree, "Metadata/NPC/Four_Act1/hoodedmentor.ao", Room, 2, 1, 5.64f, -192)],
+        };
+        var generated = await Levels(ServerLevelsPoe2.Mode.Fallback, WithTree).Load("G1_5", 1);
+        Assert.Equal(-192f, Assert.Single(generated.Objects!).Height);
+
+        Capture("G1_4", 1, [1, 1, 1, 1, 1, 1], 3, 2,
+            $$"""[{"type": "{{InTree}}", "model": "Metadata/NPC/Four_Act1/hoodedmentor.ao", "room": "{{Room}}", "x": 2, "y": 1, "rotation": 5.64}]""");
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback, WithTree);
+        var captured = await levels.Load("G1_4", 1);
+        Assert.Null(Assert.Single(captured.Objects!).Height);
+        Assert.Equal(-192f, Assert.Single((await levels.WithHeights(captured, "G1_4", 1)).Objects!).Height);
+        var off = Levels(ServerLevelsPoe2.Mode.Off, WithTree);
+        Assert.Null(Assert.Single((await off.WithHeights(await off.Load("G1_4", 1), "G1_4", 1)).Objects!).Height);
+    }
 }

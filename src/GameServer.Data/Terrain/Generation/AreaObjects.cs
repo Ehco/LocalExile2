@@ -36,6 +36,68 @@ public static class AreaObjects
         "Metadata/QuestObjects/WaterCave/GlyphWall", "Metadata/Chests/TutorialSupportGemChest",
     };
 
+    /// <summary>PoE2 Act 1 quest objects a tile's .tmd places (wave 102), which no capture recorded (the server sends
+    /// them for the character's quest state only): Leitis in Ogham Village's execution arena
+    /// (<c>Woods/Village/Huts/villagearena_02.tmd</c>) and the Tree of Souls' three rune stakes
+    /// (<c>Woods/GrimTangle/areatransitions/grimtangletransitiondown_02.tmd</c>). Kept apart from the level's objects
+    /// (<see cref="Poe2Level.QuestTiles"/>), so the generation's comparison with the captures is unchanged.</summary>
+    public static readonly IReadOnlySet<string> Poe2QuestTileTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/NPC/Four_Act1/ExecutionerFemaleNPC",
+        "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake1",
+        "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake2",
+        "Metadata/Terrain/Gallows/Act1/1_4/Objects/TreeOfSoulsNailStake3",
+    };
+
+    /// <summary>The <see cref="Poe2QuestTileTypes"/> objects of a generated grid, placed as <see cref="Transitions"/>.</summary>
+    public static List<PlacedTileObject> Poe2QuestTiles(TerrainCache files, GenerationResult result) =>
+        Place(files, result, Poe2QuestTileTypes.Contains, _ => false);
+
+    /// <summary>Whether a tile object is a PoE2 NPC the server creates from a tile (<see cref="Poe2TileNpcs"/>): a type
+    /// under <c>Metadata/NPC/</c> (not one of its .ao models, which some .tmd records name as their type, nor a
+    /// <see cref="Poe2QuestTileTypes"/> one). Which of them the Gateway serves is server-objects.json's (types with
+    /// InteractionAction: the story glyphs, not the Ogham arena's ExecutedMaleNPC).</summary>
+    public static bool IsPoe2TileNpc(string type) =>
+        type.StartsWith("Metadata/NPC/", StringComparison.OrdinalIgnoreCase) && !type.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
+        && !Poe2QuestTileTypes.Contains(type);
+
+    /// <summary>The PoE2 NPCs a generated grid's tiles place (their .tmd records, placed as <see cref="Transitions"/>):
+    /// the Act 1 story glyphs no room line places, e.g. the camp's "Proclamation" (ClearfellPosting1,
+    /// <c>Woods/Lumbermill/Encampment_01.tmd</c>), the Grelwood's "Count's Sentencing" (OldForestGlyph1,
+    /// <c>Woods/GrimTangle/areatransitions/GrimtangleTransitionDown_02.tmd</c>) and the Grim Tangle's three wayfinding
+    /// stones (GrimTangleGlyph1–3, <c>Woods/GrimTangle/thickwall/CcSS_glyph_01/02</c>, <c>StMM_glyph_01</c> and the
+    /// RootShadow_glyph_1 / thinwall boss_01 meshes). A walk-map capture records room lines only, so no capture has
+    /// them; kept apart from <see cref="Poe2Level.Objects"/>, which a capture is compared with. The model is the one
+    /// the client built for the record when it loaded the tile (<see cref="TileObject.ClientModel"/>): the camp notice's
+    /// <c>…/Encampment_01_notice.fmt;…/Encampment_01_notice.ao</c>; Root Hollow's stone the record's own
+    /// <c>GraveEdge04.ao</c>.</summary>
+    public static List<PlacedTileObject> Poe2TileNpcs(TerrainCache files, GenerationResult result) =>
+        Place(files, result, IsPoe2TileNpc, _ => false, (o, tdt) => o.ClientModel(tdt));
+
+    /// <summary>Every <see cref="IsPoe2TileNpc"/> type a tile of the generated records' TileSets (master "TileSet",
+    /// includes followed) can place, whether this seed's tiling picked the tile or not: the types server_objects.py
+    /// needs rows for, since another seed may place them (the Grim Tangle's glyph walls are ordinary weighted tiles).</summary>
+    public static SortedSet<string> Poe2TileSetNpcTypes(TerrainCache files, GenerationResult result)
+    {
+        var types = new SortedSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var record in result.Records)
+        {
+            if (!record.Master.TryGetValue("TileSet", out var tst)) continue;
+            foreach (var (_, path, _) in files.TileList(TerrainText.Resolve(record.MasterPath, tst)))
+            {
+                if (!seen.Add(path) || files.Tile(path) is not { } tile) continue;
+                var objects = new List<TileObject>(files.TileObjects(tile));
+                objects.AddRange(files.SecondObjects(tile));
+                for (int i = 0, n = (tile.Mesh?.Count(c => c == ';') ?? 0) + 1; i < n && (files.TileFlags(tile.Path) & 0x200) != 0; i++)
+                    objects.AddRange(files.SubTileObjects(tile, i, null) ?? []);
+                foreach (var o in objects)
+                    if (IsPoe2TileNpc(o.Type)) types.Add(o.Type);
+            }
+        }
+        return types;
+    }
+
     /// <summary>The .arm rooms of a generated grid, in the order the doodad stage visits them (each record's rooms),
     /// once each: what the recorder writes to &lt;area&gt;_seed&lt;seed&gt;.rooms.json.</summary>
     public static List<PlacedArmRoom> Rooms(GenerationResult result)
@@ -110,8 +172,10 @@ public static class AreaObjects
     public static List<PlacedTileObject> QuestObjects(TerrainCache files, GenerationResult result) =>
         Place(files, result, QuestTypes.Contains, _ => false);
 
-    // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect.
-    static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has)
+    // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect. The model is
+    // the record's virtual .ao (PoE1's exits, 08-area-transitions.md §5) unless model says otherwise.
+    static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has,
+        Func<TileObject, string, string>? model = null)
     {
         var grid = result.Grid;
         var records = result.Records;
@@ -131,8 +195,9 @@ public static class AreaObjects
                 {
                     if (!keep(o.Type)) return;
                     var (cx, cy) = Orientation.Map(e.Orientation, cellX, cellY, tile.Width * 23, tile.Height * 23);
-                    string model = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own : o.VirtualModel(tile.Path);
-                    placed.Add(new PlacedTileObject(o.Type, model, x * 23 + cx, y * 23 + cy,
+                    string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own
+                        : model is not null ? model(o, tile.Path) : o.VirtualModel(tile.Path);
+                    placed.Add(new PlacedTileObject(o.Type, ao, x * 23 + cx, y * 23 + cy,
                         TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
                 }
 

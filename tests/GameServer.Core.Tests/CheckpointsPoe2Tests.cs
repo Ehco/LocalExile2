@@ -81,8 +81,11 @@ public class CheckpointsPoe2Tests
         Assert.Empty(session.Tick(1.7));                       // at 217: 13 cells off
         var lit = session.Tick(1.9);                          // at 219
 
-        // 0x2f9 on the checkpoint's StateMachine (component 4): both states 1, flags 02.
-        Assert.Equal([InstanceProgressionPoe2.ComponentUpdate(0x1001, 4, Convert.FromHexString("0200" + "0102" + "0102"))], lit);
+        // 0x2f9 on the checkpoint's StateMachine (component 4): both states 1, flags 02. The area map's destinations
+        // (code 0x352, wire 0x355): checkpoint 1 at (230, 200). Then it is the current checkpoint: S→C 0x6b names it.
+        Assert.Equal([InstanceProgressionPoe2.ComponentUpdate(0x1001, 4, Convert.FromHexString("0200" + "0102" + "0102")),
+            Convert.FromHexString("0352" + "00" + "01" + "01" + "00E6" + "00C8"),
+            InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001)], lit);
         Assert.Equal("02F9" + "00001001" + "00000000" + "00" + "0000" + "07" + "04" + "020001020102", Convert.ToHexString(lit[0]));
         Assert.Equal([0], saved.Checkpoints);
         Assert.Equal(1, session.ServerObject(0).State(InstanceSessionPoe2.CheckpointState));
@@ -98,22 +101,29 @@ public class CheckpointsPoe2Tests
         var again = Checkpoint(205, 200).WithState("checkpoint_state", 1).WithState("reveal_minimap", 1);
 
         Assert.Equal([InstanceProtocolPoe2.RemoveObject(0x1001),
-            InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath), again.Blob())], lit);
+            InstanceProtocolPoe2.CreateObject(0x1001, InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath), again.Blob()),
+            InstanceCheckpointsPoe2.List([new(1, false, 205, 200)]),
+            InstanceCheckpointsPoe2.CurrentCheckpoint(0x1001)], lit);
     }
 
     [Fact]
-    public void Checkpoints_lit_before_are_created_lit_and_stay_quiet()
+    public void Checkpoints_lit_before_are_created_unlit_then_lit_by_an_update_and_stay_quiet()
     {
         var saved = new Saved();
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), walkSpeed: 10,
             serverObjects: [Checkpoint(400, 400), Checkpoint(205, 200)], checkpoints: [1, 7, 1],
             onCheckpoints: list => saved.Checkpoints = list);
 
-        var sent = session.Handle(AreaGenerated, 0);
+        var sent = session.Handle(AreaGenerated, 0).ToList();
 
-        Assert.Contains(sent, m => m.AsSpan().SequenceEqual(InstanceProtocolPoe2.CreateObject(0x1002,
-            InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath),
-            Checkpoint(205, 200).WithState("checkpoint_state", 1).WithState("reveal_minimap", 1).Blob())));
+        // Created unlit (live: a checkpoint created lit showed unlit), then lit by the StateMachine update an activation
+        // sends, after the objects.
+        int created = sent.FindIndex(m => m.AsSpan().SequenceEqual(InstanceProtocolPoe2.CreateObject(0x1002,
+            InstanceEntities.ObjectTypeHash(ServerObjectPoe2.CheckpointPath), Checkpoint(205, 200).Blob())));
+        var lit = Checkpoint(205, 200).WithState("checkpoint_state", 1).WithState("reveal_minimap", 1);
+        int update = sent.FindIndex(m => m.AsSpan().SequenceEqual(InstanceProgressionPoe2.ComponentUpdate(0x1002,
+            (byte)lit.ComponentIndex("StateMachine"), lit.StateMachineData())));
+        Assert.True(created >= 0 && update > created, $"created {created}, update {update}");
         Assert.Equal([1], session.ActivatedCheckpoints);      // unknown and repeated positions dropped
         Assert.Equal(1, session.LastCheckpoint);
         Assert.Empty(session.Tick(1));

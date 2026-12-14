@@ -13,8 +13,16 @@ sealed record OverlayGroup(TileKey Key, byte Flags, List<OverlayRoom> Rooms)
 
 /// <summary>One room of a group (0x30 bytes): the room, its limit ("limit=", +8), the orientations under which its key
 /// is the group's (+0xa, a mask), the line's weight (+0x28) and the tile tags it requires under it ("!tag" words, +0x10;
-/// <c>0x142000c50</c>).</summary>
-sealed record OverlayRoom(RoomDef Room, int Limit, byte OrientationMask, int Weight, IReadOnlyList<string> Requires);
+/// <c>0x142000c50</c>). PoE2's "required=" (+9, <see cref="Required"/>) is read and kept; the PoE2 placer
+/// (<c>0x141fb1150</c>) never reads it.</summary>
+sealed record OverlayRoom(RoomDef Room, int Limit, byte OrientationMask, int Weight, IReadOnlyList<string> Requires)
+{
+    /// <summary>PoE2 "required=N" (room record +9, the PoE2 .toy parser <c>0x141fae230</c> at <c>0x141faeb34</c>,
+    /// stored at <c>0x141faf06d</c>). Steam build 26744644's overlay placer <c>0x141fb1150</c> reads the record's
+    /// limit (+8), mask (+0xa), +0xb, +0xc, tag requirements (+0x10) and weight (+0x28) but not +9, and nothing else
+    /// in the overlay code (<c>0x141fb0910</c>, <c>0x141fb1150</c>, <c>0x141fb24f0</c>) does: it changes nothing.</summary>
+    public int Required { get; init; }
+}
 
 /// <summary>The overlays of <c>0x142116600</c> (<c>0x141ffe240</c> sets up, <c>0x141fff1a0</c> runs a pass): rooms
 /// whose one key matches the map at a spot (its corner grounds and heights, <c>0x141ffa7b0</c>) replace the tiles
@@ -101,6 +109,9 @@ sealed class Overlays
         }
         foreach (var line in TerrainText.Lines(text))
         {
+            // PoE2's .toy files comment lines out with "//" (Act 3's 3_8 "//100 "…/ramp_bridge_01.arm"", the interludes'
+            // P1_2 / P1_5); the client's game-file text reader drops them. No PoE1 3.29.3b .toy has one.
+            if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
             var t = TerrainText.Tokenize(line);
             if (t.Count == 0 || t[0].Text == "version") continue;
             int q = t.FindIndex(x => x.Quoted);
@@ -143,17 +154,18 @@ sealed class Overlays
         {
             var room = files.Room(path) ?? throw new FileNotFoundException(path);
             byte roomFlags = flags, mask = 0;
-            int limit = 0;
+            int limit = 0, required = 0;
             var requires = new List<string>();
             foreach (var word in args)
             {
                 if (word.Contains("SuppressUnderlying")) continue;
                 if (word.Length > 1 && word[0] == '!') { requires.Add(word[1..]); continue; }
-                if (word.StartsWith("limit=", StringComparison.Ordinal)) { limit = Math.Min(255, int.Parse(word[6..])); continue; }
+                if (word.StartsWith("limit=", StringComparison.Ordinal)) { limit = Math.Min(255, LeadingNumber(word[6..])); continue; }
+                if (files.Poe2 && word.StartsWith("required=", StringComparison.Ordinal)) { required = Math.Min(255, LeadingNumber(word[9..])); continue; }
                 if (word.Length > 1 && word[0] is '+' or '-') { roomFlags = Flag(roomFlags, word); continue; }
                 int o = Orientation.Parse(word);
                 if (o < 8) { mask |= (byte)(1 << o); continue; }
-                throw new NotSupportedException($"overlay room argument \"{word}\" (required=, conditions) is not ported");
+                throw new NotSupportedException($"overlay room argument \"{word}\" (conditions) is not ported");
             }
             if (mask == 0) mask = 0xff;
             if (weight == 0) continue;
@@ -166,13 +178,24 @@ sealed class Overlays
                 // The same room under another orientation with this key only adds the orientation.
                 int at = group.Rooms.FindIndex(r => r.Room == room);
                 if (at >= 0) group.Rooms[at] = group.Rooms[at] with { OrientationMask = (byte)(group.Rooms[at].OrientationMask | 1 << o) };
-                else group.Rooms.Add(new OverlayRoom(room, limit, (byte)(1 << o), weight, requires));
+                else group.Rooms.Add(new OverlayRoom(room, limit, (byte)(1 << o), weight, requires) { Required = required });
             }
         }
         // SizeOrder (0x141ffca30 → 0x142016290): the groups stably sorted by key area, then width, then height, the
         // largest first; then group by group as with FileOrder (the Beacon of Salvation hideout, Shipwreck Reef).
         if (order == 2) groups = [.. groups.OrderByDescending(g => g.Key.Width * g.Key.Height).ThenByDescending(g => g.Key.Width).ThenByDescending(g => g.Key.Height)];
         return new OverlayPass(passes, order, groups);
+    }
+
+    /// <summary>The PoE2 .toy parser's number after "limit=" / "required=" (<c>0x141fae230</c> at <c>0x141faea47</c>):
+    /// leading blanks skipped, then decimal digits up to the first other character, so the interlude P1_4's
+    /// "limit=[1]" reads 0 (no limit). Clamped to a byte by the caller.</summary>
+    internal static int LeadingNumber(string s)
+    {
+        int i = 0, n = 0;
+        while (i < s.Length && (s[i] == ' ' || s[i] is >= '\t' and <= '\r')) i++;
+        for (; i < s.Length && char.IsAsciiDigit(s[i]); i++) n = Math.Min(n * 10 + (s[i] - '0'), 0xfffffff);
+        return n;
     }
 
     // 0x141ffc8a0. OverlayExtraFeatures (0x20) is a known name that changes nothing: the client skips that bit for
@@ -269,7 +292,16 @@ sealed class Overlays
             {
                 if (room.Limit != 0 && _placed.GetValueOrDefault(room.Room) >= room.Limit) continue;
                 if (room.Requires.Count != 0 && !HasTags(room.Requires, spot.X, spot.Y, kw, kh)) continue;
-                if ((group.Flags & 0x40) != 0) throw new NotSupportedException("MatchAllTileKeys overlays (0x142000f60) are not ported");
+                if ((group.Flags & 0x40) != 0)
+                {
+                    if (!_files.Poe2) throw new NotSupportedException("MatchAllTileKeys overlays (PoE1 0x142000f60) are not ported");
+                    // MatchAllTileKeys (PoE2 0x141fb1559): the room joins once per orientation of its mask under which
+                    // every slot finds its tile (0x141fb24f0), each time at its weight; the orientation drawn below is
+                    // still any of the mask's.
+                    for (int mo = 0; mo < 8; mo++)
+                        if ((room.OrientationMask & 1 << mo) != 0 && MatchAll(room.Room, spot.X, spot.Y, mo) && room.Weight != 0) rooms.Add(room);
+                    continue;
+                }
                 if (room.Weight != 0) rooms.Add(room);
             }
             if (rooms.Count == 0) continue;
@@ -343,6 +375,31 @@ sealed class Overlays
     }
 
     const string BlankTile = "Metadata/Terrain/overlay_blank.tdt";
+
+    // The slot shift per orientation (1 − w, 1 − h; the PoE2 client's 0x141fb24f0 vector constants, as DungeonTiler's).
+    static readonly int[] SlotShift = [0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+
+    /// <summary>PoE2 <c>0x141fb24f0</c> (MatchAllTileKeys): the room turned by <paramref name="o"/> at view (x, y) lies
+    /// on the map's tiles: every slot with a key (not the room data's +0x70 / +0x71 slots, 'n' and 'o'), row by row, finds
+    /// at its turned cell (moved by 1 − w, 1 − h as a mission room's slots) the origin of a tile (entry +0x34 / +0x35 0)
+    /// with the slot's tag and a key (turned by the entry's orientation) equal to the slot's key turned by o.</summary>
+    bool MatchAll(RoomDef room, int x, int y, int o)
+    {
+        for (int row = 0; row < room.Height; row++)
+            for (int col = 0; col < room.Width; col++)
+            {
+                var slot = room.Slots[col, row];
+                if (slot?.Key is null || slot.Kind is not ('k' or 'f' or 's')) continue;
+                var (gx, gy) = Orientation.Map(o, col, row, room.Width, room.Height);
+                int sw = 1 - slot.Key.Width, sh = 1 - slot.Key.Height, so = o * 4;
+                int tx = x + gx + sw * SlotShift[so] + sh * SlotShift[so + 2];
+                int ty = y + gy + sw * SlotShift[so + 1] + sh * SlotShift[so + 3];
+                if (Entry(tx, ty) is not { IsOrigin: true } e) return false;
+                if (!string.Equals(e.Tile.Tag, slot.Tag, StringComparison.Ordinal)) return false;
+                if (!e.Tile.Key.Rotate(e.Orientation).Equals(slot.Key.Rotate(o))) return false;
+            }
+        return true;
+    }
 
     /// <summary><c>0x142000c50</c>: every required tag (a multiset) is on a tile whose origin lies in the w × h area at
     /// view position (x, y), one tile per occurrence.</summary>

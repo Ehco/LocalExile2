@@ -23,11 +23,15 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
     IReadOnlyList<GrantedSkillPoe2>? Skills = null, IReadOnlyList<VisibleItem>? Visible = null,
     IReadOnlyCollection<int>? QuestFlags = null, byte WeaponSet = 0)
 {
+    /// <summary>The Player component's second flag set, taken to be the league quest flags as PoE1's (bits, id − 1:
+    /// <see cref="World.Poe2Benches.LeagueBits"/>; wave 106, not seen live). Null or empty: an empty set.</summary>
+    public IReadOnlyCollection<int>? LeagueQuestFlags { get; init; }
+
     /// <summary>The blob's length with an empty name, no skills and nothing worn; each name character adds two bytes.</summary>
-    public const int BlobLength = 246;   // 242 before the two weapon-set stat lists (4 bytes)
+    public static int BlobLength => Poe2Build.Is100 ? 269 : 246;
 
     /// <summary>Where the Player component starts in the blob.</summary>
-    public const int PlayerOffset = 164;
+    public static int PlayerOffset => Poe2Build.Is100 ? 178 : 164;
 
     public byte[] Blob()
     {
@@ -59,7 +63,7 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         Pool(w, Life); ShortPool(w, Mana);
         Pool(w, EnergyShield); w.Zeros(14);
         Pool(w, 0); Pool(w, 0);
-        w.Zeros(3 * 6).Zeros(6).U8(0);
+        w.Zeros(Poe2Build.LifeExtra).Zeros(3 * 6).Zeros(6).U8(0);
         w.U8(0);            // Animated (0x141da66c0): flags
         // Player (0x141dcf4a0): u32-counted UTF-16 name (0x1421c04a0 → +0x1b0), u8 Characters row (PlayerClass +0x158),
         // u32 experience, u32 +0x1d0, u32 +0x1d4, u16 +0x200, u16 +0x202, two flag sets (0x141deebf0, u16 count), 5 raw
@@ -67,9 +71,13 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // u8 count (0x141deecb0). 35 bytes after an empty name.
         w.WStr32(Name).U8(ClassRow).U32(Experience);
         w.Zeros(12);
-        InstanceQuestsPoe2.WriteFlagSet(w, QuestFlags ?? []);   // the quest flags (wave 27); the second set stays empty
-        w.U16(0);
-        w.Zeros(14);
+        // 1.0.0 (reader 0x1420dd180): a u64 (+0x1d0) before the flag sets, and six raw bytes (+0x280) instead of five.
+        if (Poe2Build.Is100) w.Zeros(8);
+        InstanceQuestsPoe2.WriteFlagSet(w, QuestFlags ?? []);   // the quest flags (wave 27)
+        // The second set: the league quest flags (PoE1's order; wave 106, only with Game_POE2_BENCHES), else empty.
+        if (LeagueQuestFlags is { Count: > 0 } league) InstanceQuestsPoe2.WriteFlagSet(w, league);
+        else w.U16(0);
+        w.Zeros(Poe2Build.Is100 ? 15 : 14);
         // Inventories (vtable 0x1434c8c38, read 0x141d82bc0): u8 count of (u8 visual slot, the character screen's
         // record 0x1426c41a0), then a u8 count of a second list (none).
         w.U8((byte)(Visible?.Count ?? 0));

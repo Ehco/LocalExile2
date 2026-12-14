@@ -117,6 +117,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> CosmeticMessages()
     {
         if (SendOwnedLists && WornEntries().Count > 0) yield return WornMessage();
+        // Drawn on the model, as stats and as pets (wave 94, InstanceSessionPoe2.CosmeticLooks.cs; off without a table).
+        if (SendOwnedLists) foreach (var m in CosmeticDrawMessages(null)) yield return m;
     }
 
     // The Equip / Unequip of a cosmetic (0x22c): record 0 empties the slot; any other must be an owned microtransaction's
@@ -147,7 +149,8 @@ public sealed partial class InstanceSessionPoe2
             return SendOwnedLists ? [WornMessage()] : [];
         }
         if (changed) _onWorn?.Invoke(SavedWorn());
-        return SendOwnedLists ? [WornMessage()] : [];
+        // The pick drawn (wave 94): the dressed look, the stats and, for a Pet slot, the pets.
+        return SendOwnedLists ? [WornMessage(), .. changed ? CosmeticDrawMessages(slot) : []] : [];
     }
 
     private IReadOnlyList<InstanceMicrotransactions.Record> OwnedRecords() =>
@@ -156,7 +159,7 @@ public sealed partial class InstanceSessionPoe2
     // One item of a purchase: refused (0x141 with a BackendErrors code, nothing changes) for a guild item (no guild, no
     // guild points), an item the server cannot grant (a bundle, a mystery box, a stash tab: not an MtxTypes row), one
     // already owned, or a price above the balance; else the price is paid, the item owned and saved, and the client gets
-    // the result, the new balance and both owned lists.
+    // both owned lists, the new balance and the result, in that order (InstanceShopPoe2.Completed).
     private IReadOnlyList<byte[]> Buy(InstanceShopPoe2.Purchase purchase)
     {
         // A guild item with a guild: paid from the guild's points (IGuildPoints, InstanceSessionPoe2.Guild.cs; wave 60).
@@ -183,15 +186,16 @@ public sealed partial class InstanceSessionPoe2
         _ownedMtx.Add(bought.Hash);
         ShopChanged();
         ShopLog?.Invoke($"bought {purchase.ItemId} ({bought.Name}, MtxTypes row {bought.Row}) for {purchase.Price} points; balance {_shopPoints}");
-        if (!SendOwnedLists) return [InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success), InstanceShopPoe2.Balance(_shopPoints, GuildPoints)];
+        return InstanceShopPoe2.Completed(OwnedListMessages(), _shopPoints, GuildPoints);
+    }
+
+    // Both owned lists (0x227 records and store owned), for a purchase's answer: they go before its 0x141, whose handler
+    // refreshes the shop page's Equip button from the records (InstanceShopPoe2.Completed). None with the lists off.
+    private IReadOnlyList<byte[]> OwnedListMessages()
+    {
+        if (!SendOwnedLists) return [];
         var records = OwnedRecords();
-        return
-        [
-            InstanceShopPoe2.PurchaseResult(InstanceShopPoe2.Success),
-            InstanceShopPoe2.Balance(_shopPoints, GuildPoints),
-            InstanceShopPoe2.Owned(records, InstanceMicrotransactions.Records),
-            InstanceShopPoe2.Owned(records, InstanceMicrotransactions.StoreOwned),
-        ];
+        return [InstanceShopPoe2.Owned(records, InstanceMicrotransactions.Records), InstanceShopPoe2.Owned(records, InstanceMicrotransactions.StoreOwned)];
     }
 
     // /points [set] <amount>: adds (or sets) the account's points, clamped to the client's u32; /points alone shows them.

@@ -1,0 +1,35 @@
+namespace GameServer.Core.Protocol.Instance;
+
+/// <summary>
+/// In-area transitions (PORTING-POE2.md wave 86): Ogham Manor's stairs, AreaTransition objects whose
+/// <see cref="AreaTransitionObjectPoe2.InAreaTarget"/> is the partner transition's cell (World.Poe2InAreaExits). Taken as
+/// the exits are (the walk estimate within <see cref="ExitReach"/> of one, once the player has been away from all of
+/// them), they put the player at the partner instead of changing area: S→C 0x1dd, the teleport Resurrect at Checkpoint
+/// uses. The player then stands within reach of the partner, so it must walk off before any transition is taken again.
+/// The client's own handling of a click on the stairs (an interaction it may answer itself) is not known: to check live.
+/// </summary>
+public sealed partial class InstanceSessionPoe2
+{
+    /// <summary>The in-area transitions the player took, as (from, to) cells, for the log and tests.</summary>
+    public IReadOnlyList<((int X, int Y) From, (int X, int Y) To)> InAreaTaken { get { lock (_lock) return [.. _inAreaTaken]; } }
+
+    private readonly List<((int X, int Y), (int X, int Y))> _inAreaTaken = [];
+
+    // Takes an in-area transition to `target` (the partner's cell): the player at the partner's trigger cell (its own
+    // cell, or the nearest walkable one), its actions ended.
+    private byte[] TakeInAreaTransition((int X, int Y) target, double now)
+    {
+        var from = Walk.Cell(now);
+        CancelAttack(now);
+        CancelPickup(now);
+        CancelTalk(now);
+        CancelChestAction(now);
+        (_approach, _held) = (null, null);
+        var partner = _exits.FirstOrDefault(e => e.GridX == target.X && e.GridY == target.Y);
+        var (x, y) = partner is null ? target : ExitTrigger(partner);
+        Walk.Place(x, y, now);
+        _awayFromExits = false;
+        _inAreaTaken.Add((from, (x, y)));
+        return InstanceMovementPoe2.Teleport(PlayerId, x, y);
+    }
+}

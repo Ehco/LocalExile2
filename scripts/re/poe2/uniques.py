@@ -11,7 +11,8 @@ generation type, domain, family, stats in order and ranges. Pages are cached in 
 cache only).
 
 Per unique: name, word (Words HASH32, the item data's name), base (BaseItemTypes Id), visualIdentity (the stash layout's
-ItemVisualIdentity HASH16; the base's when the unique has no layout row), stash (UniqueStashTypes Id), level and the
+ItemVisualIdentity HASH16; the base's when the unique has no layout row), gold (UniqueGoldPrices Price for the name word,
+0 without a row; POE2_UNIQUES_OUT writes elsewhere), stash (UniqueStashTypes Id), level and the
 attribute requirements poe2db shows, section (poe2db's Weapon / Armour / Other / Cultivated), release (the league it came
 with), legacy (no UniqueStashLayout row: not in this client's unique collection), mods [{id, hash, text, stats [{id, min,
 max}]}] in the tooltip's order (the base's own implicits are left out: the server rolls them from the type), and unmatched
@@ -28,7 +29,7 @@ import urllib.request
 
 import dat
 
-OUT = os.path.join(dat.REPO, "data", "poe2", "uniques.json")
+OUT = os.environ.get("POE2_UNIQUES_OUT") or os.path.join(dat.REPO, "data", "poe2", "uniques.json")
 WEB = os.path.join(dat.REPO, "Tools", "re", "out", "poe2db")
 SITE = "https://poe2db.tw"
 LIST = "/us/Unique_item"
@@ -129,6 +130,9 @@ def main():
     layout = dat.table("UniqueStashLayout")
     stash_types = dat.table("UniqueStashTypes")
     visuals = dat.table("ItemVisualIdentity")
+    # The gold a unique adds to its base's value (client 0x1426fb140: UniqueGoldPrices looked up by the item's name word,
+    # its Price + the base's GoldBaseTypePrices cost; no row: the base alone). Its Name column is the Words row.
+    unique_gold = {r["Name"]: r["Price"] for r in dat.table("UniqueGoldPrices")}
 
     # Bases by name: PoE2's own ("/Four" files) before PoE1's leftovers of the same name.
     by_name = {}
@@ -206,7 +210,7 @@ def main():
         out.append({"name": name, "word": word["HASH32"] if word else None, "base": base["Id"] if base else None,
                     "baseName": p["baseType"] or base_name, "visualIdentity": visual,
                     "stash": stash_types[row["UniqueStashTypesKey"]]["Id"] if row and row["UniqueStashTypesKey"] is not None else None,
-                    "level": p["level"], "attributes": p["attributes"], "section": section, "release": p["release"],
+                    "level": p["level"], "gold": unique_gold.get(word["_row"], 0) if word else 0, "attributes": p["attributes"], "section": section, "release": p["release"],
                     **({"legacy": True} if row is None else {}), "mods": entry_mods,
                     **({"unmatched": unmatched} if unmatched else {})})
     with open(OUT, "w", encoding="utf-8") as f:

@@ -1,0 +1,613 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "encounter": {
+      "type": "string",
+      "minLength": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "enum": [
+        "run",
+        "end",
+        "initial",
+        "loadout",
+        "input",
+        "attack",
+        "monster_action",
+        "cast_attempt",
+        "hit",
+        "avoid",
+        "defence_outcome",
+        "attack_defence",
+        "block_check",
+        "evasion_check",
+        "mitigation",
+        "defences",
+        "pool",
+        "pool_packet",
+        "modifiers",
+        "resistance",
+        "release",
+        "spell_impact",
+        "damage_roll",
+        "recharge_reset",
+        "flask",
+        "flask_cap_end",
+        "dot_apply",
+        "dot_tick",
+        "dot_end",
+        "dot_application",
+        "ailment_apply",
+        "ailment_tick",
+        "player_dot",
+        "ground_apply",
+        "ground_end",
+        "ground_tick",
+        "support_projection",
+        "immunity",
+        "leech_start",
+        "leech_contribution",
+        "minion_spawn",
+        "plant_bomb",
+        "trigger",
+        "buff",
+        "buff_end",
+        "gateway_action",
+        "gateway_hit",
+        "client_action",
+        "client_hit",
+        "client_contact",
+        "client_received_hit",
+        "client_received_action",
+        "client_pool",
+        "client_gap"
+      ]
+    },
+    "t": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "host_tick": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "actor": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "target": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "skill": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "parent": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "action": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "enum": [
+            "game_text",
+            "versioned_game_data",
+            "client_code",
+            "local_client_observation",
+            "emulator_calculation",
+            "independent_reference_capture"
+          ]
+        },
+        "locator": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "locator"
+      ]
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "v",
+    "run",
+    "encounter",
+    "seq",
+    "kind",
+    "t",
+    "host_tick",
+    "actor",
+    "target",
+    "skill",
+    "parent",
+    "action",
+    "source",
+    "data"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "pool"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "pool": {
+                "enum": [
+                  "life",
+                  "mana",
+                  "es"
+                ]
+              },
+              "before": {
+                "type": "integer"
+              },
+              "after": {
+                "type": "integer"
+              },
+              "maximum": {
+                "type": "integer"
+              },
+              "cause": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "pool",
+              "before",
+              "after",
+              "maximum",
+              "cause"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "pool_packet"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "body_hex": {
+                "type": "string",
+                "pattern": "^01CF[0-9A-F]+$"
+              },
+              "pool_id": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "body_hex",
+              "pool_id"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "initial"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "life": {
+                "type": "integer"
+              },
+              "mana": {
+                "type": "integer"
+              },
+              "es": {
+                "type": "integer"
+              },
+              "maxLife": {
+                "type": "integer"
+              },
+              "maxMana": {
+                "type": "integer"
+              },
+              "maxEs": {
+                "type": "integer"
+              },
+              "monsters": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "life",
+              "mana",
+              "es",
+              "maxLife",
+              "maxMana",
+              "maxEs",
+              "monsters"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "loadout"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "gear": {
+                "type": "array"
+              },
+              "gems": {
+                "type": "array"
+              },
+              "passives": {
+                "type": "array"
+              },
+              "sockets": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "gear",
+              "gems",
+              "passives",
+              "sockets"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "flask"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "spent": {
+                "type": "integer"
+              },
+              "life": {
+                "type": "number"
+              },
+              "mana": {
+                "type": "number"
+              },
+              "instant": {
+                "type": "number"
+              },
+              "duration": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "spent",
+              "life",
+              "mana",
+              "instant",
+              "duration"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "damage_roll"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "raw": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "Minimum": {
+                "type": "integer"
+              },
+              "Maximum": {
+                "type": "integer"
+              },
+              "more": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "raw",
+              "amount",
+              "Minimum",
+              "Maximum",
+              "more"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "attack_defence"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "armour": {
+                "type": "integer"
+              },
+              "evasion": {
+                "type": "integer"
+              },
+              "critical": {
+                "type": "boolean"
+              },
+              "afterCritical": {
+                "type": "integer"
+              },
+              "afterArmour": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "armour",
+              "evasion",
+              "critical",
+              "afterCritical",
+              "afterArmour"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "run"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "end"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "dropped": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "sampling": {
+                "type": "string",
+                "minLength": 1
+              },
+              "clock_uncertainty_s": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "dropped",
+              "sampling",
+              "clock_uncertainty_s"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "resistance"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "afterCurse": {
+                "type": "integer"
+              },
+              "penetration": {
+                "type": "integer"
+              },
+              "effective": {
+                "type": "integer"
+              },
+              "multiplier": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "type",
+              "afterCurse",
+              "penetration",
+              "effective",
+              "multiplier"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "dot_application"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "contributors": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "required": [
+              "contributors"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "flask_cap_end"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "remaining": {
+                "type": "integer"
+              },
+              "pool_id": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "remaining",
+              "pool_id"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -56,3 +56,32 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   See [Aristocrat](../docs/game/aristocrat.md).
 - **Done when:** quest rewards persist and the native Altar can choose an ordinary ascendancy, with real-client checks.
   Implementing all 19 Phrecia classes' special gameplay is separate from this selection lifecycle.
+
+### PoE2: the rest of the passive tree (Steam build 26744644)
+
+- **Known:** the PoE2 tree allocates, refunds server-side and saves (PORTING-POE2.md wave 28); the client does not let
+  a refund click through yet.
+  Weapon set nodes, the client's point counts and connections, and the ascendancy (`0x41`, `/ascendancy`) are built
+  behind switches (wave 101), not seen live.
+  The alternative Choose / Confirm (`0x46` / `0x47` on another connection, wire `0x364` / `0x365` on the instance)
+  carry a node and its chosen option and come from a tree screen other than the character's (wave 101); they are
+  logged, not handled.
+  Quest data has no respec points on this build (wave 102: The Lost Lute's "2 respec points" are the book's weapon
+  set points); the Hooded One's respec opens the tree in mode 1 (`0x98` kind `0x41`) behind
+  `Game_POE2_OPEN_SCREENS=1`, not seen live.
+- **Start:** which tree screen is mode 1 and mode 2; the AscendancySelectorWindow's opening message (the trials'
+  altar); the trial areas setting AscendancyPoints1..4; the Player component's ascendancy bits; jewel sockets and the
+  override node (`0x3c` byte 8); keystones in the stat engine; the screen's refund click (HANDOFF-POE2.md, "Wave 28
+  follow-ups"), with the respec screen's refund mode; whether wave 28 gives Una's book 2 passive points too many (its
+  QuestStaticRewards row has `_1` = 2 and `_7` = 2, its text names only the weapon set points).
+- **Done when:** every PoE2 tree action the client offers is answered as in the official game.
+
+### PoE2: death, resurrection and instances (Steam build 26744644)
+
+- **Known:** the progression rules are checked against build 26744644 (PORTING-POE2.md wave 107); the endgame death
+  penalty, the level 95+ penalty (PoE1's curve) and the instance monster memory are behind
+  `Game_POE2_PROGRESSION_RULES=1`, not seen live.
+- **Start:** Resurrect in Town and in Hideout (decode `0x6d`'s flags and `0x6c`'s route byte, the game object's
+  `+0x181`), revive coins; town portals (`BasicTownPortal`, the HUD portal button, Portal Scrolls); survivors' life and
+  position kept on re-entry; the death penalty live in an endgame area (wave 105).
+- **Done when:** death, resurrection and re-entering an area behave as in the official game.

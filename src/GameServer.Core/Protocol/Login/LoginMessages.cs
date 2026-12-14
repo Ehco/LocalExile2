@@ -11,14 +11,19 @@ public interface ILoginMessage
 
     /// <summary>Writes the fields after the id.</summary>
     void WriteFields(LoginWriter w);
+
+    /// <summary>Most messages use the same fields across builds.</summary>
+    void WriteFields(LoginWriter w, LoginDialect dialect) => WriteFields(w);
 }
 
 public static class LoginMessage
 {
-    public static byte[] Encode(ILoginMessage m)
+    public static byte[] Encode(ILoginMessage m) => Encode(m, LoginDialect.Poe1);
+
+    public static byte[] Encode(ILoginMessage m, LoginDialect dialect)
     {
-        var w = new LoginWriter().U16(m.MessageId);
-        m.WriteFields(w);
+        var w = new LoginWriter().U16(Poe2Build.LoginToWire(m.MessageId, dialect));
+        m.WriteFields(w, dialect);
         return w.ToArray();
     }
 }
@@ -388,8 +393,8 @@ public sealed record TwoWStringsBool(string A, string B, bool Flag) : ILoginMess
 
 public enum LoginDirection { ServerToClient, ClientToServer }
 
-/// <summary>Which client's message layouts to use: PoE1 3.29.3b, or the PoE2 Steam client (LoginMessagesPoe2.cs).</summary>
-public enum LoginDialect { Poe1, Poe2 }
+/// <summary>PoE1 3.29.3b, PoE2 0.5.5, or PoE2 1.0. Each connection uses a single dialect in both directions.</summary>
+public enum LoginDialect { Poe1, Poe2, Poe2V100 }
 
 /// <summary>Id → layout tables for both directions and a framing-free stream decoder.</summary>
 public static class LoginCodec
@@ -436,15 +441,26 @@ public static class LoginCodec
         [0x04] = LoginResultPoe2.Read, [0x11] = CharacterDetailPoe2.Read, [0x13] = CreateCharacterResultPoe2.Read,
         [0x14] = InstanceInfoPoe2.Read, [0x15] = CharacterListPoe2.Read, [0x16] = U32U16U16.Read,
         [0x1b] = LeagueListPoe2.Read, [0x3e] = RenameCharacterResultPoe2.Read,
+        [0x0d] = ResultPoe2.Read, [0x0f] = ResultPoe2.Read,
     };
     private static readonly Dictionary<ushort, Reader> Poe2ClientToServer = new(ClientToServer)
     {
-        [0x05] = TokenLoginPoe2.Read, [0x0e] = PlayPoe2.Read, [0x10] = CharacterDetailRequestPoe2.Read,
+        [0x05] = TokenLoginPoe2.Read, [0x0c] = DeleteCharacterPoe2.Read, [0x0e] = PlayPoe2.Read, [0x10] = CharacterDetailRequestPoe2.Read,
         [0x12] = CreateCharacterPoe2.Read, [0x18] = U32Message.Read, [0x3d] = RenameCharacterPoe2.Read,
     };
 
+    // The tables use logical ids. Only the codec translates between logical ids and wire ids.
+    private static readonly Dictionary<ushort, Reader> Poe2V100ServerToClient = new(Poe2ServerToClient)
+    {
+        [0x04] = LoginResultPoe2.Read100, [0x15] = CharacterListPoe2.Read100,
+    };
+    private static readonly Dictionary<ushort, Reader> Poe2V100ClientToServer = new(Poe2ClientToServer)
+    {
+        [0x10] = CharacterDetailRequestPoe2.Read100,
+    };
+
     public static bool IsKnown(LoginDirection dir, ushort id, LoginDialect dialect = LoginDialect.Poe1) =>
-        Table(dir, dialect).ContainsKey(id);
+        Poe2Build.LoginFromWire(id, dialect) is ushort logical && Table(dir, dialect).ContainsKey(logical);
 
     /// <summary>
     /// Decodes one message from the start of <paramref name="buf"/>. Returns false if more bytes are needed. An unknown
@@ -455,10 +471,10 @@ public static class LoginCodec
     {
         message = null; consumed = 0;
         var r = new LoginReader(buf);
-        ushort id = r.U16();
+        ushort wire = r.U16();
         if (r.Short) return false;
-        if (!Table(dir, dialect).TryGetValue(id, out var read))
-            throw new InvalidDataException($"unknown {dir} login message 0x{id:x4}");
+        if (Poe2Build.LoginFromWire(wire, dialect) is not ushort id || !Table(dir, dialect).TryGetValue(id, out var read))
+            throw new InvalidDataException($"unknown {dir} login message 0x{wire:x4}");
         var m = read(id, ref r);
         if (r.Short) return false;
         message = m; consumed = r.Position;
@@ -467,6 +483,8 @@ public static class LoginCodec
 
     private static Dictionary<ushort, Reader> Table(LoginDirection dir, LoginDialect dialect) => (dir, dialect) switch
     {
+        (LoginDirection.ServerToClient, LoginDialect.Poe2V100) => Poe2V100ServerToClient,
+        (LoginDirection.ClientToServer, LoginDialect.Poe2V100) => Poe2V100ClientToServer,
         (LoginDirection.ServerToClient, LoginDialect.Poe2) => Poe2ServerToClient,
         (LoginDirection.ClientToServer, LoginDialect.Poe2) => Poe2ClientToServer,
         (LoginDirection.ServerToClient, _) => ServerToClient,

@@ -47,14 +47,15 @@ public class SprintPoe2Tests
     {
         var session = InWorld();
         session.Handle(East, 0);
-        Assert.Empty(session.Handle(DodgeUse, 0.1));
+        Assert.Equal("01C8", Convert.ToHexString(session.Handle(DodgeUse, 0.1).Single(), 0, 2));   // the roll
 
         Assert.DoesNotContain("01D3", session.Tick(0.5).Select(m => Convert.ToHexString(m, 0, 2)));
         Assert.Contains(Convert.ToHexString(SprintStats(true)), Hex(session.Tick(0.6)));
         Assert.True(session.Sprinting);
         Assert.Equal(DirectionWalk.DefaultSpeed * 1.5, session.Walk.Speed, 6);
-        // 0.6 s at 37 cells/s, then 1 s at 55.5.
-        Assert.Equal((200 + (int)(0.5 + 0.6 * 37 + 55.5), 200), session.Walk.Cell(1.6));
+        // 0.1 s at 37 cells/s (to 204), the roll east along the walk for 0.5 s (23 of its 46 cells, to 227; it ends at
+        // the sprint's start), then 1 s at 55.5.
+        Assert.Equal((227 + (int)(0.5 + 55.5), 200), session.Walk.Cell(1.6));
         Assert.DoesNotContain("01D3", session.Tick(1.7).Select(m => Convert.ToHexString(m, 0, 2)));
     }
 
@@ -81,6 +82,22 @@ public class SprintPoe2Tests
         Assert.Empty(session.Handle(DodgeReleased, 0.2));
         session.Tick(0.6);
 
+        Assert.False(session.Sprinting);
+    }
+
+    [Fact]
+    public void A_tap_let_go_by_the_roll_key_message_does_not_sprint_on_the_next_walk()
+    {
+        // Live 2026-11-30: a tap sends 0x2e6 1, the roll, 0x1ac and 0x2e6 0, and no 0x1ad; a walk after the sprint's
+        // start then sprinted, and the client ran towards the cursor without end.
+        var session = InWorld();
+        session.Handle(Convert.FromHexString("02E60001"), 0);
+        session.Handle(DodgeUse, 0);
+        session.Handle(Convert.FromHexString("01AC00"), 0.15);
+        session.Handle(Convert.FromHexString("02E60000"), 0.15);
+        session.Handle(East, 1);
+
+        Assert.DoesNotContain("01D3", session.Tick(1.5).Select(m => Convert.ToHexString(m, 0, 2)));
         Assert.False(session.Sprinting);
     }
 
