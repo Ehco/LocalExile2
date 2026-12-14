@@ -29,7 +29,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     /// BackendErrors row TooManyCharacterSlots reads "You can not have more than 255 character slots on a single account."</summary>
     public const int CharacterSlotLimit = 255;
 
-    /// <summary>The account's character slots: <see cref="MaxCharacters"/> and the ones it bought
+    /// <summary>The account's PoE2 character slots: <see cref="MaxCharacters"/> and the ones it bought
     /// (<see cref="Account.Poe2CharacterSlots"/>), at most <see cref="CharacterSlotLimit"/>.</summary>
     public int MaxCharactersOf(Guid accountId) =>
         Math.Clamp(maxCharacters + Math.Max(0, store.GetAccount(accountId)?.Poe2CharacterSlots ?? 0), 0, CharacterSlotLimit);
@@ -133,12 +133,12 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
 
     /// <summary>Creates <paramref name="name"/> for an account that has no character; Success(null) when it has one. The
     /// check and the creation are one step, so two logins at once create it once.</summary>
-    public Result<Character?> EnsureCharacter(Guid accountId, string name, CharacterClass cls)
+    public Result<Character?> EnsureCharacter(Guid accountId, string name, CharacterClass cls, bool poe2 = false)
     {
         lock (_gate)
         {
             if (store.CharactersOf(accountId).Count > 0) return Result<Character?>.Success(null);
-            var created = CreateCharacter(accountId, name, cls);
+            var created = CreateCharacter(accountId, name, cls, poe2: poe2);
             return created.Ok ? Result<Character?>.Success(created.Value) : Result<Character?>.Fail(created.Error);
         }
     }
@@ -168,14 +168,15 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     public Character? FindCharacter(string name) => store.FindCharacter(name);
 
     /// <summary>Creates a level 1 character in <paramref name="inLeague"/> (default: the service's league).</summary>
-    public Result<Character> CreateCharacter(Guid accountId, string name, CharacterClass cls, string? inLeague = null)
+    public Result<Character> CreateCharacter(Guid accountId, string name, CharacterClass cls, string? inLeague = null, bool poe2 = false)
     {
         if (!ValidName(name, 3, 23)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
         if (!Enum.IsDefined(cls)) return Result<Character>.Fail(AuthError.InvalidClass);
         lock (_gate)
         {
             if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
-            if (store.CharactersOf(accountId).Count >= MaxCharactersOf(accountId)) return Result<Character>.Fail(AuthError.LimitReached);
+            int limit = poe2 ? MaxCharactersOf(accountId) : MaxCharacters;
+            if (store.CharactersOf(accountId).Count >= limit) return Result<Character>.Fail(AuthError.LimitReached);
             if (store.FindCharacter(name) is not null) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             var now = _clock.GetUtcNow();
             var c = new Character(Guid.NewGuid(), accountId, name, cls, 1, inLeague ?? league, StartingArea, now, now);

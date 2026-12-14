@@ -44,12 +44,12 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> Sell(Poe2Inventory from, Poe2Inventory.Entry entry)
     {
         if (!_shopOpen || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
-        if (from.Remove(entry.Id) is not { } removed) return [];
         int gold = Poe2Shops.SellPrice(entry.Item, type, _modTable);
-        _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)Math.Max(0, gold));
+        if (gold <= 0 || from.Remove(entry.Id) is not { } removed) return [];
+        _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)gold);
         ItemsChanged();
         ProgressChanged();
-        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, Math.Max(0, gold))])];
+        return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, gold)])];
     }
 
     // Sold items join the Buyback list (the oldest past BuybackLimit go); with the window open its Buyback tab is laid

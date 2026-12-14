@@ -142,6 +142,23 @@ public class GemSupportsPoe2Tests
     }
 
     [Fact]
+    public void A_support_keeps_its_level_when_saved_outside_the_socket()
+    {
+        var first = InWorld(gems: [Poe2Gems.Encode(589, 1, 0), Poe2Gems.EncodeSupport(4100, 2, 0, 1)]);
+        first.Handle(Take(SkillSlots, Assert.Single(first.SkillSlots).Id, 1), 0);
+        Assert.Equal(2, first.Held!.Item.GemExperience);
+
+        var saved = System.Text.Json.JsonSerializer.Serialize(first.SavedItems);
+        var next = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48),
+            itemTypes: Types, gems: first.Gems, gemTable: Table,
+            items: System.Text.Json.JsonSerializer.Deserialize<SavedItem[]>(saved));
+        next.Handle(AreaGenerated, 0);
+        var item = Assert.Single(next.MainInventory).Item;
+        Assert.Equal(Brutality.Hash, item.TypeHash);
+        Assert.Equal(2, item.GemExperience);
+    }
+
+    [Fact]
     public void A_socket_the_server_cannot_fill_changes_nothing()
     {
         var session = InWorld(null, null, Brutality.Hash, RollingSlam.Hash);

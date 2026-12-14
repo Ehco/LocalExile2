@@ -67,6 +67,50 @@ public class ServerLevelsPoe2Tests : IDisposable
         Assert.Equal(["G1_2:1"], _generated);
     }
 
+    [Theory]
+    [InlineData(".bin")]
+    [InlineData(".json")]
+    [InlineData(".objects.json")]
+    public async Task An_incomplete_capture_uses_one_generated_layout(string missing)
+    {
+        Capture("G1_5", 1, [1, 1, 1, 1], 2, 2);
+        File.Delete(Path.Combine(_folder, "G1_5_seed1" + missing));
+
+        var data = await Levels(ServerLevelsPoe2.Mode.Fallback).Load("G1_5", 1);
+
+        Assert.Equal(("generated", 3, 2), (data.Source, data.Width, data.Height));
+        Assert.False(data.Walkable!(2, 0));
+        Assert.Single(Poe2Areas.Exits(Poe2Areas.ById("G1_5")!, data.Objects!, [], data.Entrances));
+        Assert.Equal(["G1_5:1"], _generated);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_truncated_object_file_does_not_prevent_generation(bool prefer)
+    {
+        Capture("G1_5", 1, [1, 1, 1, 1], 2, 2, "[{");
+        var mode = prefer ? ServerLevelsPoe2.Mode.Prefer : ServerLevelsPoe2.Mode.Fallback;
+        var data = await Levels(mode).Load("G1_5", 1);
+        Assert.Equal("generated", data.Source);
+        Assert.NotEmpty(data.Objects!);
+    }
+
+    [Fact]
+    public async Task A_partial_capture_is_still_usable_when_generation_fails()
+    {
+        Capture("G1_5", 1, [1, 0, 1, 1], 2, 2);
+        File.Delete(Path.Combine(_folder, "G1_5_seed1.objects.json"));
+        var levels = Levels(ServerLevelsPoe2.Mode.Fallback, (_, _) => throw new InvalidOperationException());
+
+        var data = await levels.Load("G1_5", 1);
+
+        Assert.Equal(["G1_5:1"], _generated);
+        Assert.Equal("capture", data.Source);
+        Assert.False(data.Walkable!(1, 0));
+        Assert.Null(data.Objects);
+    }
+
     [Fact]
     public async Task Turned_off_nothing_is_generated()
     {

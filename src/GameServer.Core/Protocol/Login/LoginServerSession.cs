@@ -86,7 +86,7 @@ public sealed class LoginServerSession(AccountService accounts)
         }
         Session = r.Value;
         Account = accounts.GetAccount(Session!.AccountId);
-        if (accounts.EnsureCharacter(Session.AccountId, SteamCharacter, CharacterClass.Witch) is { Ok: false } created)
+        if (accounts.EnsureCharacter(Session.AccountId, SteamCharacter, CharacterClass.Witch, poe2: true) is { Ok: false } created)
             Notice?.Invoke($"cannot create {SteamCharacter} for {Account!.Name} ({created.Error}): the character screen stays empty");
         return [new LoginResultPoe2(Poe2LoginRecordId, ResultOk, "", new byte[32], FlagVerified, 0, []),
                 new LeagueListPoe2(DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
@@ -105,7 +105,7 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Session is null) return [];
         var league = Poe2Leagues.FirstOrDefault(l => string.Equals(l.Name, m.League, StringComparison.OrdinalIgnoreCase));
         return Create(m.Name, league, Poe2Classes.ClassOfStartState(m.StartState),
-            result => new CreateCharacterResultPoe2(result, false, m.RecordId), () => CharacterListPoe2(_poe2RecordId));
+            result => new CreateCharacterResultPoe2(result, false, m.RecordId), () => CharacterListPoe2(_poe2RecordId), poe2: true);
     }
 
     /// <summary>PoE2's rename at character select (0x3d → 0x3e; wave 59): the character's new name in the account store,
@@ -136,7 +136,7 @@ public sealed class LoginServerSession(AccountService accounts)
         return new(recordId,
             [.. characters.Select(c => new CharacterEntryPoe2(c.Name, c.League,
                 0, 0, (byte)Math.Clamp(c.Level, 0, 255), 0, Poe2ClassRow(c.Class), 0, 0, 0, 0, 0, 0))],
-            selected, CharacterSlots(), 0, 0,
+            selected, Poe2CharacterSlots(), 0, 0,
             selected < characters.Count ? Preview(characters[selected]) : [], [], 0, 0);
     }
 
@@ -251,10 +251,10 @@ public sealed class LoginServerSession(AccountService accounts)
     /// last played one here; verified live 2026-10-22) and B29, the character slots (login+0xe81 → character screen
     /// +0x281): its Create Character button is enabled only while the account has fewer characters than that
     /// (0x140d17cc0; 0 kept it greyed out, live 2026-10-18).</summary>
-    private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), CharacterSlots(), []);
+    private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), (byte)Math.Clamp(accounts.MaxCharacters, 0, 255), []);
 
     /// <summary>0x15's B29: the account's character slots, the ones bought in the PoE2 shop included (wave 59).</summary>
-    private byte CharacterSlots() => (byte)Math.Clamp(Session is null ? accounts.MaxCharacters : accounts.MaxCharactersOf(Session.AccountId), 0, 255);
+    private byte Poe2CharacterSlots() => (byte)Math.Clamp(Session is null ? accounts.MaxCharacters : accounts.MaxCharactersOf(Session.AccountId), 0, 255);
 
     /// <summary>The list index of the account's most recently played character (Play updates LastPlayedUtc), 0 for none.</summary>
     private byte LastPlayedIndex()
@@ -302,14 +302,14 @@ public sealed class LoginServerSession(AccountService accounts)
         ClassOf(m), result => new CreateCharacterResult(result, false), CharacterList);
 
     private ILoginMessage[] Create(string rawName, League? league, CharacterClass? cls, Func<ushort, ILoginMessage> result,
-        Func<ILoginMessage> characterList)
+        Func<ILoginMessage> characterList, bool poe2 = false)
     {
         if (league is null) return [result(ResultLeagueDoesNotExist)];
         if (cls is null) return [result(ResultInvalidClass)];
         string name = rawName.Trim();
         if (name.Length < 3) return [result(ResultCharacterNameTooShort)];
         if (name.Length > 23) return [result(ResultCharacterNameTooLong)];
-        var r = accounts.CreateCharacter(Session!.AccountId, name, cls.Value, league.Name);
+        var r = accounts.CreateCharacter(Session!.AccountId, name, cls.Value, league.Name, poe2: poe2);
         if (!r.Ok)
             return [result(r.Error switch
             {

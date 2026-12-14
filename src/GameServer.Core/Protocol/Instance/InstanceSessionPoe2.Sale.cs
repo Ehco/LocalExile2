@@ -128,6 +128,9 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> AcceptSale()
     {
         if (_saleMine is not { } mine || mine.Items.Count == 0) return [];
+        // Revalidate every item on acceptance. The quote omits ineligible items, but accepting clears the entire grid.
+        if (mine.Items.Any(e => _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is not { } type || !CanSell(e.Item, type)))
+            return [];
         if (_saleDisenchant)
         {
             // The shards go to the main inventory; without room for them nothing is disenchanted (wave 71).

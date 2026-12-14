@@ -99,6 +99,8 @@ partial class Program
     {
         string remote = "?";
         string reason = "closed by the client";
+        Poe2InventorySaves? inventorySaves = null;
+        Task frames = Task.CompletedTask;
         using var closed = CancellationTokenSource.CreateLinkedTokenSource(stop);
         try
         {
@@ -125,6 +127,11 @@ partial class Program
                 Console.WriteLine($"[gateway] {remote} PoE2 opening: ticket=0x{opening.Ticket:x8} address=0x{opening.Address:x8} " +
                     $"digest={Convert.ToHexString(opening.Digest)} time={opening.Time} flag={opening.Flag}");
                 var ticket = await ResolvePoe2Ticket(remote, opening.Ticket);
+                inventorySaves = new(opening.Ticket, (request, token) => InstanceControl.CallAsync(request, ct: token), error =>
+                {
+                    Console.WriteLine($"[gateway] {remote} inventory save failed ({error}), closing the session");
+                    closed.Cancel();
+                });
                 var (area, seed, instance) = (ticket.Area, ticket.Seed, ticket.Instance);
                 // The area's walk grid and objects: its capture, or the server's own generation (ServerLevelsPoe2), started
                 // now so it runs while the client loads the area.
@@ -214,7 +221,7 @@ partial class Program
                     gold: ticket.Gold == 0 ? Poe2StartingGold : ticket.Gold,
                     onProgress: (experience, gold) => _ = SavePoe2Progress(remote, opening.Ticket, experience, gold),
                     gems: Poe2GemsOn ? ticket.Gems : null, onGems: gems => _ = SavePoe2Gems(remote, opening.Ticket, gems), gemTable: Poe2GemTable.Value,
-                    startingGem: Poe2GemsOn, startingUncutGem: Poe2UncutGem, items: ticket.Items, onItems: items => _ = SavePoe2Items(remote, opening.Ticket, items),
+                    startingGem: Poe2GemsOn, startingUncutGem: Poe2UncutGem, items: ticket.Items, onItems: items => inventorySaves.Save(items),
                     startingFlasks: Poe2FlasksOn,
                     skillSlots: ticket.SkillSlots, onSkillSlots: slots => _ = SavePoe2SkillSlots(remote, opening.Ticket, slots),
                     weaponSet: ticket.WeaponSet, onWeaponSet: set => _ = SavePoe2WeaponSet(remote, opening.Ticket, set),
@@ -228,7 +235,7 @@ partial class Program
                         Console.WriteLine($"[gateway] {remote} checkpoint {list[^1]} of area 0x{area:x4} activated ({list.Count} lit)");
                         _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
                     },
-                    stash: ticket.Stash, onStashMove: (items, stash) => _ = SavePoe2ItemsAndStash(remote, opening.Ticket, items, stash),
+                    stash: ticket.Stash, onStashMove: (items, stash) => inventorySaves.Save(items, stash),
                     stashFolders: ticket.StashFolders, onStashFolders: folders => _ = SavePoe2StashFolders(remote, opening.Ticket, folders),
                     stashTabs: ticket.StashTabs, onStashTabs: (tabs, points) => _ = SavePoe2StashTabs(remote, opening.Ticket, tabs, points),
                     chests: chests, openedChests: Poe2OpenedChests.GetValueOrDefault(Poe2ChestKey(area, instance)),
@@ -288,7 +295,7 @@ partial class Program
                 // Auth ("set_guild"; the guild stash with the inventory in "set_items").
                 session.SetUpGuild(Poe2GuildsOn, ticket.Account ?? ticket.Character, ticket.Guild, ticket.GuildStash,
                     guild => _ = SavePoe2Guild(remote, opening.Ticket, guild),
-                    (items, stash, guildStash) => _ = SavePoe2ItemsAndGuildStash(remote, opening.Ticket, items, stash, guildStash),
+                    inventorySaves.Save,
                     Poe2GuildLeaderType);
                 session.GuildLog = line => Console.WriteLine($"[gateway] {remote} guild: {line}");
                 if (Poe2MtxTable.Value.Count == 0)
@@ -316,6 +323,7 @@ partial class Program
                     var messages = InstanceSessionPoe2.Split(unread, out int rest, Poe2Ids);
                     foreach (var message in messages)
                     {
+                        if (transferred) continue;
                         bool wasInWorld = session.InWorld;
                         // One bad message must cost that message only: a session bug used to take the whole
                         // connection down (and with it the client) mid-session. A dead socket still ends the read loop.
@@ -330,7 +338,7 @@ partial class Program
                         }
                         if (!wasInWorld && session.InWorld)
                         {
-                            _ = RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
+                            frames = RunPoe2Frames(Send, () => session.Tick(clock.Elapsed.TotalSeconds), closed.Token);
                             if (tour is not null)
                                 _ = RunPoe2TourStop(remote, tour, area, seed, session, Send, s => tourSeed = s, closed.Token);
                         }
@@ -340,6 +348,7 @@ partial class Program
                         && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
                     {
                         transferred = true;
+                        if (!await inventorySaves.Drain()) { reason = "inventory save failed"; break; }
                         await TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send,
                             seed: tourSeed);
                     }
@@ -373,6 +382,8 @@ partial class Program
         finally
         {
             closed.Cancel();
+            await frames;
+            if (inventorySaves is not null && !await inventorySaves.Drain()) reason = "inventory save failed";
             Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
         }
     }
@@ -465,22 +476,6 @@ partial class Program
         if (!saved.Ok) Console.WriteLine($"[gateway] {remote} weapon set not saved: {saved.Error ?? "no answer"}");
     }
 
-    // The whole inventory goes to Auth ("set_items") after each change (wave 31).
-    static async Task SavePoe2Items(string remote, uint ticket, IReadOnlyList<SavedItem> items)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_items", Ticket = ticket, Items = [.. items] });
-        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} {items.Count} items not saved: {saved.Error ?? "no answer"}");
-    }
-
-    // A move into or out of the stash: the inventory and the account's stash go to Auth in one "set_items", which saves
-    // both in one transaction (wave 47).
-    static async Task SavePoe2ItemsAndStash(string remote, uint ticket, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_items", Ticket = ticket, Items = [.. items], Stash = [.. stash] });
-        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {items.Count} items and {stash.Count} stash items saved"
-            : $"[gateway] {remote} {items.Count} items and {stash.Count} stash items not saved: {saved.Error ?? "no answer"}");
-    }
-
     // The account's whole list of stash folders goes to Auth ("set_stash_folders") at each change (wave 53).
     static async Task SavePoe2StashFolders(string remote, uint ticket, IReadOnlyList<SavedStashFolder> folders)
     {
@@ -514,19 +509,6 @@ partial class Program
         var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_guild", Ticket = ticket, Guild = guild });
         Console.WriteLine(saved.Ok ? $"[gateway] {remote} guild {(guild is null ? "removed" : $"{guild.Name} <{guild.Tag}>, {guild.Points} points")} saved"
             : $"[gateway] {remote} guild not saved: {saved.Error ?? "no answer"}");
-    }
-
-    // A move into or out of the guild stash: the inventory, the guild stash (and the personal stash when it changed too)
-    // in one "set_items".
-    static async Task SavePoe2ItemsAndGuildStash(string remote, uint ticket, IReadOnlyList<SavedItem> items,
-        IReadOnlyList<SavedItem>? stash, IReadOnlyList<SavedItem> guildStash)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest
-        {
-            Op = "set_items", Ticket = ticket, Items = [.. items], Stash = stash is null ? null : [.. stash], GuildStash = [.. guildStash],
-        });
-        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {items.Count} items and {guildStash.Count} guild stash items saved"
-            : $"[gateway] {remote} {items.Count} items and {guildStash.Count} guild stash items not saved: {saved.Error ?? "no answer"}");
     }
 
     static readonly Lazy<Poe2Microtransactions> Poe2MtxTable = new(() => Poe2Microtransactions.Load());

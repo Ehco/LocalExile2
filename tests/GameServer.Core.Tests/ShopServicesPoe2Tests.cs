@@ -124,6 +124,25 @@ public class ShopServicesPoe2Tests
     }
 
     [Fact]
+    public void A_poe2_slot_does_not_raise_the_poe1_list_or_creation_limit()
+    {
+        var accounts = new AccountService(new JsonAccountStore(), maxCharacters: 1);
+        var account = accounts.Register("shared", "pw1234").Value!;
+        Assert.True(accounts.CreateCharacter(account.Id, "Wanderer", CharacterClass.Witch).Ok);
+        Assert.True(accounts.SetCharacterSlots("Wanderer", 1, 70).Ok);
+
+        var poe1 = new LoginServerSession(accounts);
+        poe1.Handle(new AccountLogin(2, "shared", new byte[32], AccountService.ClientPasswordDigest("pw1234"),
+            new byte[32], false, false, 0x40, 0));
+        var list = Assert.IsType<List15>(Assert.Single(poe1.Handle(new EmptyMessage(0x18))));
+        Assert.Single(list.Entries);
+        Assert.Equal(1, list.B29);
+        var result = Assert.Single(poe1.Handle(new CreateCharacter("Second", "Standard", 0, 0, "DexDefault", new byte[32])));
+        Assert.Equal(LoginServerSession.ResultTooManyCharacters, Assert.IsType<CreateCharacterResult>(result).Result);
+        Assert.Single(accounts.Characters(account.Id));
+    }
+
+    [Fact]
     public void Bought_slots_raise_the_accounts_limit_and_the_character_lists_slot_count()
     {
         var accounts = new AccountService(new JsonAccountStore(), maxCharacters: 2);
@@ -131,7 +150,8 @@ public class ShopServicesPoe2Tests
         RoundTrip(session, SteamLogin);
         var id = session.Account!.Id;
         Assert.True(accounts.CreateCharacter(id, "Second", CharacterClass.Ranger).Ok);
-        Assert.Equal(AuthError.LimitReached, accounts.CreateCharacter(id, "Third", CharacterClass.Ranger).Error);
+        var create = new CreateCharacterPoe2("Third", "Standard", 0, 0, 0, "DexIntFourBDefault", new byte[32]);
+        Assert.Equal(LoginServerSession.ResultTooManyCharacters, Assert.IsType<CreateCharacterResultPoe2>(Assert.Single(RoundTrip(session, create))).Result);
         Assert.Equal(2, Assert.IsType<CharacterListPoe2>(Assert.Single(RoundTrip(session, new U32Message(0x18, 0)))).B29);
 
         Assert.True(accounts.SetCharacterSlots("Wanderer", 1, 70).Ok);
@@ -139,7 +159,7 @@ public class ShopServicesPoe2Tests
         Assert.Equal(3, accounts.MaxCharactersOf(id));
         Assert.Equal(70u, accounts.GetAccount(id)!.Poe2ShopPoints);
         Assert.Equal(3, Assert.IsType<CharacterListPoe2>(Assert.Single(RoundTrip(session, new U32Message(0x18, 0)))).B29);
-        Assert.True(accounts.CreateCharacter(id, "Third", CharacterClass.Ranger).Ok);
+        Assert.Equal(LoginServerSession.ResultOk, Assert.IsType<CreateCharacterResultPoe2>(RoundTrip(session, create)[1]).Result);
         // At most 255 slots in all, the most 0x15's byte and the client's TooManyCharacterSlots allow.
         Assert.True(accounts.SetCharacterSlots("Wanderer", 1000, 0).Ok);
         Assert.Equal(253, accounts.GetAccount(id)!.Poe2CharacterSlots);
