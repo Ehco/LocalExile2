@@ -244,7 +244,7 @@ static class Gate
         int done = 0;
         var threads = Enumerable.Range(0, Math.Min(jobs, Math.Max(1, tasks.Count))).Select(_ => new Thread(() =>
         {
-            var psi = new ProcessStartInfo("dotnet", $"\"{dll}\" worker")
+            var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("LE2_DOTNET") ?? "dotnet", $"\"{dll}\" worker")
             {
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
                 StandardOutputEncoding = System.Text.Encoding.UTF8,

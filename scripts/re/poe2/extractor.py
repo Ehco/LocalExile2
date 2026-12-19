@@ -51,7 +51,7 @@ def dump(bundles, cache, paths):
         out = []
         # Batches: Windows refuses a command line over 32 k characters.
         for i in range(0, len(paths), 300):
-            cmd = ["dotnet", "run", "--project", os.path.join(HERE, "steamdump"), "-c", "Release", "--", bundles, cache] + paths[i:i + 300]
+            cmd = [os.environ.get("LE2_DOTNET", "dotnet"), "run", "--project", os.path.join(HERE, "steamdump"), "-c", "Release", "--", bundles, cache] + paths[i:i + 300]
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode:
                 raise SystemExit(f"steamdump failed ({r.returncode}): {r.stdout[-2000:]}{r.stderr[-2000:]}")
