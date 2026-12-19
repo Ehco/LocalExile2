@@ -103,7 +103,25 @@ to camp with 18 XP. The simulated character finished the fight with 86 of 100 li
 skipped the Rotten Wolf variant with a Preload component. This run produced 99 monsters from 133 pack members.
 
 These are server checks. A live graphical 1.0 client session on Steam build 27491293 verified login, the character
-list and Clearfell Encampment load on 2026-12-19; movement, combat and quest progression live remain unverified.
+list and Clearfell Encampment load on 2026-12-19. A second session (2026-12-19/20, a Ranger, client sha256
+`e2631a38…`) verified:
+
+- **Renly's reward.** A pick in the reward window (S→C `0xa8`) is C→S wire `0xb6`, one of the two ids 1.0 inserted
+  before the buy, with the buy's 16-byte layout. `Poe2WireIds.Client100` maps it to `InstanceNpcsPoe2.RewardPickId`,
+  which only claims a reward. Before, the id had no number and the pick did nothing.
+- **Movement.** The client plays in lockstep on localhost and sends only the direction. `patch_position.py` now knows
+  the 1.0 client (network mode at `+0x68c`, cell at `+0x44c`): the moves carry the cell and the echo no longer pulls
+  the player back. Its `action-never` site drops the 46-cell rule for a `0x1c8` from-cell too, since the estimate
+  between moves can be 50 or more cells off while a skill plays. The server also keeps the walk going through a 1.0
+  skill with UsableWhileMoving (the bow attacks): the client walks on through them.
+- **The weapon stance.** In lockstep the Actor's stance listener (`0x142224b40`) returns at once for a server object,
+  so the player kept stance "default" after the first area: bow skills played a melee swing with no arrow
+  (`PeekCombo failed! [ stance: default ]`). `patch_position.py`'s `stance` site lets it run.
+- **Equipment changes.** The Actor update's skill-change bit is `0x04` on 1.0 (`0x08` on 0.5.5); `0x08` now opens
+  a list of MinionType entries, and the client crashed reading a skill change as one (`0x1402b0811`, a weapon put
+  back on).
+
+Poisonburst Arrow still flies as a plain arrow: its burst and poison are not built.
 
 ## Before a playable release
 

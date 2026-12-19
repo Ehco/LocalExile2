@@ -155,8 +155,12 @@ public static class InstanceGemsPoe2
     public const byte ActorComponent = 9;   // PlayerClass is 7 and Inventories 8 (InstanceEquipmentPoe2.InventoriesComponent)
 
     /// <summary>The Actor update's flags byte bit that brings a skill change (0x142149510: on an update, f0 bit 3 reads
-    /// 0x14218b780; on create the whole list 0x14218a9d0 follows the byte whatever the flags).</summary>
-    public const byte ActorHasSkills = 0x08;
+    /// 0x14218b780; on create the whole list 0x14218a9d0 follows the byte whatever the flags). On 1.0 the change is bit 2
+    /// (the Actor's update 0x142532410: bit 2 → 0x142576980, u8 added, u8 removed, the records, the ids and the same
+    /// three trailing counts), and bit 3 reads a new list (0x14252bdb0: u32, u32, u16 n × 0x1c-byte entries) whose
+    /// entries name MinionType rows: the 0.5.5 bit read a skill change as that list and the client crashed on a
+    /// MinionType row it lacked (0x1402b0811, live 2026-12-20, the bow taken off and put back on).</summary>
+    public static byte ActorHasSkills => Poe2Build.Is100 ? (byte)0x04 : (byte)0x08;
 
     /// <summary>
     /// S→C 0x2f9 to the Actor component: the flags byte with <see cref="ActorHasSkills"/>, then the skill change. On build
