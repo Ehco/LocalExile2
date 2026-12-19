@@ -22,13 +22,13 @@ The [1.0 guide](Agents/docs/poe2-1.0.md) covers the build, data generation and o
 The [older handoff](HANDOFF-POE2.md) preserves the 0.5.5 setup notes.
 
 ## About the project
-A local, from-scratch server for the **Path of Exile 2** Steam client. It is the PoE2 fork of
-[LocalExile](https://github.com/LocalExile/LocalExile), which serves Path of Exile 1: the crypto, the GGPK/bundle/`.dat`
-readers, the account store and most of the test suite are shared, and everything that differs per game sits behind the
-`Poe2` suffix (`*Poe2.cs`) or a `Game_CLIENT=poe2` branch. Written in C# (.NET 10) to serve the client's own network
-protocol. You play on your own machine against servers running on 127.0.0.1.
+A local, from-scratch server for the **Path of Exile 2** Steam client, written in C# (.NET 10) to serve the client's
+own network protocol. You play on your own machine against servers running on 127.0.0.1.
 
-This project is not affiliated with or endorsed by Grinding Gear Games, nor by the upstream LocalExile project — the fork above is code lineage only. It contains **no game files, keys or game data**.
+LocalExile2 is based on the [LocalExile](https://github.com/LocalExile/LocalExile) project — credit to its
+authors and contributors for the work this builds on. It is an independent project and is not affiliated with LocalExile.
+
+This project is not affiliated with or endorsed by Grinding Gear Games or by the LocalExile project. It contains **no game files, keys or game data**.
 You need your own installed copy of the client, and everything the servers need is generated locally from it.
 
 ## Contributors
@@ -154,5 +154,5 @@ The rules for working here (line endings, what never goes in git, one wave per c
 People and AI agents are both welcome. Start with [AGENTS.md](AGENTS.md): the rules, then
 [HANDOFF-POE2.md](HANDOFF-POE2.md) (where the PoE2 port stands, how to rebuild a machine),
 [Agents/Status.md](Agents/Status.md) (what works) and [Agents/Roadmap.md](Agents/Roadmap.md) (what to build next).
-[Agents/docs/](Agents/docs/README.md) is the PoE1 protocol reference and still describes PoE1's client; PoE2's
-differences are in [PORTING-POE2.md](PORTING-POE2.md).
+[Agents/docs/](Agents/docs/README.md) is the protocol reference; PoE2's differences are in
+[PORTING-POE2.md](PORTING-POE2.md).
