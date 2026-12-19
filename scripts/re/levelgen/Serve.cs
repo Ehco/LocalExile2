@@ -150,7 +150,7 @@ static class Serve
             }
             // Through the shell, hidden: the server inherits none of this process's handles (a caller waiting for its
             // output to close would wait for the server too) and outlives it. It logs to bin/serve/serve.log.
-            var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("LE2_DOTNET") ?? "dotnet", $"\"{Path.Combine(to, \"levelgen.dll\")}\" serve")
+            var psi = new ProcessStartInfo(Environment.GetEnvironmentVariable("LE2_DOTNET") ?? "dotnet", "\"" + Path.Combine(to, "levelgen.dll") + "\" serve")
             {
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
