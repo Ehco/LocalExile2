@@ -169,10 +169,21 @@ public sealed partial class InstanceSessionPoe2
     // can_perform_skill_while_moving (the client reads the action's stats, 0x141980e30, from the record). None does yet:
     // live, a held Chaos Bolt (empty record stats) kept the player still with a direction key held (18:14:34.711-35.445,
     // 0.73 s, no cell moved; 18:16:01.477-02.257; 17:08:41.368-41.725), where the flag would have walked it at -70 %.
+    // The 1.0 client walks on through a skill with the ActiveSkillTypes UsableWhileMoving whatever the record's stats
+    // (live 2026-12-20, a Ranger with a bow: the basic attack and Lightning Arrow, a direction held, the cell went on
+    // at ~21 cells/s through each action; the estimate held still, so the next 0x1c8 from-cell put the player 35-51
+    // cells back).
     private bool ClientWalksDuring(uint skillId) =>
-        _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.Stats is { } stats
-        && stats.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0)
-        && !stats.Any(st => st.Key == CannotPerformSkillsWhileMovingKey && st.Value != 0);
+        (_player.Skills?.FirstOrDefault(s => s.Id == skillId)?.Stats is { } stats
+            && stats.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0)
+            && !stats.Any(st => st.Key == CannotPerformSkillsWhileMovingKey && st.Value != 0))
+        || (Poe2Build.Is100 && UsableWhileMoving(skillId));
+
+    // Whether a skill has UsableWhileMoving: a gem's effect types; the weapon's basic attack when it shoots (the bow and
+    // crossbow attacks, MeleeBowPlayer and its kin, all have the type; a melee basic attack does not).
+    private bool UsableWhileMoving(uint skillId) =>
+        GemOf(skillId) is { } g ? g.Gem.Effect.Is("UsableWhileMoving")
+        : skillId == Poe2StartingSkills.WeaponAttackId && MainHand?.Attack is { Projectile: true };
 
     // Each 0x1c8 the server starts for the player: in lockstep the client plays it from its from-cell (StartAction
     // 0x141e4d4d0 stores the cell at Actor +0x3bc; when the action is promoted, 0x141e50030 puts the player there whenever
