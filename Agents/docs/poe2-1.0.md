@@ -102,8 +102,8 @@ walked to Clearfell, defeated a level-two monster in five attacks, collected fou
 to camp with 18 XP. The simulated character finished the fight with 86 of 100 life. The default monster filter
 skipped the Rotten Wolf variant with a Preload component. This run produced 99 monsters from 133 pack members.
 
-These are server checks. A live 1.0 graphical client session, rendering, input latency and quest progression remain
-unverified.
+These are server checks. A live graphical 1.0 client session on Steam build 27491293 verified login, the character
+list and Clearfell Encampment load on 2026-12-19; movement, combat and quest progression live remain unverified.
 
 ## Before a playable release
 
