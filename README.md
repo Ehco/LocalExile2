@@ -10,6 +10,8 @@ remains unverified. The older client instructions below refer to 0.5.5.
 ## Important Notice
 It's important to note that LocalExile2 is not an official Grinding Gear Games product, and it is not affiliated with or endorsed by Path of Exile 2 or Grinding Gear Games. LocalExile2 does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
 
+LocalExile2 is an independent project: it is not affiliated with, endorsed by, or maintained by the upstream [LocalExile](https://github.com/LocalExile/LocalExile) project for Path of Exile 1, and that project does not support or track PoE2.
+
 This project is for fun and education only. It is intended for local-gameplay with no internet much like MMO Solutions (TrinityCore, AzerothCore, MangOS).
 People contribute to this project with help from Claude Opus 5.5. Pull requests are welcome. I'm running only on two pro subs
 and Im broke and unemployed, so help out folks.
@@ -26,7 +28,7 @@ readers, the account store and most of the test suite are shared, and everything
 `Poe2` suffix (`*Poe2.cs`) or a `Game_CLIENT=poe2` branch. Written in C# (.NET 10) to serve the client's own network
 protocol. You play on your own machine against servers running on 127.0.0.1.
 
-This project is not affiliated with or endorsed by Grinding Gear Games. It contains **no game files, keys or game data**.
+This project is not affiliated with or endorsed by Grinding Gear Games, nor by the upstream LocalExile project — the fork above is code lineage only. It contains **no game files, keys or game data**.
 You need your own installed copy of the client, and everything the servers need is generated locally from it.
 
 ## Contributors
