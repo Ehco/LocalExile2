@@ -202,9 +202,23 @@ public static class InstanceNpcsPoe2
     /// y (clamped to 0xff), u8, u8 flags (bit 0, bit 1), compact uint (+0x20, 0x1408752b0). Taken to be the buy from its
     /// layout alone: to verify live (a click on a shop item, then a click on the inventory).
     /// </summary>
-    public static Buy? ReadBuy(ReadOnlySpan<byte> m)
+    public static Buy? ReadBuy(ReadOnlySpan<byte> m) => ReadBuyLayout(m, BuyId);
+
+    /// <summary>
+    /// The code's number for a PoE2 1.0 message that has none in 0.5.5e: wire 0xb6, one of the two ids 1.0 inserted
+    /// before the buy (<see cref="Poe2WireIds.Client100"/>). Live on 1.0 (2026-12-19) a click on a choice of Renly's
+    /// reward window (S→C 0xa8) sent it, 16 bytes, while the window was open; nothing else sent it. It is taken to
+    /// carry the buy's layout (<see cref="ReadBuy"/>, the same 16 bytes with a one-byte compact int), and is only ever a
+    /// reward pick: never a shop purchase. Outside the 0.5.5e id space, so no build sends it under this number.
+    /// </summary>
+    public const ushort RewardPickId = 0xfe01;
+
+    /// <summary>C→S wire 0xb6 on 1.0 (<see cref="RewardPickId"/>): the reward window's choice placed into a cell.</summary>
+    public static Buy? ReadRewardPick(ReadOnlySpan<byte> m) => ReadBuyLayout(m, RewardPickId);
+
+    private static Buy? ReadBuyLayout(ReadOnlySpan<byte> m, ushort id)
     {
-        if (BuyLength(m) is not int n || n != m.Length || m[0] != 0 || m[1] != BuyId) return null;
+        if (BuyLength(m) is not int n || n != m.Length || (m[0] << 8 | m[1]) != id) return null;
         var r = new LoginReader(m[3..]);
         uint item = r.U32(), inventory = r.U32();
         byte x = r.U8(), y = r.U8(), u8 = r.U8(), flags = r.U8();
