@@ -47,8 +47,8 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
   1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
   data/poe2/chests.json with their models; the Gateway takes them from there.
 - The components: ot_components.py's merge of the .ot chain, as server_objects.py, up to the client's "read" count. Preload
-  is left out: its .ot type's builder (slot 19) is `ret 0` on build 26744644, so the client builds no Preload component and
-  it has no place in the creation data or in the component indexes (MonsterObjectPoe2, wave 75).
+  is kept: it carries no creation data, and the 1.0 client gives it a component index (0.5.5's builds none; the server
+  leaves it out of the indexes there, MonsterObjectPoe2.NotBuilt).
 - "talk": an NPC's NPCTalk rows, by the NPCs row whose Id or Metadata is the type (UnaGrimTangleSummon's row Id is
   Metadata/NPC/Four_Act1/UnaGrimTangleSummon, its Metadata the Monsters/NPC type); each option as server_objects.py's
   talk_option writes it ("sets", "voiced").
@@ -104,7 +104,7 @@ LEFT_OUT = {
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoor": "nothing in build 26744644 places it",
 }
 WRITABLE = {"Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", "MinimapIcon", "Stats", "Pathfinding",
-            "Transitionable", "StateMachine", "Functions", "ControlZone"}
+            "Transitionable", "StateMachine", "Functions", "ControlZone", "Preload"}
 
 
 def main():
@@ -133,7 +133,7 @@ def main():
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
             continue
-        components = [c for c in m["components"][:m["read"]] if c != "Preload"]
+        components = m["components"][:m["read"]]
         unknown = [c for c in components if c not in WRITABLE]
         if unknown:
             print(f"{t}: left out (components {unknown})", file=sys.stderr)

@@ -57,6 +57,20 @@ public class Poe2WorldMapTests
     [InlineData(-25, -71, 0)]
     public void CompassCodes(int dx, int dy, int code) => Assert.Equal(code, Poe2WorldMap.Code(dx, dy));
 
+    /// <summary>0x142403400 (1.0): a direction 8 takes the free code nearest to the neighbour's place on the ring N, NE,
+    /// E, SE, S, SW, W, NW (the first on a tie), avoiding the codes chosen and then those of other slots; the first town
+    /// takes only the straight ones.</summary>
+    [Theory]
+    [InlineData(3, false, new byte[0], new byte[0], 5)]
+    [InlineData(3, false, new byte[0], new byte[] { 5 }, 1)]
+    [InlineData(3, false, new byte[] { 5 }, new byte[0], 1)]
+    [InlineData(3, true, new byte[0], new byte[0], 1)]
+    [InlineData(3, true, new byte[0], new byte[] { 1 }, 0)]
+    [InlineData(7, false, new byte[0], new byte[] { 0, 1, 2, 3, 4, 5, 6, 7 }, 7)]
+    [InlineData(7, true, new byte[0], new byte[] { 0, 1, 2, 3, 4, 5, 6, 7 }, 3)]
+    public void FreeCodes(int place, bool town, byte[] taken, byte[] chosen, int code) =>
+        Assert.Equal(code, Poe2WorldMap.FreeCode(taken.ToHashSet(), place, town, chosen.ToHashSet()));
+
     /// <summary>0x141fb51b0's filters on the traces' picks: Clearfell's codes (town S, Mud Burrow N, Grelwood W) fit
     /// felling_S_N_W unturned; the Grelwood's (Clearfell E, Red Vale W, Grim Tangle W, Kalguur NE) fit oldforest_S_N
     /// turned by 1 only once its two 8s count as any (the second pass).</summary>

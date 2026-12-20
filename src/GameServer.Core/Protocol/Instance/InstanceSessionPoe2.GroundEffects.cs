@@ -288,7 +288,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!GroundEffectsEnabled || !SpellGroundHooks.TryGetValue(c.Def.EffectId, out var hook)) return;
         // A channel let go before its release does nothing (SpellReleaseAt).
-        if (Poe2SpellKeys.Channels.Contains(c.Def.EffectId) && _spellChannel?.SkillId != c.SkillId) return;
+        if (IsChannel(c.Def) && _spellChannel?.SkillId != c.SkillId) return;
         var part = hook.Part is { } id ? c.Def.Parts.FirstOrDefault(p => p.Id == id) ?? c.Def.First : c.Def.First;
         int units = part.Stat(hook.RadiusStat) is int r and > 0 ? r : c.Def.First.Stat(hook.RadiusStat, c.Def.First.Radius);
         int ms = part.Stat(hook.DurationStat) is int d and > 0 ? d : c.Def.First.Stat(hook.DurationStat);

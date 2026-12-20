@@ -78,6 +78,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mud Burrow and the Grelwood at seed 1 tile for tile, with the same tile hash, walk grid and objects as the live
   client's traces and captures; exits set into cliffs are taken from the nearest walkable cell.
   The generation recorder (`poe2_walkmap.py` with `poe2-gentrace.js`) traced them live.
+  On 1.0 (build 27491293), with its rewritten world-map step, the camp, Clearfell and the Grelwood at seed 1 have the
+  client's tile hash (compared offline with the client's log).
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 79 and Agents/docs/re/011-level-generation.md.
 
 ## Partly working
@@ -175,6 +177,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0xd0`) or a Portal Scroll casts BasicTownPortal and opens a MultiplexPortal beside the player, listed in S→C `0xb2`,
   to the act's town; the town shows the portal back at its TownPortal marker; both ways travel, the way back into the
   same instance at the portal, which then closes. One portal per character, none from a town.
+  On 1.0 the portal object has its own component order and six shared states (`PortalObjectPoe2`):
+  the client counts the `//` comment after PortalBase's last state as a state of its own.
   Every C→S message of the live logs is named and framed; client error reports are logged, Exit to Character
   Selection closes the connection, and flasks refill in town.
   Every S→C message the server builds matches its client reader; the passive tree's alternative Choose / Confirm are

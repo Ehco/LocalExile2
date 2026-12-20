@@ -171,7 +171,7 @@ logs for each stage, and a private `data/` tree. Use `--stage` for a specific ne
 is rejected. Nothing is installed over active data. Only use output from a completed run with `partial` set to
 `false`. Keep the generated files out of Git.
 
-On Steam build **27353744**, all 17 steps completed and produced 21 JSON files, including 52 server-object types.
+On Steam build **27353744**, the first 17 steps completed and produced 21 JSON files, including 52 server-object types.
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
 Selecting the older variant on the new build prevented Clearfell Encampment from generating.
 

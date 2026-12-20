@@ -24,7 +24,7 @@ public class RewardPickPoe2Tests
     }
 
     [Fact]
-    public void One_point_zero_reward_pick_cannot_buy_a_shop_line_that_reuses_the_choice_id()
+    public void One_point_zero_pick_claims_the_reward_then_buys_from_the_vendor_window()
     {
         const string renly = "Metadata/NPC/Four_Act1/Renly", gem = "Metadata/Items/Gems/SkillGemUncutQuest1",
             scroll = "Metadata/Items/Currency/CurrencyIdentification";
@@ -61,15 +61,13 @@ public class RewardPickPoe2Tests
         Assert.Empty(session.RewardChoices);
         Assert.Contains(InstanceNpcsPoe2.Talk(0), claimed);
 
-        // The same item id now names a real, affordable shop line. A delayed reward click must be a no-op.
+        // The same id now names a shop line. With no reward open, 0xb6 is a buy: the 1.0 vendor window sends it
+        // (live 2026-12-20). Without the window open it buys nothing.
+        Assert.Empty(session.Handle(pick, 6));
         TalkToRenly(session, 6);
         session.Handle(Convert.FromHexString("00A10015"), 10);
         Assert.Equal(id, Assert.Single(session.ShopItems));
-        Assert.Empty(session.Handle(pick, 11));
-        Assert.Single(session.MainInventory);
-        Assert.Equal(100u, session.Gold);
-
-        session.Handle(Place(0xb8, id), 12);
+        Assert.NotEmpty(session.Handle(pick, 11));
         Assert.Equal(75u, session.Gold);
         Assert.Contains(session.MainInventory, item => item.Item.TypeHash == types[scroll].Hash);
     }

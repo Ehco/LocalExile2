@@ -52,7 +52,13 @@ public sealed partial class InstanceSessionPoe2
 
     private static bool SpellFlag(SpellCast c, SpellPayload part, string name) => part.Has(name) || c.Def.First.Has(name);
 
-    private IEnumerable<byte[]> SpellApplyAilments(SpellCast c, SpellPayload part, int i, IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now)
+    private IEnumerable<byte[]> SpellApplyAilments(SpellCast c, SpellPayload part, int i, IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now) =>
+        ApplyHitAilments(c.SkillId, s => SpellStat(c, part, s), f => SpellFlag(c, part, f), ModifiersOf(c.Cast), i, rolled, now, attack: false);
+
+    // The ailments of a player skill's hit, a spell's or an attack's: `stat` and `flag` read the skill's stat set, `mods`
+    // are its supports'.
+    private IEnumerable<byte[]> ApplyHitAilments(uint skillId, Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
+        IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now, bool attack)
     {
         double threshold = SpellMaximumLife(i);
         var a = SpellAilmentOf(i);
@@ -61,48 +67,54 @@ public sealed partial class InstanceSessionPoe2
         int cold = rolled.Where(r => r.Type == Poe2DamageType.Cold).Sum(r => r.Amount);
         int lightning = rolled.Where(r => r.Type == Poe2DamageType.Lightning).Sum(r => r.Amount);
         int fire = rolled.Where(r => r.Type == Poe2DamageType.Fire).Sum(r => r.Amount);
-        if (cold > 0 && !SpellFlag(c, part, "cold_damage_cannot_chill") && !SpellFlag(c, part, "never_freeze_or_chill"))
+        // "Never freeze, shock or ignite" is one flag of some skills.
+        bool none = flag("active_skill_never_freeze_shock_ignite"), canFreeze = !none && !mods.NeverInflicts.Contains(AilmentPoe2.Freeze);
+        if (cold > 0 && !flag("cold_damage_cannot_chill") && !flag("never_freeze_or_chill") && !mods.NeverInflicts.Contains(AilmentPoe2.Chill))
         {
-            double effect = 1 + SpellStat(c, part, "active_skill_chill_effect_+%_final") / 100.0;
+            double effect = (1 + stat("active_skill_chill_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Chill);
             // Wave 104 (Game_POE2_COMBAT_RULES): GameConstants ChillEffectMultiplier × the share, at most ChillMaxEffect.
             double slow = CombatRules ? Poe2CombatRules.ChillEffect(cold, threshold, effect) / 100
                 : Math.Min(ChillMaxSlow, (0.1 + cold / threshold) * effect);
             if (now >= a.ChillUntil || slow >= a.Slow) a.Slow = slow;
             a.ChillUntil = Math.Max(a.ChillUntil, now + ChillSeconds);
-            sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, c.SkillId, values: [-(int)Math.Round(a.Slow * 100)]));
+            sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, skillId, values: [-(int)Math.Round(a.Slow * 100)]));
         }
         // With the stun bar (wave 92) freeze and electrocute build up as the client's bars (InstanceSessionPoe2.StunBar.cs).
         if (StunBar)
         {
-            var (freezeMore, canElectrocute, electrocuteMore) = BarStats(c, part);
-            bool freezes = !SpellFlag(c, part, "never_freeze") && !SpellFlag(c, part, "never_freeze_or_chill");
-            sent.AddRange(BarColdLightning(i, freezes ? cold : 0, lightning, freezeMore, canElectrocute, electrocuteMore, c.SkillId, now));
+            var (freezeMore, canElectrocute, electrocuteMore) = BarStats(stat, flag);
+            bool freezes = canFreeze && !flag("never_freeze") && !flag("never_freeze_or_chill");
+            sent.AddRange(BarColdLightning(i, freezes ? cold : 0, lightning, freezeMore, canElectrocute, electrocuteMore, skillId, now));
         }
-        else if (cold > 0 && !SpellFlag(c, part, "never_freeze") && !SpellFlag(c, part, "never_freeze_or_chill") && now >= a.FrozenUntil)
+        else if (cold > 0 && canFreeze && !flag("never_freeze") && !flag("never_freeze_or_chill") && now >= a.FrozenUntil)
         {
             if (now - a.BuildupAt > FreezeBuildupSeconds) a.Buildup = 0;
-            a.Buildup += cold * (1 + SpellStat(c, part, "active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0);
+            a.Buildup += cold * (1 + stat("active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0);
             a.BuildupAt = now;
             if (a.Buildup >= threshold)
             {
                 a.Buildup = 0;
                 SpellFreeze(i, now + FreezeSeconds);
-                sent.AddRange(ApplyBuff(id, "frozen", FreezeSeconds, now, c.SkillId));
+                sent.AddRange(ApplyBuff(id, "frozen", FreezeSeconds, now, skillId));
             }
         }
-        if (lightning > 0 && !SpellFlag(c, part, "never_shock")
-            && _random.NextDouble() < ShareChance(lightning, threshold, Poe2CombatRules.ShockChanceMultiplier)
-                * (1 + SpellStat(c, part, "active_skill_shock_chance_+%_final") / 100.0))
+        if (lightning > 0 && !none && !flag("never_shock")
+            && _random.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(lightning, threshold, Poe2CombatRules.ShockChanceMultiplier)
+                * (1 + stat("active_skill_shock_chance_+%_final") / 100.0)) / 100)
         {
-            a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, ShockMore * (1 + SpellStat(c, part, "shock_effect_+%") / 100.0));
-            a.ShockUntil = now + ShockSeconds;
-            sent.AddRange(ApplyBuff(id, "shocked", ShockSeconds, now, c.SkillId, values: [(int)Math.Round(a.Shock * 100)]));
+            a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock));
+            double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
+            a.ShockUntil = now + shocks;
+            sent.AddRange(ApplyBuff(id, "shocked", shocks, now, skillId, values: [(int)Math.Round(a.Shock * 100)]));
         }
-        if (fire > 0 && !SpellFlag(c, part, "never_ignite")
-            && _random.NextDouble() < ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier)
-                * (1 + SpellStat(c, part, "active_skill_ignite_chance_+%_final") / 100.0))
-            sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + SpellStat(c, part, "active_skill_ignite_effect_+%_final") / 100.0),
-                now + IgniteSeconds, now, "ignited"));
+        if (fire > 0 && !none && !flag("never_ignite")
+            && (flag("always_ignite") || _random.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Ignite,
+                100 * ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier) * (1 + stat("active_skill_ignite_chance_+%_final") / 100.0)) / 100))
+            sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
+                    * mods.AilmentEffectOf(AilmentPoe2.Ignite),
+                now + IgniteSeconds * (1 + stat("active_skill_ignite_duration_+%_final") / 100.0) * mods.AilmentDurationOf(AilmentPoe2.Ignite), now, "ignited"));
+        sent.AddRange(ApplyPoisonAndBleeding(stat, flag, mods, i, rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => r.Amount),
+            rolled.Where(r => r.Type == Poe2DamageType.Chaos).Sum(r => r.Amount), attack, now));
         return sent;
     }
 

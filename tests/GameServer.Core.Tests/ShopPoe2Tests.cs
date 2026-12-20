@@ -369,6 +369,44 @@ public class ShopPoe2Tests
     }
 
     [Fact]
+    public void The_1_0_pick_message_buys_when_no_reward_window_is_open()
+    {
+        // 1.0 sends the buy as wire 0xb6, the reward pick's id (live 2026-12-20); the session gets it as RewardPickId.
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);
+        byte[] pick = Buy(0x10000, 4, 2);
+        pick[0] = InstanceNpcsPoe2.RewardPickId >> 8;
+        pick[1] = InstanceNpcsPoe2.RewardPickId & 0xff;
+        var lines = new List<string>();
+        session.VendorLog = lines.Add;
+
+        var sent = session.Handle(pick, 2);
+
+        Assert.Equal(["00DE", "00DE", "02DB"], Ids(sent));
+        Assert.Equal(70u, session.Gold);
+        Assert.Equal(LifeFlask.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.Contains("for 30 gold", Assert.Single(lines));
+    }
+
+    static byte[] Chat(string text) =>
+        new GameServer.Core.Protocol.Login.LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();
+
+    [Theory]
+    [InlineData("/gold 1,000", 1100u)]
+    [InlineData("/gold set 5", 5u)]
+    [InlineData("/gold", 100u)]
+    public void The_gold_command_adds_or_sets_the_characters_gold(string line, uint gold)
+    {
+        uint? saved = null;
+        var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _, onProgress: (_, g) => saved = g);
+
+        var sent = session.Handle(Chat(line), 2);
+
+        Assert.Equal(InstancePassivesPoe2.Gold(gold), sent[0]);
+        Assert.Equal(gold, session.Gold);
+        if (line != "/gold") Assert.Equal(gold, saved);
+    }
+
+    [Fact]
     public void A_ctrl_buy_stacks_currency_in_the_main_inventory()
     {
         var session = AtVendor("Metadata/NPC/Four_Act1/Una", out _);

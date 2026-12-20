@@ -68,8 +68,9 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
   The early skills' hit shapes left as ours (PORTING-POE2.md, "The early skills' hit shapes"): the Projectiles row of
   a skill whose row is not named after it (Essence Drain, Stormcaller Arrow, Snipe, Freezing Salvo, the crossbow
   shots: find where the client's skill metadata names it), the grenades' ballistic arc and bounces, Escape Shot's
-  ground arrow, the slams' centres and Rolling Slam's roll, Lightning Spear's split, Stormcaller's bolt, Twister's
-  wander; the attack projectiles still sample their line instead of stepping its cells. First live check: a Spark at
+  ground arrow, the slams' centres and Rolling Slam's roll, Twister's wander;
+  the attack gems' conditional stat sets (gas lit by fire, Snipe's perfect shot, infused uses, marks, combos, Cluster
+  Grenade's minis; the unconditional ones are in `AttackFollowUpsPoe2`), and Crushing Earth's stages; the attack projectiles still sample their line instead of stepping its cells. First live check: a Spark at
   the player's own feet and one at a monster in melee range (`Game_POE2_OWN_CELL_AIM`).
 - **Done when:** ground effects draw on the client, the skill bar shows cooldowns and charges, buffs end on screen,
   and persistent skills toggle as in the official game.

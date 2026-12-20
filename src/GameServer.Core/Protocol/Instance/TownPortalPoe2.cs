@@ -92,11 +92,22 @@ public static class TownPortalPoe2
 /// 3 Map Device, 4 Map Return, 5 Camp Teleport (label "Portal to {area} - {owner}" with portal_owner), 6 Return To Parent
 /// Area, 7 Return To Child Area. The Transitionable reader <c>0x1421908e0</c>: u8, low 7 bits the state (1 created
 /// untransitioned, as PoE1's portal: <see cref="TownPortalPoe2.List"/> gives it its area and draws it).
+/// <para>1.0's PortalBase.ot has another order (Positioned, BaseEvents, Animated, StateMachine, Functions, Portal,
+/// Transitionable, MinimapIcon, InteractionAction) and its states: portal, map_device_index -1, map_device_large,
+/// is_interactable (1 renders it and makes it clickable), portal_state (<see cref="Look"/>), and a sixth one. The client
+/// splits define_shared_state at each ';' without dropping the '//' comments inside the string, so the comment after
+/// "portal_state = 0;" is a state of its own: five failed with "Number of shared states is different on client and
+/// server! Delta: 255" (the StateMachine reader <c>0x142108b10</c> takes one value per shared state, then wants the
+/// count sent used up; Delta is the count sent less the client's). PortalBase is the only type with a comment after its
+/// last state. The 0.5.5 blob made the 1.0 client fail with "Buffer Underflow" (live 2026-12-20). Portal's reader there
+/// is <c>0x1420ecc60</c>.</para>
 /// </summary>
 public sealed record PortalObjectPoe2(int GridX, int GridY, byte PortalType = PortalObjectPoe2.PlayerPortal, float Rotation = 0,
-    byte Transition = 1)
+    byte Transition = 1, byte Look = PortalObjectPoe2.Standing)
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/MultiplexPortal";
+    /// <summary>1.0's portal_state: 1 plays the opening (its end moves it to 2), 2 stands open.</summary>
+    public const byte Opening = 1, Standing = 2;
     public const byte PlayerPortal = 1, TownPortal = 2, CampTeleport = 5;
 
     public byte[] Blob()
@@ -105,10 +116,13 @@ public sealed record PortalObjectPoe2(int GridX, int GridY, byte PortalType = Po
         w.U8(0x02);         // object flags: in the wake zone
         w.U8(0);            // base data entry count
         w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0);       // Positioned (the PoE2 17 bytes)
-        // BaseEvents: no data. StateMachine: 4 shared states, no timers, each a compact value and u8 0x02 (kept).
-        w.U8(4).U8(0);
-        foreach (int v in new[] { 1, PortalType, -1, 0 }) w.CompactI(v).U8(0x02);
-        w.U8(0);            // Animated: the type's portal2.ao
+        // BaseEvents and Functions: no data. StateMachine: the shared states, no timers, each a compact value and u8 0x02
+        // (kept).
+        int[] states = Poe2Build.Is100 ? [PortalType, -1, 0, 1, Look, 0] : [1, PortalType, -1, 0];
+        if (Poe2Build.Is100) w.U8(0);    // Animated: the type's portal2.ao
+        w.U8((byte)states.Length).U8(0);
+        foreach (int v in states) w.CompactI(v).U8(0x02);
+        if (!Poe2Build.Is100) w.U8(0);   // Animated
         w.U8(PortalType);   // Portal
         w.U8((byte)(Transition & 0x7f));   // Transitionable
         w.U8(0x02);         // MinimapIcon: shown

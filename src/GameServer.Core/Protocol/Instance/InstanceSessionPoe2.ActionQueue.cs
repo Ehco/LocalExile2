@@ -90,9 +90,8 @@ public sealed partial class InstanceSessionPoe2
     {
         double end = Math.Max(now, _attackFreeAt);
         var (start, seconds) = _actionTiming is { } t && t.SkillId == skillId ? (t.Start, t.Seconds) : (now, end - now);
-        // The roll keeps its own clock (InstanceSessionPoe2.Dodge.cs): its 1 s clip, from its start (a roll pressed in
-        // the last 100 ms of one starts at its end).
-        if (skillId == Poe2StartingSkills.DodgeRollId && (_nextRoll ?? _roll) is { } roll)
+        // The roll keeps its own clock (InstanceSessionPoe2.Dodge.cs): its 1 s clip, from its start.
+        if (skillId == Poe2StartingSkills.DodgeRollId && _roll is { } roll)
             (start, end, seconds) = (roll.Start, roll.End, DodgeRollSeconds);
         _actionTiming = null;
         _playerAction = new(skillId, start, end, seconds);

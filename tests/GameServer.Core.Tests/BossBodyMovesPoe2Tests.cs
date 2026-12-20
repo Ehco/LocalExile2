@@ -242,6 +242,29 @@ public class BossBodyMovesPoe2Tests
     }
 
     [Fact]
+    public void The_Devourer_starts_his_fight_for_a_player_in_the_middle_of_his_arena_and_burrows_to_them()
+    {
+        // boss.arm: he waits 76 cells from the arena's middle, and he cannot walk.
+        const string devourer = Act1BossScripts.Devourer;
+        var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(devourer, 169, Melee
+            + ",{\"effect\":6904,\"id\":\"MudBurrowerEpicBurrowNoRetarget\",\"active\":\"teleport\",\"castMs\":4500,\"levels\":[[1,0,0]],\"animation\":\"Teleport\",\"cooldownMs\":14000}") + "]}");
+        const string ao = "Metadata/Monsters/MudBurrower/MudBurrowerHead.ao";
+        var clips = new Poe2AnimationClips(
+            new() { [devourer] = Variety(ao, ("Teleport", "submerge_emerge_01")) },
+            new() { [ao] = new(null, new() { ["submerge_emerge_01"] = new(4500, new() { ["contact"] = [1200], ["geotrigger"] = [3000] }) }) },
+            []);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 500000, Skills: WarriorSkills),
+            monsters: [Monster(table, devourer, 1, 276, 100000)], random: new Random(3)) { BossTable = table, AnimationClips = clips };
+        session.OverrideBoss(devourer, Act1BossScripts.DevourerScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        Run(session, 0, 0.5);
+        Assert.True(session.BossFighting(0));
+        Run(session, 0.51, 10);
+        Assert.Equal((200, 200), session.MonsterCell(0, 10));
+    }
+
+    [Fact]
     public void The_King_in_the_Mists_teleports_away_by_the_skills_additional_distance()
     {
         var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(Act1BossScripts.KingInTheMists, 1754,

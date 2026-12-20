@@ -615,8 +615,12 @@ public static class Act1BossScripts
 
     public static BossScriptPoe2 DevourerScript => new()
     {
-        Intro = new BossIntroPoe2 { TriggerCells = 40, Seconds = 1 },
-        Arena = new BossArenaPoe2 { RadiusCells = 70, ResetAfterSeconds = 8 },
+        // boss.arm puts him at the arena's far edge: its middle (BossRoomMinimapIcon) is 76 cells away, its far side 137,
+        // its entrance (the "telepad" point) 148. He waits invisible, so the fight starts by the middle of the arena, and
+        // the whole arena is in it.
+        Intro = new BossIntroPoe2 { TriggerCells = 85, Seconds = 1 },
+        Immobile = true,   // MudBurrowerHeadBoss.ot: it moves by its burrows only
+        Arena = new BossArenaPoe2 { RadiusCells = 155, ResetAfterSeconds = 8 },
         Adds = [(DevourerTail, 1), (DevourerGrub, 8)],
         Phases =
         [
@@ -645,7 +649,8 @@ public static class Act1BossScripts
         // Eruption: under the player, a big emerge slam (×3), insects. ActiveSkills teleport (ActionTypes Teleport, no
         // skill_behaviour_variation): Teleport = submerge_emerge_01 (4500 ms) puts him on the 0x1c8's target cell, the
         // player's at the cast ("NoRetarget"), at its first contact (1200 ms); the slam where he comes up.
-        BossMovePoe2.Circle("MudBurrowerEpicBurrowNoRetarget", radiusCells: 16, delaySeconds: 2.2, weight: 1, cooldown: 14, at: BossAim.Target, damageMore: 3.0 /* MudBurrowerEpicBurrowTriggerGA */).Body(),
+        BossMovePoe2.Circle("MudBurrowerEpicBurrowNoRetarget", radiusCells: 16, delaySeconds: 2.2, weight: 1, cooldown: 14, at: BossAim.Target, damageMore: 3.0 /* MudBurrowerEpicBurrowTriggerGA */)
+            .Tune(max: 155).Body(),   // from anywhere in the arena: he cannot walk
         // Toxic slam: the head turns green, then slams in front (×4, poison).
         BossMovePoe2.Cone("GAMudBurrowerHeadSlam", rangeCells: 25, halfAngle: 35, delaySeconds: 1.6, weight: 1, cooldown: 12).Tune(max: 30),
         // Poison barrage: sprays side to side.
@@ -655,6 +660,7 @@ public static class Act1BossScripts
     public static BossScriptPoe2 DevourerTailScript => new()
     {
         ShowBar = false,
+        Immobile = true,
         Adds = [(DevourerGrub, 4)],
         Phases =
         [

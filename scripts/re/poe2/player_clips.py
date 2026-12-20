@@ -280,10 +280,12 @@ ENTRY_MODS = {"weight", "speed", "attack_time", "min_speed", "max_speed", "min_d
 
 def pool_entries(pool, wildcard):
     """An animation string's entries, `*` replaced by the stance wildcard (ac.pool_of, plus visual_variants dropped:
-    they are the moving clips' looks, timed by the main entry)."""
+    they are the moving clips' looks, timed by the main entry; item_animation_* dropped: the weapon's own animation played
+    beside the character's). A modifier may end in a // comment."""
     out = []
+    pool = re.sub(r"//[^\r\n]*", "", pool)
     for e in ac.pool_of(pool.replace("*", wildcard)):
-        other = [o for o in e.pop("other", []) if not o.startswith("visual_variants")]
+        other = [o for o in e.pop("other", []) if not o.startswith(("visual_variants", "item_animation_"))]
         if other:
             e["other"] = other
         out.append(e)
@@ -319,6 +321,7 @@ def atl(path):
     for a in d.get("animations", []):
         v = a.get("view") or {}
         anims[a["name"]] = {"of": v.get("of"), "begin": v.get("begin"), "end": v.get("end"),
+                            "exclude": v.get("exclude") or [],
                             "inherit": v.get("inherit_animation_events") or [], "events": a.get("events") or []}
     _atl[path] = (anims, amd)
     return _atl[path]
@@ -333,26 +336,48 @@ def amd_clips(amd):
     return _amd[amd]
 
 
-def events_of(anims, name, depth=0):
-    """The events of a timeline animation: the inherited animations' in order, then its own replacing by id."""
+def events_of(anims, name, depth=0, deletes=True):
+    """The events of a timeline animation, at times relative to its own start. First those of the animation it is a view
+    of (lightning_arrow_bow_01 of attack_bow_01_additive, whose contact is the arrow's release): without the event types
+    the view excludes, moved back by the view's `begin` (milliseconds) and cut to the view. Then the inherited animations'
+    in order and its own, which are relative to the view already, replacing by id; an own {"id", "delete": true} removes
+    the event."""
     a = anims.get(name)
     if a is None or depth > 16:
         return None
     merged, order = {}, []
-    for parent in a["inherit"]:
-        for e in events_of(anims, parent, depth + 1) or []:
-            key = e.get("id", id(e))
-            if key not in merged:
-                order.append(key)
-            merged[key] = dict(e)
-    for e in a["events"]:
+
+    def add(e):
         key = e.get("id", id(e))
-        if key in merged:
-            merged[key] = {**merged[key], **e}
-        else:
+        if key not in merged:
             order.append(key)
-            merged[key] = dict(e)
-    return [merged[k] for k in order]
+        merged[key] = {**merged.get(key, {}), **e}
+
+    def number(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    if a["of"] and a["of"] != name:
+        begin = float(a["begin"] or 0) / 1000
+        length = float(a["end"]) / 1000 - begin if a["end"] is not None else None
+        for e in events_of(anims, a["of"], depth + 1, deletes) or []:
+            if e.get("type") in a["exclude"]:
+                continue
+            e = dict(e)
+            if number(e.get("time")):
+                last = e["end_time"] if number(e.get("end_time")) else e["time"]
+                if last < begin or length is not None and e["time"] - begin >= length:
+                    continue
+                e["time"] = max(0.0, e["time"] - begin)
+                if number(e.get("end_time")):
+                    e["end_time"] -= begin
+            add(e)
+    for parent in a["inherit"]:
+        for e in events_of(anims, parent, depth + 1, deletes) or []:
+            add(e)
+    for e in a["events"]:
+        if deletes or not e.get("delete"):
+            add(e)
+    return [merged[k] for k in order if not merged[k].get("delete")]
 
 
 def clip_timing(timeline, clip):
@@ -373,15 +398,19 @@ def clip_timing(timeline, clip):
     if source not in rig:
         return None, f"view {clip} of {source}, not in {amd}"
     length = rig[source][0]
-    begin = int(round(float(a["begin"]) * 1000)) if a["begin"] is not None else 0
-    end = int(round(float(a["end"]) * 1000)) if a["end"] is not None else length
+    begin = int(round(float(a["begin"]))) if a["begin"] is not None else 0
+    end = int(round(float(a["end"]))) if a["end"] is not None else length
     events = events_of(anims, clip) or []
-    contact = sorted(int(round(float(e["time"]) * 1000)) - begin for e in events
-                     if e.get("name") == "contact" and isinstance(e.get("time"), (int, float)))
+    if not any(e.get("name") == "contact" for e in events):
+        # A few views delete the contact they inherit and name no other: its time is still the best known for the hit.
+        kept = events_of(anims, clip, deletes=False) or []
+        events += [e for e in kept if e.get("name") == "contact"]
+    contact = sorted({int(round(float(e["time"]) * 1000)) for e in events
+                     if e.get("name") == "contact" and isinstance(e.get("time"), (int, float))})
     # The lock_cancelling windows (LockCancellingEventType, name hash 0xb566): the action's "may it be cancelled now"
     # (vtable +0x290, base 0x141986ba0) is false from an event's time to its end_time (the event's vtable +0x48), and
     # "past the lock" (+0x2a0, 0x141986e80 with +0x2a8 0x141986ef0) is the clip time from the last one's start.
-    lock = sorted([int(round(float(e["time"]) * 1000)) - begin, int(round(float(e["end_time"]) * 1000)) - begin]
+    lock = sorted([int(round(float(e["time"]) * 1000)), int(round(float(e["end_time"]) * 1000))]
                   for e in events if e.get("name") == "lock_cancelling"
                   and isinstance(e.get("time"), (int, float)) and isinstance(e.get("end_time"), (int, float)))
     for e in events:

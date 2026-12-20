@@ -64,6 +64,8 @@ public sealed partial class InstanceSessionPoe2
         if (InstanceShopPoe2.ReadPickCosmetic(message) is { } pick) return PickCosmetic(pick.Slot, pick.RecordId, pick.Option);
         if (InstanceShopPoe2.ReadChat(message) is { } text && InstanceShopPoe2.ParsePointsCommand(text) is { } command)
             return PointsCommand(command.Action, command.Amount, command.Error);
+        if (InstanceShopPoe2.ReadChat(message) is { } goldText && InstanceShopPoe2.ParseGoldCommand(goldText) is { } gold)
+            return GoldCommand(gold.Action, gold.Amount, gold.Error);
         return null;
     }
 

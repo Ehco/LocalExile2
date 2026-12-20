@@ -1,3 +1,5 @@
+using GameServer.Core.Protocol;
+
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A connection slot of an act area (the PoE2 client's 0x18-byte entry): the compass code of the neighbour's map
@@ -29,7 +31,9 @@ public sealed class WorldMapSlot(byte code, int pin)
 /// of the neighbour's position (<c>0x1421d54e0</c>'s integer angle).</item>
 /// <item><c>0x141fb3b10</c>: pins (row order, then stably by slot count, most first) take in turn the first pair that fits
 /// (the LCG seeded with the world seed, so index 0 when that is 0), set their slots to its directions and push the opposite
-/// codes to their neighbours' slots (each change kept only while the area still has a pair).</item>
+/// codes to their neighbours' slots (each change kept only while the area still has a pair). 1.0 rewrote this step
+/// (<c>0x142401aa0</c>): every pin takes the candidate that keeps its neighbours closest to where they are on the map
+/// (<see cref="Propagate100"/>).</item>
 /// </list>
 /// Not ported: "graph" subgraph nodes of a world map and a .tgr world map (<c>0x141fc8d20</c>), objects of a room's fixed
 /// tiles (<c>0x141d14630</c>), the object property 0x8adef7ff that keeps every instance of a type, and the pin links that
@@ -364,7 +368,7 @@ public sealed class Poe2WorldMap
     {
         int pin = PinFor(area);
         if (pin < 0 || _placed.Count == 0) return [];
-        var all = Propagate(variant);
+        var all = Poe2Build.Is100 ? Propagate100(variant) : Propagate(variant);
         return all.TryGetValue(pin, out var slots) ? slots : Slots(pin);
     }
 
@@ -415,6 +419,204 @@ public sealed class Poe2WorldMap
         return map;
     }
 
+    // 1.0: the place of each compass code on the ring N, NE, E, SE, S, SW, W, NW (0x143bda3f0, 0x143bda470; 8 for none),
+    // and the code at each place (0x142403400's table).
+    static readonly byte[] Ring = [4, 2, 0, 6, 5, 3, 1, 7, 8], RingCode = [2, 6, 1, 5, 0, 4, 3, 7];
+
+    /// <summary>An area connection in 1.0's propagation: the slot it leaves by, the code a placed neighbour already fixed
+    /// for it (8 for none) and the ring place of the neighbour's position.</summary>
+    readonly record struct Link(WorldMapSlot Slot, byte Fixed, int Place);
+
+    /// <summary><c>0x142401aa0</c> (1.0, in place of <c>0x141fb3b10</c>): the pins take in turn (<see cref="Order100"/>)
+    /// the (topology, orientation) with the lowest <see cref="Score100"/>, ties by world seed modulo their number. The
+    /// codes pushed by placed neighbours are kept; only when no candidate scores below 8 are they given up. A direction
+    /// 8 takes the free code nearest to the neighbour's position (<see cref="FreeCode"/>), and each neighbour not placed
+    /// yet gets the opposite code in its slot facing the pin.</summary>
+    Dictionary<int, List<WorldMapSlot>> Propagate100(int variant)
+    {
+        var map = new Dictionary<int, List<WorldMapSlot>>();
+        foreach (var (p, _) in _placed)
+            if (PinAreas(p).Length > 0) map[p] = Slots(p);
+        var done = new HashSet<int>();
+        foreach (int pin in Order100(map, variant))
+        {
+            var slots = map[pin];
+            var tops = Infos(PinAreas(pin)[0], variant);
+            if (slots.Count > 0 && tops.Count > 0 && tops[0].Directions!.Count > 0) Settle100(pin, slots, tops, map, done);
+            done.Add(pin);
+        }
+        return map;
+    }
+
+    void Settle100(int pin, List<WorldMapSlot> slots, List<TopologyInfo> tops, Dictionary<int, List<WorldMapSlot>> map, HashSet<int> done)
+    {
+        var links = Links100(pin, slots, done);
+        var taken = slots.Where(s => s.Code != 8 && links.All(l => l.Slot != s)).Select(s => s.Code).ToHashSet();
+        bool town = IsTownPin(pin), keep = true;
+        var candidates = new List<(TopologyInfo Topology, int Orientation, int Score)>();
+        void Add()
+        {
+            foreach (var t in tops)
+                foreach (int o in t.Orientations.Contains(8) ? Enumerable.Range(0, 8) : t.Orientations)
+                    if (Score100(pin, links, taken, town, map, done, t.Directions!, o, keep) is { } score) candidates.Add((t, o, score));
+        }
+        Add();
+        if (candidates.Count == 0 || candidates.Min(c => c.Score) >= 8)
+        {
+            keep = false;
+            Add(); // 0x14240287b: after the first pass's, which stay in the list.
+        }
+        if (candidates.Count == 0) return;
+        int least = candidates.Min(c => c.Score);
+        var best = candidates.Where(c => c.Score == least).ToList();
+        var (topology, orientation, _) = best[(int)(Seed % (uint)best.Count)];
+        var dirs = topology.Directions!;
+        var chosen = new HashSet<byte>();
+        for (int i = 0; i < links.Count; i++)
+        {
+            byte code = keep && links[i].Fixed != 8 ? links[i].Fixed : Turned(dirs[i], orientation);
+            if (code == 8) continue;
+            links[i].Slot.Code = code;
+            chosen.Add(code);
+        }
+        for (int i = 0; i < links.Count; i++)
+        {
+            if ((keep && links[i].Fixed != 8) || (dirs[i] & 0xff) != 8) continue;
+            links[i].Slot.Code = FreeCode(taken, links[i].Place, town, chosen);
+            chosen.Add(links[i].Slot.Code);
+        }
+        foreach (var (slot, _, _) in links)
+            if (!done.Contains(slot.Pin) && slot.Code != 8 && map.TryGetValue(slot.Pin, out var theirs)
+                && theirs.FirstOrDefault(s => Faces(s, pin)) is { } back)
+                back.Code = Turned(slot.Code, 2);
+    }
+
+    /// <summary>The pins with areas, sorted stably from their position order (<c>0x1424032c0</c>): those with topologies,
+    /// the first town, the fewest different codes a connection can take (<c>0x1424017a0</c>), the most slots.</summary>
+    List<int> Order100(Dictionary<int, List<WorldMapSlot>> map, int variant)
+    {
+        (bool None, int Codes) Freedom(int pin)
+        {
+            var tops = Infos(PinAreas(pin)[0], variant);
+            if (tops.Count == 0) return (true, int.MaxValue);
+            int least = 8;
+            for (int i = 0; i < tops[0].Directions!.Count; i++)
+            {
+                var codes = new HashSet<byte>();
+                foreach (var t in tops.Where(t => t.Directions!.Count == tops[0].Directions!.Count))
+                {
+                    if ((t.Directions![i] & 0xff) == 8) { codes = null; break; }
+                    foreach (int o in t.Orientations.Contains(8) ? Enumerable.Range(0, 8) : t.Orientations)
+                        codes.Add(Turned(t.Directions[i], o));
+                }
+                least = Math.Min(least, codes?.Count ?? 8);
+            }
+            return (false, least);
+        }
+        return [.. _placed.Select(p => p.Pin).Where(map.ContainsKey).Select(p => (Pin: p, Key: Freedom(p)))
+            .OrderBy(p => p.Key.None).ThenByDescending(p => IsTownPin(p.Pin)).ThenBy(p => p.Key.Codes)
+            .ThenByDescending(p => map[p.Pin].Count).Select(p => p.Pin)];
+    }
+
+    /// <summary>The pin's first area's connections (WorldAreas +0x16, each HASH16 once), each with the slot whose pin, or
+    /// that pin's parent (+0x84), lists it; none for a slot of the area itself.</summary>
+    List<Link> Links100(int pin, List<WorldMapSlot> slots, HashSet<int> done)
+    {
+        int area = PinAreas(pin)[0];
+        bool Lists(WorldMapSlot s, int a) =>
+            PinAreas(s.Pin).Contains(a) || (_pins.Ref8(s.Pin, 0x84) is >= 0 and var parent && PinAreas(parent).Contains(a));
+        var seen = new HashSet<ushort>();
+        var links = new List<Link>();
+        var me = _pinPositions[pin];
+        foreach (int c in _areas.RowRefList(area, 0x16))
+        {
+            if (c < 0 || !seen.Add(_areas.U16(c, 0x2a))) continue;
+            if (slots.FirstOrDefault(s => Lists(s, c) && !Lists(s, area)) is not { } slot) continue;
+            var at = _pinPositions[slot.Pin];
+            links.Add(new Link(slot, done.Contains(slot.Pin) ? slot.Code : (byte)8, Ring[Code(at.X - me.X, at.Y - me.Y)]));
+        }
+        return links;
+    }
+
+    /// <summary><c>0x1424037b0</c>: what a topology in an orientation costs a pin; null when it has another number of
+    /// directions or (<paramref name="keep"/>) turns one away from a fixed code. Each connection costs 2^d for d steps
+    /// round the ring from its neighbour's position (nothing for 0, or for a fixed code), 0x200 for a code used twice and
+    /// 0x80 for one of another slot; 0x40 when a placed pin already faces the neighbour from the same side; 2 in all
+    /// when fixed codes are given up.</summary>
+    int? Score100(int pin, List<Link> links, HashSet<byte> taken, bool town, Dictionary<int, List<WorldMapSlot>> map,
+        HashSet<int> done, IReadOnlyList<int> dirs, int o, bool keep)
+    {
+        if (dirs.Count != links.Count) return null;
+        int score = keep ? 0 : 2;
+        var codes = new byte[links.Count];
+        var chosen = new HashSet<byte>();
+        for (int i = 0; i < links.Count; i++)
+        {
+            byte code = Turned(dirs[i], o);
+            if (keep && links[i].Fixed != 8)
+            {
+                if (code != 8 && code != links[i].Fixed) return null;
+                code = links[i].Fixed;
+            }
+            else if (code != 8) score += Cost(Ring[code], links[i].Place);
+            codes[i] = code;
+            if (code == 8) continue;
+            if (!chosen.Add(code)) score += 0x200;
+            if (taken.Contains(code)) score += 0x80;
+        }
+        for (int i = 0; i < links.Count; i++)
+        {
+            if (codes[i] != 8) continue;
+            byte code = codes[i] = FreeCode(taken, links[i].Place, town, chosen);
+            if (!chosen.Add(code)) score += 0x200;
+            score += Cost(Ring[code], links[i].Place);
+            if (taken.Contains(code)) score += 0x80;
+        }
+        for (int i = 0; i < links.Count; i++)
+        {
+            int other = links[i].Slot.Pin;
+            if (done.Contains(other) || !map.TryGetValue(other, out var theirs)) continue;
+            byte opposite = Turned(codes[i], 2);
+            if (theirs.Any(s => s.Code == opposite && !Faces(s, pin) && done.Contains(s.Pin))) score += 0x40;
+        }
+        return score;
+    }
+
+    /// <summary><c>0x142403400</c>: the code not chosen yet that costs least from a ring place (0x80 more for one of
+    /// another slot; the first on a tie; only the four straight ones for the first town), else the place's own.</summary>
+    public static byte FreeCode(IReadOnlySet<byte> taken, int place, bool town, IReadOnlySet<byte> chosen)
+    {
+        int best = -1, least = int.MaxValue;
+        for (int r = 0; r < 8; r += town ? 2 : 1)
+        {
+            if (chosen.Contains(RingCode[r])) continue;
+            int cost = Cost(r, place) + (taken.Contains(RingCode[r]) ? 0x80 : 0);
+            if (cost < least) (best, least) = (r, cost);
+        }
+        if (best >= 0) return RingCode[best];
+        place %= 8;
+        return RingCode[town && place % 2 == 1 ? place - 1 : place];
+    }
+
+    /// <summary>2 to the steps between two ring places, 0 for the same; eight steps when one is none.</summary>
+    static int Cost(int a, int b)
+    {
+        int steps = a > 7 || b > 7 ? 8 : Math.Min(Math.Abs(a - b), 8 - Math.Abs(a - b));
+        return steps == 0 ? 0 : 1 << steps;
+    }
+
+    static byte Turned(int code, int orientation) => Turn[Math.Min(orientation, 8) * 9 + Math.Min(code & 0xff, 8)];
+
+    bool Faces(WorldMapSlot slot, int pin) => slot.Pin == pin || _pins.Ref8(slot.Pin, 0x84) == pin;
+
+    // HASH16 0x3f70: G1_town.
+    bool IsTownPin(int pin) => _areas.U16(PinAreas(pin)[0], 0x2a) == 0x3f70;
+
+    List<TopologyInfo> Infos(int area, int variant) => [.. Choices(_areas, _topologies, area, variant).Select(Info)];
+
+    TopologyInfo Info(int t) =>
+        new(_topologies.String(t, 8), _topologies.I32List(t, 0x2c), _topologies.I32(t, 0x40), _topologies.I32List(t, 0x1c));
+
     /// <summary><c>0x141fb4ec0</c>: the codes the area's connections (WorldAreas +0x16, each HASH16 once) ask for, in
     /// their order: the slot of the connection's pin, or of a pin whose parent (+0x84) it is.</summary>
     List<byte> Required(int area, IReadOnlyList<WorldMapSlot> slots)
@@ -451,8 +653,8 @@ public sealed class Poe2WorldMap
         for (int pass = 0; pass < 3 && result.Count == 0; pass++)
             foreach (int t in tops)
             {
-                var dirs = _topologies.I32List(t, 0x1c);
-                var info = new TopologyInfo(_topologies.String(t, 8), _topologies.I32List(t, 0x2c), _topologies.I32(t, 0x40), dirs);
+                var info = Info(t);
+                var dirs = info.Directions!;
                 IEnumerable<int> codes = orientation < 8 ? [orientation]
                     : info.Orientations.Contains(8) ? Enumerable.Range(0, 8) : info.Orientations;
                 foreach (int o in codes)

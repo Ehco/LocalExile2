@@ -201,6 +201,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   See [Echo of Kalandra](../docs/poe2-1.0.md#try-echo-of-kalandra).
 - PoE2: equipping with the model's look and the skill bar following weapon changes, the Orbs of Transmutation and
   Augmentation, the vendor's sell price (the client's own formula) and the buyback tab seen live on build 26744644.
+  On 1.0 the vendor window's buy comes as wire `0xb6`, the reward pick's ID; with no reward open it is a buy.
+  `/gold <amount>` (or `/gold set <amount>`) in chat adds to or sets the character's gold.
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 39, 40, 44.
 
 ## Partly working

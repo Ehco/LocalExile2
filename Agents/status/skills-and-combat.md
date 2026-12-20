@@ -1225,6 +1225,11 @@ and can require explicit recipes.
   kept on the server with recovery and refusal without cost; endurance, frenzy and power charges are consumed by
   skills and granted by their sources in the data (Killing Palm, Cull the Weak, Enduring Impact, Wing Blast, on-kill
   stats, passives), with Character.ot's maximum of 3 and 15 s, and lost on death.
+  Every attack gem's hit now has its data's damage conversion, elemental ailments, poison and bleeding, its supports'
+  on-hit effects and its cap on extra targets (`InstanceSessionPoe2.AttackEffects.cs`, not seen live).
+  The stat sets that follow a hit without a condition play too: explosions, delayed bolts, shards and poison clouds.
+  A spell gem outside `Poe2SpellKeys` plays when `Poe2Spells` can place its damage, channelled ones as a held cone.
+  Sets with a condition (lit gas, perfect timing, infusions, marks, combos, totems) are left out.
   On PoE2 1.0, mobile attacks keep their hit and repeat timing through a direction change.
   [Renly and moving attacks](../docs/poe2-1.0.md#renly-and-moving-attacks) covers the test cases.
   Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
