@@ -48,8 +48,18 @@ public sealed partial class InstanceSessionPoe2
             if (supports.TryGetValue(slot, out var sockets)) _supports[(byte)slot] = sockets;
             if (SocketItem((byte)slot) is { } change) _gemChanges.Add(change);
         }
+        // InitEquipment runs before the saved gems and their supports are available. For a hand that adds
+        // sword levels or nonphysical damage, rebuild those records with the restored sockets and hand.
+        if (_gems.Count > 0 && (_handsWorn.SwordLevels != 0 || _handsWorn.Weapon?.DamageByType is not null))
+        {
+            var hand = InstanceGemsPoe2.HandOf(_player.Skills);
+            var restored = _gems.Keys.Select(slot => GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, hand))
+                .OfType<GrantedSkillPoe2>().ToDictionary(s => s.Id);
+            _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => !restored.ContainsKey(s.Id)), .. restored.Values] };
+            _clientSkills.UnionWith(restored.Keys);
+        }
         if (startingGem && _gems.Count == 0 && _gemTable.StartingGem(_objectType) is { } first
-            && InstanceGemsPoe2.Skill(first, 1, 0, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
+            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
         {
             _gems[0] = (first, 1);
             if (SocketItem(0) is { } change) _gemChanges.Add(change);
@@ -89,15 +99,24 @@ public sealed partial class InstanceSessionPoe2
     private byte[]? SocketItem(byte slot) =>
         _skillSlots.Restore(SlotItem(slot), 1, 1, slot, 0) ?? _skillSlots.Add(SlotItem(slot), 1, 1, 1);
 
+    // Only sword-specific socketed skill gems get Echo's bonus. Preserve the item's level and experience,
+    // the saved level, and the fixed level of Reflection granted by the weapon.
+    private int EquippedLevel(Poe2Gems.Gem gem, int level) =>
+        _handsWorn.SwordLevels != 0 && gem.Kind == Poe2Gems.SkillKind && gem.Weapons is { Count: > 0 } weapons
+            && weapons.All(w => w is 3 or 8)
+        ? gem.At(level + _handsWorn.SwordLevels)?.GemLevel ?? level : level;
+
     // The Actor skill of the gem behind a skill id (FirstGemSkillId + slot) with its supports, for a hand.
     private GrantedSkillPoe2? GemSkill(uint skillId, InstanceGemsPoe2.Hand hand)
     {
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return null;
-        return InstanceGemsPoe2.Skill(g.Gem, g.Level, (int)slot, hand, SupportsOf((byte)slot));
+        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot));
     }
 
     private IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> SupportsOf(byte slot) =>
+        slot == byte.MaxValue && MainHandInventory.Items.FirstOrDefault()?.Item.InherentSkill is { } innate
+            ? [.. InherentSupports(innate)] :
         _supports.TryGetValue(slot, out var sockets) ? [.. sockets.Values] : [];
 
     private IEnumerable<byte[]> GemMessages() => _gemChanges;
@@ -133,7 +152,7 @@ public sealed partial class InstanceSessionPoe2
             : Enumerable.Range(0, InstanceGemsPoe2.SkillSlotCount).Select(s => (byte)s).FirstOrDefault(s => !_gems.ContainsKey(s), (byte)255) is var s && s != 255 ? s : null;
         if (free is not { } slot) return [];
         int level = Math.Max(1, uncut.Tier);
-        if (InstanceGemsPoe2.Skill(gem, level, slot, InstanceGemsPoe2.HandOf(_player.Skills)) is not { } skill) return [];
+        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills)) is not { } skill) return [];
         var messages = new List<byte[]>();
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);
@@ -192,8 +211,8 @@ public sealed partial class InstanceSessionPoe2
         _skillSlots.Find(click.ItemId) is not null
         && (click.InventoryId == _skillSlots.InventoryId || InventoryOf(click.InventoryId) is null);
 
-    // C→S 0x38 on a skill gem's socket: the held support gem goes into the empty socket; 0x39: the support in it goes to
-    // the empty cursor. The gem item is sent again with its sockets (0xde: a new id), the skill again with its supports
+    // Move a held support gem into an empty socket, or return the support to the empty cursor.
+    // ReadSocketClick normalizes the direction for this build. The gem item is sent again with its sockets (0xde: a new id), the skill again with its supports
     // (an Actor update adding the same id replaces it) and the gems saved. Refused, with nothing sent: no gem there, a
     // socket out of range, a held item that is not a support gem, one of the same support already in the gem (PoE2
     // takes a support once per gem), an occupied socket, a taken-out support with the cursor full.

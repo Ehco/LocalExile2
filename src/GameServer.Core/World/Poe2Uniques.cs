@@ -90,7 +90,7 @@ public sealed class Poe2Uniques
             new(section, m.Hash, [.. m.Stats.Select(s => random.Next(Math.Min(s.Min, s.Max), Math.Max(s.Min, s.Max) + 1))]);
         var own = unique.Mods.Where(m => m.Implicit).Select(m => Roll(m, ModSection.Implicit, random)).ToList();
         var explicits = unique.Mods.Where(m => !m.Implicit).Select(m => Roll(m, ModSection.Explicit, random)).ToList();
-        return item with
+        item = item with
         {
             Rarity = ItemRarity.Unique, Identified = identified, ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100),
             VisualIdentity = unique.VisualIdentity is ushort art && art != 0 ? art : item.VisualIdentity,
@@ -98,6 +98,33 @@ public sealed class Poe2Uniques
             Mods = [.. own.Count > 0 ? own : item.Mods.Where(m => m.Section == ModSection.Implicit), .. explicits],
             RequiredLevel = Math.Max(unique.Level, 1),
         };
+        return WithReflection(item, types);
+    }
+
+    // UniqueGrantsReflection1 maps to SkillGems 1488. Earlier saves may have only the name word.
+    internal const uint ReflectionGemHash = 1251456464;
+    internal const int ReflectionLevel = 20;
+    internal static bool IsReflectionWeapon(Item item) =>
+        item is { TypeHash: 168880640, Rarity: ItemRarity.Unique } &&
+        (item.Mods.Any(m => m.Hash == 61743) || item.NameWords is [2584912558u, ..]);
+
+    // Drops and Orb of Chance share Create. Prepare the nested item even for an unidentified drop:
+    // Item.Poe2Mods hides it until identification, which changes only the Identified flag.
+    internal static Item WithReflection(Item item, IReadOnlyDictionary<string, Poe2Items.ItemType> types, Poe2Gems? gems = null)
+    {
+        if (!IsReflectionWeapon(item)) return item;
+        var gem = gems?.FindHash(ReflectionGemHash);
+        if (gem is not null && gem.Effect.Id != "ReflectionPlayer") return item;
+        var type = types.GetValueOrDefault(gem?.Id ?? "Metadata/Items/Gems/SkillGemReflection");
+        if (type is not null && type.Hash != ReflectionGemHash) return item;
+        var nested = new Item(ReflectionGemHash, type?.Components ?? ["Base", "SkillGem", "Quality", "Sockets"],
+            type?.VisualIdentity ?? 0)
+        {
+            Poe2 = true,
+            GemExperience = gem?.ItemExperience(ReflectionLevel) ?? Poe2Gems.RegularExperience[ReflectionLevel - 1],
+            Sockets = [.. Enumerable.Repeat(new ItemSocket(SocketColour.White), 5)],
+        };
+        return item with { InherentSkill = nested };
     }
 
     /// <summary>The unique named <paramref name="name"/> as an item (<see cref="Create(Unique, IReadOnlyDictionary{string, Poe2Items.ItemType}, Random, int, bool)"/>),

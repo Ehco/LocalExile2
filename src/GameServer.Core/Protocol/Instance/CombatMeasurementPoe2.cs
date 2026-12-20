@@ -141,8 +141,8 @@ public sealed partial class InstanceSessionPoe2
             {
                 var type = _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash);
                 return new { row, e.Item, type = type?.Id, weapon_base = type?.Weapon,
-                    weapon_local = type is null ? null : Poe2ItemProperties.Weapon(e.Item, type, _modTable, Poe2Uniques.Current),
-                    local_stats = type is null ? null : Poe2ItemProperties.Stats(e.Item, type, _modTable, Poe2Uniques.Current)
+                    weapon_local = type is null ? null : Poe2ItemProperties.Weapon(e.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash),
+                    local_stats = type is null ? null : Poe2ItemProperties.Stats(e.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash)
                         .Select(s => new { s.Id, s.Value }).ToArray() };
             })).ToArray(),
             sockets = _gems.Select(g => new { slot = g.Key, gem = g.Value.Gem.Effect.Id, g.Value.Level,

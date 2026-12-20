@@ -58,7 +58,7 @@ public sealed partial class InstanceSessionPoe2
     private string? PlayerEffectId(uint skillId) =>
         GemAttackOf(skillId) is { } g ? g.Gem.Effect.Id
         : skillId == Poe2StartingSkills.PunchId ? (MainHand?.Weapon is null ? "MeleeUnarmedPlayer" : "MeleePlayer")
-        : skillId == Poe2StartingSkills.WeaponGrantedSkillId ? MainHand?.Grants?.Id
+        : skillId == Poe2StartingSkills.WeaponGrantedSkillId ? ReflectionGem?.Effect.Id ?? MainHand?.Grants?.Id
         : null;
 
     // The times of an attack's hits: the clip's contacts when there is one per hit, else the earlier rule's even shares

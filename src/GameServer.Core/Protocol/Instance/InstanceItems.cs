@@ -52,6 +52,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>Link groups: the number of sockets in each, in socket order (null: every socket alone).</summary>
     public IReadOnlyList<byte>? Links { get; init; }
     public int GemExperience { get; init; }
+    public Item? InherentSkill { get; init; }
 
     /// <summary>A gem's variant: its index in the SkillGems row's GemVariants (0 the normal gem, then the transfigured,
     /// Trarthan or Vaal ones; SkillGem component +0x3c).</summary>
@@ -253,7 +254,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     void Poe2Mods(BlobWriter w)
     {
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
-            .U8((byte)(Mirrored ? 0x2 : 0)).U8(0).U8(0);
+            .U8((byte)(Mirrored ? 0x2 : 0));
+        if (InherentSkill is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
+        else w.U8(0);
+        w.U8(0);
         global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount, poe2: true);
         if (!Identified) w.U8(0);
     }

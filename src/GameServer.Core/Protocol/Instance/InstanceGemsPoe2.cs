@@ -37,28 +37,28 @@ public static class InstanceGemsPoe2
     static uint U32(ReadOnlySpan<byte> m) => BinaryPrimitives.ReadUInt32BigEndian(m);
 
     /// <summary>A click on a socket of an item (wave 46): the item <paramref name="ItemId"/> in <paramref
-    /// name="InventoryId"/>, its socket <paramref name="Socket"/>; <paramref name="Place"/> for C→S 0x38 (the held item
-    /// goes in), false for 0x39 (what is in it comes out to the cursor).</summary>
-    public sealed record SocketClick(bool Place, uint InventoryId, uint ItemId, uint Socket);
+    /// name="InventoryId"/> and its zero-based <paramref name="Socket"/>. Place moves the held item into the socket.</summary>
+    public sealed record SocketClick(bool Place, uint InventoryId, uint ItemId, uint Socket, byte InherentSkill = byte.MaxValue);
 
     /// <summary>
     /// The socket panel's messages on build 26744644 (static, 2026-11-29). The socket element (0x140a8aca0 /
     /// 0x140a8aed0, the gem panel 0x140aa4f73) keeps its item's inventory at +0x318, the socket index at +0x31c (checked
     /// below 6), a second index at +0x328 (−1 normally) and gets the item id from 0x140a88d40.
-    /// C→S 0x39, take out (18 bytes; builders 0x1421230c0 and, with +0x328 set, 0x1421232d0; vtable 0x1434fc8e8): u8
+    /// C→S 0x39 (18 bytes; builders 0x1421230c0 and, with +0x328 set, 0x1421232d0; vtable 0x1434fc8e8): u8
     /// route, u32 BE inventory, u32 BE item, u32 BE socket, u8 the second index (0xff without), u16.
-    /// C→S 0x38, put in (19 bytes; 0x1421231c0 / 0x142123350; vtable 0x1434fbf10): u8 route, u32 BE inventory, u32 BE
+    /// C→S 0x38 (19 bytes; 0x1421231c0 / 0x142123350; vtable 0x1434fbf10): u8 route, u32 BE inventory, u32 BE
     /// item, u32 BE socket, u8 (the panel's 0x142e9db68 key state bit 15, or 0), u8 the second index (0xff), u16.
     /// They have the length and id of wave 31's grid pick up and place, which this build sends as 0x2a / 0x2c; the
-    /// session takes them as socket clicks when the item is a gem of the skill slots. Field order: the builders' store
-    /// order, not seen on the wire.
+    /// session takes them as socket clicks on skill gems and Bejewelled equipment. On 1.0 build 27491293 a Ruby
+    /// placed into Echo sent wire 0x3e (code 0x39), removal sent wire 0x3d (code 0x38). Preserve the archived
+    /// profile's convention and leave non-socket grid handlers alone.
     /// </summary>
     public static SocketClick? ReadSocketClick(ReadOnlySpan<byte> m)
     {
         if (m.Length == InstanceItemsPoe2.PlaceLength && m[0] == 0 && m[1] == InstanceItemsPoe2.PlaceId)
-            return new(true, U32(m[3..]), U32(m[7..]), U32(m[11..]));
+            return new(!Poe2Build.Is100, U32(m[3..]), U32(m[7..]), U32(m[11..]), m[^3]);
         if (m.Length == InstanceItemsPoe2.PickUpLength && m[0] == 0 && m[1] == InstanceItemsPoe2.PickUpId)
-            return new(false, U32(m[3..]), U32(m[7..]), U32(m[11..]));
+            return new(Poe2Build.Is100, U32(m[3..]), U32(m[7..]), U32(m[11..]), m[^3]);
         return null;
     }
 
@@ -102,7 +102,7 @@ public static class InstanceGemsPoe2
     /// A main hand's final stats (<see cref="Poe2StartingSkills.WeaponStats"/>) for a skill with its supports, as the
     /// skill record carries them: the client's skill tooltip shows the record's stats and derives none of them (the
     /// PoE1 server sends final values too), and the server's hits read the same stats, so the tooltip and the hits
-    /// agree. The weapon's physical damage goes through <see cref="SkillModifiers.Apply"/> (conversion, gain, the types
+    /// agree. The weapon's damage by type goes through <see cref="SkillModifiers.Apply"/> (conversion, gain, the types
     /// the supports remove, each type's "more" for the skill's scope); the elemental and chaos parts get their own
     /// min / max stats, the totals are the sum; attacks per second and damage per second take the attack speed. The base
     /// attack duration stays the weapon's. Unchanged without supports.
@@ -111,10 +111,10 @@ public static class InstanceGemsPoe2
     {
         if (stats is null || m.IsEmpty) return stats;
         var d = stats.ToDictionary(s => s.Key, s => s.Value);
-        if (!d.TryGetValue(Poe2StartingSkills.MainHandMinimumPhysicalDamage, out int min)
-            || !d.TryGetValue(Poe2StartingSkills.MainHandMaximumPhysicalDamage, out int max)) return stats;
-        var low = m.Apply(DamagePoe2.Of(DamageType.Physical, min));
-        var high = m.Apply(DamagePoe2.Of(DamageType.Physical, max));
+        if (!d.ContainsKey(Poe2StartingSkills.MainHandMinimumPhysicalDamage)
+            || !d.ContainsKey(Poe2StartingSkills.MainHandMaximumPhysicalDamage)) return stats;
+        var low = m.Apply(DamagePoe2.From(t => d.GetValueOrDefault(DamageKeys[t].Min)));
+        var high = m.Apply(DamagePoe2.From(t => d.GetValueOrDefault(DamageKeys[t].Max)));
         var set = new Dictionary<uint, int>();
         int totalMin = 0, totalMax = 0;
         foreach (var t in DamagePoe2.Types)
@@ -122,7 +122,8 @@ public static class InstanceGemsPoe2
             int a = Round(low[t]), b = Math.Max(a, Round(high[t]));
             totalMin += a; totalMax += b;
             var (minKey, maxKey) = DamageKeys[t];
-            if (a != 0 || b != 0 || t == DamageType.Physical) { set[minKey] = a; set[maxKey] = b; }
+            // A support may remove an element already present on the weapon.
+            if (a != 0 || b != 0 || d.ContainsKey(minKey) || d.ContainsKey(maxKey)) { set[minKey] = a; set[maxKey] = b; }
         }
         set[Poe2StartingSkills.MainHandMinimumTotalDamage] = totalMin;
         set[Poe2StartingSkills.MainHandMaximumTotalDamage] = totalMax;
@@ -142,21 +143,24 @@ public static class InstanceGemsPoe2
 
     static int Round(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
-    /// <summary>The main hand's min / max damage stat keys by type (Stats row + 1, build 26744644).</summary>
+    /// <summary>The main hand's min / max damage stat keys by type (Stats row + 1, builds 26744644 and 27491293).</summary>
     public static readonly IReadOnlyDictionary<DamageType, (uint Min, uint Max)> DamageKeys = new Dictionary<DamageType, (uint, uint)>
     {
         [DamageType.Physical] = (Poe2StartingSkills.MainHandMinimumPhysicalDamage, Poe2StartingSkills.MainHandMaximumPhysicalDamage),
-        [DamageType.Fire] = (0x103, 0x104), [DamageType.Cold] = (0xff, 0x100),
-        [DamageType.Lightning] = (0x107, 0x108), [DamageType.Chaos] = (0x10b, 0x10c),
+        [DamageType.Fire] = Poe2Build.Is100 ? (0x104u, 0x105u) : (0x103u, 0x104u),
+        [DamageType.Cold] = Poe2Build.Is100 ? (0x100u, 0x101u) : (0xffu, 0x100u),
+        [DamageType.Lightning] = Poe2Build.Is100 ? (0x108u, 0x109u) : (0x107u, 0x108u),
+        [DamageType.Chaos] = Poe2Build.Is100 ? (0x10cu, 0x10du) : (0x10bu, 0x10cu),
     };
 
     /// <summary>The Actor's index in the PoE2 player's component order (Positioned 0, Stats 1, Pathfinding 2, Buffs 3,
-    /// Life 4, Animated 5, Player 6, Inventories 7, Actor 8; <see cref="PlayerObjectPoe2.Blob"/>).</summary>
+    /// Life 4, Animated 5, Player 6, PlayerClass 7, Inventories 8, Actor 9; <see cref="PlayerObjectPoe2.Blob"/>).</summary>
     public const byte ActorComponent = 9;   // PlayerClass is 7 and Inventories 8 (InstanceEquipmentPoe2.InventoriesComponent)
 
-    /// <summary>The Actor update's flags byte bit that brings a skill change (0x142149510: on an update, f0 bit 3 reads
-    /// 0x14218b780; on create the whole list 0x14218a9d0 follows the byte whatever the flags).</summary>
-    public const byte ActorHasSkills = 0x08;
+    /// <summary>On build 27491293 the Actor update reader (0x142532410) selects the skill delta
+    /// (0x142576980) with 0x04. The archived 0x08 selects a minion list on 1.0, misreading skill
+    /// stats as MinionType rows when a weapon comes off. Creation always reads the full list.</summary>
+    public static byte ActorHasSkills => Poe2Build.Is100 ? (byte)0x04 : (byte)0x08;
 
     /// <summary>
     /// S→C 0x2f9 to the Actor component: the flags byte with <see cref="ActorHasSkills"/>, then the skill change. On build

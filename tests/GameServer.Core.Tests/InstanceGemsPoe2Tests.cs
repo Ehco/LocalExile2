@@ -113,7 +113,8 @@ public class InstanceGemsPoe2Tests
 
         byte[] m = InstanceGemsPoe2.ActorSkills(Player, [skill], [0x113]);
 
-        var change = new BlobWriter().U8(InstanceGemsPoe2.ActorHasSkills).U8(1).U8(1);
+        // Use a literal per build so routing a skill delta into the minion reader cannot pass.
+        var change = new BlobWriter().U8(GameServer.Core.Protocol.Poe2Build.Is100 ? (byte)4 : (byte)8).U8(1).U8(1);
         ActorSkillsPoe2.WriteRecord(change, skill);
         change.U32(0x113).U8(0).U8(0).U8(0);   // three trailing bytes on build 26744644 (0x14219bbd0)
         Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(Player, InstanceGemsPoe2.ActorComponent, change.ToArray()), m);

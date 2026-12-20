@@ -7553,11 +7553,15 @@ S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24`
   skill `0x103`, the use's flags, no target object, sequence `0xffff`. It replaces the action in progress (its pending
   hit is dropped).
 - The roll's record carries `dodge_roll_base_travel_distance` and `dodge_roll_travel_distance`, 46.
-- The walk estimate rolls: the client's distance (the player's `0xec`, with the sprint's +5000 while sprinting); the
-  walk's direction when walking, else towards the aim, else the last action's facing; the end cell rounded as the
-  client does and cut at the last walkable cell on the straight way; a straight line over 1 s. The stored direction
-  waits (`DirectionWalk.PauseUntil`) and walks on from the roll's end; a `0x63` during the roll keeps it (its echo
-  carries the roll's cell); a cell the client reports (the position patch) re-bases the rest of the roll.
+- The server estimates a 1 s roll using the player's movement speed, including the sprint's +5000 while sprinting.
+  It starts in the walk direction when moving, otherwise towards the aim or the last action's facing. The estimate
+  checks every crossed cell, diagonal corners, quest gates and checkpoints. A reported cell can correct the estimate
+  during a roll if the path to it is clear.
+- **WASD steering.** Hold a movement key, tap Space and change direction during the roll. The server bends the
+  remaining distance up to 30° either side of the launch direction. That limit is an initial tuning choice.
+  The `0x63` message identifies directions only, so the server recognises axis and diagonal movement as WASD.
+  A stationary launch, a cursor re-aim, a release or a reversal keeps the current trajectory. The usual `0x64`
+  echo carries the input. Walking resumes in the full requested direction when the roll finishes.
 - A held skill's next action waits for the roll's end. A roll pressed during a roll gets no answer unless it comes in
   the roll's last 100 ms (the queued slot drops the roll's action after its `action_allowed_queue_time_override_ms`,
   read at `0x141e4efc5`); then it starts from the first roll's end cell at its end.
@@ -7582,7 +7586,9 @@ S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24`
    `0x103`; the character rolls about 46 cells towards the cursor in about 1 s and stands at the end. Walk off: the
    `0x64` echo is at that cell and the player does not jump back. If the roll plays without moving, the record's `0x57fa`
    is not read (the client logs "base travel distance <= 0").
-2. Walk with WASD and tap Space with the cursor elsewhere: the roll goes the WASD way, then the walk goes on; no snap.
+2. Walk with WASD and tap Space with the cursor elsewhere. Keep D held, then add W halfway through the roll.
+   Compare the visible turn and the next reported cell with the estimate in `DodgeSteeringPoe2Tests`. The client's
+   response and turn limit still need live comparison. Repeat near a wall and check for a snap on landing.
 3. Roll into a wall: note where the client stops against the server's cut.
 4. Hold Space while walking: the roll, then at about 0.5 s the sprint (`0x1d3` with `is_sprinting`); compare the cell
    reached 1 s later with the echoes (a gap means the controller goes on rolling after `sprint_start`).
@@ -9867,14 +9873,20 @@ to an instance vtable whose reader (slot 5) is `ret 0`, the chain that gives Ski
 evidence is weak: the first sceptre, belt or rune on the wire is the test. Waystones' `Map` keeps PoE1's 3 bytes
 (unverified on PoE2).
 
-**Properties from the base, local mods and quality** (`Poe2ItemProperties`; PoE2's tooltip arithmetic, flat local
-additions first, then the local increases with quality added to them, rounded down; checked against poe2db pages, not
-the client's code):
+**Properties from the base, local mods and quality** (`Poe2ItemProperties`). The server adds flat local values first,
+then scales by the sum of local increases and quality. Physical weapon damage rounds to the nearest integer.
 - a weapon: physical (base + local flat) × (100 + local_physical_damage_+% + quality) / 100, the local added fire / cold /
   lightning / chaos, the attack time ÷ (1 + local_attack_speed_+%), the critical chance + local_critical_strike_chance,
-  the reach × local_+%_weapon_range. The worn main hand is now its item's values (`MainHand`): the sheet's main hand
-  stats and every attack take them (the total of all damage types in the physical keys: the elemental keys are not
-  mapped). Before, a main hand was always its base;
+  the reach × local_+%_weapon_range. The character sheet and attack skills use the equipped weapon's damage by type
+  plus its total range. On build 27491293 the minimum and maximum keys from Stats are cold `0x100/101`, fire
+  `0x104/105`, lightning `0x108/109`, chaos `0x10c/10d`, physical `0x110/111` and total `0x290/291`.
+  Supports process those damage types individually before the server sums the hit range.
+- On Echo of Kalandra, socketed jewels contribute global modifiers. The sword's own rolls grant extra fire per Ruby,
+  cold per Sapphire and lightning per Emerald. The model treats Diamond's “each Damage Types” as all five types
+  including physical. This interpretation still needs a live comparison. With 150% increased physical damage,
+  a Ruby and an Emerald at 10% each, `JewelStatsPoe2Tests` expects 160–298 physical plus 16–30 fire and 16–30 lightning.
+  Echo's sword level roll applies to socketed skill gems whose weapon list contains only swords. With +5 equipped,
+  level 14 Perforate uses its level 19 attack and mana cost. Its saved level stays 14. The innate Reflection stays 20.
 - armour, evasion, energy shield: (base + local flat) × (100 + local increases + quality) / 100 (wave 42's
   `LocalDefences` plus quality and unique mods);
 - block: ShieldTypes × (100 + local_block_chance_+%) / 100; Spirit: ItemSpirit × (100 + local_spirit_+%) / 100, quality
@@ -9924,9 +9936,9 @@ To check live (`Game_POE2_TRACE=1`):
    attacks per second follow the tooltip; an armour piece with quality: the panel's armour as the tooltip's.
 5. Relog with the unique: it comes back unique with the same rolls.
 
-Not done: the drop weights and boss-only uniques (the drop code), runes in sockets (the Artificer's Orb and the socketed
-item data), the server's requirement check on equipping, the flask code using `Poe2ItemProperties.Flask`, the sheet's
-elemental damage keys, unique mechanics beyond their stats (most lines are tooltip-only), the tree's jewel sockets.
+Open areas include drop weights and boss-only uniques, server-side equipment requirement checks, flask use of
+`Poe2ItemProperties.Flask`, unique mechanics beyond their stats and the passive tree's jewel sockets.
+Wave 72 covers Artificer's Orbs and socketed item data.
 
 ## Wave 71 — where items come from: boss quest items, socketables, the unique pool, the vendors, the disenchant (2026-11-29)
 
@@ -10201,16 +10213,24 @@ currencies go to `Poe2Crafting`), `InstanceSessionPoe2.Currency.cs` (`UseItemOn`
 - **Runes, soul cores, idols** go into the first empty augment socket of an item their SoulCoreStats rows name (a class
   list, or "All" / "Martial Weapon" / "Armour" by the item's components), as the socket's nested item (the Sockets
   component, wave 46); the client computes their stats. The C→S message is taken to be `0x8f` (the rune held or in the
-  inventory, then the item). The rune items are not in `item-types.json` yet: their `SoulCore` component's data is not
-  known (Item.Payload refuses it), so this path only runs in the tests.
+  inventory, then the item). The 1.0 item types include SoulCore effects. If `crafting.json` lacks a core, the
+  server checks those effects and the jewellery flag on the item type. Unique items require an explicit compatibility
+  flag in the crafting table.
+- **Bejewelled bases** have inherent jewel sockets. Neither Artificer's nor Vaal Orbs can add augment sockets.
+  The socket panel uses the same requests as support gems. On 1.0, put uses code `0x39` (wire `0x3e`, 18 bytes)
+  and take uses code `0x38` (wire `0x3d`, 19 bytes). Legacy builds use `0x38` for put and `0x39` for take.
+  In either socket request, the third byte from the end selects the item's own sockets (`0xff`) or a granted
+  skill's support sockets (`0` for Echo's Reflection). Grid pickup and place keep codes `0x2a` and `0x2c`. See the
+  [1.0 server tests](Agents/docs/poe2-1.0.md#reproduce-the-offline-tests).
 - **Omens.** A right-click (`0x70`) on an omen in the main inventory makes it active (again: inactive); the next
   currency whose rule it changes uses it and one leaves its stack (`0xde`). Supported: Whittling, Sinistral / Dextral
   Erasure (Chaos), Alchemy, Coronation (Regal), Exaltation (Exalted), Annulment, Crystallisation (Perfect essences),
   Greater Exaltation / Annulment, Homogenising Coronation / Exaltation (ours: the same ModType), Corruption (Vaal),
   the Blessed (Divine), Chance. Omens are not in `item-types.json` either: their `Toggleable` component's data and the
   active state's message are not known.
-- **Saved.** `SavedItem.Craft` (`SavedCraft`): quality, corrupted, the fractured count, mirrored, the enchants, the
-  augment sockets (0 or the rune's HASH32) and the defence roll; null for an untouched item, so old saves read as before.
+- **Saved.** `SavedItem.Craft` (`SavedCraft`) keeps quality, corruption, fractured count, mirrored state, enchants,
+  socket hashes (zero for empty) and the defence roll. The optional `Jewels` map keeps full items by socket index,
+  so taking out a rolled jewel after a reload returns its mods. Saves with only the hash array remain readable.
 
 To check live (`Game_POE2_TRACE=1`; put the orbs in the inventory with the stash or a vendor):
 1. A Regal, an Exalted and a Chaos Orb on a magic / rare wand: two `0xde`, the tooltip's new mods and rare name.

@@ -177,7 +177,7 @@ public sealed partial class InstanceSessionPoe2
                 if (_itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } t)
                 {
                     belt |= t.ClassName == "Belt";
-                    var stats = Poe2ItemProperties.Stats(worn.Item, t, _modTable, Poe2Uniques.Current).ToList();
+                    var stats = Poe2ItemProperties.Stats(worn.Item, t, _modTable, Poe2Uniques.Current, _itemTypesByHash).ToList();
                     if (stats.Count == 0)
                         stats = [.. (t.Implicits ?? []).SelectMany(m => m.Stats.Select(s => (s.Id, s.Max)))];
                     slots += stats.Where(s => s.Id is "local_charm_slots" or "num_charm_slots").Sum(s => s.Value);

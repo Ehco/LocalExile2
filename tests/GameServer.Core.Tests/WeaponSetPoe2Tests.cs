@@ -28,7 +28,7 @@ public class WeaponSetPoe2Tests
 
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
 
-    const byte NoWeapon = InstanceSkillsPoe2.NoWeaponType;
+    static byte NoWeapon => InstanceSkillsPoe2.NoWeaponType;
 
     // A warrior as the Gateway builds one, with the club as the starting weapon in set I.
     static InstanceSessionPoe2 InWorld(IEnumerable<SavedItem>? items = null, byte weaponSet = 0, List<byte>? swaps = null)

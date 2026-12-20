@@ -80,7 +80,7 @@ public sealed partial class InstanceSessionPoe2
         var uniques = Poe2Uniques.Current;
         foreach (var row in ActiveRows)
             if (Equipment[row].Items.FirstOrDefault() is { } worn && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
-                foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques))
+                foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques, _itemTypesByHash))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) Add(id, v);
         (_combatStats, _combatStatsAt) = (d, now);
         return d;
@@ -155,7 +155,7 @@ public sealed partial class InstanceSessionPoe2
             if (Equipment[Poe2Equipment.OffRow(_weaponSet)].Items.FirstOrDefault() is not { } worn
                 || _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is not { } type) return 0;
             var s = CombatStatsLocked(now);
-            return Poe2CombatRules.BlockChance(Poe2ItemProperties.Block(worn.Item, type, _modTable, Poe2Uniques.Current),
+            return Poe2CombatRules.BlockChance(Poe2ItemProperties.Block(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash),
                 S(s, "block_chance_+%"), S(s, "additional_maximum_block_%"));
         }
     }
@@ -214,7 +214,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (Equipment[Poe2Equipment.MainRow(_weaponSet)].Items.FirstOrDefault() is not { } worn
             || _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is not { } type) return 0;
-        return Poe2ItemProperties.Stats(worn.Item, type, _modTable, Poe2Uniques.Current).Where(s => s.Id == id).Sum(s => s.Value);
+        return Poe2ItemProperties.Stats(worn.Item, type, _modTable, Poe2Uniques.Current, _itemTypesByHash).Where(s => s.Id == id).Sum(s => s.Value);
     }
 
     /// <summary>The player's attack critical chance (percent) with a skill's supports.</summary>

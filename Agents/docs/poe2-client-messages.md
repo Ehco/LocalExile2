@@ -104,8 +104,8 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x2c` | `0x2c` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
 | `0x2d` | `0x2d` | - | writer: `2 1 1 2 8 4 4` | `0x14211ebe0` |  | Not handled (catalogued, not seen live) |
 | `0x35` | `0x35` | - | writer: `2 1 1 4 4 4 4` | `0x140449810` (+3) |  | Not handled (catalogued, not seen live) |
-| `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 x, u32 y, 4 × u8 | `0x1421231c0` (+1) |  | Handled (wave 31) |
-| `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32, 3 × u8 | `0x1421230c0` (+1) |  | Handled (wave 31) |
+| `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 item, u32 socket, u8 flags, u8 inherent skill, u16 | `0x1421231c0` (+1) |  | 19 bytes. On 1.0 (wire `0x3d`), take a jewel or support onto the empty cursor. Legacy socket clicks and the grid fallback use place. |
+| `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32 socket, u8 inherent skill, u16 | `0x1421230c0` (+1) |  | 18 bytes. On 1.0 (wire `0x3e`), put a held jewel or support into an empty socket. Legacy socket clicks and the grid fallback use pickup. In both layouts, the third byte from the end selects the host's own sockets (`0xff`) or an inherent skill (Echo's Reflection is `0`). |
 | `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2; byte 5 the weapon set (0 the main tree, 1 / 2 set I / II), byte 8 an override node (wave 101) | `0x1409a5390` | 2 | Handled (wave 28; the weapon set with `Game_POE2_PASSIVE_RULES=1`, wave 101) |
 | `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2; the last byte is the override flag, no weapon set byte (wave 101) | `0x1409a5390` |  | Handled (wave 28) |
 | `0x40` | `0x40` | - | writer: `2 1 1` | `0x1421221a0` |  | Not handled (catalogued, not seen live) |

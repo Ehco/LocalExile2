@@ -217,10 +217,11 @@ static async Task HandleConnection(TcpClient tcp, LoginServerKeys keys, AccountS
                 Assign = s => directory.AssignStart(s, link!, poe2 is null ? null : Poe2Login.StartArea),
                 SteamAccount = poe2?.Account, SteamCharacter = poe2?.Character ?? "Exile",
                 Notice = text => Console.WriteLine($"[auth] {peer} {text}"),
-                // The character screen shows what each PoE2 character wears (data/poe2/item-types.json).
+                // Auth runs separately from Gateway, so the character screen also needs its own unique art lookup.
                 // Wave 94: dressed in the worn cosmetics with Game_POE2_MTX_DRAW=1 (data/poe2/mtx-looks.json).
                 Poe2Preview = poe2 is null ? null : c => GameServer.Core.World.Poe2CosmeticLooks.DressPreview(
-                    GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value), c.Poe2Cosmetics),
+                    GameServer.Core.World.Poe2Equipment.Preview(c.Items, Poe2ItemTypeCache.ByHash.Value,
+                        Poe2ItemTypeCache.Uniques.Value), c.Poe2Cosmetics),
             };
             link = new InstanceDirectory.LoginLink(stream, ciphers, session, peer, dialect);
             byte[] rest = buf[used..have];
@@ -334,6 +335,7 @@ sealed record Poe2Login(string Account, string Character)
 // The PoE2 item types by hash, for the character screen's preview (data/poe2/item-types.json).
 static class Poe2ItemTypeCache
 {
+    public static readonly Lazy<GameServer.Core.World.Poe2Uniques> Uniques = new(() => GameServer.Core.World.Poe2Uniques.Load());
     public static readonly Lazy<IReadOnlyDictionary<uint, GameServer.Core.World.Poe2Items.ItemType>> ByHash = new(() =>
         GameServer.Core.World.Poe2Items.Load().Values.GroupBy(t => t.Hash).ToDictionary(g => g.Key, g => g.First()));
 }

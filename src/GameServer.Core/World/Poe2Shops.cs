@@ -349,8 +349,9 @@ public static class Poe2Shops
     /// quality, whether identified or not (wave 109; before it the server priced uniques at the base alone). The client's
     /// sale price (0x1426fb8e0) also pays 1 per unit for ItemClasses rows 66 / 71 (HeistContract, HeistBlueprint: no PoE2
     /// item) and nothing for a few flags the server never sets. The client's inherent-skill
-    /// price (GoldInherentSkillPricesPerLevel, from the Mods component's nested items) does not apply: the server sends
-    /// those lists empty. Item level does not count (only through which mods roll).
+    /// price (GoldInherentSkillPricesPerLevel, from the Mods component's nested items) is not modelled here.
+    /// Echo sends Reflection in the first list, with its unique gold price still handled above. Item level
+    /// only affects which mods roll.
     /// </summary>
     public static int ItemValue(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1,
         Poe2Uniques? uniques = null)

@@ -90,7 +90,7 @@ public static class GridPath
     }
 
     // Every cell on the straight line between two cells is walkable (sampled every half cell).
-    static bool Clear(Func<int, int, bool> walkable, (int X, int Y) a, (int X, int Y) b)
+    internal static bool Clear(Func<int, int, bool> walkable, (int X, int Y) a, (int X, int Y) b)
     {
         double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
         int steps = Math.Max(1, (int)Math.Ceiling(length * 2));

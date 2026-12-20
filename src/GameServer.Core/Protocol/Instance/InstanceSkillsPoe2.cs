@@ -15,34 +15,56 @@ public static class InstanceSkillsPoe2
     public const ushort WeaponRecordsId = 0x324;
 
     /// <summary>The hand type of an empty hand: no ItemClasses row (0x141e862c0 refuses it for a weapon requirement).</summary>
-    public const byte NoWeaponType = 0x77;
+    public static byte NoWeaponType => Poe2Build.Is100 ? (byte)0x7d : (byte)0x77;
 
     /// <summary>The hand type of a bare hand: ItemClasses row 36 "Unarmed" + 1, what the client puts in the player's
     /// records after its creation blob.</summary>
     public const byte UnarmedType = 37;
 
+    internal static bool UsesSwordStance((byte Main, byte Off) pair) =>
+        Poe2Build.Is100 && pair == (16, NoWeaponType);
+
     /// <summary>
     /// S→C 0x324 (world group, vtable 0x14350c450, reader 0x141f6b3a0; the Actor's handler 0x1421497c0, case at
     /// 0x14214b15e): the Actor's three weapon records again, PoE2's "weapons changed". Object header, u8 (passed to the
     /// Actor's vtable +0x3d0 after the copy), then three records of u8 main hand type, u8 off hand type (ItemClasses row
-    /// + 1, <see cref="NoWeaponType"/> for none) and a wstr (u16 BE unit count + UTF-16), copied to the Actor's +0x2c8,
+    /// + 1, <see cref="NoWeaponType"/> for none) and a stance name (<see cref="LoginWriter.WStr"/>), copied to the Actor's +0x2c8,
     /// +0x2f0 and +0x318 (stride 0x28). The skills' weapon requirements (0x141e859c0) read the first record's types
     /// (or, with weapon sets, the set's); the client resets them to Unarmed / none after the creation blob
     /// (live 2026-11-04, Frida: 37 and 0x77 whatever the blob held), so the server sends this after the skills.
     /// </summary>
-    public static byte[] WeaponRecords(uint objectId, byte mainType, byte offType = NoWeaponType, bool flag = false) =>
-        WeaponRecords(objectId, (mainType, offType), (mainType, offType), (NoWeaponType, NoWeaponType), flag);
+    public static byte[] WeaponRecords(uint objectId, byte mainType, byte? offType = null, bool flag = false) =>
+        WeaponRecords(objectId, (mainType, offType ?? NoWeaponType), (mainType, offType ?? NoWeaponType), (NoWeaponType, NoWeaponType), flag);
 
     /// <summary>The three records as given: the hands in use (record 0, what a skill with source byte 0x40 reads), weapon
     /// set I's and weapon set II's (wave 48: which of records 1 and 2 the client reads for what is not traced; the server
     /// keeps every skill on record 0 and puts the active set's hands there).</summary>
     public static byte[] WeaponRecords(uint objectId, (byte Main, byte Off) current, (byte Main, byte Off) setOne,
-        (byte Main, byte Off) setTwo, bool flag = false)
+        (byte Main, byte Off) setTwo, bool flag = false, string? activeStance = null)
     {
+        // Class 15 + 1. On 1.0 the active record needs both the stance and the
+        // refresh bit at byte 13. Without it even a correct name leaves the actor
+        // in "default", where the sword combos cannot be resolved.
+        string Stance((byte Main, byte Off) pair)
+        {
+            if (UsesSwordStance(pair)) return "TwoHandSword";
+            return Poe2Build.Is100 && pair == current ? activeStance ?? "" : "";
+        }
+        flag |= Stance(current).Length != 0;
         var w = new LoginWriter().U16(WeaponRecordsId).U32(objectId).U32(0).U8(0).U16(0).U8((byte)(flag ? 1 : 0));
-        foreach (var (main, off) in new[] { current, setOne, setTwo }) w.U8(main).U8(off).U16(0);
+        foreach (var pair in new[] { current, setOne, setTwo })
+            w.U8(pair.Main).U8(pair.Off).WStr(Stance(pair));
         return w.ToArray();
     }
+
+    // InstanceClientFinishChannellingAction. On 1.0 the reader (0x14246b930) consumes
+    // the object header, the action sequence (not the skill id) and one boolean.
+    // 0x142533785 matches this against the current channel. The generic action end
+    // does not release a held skill in lockstep.
+    public const ushort FinishChannelId = 0x1cc; // 1.0 wire 0x1df
+
+    public static byte[] FinishChannel(uint actor, ushort sequence = 0xffff) =>
+        new LoginWriter().U16(FinishChannelId).U32(actor).U32(0).U8(0).U16(0).U16(sequence).U8(0).ToArray();
 
     public const ushort TriggeredActionId = 0x1f9;
 

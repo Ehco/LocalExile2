@@ -130,6 +130,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IEnumerable<byte[]> MinionTick(double now)
     {
+        foreach (var message in ReflectionTick(now)) yield return message;
         for (int r = 0; r < _removals.Count; r++)
             if (now >= _removals[r].At) { yield return RemoveWorldObject(_removals[r].Id); _removals.RemoveAt(r--); }
         for (int r = 0; r < _raises.Count; r++)
@@ -338,6 +339,11 @@ public sealed partial class InstanceSessionPoe2
             if (m.Hit is double hit) m.Hit = hit + seconds;
         }
         for (int r = 0; r < _raises.Count; r++) _raises[r] = _raises[r] with { At = _raises[r].At + seconds };
+        if (_reflection is { } copy)
+        {
+            copy.Walk.Shift(seconds);
+            copy.DecideAt += seconds;
+        }
         ShiftSkillKinds(seconds);
     }
 

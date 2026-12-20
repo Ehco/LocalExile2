@@ -137,7 +137,8 @@ public sealed partial class InstanceSessionPoe2
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
-        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, WithQuestBlockers(WithCheckpointFootprints(walkable)));
+        _playerWalkable = WithQuestBlockers(WithCheckpointFootprints(walkable));
+        Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, _playerWalkable);
         _walkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
@@ -146,6 +147,10 @@ public sealed partial class InstanceSessionPoe2
         InitChests(chests, openedChests, onChests);   // before the loot: dropped items' ids follow the chests'
         InitLoot(itemTypes, weapon);
         InitCurrency(mods);
+        // The gem table is needed before InitItems: InitEquipment → HandSkills (Poe2StartingSkills.ExtraStatSets) reads it
+        // for the hand weapon's records; without it the weapon attack record had no additional stat sets and the client
+        // misread the skill record (login crash at 0x142b4b370). InitGems sets it again with the on-save callback.
+        _gemTable = gemTable ?? Poe2Gems.Empty;
         InitItems(items, onItems, weaponSet, onWeaponSet);
         InitStashTabs(stashTabs, onStashTabs, stashLayouts);
         InitStash(stash, onStashMove);
@@ -161,6 +166,7 @@ public sealed partial class InstanceSessionPoe2
 
     // The area's walk map (monsters route round its walls), or null.
     private readonly Func<int, int, bool>? _walkable;
+    private readonly Func<int, int, bool>? _playerWalkable;   // walking and rolling also respect quest gates and checkpoints
 
     public uint PlayerId { get; }
     public DirectionWalk Walk { get; }
@@ -307,11 +313,8 @@ public sealed partial class InstanceSessionPoe2
             else _held = null;
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
             // the estimate.
-            if (move.X != 0 || move.Y != 0)
-            {
-                Walk.Place(move.X, move.Y, now);
-                RebaseRoll(move.X, move.Y, now);
-            }
+            if (RollKeepsMove(now)) MoveDuringRoll(move, now);
+            else if (move.X != 0 || move.Y != 0) Walk.Place(move.X, move.Y, now);
             var (x, y) = Walk.Turn(move.Dx, move.Dy, now);
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];
         }
@@ -343,7 +346,13 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstancePassivesPoe2.IsRefundAll(message)) return RefundAllPassives();
         if (InWorld && HandlePassiveExtras(message) is { } passiveExtra) return passiveExtra;   // wave 101
         if (InWorld && InstanceGemsPoe2.ReadCutGem(message) is { } cut) return CutGem(cut);
-        if (InWorld && InstanceGemsPoe2.ReadSocketClick(message) is { } click && IsGemSocket(click)) return SocketGem(click);
+        if (InWorld && InstanceGemsPoe2.ReadSocketClick(message) is { } click)
+        {
+            // A support socket on a granted skill is a different target even when the socket number matches a jewel.
+            if (click.InherentSkill != byte.MaxValue) return SocketInherentSupport(click);
+            if (IsGemSocket(click)) return SocketGem(click);
+            if (SocketJewel(click) is { } jewel) return jewel;
+        }
         if (InWorld && InstanceItemsPoe2.ReadPickUp(message) is { } pickUp) return PickUpItem(pickUp);
         if (InWorld && InstanceItemsPoe2.ReadGridPickUp(message) is { } gridPickUp)
             return gridPickUp.InventoryId == _saleMine?.InventoryId ? [.. PickUpItem(gridPickUp), .. Quote()] : PickUpItem(gridPickUp);

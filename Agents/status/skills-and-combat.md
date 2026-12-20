@@ -607,12 +607,22 @@ Part of [Status](../Status.md); what to build next in this area is in
   every class's from its rig .amd), with the server duration adjusted once for cast speed.
   Code: `AnimationContacts.cs`, `scripts/re/anim_contacts.py`.
   Docs: [11](../docs/protocol/11-skills.md) §9.
+- PoE2 build 27491293 lets an identified Echo of Kalandra grant level 20 Reflection in the active main hand.
+  Live checks covered casting the grant and using sword attacks with the two-handed sword stance.
+  See [Echo of Kalandra](../docs/poe2-1.0.md#try-echo-of-kalandra).
 - PoE2: held casts (Chaos Bolt's projectile at its release point), the action hit and its sound, Unearth's Bone
   Crawlers, sprinting, live life / mana / energy shield maximums on equipment changes (the weapon-set stat lists),
   and the attribute requirement stats (`virtual_*_for_requirements`) all seen live on Steam build 26744644.
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 43, 48, 51, 61.
 
 ## Partly working
+
+- PoE2 Reflection copies eligible sword melee attacks and spends the owner's mana.
+  The server models first contact, with later attack stages and prolonged channels still incomplete.
+  Tests cover support sockets on the sword, Cyclone release, weapon-set changes and dismissal.
+  The server requests the original entrance and exit clips on build 27491293.
+  The [Clearfell recording](https://youtu.be/MHzOqFWf6b4) shows glass during emergence.
+  The double returns to the character's usual appearance after the entrance.
 
 - PoE2 combat measurement records server roll stages and pool mutations. The local session scenarios cover both hit directions, flask recovery, recharge, skill order and a held-out Spark prediction. Archived patched-client hits provide delivery evidence. Fresh client pool observation is pending. [Agent commands and evidence](../../scripts/dev/combat-measure/handoff.json)
 

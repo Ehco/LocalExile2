@@ -88,7 +88,7 @@ public static class Poe2StartingSkills
         Poe2Items.ItemType? offHand = null) =>
         [
             .. weapon?.Weapon is { } v
-                ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range), (MainHandTotalBaseAttackDurationMs, v.AttackMs),
+                ? [.. WeaponStats(v.MinimumDamage, v.MaximumDamage, v.AttackMs, v.Range, v.DamageByType), (MainHandTotalBaseAttackDurationMs, v.AttackMs),
                     (MainHandWeaponType, weapon.Wieldable ?? 0)]
                 : UnarmedStats(row),
             .. OffHandStats(offHand),
@@ -114,42 +114,80 @@ public static class Poe2StartingSkills
 
     /// <summary>An attack's final stats as a main hand's: damage, attack time (ms) and reach (cells). Monsters' attacks
     /// carry them too.</summary>
-    public static IReadOnlyList<(uint Key, int Value)> WeaponStats(int min, int max, int attackMs, int range)
+    public static IReadOnlyList<(uint Key, int Value)> WeaponStats(int min, int max, int attackMs, int range,
+        Poe2ItemProperties.WeaponStats? damage = null)
     {
         int aps100 = 100_000 / attackMs, average100 = (min + max) * 50;
-        return
+        List<(uint Key, int Value)> stats =
         [
-            (MainHandMinimumPhysicalDamage, min), (MainHandMaximumPhysicalDamage, max),
+            (MainHandMinimumPhysicalDamage, damage?.PhysicalMinimum ?? min), (MainHandMaximumPhysicalDamage, damage?.PhysicalMaximum ?? max),
             (MainHandMinimumTotalDamage, min), (MainHandMaximumTotalDamage, max),
             (MainHandBaseWeaponAttackDurationMs, attackMs),
             (HundredTimesAttacksPerSecond, aps100), (HundredTimesDamagePerSecond, average100 * aps100 / 100),
             (DisplayHundredTimesDamagePerSkillUse, average100), (SkillUsesMainHand, 1),
             (MainHandBaseMaximumAttackDistance, range), (MainHandMaximumAttackDistance, range),
         ];
+        if (damage is not null)
+        {
+            Add(DamageType.Fire, damage.FireMinimum, damage.FireMaximum);
+            Add(DamageType.Cold, damage.ColdMinimum, damage.ColdMaximum);
+            Add(DamageType.Lightning, damage.LightningMinimum, damage.LightningMaximum);
+            Add(DamageType.Chaos, damage.ChaosMinimum, damage.ChaosMaximum);
+        }
+        return stats;
+
+        void Add(DamageType type, int low, int high)
+        {
+            if (low == 0 && high == 0) return;
+            var keys = InstanceGemsPoe2.DamageKeys[type];
+            stats.Add((keys.Min, low));
+            stats.Add((keys.Max, high));
+        }
     }
 
     /// <summary>The attack (Punch unarmed, Default Attack with a weapon) with the main hand's values, the dodge roll, and
     /// with a weapon its own basic attack (<see cref="WeaponAttackId"/>), for the player's Actor.</summary>
-    public static IReadOnlyList<GrantedSkillPoe2> For(Poe2Classes.Row row, Poe2Items.ItemType? weapon = null, Poe2Items.ItemType? offHand = null) =>
+    public static IReadOnlyList<GrantedSkillPoe2> For(Poe2Classes.Row row, Poe2Items.ItemType? weapon = null, Poe2Items.ItemType? offHand = null,
+        Poe2Gems? gems = null) =>
     [
         weapon?.Weapon is null
             ? new(PunchId, PunchEffectsPerLevelRow, PunchStatSetsPerLevelRow, MainHandStats(row, weapon, offHand))
             : new(PunchId, DefaultAttackEffectsPerLevelRow, DefaultAttackStatSetsPerLevelRow, MainHandStats(row, weapon, offHand)),
         new(DodgeRollId, DodgeRollEffectsPerLevelRow, DodgeRollStatSetsPerLevelRow, InstanceSessionPoe2.DodgeRollRecordStats),
         .. weapon is { Weapon: not null, Attack: { } attack }
-            ? new GrantedSkillPoe2[] { new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow, MainHandStats(row, weapon, offHand), WeaponSetOneSource) }
+            ? new GrantedSkillPoe2[] { new(WeaponAttackId, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow, MainHandStats(row, weapon, offHand), WeaponSetOneSource,
+                AdditionalStatSetRows: ExtraStatSets(gems, attack.EffectsPerLevelRow, attack.StatSetsPerLevelRow)) }
             : [],
-        .. Granted(weapon) is { } granted ? new[] { granted } : [],
+        .. Granted(weapon, gems) is { } granted ? new[] { granted } : [],
     ];
+
+    /// <summary>
+    /// The GESSPL rows of the effect's AdditionalStatSets (StatSet2 …) at the given GEPL row, from the gem table
+    /// (gems.json "levels": [level, GEPL row, [StatSet1 row, AdditionalStatSets rows…]]): null when the effect has none.
+    /// The 1.0 client's GEPL reference parser (0x142b4b4e0) reads one more stat-set reference from the wire per entry of
+    /// the GrantedEffects row's AdditionalStatSets (+0xb9) after the first, so a record without them misaligns the rest of
+    /// the skill record: the 2H sword's Sword Slash (effect Melee2HSwordPlayer, GEPL row 280, sets 240, 881, 921, 961)
+    /// crashed the client on equip and on load at 0x142b4b370 (a garbage GESSPL row read as null).
+    /// </summary>
+    public static IReadOnlyList<uint>? ExtraStatSets(Poe2Gems? gems, uint effectsPerLevelRow, uint statSetsPerLevelRow)
+    {
+        if (gems is null) return null;
+        foreach (var gem in gems.Gems)
+            foreach (var level in gem.Levels)
+                if (level.EffectsPerLevelRow == effectsPerLevelRow && level.StatSetRows.Count > 1 && level.StatSetRows[0] == statSetsPerLevelRow)
+                    return [.. level.StatSetRows.Skip(1)];
+        return null;
+    }
 
     /// <summary>The skill a weapon grants by itself at level 1 (the Withered Wand's Chaos Bolt), of weapon set I, with
     /// its spell damage and cast time for the server's hits; null for a weapon without one. Its record carries the cast
     /// time as virtual_base_spell_cast_time_ms (<see cref="InstanceGemsPoe2.CastTimeStats"/>): without it the client
     /// asked for 1.0 s (Chaos Bolt's contact at clip 0.5 s about 495 ms in, logs/hit-timing-session1).</summary>
-    public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon) =>
+    public static GrantedSkillPoe2? Granted(Poe2Items.ItemType? weapon, Poe2Gems? gems = null) =>
         weapon?.Grants is { Levels: [var first, ..] } g
             ? new(WeaponGrantedSkillId, (uint)first[1], (uint)first[2],
                 Stats: g.CastMs > 0 ? [(InstanceGemsPoe2.VirtualBaseSpellCastTimeMsStat, g.CastMs)] : null, Source: WeaponSetOneSource,
+                AdditionalStatSetRows: ExtraStatSets(gems, (uint)first[1], (uint)first[2]),
                 Spell: new AttackPoe2(first[3], Math.Max(first[3], first[4]), g.CastMs > 0 ? g.CastMs : 1000, SpellProjectileRange,
                     Projectile: true))
             : null;

@@ -105,17 +105,29 @@ public static class Poe2Equipment
     static string? ClassOfFolder(Poe2Items.ItemType type) =>
         type.Id.Split('/') is { Length: >= 2 } parts ? ByFolder.GetValueOrDefault(parts[^2]) : null;
 
+    /// <summary>The character screen reads each equipped item's base, then its saved unique name word for the
+    /// item's own visual identity. Cosmetics are applied afterwards by <see cref="Poe2CosmeticLooks.DressPreview"/>.</summary>
+    public static IReadOnlyList<VisibleItem> Preview(IEnumerable<Accounts.SavedItem>? items,
+        IReadOnlyDictionary<uint, Poe2Items.ItemType> types, Poe2Uniques? uniques = null)
+    {
+        var preview = new List<VisibleItem>();
+        foreach (var item in items ?? [])
+        {
+            if (item.InventoryId is 0 or > 256) continue;
+            byte row = (byte)(item.InventoryId - 1);
+            if (!Rows.Contains(row) || !types.TryGetValue(item.TypeHash, out var type) || !Fits(type, row)) continue;
+            var look = Visible(type, row);
+            if (item.Rarity == (byte)ItemRarity.Unique && item.Name is [uint word, ..]
+                && uniques?.ByWord(word) is { VisualIdentity: ushort art } unique && art != 0
+                && string.Equals(unique.Base, type.Id, StringComparison.OrdinalIgnoreCase))
+                look = look with { VisualIdentity = art };
+            preview.Add(look);
+        }
+        return preview;
+    }
+
     /// <summary>How the model shows an equipped item: the row's visual slot, the item's look and stance, type =
     /// ItemClasses row + 1. An item without its class gives type 0, an empty record.</summary>
-    /// <summary>What a saved character wears, as the character screen's preview shows it: each saved item in an equipment
-    /// inventory (Inventories row + 1) of a type that fits its row.</summary>
-    public static IReadOnlyList<VisibleItem> Preview(IEnumerable<Accounts.SavedItem>? items, IReadOnlyDictionary<uint, Poe2Items.ItemType> types) =>
-    [
-        .. (items ?? []).Select(i => (Item: i, Row: (byte)(i.InventoryId - 1)))
-            .Where(x => Rows.Contains(x.Row) && types.TryGetValue(x.Item.TypeHash, out var t) && Fits(t, x.Row))
-            .Select(x => Visible(types[x.Item.TypeHash], x.Row)),
-    ];
-
     public static VisibleItem Visible(Poe2Items.ItemType type, byte row) =>
         new(VisualSlot(row), type.VisualIdentity, type.Stance ?? 0xff, (byte)(type.ItemClass is int c ? c + 1 : 0));
 

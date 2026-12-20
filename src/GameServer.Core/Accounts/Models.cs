@@ -101,10 +101,11 @@ public sealed record SavedMod(ushort Hash, IReadOnlyList<int> Values);
 
 /// <summary>What PoE2 crafting changed on a <see cref="SavedItem"/> beyond its mods (wave 72): quality, corrupted (Vaal
 /// Orb), the fractured mod count (Fracturing Orb), mirrored (a Mirror of Kalandra copy), the corruption implicits (the
-/// enchant list), the augment sockets (0: empty, else the socketed rune's / soul core's type HASH32) and the armour's
-/// defence roll (Sacred Orb). Null on an item crafting never touched.</summary>
+/// enchant list), sockets (0: empty, else the nested item's type HASH32) and the armour's defence roll (Sacred Orb).
+/// Jewels retain the full item by socket index, including any rolls and name. Older saves only have hashes.</summary>
 public sealed record SavedCraft(byte Quality = 0, bool Corrupted = false, byte Fractured = 0, bool Mirrored = false,
-    IReadOnlyList<SavedMod>? Enchants = null, IReadOnlyList<uint>? Sockets = null, byte DefenceRoll = 0);
+    IReadOnlyList<SavedMod>? Enchants = null, IReadOnlyList<uint>? Sockets = null, byte DefenceRoll = 0,
+    IReadOnlyDictionary<int, SavedItem>? Jewels = null, IReadOnlyDictionary<int, SavedItem>? InherentSupports = null);
 
 /// <summary>A committed Hardcore death. The source league is retained after migration; Ruthless deaths are terminal.
 /// Stored with the account's character record, separately from mutable inventory/progress saves.</summary>

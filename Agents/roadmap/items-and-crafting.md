@@ -106,11 +106,13 @@ features.
 
 - **Known:** every PoE2 crafting currency has a server rule (PORTING-POE2.md waves 69–72); runes, soul cores and
   idols socket by rule, and omens toggle by rule, in tests only.
-  Their items cannot exist yet: the SoulCore and Toggleable components' data are not decoded, so they are not in
-  `item-types.json`.
+  The 1.0 server can use SoulCore effects directly from item type data on non-unique equipment.
+  Unique compatibility still requires the full crafting table.
+  [Echo's jewel sockets](../docs/poe2-1.0.md#try-echo-of-kalandra) worked live on build 27491293.
+  Verify the displayed damage after each jewel change and after reconnecting.
   Catalysts (magic-properties bit 9) and Jeweller's Orbs on socketed gems (they live in the skill slots, which
   `0x8f` cannot reach) are not done; whether a chest's opening animation plays is not seen live.
-- **Start:** the SoulCore and Toggleable component readers; the use-on-gem path for the skill slots; bit 9.
+- **Start:** check SoulCore item use in the client and the Toggleable reader, then the skill slot use path and bit 9.
 - **Done when:** runes and soul cores drop, socket and show their stats, omens and catalysts work, and Jeweller's
   Orbs change a socketed gem's sockets.
 

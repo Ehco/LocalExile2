@@ -26,6 +26,7 @@ public sealed partial class InstanceSessionPoe2
         RegisterAttackSkills(registry);
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
+        registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
         return registry;
     }
 
@@ -62,9 +63,12 @@ public sealed partial class InstanceSessionPoe2
 
     private (Poe2Gems.Gem Gem, int Level, byte Slot)? GemOf(uint skillId)
     {
+        // A grant has the gem's effect and level but no skill-slot supports.
+        if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
+            return (gem, ReflectionLevel, byte.MaxValue);
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
-            ? (g.Gem, g.Level, (byte)slot) : null;
+            ? (g.Gem, EquippedLevel(g.Gem, g.Level), (byte)slot) : null;
     }
 
     // The behaviour of a skill id and the key it was found under, or null (the older paths handle it).
@@ -108,18 +112,18 @@ public sealed partial class InstanceSessionPoe2
 
     // The cast of a use: the gem's data with the supports applied, where it goes and when its action runs.
     private SkillCastPoe2 CastOf(GrantedSkillPoe2 skill, string key, ushort flags, uint? target, (int X, int Y) aim, double now,
-        bool repeat, SkillBehaviourPoe2 behaviour)
+        bool repeat, SkillBehaviourPoe2? behaviour, (int X, int Y)? origin = null)
     {
         var gem = GemOf(skill.Id);
         var supports = gem is { } g ? SupportsOf(g.Slot) : [];
         var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports) : null;   // K4: compatible supports, speed
-        var from = Walk.Cell(now);
+        var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
         var weapon = AttackPoe2.Of(skill);
         var cast = new SkillCastPoe2(skill.Id, key, skill, gem?.Gem, gem?.Level ?? 1, gem?.Gem.Effect, combat, supports, weapon,
-            flags, target, monster, from, aim, now, Math.Max(now, _attackFreeAt), 0, repeat);
-        cast = cast with { Seconds = behaviour.Seconds?.Invoke(cast) ?? ActionSeconds(cast.Effect, cast.Combat, cast.Weapon) };
+            flags, target, monster, from, aim, now, origin is null ? Math.Max(now, _attackFreeAt) : now, 0, repeat);
+        cast = cast with { Seconds = behaviour?.Seconds?.Invoke(cast) ?? ActionSeconds(cast.Effect, cast.Combat, cast.Weapon) };
         foreach (var (support, level) in supports)
             if (SupportBehaviourOf(support.Effect.Id)?.Cast is { } change) cast = change(cast, support, level);
         if (supports.Count > 0) ApplySupportModifiers(ref cast);
@@ -134,6 +138,12 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill || BehaviourOf(skillId) is not { } found) return null;
         var (key, behaviour) = found;
+        if (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId)))
+        {
+            if (!repeat) return [];
+            _held = null;
+            return ReleaseRegistered(now);
+        }
         var cast = CastOf(skill, key, flags, target, aim, now, repeat, behaviour);
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
@@ -143,13 +153,17 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = Poe2SpellKeys.Channels.Contains(key);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
-        if (!SpendMana(skillId, out var spent)) { if (repeat) _held = null; return []; }
+        if (!SpendMana(skillId, out var spent))
+        {
+            if (repeat) _held = null;
+            return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
+        }
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
         if (!channel) StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
-        NoteActionTiming(skillId, cast.Start, cast.Seconds);
+        if (!repeat || key != "CyclonePlayer") NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();

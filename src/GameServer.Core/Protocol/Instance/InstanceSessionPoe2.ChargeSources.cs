@@ -54,7 +54,7 @@ public sealed partial class InstanceSessionPoe2
         var uniques = Poe2Uniques.Current;
         foreach (var row in ActiveRows)
             if (Equipment[row].Items.FirstOrDefault() is { } worn && _itemTypesByHash.GetValueOrDefault(worn.Item.TypeHash) is { } type)
-                foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques))
+                foreach (var (id, v) in Poe2ItemProperties.Stats(worn.Item, type, _modTable, uniques, _itemTypesByHash))
                     if (!id.StartsWith("local_", StringComparison.Ordinal)) Add(id, v);
         foreach (var (id, v) in BonusPlayerStats) Add(id, v);
         return d;

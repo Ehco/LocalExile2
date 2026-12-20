@@ -83,6 +83,11 @@ public static class Poe2Crafting
     {
         if (target.Mirrored) return null;                            // "Mirrored copies cannot be modified"
         if (c.Data.SoulCoreOf(currency) is { } core) return Changed(Socket(core, currency, target, type, c));
+        // The 1.0 dataset can include SoulCoreStats in item-types.json without crafting.json. It lacks
+        // CanSocketInUniqueItems, so only the full table above can authorise use on a unique.
+        if (c.TypeOf?.Invoke(currency) is { Socketable: { } values } rune)
+            return target.Rarity == ItemRarity.Unique || Poe2ItemProperties.SocketedStats(rune, type).Count == 0
+                ? null : Changed(FillAugmentSocket(target, type, rune, values.Jewellery));
         if (c.Data.EssenceOf(currency) is { } essence) return Essence(essence, target, type, c);
         int minimum = c.Data.Tiered.Count > 0 ? c.Data.MinimumModLevel(currency) : DefaultTiered.GetValueOrDefault(currency);
         string family = Family(currency);
@@ -319,7 +324,8 @@ public static class Poe2Crafting
         if (c.Has(OmenCorruption)) omens.Add(OmenCorruption); else outcomes.Add(0);
         var enchant = item.Mods.Any(m => m.Section == ModSection.Enchant) ? null : RollCorruption(item, type, c);
         if (enchant is not null) outcomes.Add(1);
-        if (item.Components.Contains("Sockets") && (item.Components.Contains("Weapon") || item.Components.Contains("Armour") || HasTag(type, "wand", "staff", "sceptre")))
+        if (!Poe2Items.IsBejewelled(type) && item.Components.Contains("Sockets")
+            && (item.Components.Contains("Weapon") || item.Components.Contains("Armour") || HasTag(type, "wand", "staff", "sceptre")))
             outcomes.Add(2);
         if (Explicits(item).Count > item.FracturedCount) outcomes.Add(3);
         if (outcomes.Count == 0) outcomes.Add(0);
@@ -367,7 +373,8 @@ public static class Poe2Crafting
 
     /// <summary>The augment sockets a base may get from Artificer's Orbs: its .it Sockets socket_info entries, 2 for body
     /// armours and two-handed weapons ("1:5:100 2:5:100"), 1 for the rest.</summary>
-    public static int MaximumSockets(Poe2Items.ItemType type) => HasTag(type, "body_armour", "twohand") ? 2 : 1;
+    public static int MaximumSockets(Poe2Items.ItemType type) =>
+        Poe2Items.IsBejewelled(type) ? 0 : HasTag(type, "body_armour", "twohand") ? 2 : 1;
 
     /// <summary>Artificer's Orb: "Adds an Augment Socket to a Martial Weapon, wand, staff or Armour" (empty), up to
     /// <see cref="MaximumSockets"/>; not on corrupted items.</summary>
@@ -393,13 +400,20 @@ public static class Poe2Crafting
     /// SoulCoreStats.</summary>
     public static Item? Socket(Poe2CraftingData.SoulCore core, string coreId, Item item, Poe2Items.ItemType type, Context c)
     {
-        int free = item.Sockets.ToList().FindIndex(s => s.Gem is null);
-        if (free < 0 || !item.Components.Contains("Mods")) return null;
         if (item.Rarity == ItemRarity.Unique && !core.Unique) return null;
-        if (HasTag(type, "ring", "amulet", "belt") && !core.Jewellery) return null;
         if (!core.Stats.Any(s => Fits(s, item, type))) return null;
         if (c.TypeOf?.Invoke(coreId) is not { } coreType) return null;
+        return FillAugmentSocket(item, type, coreType, core.Jewellery);
+    }
+
+    static Item? FillAugmentSocket(Item item, Poe2Items.ItemType type, Poe2Items.ItemType coreType, bool jewellery)
+    {
+        if (!item.Components.Contains("Mods") || !item.Components.Contains("Sockets") || Poe2Items.IsBejewelled(type)) return null;
+        if (!jewellery && (HasTag(type, "ring", "amulet", "belt")
+            || Poe2Equipment.KindOf(type) is Poe2Equipment.Kind.Ring or Poe2Equipment.Kind.Amulet or Poe2Equipment.Kind.Belt)) return null;
         var sockets = item.Sockets.ToList();
+        int free = sockets.FindIndex(s => s.Gem is null);
+        if (free < 0) return null;
         sockets[free] = sockets[free] with { Gem = Poe2Items.Create(coreType) };
         return item with { Sockets = sockets };
     }

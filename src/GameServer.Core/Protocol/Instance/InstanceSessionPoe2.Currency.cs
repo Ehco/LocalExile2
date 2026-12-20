@@ -88,7 +88,7 @@ public sealed partial class InstanceSessionPoe2
         if (worn) ForgetCombatStats();
         ItemsChanged();
         // Local weapon values are also embedded in attack records, separate from the character sheet.
-        if (into == MainHandInventory && MainHand?.Weapon != _handsWorn.Weapon)
+        if (into == MainHandInventory && EquippedHands() != _handsWorn)
             replies.AddRange(EquipmentChanged());
         else
         {
@@ -98,40 +98,75 @@ public sealed partial class InstanceSessionPoe2
         return replies;
     }
 
-    private static SavedItem Saved(uint inventoryId, Poe2Inventory.Entry e)
+    private SavedItem Saved(uint inventoryId, Poe2Inventory.Entry e) => Saved(inventoryId, e.X, e.Y, e.Item);
+
+    private SavedItem Saved(uint inventoryId, byte x, byte y, Item item)
     {
         List<SavedMod> Of(ModSection section) =>
-            [.. e.Item.Mods.Where(m => m.Section == section).Select(m => new SavedMod(m.Hash, [.. m.Values]))];
+            [.. item.Mods.Where(m => m.Section == section).Select(m => new SavedMod(m.Hash, [.. m.Values]))];
         var mods = Of(ModSection.Explicit);
         var implicits = Of(ModSection.Implicit);
-        return new(inventoryId, e.X, e.Y, e.Item.TypeHash, e.Item.StackSize,
-            ItemLevel: e.Item.ItemLevel == 1 ? (byte)0 : e.Item.ItemLevel, Rarity: (byte)e.Item.Rarity,
-            RequiredLevel: e.Item.RequiredLevel, Mods: mods.Count > 0 ? mods : null, Implicits: implicits.Count > 0 ? implicits : null,
-            Name: e.Item.NameWords.Count > 0 ? [.. e.Item.NameWords] : null, Unidentified: !e.Item.Identified, Craft: SavedCraftOf(e.Item),
-            Note: string.IsNullOrEmpty(e.Item.Note) ? null : e.Item.Note, GemExperience: e.Item.GemExperience);
+        return new(inventoryId, x, y, item.TypeHash, item.StackSize,
+            ItemLevel: item.ItemLevel == 1 ? (byte)0 : item.ItemLevel, Rarity: (byte)item.Rarity,
+            RequiredLevel: item.RequiredLevel, Mods: mods.Count > 0 ? mods : null, Implicits: implicits.Count > 0 ? implicits : null,
+            Name: item.NameWords.Count > 0 ? [.. item.NameWords] : null, Unidentified: !item.Identified, Craft: SavedCraftOf(item),
+            Note: string.IsNullOrEmpty(item.Note) ? null : item.Note, GemExperience: item.GemExperience);
     }
 
     /// <summary>What crafting changed beyond the mods (wave 72): quality, corruption, fractured mods, a mirror copy, the
-    /// corruption implicit (enchant list), the defence roll and an equipment's augment sockets (0: empty, else the
-    /// socketed rune's type HASH32); null for an item without any.</summary>
-    private static SavedCraft? SavedCraftOf(Item item)
+    /// corruption implicit (enchant list), the defence roll and equipment sockets. Keep the old hash array for
+    /// runes and old saves. Jewels can carry mods, so keep the whole nested item too.</summary>
+    private SavedCraft? SavedCraftOf(Item item)
     {
         var enchants = item.Mods.Where(m => m.Section == ModSection.Enchant).Select(m => new SavedMod(m.Hash, [.. m.Values])).ToList();
         var sockets = item.Components.Contains("Mods") && item.Components.Contains("Sockets") && item.Sockets.Count > 0
             ? item.Sockets.Select(s => s.Gem?.TypeHash ?? 0u).ToList() : null;
-        if (item.Quality == 0 && !item.Corrupted && item.FracturedCount == 0 && !item.Mirrored && enchants.Count == 0 && sockets is null
+        Dictionary<int, SavedItem>? supports = null;
+        if (item.InherentSkill is { } skill)
+            for (int i = 0; i < skill.Sockets.Count; i++)
+                if (skill.Sockets[i].Gem is { } support) (supports ??= [])[i] = Saved(0, 0, 0, support);
+        if (item.Quality == 0 && !item.Corrupted && item.FracturedCount == 0 && !item.Mirrored && enchants.Count == 0 && sockets is null && supports is null
             && item.DefenceBaseRoll == 0) return null;
-        return new(item.Quality, item.Corrupted, item.FracturedCount, item.Mirrored, enchants.Count > 0 ? enchants : null, sockets, item.DefenceBaseRoll);
+        Dictionary<int, SavedItem>? jewels = null;
+        if (sockets is not null)
+            for (int i = 0; i < sockets.Count; i++)
+                if (item.Sockets[i].Gem is { } gem && _itemTypesByHash.TryGetValue(gem.TypeHash, out var type) && Poe2Items.IsJewel(type))
+                    (jewels ??= [])[i] = Saved(0, 0, 0, gem);
+        return new(item.Quality, item.Corrupted, item.FracturedCount, item.Mirrored, enchants.Count > 0 ? enchants : null,
+            sockets, item.DefenceBaseRoll, jewels, supports);
     }
 
-    // A saved SavedCraft back on the item: the enchants the mod table knows, the sockets with the runes the item types
-    // know (an unknown one leaves its socket empty).
+    // Restore only known types. A nested jewel uses the same mod checks as a loose one. Ignore any deeper sockets.
+    private ItemSocket RestoredSocket(SavedCraft craft, int index, uint hash, SocketColour colour)
+    {
+        if (hash == 0 || !_itemTypesByHash.TryGetValue(hash, out var type)) return new(colour);
+        if (Poe2Items.IsJewel(type) && craft.Jewels?.GetValueOrDefault(index) is { } jewel && jewel.TypeHash == hash)
+        {
+            var state = jewel.Craft is { } saved ? saved with { Sockets = null, Jewels = null } : null;
+            return new(colour, Restored(type, jewel with { Stack = 1, Craft = state }));
+        }
+        return new(colour, Poe2Items.Create(type));
+    }
+
     private Item WithCraft(Item item, SavedCraft? craft)
     {
         if (craft is null) return item;
         var enchants = (craft.Enchants ?? []).Select(m => new ItemMod(ModSection.Enchant, m.Hash, [.. m.Values])).Where(_modTable.Fits);
-        var sockets = (craft.Sockets ?? []).Select(h => new ItemSocket(Poe2Crafting.AugmentSocketColour,
-            h != 0 && _itemTypesByHash.GetValueOrDefault(h) is { } rune ? Poe2Items.Create(rune) : null)).ToList();
+        var colour = _itemTypesByHash.TryGetValue(item.TypeHash, out var host) && Poe2Items.IsBejewelled(host)
+            ? Poe2Items.JewelSocketColour : Poe2Crafting.AugmentSocketColour;
+        var sockets = (craft.Sockets ?? []).Select((hash, i) => RestoredSocket(craft, i, hash, colour)).ToList();
+        if (item.InherentSkill is { } skill && craft.InherentSupports is { Count: > 0 } supports)
+        {
+            var slots = skill.Sockets.ToArray();
+            foreach (var (index, saved) in supports)
+            {
+                if ((uint)index >= slots.Length || !_itemTypesByHash.TryGetValue(saved.TypeHash, out var type)
+                    || !type.Components.Contains("SkillGem") || _gemTable.FindHash(saved.TypeHash)?.Kind != Poe2Gems.SupportKind) continue;
+                var nested = Restored(type, saved with { Stack = 1, Craft = null });
+                slots[index] = slots[index] with { Gem = nested with { Quality = saved.Craft?.Quality ?? 0, Corrupted = saved.Craft?.Corrupted ?? false } };
+            }
+            item = item with { InherentSkill = skill with { Sockets = slots } };
+        }
         int explicits = item.Mods.Count(m => m.Section == ModSection.Explicit);
         return item with
         {
@@ -161,8 +196,8 @@ public sealed partial class InstanceSessionPoe2
         // A unique (wave 70): its name word names it in Poe2Uniques, which keeps the mods that are still its own; its
         // crafted state (wave 72: quality, corruption, sockets ...) comes back on top.
         if (saved.Rarity == (byte)ItemRarity.Unique && saved.Name is [uint word, ..])
-            return WithCraft(Poe2Uniques.Current.Restore(item, word, (saved.Implicits ?? []).Concat(saved.Mods ?? [])
-                .Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])), !saved.Unidentified) ?? item, saved.Craft);
+            return WithCraft(WithInherentSkill(Poe2Uniques.Current.Restore(item, word, (saved.Implicits ?? []).Concat(saved.Mods ?? [])
+                .Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])), !saved.Unidentified) ?? item), saved.Craft);
         var mods = (saved.Mods ?? []).Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])).Where(_modTable.Fits).ToList();
         if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || mods.Count == 0) return WithCraft(item, saved.Craft);
         return WithCraft(item with

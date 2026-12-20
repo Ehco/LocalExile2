@@ -57,10 +57,10 @@ public class GemSupportsPoe2Tests
         Convert.FromHexString("002A00" + MainInventory.ToString("X8") + s.MainInventory.Single(e => e.Item.TypeHash == hash).Id.ToString("X8") + "000000");
 
     static byte[] Put(uint inventory, uint item, uint socket) =>
-        Convert.FromHexString("003800" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000");
+        Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? "003900" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000" : "003800" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000");
 
     static byte[] Take(uint inventory, uint item, uint socket) =>
-        Convert.FromHexString("003900" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000");
+        Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? "003800" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000" : "003900" + inventory.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000");
 
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 

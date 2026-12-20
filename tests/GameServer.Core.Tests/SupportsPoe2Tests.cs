@@ -221,7 +221,7 @@ public class SupportsPoe2Tests
         Convert.FromHexString("002A00" + MainInventory.ToString("X8") + s.MainInventory.Single(e => e.Item.TypeHash == hash).Id.ToString("X8") + "000000");
 
     static byte[] Put(uint item, uint socket) =>
-        Convert.FromHexString("003800" + SkillSlots.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000");
+        Convert.FromHexString(GameServer.Core.Protocol.Poe2Build.Is100 ? "003900" + SkillSlots.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "FF0000" : "003800" + SkillSlots.ToString("X8") + item.ToString("X8") + socket.ToString("X8") + "00FF0000");
 
     [Fact]
     public void The_socket_refuses_a_support_the_skill_cannot_take()

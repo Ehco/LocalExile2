@@ -32,6 +32,16 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
 - **Completed area fix:** Cyclone's `/set_aoe` final radius is now sent to the client and shared with hit selection;
   see Status and protocol/11-skills.md (live check pending).
 
+### PoE2 Reflection on Steam build 27491293
+
+- [Echo of Kalandra](../docs/poe2-1.0.md#try-echo-of-kalandra) grants Reflection.
+  The double uses a remote player actor, the owner's visible gear and compatible sword attack gems.
+- Compare the original entrance and exit animations with the client's Reflection animation data.
+  Verify the persistent glass appearance and native audio separately.
+  Check the remaining hits of multi-stage and channelled attacks against their skill data.
+- **Done when** the client shows the complete summon, sustained appearance and dismissal, and repeated hits
+  match the skill's timing and mana cost.
+
 ### PoE2: ground effects and skill feedback (Steam build 26744644)
 
 - **Known:** PoE2 skills, supports, curses and minions run on the server (PORTING-POE2.md waves 61–64, 46 follow-up).

@@ -123,8 +123,31 @@ public class InstanceSkillsPoe2Tests
     public void Weapon_records_are_the_header_a_flag_and_three_hand_pairs_with_empty_names()
     {
         // S→C 0x324 (reader 0x141f6b3a0): object header, u8, then 3 × (u8 main type, u8 off type, wstr).
-        Assert.Equal("0324" + "00001000" + "00000000" + "00" + "0000" + "00" + "0D77" + "0000" + "0D77" + "0000" + "7777" + "0000",
+        string none = Poe2Build.Is100 ? "7D" : "77";
+        Assert.Equal("0324" + "00001000" + "00000000" + "00" + "0000" + "00" + $"0D{none}00000D{none}0000{none}{none}0000",
             Convert.ToHexString(InstanceSkillsPoe2.WeaponRecords(0x1000, 13)));
-        Assert.Equal((byte)1, InstanceSkillsPoe2.WeaponRecords(0x1000, 13, 0x77, flag: true)[13]);
+        Assert.Equal((byte)1, InstanceSkillsPoe2.WeaponRecords(0x1000, 13, flag: true)[13]);
+    }
+
+    [Fact]
+    public void Active_two_hand_sword_sets_the_flag_and_names_both_current_and_set_one_in_1_0()
+    {
+        byte[] packet = InstanceSkillsPoe2.WeaponRecords(0x1000, 16);
+        // The 1.0 client needs both the flag and the stance name to animate sword skills.
+        Assert.Equal(Poe2Build.Is100 ? (byte)1 : (byte)0, packet[13]);
+        string sword = Poe2Build.Is100 ? "107D000C" + Convert.ToHexString("TwoHandSword"u8) : "10770000";
+        Assert.Equal(sword + sword + (Poe2Build.Is100 ? "7D7D0000" : "77770000"), Convert.ToHexString(packet.AsSpan(14)));
+    }
+
+    [Fact]
+    public void Inactive_two_hand_sword_only_names_its_own_set_and_leaves_the_flag_clear()
+    {
+        byte none = InstanceSkillsPoe2.NoWeaponType;
+        byte[] packet = InstanceSkillsPoe2.WeaponRecords(0x1000, (13, none), (13, none), (16, none));
+        Assert.Equal((byte)0, packet[13]);
+        string expected = Poe2Build.Is100
+            ? "0D7D00000D7D0000107D000C" + Convert.ToHexString("TwoHandSword"u8)
+            : "0D7700000D77000010770000";
+        Assert.Equal(expected, Convert.ToHexString(packet.AsSpan(14)));
     }
 }

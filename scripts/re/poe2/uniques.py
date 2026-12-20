@@ -2,6 +2,10 @@
 HASH16 and roll ranges), its name word and its art (PORTING-POE2.md, wave 70).
 
     python scripts/re/poe2/uniques.py [--offline]
+    python scripts/re/poe2/uniques.py --echo-only artifacts/poe2-trial/data/poe2/uniques.json
+
+--echo-only creates a new one-item catalog beside a staged item-types.json. It uses only local game
+tables, without downloading pages. The full import uses the same native Reflection grant lookup.
 
 The client's data names the uniques (Words wordlist 6) and their art (UniqueStashLayout -> ItemVisualIdentity) but not
 their bases or mods: unique mods are ordinary Mods rows (GenerationType 3, "Unique..." Ids) that no table ties to a
@@ -18,6 +22,7 @@ with), legacy (no UniqueStashLayout row: not in this client's unique collection)
 max}]}] in the tooltip's order (the base's own implicits are left out: the server rolls them from the type), and unmatched
 (lines no Mods row matched; the server leaves them off).
 """
+import argparse
 import html
 import json
 import os
@@ -26,6 +31,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 import dat
 
@@ -33,7 +39,7 @@ OUT = os.environ.get("POE2_UNIQUES_OUT") or os.path.join(dat.REPO, "data", "poe2
 WEB = os.path.join(dat.REPO, "Tools", "re", "out", "poe2db")
 SITE = "https://poe2db.tw"
 LIST = "/us/Unique_item"
-OFFLINE = "--offline" in sys.argv
+OFFLINE = False
 
 
 def page(path):
@@ -122,7 +128,47 @@ def parse(body):
             "baseType": cards.get("BaseType"), "mods": mods}
 
 
-def main():
+def echo_page(output, mods, families, stats_of):
+    """The 1.0 sword's own IterExsilium rows supply the ranges without a web page."""
+    with output.with_name("item-types.json").open(encoding="utf-8") as source:
+        blade = next((b for b in json.load(source) if b["id"].endswith("/FourTwoHandSwordUnique3")), None)
+    if not blade:
+        raise ValueError("Echo needs the 1.0 Primordial Blade in the staged item-types.json")
+    req = blade["requirements"]
+    cards = []
+    # Feed the usual matcher in tooltip order. Some older unique rows share these rolls.
+    # Keeping the same tie-breaking as the full import also preserves existing saves.
+    for m in reversed(mods):
+        if m["Id"].startswith("IterExsilium"):
+            cards.append({"text": "", "generation": m["GenerationType"], "domain": m["Domain"],
+                          "family": families[m["Families"][0]] if m["Families"] else "",
+                          "stats": [(s.replace("_", " "), lo, hi) for s, lo, hi in stats_of(m)]})
+    if len(cards) != 11:
+        raise ValueError(f"Expected 11 Echo modifiers, found {len(cards)}. Check the client build.")
+    return {"baseType": blade["name"], "level": blade["dropLevel"], "release": None,
+            "attributes": {"Str": req["strength"], "Dex": req["dexterity"]}, "implicit": [], "mods": cards}
+
+
+def echo_implicits(base, mods, bases):
+    # The level-20 grant is a popup line without a mod card. Its dummy stat alone also
+    # matches unrelated grants. Verify the relationship through ModGrantedSkills instead.
+    gems = dat.table("SkillGems")
+    grant = next((mods[g["Mod"]] for g in dat.table("ModGrantedSkills")
+                  if g["Mod"] is not None and mods[g["Mod"]]["Id"] == "UniqueGrantsReflection1"
+                  and g["Skill"] is not None and bases[gems[g["Skill"]]["BaseItemType"]]["Id"]
+                  == "Metadata/Items/Gems/SkillGemReflection"), None)
+    if not grant:
+        raise ValueError("Missing UniqueGrantsReflection1 -> SkillGemReflection in the local tables")
+    # Unique implicits replace all the base implicits in Poe2Uniques.Create and Restore.
+    jewel = next((mods[i] for i in base["Implicit_Mods"] or [] if mods[i]["Id"] == "SwordImplicitBejewelledDummyStat1"), None)
+    if not jewel:
+        raise ValueError("Missing Bejewelled implicit on the Primordial Blade")
+    return [(jewel, "Bejewelled"), (grant, "Grants Skill: Level 20 Reflection")]
+
+
+def main(echo_only=None):
+    if echo_only and echo_only.exists():
+        raise SystemExit(f"Refusing to replace {echo_only} with a one-item catalog")
     bases = dat.table("BaseItemTypes")
     mods, stat_ids = dat.table("Mods"), [r["Id"] for r in dat.table("Stats")]
     families = [r["Id"] for r in dat.table("ModFamily")]
@@ -185,11 +231,15 @@ def main():
         return best if best[0] >= 4 else None  # the ranges must agree
 
     out, misses = [], 0
-    for name, path, base_name, section in unique_list():
-        p = parse(page(path))
+    entries = [("Echo of Kalandra", None, "Primordial Blade", "weapon")] if echo_only else unique_list()
+    for name, path, base_name, section in entries:
+        p = echo_page(echo_only, mods, families, stats_of) if echo_only else parse(page(path))
         base = by_name.get(p["baseType"] or base_name) or by_name.get(base_name)
         word = word_by_text.get(name)
         row = layout_by_word.get(word["_row"]) if word else None
+        echo = name == "Echo of Kalandra" and base and base["Id"].endswith("/FourTwoHandSwordUnique3")
+        if echo_only and not (echo and row):
+            raise ValueError("Missing Echo of Kalandra base, name or unique stash layout in this client")
         own = {mods[k]["HASH16"] for k in (base["Implicit_Mods"] if base else []) or []}
         entry_mods, unmatched = [], []
         for card in p["mods"]:
@@ -198,13 +248,19 @@ def main():
                 unmatched.append(card["text"])
                 continue
             _, m, st = hit
-            if m["HASH16"] in own:
+            if m["HASH16"] in own or (echo and any(s[0] == "dummy_stat_display_nothing" for s in st)):
                 continue
             # A line the popup shows among the implicits (above the separator) is one of the unique's own implicits.
             first = card["text"].split("\n")[0]
             implicit = any(first == line.split("\n")[0] for line in p["implicit"])
             entry_mods.append({"id": m["Id"], "hash": m["HASH16"], "text": card["text"], **({"implicit": True} if implicit else {}),
                                "stats": [{"id": s, "min": lo, "max": hi} for s, lo, hi in st]})
+        if echo_only and (unmatched or len(entry_mods) != 11):
+            raise ValueError("Could not match all eleven Echo modifiers")
+        if echo:
+            for m, label in echo_implicits(base, mods, bases):
+                entry_mods.append({"id": m["Id"], "hash": m["HASH16"], "text": label, "implicit": True,
+                                   "stats": [{"id": s, "min": lo, "max": hi} for s, lo, hi in stats_of(m)]})
         misses += len(unmatched)
         visual = visuals[row["ItemVisualIdentityKey"]]["HASH16"] if row and row["ItemVisualIdentityKey"] is not None else None
         out.append({"name": name, "word": word["HASH32"] if word else None, "base": base["Id"] if base else None,
@@ -213,11 +269,17 @@ def main():
                     "level": p["level"], "gold": unique_gold.get(word["_row"], 0) if word else 0, "attributes": p["attributes"], "section": section, "release": p["release"],
                     **({"legacy": True} if row is None else {}), "mods": entry_mods,
                     **({"unmatched": unmatched} if unmatched else {})})
-    with open(OUT, "w", encoding="utf-8") as f:
+    output = echo_only or OUT
+    with open(output, "x" if echo_only else "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in out) + "\n]\n")
     print(f"{len(out)} uniques ({sum(1 for u in out if u['base'] is None)} without a base, "
-          f"{sum(1 for u in out if u['word'] is None)} without a name word, {misses} mod lines unmatched) -> {OUT}", file=sys.stderr)
+          f"{sum(1 for u in out if u['word'] is None)} without a name word, {misses} mod lines unmatched) -> {output}", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="Use only cached poe2db pages")
+    parser.add_argument("--echo-only", type=Path, metavar="NEW_FILE", help="Generate only Echo from local tables")
+    args = parser.parse_args()
+    OFFLINE = args.offline
+    main(args.echo_only)

@@ -19,8 +19,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>Re-aims (0x1a8 while Space is held) change nothing: the action's vtable +0x128 is the no-op 0x14010c9b0.</item>
 /// <item>A direction move never cancels it (0x141e5e388) and a Move is refused while it plays (0x141e4d5e7).</item>
 /// </list>
-/// The walk estimate follows the roll in a straight line and holds the stored direction until its end, so the next
-/// action's from-cell and the next 0x64 echo are where the client is.
+/// The walk estimate follows the roll, including turns from directional movement, without adding walking speed.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -50,8 +49,10 @@ public sealed partial class InstanceSessionPoe2
     public static IReadOnlyList<(uint Key, int Value)> DodgeRollRecordStats { get; } =
         [(DodgeRollBaseTravelDistanceStat, DodgeRollBaseTravelDistance), (DodgeRollTravelDistanceStat, DodgeRollBaseTravelDistance)];
 
-    // The roll in progress: from From (at Start) to To (at End), in a straight line.
-    private sealed record DodgeRollMove((int X, int Y) From, (int X, int Y) To, double Start, double End);
+    // The current segment of the roll. Direction changes can spend only the remaining distance and time.
+    // Launch stays fixed so alternating keys cannot turn a roll all the way around.
+    private sealed record DodgeRollMove((int X, int Y) From, (int X, int Y) To, double Start, double End,
+        double Distance, (double X, double Y)? Launch, double Turn = 0);
 
     private DodgeRollMove? _roll;
 
@@ -101,13 +102,14 @@ public sealed partial class InstanceSessionPoe2
             : _actionFacing;
         double length = Math.Sqrt(way.X * way.X + way.Y * way.Y);
         var to = from;
+        double distance = RollDistance();
         if (length > 0)
         {
-            double distance = RollDistance();
             to = RollReach(from, (way.X / length, way.Y / length), distance);
             _actionFacing = ((int)Math.Round(way.X / length * 100), (int)Math.Round(way.Y / length * 100));
         }
-        var roll = new DodgeRollMove(from, to, start, start + DodgeRollSeconds);
+        var roll = new DodgeRollMove(from, to, start, start + DodgeRollSeconds, distance,
+            Walk.Walking && EightWay(walk.X, walk.Y) ? walk : null);
         if (start > now) _nextRoll = roll;
         else
         {
@@ -118,22 +120,35 @@ public sealed partial class InstanceSessionPoe2
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags)];
     }
 
-    // The end of a roll of `distance` cells from `from` along `unit`: the cell rounded as the client does, and with the
-    // area's walk map the last walkable cell on the straight way there (the client asks its pathfinder, 0x141edeb10).
+    // Check the actual rounded line used by RollCell, including both sides of a diagonal corner. When a wall
+    // shortens it, the new endpoint may change the slope, so check the shorter line too.
     private (int X, int Y) RollReach((int X, int Y) from, (double X, double Y) unit, double distance)
     {
         (int X, int Y) end = (from.X + (int)Math.Round(unit.X * distance), from.Y + (int)Math.Round(unit.Y * distance));
-        if (_walkable is not { } walkable || !walkable(from.X, from.Y)) return end;
-        var last = from;
-        const double step = 0.25;
-        for (double d = step; d <= distance + 1e-9; d += step)
+        while (true)
         {
-            (int X, int Y) cell = ((int)Math.Floor(from.X + 0.5 + unit.X * d), (int)Math.Floor(from.Y + 0.5 + unit.Y * d));
-            if (cell == last) continue;
-            if (!walkable(cell.X, cell.Y)) return last;
-            last = cell;
+            var reached = TraceRoll(from, end);
+            if (reached == end) return end;
+            end = reached;
         }
-        return end;
+    }
+
+    private (int X, int Y) TraceRoll((int X, int Y) from, (int X, int Y) end)
+    {
+        if (_playerWalkable is not { } open) return end;
+        int dx = end.X - from.X, dy = end.Y - from.Y;
+        int sx = Math.Sign(dx), sy = Math.Sign(dy), w = Math.Abs(dx), h = Math.Abs(dy);
+        var p = from;
+        while (p != end)
+        {
+            // Compare the next half-cell boundary crossing times without dividing by zero on axis-aligned rolls.
+            int tx = (2 * Math.Abs(p.X - from.X) + 1) * h;
+            int ty = (2 * Math.Abs(p.Y - from.Y) + 1) * w;
+            int x = tx <= ty ? p.X + sx : p.X, y = ty <= tx ? p.Y + sy : p.Y;
+            if (!open(x, y) || tx == ty && (!open(x, p.Y) || !open(p.X, y))) break;
+            p = (x, y);
+        }
+        return p;
     }
 
     private (int X, int Y) RollCell(DodgeRollMove r, double now)
@@ -172,13 +187,41 @@ public sealed partial class InstanceSessionPoe2
     // DodgeRoll action type 0xed4c) and walks the stored direction once it ends.
     private bool RollKeepsMove(double now) => _roll is { } r && now < r.End;
 
-    // The client's own cell reported during the roll (the position patch): the rest of the roll goes from there.
-    private void RebaseRoll(int x, int y, double now)
+    // Direction packets do not name an input device. Recognise the axis/diagonal directions of WASD; leave a
+    // stationary cursor launch, mouse re-aims, releases and reversals alone. The regular direction echo still
+    // carries the full input for after the roll. The 30 degree limit is a tuning choice for the server estimate.
+    private static bool EightWay(double x, double y) => x == 0 || y == 0 || Math.Abs(x) == Math.Abs(y);
+
+    private void MoveDuringRoll(InstanceMovementPoe2.DirectionMove move, double now)
     {
-        if (_roll is not { } r || now >= r.End || now < r.Start) return;
-        _roll = r with { From = (x, y), Start = now };
-        Walk.SetCell(x, y, now);
-        Walk.PauseUntil(r.End);
+        if (_roll is not { } r || now < r.Start || now >= r.End) return;
+        var here = Walk.Cell(now);
+        var from = here;
+        // An optional client cell may correct our estimate, but must not skip a wall or a closed gate.
+        if ((move.X != 0 || move.Y != 0) && Math.Abs((long)move.X - here.X) <= r.Distance + 1
+            && Math.Abs((long)move.Y - here.Y) <= r.Distance + 1 && TraceRoll(here, (move.X, move.Y)) == (move.X, move.Y))
+            from = (move.X, move.Y);
+        double turn = r.Turn;
+        if (_nextRoll is null && r.Launch is { } launch && !move.IsStop && EightWay(move.Dx, move.Dy))
+        {
+            double dot = launch.X * move.Dx + launch.Y * move.Dy;
+            double cross = launch.X * move.Dy - launch.Y * move.Dx;
+            if (dot >= 0) turn = Math.Clamp(Math.Atan2(cross, dot), -Math.PI / 6, Math.PI / 6);
+        }
+        if (turn == r.Turn && from == here) return;
+        double dx = from.X - r.From.X, dy = from.Y - r.From.Y;
+        double left = Math.Max(0, Math.Min(r.Distance - Math.Sqrt(dx * dx + dy * dy),
+            r.Distance * (r.End - now) / (r.End - r.Start)));
+        var to = r.To;
+        if (turn != r.Turn && r.Launch is { } direction)
+        {
+            var (sin, cos) = Math.SinCos(turn);
+            to = RollReach(from, (direction.X * cos - direction.Y * sin, direction.Y * cos + direction.X * sin), left);
+        }
+        else if (TraceRoll(from, to) != to) return;   // keep the checked path if a correction would cross a wall
+        _roll = r with { From = from, To = to, Start = now, Turn = turn, Distance = left };
+        Walk.SetCell(from.X, from.Y, now);
+        Walk.PauseUntil(_nextRoll?.End ?? r.End);
     }
 
     // The sprint starting at the roll's sprint_start (InstanceSessionPoe2.Sprint.cs): the roll's movement ends there and

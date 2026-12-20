@@ -21,9 +21,8 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
-            uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
-            return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
-                ? SupportsPoe2.Modifiers(g.Gem, SupportsOf((byte)slot))
+            return GemOf(skillId) is { } g
+                ? SupportsPoe2.Modifiers(g.Gem, SupportsOf(g.Slot))
                 : new SkillModifiers();
         }
     }

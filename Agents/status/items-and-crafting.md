@@ -196,6 +196,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   monsters.
   Code: `ItemDrops.cs`, Gateway (`DropLoot`, `CommitProjectileKill`).
   Docs: [15](../docs/protocol/15-progression.md) §3.
+- PoE2 build 27491293 accepts jewel insertion and removal on Echo of Kalandra in the client.
+  Its two Bejewelled sockets are separate from Reflection's support sockets.
+  See [Echo of Kalandra](../docs/poe2-1.0.md#try-echo-of-kalandra).
 - PoE2: equipping with the model's look and the skill bar following weapon changes, the Orbs of Transmutation and
   Augmentation, the vendor's sell price (the client's own formula) and the buyback tab seen live on build 26744644.
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 39, 40, 44.
@@ -390,7 +393,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Real-data regression tests cover both lock directions.
 - PoE2: unidentified magic and rare drops with the Scroll of Wisdom, modifier pools and weights per class, item
   bases and their properties, 432 uniques, data-driven loot, every crafting currency, vendors' stock and gambling are
-  unit-tested but not seen live; runes, soul cores and omens cannot exist yet (their components are not decoded).
+  unit-tested but not seen live.
+  The 1.0 server preserves rolled jewels across reloads and rejects augments on Bejewelled bases.
+  Tests cover Echo's elemental damage bonuses and their removal when a jewel leaves the sword.
+  Compatible non-unique equipment can take runes and soul cores using item type data alone.
+  See [the socket test and save format](../docs/poe2-1.0.md#reproduce-the-offline-tests).
   Flasks follow the data: charges per kill by monster Power and rarity, the flask mods and global stats on a use, a
   recovery ending at full; the flask bar takes flasks and charms in its open cells; charms trigger on their implicit
   (ailments, damage taken, stun, a rare kill) with their buffs and immunities behind `Game_POE2_CHARMS=1`.

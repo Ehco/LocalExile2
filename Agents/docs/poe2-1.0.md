@@ -16,6 +16,56 @@ An unset `Game_POE2_BUILD`, `1.0` and `1.0.0` select 1.0. Use `0.5.5` only for l
 Leave `Game_POE2_ID_SHIFTS` unset to use the built-in mapping. Both servers print the selected profile at startup.
 If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login assignment matches the listener.
 
+## Try Echo of Kalandra
+
+Live checks on Steam build **27491293** covered equipping the sword, casting its level 20 Reflection,
+sword attacks and inserting and removing jewels. Use a disposable local character with a working 1.0 client
+and Gateway. This repository does not supply a configured Steam client or a prebuilt character.
+
+### Get the sword
+
+1. [Generate the matching tables and unique catalogue](#generate-a-private-trial-dataset).
+   Check the Gateway's active `data/poe2/` directory. It needs `uniques.json` with **Echo of Kalandra**,
+   `item-types.json` with the Primordial Blade and `gems.json` with `ReflectionPlayer`.
+   The server reads from the repository root. Generating a trial stage alone leaves the active files unchanged.
+2. To give the sword to a test character, set `$env:Game_POE2_UNIQUE = 'Echo of Kalandra'` in the Gateway's
+   PowerShell session before starting it. Leave a contiguous 2 × 4 space in the backpack and enter an area.
+   The switch checks the backpack at each area entry, so it can give another copy after the first is equipped.
+   Clear it with `$env:Game_POE2_UNIQUE = $null` and restart the Gateway after the test.
+3. Check the displayed requirements. The test blade required level 90, 84 Strength and 84 Dexterity.
+   Equip the identified unique in the active main hand with the off hand empty.
+   A regular Primordial Blade has jewel sockets but grants no Reflection.
+
+### Use Reflection and the sockets
+
+- Select a skill-bar slot and assign **Reflection** from the skill picker. No separate Reflection gem is needed.
+  In a combat area, aim at open ground near enemies and use the bound key or mouse button.
+  Let the cast finish. Recasting replaces the double, and removing the sword or switching away dismisses it.
+- To see the double attack, equip a compatible sword melee skill gem such as **Perforate** and keep mana available.
+  It spends the owner's mana. With no eligible attack gem, the double follows you.
+  For **Cyclone**, hold its assigned button to keep spinning and release it to stop.
+- For a jewel, pick it up and left-click an empty socket **on the blade**. With an empty cursor, right-click
+  the socketed jewel to take it out. The two Bejewelled sockets reject runes and soul cores.
+  The sword gains extra fire damage from Rubies, cold from Sapphires and lightning from Emeralds.
+  Diamonds grant all three. Compatible support gems go in **Reflection's own support sockets** in the Skills panel.
+  Server tests cover five support sockets and keeping their contents on the sword across reloads.
+  Placing supports in these sockets still needs a live client check.
+
+### If something is missing
+
+- If **the sword is missing**, check for free space and the Gateway's `PoE2 uniques` count.
+  A zero count means the unique catalogue did not load any entries. Check the file for the exact name.
+- If **Reflection is missing**, check identification, active weapon set and the matching skill table.
+  The weapon grants the skill independently of the tooltip text. Check the picker even if the grant line is absent.
+- If **the double only hits once**, the server currently models the first melee contact of a copied attack.
+  Some later stages and channel behaviour are incomplete.
+- The double uses the owner's class and visible gear.
+  On 1.0 the server requests the client's original `MirroredBladeEmerge` (468) and
+  `MirroredBladeMinionSurplusDeath` (470) clips. The [recorded Clearfell fight](https://youtu.be/MHzOqFWf6b4?t=33)
+  shows shards and a glass double during emergence. The character model then returns to its normal appearance.
+  A persistent glass treatment and dedicated Reflection sound remain unverified. The server adds neither
+  replacement audio nor substitute visual effects.
+
 ## Reproduce the offline tests
 
 From the repository root with .NET 10 in PowerShell, run each profile in a fresh test process.
@@ -52,6 +102,28 @@ login codec, character listing, Play, area entry, movement, inventory changes an
 messages, an in-memory account store and a deterministic area assignment.
 [CombatRoutePoe2Tests](../../tests/GameServer.Core.Tests/CombatRoutePoe2Tests.cs) checks that a kill only gives
 one reward, a scroll stays on the ground until picked up, and a stash deposit survives rejoining.
+[JewelSocketsPoe2Tests](../../tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs) exercises jewel insertion and
+removal on a Primordial Blade in the main hand and backpack. It also checks rejected clicks and reloads a rolled jewel.
+[ReflectionPoe2Tests](../../tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs) checks the innate skill, its supports,
+the double's attacks, Cyclone release, weapon changes and the two animation requests using synthetic data.
+
+The Bejewelled base implicit selects jewel sockets. A new Primordial Blade has two. To exercise the server path,
+pick up a jewel, place it in an empty socket, and remove it with the cursor empty. On build 27491293, the socket
+panel sends **put** as code `0x39` (wire `0x3e`, 18 bytes) and **take** as code `0x38` (wire `0x3d`, 19 bytes).
+`InstanceGemsPoe2.ReadSocketClick` reverses the legacy socket directions for 1.0. Grid pickup and placement
+remain code `0x2a` and `0x2c` (1.0 wire `0x2f` and `0x31`).
+
+After the route byte, both socket requests carry the inventory ID, item ID and zero-based socket index.
+The third byte from the end (`m[^3]`) selects the host's own sockets (`0xff`) or an inherent skill's support
+sockets (`0` for Echo's Reflection). A successful change replaces the host with a
+fresh item ID, updates the cursor and refreshes equipped stats. A refused click leaves both items in place.
+`SavedCraft.Sockets` still holds type hashes with zero for an empty socket. `SavedCraft.Jewels` stores full jewel
+records by socket index, preserving mods, item level, corruption and names across reloads.
+
+For a rune or soul core, use the normal item-on-item request (`0x8f`). The crafting rules check `crafting.json`
+first. When that table lacks the core, the server can use the effects and jewellery flag from `item-types.json`
+to fill a compatible empty augment socket. Only the full crafting table records whether a core fits unique items,
+so the fallback excludes uniques. Both paths reject Bejewelled bases.
 
 A separate loopback check ran Auth and Gateway as processes with a disposable SQLite database, synthetic credentials
 and simulated input. It verified all 134 inventory grids, movement and a seven-scroll stack moved from (0,0) to (3,2).
@@ -83,6 +155,36 @@ On Steam build **27353744**, all 17 steps completed and produced 21 JSON files, 
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
 Selecting the older variant on the new build prevented Clearfell Encampment from generating.
 
+### Generate the Echo catalogue
+
+The private stage includes `mods.json` and `item-types.json`. The optional unique catalogue is a separate
+step. For an Echo-only trial on build **27491293**, run the following after staging. Use the same local
+`POE2_BUNDLES` path as the stage if Steam is installed elsewhere.
+
+```powershell
+$stage = (Resolve-Path 'artifacts/poe2-trial').Path
+$env:POE2_CACHE = Join-Path $stage 'cache'
+python -B scripts/re/poe2/uniques.py --echo-only "$stage/data/poe2/uniques.json"
+if ($LASTEXITCODE) { throw 'Echo catalogue generation failed' }
+```
+
+This reads the staged `item-types.json` beside the destination and the local game tables. It creates a new
+file with one unique and refuses to overwrite an existing file. It uses the eleven `IterExsilium` rolls,
+matches the full import's equivalent mod IDs for save compatibility and omits website-only descriptive text.
+Both import paths retain Bejewelled and resolve `UniqueGrantsReflection1` through `ModGrantedSkills` to
+the Reflection gem. On this build the two implicit hashes are 28411 and 61743. The grant also has a
+lookup-only row in `mods.json` and cannot roll as a random affix.
+
+For the **full catalogue** instead, set `$env:POE2_UNIQUES_OUT` to a separate unused output path and run
+`python -B scripts/re/poe2/uniques.py`. This path fetches the poe2db index and one page per unique.
+Add `--offline` if those pages are already cached in `Tools/re/out/poe2db`. Clear the temporary
+`POE2_UNIQUES_OUT` and `POE2_CACHE` settings after generation.
+
+The Gateway reads `data/poe2/uniques.json` in its working directory. For a new test setup, copy the chosen
+catalogue there alongside the matching staged data before starting the server. Keep a populated catalogue
+intact when trying the one-item version in a separate setup. Run `python -B scripts/re/poe2/test_echo_catalog.py`
+to check the lookup and overwrite guards with synthetic tables.
+
 ## Run the Clearfell route
 
 The [real-map test](../../tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs) uses the staged tables and the
@@ -102,13 +204,14 @@ walked to Clearfell, defeated a level-two monster in five attacks, collected fou
 to camp with 18 XP. The simulated character finished the fight with 86 of 100 life. The default monster filter
 skipped the Rotten Wolf variant with a Preload component. This run produced 99 monsters from 133 pack members.
 
-These are server checks. A live graphical 1.0 client session on Steam build 27491293 verified login, the character
-list and Clearfell Encampment load on 2026-12-19; movement, combat and quest progression live remain unverified.
+These are server checks. Separate live checks on Steam build 27491293 covered login, the character list,
+Clearfell Encampment, movement and [sword combat](#try-echo-of-kalandra).
+The full route and quest progression still need live verification.
 
 ## Before a playable release
 
-1. Verify a disposable live session on the exact target build. Check login, character list, area load, movement,
-   camp exits in both directions, combat and reconnect. Test a full backpack and a held stack across reconnects.
+1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
+   Test a full backpack and a held stack across reconnects.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The 1.0 profile suppresses the old variable
    message for scripted events and links between quest objects. The Fallen Hooded One sequence needs a live check.
    The buff implementation list is empty upstream, so implementation-specific counts still need confirmation.

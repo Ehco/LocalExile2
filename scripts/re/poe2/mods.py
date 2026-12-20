@@ -10,11 +10,12 @@ The Mods.datc64 rows an item can get, each tagged with its source:
   mods a desecrated item reveals; the "Map..." rows of that domain are waystone mods and left out);
 - "corrupted": the Vaal Orb's corrupted implicits (GenerationType 5, Domains 1 and 11);
 - "corruption_upgrade": GenerationType 3 rows of Domain 1 with spawn weights (the CorruptionUpgrade... implicits);
-- "essence": rows that never spawn (weight 0 or essence-only) but that an essence grants (EssenceMods.datc64).
+- "essence": rows that never spawn (weight 0 or essence-only) but that an essence grants (EssenceMods.datc64);
+- "unique": Echo's inherent skill, available for lookup but excluded from every random crafting pool.
 
 Per mod:
 - id, hash: the row's Id and HASH16 (the item data names the mod by it, mod reader 0x1426b69e0);
-- name: the affix text ("Apprentice's", "of the Brute"); kind: "prefix", "suffix" or "corrupted" (an implicit);
+- name: the affix text ("Apprentice's", "of the Brute"); kind: "prefix", "suffix", "corrupted" or "implicit";
 - source, domain (Mods.Domain), level (the item level it needs), type (ModType row), families (ModFamily Ids: an item
   has at most one mod of a family);
 - stats: per stat, Stat1..Stat8 up to the first empty one (the client counts the values the same way, 0x1426b6fb0):
@@ -66,6 +67,8 @@ DEFAULT_WEIGHT = {"regular": 1000}
 
 def source_of(m, spawns):
     d, g = m["Domain"], m["GenerationType"]
+    if d == 1 and g == 3 and m["Id"] == "UniqueGrantsReflection1":
+        return "unique"
     if spawns and g in (1, 2) and d in REGULAR_DOMAINS and not m["IsUnscalable"]:
         return "regular"
     if spawns and g in (1, 2) and d == DESECRATED_DOMAIN and not m["Id"].startswith("Map"):
@@ -160,7 +163,8 @@ def main():
                 break
             lo, hi = m[f"Stat{i}Value"]
             rolled.append([stats[key], min(lo, hi), max(lo, hi)])
-        row = {"id": m["Id"], "hash": m["HASH16"], "name": m["Name"], "kind": KINDS[m["GenerationType"]],
+        kind = "implicit" if source == "unique" else KINDS[m["GenerationType"]]
+        row = {"id": m["Id"], "hash": m["HASH16"], "name": m["Name"], "kind": kind,
                "source": source, "domain": m["Domain"], "level": m["Level"], "type": m["ModType"],
                "families": [families[f] for f in m["Families"]], "stats": rolled, "spawnWeights": weights,
                "modTags": [tags[t] for t in m["ImplicitTags"]], "addsTags": [tags[t] for t in m["Tags"]]}

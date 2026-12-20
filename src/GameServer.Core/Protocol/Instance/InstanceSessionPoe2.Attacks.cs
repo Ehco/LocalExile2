@@ -18,7 +18,7 @@ public sealed partial class InstanceSessionPoe2
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g))
             return null;
         var supports = InstanceGemsPoe2.SupportValues(SupportsOf((byte)slot)).ToList();
-        return (g.Gem, InstanceGemsPoe2.Supported(g.Gem.At(g.Level)?.Combat, supports), supports);
+        return (g.Gem, InstanceGemsPoe2.Supported(g.Gem.At(EquippedLevel(g.Gem, g.Level))?.Combat, supports), supports);
     }
 
     /// <summary>
@@ -33,7 +33,7 @@ public sealed partial class InstanceSessionPoe2
         if (!Poe2SkillRecordStats.AdditionalCount || skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount
             || !_gems.TryGetValue((byte)slot, out var g))
             return hitProjectiles;
-        var stats = SkillCooldownPoe2.SkillStats(g.Gem, g.Level);
+        var stats = SkillCooldownPoe2.SkillStats(g.Gem, EquippedLevel(g.Gem, g.Level));
         var flags = g.Gem.Effect.Sets is [var set, ..] ? set.Flags : null;
         if (!Poe2SkillRecordStats.FiresProjectiles(stats, flags)) return hitProjectiles;
         int additional = SupportsPoe2.Modifiers(g.Gem, SupportsPoe2.Compatible(g.Gem, SupportsOf((byte)slot))).AdditionalProjectiles;

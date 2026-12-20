@@ -48,6 +48,18 @@ public static class Poe2Items
     /// <summary>A stat of a mod and its value range.</summary>
     public sealed record ModRange(string Id, int Min, int Max);
 
+    /// <summary>Bejewelled bases (including the Primordial Blade) use their sockets for jewels, not augments.
+    /// Test the base implicit because a unique can replace the item's implicit list.</summary>
+    public static bool IsBejewelled(ItemType type) =>
+        type.Implicits?.Any(m => m.Stats.Any(s => s.Id == "dummy_display_stat_bejewelled_base")) == true;
+
+    /// <summary>The Jewel item class, distinct from support gems and runes.</summary>
+    public static bool IsJewel(ItemType type) => type.ClassName == "Jewel";
+
+    // In the 1.0 equipment socket panel code 2 accepts jewels of every colour. Code 4 displays
+    // augment rings and the client suppresses jewel insertion before sending a request.
+    public const SocketColour JewelSocketColour = (SocketColour)2;
+
     /// <summary>The type's implicit mods with each value rolled (none for a type without Implicit_Mods; nothing is drawn
     /// from <paramref name="random"/> then).</summary>
     public static IReadOnlyList<ItemMod> RollImplicits(ItemType type, Random random) =>
@@ -84,7 +96,12 @@ public static class Poe2Items
     public static Item CreateFlask(ItemType type) => Create(type) with { Charges = type.Flask?.MaxCharges ?? 0 };
 
     /// <summary>WeaponTypes: damage, attack time, reach in cells and critical chance (hundredths of a percent).</summary>
-    public sealed record WeaponValues(int MinimumDamage, int MaximumDamage, int AttackMs, int Range, int Critical, int ReloadMs = 0);
+    public sealed record WeaponValues(int MinimumDamage, int MaximumDamage, int AttackMs, int Range, int Critical, int ReloadMs = 0)
+    {
+        /// <summary>On an equipped weapon with nonphysical damage, retain the split alongside the total hit range.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Poe2ItemProperties.WeaponStats? DamageByType { get; init; }
+    }
 
     /// <summary>A weapon's basic attack (ActiveSkills player_melee_*): its GEPL and GESSPL rows at level 1;
     /// <paramref name="Projectile"/> for a bow's Bow Shot and a crossbow's Crossbow Shot (item_types.py, K2).</summary>
@@ -122,6 +139,9 @@ public static class Poe2Items
         {
             StackSize = (ushort)Math.Clamp(stack, 1, Math.Max(1, type.MaxStack)), Poe2 = true,
             Mods = type.Implicits is { Length: > 0 } ? RollImplicits(type, random ?? new Random(unchecked((int)type.Hash))) : [],
+            // These sockets are inherent. The .it socket_info limit is two on the Primordial Blade.
+            Sockets = IsBejewelled(type) && type.Components.Contains("Sockets")
+                ? [.. Enumerable.Repeat(new ItemSocket(JewelSocketColour), Math.Clamp(type.RuneSockets ?? 2, 1, 6))] : [],
         };
 
     public const int DefaultDropChance = 10;

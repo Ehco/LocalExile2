@@ -36,7 +36,7 @@ public sealed partial class InstanceSessionPoe2
     {
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
-            ? InstanceGemsPoe2.SupportedCombat(g.Gem, g.Level, SupportsOf((byte)slot))
+            ? InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), SupportsOf((byte)slot))
             : null;
     }
 

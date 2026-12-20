@@ -3,10 +3,15 @@
 **PoE2 1.0 is the active server profile.** The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5)
 is archived for older installations. Start with the [1.0 test instructions](Agents/docs/poe2-1.0.md).
 
-Server tests on Steam build 27353744 cover login, reconnecting, movement, talking to Renly, leaving camp,
-combat, manual pickup and returning to camp. They use simulated client input. A graphical 1.0 client session was
-verified on Steam build 27491293 (2026-12-19): login, character list and Clearfell Encampment load; movement and
-combat live remain unverified. The older client instructions below refer to 0.5.5.
+Live checks on Steam build **27491293** covered login, Clearfell Encampment, movement, sword combat and
+inserting and removing jewels on **Echo of Kalandra**. The identified sword grants level 20 Reflection.
+The double emerges in a flash of glass, takes on the character's appearance and uses equipped sword attacks.
+Watch the [44-second showcase](https://youtu.be/MHzOqFWf6b4) or the [Short](https://youtube.com/shorts/S11qj7gQRoE).
+[Try Echo of Kalandra](Agents/docs/poe2-1.0.md#try-echo-of-kalandra) covers the required local data,
+skill bar, sockets and known limitations.
+
+The repeatable Clearfell route on build 27353744 uses simulated client input.
+The older client setup instructions below refer to 0.5.5.
 
 ## Important Notice
 It's important to note that LocalExile2 is not an official Grinding Gear Games product, and it is not affiliated with or endorsed by Path of Exile 2 or Grinding Gear Games. LocalExile2 does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
