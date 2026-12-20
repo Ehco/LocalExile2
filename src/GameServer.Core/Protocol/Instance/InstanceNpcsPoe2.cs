@@ -100,9 +100,8 @@ public static class InstanceNpcsPoe2
     /// u16 BE the QuestRewardOffers row, bit 15 split off into a flag (+0x1e; the row & 0x7fff → +0x1c). The local
     /// player's dispatcher (<c>0x1421160a0</c>, case <c>0x142116d6a</c>) sets the dialogue state +0x81d0 to 2, calls the
     /// listeners at +0x12d0 with the inventory and the row, and plays "FourQuestReward" (UTF-16 at <c>0x14351dbd8</c>).
-    /// As PoE1's, the inventory (manager 1) is created first with the choices (0xdf, 0xde); the pick is taken to come back
-    /// as PoE1's did, the shop's buy (C→S 0xa9, or 0xad with Ctrl). Not 0xa6 (same layout, shared class
-    /// <c>0x1434fb900</c>; its dispatcher case is the default). Not seen live.
+    /// Create the manager-1 inventory of choices first. Renly's 1.0 reward uses a separate
+    /// <see cref="RewardPickId"/>. Legacy builds use the shop layout (0xa9 or 0xad with Ctrl).
     /// </summary>
     public static byte[] QuestRewardWindow(uint inventoryId, ushort offerRow, bool flag = false) =>
         new LoginWriter().U16(QuestRewardWindowId).U8(0).U32(inventoryId).U16((ushort)((offerRow & 0x7fff) | (flag ? 0x8000 : 0))).ToArray();
@@ -202,9 +201,20 @@ public static class InstanceNpcsPoe2
     /// y (clamped to 0xff), u8, u8 flags (bit 0, bit 1), compact uint (+0x20, 0x1408752b0). Taken to be the buy from its
     /// layout alone: to verify live (a click on a shop item, then a click on the inventory).
     /// </summary>
-    public static Buy? ReadBuy(ReadOnlySpan<byte> m)
+    public static Buy? ReadBuy(ReadOnlySpan<byte> m) => ReadBuyLayout(m, BuyId);
+
+    /// <summary>
+    /// Internal id for the 1.0 reward choice. Renly's 16-byte message uses the shop placement
+    /// layout, but a stale pick must never reach shop purchase handling.
+    /// </summary>
+    public const ushort RewardPickId = 0xfe01;
+
+    /// <summary>C→S wire 0xb6 on 1.0 (<see cref="RewardPickId"/>): the reward window's choice placed into a cell.</summary>
+    public static Buy? ReadRewardPick(ReadOnlySpan<byte> m) => ReadBuyLayout(m, RewardPickId);
+
+    private static Buy? ReadBuyLayout(ReadOnlySpan<byte> m, ushort id)
     {
-        if (BuyLength(m) is not int n || n != m.Length || m[0] != 0 || m[1] != BuyId) return null;
+        if (BuyLength(m) is not int n || n != m.Length || (m[0] << 8 | m[1]) != id) return null;
         var r = new LoginReader(m[3..]);
         uint item = r.U32(), inventory = r.U32();
         byte x = r.U8(), y = r.U8(), u8 = r.U8(), flags = r.U8();

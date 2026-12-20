@@ -282,7 +282,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
             // The player's own action in progress and a direction the client does not let cancel it (Actor 0x141e5e000,
-            // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it, and the walk waits for its end.
+            // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it. Only stationary skills pause the walk.
             // Cutting it here started the held skill again at once: a second 0x1c8 within 1-32 ms of each move, whose
             // cast restarted and whose cell put the player back (live 2026-11-30).
             // A dodge roll is never cancelled by a direction (0x141e5e388, InstanceSessionPoe2.Dodge.cs).
@@ -322,6 +322,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk();
         if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId, buy.InventoryId, buy.X, buy.Y) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
+        if (InWorld && InstanceNpcsPoe2.ReadRewardPick(message) is { } rewardPick) return ClaimReward(rewardPick.ItemId, rewardPick.InventoryId, rewardPick.X, rewardPick.Y) ?? [];
         if (InWorld && InstanceNpcsPoe2.ReadCtrlBuy(message) is uint ctrlClick) return ClaimReward(ctrlClick) ?? CtrlClickWithVendor(ctrlClick);
         // Guilds (wave 60): the Guild panel, /myguild, and the guild stash's Ctrl + clicks (before the personal stash's).
         if (InWorld && HandleGuild(message) is { } guild) return guild;
@@ -993,7 +994,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Whether <see cref="Split"/> knows the length of messages with this id.</summary>
     public static bool CanFrame(ushort id) =>
         FixedLengths.ContainsKey(id) || id == InstanceMovementPoe2.DirectionMoveId || id == InstanceSkillsPoe2.UseSkillId
-        || id == InstanceNpcsPoe2.BuyId || id == InstanceStashPoe2.QuickDepositAffinityId
+        || id == InstanceNpcsPoe2.BuyId || id == InstanceNpcsPoe2.RewardPickId || id == InstanceStashPoe2.QuickDepositAffinityId
         || id == InstanceShopPoe2.PurchaseId || id == InstanceShopPoe2.ChatId || id == InstanceStashTabsPoe2.RenameTabId
         || InstanceGuildPoe2.IsFramed(id) || Poe2ClientMessages.CanFrame(id);
 
@@ -1021,7 +1022,7 @@ public sealed partial class InstanceSessionPoe2
             if (FixedLengths.TryGetValue(id, out int fixedLength)) length = fixedLength <= tail.Length ? fixedLength : 0;
             else if (id == InstanceMovementPoe2.DirectionMoveId) InstanceMovementPoe2.ReadDirectionMove(tail, out length);
             else if (id == InstanceSkillsPoe2.UseSkillId) InstanceSkillsPoe2.ReadUseSkill(tail, out length);
-            else if (id == InstanceNpcsPoe2.BuyId) length = InstanceNpcsPoe2.BuyLength(tail) ?? 0;
+            else if (id is InstanceNpcsPoe2.BuyId or InstanceNpcsPoe2.RewardPickId) length = InstanceNpcsPoe2.BuyLength(tail) ?? 0;
             else if (id == InstanceStashPoe2.QuickDepositAffinityId)
                 length = InstanceStashPoe2.QuickDepositAffinityLength(tail) is int n && n <= tail.Length ? n : 0;
             // Both carry wide strings (a purchase's item id, a chat line): measured by reading them (wave 56).

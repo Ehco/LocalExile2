@@ -1225,6 +1225,8 @@ and can require explicit recipes.
   kept on the server with recovery and refusal without cost; endurance, frenzy and power charges are consumed by
   skills and granted by their sources in the data (Killing Palm, Cull the Weak, Enduring Impact, Wing Blast, on-kill
   stats, passives), with Character.ot's maximum of 3 and 15 s, and lost on death.
+  On PoE2 1.0, mobile attacks keep their hit and repeat timing through a direction change.
+  [Renly and moving attacks](../docs/poe2-1.0.md#renly-and-moving-attacks) covers the test cases.
   Held skills: continuations (`0x1a5` options bit 4), re-aims onto objects and absolute cells (`0x1aa`, `0x1a9`), the
   key release (`0x1ad`) and a steady repeat rate; a heavy stun or a freeze pauses the hold instead of ending it (live
   2026-11-30: a held cast stopped for good at the first heavy stun). The target highlight is the client's own input

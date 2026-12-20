@@ -72,7 +72,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Every Act 1 and Act 2 main quest step, its setter and status: [poe2-quests-act1-2.md](../docs/poe2-quests-act1-2.md).
   The quest reward window (S→C `0xa8`) opens for every offer that is not the direct hand-over of one quest item, as
   the official server does for Renly's single gem (on by default, `Game_POE2_REWARD_WINDOW=0` gives the first item;
-  the pick `0xa9` is not seen live yet), NPC
+  the 1.0 Renly pick uses wire `0xb6` and cannot fall through to a shop purchase), NPC
   scripts' SendOpenScreen (the respec tree) behind `Game_POE2_OPEN_SCREENS=1`, and without the boss framework
   `Game_POE2_QUEST_KILLS=1` sets an Act 1 boss's flags at its spot; quest data has no respec points on this build.
   Acts 2 and 3 are audited too (not seen live, behind `Game_POE2_LATER_ACTS=1`): the bosses' seen and kill flags and

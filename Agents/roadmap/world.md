@@ -37,8 +37,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   The passive tree's alternative Choose / Confirm are in [progression.md](progression.md).
   The Act 2 caravan's stop travel (C→S `0x143`, wave 90): what the client expects back (the server answers `0x2f1`
   at once; the real server likely plays the 5 s travel first).
-  The quest reward window's pick (wave 102): assumed to be the shop's `0xa9` / `0xad`, as PoE1's; log what the client
-  sends.
+  Verify the legacy 0.5.5 quest reward placement and Ctrl-click paths separately from the 1.0 pick.
   The build planner's `0x2ef` (wave 101) and the death panel's other buttons (wave 107) are not handled.
 - **Done when:** every message the client sends during play is framed and either answered or knowingly ignored.
 

@@ -165,14 +165,20 @@ public sealed partial class InstanceSessionPoe2
     // The direction the player's action in progress faces (its 0x1c8 aim minus its from-cell), while it plays.
     private (int X, int Y) _actionFacing;
 
-    // Whether the client walks during an action of this skill: only when the skill record we sent carries
-    // can_perform_skill_while_moving (the client reads the action's stats, 0x141980e30, from the record). None does yet:
-    // live, a held Chaos Bolt (empty record stats) kept the player still with a direction key held (18:14:34.711-35.445,
-    // 0.73 s, no cell moved; 18:16:01.477-02.257; 17:08:41.368-41.725), where the flag would have walked it at -70 %.
-    private bool ClientWalksDuring(uint skillId) =>
-        _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.Stats is { } stats
-        && stats.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0)
-        && !stats.Any(st => st.Key == CannotPerformSkillsWhileMovingKey && st.Value != 0);
+    // 1.0 can also signal walking through the effect type, even when the granted record has no
+    // positive movement stat. A skill or player restriction takes priority over either permission.
+    private bool ClientWalksDuring(uint skillId)
+    {
+        var skill = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
+        if (skill is null) return false;
+        var stats = skill.RecordStats;
+        static bool Banned((uint Key, int Value) stat) => stat.Key == CannotPerformSkillsWhileMovingKey && stat.Value != 0;
+        if (stats?.Any(Banned) == true || _player.Stats?.Any(Banned) == true) return false;
+        if (stats?.Any(st => st.Key == CanPerformSkillWhileMovingKey && st.Value != 0) == true) return true;
+        if (!Poe2Build.Is100) return false;
+        if (GemOf(skillId) is { } gem) return gem.Gem.Effect.Is("UsableWhileMoving");
+        return skillId == Poe2StartingSkills.WeaponAttackId && MainHand?.Attack is { Projectile: true };
+    }
 
     // Each 0x1c8 the server starts for the player: in lockstep the client plays it from its from-cell (StartAction
     // 0x141e4d4d0 stores the cell at Actor +0x3bc; when the action is promoted, 0x141e50030 puts the player there whenever
@@ -218,7 +224,9 @@ public sealed partial class InstanceSessionPoe2
     // Within the action's lock_cancelling window even a move against the facing keeps it (0x141e5e3e6, its vtable
     // +0x290; InstanceSessionPoe2.ActionQueue.cs).
     private bool MoveKeepsAction(int dx, int dy, double now) =>
-        now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Stop != a.From && now < a.Arrive)
+        // A mobile attack has no walk pause. A turn or stop must still preserve its pending hit and repeat clock.
+        (_playerAction is { } active && active.Start <= now && now < active.End && ClientWalksDuring(active.SkillId))
+        || now < Walk.PausedUntil && _approach is null && !(_attack is { } a && a.Stop != a.From && now < a.Arrive)
         && ((long)dx * _actionFacing.X + (long)dy * _actionFacing.Y >= 0 || PlayerActionLocked(now));
 
     // A use while a heavy stun or a freeze holds the player. The client still sends its input (live 2026-11-30

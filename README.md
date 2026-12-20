@@ -13,6 +13,9 @@ skill bar, sockets and known limitations.
 The repeatable Clearfell route on build 27353744 uses simulated client input.
 The older client setup instructions below refer to 0.5.5.
 
+[Renly and moving attacks](Agents/docs/poe2-1.0.md#renly-and-moving-attacks) covers reward choices,
+walking during bow attacks and the optional weapon stance update for build 27491293.
+
 ## Important Notice
 It's important to note that LocalExile2 is not an official Grinding Gear Games product, and it is not affiliated with or endorsed by Path of Exile 2 or Grinding Gear Games. LocalExile2 does not in any case sponsor nor support illegal public servers. If you use this project to run an illegal public server and not for testing and learning it is your own personal choice.
 
@@ -52,6 +55,7 @@ LocalExile2 builds on the work of the [LocalExile contributors](https://github.c
 - [@overabstractor](https://github.com/overabstractor) mapped the 1.0 login and instance messages, inventory layouts,
   stat IDs and table changes. The 1.0 server and staged data tools adapt
   [their work](https://github.com/overabstractor/LocalExile2/tree/c70a7e49c576598fd641d34f2182122f5e1f7e7f).
+- [@osmnbtrclk](https://github.com/osmnbtrclk) contributed the 1.0 reward message, moving attacks, stance and levelgen build fixes in [PR #8](https://github.com/Ehco/LocalExile2/pull/8).
 
 ## Status on PoE2 0.5.5
 

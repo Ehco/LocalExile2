@@ -3,14 +3,14 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// Wave 102, Act 1's missing quest pieces (each behind a switch, none seen live):
+/// Wave 102, Act 1 quest interactions:
 /// <list type="bullet">
 /// <item>The quest objects' uses and the proximity triggers (<see cref="Poe2QuestObjects"/>; the Gateway places them only
 /// with Game_POE2_QUEST_OBJECTS=1, and gives <see cref="QuestTriggers"/> with it or Game_POE2_QUEST_KILLS=1).</item>
 /// <item>The quest reward window (<see cref="RewardWindow"/>; the Gateway's default since 2026-12-01,
 /// Game_POE2_REWARD_WINDOW=0 turns it off): every offer that is not the direct hand-over of one quest item (Renly's
-/// single gem, TheOutcast's three charms) opens S→C 0xa8 on a manager-1 inventory of the choices; the pick (C→S 0xa9 /
-/// 0xad on one of them) gives it. Off: the first item is given (wave 97).</item>
+/// single gem, TheOutcast's three charms) opens S→C 0xa8 on a manager-1 inventory of the choices. The client picks
+/// one with wire 0xb6 on 1.0 (legacy 0xa9 / 0xad). Off: the first item is given (wave 97).</item>
 /// <item>An NPCTalk script's SendOpenScreen (<see cref="OpenScreens"/>, Game_POE2_OPEN_SCREENS=1): S→C 0x98 with the
 /// screen's kind (<see cref="Poe2Screens"/>): the Hooded One's respec opens the passive tree with 1, Finn's currency
 /// exchange its window.</item>
@@ -164,13 +164,13 @@ public sealed partial class InstanceSessionPoe2
         ];
     }
 
-    // C→S 0xa9 / 0xad on a choice: it goes to the main inventory with the offer's gold and taken flags, the window's
+    // 1.0 reward pick (wire 0xb6) or legacy 0xa9 / 0xad on a choice: it goes to the main inventory with the offer's gold and taken flags, the window's
     // inventory is emptied (PoE1's window then finishes and closes) and the dialogue ends. Null for any other item id.
-    // The pick: the choices sit in a manager-1 grid like a shop tab's. The method that places a held item taken from such
+    // Legacy handling: the choices sit in a manager-1 grid like a shop tab's. The method that places a held item taken from such
     // a grid (0x14047c3c0, a slot of 24 vtables from 0x142feefa8 on) builds 0xa9 with the held item's id (+0x6f0), the
     // target inventory and cell; the grids' Ctrl + click (0x140476f80) builds 0xad with the item alone. That the reward
     // panel's grid (game UI +0x860, opened by 0x140ddbce0 from the +0x12d0 listener 0x140ff0780) goes through them is
-    // PoE1's rule (its 0x88 / 0x8a, seen live there), not yet seen on PoE2. 0xa9 places the choice at the chosen cell of
+    // PoE1's rule (its 0x88 / 0x8a, seen live there), unverified on 0.5.5. Both placement messages use the chosen cell of
     // the main inventory when that is free, else (and for 0xad) at the first free cell.
     private IReadOnlyList<byte[]>? ClaimReward(uint itemId, uint? inventory = null, byte x = 0, byte y = 0)
     {

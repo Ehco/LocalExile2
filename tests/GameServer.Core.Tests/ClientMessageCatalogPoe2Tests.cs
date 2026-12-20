@@ -41,7 +41,7 @@ public class ClientMessageCatalogPoe2Tests
     {
         var status = CatalogueStatus();
         var missing = new List<string>();
-        for (int id = 0; id <= 0x3ff; id++)
+        for (int id = 0; id <= ushort.MaxValue; id++)
         {
             if (!InstanceSessionPoe2.CanFrame((ushort)id)) continue;
             if (!status.TryGetValue((ushort)id, out var s))

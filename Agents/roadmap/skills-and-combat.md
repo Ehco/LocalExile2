@@ -50,6 +50,7 @@ The suspend/restore lifecycle is explicit LocalExile policy; see protocol/11-ski
   `Game_POE2_CONTAGION_DEBUFF=1`; PORTING-POE2.md "Contagion crash").
   The GroundEffect component is decoded and the grounds run server-side, off by default (wave 81); cooldowns and
   stored uses go in the skill record (wave 83); held skills follow the client's continuations (wave 84).
+  Measure the speed penalty and acceleration while firing a moving attack on 1.0 against client cell reports.
   None of these is seen live.
 - **Start:** the live checks of waves 81, 83, 84, 92 and 95 (the ground object drawn with
   `Game_POE2_GROUND_OBJECTS=1`, the bar's sweep, a held Chaos Bolt, the player's ailment buffs, charges from Killing

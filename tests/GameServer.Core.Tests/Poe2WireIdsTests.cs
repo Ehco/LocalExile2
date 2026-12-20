@@ -10,6 +10,7 @@ public class Poe2WireIdsTests
     [InlineData(0x0e, 0x13)]
     [InlineData(0x11, 0x16)]
     [InlineData(0x5a, 0x65)]
+    [InlineData(InstanceNpcsPoe2.RewardPickId, 0xb6)]
     [InlineData(0xa9, 0xb8)]
     [InlineData(0xaa, 0xb9)]
     [InlineData(0xad, 0xba)]
@@ -31,9 +32,52 @@ public class Poe2WireIdsTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => Poe2WireIds.Client100.ToWire(0xab));
         Assert.Throws<ArgumentOutOfRangeException>(() => Poe2WireIds.Client100.ToWire(0xac));
-        Assert.False(Poe2WireIds.Client100.TryFromWire(0xb6, out _));
+        Assert.True(Poe2WireIds.Client100.TryFromWire(0xb6, out ushort pick));
+        Assert.Equal(InstanceNpcsPoe2.RewardPickId, pick);
+        Assert.NotEqual(InstanceNpcsPoe2.BuyId, pick);
         Assert.False(Poe2WireIds.Client100.TryFromWire(0xb7, out _));
         Assert.Equal(0xab, Poe2WireIds.Client055f.ToWire(0xab));
+        Assert.False(Poe2WireIds.Client055f.TryFromWire(0xb6, out ushort old) && old == InstanceNpcsPoe2.RewardPickId);
+    }
+
+    [Fact]
+    public void One_point_zero_reward_pick_is_split_and_read_with_the_buy_layout()
+    {
+        // wire 0xb6, route 0, item 0x00000042, inventory 0x00000071, cell (2, 3), u8 0, flags 0, compact 0.
+        byte[] fromClient = [0x00, 0xb6, 0x00, 0, 0, 0, 0x42, 0, 0, 0, 0x71, 2, 3, 0, 0, 0];
+
+        var messages = InstanceSessionPoe2.Split(fromClient, out int rest, Poe2WireIds.Client100);
+
+        Assert.Equal(16, rest);
+        var pick = InstanceNpcsPoe2.ReadRewardPick(Assert.Single(messages));
+        Assert.NotNull(pick);
+        Assert.Equal(0x42u, pick.ItemId);
+        Assert.Equal(0x71u, pick.InventoryId);
+        Assert.Equal((2, 3), (pick.X, pick.Y));
+        Assert.Null(InstanceNpcsPoe2.ReadBuy(messages[0]));   // never a shop purchase
+        Assert.Empty(InstanceSessionPoe2.Split(fromClient[..15], out int shortRest, Poe2WireIds.Client100));
+        Assert.Equal(0, shortRest);
+
+        byte[] buy = [0, 0xb8, .. fromClient[2..]];
+        byte[] pair = [.. fromClient, .. buy];
+        var both = InstanceSessionPoe2.Split(pair, out int consumed, Poe2WireIds.Client100);
+        Assert.Equal(pair.Length, consumed);
+        Assert.Equal(2, both.Count);
+        Assert.Equal(pick, InstanceNpcsPoe2.ReadRewardPick(both[0]));
+        Assert.Equal(pick, InstanceNpcsPoe2.ReadBuy(both[1]));
+        Assert.Null(InstanceNpcsPoe2.ReadRewardPick(both[1]));
+    }
+
+    [Fact]
+    public void Internal_reward_number_is_never_a_shifted_wire_id()
+    {
+        const ushort pick = InstanceNpcsPoe2.RewardPickId;
+        foreach (var ids in new[] { Poe2WireIds.Identity, Poe2WireIds.Client055f, Shifted })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => ids.ToWire(pick));
+            Assert.False(ids.TryFromWire((ushort)(ids.ToWire(pick - 1) + 1), out _));
+        }
+        Assert.False(Poe2WireIds.Client100.TryFromWire(0xfe30, out _));
     }
 
     [Theory]

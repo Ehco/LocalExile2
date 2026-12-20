@@ -180,7 +180,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Every S→C message the server builds matches its client reader; the passive tree's alternative Choose / Confirm are
   framed at their real ids, and the "Buffer Underflow" reports of 2026-11-29 were a misrouted `0x2f9`, fixed since.
   The Salvage Bench's `0x7a` and window close (code `0x36e`, wire `0x371`) are framed too (wave 106), and the quest
-  reward window is S→C `0xa8` (wave 102).
+  reward window is S→C `0xa8` (wave 102). On 1.0, its wire ID is `0xb5` and Renly's pick uses `0xb6`.
+  The server reserves `0xfe01` internally for this pick. Legacy numbering stays separate.
   The catalogue is [poe2-client-messages.md](../docs/poe2-client-messages.md).
   Docs: [PORTING-POE2.md](../../PORTING-POE2.md) waves 65, 68, 79, 86–88, 90, 91, 93, 99, 100, 102, 103, 105, 106, and
   "Town portal".

@@ -25,7 +25,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and the memorial gate's trigger (`Game_POE2_QUEST_OBJECTS=1`), SendOpenScreen (`Game_POE2_OPEN_SCREENS=1`) and
   quest kills without bosses (`Game_POE2_QUEST_KILLS=1`), not seen live. The reward window `0xa8` is on for every
   offer but direct single quest items. Per-quest status: [poe2-quests.md](../docs/poe2-quests.md).
-- **Start:** wave 102's live checks (each object's blob, the reward pick `0xa9` or `0xad`, the respec tree's refund
+- **Start:** wave 102's live checks (each object's blob, legacy reward picks and 1.0 Ctrl-click, the respec tree's refund
   mode); the Blacksmith's Chest's tools are our own assignment.
   Not served yet: the ritual altars (Buffs and Life components), the memorial gate object (nothing on this build
   places it), what really shows the "Summon Finn" points by the ritual altars (served from entry while the altars are

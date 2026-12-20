@@ -93,6 +93,9 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 
 ## The catalogue
 
+Rows use the 0.5.5 numbering unless a profile is specified. The 1.0-only reward pick has a reserved
+code ID because its wire ID already means something else on the older client.
+
 | Code id | Wire id | Name | Layout after the id | Builder (first) | Live | Status |
 |---|---|---|---|---|---|---|
 | `0x16` | `0x16` | Chat | u8 route, wstr line | - | 369 | Handled (/points, guild commands; other lines ignored) |
@@ -379,6 +382,7 @@ refuses a typed `/destroy` of a quest item; the official server's answer to that
 | `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench; writer `0x1415ecae0`) | `0x140de114b` |  | Framed at 4 bytes; handled with `Game_POE2_BENCHES=1` (wave 106; `CloseUiId` is code `0x36e`) |
+| `0xfe01` | `0xb6` | RewardPick (1.0 only) | Buy placement layout with a compact final field | Renly, PR #8 | 16 bytes | Claim an open quest reward only. Ignore stale picks. |
 
 The builder list's ids `0x0`–`0x1b` that are missing here belong to the login connection's dialect, or to builders
 whose id the catalogue could not read.
@@ -618,10 +622,10 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
   `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
   caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
   plain `0x5b` from the pin is also to see.
-- **The quest reward window's pick (wave 102).** Taken as `0xa9` (the method `0x14047c3c0`, shared by 24 grid
-  vtables, that places an item held from a manager-1 grid builds it: item, target inventory, cell), or `0xad` with Ctrl,
-  on a choice in inventory `0x600`: PoE1's rule. Log what the client sends, and whether emptying the grid closes the
-  window.
+- **The quest reward window's pick (wave 102).** On 1.0, Renly's window opens with server wire `0xb5`
+  (code `0xa8`). The client returns wire `0xb6` for placement. The server measures the same body as a buy
+  (`0xb8`), checks the open offer and ignores a stale pick. See [PR #8](https://github.com/Ehco/LocalExile2/pull/8).
+  Confirm the older `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
 - **The Atlas panel (wave 105).** `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded statically and not
   framed; which UI action sets each of SelectEndGamePin's modes, the S→C endgame state and the device's activation
   message are not found.

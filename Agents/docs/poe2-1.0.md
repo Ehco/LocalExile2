@@ -16,6 +16,26 @@ An unset `Game_POE2_BUILD`, `1.0` and `1.0.0` select 1.0. Use `0.5.5` only for l
 Leave `Game_POE2_ID_SHIFTS` unset to use the built-in mapping. Both servers print the selected profile at startup.
 If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login assignment matches the listener.
 
+## Renly and moving attacks
+
+This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/LocalExile2/pull/8) to the Echo build.
+
+- After the Miller quest, choose Renly's reward and place it in an empty backpack cell. The 1.0 server
+  handles that choice separately from a vendor purchase. Replaying a choice after the window closes
+  cannot spend gold, even if the next shop uses the same item ID.
+- Hold a direction and fire a bow or use Lightning Arrow. The server continues walking during a ranged
+  basic attack or a skill marked `UsableWhileMoving`. Turning or stopping preserves the pending shot.
+  Explicit movement restrictions take priority. The server still estimates full walk speed between
+  position reports, so individual attack slowdowns can cause differences.
+- The optional movement helper recognizes the older four-site layouts and the six-site layout on
+  Steam build 27491293. The two additional changes address action snapback and the weapon stance after
+  area travel. The server never runs this helper automatically. Its `--check` mode is read-only.
+  A partial upgrade creates a separate `.before-position-upgrade` backup and preserves the first backup.
+
+The contributor reported the live Ranger and reward results. Integration checks used simulated sessions
+for the reward, shop, held shots, collision and steering, plus a read-only client layout check.
+Run `python -B scripts/re/poe2/test_patch_position.py` to check the helper against synthetic fixtures.
+
 ## Try Echo of Kalandra
 
 Live checks on Steam build **27491293** covered equipping the sword, casting its level 20 Reflection,

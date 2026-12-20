@@ -26,20 +26,26 @@ public sealed class Poe2WireIds
     /// sends on entering (0xbc, 0x13d, 0x14c, 0x17a, 0x23d, 0x357). Where a shift starts between two known ids is a guess (0xa3 is 13 higher, seen live):
     /// 0x10b, 0x230, 0x2bb and 0x340 are (logs/diag/comprobar.py runs the client's readers on the
     /// server's messages: all the ids sent consume their whole body). The buy 0xa9 came as 0xb8: two ids were added before
-    /// it and the two after 0xaa, 0xab and 0xac, are gone (0xad is 13 higher again).</summary>
+    /// it and the two after 0xaa, 0xab and 0xac, are gone (0xad is 13 higher again). The first of the added two, 0xb6, is
+    /// the reward window's pick (<see cref="InstanceNpcsPoe2.RewardPickId"/>).</summary>
     public static readonly Poe2WireIds Client100 = new([(0x0e, 5), (0x55, 11), (0x96, 12), (0xa2, 13), (0xa9, 15), (0xad, 13), (0xe8, 14), (0x10b, 18),
         (0x1c9, 19), (0x1d8, 21), (0x1fc, 24), (0x1ff, 25), (0x221, 27), (0x230, 28), (0x26f, 32), (0x2bb, 33), (0x2f1, 36), (0x30e, 38),
-        (0x316, 39), (0x318, 45), (0x340, 47)], removed: [0xab, 0xac]);
+        (0x316, 39), (0x318, 45), (0x340, 47)], removed: [0xab, 0xac],
+        rewardPickWire: 0xb6);
 
     private readonly (ushort From, int Delta)[] _shifts;
 
     private readonly ushort[] _removed;
 
+    // This message has no legacy number. Its internal id must never go through the ordinary shifts.
+    private readonly ushort? _rewardPickWire;
+
     public Poe2WireIds(IEnumerable<(ushort From, int Delta)> shifts) : this(shifts, []) { }
 
-    private Poe2WireIds(IEnumerable<(ushort From, int Delta)> shifts, ushort[] removed)
+    private Poe2WireIds(IEnumerable<(ushort From, int Delta)> shifts, ushort[] removed, ushort? rewardPickWire = null)
     {
         _removed = removed;
+        _rewardPickWire = rewardPickWire;
         _shifts = [.. shifts.OrderBy(s => s.From)];
         for (int i = 0; i < _shifts.Length; i++)
         {
@@ -62,6 +68,8 @@ public sealed class Poe2WireIds
     /// <summary>The id the client knows this message by.</summary>
     public ushort ToWire(ushort id)
     {
+        if (id == InstanceNpcsPoe2.RewardPickId)
+            return _rewardPickWire ?? throw new ArgumentOutOfRangeException(nameof(id), "No reward pick in this profile.");
         if (_removed.AsSpan().Contains(id))
             throw new ArgumentOutOfRangeException(nameof(id), $"Message 0x{id:x} was removed in this build.");
         int delta = 0;
@@ -73,15 +81,22 @@ public sealed class Poe2WireIds
         return checked((ushort)(id + delta));
     }
 
-    /// <summary>The code's id for a client id; false for an id the update added, which the code has no number for.</summary>
+    /// <summary>The code's id for a client id; false for an id the update added, which the code has no number for
+    /// (unless it is one of the added ids the code handles, such as 1.0's reward pick).</summary>
     public bool TryFromWire(ushort wire, out ushort id)
     {
+        if (wire == _rewardPickWire)
+        {
+            id = InstanceNpcsPoe2.RewardPickId;
+            return true;
+        }
         int from = 0, delta = 0;
         for (int i = 0; i <= _shifts.Length; i++)
         {
             int end = i < _shifts.Length ? _shifts[i].From : 0x10000;
             if (wire - delta >= from && wire - delta < end && !_removed.AsSpan().Contains((ushort)(wire - delta)))
             {
+                if (wire - delta == InstanceNpcsPoe2.RewardPickId) break;
                 id = (ushort)(wire - delta);
                 return true;
             }
