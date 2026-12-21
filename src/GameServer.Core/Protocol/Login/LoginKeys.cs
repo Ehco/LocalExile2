@@ -68,9 +68,6 @@ public sealed record ClientLayout(
     /// probability 2^-64. Tells it apart from a short exponent, which is a subgroup element half the time.</summary>
     private const int FullSizeSlackBits = 64;
 
-    /// <summary>PoE1 3.29.3b: client static private after the SPKI, server static public after that.</summary>
-    public static readonly ClientLayout Poe1_3293b = new("PoE1 3.29.3b", 0x346, 0x350, 0x4d0, 384);
-
     /// <summary>PoE2 0.5.5e (Steam): server static public immediately *before* the SPKI, the client static
     /// private (a short exponent) at +0x350.</summary>
     public static readonly ClientLayout Poe2_055e = new("PoE2 0.5.5e", 0x346, 0x350, -0x180, 384, ShortExponentBits);
@@ -79,15 +76,9 @@ public sealed record ClientLayout(
     /// private (PORTING-POE2.md, wave 34). What follows the SPKI is unrelated data.</summary>
     public static readonly ClientLayout Poe2_055f = new("PoE2 0.5.5f", 0x346, -0x180, -0x300, 384, ShortExponentBits);
 
-    /// <summary>Every layout <see cref="ClientImage.Detect"/> tries, <b>most specific first</b>.
-    /// Order matters: the PoE2 layouts constrain the size of the client static private (a crypto++ short
-    /// exponent), while <see cref="Poe1_3293b"/> constrains nothing but the subgroup of the public value. A weaker
-    /// PoE2-era image therefore satisfies both, and a first-match scan returns PoE1 — which patches the wrong
-    /// offsets and silently corrupts the client (seen on the 2026-11-13 client: the PoE1 layout fitted, the 0.5.5f
-    /// layout was the right one). The most specific fit wins; everything that fits is reported by
-    /// <see cref="ClientImage.DetectAll"/> so <c>probe</c> can show the tie.</summary>
+    /// <summary>Only the supported PoE2 layouts, newest first.</summary>
     public static IReadOnlyList<ClientLayout> Known { get; } =
-        [Poe2_055f, Poe2_055e, Poe1_3293b];
+        [Poe2_055f, Poe2_055e];
 
     /// <summary>The layout with this display name (spaces optional, case-insensitive); for <c>--layout</c>.</summary>
     public static ClientLayout ByName(string name)
@@ -232,8 +223,7 @@ public sealed class ClientImage
         new(bytes, layoutName is null ? Detect(bytes) : ClientLayout.ByName(layoutName));
 
     /// <summary>Picks the layout whose key placement checks out against the bytes around the SPKI.
-    /// <see cref="ClientLayout.Known"/> is ordered most specific first, so a PoE2 match never loses to PoE1's
-    /// looser test (see the note on <see cref="ClientLayout.Known"/>).</summary>
+    /// Only PoE2 layouts are eligible.</summary>
     public static ClientLayout Detect(byte[] bytes) => DetectAll(bytes)[0];
 
     /// <summary>Every layout that fits these bytes, most specific first. Empty when none fits.</summary>

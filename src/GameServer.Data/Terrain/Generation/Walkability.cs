@@ -71,12 +71,12 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
     /// then u16 sub-tile count and per sub-tile: u16 F | G &lt;&lt; 8 (u8 F before version 10), u8, with flag 0x200 three
     /// bytes, a byte map unless F has bit 4 (<c>0x1429f59a0</c>), and unless F has bits 1 and 2 a u16 length and the
     /// compressed hull.</summary>
-    /// <remarks>PoE2 (<paramref name="poe2"/>; <c>0x142927f70</c>, Steam build 26744644): a tile over a base tile reads
+    /// <remarks>PoE2 (<c>0x142927f70</c>, Steam build 26744644): a tile over a base tile reads
     /// some fields only when its own flags byte says it has them: the 0x200 byte and each sub-tile's three extra bytes only
     /// with bit 1 (its own mesh), each sub-tile's middle byte only with bit 8 (its own key). Act 3 / 4 tiles and the
     /// Doryani arena's Abyss tiles (own 0x12: a size and a hull over <c>NextAbyss</c> base tiles) read misaligned
     /// otherwise.</remarks>
-    public static TileWalk? Parse(byte[] data, bool poe2 = false)
+    public static TileWalk? Parse(byte[] data)
     {
         try
         {
@@ -95,7 +95,7 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
                 if (planes >= 2) { masks = data[p..(p + planes)]; p += planes; }
             }
             // PoE2: a tile over a base tile reads its own fields only where its flags byte has them (0x142927f70).
-            bool ownMesh = !poe2 || baseTile is null || (own & 1) != 0, ownKey = !poe2 || baseTile is null || (own & 8) != 0;
+            bool ownMesh = baseTile is null || (own & 1) != 0, ownKey = baseTile is null || (own & 8) != 0;
             if ((flags & 0x200) != 0 && ownMesh) p++;
             int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(p));
             p += 2;

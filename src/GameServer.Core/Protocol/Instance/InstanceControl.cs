@@ -136,14 +136,13 @@ public sealed record ControlResponse
     public string? League { get; init; }
     public bool Hardcore { get; init; }
     public bool Ssf { get; init; }
-    public bool Ruthless { get; init; }
     /// <summary>The character's class: Characters.dat IntegerId (CharacterClass), the Witch (3) if unknown.</summary>
     public int Class { get; init; } = 3;
     /// <summary>The character's level (from the account store).</summary>
     public int Level { get; init; } = 1;
     /// <summary>"resolve": the character's last town (HASH16): Resurrect in Town goes there. 0 before it has entered a
-    /// town (the death screen then has no Resurrect in Town). An Auth that does not send it leaves Lioneye's Watch.</summary>
-    public ushort LastTown { get; init; } = 0x235c;
+    /// town (the death screen then has no Resurrect in Town). The fallback is G1_town (Clearfell Encampment).</summary>
+    public ushort LastTown { get; init; } = 0x3f70;
     public List<ControlInstance>? Instances { get; init; }
     /// <summary>"resolve": a PoE2 character's quest flags (QuestFlags Ids) and activated waypoints (WorldAreas Ids).</summary>
     public List<string>? QuestFlags { get; init; }

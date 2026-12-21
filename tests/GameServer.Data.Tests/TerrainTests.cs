@@ -31,14 +31,14 @@ public class TerrainTests
         return ms.ToArray();
     }
 
-    // Two records of Metadata/Terrain/Beach/Town_v2/beachencampment_v01_01's .tmd (Lioneye's Watch).
+    // Synthetic town objects exercise the binary string table and rotated placement.
     private static readonly byte[] TownTmd = Tmd(
-        (1233.70f, 3472.83f, -351.04f, "beachencampment_v01_01_area_transition2",
-            "Art/Models/Terrain/Beach/BeachTown_v2/beachencampment_v01_01_area_transition2.fmt", "Metadata/MiscellaneousObjects/AreaTransition", null),
-        (1907.61f, 2038.04f, -357.52f, "beachencampment_v01_01_v2_waypoint1",
-            "Art/Models/Terrain/Beach/BeachTown_v2/beachencampment_v01_01_v2_waypoint1.fmt", "Metadata/MiscellaneousObjects/Waypoint", null),
-        (690.22f, 2722.83f, -353.98f, "beachencampment_v01_01_Fire10", "Art/Models/Terrain/Beach/BeachTown_v2/beachencampment_v01_01_Fire10.fmt",
-            "Metadata/MiscellaneousObjects/Doodad", "Metadata/Terrain/Doodads/Act5/Theopolis/Ossuary/TorchFire.ao"));
+        (1233.70f, 3472.83f, -351.04f, "town_area_transition2",
+            "Art/Models/Test/town_area_transition2.fmt", "Metadata/MiscellaneousObjects/AreaTransition", null),
+        (1907.61f, 2038.04f, -357.52f, "town_v2_waypoint1",
+            "Art/Models/Test/town_v2_waypoint1.fmt", "Metadata/MiscellaneousObjects/Waypoint", null),
+        (690.22f, 2722.83f, -353.98f, "town_Fire10", "Art/Models/Test/town_Fire10.fmt",
+            "Metadata/MiscellaneousObjects/Doodad", "Metadata/Test/Fire.ao"));
 
     [Fact]
     public void Tmd_records_and_string_table()
@@ -46,15 +46,15 @@ public class TerrainTests
         var objects = TileObjectFile.Parse(TownTmd);
         Assert.Equal(3, objects.Count);
         var at = objects[0];
-        Assert.Equal("beachencampment_v01_01_area_transition2", at.Name);
+        Assert.Equal("town_area_transition2", at.Name);
         Assert.Equal("Metadata/MiscellaneousObjects/AreaTransition", at.Type);
         Assert.Null(at.Animation);
         Assert.Equal(-351.04f, at.Z, 2);
         Assert.Equal((113, 319), (at.CellX, at.CellY));
         Assert.Equal(0x80000000u, at.Flags);
-        Assert.Equal("Metadata/Terrain/Doodads/Act5/Theopolis/Ossuary/TorchFire.ao", objects[2].Animation);
-        Assert.Equal("Metadata/Terrain/Beach/Town_v2/beachencampment_v01_01_area_transition2.ao",
-            at.VirtualModel("Metadata/Terrain/Beach/Town_v2/beachencampment_v01_01.tdt"));
+        Assert.Equal("Metadata/Test/Fire.ao", objects[2].Animation);
+        Assert.Equal("Metadata/Test/town_area_transition2.ao",
+            at.VirtualModel("Metadata/Test/town.tdt"));
     }
 
     [Fact]
@@ -114,9 +114,7 @@ public class TerrainTests
         Assert.Throws<InvalidDataException>(() => TileObjectFile.Parse(TownTmd.AsSpan(0, 40)));
     }
 
-    /// <summary>Lioneye's Watch: the 15 × 18 tile sits at tile slot (3, 3) of the 18 × 30 tile room, placed unrotated;
-    /// the room is placed R270 (beachtown.dgr). Verified live: the exit at grid (388, 231), rotation 3π/2; the waypoint
-    /// at (256, 169).</summary>
+    /// <summary>Place a 15 × 18 tile at (3, 3) in an 18 × 30 room, then turn the room by R270.</summary>
     [Fact]
     public void Town_area_transition_and_waypoint_placement()
     {
@@ -138,15 +136,15 @@ public class TerrainTests
     [Fact]
     public void Graph_nodes_tag_rotation_and_names()
     {
-        const string dgr = "version 19\nSize: 5 3\nMasterFile: \"Metadata/Terrain/Act1/Town/master.tsi\"\nNodes: 1\nEdges: 0\n\"\"\n\"\"\n\"\"\n" +
-            "Default%: 0 0 0\n19 11 0 \"beachtown\" R270 3 \"default\" \"entrance2\" \"entrance1disabled\" 100 0 N\n";
+        const string dgr = "version 19\nSize: 5 3\nMasterFile: \"Metadata/Test/Town/master.tsi\"\nNodes: 1\nEdges: 0\n\"\"\n\"\"\n\"\"\n" +
+            "Default%: 0 0 0\n19 11 0 \"town\" R270 3 \"default\" \"entrance2\" \"entrance1disabled\" 100 0 N\n";
         var g = GraphFile.Parse(dgr);
-        Assert.Equal("Metadata/Terrain/Act1/Town/master.tsi", g.MasterFile);
+        Assert.Equal("Metadata/Test/Town/master.tsi", g.MasterFile);
         var n = Assert.Single(g.Nodes);
-        Assert.Equal(("beachtown", "R270"), (n.Tag, n.Rotation));
+        Assert.Equal(("town", "R270"), (n.Tag, n.Rotation));
         Assert.Equal(["default", "entrance2", "entrance1disabled"], n.Names);
 
-        const string tgr = "version 19\nSize: 69 51\nMasterFile: \"Metadata/Terrain/Act1/Area2/master.tsi\"\nNodes: 2\nEdges: 1\n\"a.gt\"\n" +
+        const string tgr = "version 19\nSize: 69 51\nMasterFile: \"Metadata/Test/Area/master.tsi\"\nNodes: 2\nEdges: 1\n\"a.gt\"\n" +
             "150 81 3 0 3 1 \"townentrance\" I 2 \"default\" \"entrance1\" 100 0 1 1\n" +
             "1461 103 4 23 22 20 2 \"toisland\" R270 2 \"entrance2\" \"entrance3\" 100 0 1 1\n1 0 0 100 0 \"x.et\" 0 0\n";
         var t = GraphFile.Parse(tgr);
@@ -158,17 +156,17 @@ public class TerrainTests
     [Fact]
     public void Room_points_slots_and_doodads()
     {
-        // A cut-down Metadata/Terrain/Act1/Area2/Rooms/town_entrance_exclude.arm (version 31), 2 × 2 tiles.
+        // A synthetic 2 × 2 version 31 room.
         string arm = string.Join("\n",
-            "version 31", "3", "\"Metadata/Terrain/Beach/Shoreline/beach_ocean_deep.gt\"", "\"Metadata/Terrain/wildcard.et\"", "\"beachtownnorth\"",
+            "version 31", "3", "\"Metadata/Test/Water.gt\"", "\"Metadata/Terrain/wildcard.et\"", "\"town_north\"",
             "12 1", "1 1", "\"townentrance\"", "1 1",
             "k 2 2 0 2 2 0 36 36 4 22 13 36 31 36 1 1 0 1 0 0 0 0 0 0",
             "0 0 0", "0", "2", "23 30 1.5708 \"default\"", "21 30 1.5708 \"entrance\"", "0",
             "k 1 2 2 0 0 0 9 9 4 13 4 9 13 18 1 1 0 1 0 0 0 0 3 0 f 10",
             "n s",
             "2",
-            "40 41 0.5 0 0 0.2 0.9 0 0 0 1 \"Metadata/Terrain/Doodads/Beach/beach_driftwood_pile_05.ao\" \"Metadata/MiscellaneousObjects/Doodad\"",
-            "3 4 -0.98839 -0 0 -0.474323 0.880351 0 0 0 2.7 \"Metadata/Terrain/LevelTransitions/Coast/CoastToMudFlats.ao\" \"Metadata/MiscellaneousObjects/AreaTransition\" 0");
+            "40 41 0.5 0 0 0.2 0.9 0 0 0 1 \"Metadata/Test/Driftwood.ao\" \"Metadata/MiscellaneousObjects/Doodad\"",
+            "3 4 -0.98839 -0 0 -0.474323 0.880351 0 0 0 2.7 \"Metadata/Test/Transition.ao\" \"Metadata/MiscellaneousObjects/AreaTransition\" 0");
         var room = RoomFile.Parse(arm);
         Assert.Null(room.Problem);
         Assert.Equal(("townentrance", 2, 2), (room.Tag, room.Width, room.Height));
@@ -176,7 +174,7 @@ public class TerrainTests
         Assert.Equal((21f, 30f), (room.Points[1].X, room.Points[1].Y));
         var slot = Assert.Single(room.Slots);
         Assert.Equal((0, 0, 1, 2), (slot.Column, slot.Row, slot.Key.Width, slot.Key.Height));
-        Assert.Equal("beachtownnorth", room.Dict(slot.Key.Tag));
+        Assert.Equal("town_north", room.Dict(slot.Key.Tag));
         Assert.Equal("Metadata/Terrain/wildcard.et", room.Dict(slot.Key.Edges[0]));
         Assert.Equal(2, room.Doodads.Count);
         Assert.Equal("Metadata/MiscellaneousObjects/AreaTransition", room.Doodads[1].Type);

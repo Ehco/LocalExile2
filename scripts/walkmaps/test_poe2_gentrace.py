@@ -28,14 +28,14 @@ def payload(kind="generation", **more):
 
 
 class Poe2TraceTests(unittest.TestCase):
-    def test_records_become_poe1_draws(self):
+    def test_records_preserve_draw_ranges_and_caller_addresses(self):
         data = (record("n", 100, 0x14200b9a1, 42) + record("g", 6, 0x14200c000, 2, 5) + record("L", 1, 0x14200c010, 9)
                 + record("r", 0, 0, 77))
         draws = poe2_walkmap.decode_draws(data + b"\x01\x02", BASE, IMAGE)
         self.assertEqual([["n", "0x14200b9a1", 100, 42], ["g", "0x14200c000", 6, 2, 5], ["L", "0x14200c010", 1, 9],
                           ["r", "0x0", 0, 77]], draws)
 
-    def test_trace_is_written_in_the_poe1_shape(self):
+    def test_trace_records_the_generated_area_and_doodads(self):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
             poe2_walkmap.save_trace(d, payload(), record("n", 2, 0x140001000, 1))
             gen = json.loads((Path(d) / "G1_2_seed7.gen.json").read_text(encoding="utf-8"))

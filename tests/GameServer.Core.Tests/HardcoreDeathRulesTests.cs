@@ -1,6 +1,4 @@
 using GameServer.Core.Accounts;
-using GameServer.Core.Protocol.Login;
-using GameServer.Storage;
 
 namespace GameServer.Core.Tests;
 
@@ -8,11 +6,12 @@ public class HardcoreDeathRulesTests
 {
     static readonly DateTimeOffset DiedAt = DateTimeOffset.Parse("2026-10-26T12:00:00Z");
     static Character NewCharacter(string league) => new(Guid.NewGuid(), Guid.NewGuid(), "DeathProbe", CharacterClass.Witch,
-        12, league, "1_1_2", DiedAt.AddDays(-1), DiedAt, "1_1_town", 3);
+        12, league, "G1_2", DiedAt.AddDays(-1), DiedAt, "G1_town", 3);
 
     [Theory]
     [InlineData("Hardcore", "Standard", false)]
-    public void Death_retains_base_and_ssf_unless_ruthless_is_permanently_dead(string league, string target, bool terminal)
+    [InlineData("SSF Hardcore", "SSF Standard", false)]
+    public void Death_retains_base_and_ssf(string league, string target, bool terminal)
     {
         var source = LeagueCatalog.Default.ResolveSavedLeague(league)!;
         var original = NewCharacter(league);

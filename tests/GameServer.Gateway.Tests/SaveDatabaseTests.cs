@@ -1,4 +1,3 @@
-using GameServer.Core.Saves;
 using GameServer.Storage;
 
 namespace GameServer.Gateway.Tests;
@@ -77,50 +76,6 @@ public class SaveDatabaseTests : IDisposable
         Assert.True(db.SetAside("anna"));
         Assert.Null(db.Get(Characters, "Anna"));
         Assert.False(db.SetAside("Anna"));   // nothing left to set aside
-    }
-
-    [Fact]
-    public void Json_saves_are_imported_once_and_their_files_kept_renamed()
-    {
-        Directory.CreateDirectory(Path.Combine(_folder, "saves", "deleted"));
-        Directory.CreateDirectory(Path.Combine(_folder, "stashes"));
-        string anna = Path.Combine(_folder, "saves", "Anna.json"), stash = Path.Combine(_folder, "stashes", "acc.json");
-        File.WriteAllText(anna, "{\"Inventories\":{},\"Experience\":525,\"Future\":1}");
-        File.WriteAllText(stash, "{\"Tabs\":[],\"Gold\":12}");
-        File.WriteAllText(Path.Combine(_folder, "saves", "deleted", "Old-1.json"), "{\"Inventories\":{}}");
-        File.WriteAllText(anna + ".bak", "older");
-        using var db = new SaveDatabase(DbPath);
-
-        Assert.Equal(2, Saves.ImportJson(db, _folder, CharacterSaves.Opts));
-
-        // As written, unknown fields included.
-        Assert.Equal("{\"Inventories\":{},\"Experience\":525,\"Future\":1}", db.Get(Characters, "Anna"));
-        Assert.Equal("{\"Tabs\":[],\"Gold\":12}", db.Get(SaveDatabase.Table.Stashes, "acc"));
-        Assert.Null(db.Get(Characters, "Old-1"));   // deleted characters stay where they are
-        Assert.True(File.Exists(anna + ".imported") && !File.Exists(anna));
-        Assert.True(File.Exists(stash + ".imported"));
-
-        // Never again, even when a file turns up later.
-        File.WriteAllText(anna, "{\"Inventories\":{},\"Experience\":1}");
-        Assert.Equal(0, Saves.ImportJson(db, _folder, CharacterSaves.Opts));
-        Assert.Contains("525", db.Get(Characters, "Anna"));
-    }
-
-    [Fact]
-    public void An_unreadable_json_save_stops_the_import_and_imports_nothing()
-    {
-        Directory.CreateDirectory(Path.Combine(_folder, "saves"));
-        File.WriteAllText(Path.Combine(_folder, "saves", "Anna.json"), "{\"Inventories\":{}}");
-        File.WriteAllText(Path.Combine(_folder, "saves", "Bob.json"), "{ broken");
-        using var db = new SaveDatabase(DbPath);
-
-        Assert.Throws<UnreadableSaveException>(() => Saves.ImportJson(db, _folder, CharacterSaves.Opts));
-
-        Assert.Null(db.Get(Characters, "Anna"));
-        Assert.True(File.Exists(Path.Combine(_folder, "saves", "Anna.json")));
-        // Fixed, it imports on the next start.
-        File.WriteAllText(Path.Combine(_folder, "saves", "Bob.json"), "{\"Inventories\":{}}");
-        Assert.Equal(2, Saves.ImportJson(db, _folder, CharacterSaves.Opts));
     }
 
     [Fact]

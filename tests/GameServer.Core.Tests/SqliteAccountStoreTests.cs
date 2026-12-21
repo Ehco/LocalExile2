@@ -17,7 +17,7 @@ public class SqliteAccountStoreTests : IDisposable
 
     static Account NewAccount(string name) => new(Guid.NewGuid(), name, "hash", "salt", DateTimeOffset.UtcNow);
     static Character NewCharacter(Account a, string name, int minutesAgo = 0) => new(Guid.NewGuid(), a.Id, name, CharacterClass.Witch, 1,
-        "Standard", "1_1_1", DateTimeOffset.UtcNow.AddMinutes(-minutesAgo), DateTimeOffset.UtcNow);
+        "Standard", "G1_1", DateTimeOffset.UtcNow.AddMinutes(-minutesAgo), DateTimeOffset.UtcNow);
 
     [Fact]
     public void Accounts_and_characters_are_kept_and_found_by_name_or_id()
@@ -52,11 +52,11 @@ public class SqliteAccountStoreTests : IDisposable
         var c = NewCharacter(a, "Seppy");
         store.AddCharacter(c);
 
-        store.UpdateCharacter(c with { Level = 37, LastTown = "1_2_town" });
+        store.UpdateCharacter(c with { Level = 37, LastTown = "G1_town" });
         store.UpdateAccount(a with { PasswordHash = "new" });
         store.UpdateCharacter(NewCharacter(a, "Ghost"));   // not there: nothing happens
 
-        Assert.Equal((37, "1_2_town"), (store.GetCharacter(c.Id)!.Level, store.GetCharacter(c.Id)!.LastTown));
+        Assert.Equal((37, "G1_town"), (store.GetCharacter(c.Id)!.Level, store.GetCharacter(c.Id)!.LastTown));
         Assert.Equal("new", store.GetAccount(a.Id)!.PasswordHash);
         Assert.Null(store.FindCharacter("Ghost"));
         Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => store.AddCharacter(NewCharacter(a, "seppy")));   // names are unique
@@ -99,13 +99,13 @@ public class SqliteAccountStoreTests : IDisposable
         var a = NewAccount("Sepehr");
         var old = new JsonAccountStore(json);
         old.AddAccount(a);
-        old.AddCharacter(NewCharacter(a, "Seppy") with { Level = 12, LastTown = "1_1_town" });
+        old.AddCharacter(NewCharacter(a, "Seppy") with { Level = 12, LastTown = "G1_town" });
         using var db = new SaveDatabase(DbPath);
 
         Assert.Equal(2, SqliteAccountStore.ImportJson(db, json));
 
         var store = new SqliteAccountStore(db);
-        Assert.Equal((12, "1_1_town"), (store.FindCharacter("Seppy")!.Level, store.FindCharacter("Seppy")!.LastTown));
+        Assert.Equal((12, "G1_town"), (store.FindCharacter("Seppy")!.Level, store.FindCharacter("Seppy")!.LastTown));
         Assert.True(File.Exists(json + ".imported") && !File.Exists(json));
         new JsonAccountStore(json).AddAccount(NewAccount("Later"));   // a file that turns up later is never read
         Assert.Equal(0, SqliteAccountStore.ImportJson(db, json));

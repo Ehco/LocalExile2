@@ -11,13 +11,37 @@ public class LoginServerSessionPoe2Tests
     static readonly TokenLoginPoe2 SteamLogin = new(0, new byte[32], new byte[32], 0, new byte[159]);
 
     // Through the PoE2 codec both ways, as GameServer.Auth does it (minus encryption).
-    static List<ILoginMessage> RoundTrip(LoginServerSession session, ILoginMessage request)
+    static List<ILoginMessage> RoundTrip(LoginServerSession session, ILoginMessage request, LoginDialect dialect = LoginDialect.Poe2)
     {
-        var up = new LoginMessageStream(LoginDirection.ClientToServer, LoginDialect.Poe2).Push(LoginMessage.Encode(request));
+        var up = new LoginMessageStream(LoginDirection.ClientToServer, dialect).Push(LoginMessage.Encode(request, dialect));
         var replies = session.Handle(Assert.Single(up));
-        var down = new LoginMessageStream(LoginDirection.ServerToClient, LoginDialect.Poe2).Push([.. replies.SelectMany(LoginMessage.Encode)]);
+        var down = new LoginMessageStream(LoginDirection.ServerToClient, dialect).Push([.. replies.SelectMany(m => LoginMessage.Encode(m, dialect))]);
         Assert.Equal(replies.Count, down.Count);
         return down;
+    }
+
+    [Theory]
+    [InlineData(LoginDialect.Poe2)]
+    [InlineData(LoginDialect.Poe2V100)]
+    public void Account_login_uses_the_selected_poe2_result_and_league_layout(LoginDialect dialect)
+    {
+        var accounts = new AccountService(new JsonAccountStore());
+        var account = accounts.Register("fixture", "sample123").Value!;
+        var request = new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("sample123"),
+            new byte[32], false, false, 0x40, 0);
+        var session = new LoginServerSession(accounts);
+        var replies = RoundTrip(session, request, dialect);
+        var result = Assert.IsType<LoginResultPoe2>(replies[0]);
+        Assert.Equal(LoginServerSession.ResultOk, result.Result);
+        Assert.Equal(LoginServerSession.Poe2LoginRecordId, result.U32_10);
+        Assert.Equal(session.Poe2Leagues.Select(l => l.Name), Assert.IsType<LeagueListPoe2>(replies[1]).Leagues.Select(l => l.Name));
+        Assert.Equal(account.Id, session.Account!.Id);
+
+        var other = new LoginServerSession(accounts);
+        var refusal = Assert.Single(RoundTrip(other, request with { PasswordDigest = new byte[32] }, dialect));
+        Assert.Equal(LoginServerSession.ResultInvalidPassword, Assert.IsType<LoginResultPoe2>(refusal).Result);
+        Assert.True(other.Failed);
+        Assert.Null(other.Account);
     }
 
     [Fact]
@@ -54,6 +78,17 @@ public class LoginServerSessionPoe2Tests
         var character = Assert.Single(accounts.Characters(session.Account!.Id));
         Assert.Equal("Wanderer", character.Name);
         Assert.Equal(CharacterClass.Witch, character.Class);
+        Assert.Equal("G1_1", character.AreaId);
+    }
+
+    [Fact]
+    public void Without_an_area_selector_play_uses_the_same_town_as_the_control_response()
+    {
+        var session = new LoginServerSession(new AccountService(new JsonAccountStore())) { SteamAccount = "steam" };
+        RoundTrip(session, SteamLogin);
+        var assignment = Assert.IsType<InstanceInfoPoe2>(Assert.Single(RoundTrip(session, new PlayPoe2(0, [new(0, 0)]))));
+        Assert.Equal((ushort)0x3f70, assignment.AreaHash);
+        Assert.Equal(assignment.AreaHash, new ControlResponse().LastTown);
     }
 
     [Fact]
@@ -96,18 +131,9 @@ public class LoginServerSessionPoe2Tests
     [InlineData(CharacterClass.Duelist, 3)]
     [InlineData(CharacterClass.Shadow, 4)]
     [InlineData(CharacterClass.Templar, 5)]
-    public void Poe1_classes_map_to_their_poe2_characters_rows(CharacterClass cls, byte row)
+    public void Stored_classes_map_to_their_poe2_character_rows(CharacterClass cls, byte row)
     {
         Assert.Equal(row, LoginServerSession.Poe2ClassRow(cls));
-    }
-
-    [Theory]
-    [InlineData("Warrior")]
-    [InlineData("Druid")]
-    public void The_poe1_create_request_refuses_poe2_classes(string startState)
-    {
-        Assert.Null(LoginServerSession.ClassOf(new CreateCharacter("Brother", "Standard", 99, 99, startState, new byte[32])));
-        Assert.Equal(CharacterClass.Shadow, LoginServerSession.ClassOf(new CreateCharacter("Brother", "Standard", 99, 99, "Shadow", new byte[32])));
     }
 
     [Fact]

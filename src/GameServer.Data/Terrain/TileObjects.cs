@@ -123,7 +123,7 @@ public static partial class TileObjectFile
     }
 }
 
-/// <summary>How the client places tile-local cells and angles (0x14202f1c0, verified live on Lioneye's Watch). A
+/// <summary>How the client places tile-local cells and angles (0x14202f1c0). A
 /// placement code 0..7 is a rotation (code &amp; 3) quarter turns, after a mirror of x for codes 4..7.</summary>
 public static class TilePlacement
 {

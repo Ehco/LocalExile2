@@ -167,7 +167,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
 
     /// <summary>
     /// ObjectMagicProperties (component reader 0x141dd5850 on build 26744644): the base magic properties at the
-    /// component's +0xc8 (0x1423d3830, <see cref="MagicProperties"/> with poe2: true), then a u8 of flags (bit 0 →
+    /// component's +0xc8 (0x1423d3830, <see cref="MagicProperties"/>), then a u8 of flags (bit 0 →
     /// +0x2d0; bit 1 → a u16 FlavourText row, not sent). Every monster is identified (bit 3; the name and the explicit
     /// list are read only then): a clear bit draws "Unidentified" under its life bar (0x1403e1960,
     /// <see cref="MagicProperties.WriteObjectPoe2"/>), so a normal monster is 08 00 00 00. Its rarity in bits 0–2, its

@@ -67,10 +67,8 @@ public class LevelGenerationTests
     }
 
     [Fact]
-    public void FirstDrawsMatchLionsEyeWatchTrace()
+    public void SingleTopologyWithOneAllowedOrientationDrawsOnce()
     {
-        // Client trace of 1_1_town seed 1 (live 2026-10-22): the topology pick's MT draw, then 10 LCG bits for the
-        // orientation (0x142046a70); one topology with orientations [0] gives orientation 0.
         var r = new LevelRandom(1);
         var (index, orientation) = r.PickIndexAndOrientation(1, LevelRandom.OrientationMask([0]));
         Assert.Equal(0, index);
@@ -124,10 +122,26 @@ public class LevelGenerationTests
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, map.Projectile[(row + 23)..(row + 28)]);
     }
 
+    [Fact]
+    public void WalkHullBlocksBothPoe2Layers()
+    {
+        var tile = new TileDef("open.tdt", "", new TileKey { Width = 1, Height = 1 });
+        var grid = new TileGrid(1, 1);
+        grid.Place(tile, 0, 0, 0, 0);
+        var map = Walkability.Build(grid, _ => new TileWalk([0], [new SubTileWalk(0x03, 0, null)]));
+        var hull = DoodadHull.Load(_ => "version 2\nHull\n{\n\twalk_circle = \"0 0 1\"\n}\n", "rock.ao")!;
+        map.Stamp(hull, new PlacedDoodad("rock.ao", 10, 10, 0));
+        int center = 10 * map.Width + 10;
+        foreach (var layer in new[] { map.Walk, map.Projectile })
+        {
+            Assert.Equal(new byte[] { 0, 0, 1, 2, 3, 5 }, layer[center..(center + 6)]);
+            Assert.Equal(1, layer[center + map.Width + 1]);
+        }
+    }
+
     static TileKey Straight()
     {
-        // Metadata/Terrain/Beach/Shoreline/beachtoocean_straight_v01_01.tdt: shoreline edges right and left, deep water on
-        // the top corners, shallow on the bottom ones, the edge's point in the middle (4 of 0..8).
+        // Synthetic shoreline with deep water above, shallow water below and centred edges.
         var k = new TileKey { Width = 3, Height = 3 };
         k.Edges[1] = k.Edges[3] = "deep.et";
         k.Grounds[0] = k.Grounds[1] = "deep.gt";
@@ -140,7 +154,6 @@ public class LevelGenerationTests
     [Fact]
     public void SymmetricTileMatchesInTwoOrientations()
     {
-        // Lioneye's Watch: the client lists this tile under one key in orientations 0 and 4 (live probe of 0x141d902d0).
         var t = Straight();
         Assert.Equal(t, t.Rotate(4));
         Assert.NotEqual(t, t.Rotate(2));

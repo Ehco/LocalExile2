@@ -13,13 +13,12 @@ static class TestEnvironment
             Path.GetDirectoryName(SourceFile())! })
             for (var dir = new DirectoryInfo(start); dir is not null; dir = dir.Parent)
                 if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md"))
-                    && File.Exists(Path.Combine(dir.FullName, "src", "GameServer.Gateway", "GameServer.Gateway.csproj"))
-                    && Directory.Exists(Path.Combine(dir.FullName, "data", "tables")))
+                    && File.Exists(Path.Combine(dir.FullName, "src", "GameServer.Gateway", "GameServer.Gateway.csproj")))
                 {
                     Directory.SetCurrentDirectory(dir.FullName);
                     return;
                 }
-        throw new DirectoryNotFoundException("Gateway tests need a LocalExile checkout with data/tables.");
+        throw new DirectoryNotFoundException("Gateway tests need the LocalExile2 repository root.");
     }
 
     // Isolated --artifacts-path output can be a sibling of the checkout, with no repository among its ancestors.

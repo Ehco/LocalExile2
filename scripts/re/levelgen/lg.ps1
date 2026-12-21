@@ -1,9 +1,4 @@
-# usage: scripts/re/levelgen/lg.ps1 <levelgen command> …
-# Runs levelgen (scripts/re/levelgen/Program.cs) without `dotnet run`'s ~10 s: builds into bin/lg only when a source
-# under scripts/re/levelgen or src/GameServer.Data is newer than the build, then runs the dll, which hands the command to
-# the levelgen server (`serve`, started on first use, replaced after a rebuild) so the game files stay open.
-# LEVELGEN_LOCAL=1 runs without the server.
-# Not 'Stop': Windows PowerShell turns a native program's stderr (levelgen's progress lines) into errors. Exit codes count.
+# Run the PoE2 level generator. The optional "poe2" prefix remains supported.
 $ErrorActionPreference = 'Continue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $out = Join-Path $PSScriptRoot 'bin\lg'

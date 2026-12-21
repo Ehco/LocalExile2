@@ -24,6 +24,26 @@ sealed class Poe2Tour
     /// <summary>Where poe2_walkmap.py writes (data/walkability).</summary>
     public string Folder { get; }
     public string RecordsFile { get; }
+    public static string? ClientFailure(string area, uint seed, string clientLog)
+    {
+        if (!File.Exists(clientLog)) return null;
+        string[] lines;
+        try
+        {
+            // The running client keeps its log open for writing.
+            using var log = new StreamReader(new FileStream(clientLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            lines = log.ReadToEnd().Split('\n');
+        }
+        catch (IOException) { return null; }
+        int at = Array.FindLastIndex(lines, l => l.Contains($"area \"{area}\" with seed {seed}"));
+        if (at < 0) return null;
+        for (int i = at + 1; i < lines.Length && !lines[i].Contains("Generating level "); i++)
+            if (lines[i].Contains("generation failed", StringComparison.OrdinalIgnoreCase)
+                || lines[i].Contains("Generation Failure", StringComparison.OrdinalIgnoreCase))
+                return System.Text.RegularExpressions.Regex.Replace(lines[i].Trim(), @"^.*?\] ", "");
+        return null;
+    }
+
     public string? ClientLog { get; }
     /// <summary>How long a stop waits for its trace, and how long the stop's files must stay unchanged after it.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(120);
@@ -154,7 +174,7 @@ sealed class Poe2Tour
         {
             if (_arrived || Current != stop) return null;
         }
-        if (CaptureTour.ClientFailure(stop.Area, stop.Seed, ClientLog) is not { } failure) return null;
+        if (ClientFailure(stop.Area, stop.Seed, ClientLog) is not { } failure) return null;
         lock (_lock)
         {
             if (_arrived || Current != stop) return null;

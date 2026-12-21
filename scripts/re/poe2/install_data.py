@@ -150,7 +150,7 @@ def main():
     levelgen = tool("LevelGen", HERE.parent / "levelgen")
     inputs = preflight(args, steps, steamdump, levelgen)
     build = steam_build(args.bundles)
-    profile = os.getenv("Game_POE2_BUILD") or ("1.0" if build in ("27347227", "27353744") else None)
+    profile = os.getenv("Game_POE2_BUILD") or ("1.0" if build in ("27347227", "27353744", "27491293") else None)
     if profile and profile.strip() in {"1.0", "1.0.0"}:
         profile = "1.0"
     if profile != "1.0":

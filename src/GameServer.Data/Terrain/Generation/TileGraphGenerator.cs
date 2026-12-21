@@ -4,33 +4,16 @@ namespace GameServer.Data.Terrain.Generation;
 /// then <c>0x142116600</c> lays it out (Voronoi jitter first) on a view of the tile map: the primary subgraph on a map
 /// of its own, a dungeon's subgraph at its record's corner on the shared map. Ported in client order, stage by stage;
 /// the next stage that is not ported throws <see cref="NotSupportedException"/>.</summary>
-sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string> notes, bool vaalSideArea,
+sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string> notes,
     Action<string, TileGraph>? onStage = null)
 {
     public TileGraph Graph { get; private set; } = null!;
 
-    /// <summary>The discoverable hideout rolled (generator +0xb).</summary>
-    public bool Hideout { get; init; }
-
     /// <summary>The area is a town (WorldAreas IsTown): the walkability pass lets an area transition tile be enclosed.</summary>
     public bool Town { get; init; }
 
-    /// <summary>The Labyrinth's graph pass, for a Labyrinth area.</summary>
-    public LabyrinthPass? Labyrinth { get; init; }
-
-    /// <summary>The area's TSI override (WorldAreas +0x192), the master in place of the graph's.</summary>
-    public string? Master { get; init; }
-
     /// <summary>The generator's extra room pool (+0x40): the shrine count the features rolled.</summary>
     public ExtraRoomPool? Pool { get; init; }
-
-    /// <summary>The pool the graph preparation adds the VaalSideArea row to when <see cref="Pool"/> is not set (a tile
-    /// graph subgraph, whose later stages do not take the pool's rows).</summary>
-    public ExtraRoomPool? PreparePool { get; init; }
-
-    /// <summary>The graph kept a Vaal side area entrance (<c>0x142032320</c> returned true): the generator's +0xa is
-    /// cleared for the graphs after it.</summary>
-    public bool SideAreaKept { get; private set; }
 
     TileGrid? _grid;
     int _ox, _oy;
@@ -131,12 +114,12 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
             Graph.Turn(orientation, t => files.Edge(t) ?? throw new FileNotFoundException(t));
             notes.Add($"graph {graphPath}: turned by orientation {orientation} to {Graph.Width} x {Graph.Height}");
         }
-        SideAreaKept = Prepare(Graph, rng, vaalSideArea, Hideout, primary, Pool ?? PreparePool, Labyrinth);
+        Prepare(Graph, rng, primary);
         notes.Add($"graph {graphPath}: {Graph.Nodes.Count} nodes, {Graph.Edges.Count} edges after exist rolls");
         var cells = new VoronoiCells(Graph);
         cells.Jitter(rng);
 
-        string masterPath = Master ?? TerrainText.Resolve(graphPath, Graph.MasterFile);
+        string masterPath = TerrainText.Resolve(graphPath, Graph.MasterFile);
         var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
         TileGrid grid;
         if (shared is null)
@@ -417,11 +400,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         }
     }
 
-    /// <summary><c>0x14203f890</c> up to the layout (the dungeon graphs' <c>0x14203c900</c> makes the same draws), for
-    /// the subgraph record <paramref name="primary"/> says is the first (the passes that take the record index). True
-    /// when a Vaal side area entrance was kept (the generator's +0xa is then cleared).</summary>
-    internal static bool Prepare(TileGraph graph, LevelRandom rng, bool vaalSideArea, bool hideout, bool primary, ExtraRoomPool? pool,
-        LabyrinthPass? labyrinth = null)
+    /// <summary>Prepare nodes before layout, preserving the client's draw order for tile and dungeon graphs.</summary>
+    internal static void Prepare(TileGraph graph, LevelRandom rng, bool primary)
     {
         foreach (var n in graph.Nodes)
         {
@@ -449,17 +429,16 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
             // PoE2's world maps write the list with spaces ("Gates_N, Gates_FN", act2_ew_01.dgr): the tag is trimmed.
             if (parts.Length > 1) n.Tag = parts[(int)rng.Next((uint)parts.Length)].Trim();
         }
-        bool? sideArea = SideAreas(graph, rng, vaalSideArea);
-        // Without side area nodes the rolled Vaal side area becomes the VaalSideArea extra terrain feature (its room
-        // `vaal_side_area.arm`) and +0xa stays set, so every later graph without nodes adds it again.
-        if (sideArea is null && vaalSideArea) (pool ?? throw new InvalidOperationException("no extra room pool")).Add("VaalSideArea", 1);
-        // 0x142032760 / 0x142033e30: the Labyrinth's pass (secret nodes, the gold door, boss overrides).
-        labyrinth?.Run(graph, rng);
-        // 0x142035350 / 0x142034e60, for the first record only: a node with "subarea=hideout…" or
-        // "subareatype=Hideout…" is dropped (exist 0, no descriptions) when no discoverable hideout rolled; with one,
-        // that description names the hideout's claim subarea instead (Hideouts.dat; no draw or tile reads it, left as
-        // it is).
-        if (primary && !hideout)
+        // Unused side-area markers stay inactive without consuming a random draw.
+        foreach (var n in graph.Nodes)
+        {
+            var marker = n.Descriptions.FirstOrDefault(d => d.StartsWith("sidearea", StringComparison.Ordinal));
+            if (marker is null) continue;
+            if (marker.Length >= 9 && marker[8] < '1') throw new NotSupportedException($"{n}: side area group '{marker}'");
+            n.Exist = 0;
+            n.Descriptions.Clear();
+        }
+        if (primary)
             foreach (var n in graph.Nodes)
                 if (n.Descriptions.Any(d => d.StartsWith("subarea=hideout", StringComparison.Ordinal) || d.StartsWith("subareatype=Hideout", StringComparison.Ordinal)))
                 {
@@ -497,7 +476,6 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         UniqueGroups(graph, rng);
         // 0x142003bc0: stable sort by priority, highest first.
         graph.Nodes = [.. graph.Nodes.OrderByDescending(n => n.Priority)];
-        return sideArea == true;
     }
 
     /// <summary><c>0x142030790</c> after the exist rolls, with <c>0x14203a720</c>: a node's first description starting
@@ -612,45 +590,6 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         return i > digits && int.TryParse(s[start..i], out int v) ? v : null;
     }
 
-    /// <summary><c>0x142032320</c>: nodes with a description "sidearea&lt;N&gt;" (the first such, N from '1'; none = 1) are
-    /// Vaal side area entrances, grouped by N. When the area rolled a Vaal side area (generator +0xa), one node of a
-    /// random group keeps its entrance: <c>Next(groups)</c>, <c>Next(group size)</c> (unused), the group shuffled, its
-    /// first node loses its "unique…" descriptions, gets exist 100 and "accessible". Every other grouped node gets exist
-    /// 0 with its descriptions cleared, so the exist rolls remove it (a tagged one stays as a plain node). The
-    /// dungeon graphs' copy (<c>0x142031d10</c>, from <c>0x14203c900</c>) groups through the same <c>0x14203a410</c>.
-    /// True when an entrance was kept, null when the graph has no side area nodes.</summary>
-    static bool? SideAreas(TileGraph graph, LevelRandom rng, bool vaalSideArea)
-    {
-        var groups = new List<List<GraphNode>>();
-        foreach (var n in graph.Nodes)
-        {
-            var d = n.Descriptions.FirstOrDefault(d => d.Length > 7 && d.StartsWith("sidearea", StringComparison.Ordinal));
-            if (d is null) continue;
-            int g = d.Length < 9 ? 0 : d[8] - '1';
-            if (g < 0) throw new NotSupportedException($"{n}: side area group '{d}'");
-            while (groups.Count <= g) groups.Add([]);
-            groups[g].Add(n);
-        }
-        groups.RemoveAll(g => g.Count == 0);
-        if (groups.Count == 0) return null;
-        if (vaalSideArea)
-        {
-            var group = groups[(int)rng.Next((uint)groups.Count)];
-            rng.Next((uint)group.Count);
-            rng.Shuffle(group);
-            var keep = group[0];
-            keep.Descriptions.RemoveAll(d => d.StartsWith("unique", StringComparison.Ordinal));
-            keep.Exist = 100;
-            keep.Descriptions.Add("accessible");
-            group.RemoveAt(0);
-        }
-        foreach (var n in groups.SelectMany(g => g))
-        {
-            n.Exist = 0;
-            n.Descriptions.Clear();
-        }
-        return vaalSideArea;
-    }
 }
 
 /// <summary>Generation stopped at a part that is not ported; <see cref="Grid"/> holds the tiles placed so far.</summary>

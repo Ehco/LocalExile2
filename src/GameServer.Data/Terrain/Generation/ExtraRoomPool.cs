@@ -35,7 +35,7 @@ sealed class ExtraRoomPool
     RawDat Table => _table ??= new RawDat(_read("Data/ExtraTerrainFeatures.datc64") ?? _read("Data/Balance/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64"));
 
     /// <summary><c>0x14204a570</c>'s adds (<c>0x141f28aa0</c>: by id): every rolled feature that is a row, in roll order.
-    /// The features without a row (the Vaal side area flag, the discoverable hideout, the shrine count) stay out.</summary>
+    /// The shrine count and Incursion tile are tracked separately.</summary>
     public static ExtraRoomPool Create(Func<string, byte[]?> read, IEnumerable<ExtraTerrainFeatures.Feature> features)
     {
         var list = features.ToList();
@@ -44,14 +44,14 @@ sealed class ExtraRoomPool
         {
             // PoE2's Incursion tile (0x14200bf3c): straight into the tile store.
             if (f.Name.StartsWith(PoolTile, StringComparison.Ordinal)) pool.AddTile(f.Name[PoolTile.Length..]);
-            else if (!f.Name.StartsWith('(') && f.Name != ExtraTerrainFeatures.VaalSideArea) pool.Add(f.Name, f.Count);
+            else if (!f.Name.StartsWith('(')) pool.Add(f.Name, f.Count);
         }
         return pool;
 
         static int Count(List<ExtraTerrainFeatures.Feature> l, string name) => l.Where(f => f.Name == name).Sum(f => f.Count);
     }
 
-    // PoE2's rows (0x65 bytes) lack PoE1's bool at +0x28, so every field after the tiles is one byte earlier.
+    // Compact rows (0x65 bytes) store every field following the tiles one byte earlier.
     ExtraFeatureRow Row(int row)
     {
         int d = Table.RowSize == 0x65 ? 1 : 0;

@@ -23,7 +23,7 @@ public class Poe2LevelGenStopsTests
     }
 
     static AreaInfo Area(int row, bool town = false, int type = 6, ushort hash = 0) =>
-        new AreaInfo($"Area{row}", town, [], AreaType: type, Hash16: hash, Poe2: true) { Row = row };
+        new AreaInfo($"Area{row}", town, [], AreaType: type, Hash16: hash) { Row = row };
 
     static readonly byte[] Endgame = Dat(2, 0xf1, (r, b) =>
     {

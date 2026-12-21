@@ -31,17 +31,7 @@ public sealed class LoginServerSession(AccountService accounts)
     public IReadOnlyList<ILoginMessage> Handle(ILoginMessage message) => message switch
     {
         AccountLogin m => Login(m),
-        // Sent when the character screen opens (0x140d13060, only in logged-in state 3). Answered with the character
-        // list 0x15 (stored at login+0xe68 and shown by the character screen 0x140d12590; live-tested).
-        EmptyMessage { MessageId: 0x18 } => [CharacterList()],
-        // Play on the character screen sends 0x0e (u8 0, u32 0: character index?; captured 2026-10-16). It waits
-        // ("Contacting Server...") for the instance assignment 0x14.
-        U8U32 m => EnterGame(m.Value, CharacterList),
-        CreateCharacter m => Create(m),
-        // Delete on the character screen, after its confirmation (0x140cfafa0): the character's name and a byte (0 live).
-        WStringU8Message { MessageId: DeleteCharacterId } m => Delete(m.Text, CharacterList, result => new U16Message(DeleteCharacterResultId, result)),
-        DeleteCharacterPoe2 m => Delete(m.Name, () => CharacterListPoe2(_poe2RecordId),
-            result => new ResultPoe2(DeleteCharacterResultId, result, m.RecordId)),
+        DeleteCharacterPoe2 m => Delete(m),
         // "Leagues with progress" (0x140d166a0): the leagues a character could migrate progress from. None here; the
         // client then shows "There are no available leagues to migrate progress from."
         EmptyMessage { MessageId: 0x19 } => Session is null ? [] : [new LeaguesWithProgress(0, [])],
@@ -51,7 +41,7 @@ public sealed class LoginServerSession(AccountService accounts)
         U32Message { MessageId: 0x18 } m => Session is null ? [] : [CharacterListPoe2(_poe2RecordId = m.Value)],
         // Play: a byte and one pair per local player slot; the first pair's A is the character's index in the 0x15 list
         // (0x1420e9ff0), its B the record id.
-        PlayPoe2 m => EnterGame(m.Pairs is [var first, ..] ? first.A : 0, () => CharacterListPoe2(_poe2RecordId), poe2: true),
+        PlayPoe2 m => EnterGame(m.Pairs is [var first, ..] ? first.A : 0),
         CharacterDetailRequestPoe2 m => CharacterDetail(m),
         CreateCharacterPoe2 m => CreatePoe2(m),
         RenameCharacterPoe2 m => RenamePoe2(m),
@@ -88,27 +78,20 @@ public sealed class LoginServerSession(AccountService accounts)
         }
         Session = r.Value;
         Account = accounts.GetAccount(Session!.AccountId);
-        if (accounts.EnsureCharacter(Session.AccountId, SteamCharacter, CharacterClass.Witch, poe2: true) is { Ok: false } created)
+        if (accounts.EnsureCharacter(Session.AccountId, SteamCharacter, CharacterClass.Witch) is { Ok: false } created)
             Notice?.Invoke($"cannot create {SteamCharacter} for {Account!.Name} ({created.Error}): the character screen stays empty");
-        return [new LoginResultPoe2(Poe2LoginRecordId, ResultOk, "", new byte[32], FlagVerified, 0, []),
-                new LeagueListPoe2(DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                    [.. Poe2Leagues.Select(l => LeagueEntryPoe2.From(l.Entry()))], false, false)];
+        return LoginSuccess(new byte[32]);
     }
+
+    private ILoginMessage[] LoginSuccess(byte[] remembered) =>
+        [new LoginResultPoe2(Poe2LoginRecordId, ResultOk, "", remembered, FlagVerified, 0, []),
+        new LeagueListPoe2(DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            [.. Poe2Leagues.Select(l => LeagueEntryPoe2.From(l.Entry()))], false, false)];
 
     /// <summary>The leagues the PoE2 create screen offers: the Standard family without Ruthless, which PoE2 does not
     /// have (Standard, Hardcore, SSF Standard, SSF Hardcore).</summary>
     public IReadOnlyList<League> Poe2Leagues => [.. Leagues.All.Where(l =>
-        !l.Ruthless && string.Equals(l.Base, LeagueCatalog.Standard, StringComparison.OrdinalIgnoreCase))];
-
-    /// <summary>PoE2's 0x12: the class comes from its CharacterStartStates Id. The answer is PoE1's: the list, then
-    /// 0x13, after which the client presses Play on the new character by itself.</summary>
-    private ILoginMessage[] CreatePoe2(CreateCharacterPoe2 m)
-    {
-        if (Session is null) return [];
-        var league = Poe2Leagues.FirstOrDefault(l => string.Equals(l.Name, m.League, StringComparison.OrdinalIgnoreCase));
-        return Create(m.Name, league, Poe2Classes.ClassOfStartState(m.StartState),
-            result => new CreateCharacterResultPoe2(result, false, m.RecordId), () => CharacterListPoe2(_poe2RecordId), poe2: true);
-    }
+        string.Equals(l.Base, LeagueCatalog.Standard, StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>PoE2's rename at character select (0x3d → 0x3e; wave 59): the character's new name in the account store,
     /// checked as a new character's is. The client renames its own list's entry on 0, then sends Play itself when the
@@ -165,14 +148,8 @@ public sealed class LoginServerSession(AccountService accounts)
     /// <summary>Derives the 0x14 instance key from the ticket; GameServer.Gateway must use the same secret.</summary>
     public InstanceKeyring Keyring { get; init; } = InstanceKeyring.Random();
 
-    /// <summary>
-    /// 0x14 for the account's first character. The area hash is WorldAreas.HASH16 (Lioneye's Watch, 1_1_town = 0x235c
-    /// in 3.29.3b); an unknown hash makes the client throw "Area reported by instance does not exist". +0x30 is the port
-    /// (live-verified). The client echoes +0x34 (here the IPv4 address) in instance 0x0E and the ticket at +0x38 in
-    /// instance 0x0F. The 64 key bytes become the instance connection's Salsa20 key material (Agents/docs/re/010). Data8 goes
-    /// into the 0x0E digest and stays zero.
-    /// </summary>
-    private ILoginMessage[] EnterGame(uint index, Func<ILoginMessage> characterList, bool poe2 = false)
+    /// <summary>Choose a character from the PoE2 list and send its instance assignment.</summary>
+    private ILoginMessage[] EnterGame(uint index)
     {
         if (Session is null) return [];
         var characters = accounts.Characters(Session.AccountId);
@@ -180,7 +157,7 @@ public sealed class LoginServerSession(AccountService accounts)
         // The u32 is probably the character's index on the character screen (0 for the first, the only one tested).
         var chosen = characters[(int)Math.Min(index, (uint)characters.Count - 1)];
         if (!HardcoreDeathRules.CanEnter(chosen))
-            return [characterList(), poe2 ? new ResultPoe2(0x0f, ResultLeagueDoesNotExist, _poe2RecordId) : new U16Message(0x0f, ResultLeagueDoesNotExist)];
+            return [CharacterListPoe2(_poe2RecordId), new ResultPoe2(0x0f, ResultLeagueDoesNotExist, _poe2RecordId)];
         // Last played now: the character screen selects it next time (CharacterList's B28).
         accounts.Touch(Session.AccountId, chosen.Id, chosen.AreaId);
         CharacterName = chosen.Name;
@@ -189,10 +166,8 @@ public sealed class LoginServerSession(AccountService accounts)
         CharacterClass = chosen.Class;
         CharacterLevel = chosen.Level;
         CharacterLastTown = chosen.LastTown;
-        var (area, ticket) = Assign is not null ? Assign(this) : ((ushort)0x235c, Keyring.NewTicket());
-        InstanceInfo assignment = InstanceAssignment(area, ticket);
-        // The PoE2 client's 0x14 has one more field (0.5.5f).
-        return [poe2 ? InstanceInfoPoe2.From(assignment) : assignment];
+        var (area, ticket) = Assign is not null ? Assign(this) : ((ushort)0x3f70, Keyring.NewTicket());
+        return [InstanceAssignment(area, ticket)];
     }
 
     /// <summary>The character chosen with Play (0x0e), once in game.</summary>
@@ -211,17 +186,16 @@ public sealed class LoginServerSession(AccountService accounts)
     /// <summary>The chosen character's last town (WorldAreas Id, null = none yet): where Play puts it.</summary>
     public string? CharacterLastTown { get; private set; }
 
-    /// <summary>Picks the area and ticket for Play (GameServer.Auth: the instance registry). Without it: Lioneye's
-    /// Watch with a fresh ticket.</summary>
+    /// <summary>Picks the area and ticket for Play (GameServer.Auth: the instance registry). Without a callback, use G1_town.</summary>
     public Func<LoginServerSession, (ushort Area, uint Ticket)>? Assign { get; init; }
 
     /// <summary>0x14 sending the client to <paramref name="areaHash16"/> on the instance server with
     /// <paramref name="ticket"/>. Only at character select: in game the client ignores login 0x14 and area changes use
     /// instance 0x27 (Agents/docs/protocol/09-area-change.md).</summary>
-    public InstanceInfo InstanceAssignment(ushort areaHash16, uint ticket)
+    public InstanceInfoPoe2 InstanceAssignment(ushort areaHash16, uint ticket)
     {
         uint ip = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(System.Net.IPAddress.Parse(InstanceHost).GetAddressBytes());
-        return new InstanceInfo(InstanceHost, InstancePort, ip, areaHash16, ticket, Keyring.Key(ticket), new byte[8], 0);
+        return new InstanceInfoPoe2(InstanceHost, InstancePort, ip, areaHash16, [], ticket, Keyring.Key(ticket), new byte[8], 0);
     }
 
     private ILoginMessage[] Login(AccountLogin m)
@@ -233,27 +207,14 @@ public sealed class LoginServerSession(AccountService accounts)
         {
             Failed = true;
             ushort code = r.Error == AuthError.NotFound ? ResultAccountDoesNotExist : ResultInvalidPassword;
-            return [new LoginResult(code, "", new byte[32], 0, 0, [])];
+            return [new LoginResultPoe2(Poe2LoginRecordId, code, "", new byte[32], 0, 0, [])];
         }
         Session = r.Value;
         Account = accounts.GetAccount(Session!.AccountId);
-        // The wide string is shown to the player in a message box (live test 2026-10-16: sending the account name popped up
-        // "devtester" with an OK button), so it stays empty. Digest is the 32-byte saved credential;
-        // Flag94 requests remembering it; Flag95 identifies a subsequent login using it instead of a password digest.
-        // The real client waits for a push after 0x04; an empty 0x1b moves it on to the character screen, which then
-        // asks for the character list with 0x18 (captured 2026-10-16). What 0x1b's own entries are is still unknown.
-        // Flags0 bit 5 → login+0xea8: the account's email is verified. With it clear the character screen builds the
-        // "Your account is not verified" panel (0x140d195d0) and chat/trade features are locked.
+        // Preserve the existing saved-credential flow for account logins.
         byte[] remembered = m.Flag94 ? accounts.SavedClientCredential(Session.AccountId, m.MachineIdA, m.MachineIdB) : new byte[32];
-        return [new LoginResult(ResultOk, "", remembered, FlagVerified, 0, []),
-                new LeagueList(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Leagues.Entries(), false, false)];
+        return LoginSuccess(remembered);
     }
-
-    /// <summary>0x15: the characters, then B28 (→ character screen +0x280: the index of the character it selects, the
-    /// last played one here; verified live 2026-10-22) and B29, the character slots (login+0xe81 → character screen
-    /// +0x281): its Create Character button is enabled only while the account has fewer characters than that
-    /// (0x140d17cc0; 0 kept it greyed out, live 2026-10-18).</summary>
-    private List15 CharacterList() => new(CharacterEntries(), LastPlayedIndex(), (byte)Math.Clamp(accounts.MaxCharacters, 0, 255), []);
 
     /// <summary>0x15's B29: the account's character slots, the ones bought in the PoE2 shop included (wave 59).</summary>
     private byte Poe2CharacterSlots() => (byte)Math.Clamp(Session is null ? accounts.MaxCharacters : accounts.MaxCharactersOf(Session.AccountId), 0, 255);
@@ -282,89 +243,41 @@ public sealed class LoginServerSession(AccountService accounts)
     /// Delete character (0x0c) → the new character list (0x15), then 0x0d result 0, on which the delete screen
     /// (0x140cfb5f0, listener at +0xa90) closes back to the list; non-zero shows the BackendErrors text.
     /// </summary>
-    private ILoginMessage[] Delete(string name, Func<ILoginMessage> characterList, Func<ushort, ILoginMessage> answer)
+    private ILoginMessage[] Delete(DeleteCharacterPoe2 request)
     {
         if (Session is null) return [];
-        var c = accounts.Characters(Session.AccountId).FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+        var c = accounts.Characters(Session.AccountId).FirstOrDefault(c => string.Equals(c.Name, request.Name, StringComparison.OrdinalIgnoreCase));
         if (c is null || !accounts.DeleteCharacter(Session.AccountId, c.Id).Ok)
-            return [answer(ResultCharacterDoesNotExist)];
+            return [new ResultPoe2(DeleteCharacterResultId, ResultCharacterDoesNotExist, request.RecordId)];
         CharacterDeleted?.Invoke(c.Name);
-        return [characterList(), answer(ResultOk)];
+        return [CharacterListPoe2(_poe2RecordId), new ResultPoe2(DeleteCharacterResultId, ResultOk, request.RecordId)];
     }
 
     /// <summary>0x13 result codes: BackendErrors rows + 1, as for 0x04.</summary>
     public const ushort ResultCharacterNameTaken = 21, ResultCharacterNameInvalid = 22, ResultCharacterNameTooShort = 23,
         ResultCharacterNameTooLong = 24, ResultInvalidClass = 25, ResultLeagueDoesNotExist = 26, ResultTooManyCharacters = 49;
 
-    /// <summary>
-    /// Create character (0x12) → 0x13 with the result; on success the new character list (0x15) goes first, and the
-    /// client then enters the game with the new character (Play, 0x0e). The class comes from <see cref="ClassOf"/>.
-    /// </summary>
-    private ILoginMessage[] Create(CreateCharacter m) => Session is null ? [] : Create(m.Name, Leagues.Find(m.League),
-        ClassOf(m), result => new CreateCharacterResult(result, false), CharacterList);
-
-    private ILoginMessage[] Create(string rawName, League? league, CharacterClass? cls, Func<ushort, ILoginMessage> result,
-        Func<ILoginMessage> characterList, bool poe2 = false)
+    /// <summary>Resolve the PoE2 start state and send the updated character list before the creation result.</summary>
+    private ILoginMessage[] CreatePoe2(CreateCharacterPoe2 request)
     {
-        if (league is null) return [result(ResultLeagueDoesNotExist)];
-        if (cls is null) return [result(ResultInvalidClass)];
-        string name = rawName.Trim();
-        if (name.Length < 3) return [result(ResultCharacterNameTooShort)];
-        if (name.Length > 23) return [result(ResultCharacterNameTooLong)];
-        var r = accounts.CreateCharacter(Session!.AccountId, name, cls.Value, league.Name, poe2: poe2);
+        if (Session is null) return [];
+        CreateCharacterResultPoe2 Result(ushort code) => new(code, false, request.RecordId);
+        var league = Poe2Leagues.FirstOrDefault(l => string.Equals(l.Name, request.League, StringComparison.OrdinalIgnoreCase));
+        var cls = Poe2Classes.ClassOfStartState(request.StartState);
+        if (league is null) return [Result(ResultLeagueDoesNotExist)];
+        if (cls is null) return [Result(ResultInvalidClass)];
+        string name = request.Name.Trim();
+        if (name.Length < 3) return [Result(ResultCharacterNameTooShort)];
+        if (name.Length > 23) return [Result(ResultCharacterNameTooLong)];
+        var r = accounts.CreateCharacter(Session.AccountId, name, cls.Value, league.Name);
         if (!r.Ok)
-            return [result(r.Error switch
+            return [Result(r.Error switch
             {
                 AuthError.CharacterNameTaken => ResultCharacterNameTaken,
                 AuthError.LimitReached => ResultTooManyCharacters,
                 AuthError.InvalidClass => ResultInvalidClass,
                 _ => ResultCharacterNameInvalid,
             })];
-        // The list first: on 0 the create screen (0x140cf8010) looks the new character up by name in the character list
-        // and sends Play (0x0e) with its index; with the list sent after 0x13 it was not there yet and the client waited
-        // on "Contacting Server..." (live 2026-10-18).
-        return [characterList(), result(ResultOk)];
+        return [CharacterListPoe2(_poe2RecordId), Result(ResultOk)];
     }
-
-    /// <summary>Characters.dat Id → class (CharacterClass is Characters.dat IntegerId).</summary>
-    private static readonly Dictionary<string, CharacterClass> ClassIds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Metadata/Characters/StrDexInt/StrDexInt"] = CharacterClass.Scion, ["Metadata/Characters/Str/Str"] = CharacterClass.Marauder,
-        ["Metadata/Characters/Dex/Dex"] = CharacterClass.Ranger, ["Metadata/Characters/Int/Int"] = CharacterClass.Witch,
-        ["Metadata/Characters/StrDex/StrDex"] = CharacterClass.Duelist, ["Metadata/Characters/StrInt/StrInt"] = CharacterClass.Templar,
-        ["Metadata/Characters/DexInt/DexInt"] = CharacterClass.Shadow,
-    };
-
-    /// <summary>CharacterStartStates.dat Ids start with the class's attributes (DexDefault: the Ranger), longest first.</summary>
-    private static readonly (string Prefix, CharacterClass Class)[] StartStatePrefixes =
-    [
-        ("StrDexInt", CharacterClass.Scion), ("StrDex", CharacterClass.Duelist), ("StrInt", CharacterClass.Templar),
-        ("DexInt", CharacterClass.Shadow), ("Str", CharacterClass.Marauder), ("Dex", CharacterClass.Ranger), ("Int", CharacterClass.Witch),
-    ];
-
-    /// <summary>The class of a 0x12 request. S78 is the chosen CharacterStartStates.dat Id ("DexDefault" for a Ranger,
-    /// live 2026-10-18; the u32s were 0); a Characters.dat Id or class name is accepted too, then a class number.</summary>
-    public static CharacterClass? ClassOf(CreateCharacter m)
-    {
-        if (ClassIds.TryGetValue(m.S78, out var c)) return c;
-        // PoE1 has classes 0 to 6 only: PoE2's (Warrior on) are refused.
-        if (Enum.TryParse<CharacterClass>(m.S78, true, out c) && c is >= CharacterClass.Scion and <= CharacterClass.Shadow) return c;
-        foreach (var (prefix, cls) in StartStatePrefixes)
-            if (m.S78.StartsWith(prefix, StringComparison.Ordinal)) return cls;
-        foreach (uint v in (ReadOnlySpan<uint>)[m.U50, m.U54])
-            if (v <= (uint)CharacterClass.Shadow) return (CharacterClass)v;
-        return null;
-    }
-
-    /// <summary>
-    /// The account's characters as 0x15 entries. Mapped live (2026-10-16) with one probe character per field set to 3:
-    /// +0x48 is the level ("Level 3"), +0x4a the class (3 showed "Witch"; our enum has the same order with Scion = 0),
-    /// +0x44 / +0x46 change the portrait, +0x49 adds a red marker. The others showed no visible change.
-    /// </summary>
-    private ListEntry15[] CharacterEntries() =>
-        Session is null ? [] :
-        [.. accounts.Characters(Session.AccountId).Select(c =>
-            // U46 (+0x46) is the portrait variation the character screen draws (0x14082e210 → 0x142426b00).
-            new ListEntry15(c.Name, c.League, (byte)(c.HardcoreDeath?.PermanentlyDead == true ? 1 : 0), 0,
-                (byte)Math.Clamp(c.Level, 0, 255), 0, (byte)c.Class, 0, c.Portrait, 0, 0))];
 }

@@ -163,7 +163,7 @@ public class LootPoe2Tests
         // Base, Quest (item-types.json before the fix) the WorldItem blob was 44 bytes, the 62-byte 0x2f7 of the kill:
         // the item reader took the Stack's u16 out of InteractionAction's byte and the task count, and InteractionAction
         // (0x141d8eb30) threw BufferUnderflow at offset 0x2c of 0x2c (live 2026-12-01, client-beira-kill.dmp).
-        var crashed = new Item(0x02489F61, ["Base", "Quest"], 60849) { Poe2 = true };
+        var crashed = new Item(0x02489F61, ["Base", "Quest"], 60849);
         Assert.Equal(44, new WorldItemObjectPoe2(1142, 1037, crashed).Blob().Length);
 
         var head = Poe2Items.Create(new Poe2Items.ItemType("Metadata/Items/QuestItems/Gallows/Act1/CroneDrop", 3650,

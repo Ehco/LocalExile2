@@ -299,10 +299,10 @@ public class MysteryBoxesPoe2Tests
             var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
+            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
-            var info = Assert.IsType<InstanceInfo>(Assert.Single(session.Handle(new U8U32(0, 0))));
+            var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
 
             var set = directory.Handle(new() { Op = "set_mystery_boxes", Ticket = info.U32_38, MysteryBoxes = [Allflame.Hash, Allflame.Hash] });
             // The shop's own save leaves the boxes alone.

@@ -4,8 +4,8 @@ Usage (start it before the client, which it waits for; the grid is requested whe
     python scripts/walkmaps/poe2_walkmap.py [--area G1_town] [--seed 1] [--process PathOfExileSteam_le2.exe]
     python scripts/walkmaps/poe2_walkmap.py --follow        # every load, named by data/walkability/current.json
 
-Writes data/walkability/<area>_seed<seed>.bin plus <area>_seed<seed>.json ({"w":..,"h":..}), the same format as the
-PoE1 walk maps (walkmaps.py), which the Gateway's PoE2 mode reads (PORTING-POE2.md, wave 14), and
+Writes the Gateway's grid in data/walkability/<area>_seed<seed>.bin, its dimensions in
+<area>_seed<seed>.json ({"w":..,"h":..}), and the placed objects in
 <area>_seed<seed>.objects.json: the server objects the level's rooms place (exits, waypoint, checkpoints, monsters...),
 each {"type", "model", "room", "x", "y", "rotation"} in grid cells and radians (wave 19). The PoE2 client does not tell
 which area it loads, so --area and --seed name the next one it loads: start this in the area before (or before the
@@ -13,7 +13,7 @@ client). With --follow it keeps running and names each load after data/walkabili
 Gateway writes on every connection when Game_WALKMAPS=1 or Game_POE2_TOUR is set (a stale or used one is not trusted).
 
 The generation trace (poe2-gentrace.js; Agents/docs/re/011-level-generation.md §8) is named by the area and seed the
-client itself generated, read from the client: <area>_seed<seed>.gen.json (the PoE1 trace format: every random draw on
+client itself generated. It writes <area>_seed<seed>.gen.json (every random draw on
 the generating thread, the seeds, the tile hash, the tile grid, the tile graph at its stage boundaries),
 <area>_seed<seed>.doodads.json, and <area>_seed<seed>.failtrace.json for a generation that stalled unfinished.
 --no-trace leaves it out. Existing walk maps and objects are kept; traces are rewritten. Nothing is sent anywhere;
@@ -27,14 +27,47 @@ import struct
 import threading
 import time
 
-from walkmaps import REPO, attach, replace
-
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 FRESH_SECONDS = 120
 
 
 def log(text):
     print(f"[poe2-walkmap] {text}", flush=True)
+
+
+def replace(tmp, path):
+    """Retry a Windows file replacement while the Gateway has the capture open."""
+    for _ in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    os.replace(tmp, path)
+
+
+def attach(name, wait):
+    """Load the optional capture dependency only for a live run."""
+    try:
+        import frida
+    except ImportError as exc:
+        raise SystemExit("Live PoE2 walkmap capture requires the frida package.") from exc
+
+    deadline = time.monotonic() + wait
+    announced = False
+    while True:
+        try:
+            return frida.attach(name)
+        except frida.ProcessNotFoundError:
+            if time.monotonic() >= deadline:
+                raise SystemExit(f"{name} did not start within {wait} s")
+            if not announced:
+                log(f"waiting for {name} ...")
+                announced = True
+            time.sleep(1)
+        except frida.PermissionDeniedError as exc:
+            raise SystemExit(f"Permission denied attaching to {name}.") from exc
 
 
 def main():
@@ -146,7 +179,7 @@ RECORD = struct.Struct("<IIQII")   # u32 kind, u32 argument, u64 caller, u32 res
 
 
 def decode_draws(data, base, image_base):
-    """The trace's raw records as PoE1 draws: [kind, caller VA, argument, result], with the low end as a fifth value for
+    """Decode each draw as [kind, caller VA, argument, result], with the low end as a fifth value for
     'g' / 'i' (their argument is the range's size, their result the offset into it)."""
     draws = []
     for kind, argument, caller, result, extra in RECORD.iter_unpack(data[:len(data) - len(data) % RECORD.size]):
@@ -157,7 +190,7 @@ def decode_draws(data, base, image_base):
 
 
 def trace_document(payload, data):
-    """The .gen.json of one load, shaped as walkmaps.js writes PoE1's (the parts not traced in PoE2 yet empty)."""
+    """Build a LevelGen trace for one PoE2 area load, leaving unobserved stages empty."""
     base, image_base = int(payload["base"], 16), int(payload["imageBase"], 16)
     gen = {k: payload.get(k) for k in ("type", "area", "level", "seed", "finalSeed", "tileHash", "w", "h", "tiles")}
     gen["draws"] = decode_draws(data, base, image_base)

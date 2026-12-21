@@ -12,7 +12,7 @@ public sealed record Poe2Entrance(int Index, bool FromName = false);
 /// <summary>A PoE2 level the server generated itself (Agents/docs/re/011-level-generation.md §7, PoE2): what the walk-map
 /// capture holds (data/walkability/&lt;area&gt;_seed&lt;seed&gt;.bin / .json / .objects.json, scripts/walkmaps/poe2_walkmap.py):
 /// the walk grid (one value per cell, the client walks on 1 and up; PoE2's doodad collision stamp,
-/// <see cref="Walkability.Poe2Collision"/>), the server objects (<see cref="Poe2Objects"/>), and beside them the placed
+/// <see cref="Walkability.Stamp"/>), the server objects (<see cref="Poe2Objects"/>), and beside them the placed
 /// .arm rooms and the exit rooms' connection indexes (<see cref="Poe2Entrance"/>), keyed by room path.</summary>
 public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, byte[] Walk, IReadOnlyList<Poe2PlacedObject> Objects,
     IReadOnlyList<PlacedArmRoom> Rooms, IReadOnlyDictionary<string, Poe2Entrance> Entrances, uint TileHash, int Doodads,
@@ -43,7 +43,7 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
     /// <summary>Every placed room's "entranceK" descriptions, several per room included (<see cref="Poe2Exits"/>).</summary>
     public IReadOnlyDictionary<string, Poe2EntranceSet> EntranceSets { get; init; } = new Dictionary<string, Poe2EntranceSet>();
 
-    /// <summary>PoE2's topology variant of a plain load (PoE1's 60): the variant of most Topologies rows.</summary>
+    /// <summary>The topology variant of a plain load for the selected PoE2 build.</summary>
     public static int DefaultVariant => AreaInfo.Poe2DefaultVariant;
 
     /// <summary>The area's row from PoE2's tables (<see cref="AreaInfo.LoadPoe2"/>), its level from WorldAreas +0x26 unless
@@ -77,7 +77,6 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
         var notes = new List<string>();
         var result = LevelGenerator.Generate(files, area, seed, DefaultVariant, notes: notes);
         var walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
-        walk.Poe2Collision = true;
         var stage = new DoodadStage(files, result.Random, result.Grid, walk, notes);
         try { stage.Run(result.Records); }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException or InvalidOperationException or FileNotFoundException)

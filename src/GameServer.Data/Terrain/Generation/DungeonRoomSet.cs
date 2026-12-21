@@ -214,7 +214,7 @@ sealed class DungeonRoomSet
         // uniqueness (and the monster flag) and the key line. PoE2 reads the number only when the tokens before the key
         // line leave room for it.
         bool chanceNumber = tag.StartsWith("specialchance", StringComparison.Ordinal);
-        if (chanceNumber && files.Poe2)
+        if (chanceNumber)
         {
             int before = 0;
             while (at + before < tokens.Count && tokens[at + before].Token.Text is not ("k" or "n" or "s" or "f" or "o")) before++;

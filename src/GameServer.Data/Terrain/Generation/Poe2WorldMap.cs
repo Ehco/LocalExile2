@@ -193,7 +193,7 @@ public sealed class Poe2WorldMap
         var graph = TileGraph.Parse(files.Text(graphPath) ?? throw new FileNotFoundException(graphPath));
         // 0x141fb4670 reseeds the RNG with the world-map seed; 0x141fb8300's exist rolls are its only draws.
         var rng = new LevelRandom(Seed) { Log = [] };
-        TileGraphGenerator.Prepare(graph, rng, false, false, true, null);
+        TileGraphGenerator.Prepare(graph, rng, primary: true);
         Draws.AddRange(rng.Log!);
         string masterPath = TerrainText.Resolve(graphPath, graph.MasterFile);
         var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));

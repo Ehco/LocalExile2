@@ -70,7 +70,6 @@ static class Poe2Diff
             try
             {
                 walk = Walkability.Build(result.Grid, t => files.Walk(t.Path));
-                walk.Poe2Collision = area.Poe2 && Environment.GetEnvironmentVariable("LEVELGEN_POE1_COLLISION") is null;
                 if (Environment.GetEnvironmentVariable("LEVELGEN_NODOODADS") is null)
                 {
                     stages.Add(("doodads", log.Count, [], []));

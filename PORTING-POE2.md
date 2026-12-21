@@ -1,136 +1,8 @@
-# LocalExile2 — porting the LocalExile PoE1 server emulator to Path of Exile 2
+# LocalExile2 · PoE2 development history
 
-Goal: a local private server for the **Path of Exile 2** Steam client
-(`PathOfExileSteam.exe`, installed at
-`C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\` at recon time; from wave 3 on,
-`G:\SteamLibrary\steamapps\common\Path of Exile 2\`), keeping the
-real client as the renderer — the approach proven by
-[LocalExile](https://github.com/LocalExile/LocalExile) for the PoE 3.29.3b client.
+These numbered notes document the development of the PoE2 port. They include historical observations and references to tools and builds that have since changed. For active instructions, use [1.0 development](Agents/docs/poe2-1.0.md), [current status](Agents/Status.md) and the [feature roadmap](Agents/Roadmap.md).
 
-## Status snapshot (wave 0 — recon complete, baseline validated)
-
-| Item | State |
-|---|---|
-| LocalExile baseline clone | done (depth 1, upstream main) |
-| .NET 10 SDK | installed via winget |
-| `dotnet build GameServer.slnx -c Release` | **passes** |
-| `dotnet test tests/GameServer.Core.Tests` | **519/519 pass** |
-| PoE2 client recon (login crypto) | **done — see findings** |
-| PoE2 client recon (DH groups) | **done** — groups unchanged (finding 5) |
-| PoE2 client recon (login key blobs) | **done** — all three mapped (findings 4, 6, 7) |
-| Login handshake vs patched real client | **done** — client accepts our signed `0x0002`, C→S decrypts (wave 3) |
-| PoE2 login message set | in progress — `0x04`/`0x05`/`0x0e`/`0x10`/`0x11`/`0x12`/`0x13`/`0x14`/`0x15`/`0x16`/`0x18`/`0x1b` mapped; Play reaches the instance server (wave 6); characters are created and chosen (wave 16) |
-| PoE2 gateway/instance protocol | in progress — the client enters Clearfell Encampment with a player entity, inventories and the in-game HUD, the area and the player are drawn once server frames run (wave 11), and the player walks when the server echoes its direction moves (wave 12); the Gateway serves all of it with `Game_CLIENT=poe2` (wave 13), and its walk estimate stops at the camp's walls (wave 14); Auth logs the Steam client in and sends it there (wave 15), and the player is the saved character: name, class model and level (wave 16), with its class's life, mana and attributes (wave 17) |
-
-## Recon findings (2026-10-30, client build of 2026-10-08 install)
-
-1. **Gateway list is a plain file.** `gateway_list.txt` (UTF-16) ships in the
-   install dir: `<region>;...;<login host>:<port>;<speedtest host>;false`,
-   e.g. `dal.login.pathofexile2.com:21262`. Unlike PoE1 there is no baked-in
-   ggpk gateway list to patch — redirect via this file / hosts + DNS.
-   Patch server (also plain strings in the exe): `us.patch.pathofexile2.com:13060`.
-2. **Login crypto is the same family.** CryptoPP present; `Salsa20`, DH and
-   DSA/SHA-1 strings all in the binary.
-3. **The DSA verify key blob is findable and structurally identical.** The
-   X.509 SubjectPublicKeyInfo DER prefix
-   `308203423082023506072a8648ce380401` occurs **exactly once**
-   (file offset `0x2f0b650` in the shipping exe) and parses as
-   DSA p=2048 / q=224 — the same size class as PoE1, so
-   `ClientImage.VerifyKeyLength == 0x346` still holds and
-   `ClientImage.FindUnique` works **unchanged**.
-4. **Only the server static public moved.** PoE1 layout (see
-   `src/GameServer.Core/Protocol/Login/LoginKeys.cs`):
-   verify key `+0x000`, client static private `+0x350` (384 B),
-   server static public `+0x4d0` (384 B). In PoE2 the client static private
-   is still at `+0x350`, but it is a short exponent: 350 zero bytes, then
-   34 bytes (`0a400f5d…9d3a`, 268 bits). `+0x4d0` holds unrelated .rdata
-   pointers (input-device name strings); the server static public is at
-   `-0x180` (finding 6). The DER-prefix locator ports as-is.
-5. **The DH groups are intact — as CryptoPP hex-string literals.** A raw-byte
-   search misses them; a numeric-literal scan finds four `0x…` string constants
-   clustered in .rdata (`0x350f330`–`0x350f860`): static P `cd8fd4b7…` (768 hex
-   chars), static Q `66c7ea5b…`, ephemeral Q `62e8fffb…`, ephemeral P
-   `c5d1fff6…` — byte-identical to `LoginGroups.cs`. **LoginGroups.cs ports
-   unchanged.** (`scripts/re/find_private_key.py` maps the whole string
-   neighborhood: `RSA`, `PublicElement`, `SubgroupOrder…`.)
-6. **Server static public located and verified.** The 384-byte blob at file
-   `0x2f0b4d0` (VA `0x142f0c6d0`) — immediately *before* the SPKI, vs PoE1's
-   `+0x4d0` after — satisfies `y^q ≡ 1 (mod P)` in the static group
-   (`scripts/recon/scan_dh_groups.py` + inline verification).
-7. **Login crypto code path traced** (rip-relative xrefs to the key region,
-   function bounds from `.pdata`, capstone disassembly), same shape as PoE1's
-   [re/008](Agents/docs/re/008-login-handshake.md):
-   - `0x1420e7410` (login connect) is the only code that touches the key
-     blobs. It copies the 0x346-byte SPKI into a string, then calls the
-     crypto-object ctor `0x14219dd90(obj /*0x780 B*/, SPKI+0x350,
-     SPKI-0x180, &spki)`, then `GenerateEphemeralKeyPair` (vtable `+0x90` of
-     `obj+0x2b0`) and writes msg `0x0002`.
-   - The ctor parses the group strings into `obj+0xb0` (static) and
-     `obj+0x1b0` (ephemeral), and stores the raw pointers: client static
-     private at `obj+0x750`, server static public at `obj+0x758`.
-   - `0x14219ef90` calls `DH2::Agree` (vtable `+0x98` of `obj+0x2b0`) with
-     `[obj+0x750]` as the static private, `[obj+0x758]` as the static other
-     public and the server's ephemeral from the message, `validate = 1`.
-     Crypto++ reads a private key as `PrivateKeyLength()` = byte length of q
-     (384) big-endian bytes, so the leading zeros are padding.
-   - The 268-bit size is exactly Crypto++'s exponent cap,
-     `2·DiscreteLogWorkFactor(3072) = 268` bits, which a key made by
-     `GeneratePrivateKey` on this group has. The blob is not a hex or decimal
-     string literal (the only long numeric literals are the four group
-     strings), and nothing writes it at runtime (it is in .rdata).
-   `ClientLayout.Poe2_055e` now maps it, so `GameServer.Auth probe`/`keygen`/`patch`
-   work on the PoE2 exe. `scripts/re/poe2_login_keys.py` reproduces the blob
-   checks and the xref list on any build.
-
-**Implication:** the login-stack port is now close to mechanical: identical
-crypto family, identical DH groups, identical key blobs (the server static
-public moved), DER-prefix locator unchanged. The handshake against the
-patched real client and the Salsa20 key-material layout are now confirmed
-(wave 3); the open item is the per-version packet/message set.
-
-## Next waves (in order)
-
-1. **DH group recovery.** Disassemble `PathOfExileSteam.exe` (Ghidra 12.1.x +
-   JDK, or objdump from msys64 mingw64) around the CryptoPP DH2 / login init;
-   extract the static (3072-bit) and ephemeral (1024-bit) group constants and
-   verify `p = 2q+1`. Update `LoginGroups.cs` (or load from JSON per client
-   version) and the `ClientImage` offsets from wave-0 findings.
-2. **Client patcher bring-up.** Run `GameServer.Auth keygen/patch` against the
-   PoE2 exe (expects a patched `ClientImage` layout); confirm the client
-   accepts a locally signed login handshake.
-3. **Redirection.** Point `gateway_list.txt` login entry at 127.0.0.1 (ports
-   configurable); stand up the patch-server stub so the client never calls
-   `us.patch.pathofexile2.com:13060`.
-4. **Login flow.** Account creation + character list. Expect PoE2-specific
-   message set changes (new message ids; PoE2 has 12 character classes and
-   different league/leagueless structures).
-5. **Gateway (instance server) bring-up.** Zone load, player object, movement,
-   visibility. PoE1's gateway message catalog is the template; each id must be
-   re-verified against PoE2 traffic (sniff live sessions with a Salsa-constant
-   memory scan, cf. the exileSniffer approach).
-6. **Data layer.** PoE2 uses the same `Bundles2`/`.index.bin` container family;
-   `GameServer.Data` readers need PoE2 `.dat` schema updates. (There is already
-   local tooling at `C:\PoEPeek\PoeBundlePeek` that reads PoE2 bundles.)
-7. **Simulation.** Hideout/town instance flow first (fixed layouts, seed 1),
-   then monsters, loot, skills — the long tail.
-
-## Environment notes
-
-- Build: `dotnet build GameServer.slnx -c Release`
-  (.NET 10 SDK; on the wave 3+ machine it is user-local in `~/.dotnet`, see HANDOFF-POE2.md).
-- Tests: `dotnet test tests/GameServer.Core.Tests -c Release`.
-- PoE2 install: see header. `logs/Client.txt` confirms the account plays on the
-  live servers — when sniffing, avoid touching the live account; prefer a
-  throwaway login.
-- Client version pinning: record the exe SHA-256
-  (`d46f4c27576122afc41a428eef96b3b4c75592a16827ed8c2204508ab06a455d` at recon
-  time) and treat every Steam update as a protocol change.
-
-## Repo/push convention
-
-`git push` hangs on this machine — publish via the GitHub REST Git Data API
-(blobs → tree → commit → ref) using the PAT for user `Ehco` in
-`C:\Users\Administrator\.git-credentials`. Never print the token.
+The [original project notes](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/PORTING-POE2.md) remain in Git history. The current build runs only the PoE2 server.
 
 ## Wave 1.5 — live capture against the real client (2026-10-31)
 
@@ -529,7 +401,7 @@ Code: `InstanceProtocolPoe2.ReadAreaGenerated`, `SetLocalPlayer`, `EnterArea`,
 
 Next: the PoE2 player entity. Send `0x2f7` with the character's object type
 before `0x23`, and map PoE2's component blob for a character. PoE1's order
-was traced live with Frida ([04](Agents/docs/protocol/04-player-entity.md));
+was traced live with Frida ([04](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/04-player-entity.md));
 PoE2's components and order will differ.
 
 ## Wave 10 — player entity, inventories and the in-game HUD (2026-11-03)
@@ -3429,7 +3301,7 @@ Pack, 568 at level 2, is DefaultMonsterStats' 20 × LifeMultiplier 98 % × (1 + 
 
 **MonsterPacks** (`+0x39` `_8` and `+0xa6` `_18` unnamed, the rest named):
 - `_8`: one weight per WorldAreas entry (Grelwood: werewolf pack 15, prowler 10, sling urchins 5, fungus zombies 5;
-  Clearfell's three 1 each), as PoE1's `__col9` ([14](Agents/docs/protocol/14-monster-packs.md)). High confidence.
+  Clearfell's three 1 each), as PoE1's `__col9` ([14](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/14-monster-packs.md)). High confidence.
 - `BossMonsterSpawnChance` / `BossCount` / `BossMonsters`: the pack's leader (Clearfell's imps: a Vile Hag at 75 %).
 - `AdditionalMonsters` / `AdditionalCounts`: members every pack of the row has (the imps' second Hag, the werewolves'
   Prowler, the fungus zombies' two swordsmen and two Fungalmancers). Medium: it could also be what only an upgraded

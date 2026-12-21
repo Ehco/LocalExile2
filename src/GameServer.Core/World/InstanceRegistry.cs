@@ -23,12 +23,11 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     public TimeSpan Lifetime { get; init; } = TimeSpan.FromMinutes(6);
 
     /// <summary>Areas that are towns (WorldAreas.IsTown), by HASH16. Defaults to the towns known so far.</summary>
-    public IReadOnlySet<ushort> Towns { get; init; } = new HashSet<ushort> { 0x235c /* 1_1_town Lioneye's Watch */ };
+    public IReadOnlySet<ushort> Towns { get; init; } = Poe2Areas.Act1.Where(a => a.Town).Select(a => a.Hash).ToHashSet();
 
     public bool IsTown(ushort area) => Towns.Contains(area);
 
-    /// <summary>Seed for a new non-town instance. Default: random. The server cannot generate layouts itself yet, so the
-    /// dev servers pin it (one dumped layout per area); towns always use 1.</summary>
+    /// <summary>New non-town instances can pin a seed for reproducible generation. Towns use 1.</summary>
     public Func<ushort, uint>? SeedFor { get; init; }
 
     /// <summary>The instance a character enters for <paramref name="area"/> without choosing: the town's single instance,
@@ -178,7 +177,7 @@ public sealed class AreaInstanceState(ulong id, ushort areaHash, bool isTown, ui
     public bool IsTown { get; } = isTown;
     public uint Seed { get; } = seed;
     public DateTimeOffset Created { get; } = created;
-    /// <summary>Canonical full league identity: Hardcore, SSF and Ruthless variants are separate economies.</summary>
+    /// <summary>Canonical full league identity: Hardcore and SSF variants are separate economies.</summary>
     public string League { get; } = league;
     /// <summary>SSF non-town instances are private to this character, including after leaving and re-entering.</summary>
     public string? SoloOwner { get; } = soloOwner;

@@ -10,9 +10,8 @@ PathOfExile*.exe
 
 # --- Tools/: third-party programs and analysis outputs stay local; our own tools are source ---
 # Not ours: Ghidra, JDK, ooz's npm packages, the client backup, the Ghidra project (built from the client binary)
-# and Tools/re/out (decompiled client code). See Agents/docs/re/tooling.md for how to set them up.
+# and Tools/re/out (decompiled client code).
 /Tools/*
-!/Tools/PoEDataExtractor/
 !/Tools/ooz/
 
 # --- Data extracted from the client, and local secrets ---
@@ -23,12 +22,6 @@ PathOfExile*.exe
 !/data/schema/
 /artifacts/
 /captures/
-
-# Built mods (Mods/Source/ builds into Mods/Binaries/<id>/; Agents/docs/dev/modding.md). Mods from elsewhere go there too.
-/Mods/Binaries/
-
-# Active gameplay tuning is local; commit reusable defaults, not a server's current settings.
-/config/ruthless.json
 
 # --- Secrets ---
 *.pfx
@@ -79,7 +72,7 @@ desktop.ini
 # --- Local agent handoff notes ---
 /HANDOFF.md
 /HANDOFF-history.md
-# levelgen's last gate run (the baseline beside it is committed)
+# Local level generation reports
 /scripts/re/levelgen/gate-latest.json
 /scripts/re/levelgen/survey-latest.json
 /scripts/re/levelgen/loads-latest.json

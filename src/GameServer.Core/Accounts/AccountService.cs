@@ -19,8 +19,8 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     private readonly Dictionary<string, Session> _sessions = new();
     private readonly object _gate = new();
 
-    // The Twilight Strand: new characters wash up there and reach Lioneye's Watch once Hillock is dead (a1q1).
-    public static string StartingArea => "1_1_1";
+    // The first playable area in Act 1.
+    public static string StartingArea => "G1_1";
 
     /// <summary>How many characters an account may have before it buys more slots.</summary>
     public int MaxCharacters => maxCharacters;
@@ -133,12 +133,12 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
 
     /// <summary>Creates <paramref name="name"/> for an account that has no character; Success(null) when it has one. The
     /// check and the creation are one step, so two logins at once create it once.</summary>
-    public Result<Character?> EnsureCharacter(Guid accountId, string name, CharacterClass cls, bool poe2 = false)
+    public Result<Character?> EnsureCharacter(Guid accountId, string name, CharacterClass cls)
     {
         lock (_gate)
         {
             if (store.CharactersOf(accountId).Count > 0) return Result<Character?>.Success(null);
-            var created = CreateCharacter(accountId, name, cls, poe2: poe2);
+            var created = CreateCharacter(accountId, name, cls);
             return created.Ok ? Result<Character?>.Success(created.Value) : Result<Character?>.Fail(created.Error);
         }
     }
@@ -168,14 +168,14 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     public Character? FindCharacter(string name) => store.FindCharacter(name);
 
     /// <summary>Creates a level 1 character in <paramref name="inLeague"/> (default: the service's league).</summary>
-    public Result<Character> CreateCharacter(Guid accountId, string name, CharacterClass cls, string? inLeague = null, bool poe2 = false)
+    public Result<Character> CreateCharacter(Guid accountId, string name, CharacterClass cls, string? inLeague = null)
     {
         if (!ValidName(name, 3, 23)) return Result<Character>.Fail(AuthError.InvalidCharacterName);
         if (!Enum.IsDefined(cls)) return Result<Character>.Fail(AuthError.InvalidClass);
         lock (_gate)
         {
             if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
-            int limit = poe2 ? MaxCharactersOf(accountId) : MaxCharacters;
+            int limit = MaxCharactersOf(accountId);
             if (store.CharactersOf(accountId).Count >= limit) return Result<Character>.Fail(AuthError.LimitReached);
             if (store.FindCharacter(name) is not null) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             var now = _clock.GetUtcNow();

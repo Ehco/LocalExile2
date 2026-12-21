@@ -81,13 +81,13 @@ public class Poe2LaterActsTests
     [Fact]
     public void A_poe2_tile_over_a_base_tile_reads_its_own_fields_only()
     {
-        var walk = TileWalk.Parse(TileOverBase(0x12), poe2: true);
+        var walk = TileWalk.Parse(TileOverBase(0x12));
 
         Assert.NotNull(walk);
         Assert.Equal(2, walk.SubTiles.Length);
         Assert.Equal((7, 0), (walk.SubTiles[0].F, walk.SubTiles[0].G));
         Assert.Equal((7, 1), (walk.SubTiles[1].F, walk.SubTiles[1].G));
-        // PoE1's reading (a key byte per sub-tile) runs off the end.
-        Assert.Null(TileWalk.Parse(TileOverBase(0x12)));
+        // With bit 8 set, the missing key bytes must cause a clean failure.
+        Assert.Null(TileWalk.Parse(TileOverBase(0x1a)));
     }
 }

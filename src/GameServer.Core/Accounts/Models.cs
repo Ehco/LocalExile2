@@ -43,7 +43,7 @@ public sealed record SavedStashTab(byte Type, string Name, uint Colour = 0);
 /// both to PoE2's Characters.datc64 rows).</summary>
 public enum CharacterClass { Scion, Marauder, Ranger, Witch, Duelist, Templar, Shadow, Warrior, Sorceress, Huntress, Mercenary, Monk, Druid }
 
-/// <param name="AreaId">The dev JSON protocol's current area (GameSession); the official login flow does not use it.</param>
+/// <param name="AreaId">Stored for compatibility with existing character saves.</param>
 /// <param name="LastTown">WorldAreas Id of the last town the character entered (Auth records it when the Gateway resolves
 /// a town ticket). Every official login starts there, as in the real game; null = never entered a town, which logs in at
 /// <see cref="AccountService.StartingArea"/>.</param>
@@ -107,7 +107,7 @@ public sealed record SavedCraft(byte Quality = 0, bool Corrupted = false, byte F
     IReadOnlyList<SavedMod>? Enchants = null, IReadOnlyList<uint>? Sockets = null, byte DefenceRoll = 0,
     IReadOnlyDictionary<int, SavedItem>? Jewels = null, IReadOnlyDictionary<int, SavedItem>? InherentSupports = null);
 
-/// <summary>A committed Hardcore death. The source league is retained after migration; Ruthless deaths are terminal.
+/// <summary>A committed Hardcore death. The source league is retained after migration.
 /// Stored with the account's character record, separately from mutable inventory/progress saves.</summary>
 public sealed record HardcoreDeathRecord(string SourceLeague, DateTimeOffset AtUtc, bool PermanentlyDead);
 

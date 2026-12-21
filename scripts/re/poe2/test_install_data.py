@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,34 @@ import install_data  # noqa: E402
 
 
 class InstallDataTests(unittest.TestCase):
+    def test_verified_build_needs_no_profile_override_and_unknown_build_stops(self):
+        with patch.dict(os.environ, Game_POE2_BUILD=""), \
+                patch.object(sys, "argv", ["install_data.py", "--check"]), \
+                patch.object(install_data, "preflight", return_value=[]), \
+                patch.object(install_data, "steam_build", side_effect=["27491293", "unverified"]):
+            install_data.main()
+            with self.assertRaisesRegex(SystemExit, "1.0 schema"):
+                install_data.main()
+
+    def test_checkout_contains_all_inputs_for_a_full_stage(self):
+        # Stub the private bundles and installed prerequisites. All generator
+        # scripts, boss sources and the schema must come from this checkout.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundles = root / "common" / "poe2" / "Bundles2"
+            ooz = root / "Tools" / "ooz"
+            steamdump = root / "bin" / "SteamDump"
+            levelgen = root / "bin" / "LevelGen"
+            for stub in (bundles / "_.index.bin", steamdump, levelgen,
+                         ooz / "ooz_worker.mjs", ooz / "node_modules" / "ooz-wasm" / "package.json"):
+                stub.parent.mkdir(parents=True, exist_ok=True)
+                stub.touch()
+            args = SimpleNamespace(bundles=bundles, stage=root / "stage")
+            with patch.object(install_data, "OOZ", ooz), patch.object(install_data.shutil, "which", return_value="node"):
+                sources = install_data.preflight(args, install_data.STEPS, steamdump, levelgen)
+            self.assertIn(install_data.HERE.parent / "ot_components.py", sources)
+            self.assertTrue((install_data.REPO / "Tools/ooz/ooz_worker.mjs").is_file())
+
     def test_quest_output_override_is_ignored_while_staging(self):
         with tempfile.TemporaryDirectory() as tmp:
             live = Path(tmp) / "live.json"
@@ -25,7 +54,8 @@ class InstallDataTests(unittest.TestCase):
                 return ["poe2/quest-objects.json"]
 
             with patch.dict(os.environ, Game_POE2_BUILD="1.0", QUEST_OBJECTS_OUT=str(live)), \
-                    patch.object(sys, "argv", ["install_data.py", "--stage", str(stage)]), \
+                    patch.object(sys, "argv", ["install_data.py", "--stage", str(stage),
+                                               "--bundles", str(Path(tmp) / "common/poe2/Bundles2")]), \
                     patch.object(install_data, "preflight", return_value=[]), \
                     patch.object(install_data, "generate", generate):
                 install_data.main()

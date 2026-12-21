@@ -172,7 +172,6 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         // kept sorted by the signed priority byte (lower_bound, insert there), so ascending priority as here; the
         // shuffle 0x141fb78d0 and the runner 0x1420b2260 both walk it in vector order, slots 0/1/2, maps in key order,
         // the three slot functors (0x143501a48, 0x1435018c0, 0x1435019f8) sharing +0x10 = 0x141fcee60.
-        if (groups.Count > 1 && !files.Poe2) throw new NotSupportedException("dungeon edges of several priorities (0x1420039e0's order) are not ported");
         // 0x142002790: the void edges by priority (a stable insertion sort).
         var byPriority = voids.OrderBy(e => (sbyte)e.Priority).ToList();
         voids.Clear();
@@ -1628,9 +1627,7 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
         else candidates = variants.Where(v => Holds(v.Exits, wanted)).ToList();
         if (candidates.Count == 0)
         {
-            // 0x141d8b750: the generator's extra room pool (+0x40, filled per graph by 0x14204bfa0 / 0x141d8bba0;
-            // the Labyrinth's "secret" rooms), every orientation at weight 1. With nothing in it the client gives up
-            // (the Delve cells' "north", the Sanctum floors' "land", AbyssLeague's "entrance").
+            // 0x141d8b750 tries the extra room pool when no variant has the requested exits.
             if (pool is null || pool.Rows.Count == 0 && pool.Injected.Count == 0)
                 throw new InvalidOperationException($"No possible rooms found for room at ({x}, {y}) with type \"{n.Tag}\".");
             throw new NotSupportedException($"{n}: no room of tag '{n.Tag}' holds the node's exits; the extra room pool (0x141d8b750) is not ported");

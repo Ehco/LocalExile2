@@ -110,7 +110,7 @@ sealed class Overlays
         foreach (var line in TerrainText.Lines(text))
         {
             // PoE2's .toy files comment lines out with "//" (Act 3's 3_8 "//100 "…/ramp_bridge_01.arm"", the interludes'
-            // P1_2 / P1_5); the client's game-file text reader drops them. No PoE1 3.29.3b .toy has one.
+            // P1_2 / P1_5); the client's game-file text reader drops them.
             if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
             var t = TerrainText.Tokenize(line);
             if (t.Count == 0 || t[0].Text == "version") continue;
@@ -161,7 +161,7 @@ sealed class Overlays
                 if (word.Contains("SuppressUnderlying")) continue;
                 if (word.Length > 1 && word[0] == '!') { requires.Add(word[1..]); continue; }
                 if (word.StartsWith("limit=", StringComparison.Ordinal)) { limit = Math.Min(255, LeadingNumber(word[6..])); continue; }
-                if (files.Poe2 && word.StartsWith("required=", StringComparison.Ordinal)) { required = Math.Min(255, LeadingNumber(word[9..])); continue; }
+                if (word.StartsWith("required=", StringComparison.Ordinal)) { required = Math.Min(255, LeadingNumber(word[9..])); continue; }
                 if (word.Length > 1 && word[0] is '+' or '-') { roomFlags = Flag(roomFlags, word); continue; }
                 int o = Orientation.Parse(word);
                 if (o < 8) { mask |= (byte)(1 << o); continue; }
@@ -294,7 +294,6 @@ sealed class Overlays
                 if (room.Requires.Count != 0 && !HasTags(room.Requires, spot.X, spot.Y, kw, kh)) continue;
                 if ((group.Flags & 0x40) != 0)
                 {
-                    if (!_files.Poe2) throw new NotSupportedException("MatchAllTileKeys overlays (PoE1 0x142000f60) are not ported");
                     // MatchAllTileKeys (PoE2 0x141fb1559): the room joins once per orientation of its mask under which
                     // every slot finds its tile (0x141fb24f0), each time at its weight; the orientation drawn below is
                     // still any of the mask's.

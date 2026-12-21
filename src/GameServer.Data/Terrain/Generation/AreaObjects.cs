@@ -146,8 +146,7 @@ public static class AreaObjects
 
     /// <summary>The named points of the placed .arm rooms ("mapboss", "checkpoint2", "ritual_boss_spawn_override" ...: the
     /// room's point lists, <see cref="NamedPoint"/>), in area cells, turned as the room lines are (<see cref="RoomWaypoints"/>).
-    /// The PoE2 boss framework places an area's boss at its "mapboss" point (PORTING-POE2.md, wave 75), as PoE1's
-    /// Gateway does (Agents/docs/protocol/12-quests.md §6).</summary>
+    /// The PoE2 boss framework places an area's boss at its "mapboss" point.</summary>
     public static List<Poe2RoomPoint> RoomPoints(GenerationResult result)
     {
         var placed = new List<Poe2RoomPoint>();
@@ -173,7 +172,7 @@ public static class AreaObjects
         Place(files, result, QuestTypes.Contains, _ => false);
 
     // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect. The model is
-    // the record's virtual .ao (PoE1's exits, 08-area-transitions.md §5) unless model says otherwise.
+    // the record's virtual .ao unless model says otherwise.
     static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has,
         Func<TileObject, string, string>? model = null)
     {

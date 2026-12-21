@@ -4,7 +4,7 @@ namespace GameServer.Core.Tests;
 
 public class InstanceRegistryTests
 {
-    const ushort Town = 0x235c, Coast = 0x7ad2;
+    const ushort Town = 0x3f70, Clearfell = 0x9875;
 
     sealed class FakeClock : TimeProvider
     {
@@ -30,13 +30,13 @@ public class InstanceRegistryTests
     public void Non_town_areas_can_have_many_instances_and_a_plain_entry_returns_to_the_previous_one()
     {
         var reg = new InstanceRegistry { SeedFor = _ => 7 };
-        var first = reg.Enter(Coast, "A");
-        reg.Enter(Town, "A");                 // leaves the Coast instance (it stays alive, empty)
-        var again = reg.Enter(Coast, "A");
+        var first = reg.Enter(Clearfell, "A");
+        reg.Enter(Town, "A");                 // leaves the Clearfell instance (it stays alive, empty)
+        var again = reg.Enter(Clearfell, "A");
         Assert.Same(first, again);
-        var fresh = reg.EnterNew(Coast, "A");
+        var fresh = reg.EnterNew(Clearfell, "A");
         Assert.NotSame(first, fresh);
-        Assert.Equal(2, reg.List(Coast).Count);
+        Assert.Equal(2, reg.List(Clearfell).Count);
         Assert.Equal(7u, fresh.Seed);
         Assert.Same(first, reg.EnterExisting(first.Id, "B"));
         Assert.Contains("B", first.Players);
@@ -47,8 +47,8 @@ public class InstanceRegistryTests
     public void A_new_instance_can_be_given_its_seed_but_a_town_keeps_seed_1()
     {
         var reg = new InstanceRegistry { SeedFor = _ => 7 };
-        Assert.Equal(3117172586u, reg.EnterNew(Coast, "A", seed: 3117172586).Seed);
-        Assert.Equal(7u, reg.EnterNew(Coast, "A").Seed);
+        Assert.Equal(3117172586u, reg.EnterNew(Clearfell, "A", seed: 3117172586).Seed);
+        Assert.Equal(7u, reg.EnterNew(Clearfell, "A").Seed);
         Assert.Equal(1u, reg.EnterNew(Town, "A", seed: 42).Seed);
     }
 
@@ -57,14 +57,14 @@ public class InstanceRegistryTests
     {
         var clock = new FakeClock();
         var reg = new InstanceRegistry(clock) { Lifetime = TimeSpan.FromMinutes(6) };
-        var coast = reg.Enter(Coast, "A");
+        var coast = reg.Enter(Clearfell, "A");
         reg.Leave(coast.Id, "A");
         clock.Now += TimeSpan.FromMinutes(5);
-        Assert.Single(reg.List(Coast));                       // still kept
+        Assert.Single(reg.List(Clearfell));                       // still kept
         clock.Now += TimeSpan.FromMinutes(1);
-        Assert.Empty(reg.List(Coast));                        // gone after 6 minutes
+        Assert.Empty(reg.List(Clearfell));                        // gone after 6 minutes
         Assert.Null(reg.EnterExisting(coast.Id, "A"));
-        Assert.NotSame(coast, reg.Enter(Coast, "A"));         // a new one
+        Assert.NotSame(coast, reg.Enter(Clearfell, "A"));         // a new one
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class InstanceRegistryTests
     {
         var clock = new FakeClock();
         var reg = new InstanceRegistry(clock);
-        var coast = reg.Enter(Coast, "A");
+        var coast = reg.Enter(Clearfell, "A");
         clock.Now += TimeSpan.FromHours(1);
         Assert.Same(coast, reg.EnterExisting(coast.Id, "B"));
     }
@@ -82,7 +82,7 @@ public class InstanceRegistryTests
     {
         var clock = new FakeClock();
         var reg = new InstanceRegistry(clock) { Lifetime = TimeSpan.FromMinutes(6) };
-        var coast = reg.Enter(Coast, "A");
+        var coast = reg.Enter(Clearfell, "A");
         clock.Now += TimeSpan.FromMinutes(10);
         Assert.Equal(TimeSpan.FromMinutes(6), reg.TimeLeft(coast));
         reg.Leave(coast.Id, "A");
@@ -96,8 +96,8 @@ public class InstanceRegistryTests
         // A Gateway that stopped mid-connection never sent "leave": its players stayed in their instances for good.
         var clock = new FakeClock();
         var reg = new InstanceRegistry(clock) { Lifetime = TimeSpan.FromMinutes(6) };
-        var coast = reg.Enter(Coast, "A");
-        var emptied = reg.Enter(Coast, "B");
+        var coast = reg.Enter(Clearfell, "A");
+        var emptied = reg.Enter(Clearfell, "B");
         reg.Leave(emptied.Id, "B");
         clock.Now += TimeSpan.FromMinutes(1);
         Assert.Equal(1, reg.LeaveAll());                      // only A was still inside
@@ -105,7 +105,7 @@ public class InstanceRegistryTests
         Assert.Equal(TimeSpan.FromMinutes(6), reg.TimeLeft(coast));
         Assert.Equal(TimeSpan.FromMinutes(5), reg.TimeLeft(emptied)); // an empty one keeps its own expiry
         clock.Now += TimeSpan.FromMinutes(6);
-        Assert.Empty(reg.List(Coast));
+        Assert.Empty(reg.List(Clearfell));
     }
 
     [Theory]
@@ -127,19 +127,19 @@ public class InstanceRegistryTests
     public void A_character_changing_leagues_cannot_reuse_its_previous_instances()
     {
         var reg = new InstanceRegistry();
-        var hardcore = reg.Enter(Coast, "Hero", "Hardcore Allflame");
-        var normal = reg.Enter(Coast, "Hero", "Allflame");
+        var hardcore = reg.Enter(Clearfell, "Hero", "Hardcore");
+        var normal = reg.Enter(Clearfell, "Hero", "Standard");
         Assert.NotSame(hardcore, normal);
         Assert.Empty(hardcore.Players);
-        Assert.Null(reg.EnterExisting(hardcore.Id, "Hero", "Allflame"));
-        Assert.Same(normal, reg.Enter(Coast, "Hero", "Allflame"));
+        Assert.Null(reg.EnterExisting(hardcore.Id, "Hero", "Standard"));
+        Assert.Same(normal, reg.Enter(Clearfell, "Hero", "Standard"));
     }
 
     [Theory]
-    [InlineData(Coast)]
+    [InlineData(Clearfell)]
     public void Ssf_non_town_instances_are_private_even_between_characters_in_the_same_league(ushort area)
     {
-        const string league = "SSF Allflame";
+        const string league = "SSF Standard";
         var reg = new InstanceRegistry();
         var a = reg.Enter(area, "A", league, solo: true);
         var b = reg.Enter(area, "B", league, solo: true);
@@ -165,13 +165,13 @@ public class InstanceRegistryTests
     public void Reusing_a_deleted_ssf_name_does_not_inherit_the_old_characters_instance()
     {
         var reg = new InstanceRegistry();
-        const string league = "SSF Allflame", firstId = "original-id", replacementId = "new-id";
-        var old = reg.Enter(Coast, "ReusableName", league, solo: true, soloIdentity: firstId);
+        const string league = "SSF Standard", firstId = "original-id", replacementId = "new-id";
+        var old = reg.Enter(Clearfell, "ReusableName", league, solo: true, soloIdentity: firstId);
         reg.Leave(old.Id, "ReusableName");
-        var replacement = reg.Enter(Coast, "ReusableName", league, solo: true, soloIdentity: replacementId);
+        var replacement = reg.Enter(Clearfell, "ReusableName", league, solo: true, soloIdentity: replacementId);
         Assert.NotSame(old, replacement);
         Assert.Null(reg.EnterExisting(old.Id, "ReusableName", league, solo: true, soloIdentity: replacementId));
-        Assert.Equal(replacement, Assert.Single(reg.List(Coast, "ReusableName", league, solo: true,
+        Assert.Equal(replacement, Assert.Single(reg.List(Clearfell, "ReusableName", league, solo: true,
             soloIdentity: replacementId)));
     }
 
@@ -180,19 +180,9 @@ public class InstanceRegistryTests
     {
         var reg = new InstanceRegistry();
         var town = reg.Enter(Town, "A");
-        var coast = reg.Enter(Coast, "B");
+        var coast = reg.Enter(Clearfell, "B");
         Assert.Null(reg.EnterExisting(coast.Id, "A", expectedArea: Town));
         Assert.Contains("A", town.Players);
         Assert.DoesNotContain("A", coast.Players);
-    }
-
-    [Fact]
-    public void The_dev_protocol_instance_manager_also_partitions_shared_towns_by_full_league()
-    {
-        var manager = new InstanceManager();
-        var normal = manager.Enter(Guid.NewGuid(), "1_1_town", league: "Standard");
-        var hardcore = manager.Enter(Guid.NewGuid(), "1_1_town", league: "Hardcore");
-        Assert.NotSame(normal, hardcore);
-        Assert.Same(hardcore, manager.Enter(Guid.NewGuid(), "1_1_town", league: "hardcore"));
     }
 }

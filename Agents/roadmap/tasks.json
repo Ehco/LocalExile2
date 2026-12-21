@@ -1,0 +1,1985 @@
+[
+  {
+    "id": "SAVE-01",
+    "title": "Recover a held stack across a full-backpack reconnect",
+    "priority": "P0",
+    "kind": "Live check",
+    "evidence": "InitItems tries the backpack first and restores the cursor if it has no room. ItemSafetyPoe2Tests covers this in memory. The 1.0 guide calls out the live reconnect check.",
+    "task": "Using a disposable character, fill the backpack and pick up a distinct stack from a stash tab. Reconnect while holding it and repeat with one cell free. Record the original and restored stack totals.",
+    "verify": "With no space, the cursor holds the original amount. With space, the stack is recoverable in the bag. Return it to the stash, reconnect again and verify it appears exactly once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Core.Tests/ItemSafetyPoe2Tests.cs"
+    ],
+    "test": "ItemSafetyPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-02",
+    "title": "Order inventory writes through error and transfer paths",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "Poe2InventorySaves serializes requests and stops dependent writes on failure. The Gateway drains that queue on transfer and exit. Existing tests cover delayed success and explicit rejection.",
+    "task": "Use a fake save callback to exercise cancellation, a thrown error and a queued personal-to-guild transfer. Verify the transfer decision consumes the drain result. Keep the tests independent of real network timeouts.",
+    "verify": "A cancelled or failed first write reports one failure, prevents the dependent write and makes Drain return false. A successful chain saves snapshots in order before transfer.",
+    "files": [
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-03",
+    "title": "Keep purchased items and gold in one durable transaction",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "BuyFromShop calls ProgressChanged and ItemsChanged separately. The Gateway routes gold and experience to set_progress while inventory uses the ordered set_items path.",
+    "task": "Provide a coordinated save for a vendor exchange that includes the resulting inventory and gold balance. Use the same transactional boundary for selling and buying back. Exercise failures in disposable account storage.",
+    "verify": "Rejoin after success, interruption and rejected persistence. Either both sides of the exchange survived or neither did. Retry must preserve unrelated experience and stash changes.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs"
+    ],
+    "test": "LocalSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "SAVE-02"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-04",
+    "title": "Preserve saved uniques when the catalogue is incomplete",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "Poe2Uniques.Restore returns null for an unknown name word. RestoredItem then uses the base item, which risks losing the original unique identity on the next save.",
+    "task": "Retain the unresolved SavedItem record outside the active grids while its unique definition is unavailable. Preserve the base, name word, rolled modifiers and craft data through unrelated saves, then retry when the catalogue returns.",
+    "verify": "Load a known base with an unavailable unique, move another item and reload with the full catalogue. Recover the original unique once with the same modifiers. Ordinary bases and recognized uniques still restore normally.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Uniques.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/ItemSafetyPoe2Tests.cs"
+    ],
+    "test": "ItemSafetyPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-05",
+    "title": "Keep nested jewels recoverable across missing item data",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "RestoredSocket returns an empty socket when its type hash is absent. WithCraft also skips unresolved inherent supports. The save format can carry the original nested records.",
+    "task": "Preserve unresolved socket records across unrelated saves without activating their bonuses. Define safe handling when a host with an unresolved socket is moved or edited. Cover jewels and inherent support gems independently.",
+    "verify": "Reload once with a missing nested type, save an unrelated move, then restore the type. The original nested item returns at its index with its modifiers and quality. Empty sockets stay empty and no item appears twice.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Jewels.cs",
+      "src/GameServer.Core/Accounts/Models.cs",
+      "tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs"
+    ],
+    "test": "JewelSocketsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "SAVE-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-06",
+    "title": "Restore unsold items when both cursor and bag are occupied",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "CloseSale holds unplaceable entries in _unreturned. SaveOffered writes them as inventory items and InitItems keeps overflow when their cells are unavailable.",
+    "task": "Exercise cancellation and disconnect after filling the bag and cursor while items are on offer. Save another inventory move, free space and reconnect with the retained entries.",
+    "verify": "Count each original item across bag, cursor, active offer and saved overflow without double counting. Recover the original quantities once space is available. Cancelled sales leave gold unchanged.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/ItemSafetyPoe2Tests.cs"
+    ],
+    "test": "ItemSafetyPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-07",
+    "title": "Keep the active weapon set synchronized on rejoin",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The Gateway saves the selected set through SavePoe2WeaponSet separately from inventory changes. SwapWeaponSet already refreshes equipment and the active hand.",
+    "task": "Switch between two distinct equipment sets while delaying the earlier selection write. Rejoin immediately after the final selection and compare stored set, active hand, skill list and stats. Serialize the writes if the older selection wins.",
+    "verify": "The last accepted set and its equipment load together. Invalid selections leave the previous set intact, and neither hand item is duplicated during repeated changes.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/WeaponSetPoe2Tests.cs"
+    ],
+    "test": "WeaponSetPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-08",
+    "title": "Isolate shared stash updates across overlapping local sessions",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2InventorySaves orders writes within one session. Auth accepts whole personal or guild stash snapshots through set_items. The guild model currently has one member.",
+    "task": "Determine which overlapping local character sessions the account store supports. In disposable storage, test delayed stash updates during a character switch. If overlap is supported, define a revision check or a single writer for each shared store.",
+    "verify": "A newer confirmed stash transfer survives an earlier delayed update. Rejected changes leave character and stash quantities consistent. A different account’s stash and guild inventory stay isolated.",
+    "files": [
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTests",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-02"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-09",
+    "title": "Order cursor and stash writes on the normal path",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "A controlled save test delays an earlier cursor write and observes the next deposit.",
+    "task": "Wait for the earlier write to finish before transferring the stash.",
+    "verify": "This covers the normal write order. Exception and travel paths are tracked in SAVE-02.",
+    "files": [
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · Poe2InventorySavesTests.An_older_cursor_save_must_finish_before_a_stash_deposit_or_transfer passed in the offline suite."
+  },
+  {
+    "id": "ITEM-01",
+    "title": "Preserve a ground stack when the backpack is full",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "PickupTick removes a ground item only after Poe2Inventory.Add succeeds. Add can plan several stack merges before it needs a free cell.",
+    "task": "Exercise a full grid where the incoming stack would fill one partial stack and leave a remainder. Retry after clearing exactly one cell. Cover movement that cancels a pending pickup.",
+    "verify": "A failed attempt changes no counts or revisions and keeps the original ground ID. The retry moves the whole amount once. Cancellation leaves the stack available.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Loot.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2Inventory.cs",
+      "tests/GameServer.Core.Tests/LootPoe2Tests.cs"
+    ],
+    "test": "LootPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-02",
+    "title": "Pay the entire salvage reward or keep the gear",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "Poe2Benches.Salvage can award both quality currency and socket shards. SalvageItem filters out missing currency types before removing the gear.",
+    "task": "Resolve every positive reward before removing the source. Refuse an incomplete payout when a required currency type is missing. Add a deterministic fixture with a socket and an exact quality multiple.",
+    "verify": "With both types loaded, receive both rewards once. With either type missing, keep the item and issue no partial payment or changed save.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Benches.cs",
+      "src/GameServer.Core/World/Poe2Benches.cs",
+      "tests/GameServer.Core.Tests/BenchesPoe2Tests.cs"
+    ],
+    "test": "BenchesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-03",
+    "title": "Carry item level through a successful Orb of Chance",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The Gateway calls ChanceUnique with level 1. Poe2Crafting.Chance only passes the base type and random generator to the unique roller.",
+    "task": "Confirm the expected item level for a successful conversion on the target build. Trace the level through the caller and returned item. If the input level should persist, pass it through the conversion and save paths.",
+    "verify": "Use the same base at two distinct levels. Compare the resulting level after reload and check that the required level remains independent. Preserve existing refusal and destruction outcomes.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/World/Poe2Uniques.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-04",
+    "title": "Connect source restrictions to the unique drop pool",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "Poe2Drops.UniquesAt accepts OnlyFrom. Poe2Uniques.DropPool builds equal-weight entries with a base drop level and no source field.",
+    "task": "Allow the local unique catalogue to carry an optional confirmed source restriction. Pass it to the existing drop filter, keep unsourced entries global and record whether the source is an area or monster.",
+    "verify": "In a synthetic pool, a restricted unique is eligible only at its source and required level. Global entries stay eligible elsewhere, and old catalogues load unchanged.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Uniques.cs",
+      "src/GameServer.Core/World/Poe2Drops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Loot.cs",
+      "tests/GameServer.Core.Tests/DropsPoe2Tests.cs"
+    ],
+    "test": "DropsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-05",
+    "title": "Validate quality gains by rarity and gear type",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "Poe2Crafting marks its normal, magic and rare quality increments as unconfirmed. Existing tests enforce those constants and a cap of 20.",
+    "task": "Compare a legal quality currency on a normal, magic, rare and unique target from the same category. Record build, stated gain, applied gain, cap and item level. Keep provisional values documented where evidence is absent.",
+    "verify": "Verify the displayed and saved quality after each use, including a near-cap item. A capped target and an incompatible currency should preserve the stack.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-06",
+    "title": "Distinguish unique augment permissions from socket effects",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Poe2Crafting.Apply reads unique-item permission from the full SoulCore table. The item-types fallback contains effects and a jewellery flag.",
+    "task": "Add paired sessions with the same rune and host using full crafting data, missing crafting data and an explicit refusal. Include a Bejewelled host as a separate rejection case.",
+    "verify": "An allowed unique receives one augment and keeps its effects after reload. Without an explicit permission the unique stays unchanged and the currency remains. An eligible ordinary host continues to work with fallback data.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/World/Poe2CraftingData.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs"
+    ],
+    "test": "JewelSocketsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-07",
+    "title": "Classify special essence effects before applying them",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "EssenceMod includes a description and candidate outcomes. Poe2Crafting.Essence handles prefix and suffix rows and documents special effects as unsupported.",
+    "task": "Inventory special effect rows in the matching private extract. Identify one confirmed effect that currently lacks an outcome, document its eligible targets and define an explicit handler or refusal for that effect.",
+    "verify": "Use a synthetic row with no ordinary mod. Unsupported effects must preserve currency and target. Show the selected supported case only on an eligible base and retain the ordinary guaranteed mod tests.",
+    "files": [
+      "src/GameServer.Core/World/Poe2CraftingData.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-08",
+    "title": "Define the Hinekora’s Lock preview lifecycle",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Poe2Crafting.Apply recognizes HinekorasLock and explicitly refuses it because preview support is absent.",
+    "task": "Document the target build’s preview, cancellation and consumption behavior. Define which changes invalidate a held result and add a deterministic test fixture for preview and confirmation before enabling spending.",
+    "verify": "Preview leaves the original target intact. If confirmed on the same eligible item, the displayed and committed outcomes agree. Cancellation, an invalidated target and unsupported input never commit a preview.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-09",
+    "title": "Verify active omen feedback in the inventory",
+    "priority": "P2",
+    "kind": "Live check",
+    "evidence": "ToggleOmen tracks active inventory IDs and UseItemOn consumes matching omens. The session comments describe no client notification of the toggle.",
+    "task": "Check the local 1.0 client for visible activation, cancellation and consumption state. Compare the indicator to ActiveOmens across one matching and one unrelated craft. Document any discrepancy with a minimal test.",
+    "verify": "A matching craft uses one active omen. A refused operation and an unrelated currency leave it available. Toggling off removes the indicator and prevents use.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-10",
+    "title": "Keep a rolled jewel intact across a sword save",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "The synthetic fixture equips a blade and inserts a corrupted jewel with rolled values.",
+    "task": "Reload the equipped item and remove the jewel.",
+    "verify": "The restored jewel retains its properties through insertion, the save and removal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Jewels.cs",
+      "tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs"
+    ],
+    "test": "JewelSocketsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · JewelSocketsPoe2Tests.A_rolled_jewel_round_trips_through_the_equipped_sword_and_the_save passed in the offline suite."
+  },
+  {
+    "id": "WORLD-01",
+    "title": "Exercise a second zone across multiple seeds",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "RealWorldPoe2Tests uses seed 1 for the camp and Clearfell round trip. The area graph also connects Clearfell to the Grelwood.",
+    "task": "Parameterize the private 1.0 stage test with a small fixed set of seeds. Walk from camp through Clearfell to G1_4, reach a placed objective and return through the matching entrances. Revisit one seed after generating another.",
+    "verify": "Assert reachable entrances, NPCs and the objective. Confirm that revisiting preserves the correct layout, inventory and XP without using another seed’s cached cells. Record area and seed on failure.",
+    "files": [
+      "src/GameServer.Gateway/ServerLevelsPoe2.cs",
+      "src/GameServer.Core/World/Poe2Areas.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2Level.cs",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs"
+    ],
+    "test": "RealWorldPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-02",
+    "title": "Verify Clearfell travel in a live 1.0 session",
+    "priority": "P0",
+    "kind": "Live check",
+    "evidence": "The documented server walkthrough simulates input. Live coverage includes the camp, movement and sword combat but leaves the full loop and reconnect open.",
+    "task": "On an authorized local 1.0 test setup, speak to Renly, travel from camp to Clearfell, defeat a monster, collect its drop and return. Reconnect with a held stack and repeat with a full backpack.",
+    "verify": "Record the build, seed and outcome of each transition. Verify the return point, carried items, gold and experience before and after reconnect. Capture a minimal reproduction of any duplication, loss or blocked exit.",
+    "files": [
+      "Agents/docs/poe2-1.0.md",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Core/World/Poe2Areas.cs",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs"
+    ],
+    "test": "RealWorldPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-03",
+    "title": "Keep town portals tied to the originating instance",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "Poe2TownPortals stores one portal per character. Existing tests cover creation, replacement and appearance in the correct instance, while returning from town closes the stored portal.",
+    "task": "Exercise both directions in one test with two different instance IDs. Include a delayed interaction on a replaced portal and try the return a second time after it closes.",
+    "verify": "The valid return reaches the original instance near a walkable source cell once. An obsolete interaction must leave the replacement intact. Another character must retain its own portal.",
+    "files": [
+      "src/GameServer.Core/World/Poe2TownPortals.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.TownPortal.cs",
+      "src/GameServer.Gateway/Program.Poe2TownPortal.cs",
+      "tests/GameServer.Core.Tests/TownPortalPoe2Tests.cs"
+    ],
+    "test": "TownPortalPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-04",
+    "title": "Distinguish boss checkpoints on the area map",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "InstanceCheckpointsPoe2.Destination carries a Boss flag. Destinations currently passes false for every checkpoint and the session notes that boss checkpoints are not placed.",
+    "task": "Trace a confirmed 1.0 boss checkpoint from area placement to its map entry. Carry the classification through the existing checkpoint model and preserve the normal numbering and activation rules.",
+    "verify": "Use a mixed area with a waypoint, ordinary checkpoint and boss checkpoint. Only the confirmed boss destination gets the flag. Check the unlit case, map reopen, travel and resurrection.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceCheckpointsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "src/GameServer.Gateway/Program.Poe2Checkpoints.cs",
+      "tests/GameServer.Core.Tests/CheckpointTravelPoe2Tests.cs"
+    ],
+    "test": "CheckpointTravelPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-05",
+    "title": "Check both directions of the Ogham Manor stairs",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "TakeInAreaTransition teleports to the partner trigger and waits for the player to walk away before rearming. The client response to directly clicking the stairs is still unverified.",
+    "task": "Compare walking onto each staircase with clicking it on the same generated 1.0 floor. Include a landing with a blocked target cell and a player already moving toward a different interaction.",
+    "verify": "Each action results in one arrival on the matching walkable landing within the same instance. Record any automatic return or abandoned interaction that still executes. Check both directions after walking away.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.InArea.cs",
+      "src/GameServer.Core/World/Poe2InAreaExits.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2InAreaTransitions.cs",
+      "tests/GameServer.Gateway.Tests/InAreaStairsPoe2Tests.cs"
+    ],
+    "test": "InAreaStairsPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-06",
+    "title": "Align the Act 2 caravan ramps with collision",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "CaravanExit chooses the side ramp after A2PerennialKingSlain. The quest audit identifies missing physical caravan blockers, while the quest object generator focuses on Act 1.",
+    "task": "Verify the 1.0 caravan blocker metadata and add supported placements and flag rules to the later-act object path. Use the same state for the visible ramp, collision and active exit.",
+    "verify": "Before and after the kill flag, test a walk through each ramp and the selected destination. A return to the caravan must retain the correct stop. With later acts disabled the new placements stay absent.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Travel.cs",
+      "src/GameServer.Core/World/Poe2QuestBlocking.cs",
+      "scripts/re/poe2/quest_objects.py",
+      "tests/GameServer.Gateway.Tests/LaterActsPoe2Tests.cs"
+    ],
+    "test": "LaterActsPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-07",
+    "title": "Define Act 4 island access and return rules",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "TownTravel accepts a direct town connection without a destination waypoint. A Gateway test covers island arrivals, while the travel model leaves quest conditions and sailing unresolved.",
+    "task": "Start with one served Act 4 island and its port. Compare a new character, a character with the relevant quest progress and a returning character. Document the route, access conditions and return option on 1.0 before changing the travel rules.",
+    "verify": "Produce a three-state access table and one reproducible test per confirmed outcome. Verify disconnected pins are refused and the allowed round trip lands on reachable ground. Leave unsupported sailing behavior explicit.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Travel.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "src/GameServer.Gateway/Program.Poe2LaterActs.cs",
+      "tests/GameServer.Gateway.Tests/LaterActsPoe2Tests.cs"
+    ],
+    "test": "LaterActsPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-08",
+    "title": "Recheck later-act generation failures on 1.0",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2LaterRescue sends a player back to town when a later area has no generated layout. Its historical list of affected areas predates the current 1.0 data profile.",
+    "task": "Run a repeatable generation audit for the served areas in Acts 2–4 and the interludes using matching private data. Include the historical G2_7, G3_12 and P3_1 examples. Classify missing terrain, unreachable arrivals and missing exits separately.",
+    "verify": "Report build, seeds, attempted areas, reachable areas and actual rescue destinations. Reduce the first repeatable failure to a small regression test. Confirm that a failed rescue never points right back to the same area.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2LaterActs.cs",
+      "src/GameServer.Gateway/ServerLevelsPoe2.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2Campaign.cs",
+      "tests/GameServer.Gateway.Tests/LaterActsPoe2Tests.cs"
+    ],
+    "test": "LaterActsPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-09",
+    "title": "Recover a waystone run with no reachable objective",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "RunNode consumes a waystone after activation. A later generation failure can send the character to the hub, and SetObjective logs an unfinishable node when no boss or rare target is placed.",
+    "task": "Give failed map generation and missing objectives a defined recovery path. Check the generated encounter before committing the run where possible, otherwise roll back the failed activation once and explain the result to the player.",
+    "verify": "Cover no layout, no eligible enemies and a valid populated map. A failed run must leave the character able to retry without a duplicated or lost waystone, a completed node or a stranded portal. A valid map still spends one waystone.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-10",
+    "title": "Connect a native Atlas selection to the server layout",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "The Atlas implementation exposes node selection through /atlas commands. The client panel uses its own locations and the session documents a missing mapping to server nodes.",
+    "task": "Compare one revealed node, one locked neighbor and a completed node on a private 1.0 Atlas. Establish how the visible map choice corresponds to a server node and which state needs refreshing after completion.",
+    "verify": "Provide a reproducible selection fixture or document the unresolved mapping with build and observations. Demonstrate that locked or ambiguous choices cannot spend a waystone. Preserve the command-driven path as a comparison.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2EndgameData.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-11",
+    "title": "Complete the seed-1 Clearfell round trip in simulation",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "The private stage exercises the local world generator with the installed PoE2 bundles.",
+    "task": "Generate a full 1.0 stage and use LE2_STAGE to run the camp, Clearfell, combat and return route.",
+    "verify": "The simulated session leaves camp, fights, earns loot and returns. WORLD-02 covers live play.",
+    "files": [
+      "src/GameServer.Gateway/ServerLevelsPoe2.cs",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs"
+    ],
+    "test": "RealWorldPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · RealWorldPoe2Tests.Walk_from_camp_to_Clearfell_and_back_against_local_bundles passed with the private Steam build 27491293 stage."
+  },
+  {
+    "id": "QUEST-01",
+    "title": "Start fresh characters before the Miller fight",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "Auth defaults to Clearfell Encampment and InitQuests grants the camp’s expected visit and Miller flags. This skips the opening encounter on the normal starting route.",
+    "task": "Add an opt-in campaign start at G1_1 for a genuinely new character. Route the player to camp after the Miller encounter and keep the existing camp entry available for established characters and development tests.",
+    "verify": "Use separate fresh and existing characters. Check that a new character cannot collect the quest reward before the kill, a completed character can claim it once and reconnect never replays the introduction or erases progress.",
+    "files": [
+      "src/GameServer.Auth/Program.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Quests.cs",
+      "src/GameServer.Core/World/Poe2Areas.cs",
+      "tests/GameServer.Core.Tests/Act1QuestsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-02",
+    "title": "Retry Renly’s reward with a full backpack",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "ClaimReward attempts the selected cell and then a free slot. RewardPickPoe2Tests checks successful placement and stale picks, leaving the full-inventory retry path to exercise.",
+    "task": "Fill the backpack before taking the Miller reward on the 1.0 path. Try the selection, free a cell, retry, then repeat from a reopened dialogue and a recreated session with the saved flags.",
+    "verify": "The failed pick grants no item or gold and leaves the reward eligible. The valid retry grants just one gem and its gold. A stale choice and a subsequent login grant nothing extra.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Quests.cs",
+      "tests/GameServer.Core.Tests/RewardPickPoe2Tests.cs"
+    ],
+    "test": "RewardPickPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-03",
+    "title": "Carry the Red Vale artifacts to the Tree of Souls",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "The quest object tests cover activating obelisks and using the three rune stakes separately. Delivery removes quest items through a different dialogue path.",
+    "task": "Join the three obelisk drops, artifact pickup, Renly’s hand-in and stake interactions in a single character walkthrough. Restore the character after the second artifact and after the second stake.",
+    "verify": "Show that missing artifacts prevent the exchange, each delivered item is removed once, used stakes stay activated and only the third distinct stake releases the mentor.",
+    "files": [
+      "src/GameServer.Core/World/Poe2QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "tests/GameServer.Core.Tests/Act1QuestObjectsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-04",
+    "title": "Verify the Fallen Hooded One on the 1.0 client",
+    "priority": "P0",
+    "kind": "Live check",
+    "evidence": "TreeOfSoulsReleasePoe2Tests checks the release and later placement. The 1.0 profile suppresses the earlier controller link messages, and the current release notes still call for a live check.",
+    "task": "Use a private test character at the final Tree of Souls stake. Observe release, visibility, dialogue and Una’s next step, then leave, return and reconnect. Record which quest object settings were active.",
+    "verify": "Report the client build and outcomes for the initial release and both returns. Verify one visible mentor, no trapped quest step and no duplicate animation or item consumption on re-entry.",
+    "files": [
+      "Agents/docs/poe2-1.0.md",
+      "src/GameServer.Core/World/Poe2MentorController.cs",
+      "src/GameServer.Core/World/Poe2QuestObjects.cs",
+      "tests/GameServer.Core.Tests/TreeOfSoulsReleasePoe2Tests.cs"
+    ],
+    "test": "TreeOfSoulsReleasePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-05",
+    "title": "Open the Grim Tangle roots at the quest cue",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The quest audit records an eight-second script delay that the current root-opening flow omits. The walkthrough test checks collision before and after Una’s intervention.",
+    "task": "Validate the current build’s cue and delay, then schedule the unblock flag against the session clock. Keep the visible root state and server collision in step with Una’s song.",
+    "verify": "Exercise just before and after the cue, a duplicate dialogue request and leaving mid-song. Confirm the exit cannot be taken early, opens once and remains usable after re-entry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestBlockers.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "Agents/docs/poe2-quests-act1-2.md",
+      "tests/GameServer.Core.Tests/QuestWalkthroughPoe2Tests.cs"
+    ],
+    "test": "QuestWalkthroughPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-06",
+    "title": "Trace the Act 1 finale into the Vastiri Outskirts",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The Hooded One’s Travel East option activates the waypoint separately from the optional quest travel transfer. Existing tests cover the script switch and the wolf fight independently.",
+    "task": "Exercise the last Geonor phase, required dialogue or hand-ins, Travel East and a first Act 2 entry as a single scenario. Include a character who has yet to finish the fight and one who returns to camp.",
+    "verify": "Verify the unfinished character cannot progress from this dialogue, the finished character gets the right waypoint once and direct travel honors the switch. On reload, earlier steps and rewards stay complete.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs",
+      "src/GameServer.Core/World/Poe2Travel.cs",
+      "tests/GameServer.Core.Tests/Act1QuestsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-07",
+    "title": "Implement the missing Water Goddess quest interaction",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The Act 2 audit identifies the Everburning Cinders interaction as missing. The existing later-quest table handles the Essence hand-in to Zarka and excludes this item from boss drops.",
+    "task": "Confirm the 1.0 object and relevant quest states, then add the Cinders interaction after the plea, its one-time Essence drop and the handoff into the existing Zarka path. Keep later-act behavior opt-in.",
+    "verify": "Before the plea nothing drops. After activation one Essence can be recovered and delivered. Repeat clicks, leaving the area and returning with the item must preserve progress without granting duplicates.",
+    "files": [
+      "src/GameServer.Core/World/Poe2LaterQuests.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "scripts/re/poe2/quest_objects.py",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-08",
+    "title": "Trace the Halani Gates switches and progression",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The quest audit lists three missing mechanism steps at the Halani Gates. The Act 2 boss flags separately infer the later sandstorm transition.",
+    "task": "Match the 1.0 gate and switch placements to the first, second and broken third gate states. Identify which interactions should change collision and progression before the Jamanra encounter.",
+    "verify": "Submit a supported ordering of the three states, a controlled example for a repeated or out-of-order interaction and a test fixture for each confirmed progression condition. Record uncertain triggers explicitly.",
+    "files": [
+      "Agents/docs/poe2-quests-act1-2.md",
+      "src/GameServer.Core/World/Poe2LaterQuests.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestBlockers.cs",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-09",
+    "title": "Validate the Act 3 quest handoff after Doryani",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Poe2LaterQuests grants DoryaniDefeated on the mech’s death and maps the Alva and Doryani dialogue globals. Separate tests check the boss script and the forced dialogue.",
+    "task": "Drive a Black Chambers session through the final phase, the scripted conversations and a reload using the resulting flags. Include an interrupted first phase and repeated interaction with Alva.",
+    "verify": "The human phase alone grants no final kill credit. Completing the encounter exposes the supported dialogue once and persists the correct flags. Re-entry neither repeats a reward nor reopens a completed prerequisite.",
+    "files": [
+      "src/GameServer.Core/World/Poe2LaterQuests.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-10",
+    "title": "Verify campaign completion unlocks the Ziggurat Refuge",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2Endgame.Unlocked accepts several flags or a development override. Unit tests cover the flags, while the campaign path that earns them needs verification on the 1.0 profile.",
+    "task": "Trace one eligible character through the final campaign handoff to the endgame hub with the open-to-all override off. Verify the actual flag source on the target build, including the late campaign and interlude steps that apply.",
+    "verify": "Document the prerequisite and producer for every accepted route tested. Confirm an earlier character stays locked, a completed character reaches the hub, and the unlock survives reconnect without a development override.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-01",
+    "title": "Time Reflection hits from the copied attack",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "ReflectionTick schedules one ReflectionHit halfway through the cast. Player attacks already have contact counts and hit timings.",
+    "task": "Use the copied attack’s contact schedule for Reflection. Validate the copy, target and range at each contact and charge the owner once per cast.",
+    "verify": "Compare a single strike with a multi-contact attack. Assert the exact contact times and one mana debit, then dismiss the copy between contacts and confirm the remaining damage is cancelled.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Reflection.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/SkillsPoe2.Attacks.cs",
+      "tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs"
+    ],
+    "test": "ReflectionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-02",
+    "title": "Check Reflection’s Cyclone channel lifecycle",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "ReflectionTick marks a spinning copy and ends its channel at a later decision. ReflectionPoe2Tests covers a single Cyclone swing.",
+    "task": "Determine the expected channel duration and payment cadence for a copied Cyclone using available PoE2 evidence. Model successive decisions with a stationary target, then a lost target and a weapon swap.",
+    "verify": "Record the timing evidence or identify the missing observation. Add a deterministic sequence that checks the number of starts, payments, damage ticks and finishes, including no damage after dismissal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Reflection.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HeldSkills.cs",
+      "tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs"
+    ],
+    "test": "ReflectionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-03",
+    "title": "Verify Echo support sockets in a local session",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "ReflectionGrant reads SupportsOf(byte.MaxValue). The 1.0 notes confirm live jewel changes on Echo, while placement of support gems still needs a local check.",
+    "task": "With a disposable local character, equip Echo and try a compatible support, a duplicate and a removal. Compare the Reflection grant and separate jewel sockets before and after saving and rejoining.",
+    "verify": "Record the build and observed socket and skill changes. Check that valid placement persists, refusal loses no items, removal restores the support and the weapon’s jewels stay intact.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.InherentSupports.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Reflection.cs",
+      "tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs"
+    ],
+    "test": "ReflectionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-04",
+    "title": "Reject gem upgrades with missing level data",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "UpgradeGem checks that the new tier is higher. Gem.At can fall back to a lower row when a requested level is absent.",
+    "task": "Require an exact target row for the saved gem’s new base level before spending the uncut gem. Keep temporary effective-level bonuses separate and preserve socketed supports.",
+    "verify": "Use a synthetic table with a missing middle row. Reject that upgrade with both inventories and saved skill unchanged. Accept a present higher row and spend one gem even with an equipment bonus active.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "src/GameServer.Core/World/Poe2Gems.cs",
+      "tests/GameServer.Core.Tests/InstanceGemsPoe2Tests.cs"
+    ],
+    "test": "InstanceGemsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-05",
+    "title": "Trace gem requirements through gear changes",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Poe2Gems exposes level and attribute requirements, and Poe2CharacterStats publishes attributes for gem requirements. AttackRefused checks whether the weapon is usable.",
+    "task": "Trace where cutting, equipping and using a gem enforce each requirement. Define which actions must be refused when a stat item is removed and add boundary cases for a real supported gem type.",
+    "verify": "Compare just below, at and above each relevant threshold. Remove and restore the stat item and confirm the saved gem, supports and skill binding survive the change.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2CharacterStats.cs",
+      "tests/GameServer.Core.Tests/InstanceGemsPoe2Tests.cs"
+    ],
+    "test": "InstanceGemsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-06",
+    "title": "Inventory PoE2 skill dispatch coverage",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "BehaviourOf can choose a registered behavior or a generic spell or channel. Attacks also use shape selection, and several non-castable kinds bypass generic spells.",
+    "task": "Produce a reproducible local report grouping skill IDs by their actual dispatch route, including specialized attacks, generic fallbacks, persistent skills, triggers and unhandled entries. Identify the first unsupported playable skills with evidence for follow-up.",
+    "verify": "Run a synthetic mixed catalog through the same classifier as runtime. Account for each ID once, label fallback coverage explicitly and keep triggered or passive entries out of direct-cast failures.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.SkillEngine.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/World/Poe2SkillKinds.cs",
+      "tests/GameServer.Core.Tests/SkillEnginePoe2Tests.cs"
+    ],
+    "test": "SkillEnginePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-07",
+    "title": "Apply pierce and chain supports to attack projectiles",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "SkillModifiers records PierceChance and Chains. Attack shots initialize their remaining pierces and chains from the hit description.",
+    "task": "Carry the linked supports into shot creation and collision resolution. Resolve chance per eligible contact, respect the existing pierce and chain order and keep the struck-target exclusion.",
+    "verify": "Compare unsupported, zero and guaranteed pierce cases against aligned enemies and a nearby chain target. Check that a supported chain reaches a new enemy exactly once and removal restores base behavior.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/SupportsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "tests/GameServer.Core.Tests/AttackSkillsPoe2Tests.cs"
+    ],
+    "test": "AttackSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-08",
+    "title": "Resolve forked projectiles without repeated hits",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "SupportsPoe2 records Fork. The attack projectile collision loop already tracks struck targets and routes pierces and chains.",
+    "task": "Implement fork for eligible supported attack shots using verified split and precedence rules. Preserve the parent’s hit history and limit child branching to the allowed budget.",
+    "verify": "Use a fixed target layout to check child directions, collision with walls, exclusion of the original target and bounded branch count. Repeat with pierce, chain and the support removed.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/SupportsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "tests/GameServer.Core.Tests/AttackSkillsPoe2Tests.cs"
+    ],
+    "test": "AttackSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "SKILL-07"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-09",
+    "title": "Apply support speed to projectile travel",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "SupportsPoe2 calculates ProjectileSpeedMultiplier. Attack projectiles have their own flight speed and collision timing.",
+    "task": "Apply the linked multiplier once when an attack shot launches. Keep the base projectile data immutable and preserve attack cadence and projectile count.",
+    "verify": "At a fixed unobstructed distance measure the first contact tick before, during and after support use. Confirm the expected travel-time change, an unchanged launch count and no skipped wall collision.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/SupportsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "tests/GameServer.Core.Tests/AttackSkillsPoe2Tests.cs"
+    ],
+    "test": "AttackSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-10",
+    "title": "Apply minion supports per summoning skill",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "SkillModifiers exposes MinionDamageMore, MinionLifeMore and MinionDamageTakenMore. MinionDamageMore() in the session also handles effects from offerings.",
+    "task": "Carry compatible modifiers with the summoning skill into minion life and incoming and outgoing damage. Keep shared monster definitions immutable and combine offerings only once.",
+    "verify": "Summon the same species from supported and unsupported skills. Compare life and both damage directions, then resummon and verify no compounding or leakage to the other skill.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/SupportsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MinionSkills.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Minions.cs",
+      "tests/GameServer.Core.Tests/MinionsPoe2Tests.cs"
+    ],
+    "test": "MinionsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-11",
+    "title": "Refresh minion definitions after a gem upgrade",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "SkillMinionTypes is populated on area entry. SkillMinionType can fall back to a cached entry for the same variety at a different level.",
+    "task": "Refresh the correct variety and level when a skill is cut or upgraded mid-area. Handle unavailable definitions explicitly and preserve unaffected summons.",
+    "verify": "Cut and upgrade a summon without changing areas. Compare the result with fresh entry at the new level, then simulate a missing row and verify no stale-level spawn or duplicate minion.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MinionSkills.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-12",
+    "title": "Reconcile Spirit reservations after gear changes",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "Activate checks available Spirit. PersistentTick keeps active slots while equipment changes can alter SpiritMaximumUnlocked.",
+    "task": "Reconcile active reservations whenever Spirit capacity or skill costs change. Apply a deterministic order, remove excess buffs and pending resummons and preserve the player’s manual off choices.",
+    "verify": "Drop below the cost of two persistent skills by swapping gear. Confirm total reservation fits, removed minions stay gone and repeated ticks or restoring the item cannot double-reserve or enable a manually disabled skill.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Buffs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MinionSkills.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-13",
+    "title": "Grant Reflection from the identified Echo sword",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "A synthetic Echo of Kalandra fixture grants an innate skill.",
+    "task": "Equip the identified sword without a slotted skill gem.",
+    "verify": "The skill list includes level 20 Reflection. Repeated hit timing is tracked separately in SKILL-01.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Reflection.cs",
+      "tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs"
+    ],
+    "test": "ReflectionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · ReflectionPoe2Tests.Echo_grants_level_twenty_Reflection_without_any_slotted_gem passed in the offline suite."
+  },
+  {
+    "id": "COMBAT-01",
+    "title": "Mitigate converted attack damage by type",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "With combat rules enabled, PlayerAttackRoll applies the monster’s armour to a single damage value. HitMonster calls AttackDamageTypes later in the attack path.",
+    "task": "Separate hit and critical rolls from mitigation. Resolve conversion, armour, resistances and penetration on the appropriate damage parts, then pass the resulting shares to leech and other hit effects once.",
+    "verify": "Compare physical, fully converted and mixed hits against armour-only and resistance-only targets. Check physical leech, unchanged unconverted damage and zero hit effects on a miss.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.AttackEffects.cs",
+      "tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs"
+    ],
+    "test": "AttackEffectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-02",
+    "title": "Respect linked accuracy modifiers on attacks",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "PlayerAttackRoll passes PlayerAccuracy directly to AccuracyAtDistance. SupportsPoe2 records AccuracyMore and the nearby critical roll already reads skill-specific modifiers.",
+    "task": "Use the current skill’s compatible accuracy multiplier before distance falloff, with a neutral default for unlinked attacks. Keep the base character rating unchanged.",
+    "verify": "With a fixed random source compare supported and unsupported attacks against the same evasion at near and far ranges. Verify removing the support restores the original hit sequence and an unrelated skill is unaffected.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/SupportsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-03",
+    "title": "Test shield block and evasion in one encounter",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "AvoidHit resolves evasion before block and PlayerBlockChance reads the active off-hand item. CombatRulesPoe2Tests checks formulas and evasion separately.",
+    "task": "Add a deterministic session test that alternates evaded, blocked and landed monster hits with a shield. Swap to an empty off-hand during the sequence and check the next defence outcome.",
+    "verify": "Assert LastDefence and life changes for each hit. Check that avoided damage cannot apply a damage-based ailment and that the old shield supplies no block after the swap.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.PlayerAilments.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-04",
+    "title": "Test leech across tick sizes and pool limits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "AfterSupportedHit can award instant recovery or enqueue leech under combat rules. LeechTick advances a list of recovery instances against life and mana.",
+    "task": "Exercise overlapping life and mana leech with a controlled session clock. Include a full pool, a depleted pool, a lethal hit and the existing instant-recovery mode.",
+    "verify": "Compare small steps with one equivalent elapsed interval for final pools and LeechLeft. Assert recovery stays capped, death cannot be reversed by a pending tick and the instant path never pays twice.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.AttackEffects.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-05",
+    "title": "Check held attacks across overlapping interruptions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Held skills have repeat state, while freeze and heavy stun interrupt actions through separate handlers.",
+    "task": "Test a held attack when freeze begins during wind-up, stun outlasts freeze and the player either keeps holding or releases before recovery. Check the interruption policy at contact time.",
+    "verify": "Advance through both expiry times. Verify no contact during the lockout, no duplicate mana debit, at most one restart for an eligible hold and none after release.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HeldSkills.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.PlayerAilments.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stun.cs",
+      "tests/GameServer.Core.Tests/HeldSkillsPoe2Tests.cs"
+    ],
+    "test": "HeldSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-06",
+    "title": "Test crossbow reload and swap boundaries",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "BeginSkillAttack keeps bolt counts and reload deadlines by skill ID. AttackSkillsPoe2Tests exercises a normal load and fire cycle.",
+    "task": "Add session sequences for early repeat input, swapping to an incompatible weapon during reload and returning to the crossbow. Reconcile loaded ammunition and payment with the existing reload rules.",
+    "verify": "Try firing just before and at the deadline. Assert no shot, bolt loss or extra charge on refusal, no cross-weapon discharge and exactly one projectile payment on a valid shot.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HeldSkills.cs",
+      "tests/GameServer.Core.Tests/AttackSkillsPoe2Tests.cs"
+    ],
+    "test": "AttackSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-07",
+    "title": "Measure walking speed during mobile attacks",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The 1.0 notes document full walking speed between position reports during a mobile attack. MovingAttacksPoe2Tests exercises turning, wall stops and release position.",
+    "task": "Compare local movement samples for ordinary walking and a supported mobile attack during wind-up, release and recovery. Identify any skill-specific speed effect and capture the expected path in a timed fixture.",
+    "verify": "Report positions and elapsed times for both sequences. Verify the shot leaves from the expected cell, steering respects walls and ordinary speed resumes after release or interruption.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HeldSkills.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.SkillEngine.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "tests/GameServer.Core.Tests/MovingAttacksPoe2Tests.cs"
+    ],
+    "test": "MovingAttacksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-08",
+    "title": "Resolve conditional dodge roll distance",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "DodgeRollRecordStats publishes a base and final distance of 46 cells. The roll code documents conditional distance contributions for recent rolls and surrounding enemies.",
+    "task": "Use verified PoE2 stat inputs for conditional travel distance at roll start. Keep the advertised skill distance and the server’s path calculation consistent and apply movement speed once.",
+    "verify": "Compare an unmodified roll with a repeat inside and outside the recent-roll window. Check the minimum distance, a blocked route and a mid-roll turn that can only spend the remaining distance.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Dodge.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2StartingSkills.cs",
+      "tests/GameServer.Core.Tests/DodgeRollPoe2Tests.cs"
+    ],
+    "test": "DodgeRollPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-09",
+    "title": "Preserve charge credit when an attack misses",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The attack overload of HitMonster calls NoteHitSkill before PlayerAttackRoll can report a miss. The charge handlers consult the last recorded skill when a monster dies or becomes stunned.",
+    "task": "Record the skill that actually landed the attack once the hit roll succeeds. Cover a delayed stun or kill involving two skills with different charge sources.",
+    "verify": "Land skill A and force skill B to miss before resolving the charge event. Check that B cannot earn a charge, a subsequent successful B hit can replace A and credit stays isolated by monster.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ChargeSources.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-01",
+    "title": "Use only active weapon-set passives in combat",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "PassiveModifiers filters allocations by active weapon set for the sheet. CombatStatsLocked and PlayerStatBag read every allocated node directly.",
+    "task": "Route both combat and charge calculations through the same active-set selection. Ensure swapping sets invalidates cached combat stats immediately.",
+    "verify": "Give each set distinct defence and charge bonuses plus one shared node. Swap twice inside the 0.25-second cache window and compare the sheet, combat stats and charge outcomes at each step.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ChargeSources.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-02",
+    "title": "Validate passive nodes and attribute choices",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "AllocateWithRules skips its connectivity check for an unknown node. Poe2Passives.Modifiers accepts a supplied choice that resolves to a different node.",
+    "task": "With a populated PoE2 tree and rules enabled, validate node membership, weapon-set selection and allowed choices before mutating an allocation. Distinguish attribute choices from ordinary nodes and supported options.",
+    "verify": "Accept a valid attribute choice and reselection without a second point. Reject unknown nodes, unrelated choices and invalid sets while preserving points, sheet and saved allocations. Cover the empty-data path separately.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/World/Poe2Passives.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-03",
+    "title": "Prevent passive refunds that overdraw a point pool",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "RefundPassives checks gold and graph connectivity. Poe2PassiveTree.Spend also tracks points granted by nodes, which can disappear on refund.",
+    "task": "Evaluate the remaining passive and weapon-set budgets before committing a refund. Reject newly introduced or worsened deficits and let existing over-budget saves move toward a valid state.",
+    "verify": "Try refunding a connected node whose granted points are in use. Confirm a refusal preserves gold and the save, then refund the dependent allocation and retry. Test refund-all and an already overdrawn save.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-04",
+    "title": "Check eligibility before changing ascendancy",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "ChooseAscendancy checks the class and disabled status before dropping prior ascendancy nodes. Trial flags feed AscendancyPointsTotal independently.",
+    "task": "Use confirmed trial and respec state to authorize initial selection and class changes before removing nodes. Keep the explicit testing command distinguishable from normal progression and preserve the feature switch.",
+    "verify": "Test an unearned selection, a valid first choice, a repeated choice, a forbidden change and a permitted change. Check allocated nodes, points, class and reload state after each.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstancePassivesPoe2.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-05",
+    "title": "Connect the trial altar to ascendancy selection",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "HandlePassiveExtras can read an ascendancy choice. AscendancyCommand describes a test command for an altar window that never opens.",
+    "task": "Connect a verified PoE2 trial-completion interaction to the existing choice handler using saved trial state and eligible class options. Document any missing interaction evidence before implementing an unsupported message.",
+    "verify": "Exercise a completed trial through selection and reload without a chat command. Check that an incomplete trial cannot open selection, cancellation preserves progress and a repeat interaction grants no extra points.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstancePassivesPoe2.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-06",
+    "title": "Apply passive damage across attack routes",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "PassiveDamage runs in the SkillCastPoe2 hit path. The separate attack and basic swing paths resolve hits without calling that helper.",
+    "task": "Share the applicable passive damage calculation across basic attacks, melee gem hits and projectile hits under the passive-damage switch. Keep skill tags and the active weapon set in scope and avoid double application.",
+    "verify": "Use a fixed roll to compare a basic swing, a melee gem, a bow projectile and a spell. Check matching and nonmatching bonuses, swapping sets and unchanged baseline damage when the switch is off.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-07",
+    "title": "Identify secondary passive-tree choice flows",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "HandlePassiveExtras logs choose and confirm requests for other trees and returns an empty result. Tests verify that the requests can be read.",
+    "task": "Map the observed PoE2 request variants to their tree, node choice and confirmation semantics using existing local evidence. Separate pending choices from confirmed progression and specify the state that must survive a reload.",
+    "verify": "Produce a fixture for each identified sequence with select, replace, cancel and confirm cases. Mark unresolved variants explicitly and verify they cannot consume character passives or gold.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstancePassivesPoe2.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-01",
+    "title": "Track the three Red Vale Rust Kings independently",
+    "priority": "P0",
+    "kind": "Implementation",
+    "evidence": "Poe2BossObjects places repeated boss varieties at separate points. OnBossKilled reports a variety and the Gateway remembers that variety for the entire instance.",
+    "task": "Reproduce a return to Red Vale after only one Rust King dies. Carry a stable per-placement identity through the kill callback and preserve each original room assignment when a defeated spawn is omitted.",
+    "verify": "Kill the middle of three equal varieties and re-enter twice. Only the two survivors appear at their original points, killing both clears the encounter, and a fresh instance has all three.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "tests/GameServer.Core.Tests/BossesAct1Poe2Tests.cs"
+    ],
+    "test": "BossesAct1Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-02",
+    "title": "Interrupt the Miller’s summoning roar",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The boss reset path advances the attempt number and clears awakened adds. The Miller’s roar wakes Drowned in a timed sequence, so some events can still be pending at reset.",
+    "task": "Extend the reset tests to interrupt the roar halfway through, once by player death and once by arena timeout. Advance past the old callbacks before a second pull.",
+    "verify": "The reset leaves no active Drowned or delayed damage. A fresh roar wakes exactly its configured complement and resetting again leaves the fight playable.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs",
+      "src/GameServer.Core/Protocol/Instance/BossEnginePoe2.cs",
+      "tests/GameServer.Core.Tests/BossResetPoe2Tests.cs"
+    ],
+    "test": "BossResetPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-03",
+    "title": "Measure the Miller’s charge contact and landing",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "BossBodyMovesPoe2.KindOf classifies dashes and teleports. Charge timing remains unresolved for ShieldCharge and TableCharge.",
+    "task": "Record the start, contact and landing cells and times for short and long charges in a supported 1.0 session. Include a blocked route and an interrupted wind-up. Compare them with server movement and hit timing.",
+    "verify": "Publish the measured cases with build and skill IDs and encode any confirmed endpoint and contact rules as test cases. Label missing samples explicitly.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/BossBodyMovesPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossBodyMoves.cs",
+      "Agents/docs/poe2-act1-bosses.md",
+      "tests/GameServer.Core.Tests/BossBodyMovesPoe2Tests.cs"
+    ],
+    "test": "BossBodyMovesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-04",
+    "title": "Verify Geonor’s transformation and final kill credit",
+    "priority": "P0",
+    "kind": "Live check",
+    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf. This leaves the visibility and timing of the actual encounter on 1.0 to check.",
+    "task": "Run the Ogham Manor fight with scripted bosses enabled and quest kill shortcuts disabled. Record the transition, active target, boss bar, kill flags and reward events. Repeat with a death during the wolf phase.",
+    "verify": "Only one form is attackable at a time, the transition grants no final credit, the retry restores a playable encounter and the wolf’s death grants completion once. Record any divergence with a short reproduction.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/World/Poe2QuestTriggers.cs",
+      "tests/GameServer.Core.Tests/BossesAct1Poe2Tests.cs"
+    ],
+    "test": "BossesAct1Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-05",
+    "title": "Test hits across Ketzuli’s intermissions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The Act 3 script marks Ketzuli untargetable during intermissions. Existing phase assertions describe the script, while an attack can already be in flight at the transition.",
+    "task": "Add a session-level regression with a delayed hit scheduled before intermission, another attempt during it and a hit after Ketzuli returns. Exercise an encounter reset with the return timer still pending.",
+    "verify": "Protected intervals prevent health loss and new targeting, the next legal hit lands exactly once, and an old timer cannot awaken Ketzuli on a new attempt.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct2And3Poe2Tests.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-06",
+    "title": "Apply a timed monster curse to the player",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "Poe2MonsterSkills recognizes curse moves and the session selects them by distance. The curse currently plays without applying its effect to the player.",
+    "task": "Choose one confirmed 1.0 monster curse with available effect and duration data. Apply the matching player stat change at cast resolution with range, refresh and expiry handling under the existing monster skills option.",
+    "verify": "A missed or interrupted cast leaves stats unchanged. A successful cast changes the affected stat for the verified interval, a repeat follows its refresh rule, and expiry or area exit restores baseline. Run with the option disabled too.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSkills.cs",
+      "src/GameServer.Core/World/Poe2MonsterSkills.cs",
+      "tests/GameServer.Core.Tests/MonsterSkillsPoe2Tests.cs"
+    ],
+    "test": "MonsterSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-07",
+    "title": "Check 1.0 monster packs with Preload",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "MonsterObjectPoe2 treats Preload as an indexed component without creation data in 1.0. Pack eligibility also depends on the allowance for extra components.",
+    "task": "Compare one affected pack such as Rotten Wolves against a baseline pack using current 1.0 data and a fixed seed. Record the chosen varieties and rejection reasons with scripted bosses both enabled and disabled.",
+    "verify": "Report expected and actual pack membership and component positions for both runs. Add a small synthetic eligibility case reproducing any unexpected skip and keep unsupported layouts excluded.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/MonsterObjectPoe2.cs",
+      "src/GameServer.Core/World/Poe2MonsterPacks.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs"
+    ],
+    "test": "RealWorldPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-08",
+    "title": "Support a rare monster’s Hinder aura",
+    "priority": "P2",
+    "kind": "Implementation",
+    "evidence": "Poe2MonsterModEffects describes the player-facing Hinder template separately from its supported allied auras. The player-facing template is outside the supported roll set.",
+    "task": "Confirm Hinder’s 1.0 radius and magnitude, then support that one modifier in the rarity selector and the player movement calculation. Recompute affected sources on movement and source removal.",
+    "verify": "Test just inside and outside the radius, overlapping sources, source death and area exit. Verify the measured slow and full recovery, and ensure unsupported modifiers remain excluded.",
+    "files": [
+      "src/GameServer.Core/World/Poe2MonsterModEffects.cs",
+      "src/GameServer.Core/World/Poe2MonsterRarity.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterMods.cs",
+      "tests/GameServer.Core.Tests/MonsterModsPoe2Tests.cs"
+    ],
+    "test": "MonsterModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-09",
+    "title": "Finish a rare-monster map after portal travel",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "SetObjective falls back to RareMonsters for a map with no named boss and counts both rare and unique enemies. Completion depends on the remaining objective set.",
+    "task": "Build a map fixture with one rare and one unique target plus a normal pack. Kill the rare, take a portal out and back into the same instance, then defeat the surviving unique. Exercise a duplicate kill event.",
+    "verify": "The normal pack grants no completion, exactly one target remains after re-entry, the last kill grants one completion and repeating it grants nothing. A named map boss still takes precedence when supplied.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "src/GameServer.Core/World/Poe2InstanceMonsters.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-10",
+    "title": "Audit Act 4 and pinnacle boss placement",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "RegisterLate reads the late boss records, preserves existing scripts and skips entries without a selectable move. Gateway placement independently needs an area entry and a suitable spawn point.",
+    "task": "Trace one Act 4 boss, one interlude boss, one trial encounter and one pinnacle boss from current data through script selection and area placement. Identify missing records, fallback behavior and missing room anchors separately.",
+    "verify": "Provide a table of build, area, boss ID, selected script, usable move and placement result for all four samples. Add a test with an unusable record beside a valid one and confirm the valid registration survives.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesLate.cs",
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "src/GameServer.Gateway/Program.Poe2Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesLateScriptsPoe2Tests.cs"
+    ],
+    "test": "BossesLateScriptsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-01",
+    "title": "Quote skill gems by their level and quality",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "Poe2Shops.ItemValue supports a gem and level. SaleTotal, CanSell and direct Sell call SellPrice without those arguments.",
+    "task": "Resolve the gem and its level from the saved item and gem catalogue. Use one quote path for the vendor offer, eligibility check, quick sale and buyback. Keep a defined fallback for a missing gem row.",
+    "verify": "Check two skill gem levels, a quality change and a support gem. The displayed offer, gold actually paid and buyback price agree. Ordinary equipment and unsellable items preserve their behavior.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-02",
+    "title": "Account for granted skills in vendor valuations",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Poe2Shops.ItemValue documents the missing GoldInherentSkillPricesPerLevel term. The unique gold bonus and quality multiplier are already implemented.",
+    "task": "Compare the vendor quote for a matched pair of bases with and without an inherent skill. Identify which levels and item categories qualify on the target build. Add only a confirmed additional term.",
+    "verify": "Check a normal base, a granted-skill base and a named unique. Compare the offered and credited totals and show the unique bonus is applied once.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Shops.cs",
+      "src/GameServer.Core/World/Poe2Uniques.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs"
+    ],
+    "test": "StashTabsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "TRADE-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-03",
+    "title": "Keep sale acceptance tied to the displayed quote",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "ReadTradeAccept returns the revision the player saw. The session checks that the read succeeded, then calls AcceptSale without passing that revision.",
+    "task": "Track which vendor offer revision is displayed. Accept a matching confirmation and refresh the quote when a previous offer was changed. Keep the alternate trade-answer path covered.",
+    "verify": "After adding or removing a second item, a delayed confirmation pays nothing and preserves the current offer. Confirmation of the displayed revision pays once. Verify both gold and disenchant windows.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceNpcsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "tests/GameServer.Core.Tests/SalePoe2Tests.cs"
+    ],
+    "test": "SalePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-04",
+    "title": "Use partial stacks when planning multi-item payouts",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "AcceptSale and SellListed estimate space with CanHold using rectangle sizes. Add can also grow existing currency stacks.",
+    "task": "Build a non-mutating payout plan for multiple currencies that accounts for partial stacks, reserved quantities and newly occupied cells. Use the plan for disenchant and local merchant sales.",
+    "verify": "A full backpack can accept the payout when existing stacks absorb all units. If one more unit cannot fit, the listing or offer and all balances stay unchanged. Check a mixed two-currency payout.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Poe2Inventory.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Merchant.cs",
+      "tests/GameServer.Core.Tests/SalePoe2Tests.cs"
+    ],
+    "test": "SalePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-05",
+    "title": "Keep buyback consistent across both sale routes",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Direct Sell calls RememberSold. The gold branch of AcceptSale clears its grid and pays the total without that call.",
+    "task": "Compare expected buyback behavior for quick sale and the multi-item sell window. If both should populate buyback, record the accepted entries with their individual prices and reuse the existing history limit.",
+    "verify": "Buy back one item from a two-item sale and verify its modifiers, quantity and original price. Cancelling or disenchanting must create no gold buyback entries.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-06",
+    "title": "Keep vendor stock isolated across character changes",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Poe2VendorStockStore is keyed by character name and retained for the Gateway lifetime. Poe2VendorStocks caches each vendor’s level and tabs.",
+    "task": "Test two characters using the same vendor and a newly created character reusing an old name in disposable storage. If stock leaks across identities, scope the cache to stable character identity and remove obsolete entries.",
+    "verify": "A returning character keeps its depleted stock across visits and gets one refresh per gained level. Other characters and a replacement character do not inherit those purchases.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Core/World/Poe2VendorStocks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-07",
+    "title": "Validate unique and waystone pages after folder edits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "SubStashAt calculates the first page index from PersonalTabCount and the folder count. Merchant tabs have their own list and storage indices.",
+    "task": "Create a stash with a map page, a unique category and a merchant tab. Move personal tabs into and out of folders, buy a tab, then reopen the saved layout and request both pages.",
+    "verify": "Both items remain in their original storage through every relisting. Current requests return the correct page, invalid indices are ignored, and a duplicate unique cannot overwrite the occupied slot.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.SubStashes.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.StashTabs.cs",
+      "tests/GameServer.Core.Tests/SubStashesPoe2Tests.cs"
+    ],
+    "test": "SubStashesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-08",
+    "title": "Define where local merchant proceeds should appear",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "SellListed pays the backpack and records a local sale. The code marks the merchant Earnings tab as unserved.",
+    "task": "Check whether the current local client exposes a distinct earnings inventory. Document its capacity and withdrawal behavior if present, and retain one clear destination for every completed local sale.",
+    "verify": "A sale shows one matching history entry and one payout. Verify a full destination, relog and a delayed sale. A disabled local buyer must leave listings intact during area entry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Merchant.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceAsyncTradePoe2.cs",
+      "tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs"
+    ],
+    "test": "StashTabsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "TRADE-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-01",
+    "title": "Apply the waystone drop chance modifier",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "MapRun records WaystoneChance. The waystone rules document this modifier as display-only.",
+    "task": "Follow the map reward calculation to the eligible waystone drop roll. Apply the modifier once, keeping unrelated item rolls and campaign drops unchanged.",
+    "verify": "Use controlled rolls around one threshold. Cover neutral, positive and capped values, plus an identical campaign kill.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Drop.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-02",
+    "title": "Define monster potency for map encounters",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "MonsterPotency is recorded on the map run but its gameplay effect is unspecified in the server.",
+    "task": "Trace one supported waystone mod from local PoE2 tables to the affected monster stats. Document scaling, eligible monsters and rounding. Avoid inferring damage multipliers from the label.",
+    "verify": "Add a synthetic mod fixture and a worked example with an unmodified control. Mark unverified effects explicitly.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-03",
+    "title": "Keep portal counts correct during rapid re-entry",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "TakePortal updates the remaining count atomically. Entered writes the instance separately, and Complete replaces the open map record.",
+    "task": "Exercise overlapping portal use, first entry and objective completion. Protect the current run against a delayed update from a previous run in the same area.",
+    "verify": "Use a deterministic interleaving. Only six portal takes succeed, the instance is stable, and late completion cannot replace a newer map or grant its rewards.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-04",
+    "title": "Recover a failed Atlas save",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "SavePoe2Atlas reports a failed set_atlas call in the log. Completed nodes are saved separately from open portals.",
+    "task": "Simulate one failed acknowledgement after completing a node. Keep a pending update scoped to the right character, reconcile with the latest state and surface a persistent failure.",
+    "verify": "Reconnect with a disposable save. Verify one completed node, unchanged seed and the same revealed neighbours after retry. Never write the result to a different character.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-05",
+    "title": "Validate sparse biome and map tier tables",
+    "priority": "P2",
+    "kind": "Regression",
+    "evidence": "Poe2EndgameData.Build accepts optional biome weights and tiers. Empty weights and a shorter weight list have different meanings.",
+    "task": "Pin the fallback for an absent list, a short list and a biome with no eligible maps. Include a missing tier table and a malformed entry.",
+    "verify": "Build minimal tables in memory. Assert the selected area, tier fallback and a bounded result when no node can be selected.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2EndgameData.cs",
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "tests/GameServer.Data.Tests/Poe2EndgameDataTests.cs"
+    ],
+    "test": "Poe2EndgameDataTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-06",
+    "title": "Verify the first waystone run in a local session",
+    "priority": "P2",
+    "kind": "Live check",
+    "evidence": "The endgame switch is opt-in. Synthetic sessions cover opening a map, taking a portal and boss completion.",
+    "task": "Use a disposable character with a legitimately unlocked hub. Record the build and local options, open a supported node, complete the objective and re-enter the hub.",
+    "verify": "Compare the waystone count, remaining portals, newly revealed nodes and completion after reconnect. Distinguish command-driven travel from native UI input.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Gateway",
+    "needs": [
+      "QUEST-10",
+      "ATLAS-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-01",
+    "title": "Pin the 1.0 message ID boundaries",
+    "priority": "P0",
+    "kind": "Investigation",
+    "evidence": "Client100 marks four shift boundaries as estimates. The reward picker and two removed IDs already need special handling.",
+    "task": "List supported messages adjacent to 0x10b, 0x230, 0x2bb and 0x340. Distinguish verified pairs from holes using existing local evidence. Add a synthetic regression per confirmed boundary.",
+    "verify": "Check both directions and reject unmapped IDs. Run the reward and purchase regression too. Leave any unobserved boundary labelled uncertain.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Poe2WireIds.cs",
+      "Agents/docs/poe2-client-messages.md",
+      "tests/GameServer.Core.Tests/Poe2WireIdsTests.cs"
+    ],
+    "test": "Poe2WireIdsTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-02",
+    "title": "Verify buff list lengths for 1.0",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "The checked-in buff-lists.json is empty. The exporter needs a per-implementation trailing count for some buff messages.",
+    "task": "Compare the list length for one active skill buff and one debuff with authorized local observations. Trace the count through the generator and the outgoing record.",
+    "verify": "Use synthetic records to check exact length, removal and the next message boundary. Keep unknown implementations explicit and publish no captures.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceBuffsPoe2.cs",
+      "scripts/re/poe2/buff-lists.json",
+      "scripts/re/poe2/buffs.py",
+      "tests/GameServer.Core.Tests/BuffMessagesPoe2Tests.cs"
+    ],
+    "test": "BuffMessagesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-03",
+    "title": "Detect mismatched data stages before a playtest",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "The real-map fixture reads a private stage manifest and a separately configured Bundles2 directory. Either can outlive a Steam update.",
+    "task": "Compare the stage profile and build to the selected local installation when build metadata is available. Diagnose missing metadata, partial stages and mismatches before playing a session.",
+    "verify": "Cover matching, mismatched, partial and missing metadata with temporary files. A known mismatch should fail clearly. Run the matching Clearfell route when the private data is available.",
+    "files": [
+      "scripts/re/poe2/install_data.py",
+      "scripts/re/poe2/test_install_data.py",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs"
+    ],
+    "test": "RealWorldPoe2Tests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-04",
+    "title": "Rejoin the right character after a stale selection",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The login screen and area assignment use separate steps. The local session test already drives character listing and Play.",
+    "task": "Drive a list refresh, deletion and reselection with two synthetic characters, then replay a stale selection. Check the selected ID before any instance is assigned.",
+    "verify": "A stale request cannot enter another character. A fresh selection must recover, show the correct equipment and rejoin with the correct inventory.",
+    "files": [
+      "src/GameServer.Core/Protocol/Login/LoginServerSession.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs"
+    ],
+    "test": "LocalSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-05",
+    "title": "Check the local guild panel and its stash",
+    "priority": "P2",
+    "kind": "Live check",
+    "evidence": "The optional single-account guild path documents unverified client messages when joining. The offline suite exercises the server records.",
+    "task": "With a disposable local account and the guild option enabled, create a guild, rename it, move an item and rejoin. Repeat with the option disabled in a separate session.",
+    "verify": "Record panel state, tab contents and account isolation after reconnect. Report the last successful action on failure. Never submit account identifiers.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Guild.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceGuildPoe2.cs",
+      "tests/GameServer.Core.Tests/GuildPoe2Tests.cs"
+    ],
+    "test": "GuildPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-06",
+    "title": "Publish a tested build compatibility matrix",
+    "priority": "P1",
+    "kind": "Live check",
+    "evidence": "The 1.0 guide separates the simulated Clearfell route from earlier live sword and socket observations. Their coverage differs by build.",
+    "task": "Add a per-build table for data generation, character selection, town and zone travel, an attack, loot, quest hand-in and reconnect. Test one target installation with private data.",
+    "verify": "Each cell has a dated result with a test name or a short sanitized observation, or says untested. Keep simulated and live results separate.",
+    "files": [
+      "Agents/docs/poe2-1.0.md",
+      "scripts/re/poe2/install_data.py",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs"
+    ],
+    "test": "RealWorldPoe2Tests",
+    "suite": "Gateway",
+    "needs": [
+      "WORLD-02",
+      "CLIENT-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-07",
+    "title": "Drive login, Play, movement and rejoin in memory",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "An in-memory account and deterministic area assignment allow a session without an installed client.",
+    "task": "Run the 1.0 session fixture through Play, a walk and an inventory move, then reconnect.",
+    "verify": "The same character can rejoin with its inventory change. This check uses simulated input.",
+    "files": [
+      "src/GameServer.Core/Protocol/Login/LoginServerSession.cs",
+      "tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs"
+    ],
+    "test": "LocalSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · LocalSessionPoe2Tests.Login_play_walk_and_move_an_item_then_rejoin_the_same_character passed in the offline suite."
+  }
+]

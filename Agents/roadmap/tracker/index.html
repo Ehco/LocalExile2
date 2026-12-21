@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>PoE2 roadmap · LocalExile2</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#101719;--surface:#182225;--high:#1f2c30;--stroke:#324144;--ink:#f1f3ed;--mute:#acc0c0;--gold:#ebc78e;--teal:#8edded;--mint:#83dcba;--rose:#ffa89b;--mono:ui-monospace,Consolas,monospace}
+body{margin:0;background:var(--bg);font:15px/1.55 system-ui,sans-serif;color:var(--ink)}
+main,header>div,footer{width:min(1170px,92%);margin:auto}
+header{border-bottom:1px solid var(--stroke);background:#111a1b}
+header>div,nav,.line,.actions,.meta,.row,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header>div{min-height:70px;justify-content:space-between}
+nav{gap:26px} a{color:var(--teal);text-decoration:none} a:hover{text-decoration:underline}
+nav a,footer,.muted{color:var(--mute);font-size:14px}
+.brand{display:flex;align-items:center;gap:12px;font-size:19px;font-weight:650;letter-spacing:-.6px;color:var(--ink)}
+.brand svg{width:32px;height:40px;fill:none;stroke:var(--gold);stroke-width:1.6}
+.hero{position:relative;overflow:hidden;background:radial-gradient(ellipse at 83% 30%,#28403d80,transparent 52%),#131d1f;border-bottom:1px solid var(--stroke)}
+.hero>div{width:min(1170px,92%);margin:auto;position:relative;padding:48px 0 42px}
+.chart{position:absolute;right:1%;height:440px;width:440px;top:50%;transform:translateY(-50%);color:#86b9a4;opacity:.52;pointer-events:none}
+h1,h2,h3,p{margin:0}
+h1,h2{font:normal clamp(40px,5.5vw,68px)/1.15 Georgia,serif;letter-spacing:-.04em}
+h1{margin:9px 0 12px}
+h2{font-size:32px}
+.eyebrow,h3{color:var(--gold);font:600 12px/1.5 var(--mono);letter-spacing:.14em;text-transform:uppercase}
+.hero p{color:#c1cecc;max-width:580px;font-size:16px}
+.actions{gap:10px}
+.hero .actions{margin-top:24px}
+button,select,input,textarea,.button{font:inherit;color:var(--ink);border-radius:7px;background:var(--surface);border:1px solid #425456;min-height:42px;padding:9px 14px;line-height:1.35;max-width:100%}
+button,select,.button{cursor:pointer;font-weight:550;font-size:14px}
+button:hover,select:hover,.button:hover{background:#27383b;border-color:#74968e;text-decoration:none}
+button:disabled{cursor:default;opacity:.6}
+.primary{color:#132324;background:var(--gold);border-color:var(--gold)}
+.primary:hover{color:#131d1c;background:#ffdfab}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+.line,.row,footer{justify-content:space-between}
+.line{margin:23px 0 16px}
+.sync{display:flex;gap:9px;align-items:center;color:var(--mute);font-size:13px}
+.sync:before{content:'';background:var(--gold);width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.live:before{background:var(--mint);box-shadow:0 0 0 4px #86e8bd13}
+#refresh,.plain{background:none;border:0;color:var(--teal);padding:5px 0;min-height:32px}
+#refresh:hover,.plain:hover{text-decoration:underline}
+#states{display:grid;grid-template-columns:repeat(6,1fr);gap:9px}
+#states button{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px;border-color:var(--stroke);color:var(--mute);font-weight:500;transition:background .15s}
+#states b{font-size:23px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+#states [aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#292923}
+.filters{display:grid;grid-template-columns:minmax(200px,1fr) auto auto auto;gap:10px;margin:23px 0 0}
+.filters>*{width:100%;min-width:0;background:#141f21}
+input::placeholder{color:#97adad}
+#results{font-size:14px;color:var(--mute)}
+#list{display:grid;gap:8px}
+details{border:1px solid var(--stroke);background:var(--surface);border-radius:9px;scroll-margin-top:16px}
+details:hover{border-color:#566969}
+details[open]{border-color:#607d76;background:#172326}
+summary{cursor:pointer;list-style:none;display:grid;gap:17px;align-items:center;padding:17px 21px;grid-template-columns:90px 1fr auto 18px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';color:var(--mute);font:24px var(--mono)}
+details[open] summary:after{content:'−';color:var(--gold)}
+summary strong{font-size:16px;font-weight:600}
+.id{color:var(--gold);font:600 14px var(--mono)}
+.meta{gap:11px;color:var(--mute);font-size:13px;margin-top:4px}
+.meta b{font:600 12px var(--mono);color:var(--gold)}
+.meta b.P0{color:var(--rose)} .meta b.P2{color:var(--mute)}
+.status{font-size:13px;white-space:normal;overflow-wrap:anywhere;max-width:245px;color:var(--mute)}
+.status:before{content:'●';font-size:11px;margin-right:7px}
+.available,.done{color:var(--mint)} .review{color:#b7b5ff} .claimed{color:var(--gold)} .conflict{color:var(--rose)}
+.detail{border-top:1px solid var(--stroke);padding:24px;display:grid;grid-template-columns:1.4fr 1fr;gap:30px;overflow-wrap:anywhere}
+.detail>div{min-width:0}
+.detail p{margin:5px 0 16px;color:#deebe7}
+.detail h3{font-size:11px;letter-spacing:.11em}
+.detail ul{list-style:none;padding:0;margin:6px 0 14px}
+.detail li{margin:6px 0}
+.detail a{overflow-wrap:anywhere}
+code,.files{font:13px/1.6 var(--mono);overflow-wrap:anywhere}
+code{display:block;padding:11px;background:#0e191a;color:#c6ddcc;border-radius:6px;margin:6px 0 0}
+.detail .actions{grid-column:1/-1;border-top:1px solid var(--stroke);padding-top:18px}
+.detail .actions a:last-child{margin-left:auto}
+#empty{border:1px dashed var(--stroke);padding:36px;text-align:center;border-radius:9px}
+footer{padding:30px 0 48px;font-size:13px}
+dialog{width:min(600px,94%);max-height:90dvh;border:1px solid #657d79;background:var(--surface);color:var(--ink);padding:26px;border-radius:14px}
+dialog::backdrop{background:#040a0bcb}
+dialog p{margin:13px 0}
+textarea{width:100%;min-height:210px;background:var(--bg);font:14px/1.55 var(--mono);resize:vertical;margin:12px 0}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--mint);color:#0d1e1a;padding:11px 18px;border-radius:8px;font-weight:600;z-index:2}
+#toast:empty{display:none}
+@media(max-width:950px){#states{grid-template-columns:repeat(3,1fr)}.filters{grid-template-columns:1fr 1fr}.chart{opacity:.18;right:-160px}.detail{grid-template-columns:1fr;gap:5px}}
+@media(max-width:640px){
+header>div{padding:12px 0;gap:8px}nav{gap:13px}nav a{font-size:13px}.brand{font-size:16px}.brand svg{width:24px;height:31px}
+.hero>div{padding:30px 0}.hero p{font-size:15px}.chart{opacity:.12}
+.line{gap:6px;margin:13px 0}.sync{max-width:76%;font-size:12px}
+#states{gap:6px}#states button{padding:8px 10px;flex-direction:column;gap:1px;align-items:start;font-size:12px}#states b{font-size:20px}
+.filters{gap:7px;margin-top:15px}.filters>*{padding:9px 6px;font-size:14px}.filters input,.filters #area{grid-column:1/-1}
+summary{grid-template-columns:1fr auto 14px;gap:7px;padding:14px}summary .title{grid-row:2;grid-column:1/-1}summary strong{font-size:15px}
+.status{max-width:175px;white-space:normal;font-size:12px}.id{font-size:13px}.meta{font-size:12px;gap:8px}.detail{padding:15px;font-size:14px}
+.actions button,.button{padding:10px;font-size:13px}.detail .actions a:last-child{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header><div>
+<a class="brand" href="https://github.com/Ehco/LocalExile2"><svg viewBox="0 0 36 44" aria-hidden="true"><path d="M18 2 34 15 29 33 18 42 7 33 2 15Z M18 2v40M2 15l16 18 16-18M9 21l9-13 9 13-9 6Z"/></svg> LocalExile2</a>
+<nav><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/Roadmap.md">Milestones</a><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/roadmap/START.md">Guide</a><a href="https://github.com/Ehco/LocalExile2">GitHub ↗</a></nav>
+</div></header>
+<section class="hero"><div>
+<svg class="chart" viewBox="-225 -225 450 450" fill="none" stroke="currentColor" aria-hidden="true">
+<defs><g id="ray"><path d="M0-206 9-121 0-83 -9-121Z M0-148V-11 M-22-120 0-183 22-120 M-72-174 0-112 72-174" /><circle cy="-112" r="5" fill="#daba85"/><circle cy="-152" r="2"/></g><g id="pair"><use href="#ray"/><use href="#ray" transform="rotate(45)"/></g></defs>
+<circle r="202" stroke-dasharray="1 6" stroke-width="7"/><circle r="191"/><circle r="184"/><circle r="151" stroke-dasharray="1 5"/><circle r="110"/><circle r="105"/><circle r="66" stroke="#daba85"/>
+<use href="#pair"/><use href="#pair" transform="rotate(90)"/><use href="#pair" transform="rotate(180)"/><use href="#pair" transform="rotate(270)"/>
+<path d="M-112 0 0-112 112 0 0 112Z M-79-79H79V79H-79Z M0-66 34 0 0 66 -34 0Z" stroke="#daba85"/><circle r="19" fill="#152526"/><path d="M0-12 8 0 0 12 -8 0Z" fill="#daba85"/>
+</svg>
+<div class="eyebrow">Path of Exile 2 &nbsp; / &nbsp; 1.0</div>
+<h1>Feature roadmap</h1>
+<p>Pick a task, check who’s working on it and claim it on GitHub. Each task includes the evidence, relevant files and a way to verify the result.</p>
+<div class="actions"><button id="work" class="primary">Work with AI</button><a class="button" href="https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/poe2-1.0.md">Set up &amp; test ↗</a></div>
+</div></section>
+<main>
+<div class="line"><div class="sync" id="sync" role="status">Checking main and GitHub issues…</div><button id="refresh">↻ Refresh</button></div>
+<div id="states" aria-label="Filter by status"></div>
+<div class="filters">
+<input type="search" id="search" aria-label="Search roadmap" placeholder="Search tasks, files or @owner">
+<select id="area" aria-label="Feature area"><option value="">All feature areas</option></select>
+<select id="priority" aria-label="Priority"><option value="">All priorities</option><option>P0</option><option>P1</option><option>P2</option></select>
+<select id="kind" aria-label="Type of work"><option value="">All task types</option><option>Implementation</option><option>Regression</option><option>Investigation</option><option>Live check</option></select>
+</div>
+<div class="line"><span id="results" aria-live="polite"></span><button class="plain" id="reset">Clear filters</button></div>
+<div id="list"></div><p id="empty" hidden>No matching tasks. Try another area or clear the filters.</p>
+<noscript>JavaScript is required for shared status. <a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/Roadmap.md">Read the roadmap on GitHub.</a></noscript>
+</main>
+<footer><span>Claims come from open issues. Completion requires evidence on main.</span><a href="https://github.com/Ehco/LocalExile2/issues">Issues &amp; claims ↗</a></footer>
+<dialog id="modal" aria-labelledby="headline">
+<div class="row"><h2 id="headline">Work with AI</h2><button id="close">Close</button></div>
+<p id="intro"></p><textarea readonly id="prompt" aria-label="AI prompt"></textarea>
+<div class="actions"><button class="primary" id="copy">Copy prompt</button><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/roadmap/START.md">Read the guide ↗</a></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const repo='https://github.com/Ehco/LocalExile2', api='https://api.github.com/repos/Ehco/LocalExile2';
+const dir=repo+'/blob/main/Agents/roadmap/', guide=dir+'START.md', board='https://ehco.github.io/LocalExile2/';
+const labels={all:'All tasks',available:'Available',claimed:'Claimed',review:'In review',blocked:'Blocked',done:'Verified',unknown:'Unconfirmed'};
+const groups={SAVE:'Saves & recovery',ITEM:'Items & crafting',WORLD:'World & travel',QUEST:'Campaign & quests',SKILL:'Skills & supports',COMBAT:'Combat & movement',BUILD:'Passives & ascendancy',BOSS:'Monsters & bosses',TRADE:'Vendors & stash',ATLAS:'Atlas & waystones',CLIENT:'Client & compatibility'};
+const area=t=>t.id.split('-')[0], idPattern=/^[A-Z]+-\d{2,}$/;
+let tasks=[], active=new Map(), state='all', live=false, busy=false, synced=0, timer;
+function el(tag,text,cls){
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  if(cls) node.className=cls;
+  return node;
+}
+function link(label,url,cls){
+  const a=el('a',label,cls);
+  a.href=url;
+  if(!url.startsWith('#')){a.target='_blank';a.rel='noopener noreferrer'}
+  return a;
+}
+function btn(label,fn,cls){
+  const b=el('button',label,cls); b.onclick=fn; return b;
+}
+function flash(msg){clearTimeout(timer);$('toast').textContent=msg;timer=setTimeout(()=>$('toast').textContent='',2600)}
+function dialog(title,desc,prompt){
+  $('headline').textContent=title;$('intro').textContent=desc;$('prompt').value=prompt;$('copy').textContent='Copy prompt';
+  if(!$('modal').open)$('modal').showModal();
+}
+async function copy(text){
+  try{
+    await navigator.clipboard.writeText(text);
+    if($('modal').open)$('copy').textContent='Copied ✓';else flash('Copied to clipboard');
+  }catch{
+    dialog('Copy manually','Clipboard access is unavailable. Copy the selected text.',text);$('prompt').select();
+  }
+}
+function command(t){return 'dotnet test tests/GameServer.'+t.suite+'.Tests -c Release --filter FullyQualifiedName~'+t.test}
+function starter(group=''){
+  return 'Work through the LocalExile2 PoE2 roadmap '+(group?'in the '+group+' group ':'')+'at '+guide+'. Read the latest main and AGENTS.md first. Use my signed-in GitHub account to claim one available task at a time, update only my own claim issues, and open focused, tested pull requests against Ehco/LocalExile2 main. Check for conflicts before editing. Follow the handoff and verification rules in the guide before taking another task. Skip live client work. Never merge, push to main or publish private data. Stop on conflicting claims, incomplete checks, unresolved blockers or an empty queue. Report IDs, evidence and links.';
+}
+function ticketPrompt(t){
+  return 'Review '+board+'#'+t.id+' on the latest Ehco/LocalExile2 main. Read AGENTS.md and '+guide+'. Check current claims and prerequisites with python -B scripts/dev/poe2_work.py next --id '+t.id+(t.kind==='Live check'?' --include-live':'')+'. Work only on this task, and only after confirming my claim. Ask before posting on GitHub or using a live client unless already authorized. Stop on conflicts.\n\n'+t.id+' · '+t.title+' ('+t.kind+')\nEvidence — '+t.evidence+'\nWork — '+t.task+'\nAcceptance — '+t.verify+'\nStart with '+t.files.join(', ')+'\nFocused check — '+command(t)+'\nRun all required checks from the guide. Report exact evidence and any skipped checks. Never merge or push to main.';
+}
+function status(t){
+  const tickets=active.get(t.id)||[], reviews=tickets.filter(x=>x.pr), claims=tickets.filter(x=>!x.pr);
+  const blocked=t.needs.filter(i=>!tasks.some(t=>t.id===i&&t.done));
+  const key=!live?'unknown':t.done?'done':reviews.length?'review':claims.length?'claimed':blocked.length?'blocked':'available';
+  return {key,blocked,tickets,duplicate:claims.length>1||reviews.length>1,owner:(claims[0]||reviews[0])?.owner};
+}
+function fill(t,stat,box){
+  const notes=el('div'),files=el('div');
+  for(const [label,body] of [['What we know',t.evidence],['Work to do',t.task],['How to verify',t.verify]]){
+    notes.append(el('h3',label),el('p',body));
+  }
+  if(t.needs.length){
+    const p=el('p');
+    for(const n of t.needs)p.append(link(n,'#'+n),stat.blocked.includes(n)?' · pending ':' · verified ');
+    files.append(el('h3','Prerequisites'),p);
+  }
+  if(stat.tickets.length){
+    files.append(el('h3',stat.duplicate?'Overlapping work · coordinate first':'GitHub activity'));
+    const list=el('ul');
+    for(const x of stat.tickets){
+      const item=el('li');item.append(link((x.pr?'PR ':'Claim ')+'#'+x.number+' · @'+x.owner,x.url));list.append(item);
+    }
+    files.append(list);
+  }
+  if(t.done&&live){files.append(el('h3','Verified on main'),el('p',t.proof))}
+  const ul=el('ul',undefined,'files');
+  for(const path of t.files){
+    const li=el('li');li.append(link(path,repo+'/blob/main/'+path.split('/').map(encodeURIComponent).join('/')));ul.append(li);
+  }
+  files.append(el('h3','Where to start'),ul,el('h3','Focused test'),el('code',command(t)));
+  const actions=el('div',undefined,'actions');
+  if(stat.key==='available'){
+    const url=new URL(repo+'/issues/new');
+    url.searchParams.set('title','[PoE2 claim] '+t.id);
+    url.searchParams.set('body','I am working on '+t.id+'.\n\n[Tracker]('+board+'#'+t.id+') · [Contribution guide]('+guide+')');
+    actions.append(link('Claim on GitHub ↗',url.href,'button primary'));
+  }
+  if(stat.key!=='done')actions.append(btn('Copy AI prompt',()=>copy(ticketPrompt(t))));
+  actions.append(btn('Copy link',()=>copy(board+'#'+t.id)),link('View on main ↗',dir+'tasks.json'));
+  box.append(notes,files,actions);
+}
+function card(t,s,opened){
+  const d=el('details'), head=el('summary'), title=el('div',undefined,'title'), meta=el('div',undefined,'meta');
+  d.id=t.id;
+  meta.append(el('b',t.priority,t.priority),el('span',groups[area(t)]||area(t)),el('span',t.kind));
+  title.append(el('strong',t.title),meta);
+  const text=s.duplicate?'Overlap · check issues':labels[s.key]+(s.owner&&s.key!=='done'?' · @'+s.owner:'');
+  head.append(el('span',t.id,'id'),title,el('span',text,'status '+(s.duplicate?'conflict':s.key)));
+  const box=el('div',undefined,'detail');
+  d.append(head,box);
+  const ensure=()=>{if(!box.childElementCount)fill(t,s,box)};
+  d.ontoggle=()=>{if(d.open)ensure()};
+  if(opened){ensure();d.open=true}
+  return d;
+}
+function render(target){
+  const group=$('area').value,priority=$('priority').value,kind=$('kind').value;
+  const words=$('search').value.toLowerCase().trim().split(/\s+/);
+  const open=new Set([...document.querySelectorAll('details[open]')].map(d=>d.id));
+  const filtered=tasks.map(t=>[t,status(t)]).filter(([t,s])=>{
+    const index=[t.id,t.title,t.task,t.evidence,t.verify,t.test,groups[area(t)],...t.files,...s.tickets.map(x=>'@'+x.owner+' #'+x.number)].join(' ').toLowerCase();
+    return (!group||area(t)===group)&&(!priority||t.priority===priority)&&(!kind||t.kind===kind)&&words.every(w=>index.includes(w));
+  });
+  if(!live)state='all';
+  $('states').replaceChildren(...Object.keys(labels).slice(0,6).map(k=>{
+    const n=k==='all'?filtered.length:filtered.filter(([,s])=>s.key===k).length;
+    const b=btn(labels[k],()=>{state=k;unpin();render()});
+    b.append(el('b',live||k==='all'?n:'–'));b.disabled=!live&&k!=='all';b.setAttribute('aria-pressed',state===k);return b;
+  }));
+  const shown=filtered.filter(([,s])=>state==='all'||state===s.key);
+  shown.sort(([a],[b])=>(live && Number(a.done)-Number(b.done))||a.priority.localeCompare(b.priority));
+  $('list').replaceChildren(...shown.map(([t,s])=>card(t,s,t.id===target||open.has(t.id))));
+  $('results').textContent=shown.length+' of '+tasks.length+' tasks · highest priority first';
+  $('empty').hidden=shown.length>0;
+  if(target&&$(target))$(target).scrollIntoView({block:'start'});
+}
+function unpin(){if(location.hash)history.replaceState(null,'',location.pathname+location.search)}
+function reset(){state='all';for(const name of ['area','priority','kind','search'])$(name).value=''}
+function jump(){
+  reset();const id=location.hash.slice(1).toUpperCase();
+  if([...$('area').options].some(o=>o.value===id))$('area').value=id;
+  render(idPattern.test(id)?id:null);
+}
+async function json(url,headers={}){
+  const r=await fetch(url,{headers,cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(14000)});
+  if(!r.ok)throw Error('GitHub '+r.status);
+  return r.json();
+}
+function validate(rows){
+  if(!Array.isArray(rows)||!rows.length)throw Error('Missing tasks');
+  const ids=new Set();
+  for(const t of rows){
+    if(!idPattern.test(t.id)||ids.has(t.id)||!Array.isArray(t.files)||!t.files.length||!Array.isArray(t.needs)||
+      !['Gateway','Core','Data'].includes(t.suite)||!/^[a-zA-Z_]\w*$/.test(t.test)||!['P0','P1','P2'].includes(t.priority)||
+      !['Implementation','Regression','Investigation','Live check'].includes(t.kind)||typeof t.done!=='boolean'||typeof t.proof!=='string'||!!t.proof.trim()!==t.done||
+      ![t.title,t.task,t.evidence,t.verify,...t.files].every(v=>typeof v==='string'&&v.trim()))throw Error('Invalid task');
+    ids.add(t.id);
+  }
+  while(ids.size){
+    const ready=rows.filter(t=>ids.has(t.id)&&t.needs.every(n=>rows.some(r=>r.id===n)&&!ids.has(n)));
+    if(!ready.length)throw Error('Invalid prerequisites');
+    ready.forEach(t=>ids.delete(t.id));
+  }
+  return rows;
+}
+async function activity(){
+  const found=new Map(), seen=new Set();
+  for(let page=1;page<=100;page++){
+    const batch=await json(api+'/issues?state=open&sort=created&direction=asc&per_page=100&page='+page);
+    if(!Array.isArray(batch))throw Error('Missing issues');
+    for(const x of batch){
+      if(x.state!=='open')continue;
+      if(!Number.isSafeInteger(x.number)||x.number<1||seen.has(x.number)||typeof x.title!=='string')throw Error('Invalid issue page');
+      seen.add(x.number);
+      const pr='pull_request' in x;
+      const ids=pr?x.title.toUpperCase().match(/\b[A-Z]+-\d{2,}\b/g):x.title.match(/^\[PoE2 claim\]\s+(\b[A-Z]+-\d{2,}\b)/i)?.slice(1);
+      for(const raw of new Set(ids||[])){
+        const id=raw.toUpperCase();
+        if(!found.has(id))found.set(id,[]);
+        found.get(id).push({pr,number:x.number,owner:x.user?.login||'unknown',url:repo+(pr?'/pull/':'/issues/')+x.number});
+      }
+    }
+    if(batch.length<100){
+      for(const items of found.values())items.sort((a,b)=>a.number-b.number);
+      return found;
+    }
+  }
+  throw Error('Incomplete issues');
+}
+async function sync(){
+  if(busy)return;
+  busy=true;$('refresh').disabled=true;$('sync').textContent='Checking main and GitHub issues…';
+  const first=!tasks.length;
+  try{
+    tasks=validate(await json(api+'/contents/Agents/roadmap/tasks.json?ref=main',{Accept:'application/vnd.github.raw+json'}));
+    active=await activity();live=true;synced=Date.now();
+    $('sync').textContent='Synced with GitHub at '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · Submit the issue to claim, then refresh.';
+  }catch{
+    live=false;active.clear();
+    if(!tasks.length)for(const url of ['https://raw.githubusercontent.com/Ehco/LocalExile2/main/Agents/roadmap/tasks.json','./tasks.json','../tasks.json']){
+      try{tasks=validate(await json(url));break}catch{}
+    }
+    $('sync').textContent=tasks.length?'Read-only copy · GitHub status unavailable. Claims are disabled until refresh.':'Could not load the roadmap. Retry or use Milestones on GitHub.';
+  }finally{
+    $('sync').classList.toggle('live',live);busy=false;$('refresh').disabled=false;
+    const selected=$('area').value;
+    $('area').replaceChildren(new Option('All feature areas',''),...[...new Set(tasks.map(area))].map(g=>new Option(groups[g]||g,g)));
+    $('area').value=selected;
+    if(first)jump();else render();
+    if(!tasks.length){$('empty').hidden=true;$('results').textContent='Waiting for roadmap data'}
+  }
+}
+$('work').onclick=()=>dialog('Work with AI','This prompt authorizes public claims and pull requests for '+($('area').value?groups[$('area').value]:'all feature areas')+'. Other filters do not limit the queue. For one task, expand its row and copy its prompt.',starter($('area').value));
+$('copy').onclick=()=>copy($('prompt').value);
+$('close').onclick=()=>$('modal').close();
+$('refresh').onclick=sync;
+$('reset').onclick=()=>{unpin();reset();render()};
+for(const name of ['area','priority','kind','search'])$(name).oninput=()=>{unpin();render()};
+addEventListener('hashchange',jump);
+addEventListener('focus',()=>{if(Date.now()-synced>10000)sync()});
+setInterval(()=>{if(!document.hidden)sync()},180000);
+sync();
+</script>
+</body>
+</html>

@@ -42,18 +42,16 @@ public class ClientLayoutDetectionTests
     }
 
     [Fact]
-    public void Both_layouts_fit_the_modern_image_but_the_specific_PoE2_one_wins()
+    public void Only_the_matching_PoE2_layout_is_available()
     {
         BigInteger clientStaticPrivate = BigInteger.Pow(2, 267) + 12345;   // short exponent, 268 bits
         byte[] serverStaticPublic = RandomStaticPublic();
         byte[] image = ModernPoe2Image(serverStaticPublic, clientStaticPrivate, out _, out _);
 
-        // the tie that caused the bad patch: PoE1's looser test also passes here
         Assert.True(ClientLayout.Poe2_055f.Fits(image, SpkiOffset));
-        Assert.True(ClientLayout.Poe1_3293b.Fits(image, SpkiOffset));
 
         var fits = ClientImage.DetectAll(image);
-        Assert.Equal([ClientLayout.Poe2_055f, ClientLayout.Poe1_3293b], fits);
+        Assert.Equal([ClientLayout.Poe2_055f], fits);
         Assert.Same(ClientLayout.Poe2_055f, fits[0]);
         Assert.Same(ClientLayout.Poe2_055f, ClientImage.Load(image).Layout);
 
@@ -92,7 +90,7 @@ public class ClientLayoutDetectionTests
     {
         byte[] image = ModernPoe2Image(RandomStaticPublic(), BigInteger.Pow(2, 267) + 1, out _, out _);
 
-        Assert.Same(ClientLayout.Poe1_3293b, ClientImage.Load(image, "PoE1 3.29.3b").Layout);
+        Assert.Throws<FormatException>(() => ClientImage.Load(image, "PoE1 3.29.3b"));
         Assert.Same(ClientLayout.Poe2_055f, ClientImage.Load(image, "poe2 0.5.5f").Layout);
         Assert.Same(ClientLayout.Poe2_055f, ClientImage.Load(image, "PoE2055f").Layout);
         var ex = Assert.Throws<FormatException>(() => ClientImage.Load(image, "PoE2 0.5.9z"));

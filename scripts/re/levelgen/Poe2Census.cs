@@ -30,7 +30,7 @@ static class Poe2Census
             if (data is null) continue;
             int version = BitConverter.ToInt32(data, 0);
             string result;
-            try { result = TileWalk.Parse(data, poe2: true) is null ? "null" : "ok"; }
+            try { result = TileWalk.Parse(data) is null ? "null" : "ok"; }
             catch (Exception e) { result = e.Message; if (shown++ < 15) Console.WriteLine($"{p} v{version}: {e.Message}"); }
             string k = $"v{version} {result}";
             counts[k] = counts.GetValueOrDefault(k) + 1;

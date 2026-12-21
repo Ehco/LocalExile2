@@ -16,7 +16,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort DestinationHash16, int? Index = null, float Rotation = 0,
     string? Model = null, (int X, int Y)? InAreaTarget = null)
 {
-    public const string MetadataPath = AreaTransitionObject.MetadataPath;
+    public const string MetadataPath = "Metadata/MiscellaneousObjects/AreaTransition";
 
     public byte[] Blob()
     {

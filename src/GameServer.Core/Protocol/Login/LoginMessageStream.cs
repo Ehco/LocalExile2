@@ -8,7 +8,7 @@ namespace GameServer.Core.Protocol.Login;
 /// id or malformed field the stream cannot be resynchronized (no length prefix): <see cref="Desynced"/> is set and
 /// later bytes collect in <see cref="Undecoded"/> without being parsed.
 /// </summary>
-public sealed class LoginMessageStream(LoginDirection incoming, LoginDialect dialect = LoginDialect.Poe1)
+public sealed class LoginMessageStream(LoginDirection incoming, LoginDialect dialect)
 {
     private readonly List<byte> _pending = [];
 

@@ -53,10 +53,7 @@ public class LoginBuildPoe2Tests
         var request = new U32Message(0x18, 7);
         Check(Up, request, Convert.FromHexString("001A00000007"));
         Check(Up, request, Convert.FromHexString("001800000007"), LoginDialect.Poe2);
-        Check(Up, new EmptyMessage(0x18), Convert.FromHexString("0018"), LoginDialect.Poe1);
-        Assert.Equal("0018", Convert.ToHexString(LoginMessage.Encode(new EmptyMessage(0x18))));
-        Check(Down, new U16Message(0x0d, 9), Convert.FromHexString("000D0009"), LoginDialect.Poe1);
-        Check(Up, new WStringU8Message(0x0c, "Bob", 0), Convert.FromHexString("000C0003426F6200"), LoginDialect.Poe1);
+        Assert.Equal(LoginMessage.Encode(request, LoginDialect.Poe2), LoginMessage.Encode(request));
     }
 
     [Fact]

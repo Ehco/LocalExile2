@@ -38,7 +38,7 @@ partial class Program
         }
         var random = new Random(HashCode.Combine(hash, seed, instance));
         int w = 0, h = 0, cells = 0;
-        if (walkable is not null && AreaLayouts.LoadCells(id, seed, out w, out h) is { } grid) cells = grid.Count(c => c >= 1);
+        if (walkable is not null && Poe2Walkmap.LoadCells(id, seed, out w, out h) is { } grid) cells = grid.Count(c => c >= 1);
         var notes = new List<string>();
         var chests = Poe2Chests.InArea(id, objects, table, walkable, w, h, cells, clear, random, rooms, taken, notes,
             scatter: Poe2ChestScatter && cells > 0);

@@ -3,11 +3,14 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Protocol;
 
 /// <summary>
-/// PoE2 uses the 1.0 profile by default (Steam builds 27347227 and 27353744).
+/// PoE2 uses the 1.0 profile by default.
 /// Game_POE2_BUILD=0.5.5 explicitly selects the archived protocol for compatibility testing.
 /// </summary>
 public static class Poe2Build
 {
+    public static bool AcceptsClient(string? client) =>
+        string.IsNullOrWhiteSpace(client) || client.Trim().Equals("poe2", StringComparison.OrdinalIgnoreCase);
+
     public static readonly bool Is100 = SelectProfile(Environment.GetEnvironmentVariable("Game_POE2_BUILD"));
 
     internal static bool SelectProfile(string? value) => value?.Trim() switch
@@ -17,7 +20,7 @@ public static class Poe2Build
         _ => throw new ArgumentException("Unknown Game_POE2_BUILD. Use 1.0 or 0.5.5.")
     };
 
-    /// <summary>Selected once per PoE2 connection. PoE1 connections always use their own dialect.</summary>
+    /// <summary>Selected once per PoE2 connection.</summary>
     public static LoginDialect Login => Is100 ? LoginDialect.Poe2V100 : LoginDialect.Poe2;
 
     /// <summary>1.0.0 inserted two login ids between 0x05 and 0x0b: every later id is 2 higher (0x13 → 0x15,

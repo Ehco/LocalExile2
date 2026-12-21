@@ -120,7 +120,6 @@ public sealed class Poe2Uniques
         var nested = new Item(ReflectionGemHash, type?.Components ?? ["Base", "SkillGem", "Quality", "Sockets"],
             type?.VisualIdentity ?? 0)
         {
-            Poe2 = true,
             GemExperience = gem?.ItemExperience(ReflectionLevel) ?? Poe2Gems.RegularExperience[ReflectionLevel - 1],
             Sockets = [.. Enumerable.Repeat(new ItemSocket(SocketColour.White), 5)],
         };

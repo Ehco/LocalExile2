@@ -6,8 +6,8 @@ using GgDump;
 
 namespace LevelGenTool;
 
-/// <summary>`lg.ps1 poe2 …`: the PoE1 generator port run on PoE2's game files (the Steam install's loose
-/// Bundles2/*.bundle.bin, no Content.ggpk) and compared with the PoE2 walk-map captures
+/// <summary>`lg.ps1 poe2 …`: generate from PoE2's loose Steam files
+/// Bundles2/*.bundle.bin and compare against PoE2 walk-map captures
 /// (data/walkability/&lt;area&gt;_seed&lt;seed&gt;.bin / .json / .objects.json, scripts/walkmaps/poe2_walkmap.py).
 /// LEVELGEN_POE2_BUNDLES overrides the Bundles2 folder, LEVELGEN_POE2_CAPTURES the captures' folder (a git worktree has
 /// no data/ of its own) and LEVELGEN_OOZ the Node Oodle worker (Tools/ooz/ooz_worker.mjs, which needs npm ci).</summary>
@@ -23,7 +23,7 @@ static class Poe2
     static string Captures => Environment.GetEnvironmentVariable("LEVELGEN_POE2_CAPTURES") is { Length: > 0 } c ? c
         : Path.Combine(Shared.Root(), "data", "walkability");
 
-    /// <summary>PoE2's game files, opened on first use and kept (the server keeps them across commands).</summary>
+    /// <summary>PoE2's game files, opened on first use and kept for this command.</summary>
     public static Poe2Files Open()
     {
         if (_fs is not null && _fs.Dir == Bundles) return _fs;
@@ -39,7 +39,7 @@ static class Poe2
         bool noWiggle = Environment.GetEnvironmentVariable("LEVELGEN_POE2_NOWIGGLE") is { Length: > 0 };
         if (_files is not null && _filesNoWiggle == noWiggle) return _files;
         _filesNoWiggle = noWiggle;
-        return _files = new TerrainCache(noWiggle ? p => NoWiggle(p, fs.Read(p)) : fs.Read) { Poe2 = true };
+        return _files = new TerrainCache(noWiggle ? p => NoWiggle(p, fs.Read(p)) : fs.Read);
     }
 
     static bool _filesNoWiggle;
@@ -391,7 +391,7 @@ static class Poe2
             Console.WriteLine($"  +0x{i:x3}: {Convert.ToHexString(bytes.AsSpan(i, Math.Min(16, bytes.Length - i)))}");
     }
 
-    /// <summary>The area's row and a seeded generator with its draw logs (PoE1's and <see cref="LevelRandom.Poe2Log"/>),
+    /// <summary>The area's row and a seeded generator with its draw logs (<see cref="LevelRandom.Log"/> and <see cref="LevelRandom.Poe2Log"/>),
     /// after the diagnostic switches: LEVELGEN_POE2_SKIP=n (n <c>Next(0xffffffff)</c> before the generation, a stand-in
     /// for draws PoE2 makes that the port does not), LEVELGEN_POE2_TOPOLOGY=&lt;regex&gt; (only the topologies whose graph
     /// matches), LEVELGEN_POE2_ORIENTATION=c (every topology allows only orientation c). The draws after a switch are not
@@ -462,8 +462,6 @@ static class Poe2
         try
         {
             var w = Walkability.Build(grid, t => files.Walk(t.Path));
-            // LEVELGEN_POE1_COLLISION=1: PoE1's doodad collision stamp instead of PoE2's (for comparison).
-            w.Poe2Collision = area.Poe2 && Environment.GetEnvironmentVariable("LEVELGEN_POE1_COLLISION") is null;
             var dn = new List<string>();
             int doodads = 0;
             if (Environment.GetEnvironmentVariable("LEVELGEN_NODOODADS") is null)
@@ -611,13 +609,12 @@ sealed class Poe2Files
 /// PoE2 columns, checked on the 0.5.x tables): what <see cref="AreaInfo"/> needs.</summary>
 static class Poe2Area
 {
-    /// <summary>The topology variant of a plain load (PoE1's 60): the variant of most Topologies rows.</summary>
+    /// <summary>The selected PoE2 build's default topology variant.</summary>
     public static int DefaultVariant => AreaInfo.Poe2DefaultVariant;
 
     public static RawDat Table(Func<string, byte[]?> read, string name) =>
         new(read($"Data/Balance/{name}.datc64") ?? read($"Data/{name}.datc64") ?? throw new FileNotFoundException($"Data/Balance/{name}.datc64"));
 
-    /// <summary><see cref="AreaInfo.LoadPoe2"/> (PoE2 offsets, <see cref="AreaInfo.Poe2"/> set, so the generator takes its
-    /// PoE2 paths) with the sub-area lookups and the level from the row (+0x26) unless given.</summary>
+    /// <summary>Read sub-area lookups and use the area's level at +0x26 unless supplied.</summary>
     public static AreaInfo Load(Func<string, byte[]?> read, string areaId, int level = 0) => Poe2Level.LoadArea(read, areaId, level);
 }

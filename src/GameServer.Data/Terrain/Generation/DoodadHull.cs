@@ -82,43 +82,6 @@ public readonly record struct PlacedDoodad(string Model, int X, int Y, float Ang
 
 public sealed partial class Walkability
 {
-    /// <summary><c>0x141d876e0</c>: a doodad's collision. The walk grid takes its walk shapes, then both grids its
-    /// projectile shapes (<c>0x141d91100</c>: each point turned by the angle — x mirrored first when mirrored — and
-    /// scaled; triangles rasterised at 1/16 cell, <c>0x141d99da0</c>; circles as the cells within the radius).</summary>
-    public void Stamp(DoodadHull hull, PlacedDoodad d)
-    {
-        if (Poe2Collision)
-        {
-            StampPoe2(hull, d);
-            return;
-        }
-        foreach (var (grid, shapes) in new[] { (0, 0), (0, 1), (1, 1) })
-            foreach (var section in hull.Sections)
-            {
-                float c = MathF.Cos(d.Angle) * d.Scale, s = MathF.Sin(d.Angle) * d.Scale;
-                float xx = d.Mirrored ? -c : c, yx = -s, xy = d.Mirrored ? -s : s, yy = c;
-                (float, float) Turn(float x, float y) => (x * xx + y * yx, x * xy + y * yy);
-                int swap = d.Mirrored ? 1 : 0;
-                foreach (var t in section.Triangles[shapes])
-                {
-                    var a = Turn(t[0], t[1]);
-                    var b = Turn(t[2 + 2 * swap], t[3 + 2 * swap]);
-                    var e = Turn(t[4 - 2 * swap], t[5 - 2 * swap]);
-                    Triangle(a, b, e, (x, y) => Block(grid, d.X + x, d.Y + y));
-                }
-                foreach (var (cx, cy, r) in section.Circles[shapes])
-                {
-                    var (px, py) = Turn(cx, cy);
-                    float radius = d.Scale * r;
-                    int ox = (int)MathF.Floor(px + 0.5f), oy = (int)MathF.Floor(py + 0.5f);
-                    int extent = (int)MathF.Floor(radius + 0.5f), squared = (int)MathF.Floor(radius * radius + 0.5f);
-                    for (int dy = -extent; dy <= extent; dy++)
-                        for (int dx = -extent; dx <= extent; dx++)
-                            if (dx * dx + dy * dy < squared) Block(grid, d.X + ox + dx, d.Y + oy + dy);
-                }
-            }
-    }
-
     /// <summary><c>0x141d99da0</c>: the cells a triangle covers, in 1/16 cells with a top-left rule (cell (x, y) is the
     /// sample at 16·x, 16·y), the corners put in counter-clockwise order first.</summary>
     static void Triangle((float X, float Y) p1, (float X, float Y) p2, (float X, float Y) p3, Action<int, int> cell)
@@ -155,13 +118,8 @@ public sealed partial class Walkability
         }
     }
 
-    /// <summary>The PoE2 client's doodad collision (Steam build 26744644; Agents/docs/re/011-level-generation.md §6c).</summary>
-    public bool Poe2Collision { get; set; }
-
-    /// <summary>The PoE2 stamp <c>0x141d1d650</c>: each grid takes both layers' shapes (walk and projectile, grid 1 the
-    /// walk shapes too), turned and scaled as in PoE1 (<c>0x141d26270</c> triangles, <c>0x141d264f0</c> circles). The
-    /// falloff is no longer the blocked cells' Chebyshev ring but the shape's own distance, every write taking the lower
-    /// value (5 counts as above all):
+    /// <summary>PoE2 collision (<c>0x141d1d650</c>) applies walk and projectile shapes to both grids.
+    /// Each cell takes the lower distance to the shape, with 5 representing an open cell.
     /// <list type="bullet">
     /// <item>A triangle (<c>0x141d1dd60</c>; skipped when two corners are equal): its cells (<c>0x141d2a3d0</c>, the
     /// rasteriser of <see cref="Triangle"/>) become 0. Each corner's cell (the corner truncated) becomes 0, the cells
@@ -171,7 +129,7 @@ public sealed partial class Walkability
     /// <item>A circle: around its rounded centre, the cells with dx² + dy² &lt; round((r + 4)²) take
     /// ceil(distance from the true centre − r) (<c>0x141d1e400</c>; ≤ 0 blocks).</item>
     /// </list></summary>
-    void StampPoe2(DoodadHull hull, PlacedDoodad d)
+    public void Stamp(DoodadHull hull, PlacedDoodad d)
     {
         float angle = hull.DisableRotation ? 0 : d.Angle;
         float c = MathF.Cos(angle) * d.Scale, s = MathF.Sin(angle) * d.Scale;
@@ -258,19 +216,5 @@ public sealed partial class Walkability
         if (value <= 0) { layer[i] = 0; return; }
         int current = layer[i] == 5 ? 0xff : layer[i];
         if (value < current) layer[i] = (byte)Math.Min(value, 15);
-    }
-
-    /// <summary><c>0x141d87da0</c>: a cell of grid 0 (walk) or 1 (projectiles) that is not blocked yet becomes 0, and
-    /// the cells within 4 of it (Chebyshev) take their distance when lower.</summary>
-    void Block(int grid, int x, int y)
-    {
-        var layer = grid == 0 ? Walk : Projectile;
-        if (x < 0 || y < 0 || x >= Width || y >= Height || layer[y * Width + x] == 0) return;
-        for (int ny = Math.Max(0, y - 4); ny < Math.Min(Height, y + 5); ny++)
-            for (int nx = Math.Max(0, x - 4); nx < Math.Min(Width, x + 5); nx++)
-            {
-                int i = ny * Width + nx;
-                layer[i] = Math.Min(layer[i], (byte)Math.Max(Math.Abs(nx - x), Math.Abs(ny - y)));
-            }
     }
 }

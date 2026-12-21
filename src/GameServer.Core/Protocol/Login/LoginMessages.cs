@@ -18,7 +18,7 @@ public interface ILoginMessage
 
 public static class LoginMessage
 {
-    public static byte[] Encode(ILoginMessage m) => Encode(m, LoginDialect.Poe1);
+    public static byte[] Encode(ILoginMessage m) => Encode(m, LoginDialect.Poe2);
 
     public static byte[] Encode(ILoginMessage m, LoginDialect dialect)
     {
@@ -28,20 +28,20 @@ public static class LoginMessage
     }
 }
 
-/// <summary>Messages with no fields: S→C 0x01; C→S 0x01, 0x18, 0x19, 0x21, 0x23, 0x39.</summary>
+/// <summary>Messages with no fields: S→C 0x01; C→S 0x01, 0x19, 0x21, 0x23, 0x39.</summary>
 public sealed record EmptyMessage(ushort MessageId) : ILoginMessage
 {
     public void WriteFields(LoginWriter w) { }
 }
 
-/// <summary>One u16 (class 0x1435bf7e8, 0x141f92870/0x141f928d0): S→C 0x0b, 0x0d, 0x0f, 0x17 (disconnect reason), 0x1e, 0x44.</summary>
+/// <summary>One u16 (class 0x1435bf7e8, 0x141f92870/0x141f928d0): S→C 0x0b, 0x17 (disconnect reason), 0x1e, 0x44.</summary>
 public sealed record U16Message(ushort MessageId, ushort Value) : ILoginMessage
 {
     public void WriteFields(LoginWriter w) => w.U16(Value);
     internal static U16Message Read(ushort id, ref LoginReader r) => new(id, r.U16());
 }
 
-/// <summary>One u32 (class 0x14316c420, 0x140912ff0/0x140913050): S→C 0x1f, 0x20. Also C→S 0x46 (sender 0x140d14690).</summary>
+/// <summary>One u32 (class 0x14316c420, 0x140912ff0/0x140913050): S→C 0x1f, 0x20. Also C→S 0x18 and 0x46 (sender 0x140d14690).</summary>
 public sealed record U32Message(ushort MessageId, uint Value) : ILoginMessage
 {
     public void WriteFields(LoginWriter w) => w.U32(Value);
@@ -62,7 +62,7 @@ public sealed record WStringMessage(ushort MessageId, string Text) : ILoginMessa
     internal static WStringMessage Read(ushort id, ref LoginReader r) => new(id, r.WStr());
 }
 
-/// <summary>Wide string + u8 (class 0x1435bfcd8, 0x141f950c0/0x141f95140): C→S 0x0c, 0x2a, 0x2b. The byte is the realm byte | 0x40 for 0x2a/0x2b.</summary>
+/// <summary>Wide string + u8 (class 0x1435bfcd8, 0x141f950c0/0x141f95140): C→S 0x2a, 0x2b. The byte is the realm byte | 0x40 for 0x2a/0x2b.</summary>
 public sealed record WStringU8Message(ushort MessageId, string Text, byte Value) : ILoginMessage
 {
     public void WriteFields(LoginWriter w) => w.WStr(Text).U8(Value);
@@ -70,77 +70,6 @@ public sealed record WStringU8Message(ushort MessageId, string Text, byte Value)
 }
 
 // ---------------------------------------------------------------- server → client
-
-/// <summary>S→C 0x04 (vtable 0x1435dbac8, write 0x14219b140, read 0x14219b230). Result 0 moves the client to state 3 (logged in).</summary>
-public sealed record LoginResult(ushort Result, string AccountName, byte[] Digest, byte Flags0, byte Flags1, byte[] Data) : ILoginMessage
-{
-    public const ushort Id = 0x04;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U16(Result).WStr(AccountName).Fixed(Digest, 32).U8(Flags0).U8(Flags1).Blob(Data);
-    internal static LoginResult Read(ushort id, ref LoginReader r) => new(r.U16(), r.WStr(), r.Fixed(32), r.U8(), r.U8(), r.Blob());
-}
-
-/// <summary>S→C 0x11 (vtable 0x1435dba88, 0x14219b5a0/0x14219b610): u8 + u16-length blob, parsed by the client into 17 records of 0x80 bytes (0x14213d060).</summary>
-public sealed record Blob11(byte Kind, byte[] Data) : ILoginMessage
-{
-    public const ushort Id = 0x11;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U8(Kind).Blob(Data);
-    internal static Blob11 Read(ushort id, ref LoginReader r) => new(r.U8(), r.Blob());
-}
-
-/// <summary>S→C 0x13 (vtable 0x1435dbae8, 0x14219b850/0x14219b8d0): the answer to C→S 0x12 (create character). The
-/// create screen's listener (0x140cf8010 at +0xa10) treats 0 as done ("character_creation_done") and goes back to the
-/// character list. When the flag is set the client posts to /api/tracking-conversions/.</summary>
-public sealed record CreateCharacterResult(ushort Result, bool Tracking) : ILoginMessage
-{
-    public const ushort Id = 0x13;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U16(Result).Bool(Tracking);
-    internal static CreateCharacterResult Read(ushort id, ref LoginReader r) => new(r.U16(), r.Bool());
-}
-
-/// <summary>
-/// S→C 0x14 (vtable 0x1435dba08, 0x14219b9c0/0x14219bb20): instance (game server) assignment. AreaHash is looked up in
-/// the area table ("Area reported by instance does not exist. Hash was: ").
-/// </summary>
-public sealed record InstanceInfo(string Host, ushort U16_30, uint U32_34, ushort AreaHash, uint U32_38, byte[] Key64, byte[] Data8, byte U8_86) : ILoginMessage
-{
-    public const ushort Id = 0x14;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) =>
-        w.Str(Host).U16(U16_30).U32(U32_34).U16(AreaHash).U32(U32_38).Fixed(Key64, 64).Fixed(Data8, 8).U8(U8_86);
-    internal static InstanceInfo Read(ushort id, ref LoginReader r) =>
-        new(r.Str(), r.U16(), r.U32(), r.U16(), r.U32(), r.Fixed(64), r.Fixed(8), r.U8());
-}
-
-/// <summary>Element of S→C 0x15 (0x50-byte struct, 0x142507200/0x142507480). Wire order differs from struct order.</summary>
-public sealed record ListEntry15(string Name, string Text, byte B49, byte B4d, byte B48, uint U40, byte B4a, ushort U44, ushort U46, byte B4b, byte B4c)
-{
-    internal void Write(LoginWriter w) => w.WStr(Name).WStr(Text).U8(B49).U8(B4d).U8(B48).U32(U40).U8(B4a).U16(U44).U16(U46).U8(B4b).U8(B4c);
-    internal static ListEntry15 Read(ref LoginReader r) =>
-        new(r.WStr(), r.WStr(), r.U8(), r.U8(), r.U8(), r.U32(), r.U8(), r.U16(), r.U16(), r.U8(), r.U8());
-}
-
-/// <summary>S→C 0x15 (vtable 0x1435dba48, 0x14219b3f0/0x14219b490): u8 count + entries, two bytes, then a blob parsed like 0x11.</summary>
-public sealed record List15(IReadOnlyList<ListEntry15> Entries, byte B28, byte B29, byte[] Data) : ILoginMessage
-{
-    public const ushort Id = 0x15;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w)
-    {
-        w.U8(checked((byte)Entries.Count));
-        foreach (var e in Entries) e.Write(w);
-        w.U8(B28).U8(B29).Blob(Data);
-    }
-    internal static List15 Read(ushort id, ref LoginReader r)
-    {
-        int n = r.U8();
-        var list = new List<ListEntry15>(n);
-        for (int i = 0; i < n && !r.Short; i++) list.Add(ListEntry15.Read(ref r));
-        return new(list, r.U8(), r.U8(), r.Blob());
-    }
-}
 
 /// <summary>
 /// A league: element of S→C 0x1a / 0x1b (0xe8-byte struct, read by 0x1424ed2c0, constructed by 0x1408befd0). Static
@@ -199,31 +128,6 @@ public sealed record LeaguesWithProgress(ushort Result, IReadOnlyList<LeagueEntr
     internal static LeaguesWithProgress Read(ushort id, ref LoginReader r) => new(r.U16(), LeagueEntry.ReadList(ref r));
 }
 
-/// <summary>
-/// S→C 0x1b (vtable 0x1435dba28, 0x14219bd20/0x14219bdb0): the league list (login+0xe88), which the character screen
-/// copies (0x140d12590) and the create-character screen offers; with no leagues its Create button stays disabled
-/// (0x140cf97a0). ServerTime is a raw little-endian i64 (the client stores it minus _time64). Flags bit 0 → +0x30, bit 1
-/// → +0x31 (append to the existing list instead of replacing).
-/// </summary>
-public sealed record LeagueList(long ServerTime, IReadOnlyList<LeagueEntry> Leagues, bool Flag0, bool Append) : ILoginMessage
-{
-    public const ushort Id = 0x1b;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w)
-    {
-        w.RawU64((ulong)ServerTime);
-        LeagueEntry.WriteList(w, Leagues);
-        w.U8((byte)((Flag0 ? 1 : 0) | (Append ? 2 : 0)));
-    }
-    internal static LeagueList Read(ushort id, ref LoginReader r)
-    {
-        long t = (long)r.RawU64();
-        var list = LeagueEntry.ReadList(ref r);
-        byte f = r.U8();
-        return new(t, list, (f & 1) != 0, (f & 2) != 0);
-    }
-}
-
 /// <summary>S→C 0x3c (vtable 0x1435bf8a8, 0x141f926a0/0x141f92720): two u32; the second is stored at +0xe60.</summary>
 public sealed record TwoU32(uint A, uint B) : ILoginMessage
 {
@@ -231,15 +135,6 @@ public sealed record TwoU32(uint A, uint B) : ILoginMessage
     public ushort MessageId => Id;
     public void WriteFields(LoginWriter w) => w.U32(A).U32(B);
     internal static TwoU32 Read(ushort id, ref LoginReader r) => new(r.U32(), r.U32());
-}
-
-/// <summary>S→C 0x3e (vtable 0x1435dba68, 0x141f95fa0/0x14219bef0): u16 + bool.</summary>
-public sealed record U16Bool(ushort Value, bool Flag) : ILoginMessage
-{
-    public const ushort Id = 0x3e;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U16(Value).Bool(Flag);
-    internal static U16Bool Read(ushort id, ref LoginReader r) => new(r.U16(), r.Bool());
 }
 
 /// <summary>S→C 0x41 (vtable 0x1435c01b8, 0x141f9f890/0x141f9f920): one narrow string.</summary>
@@ -286,7 +181,7 @@ public sealed record StringList47(uint A, ushort B, IReadOnlyList<string> Items)
 /// Version is 2. MachineIdA comes from 0x14213e970 and MachineIdB from 0x14299b130 (32-byte client identifiers),
 /// PasswordDigest is 32 bytes (the client hashes passwords with SHA-256 over UTF-16LE, 0x140e23290). Realm is the
 /// realm byte (0x143a6002c) | 0x40. Flag94 requests Remember Password; Flag95 means PasswordDigest
-/// carries the previously returned LoginResult.Digest saved credential rather than a password hash.
+/// carries the previously returned LoginResultPoe2.Digest saved credential.
 /// </summary>
 public sealed record AccountLogin(uint Version, string Account, byte[] MachineIdA, byte[] PasswordDigest, byte[] MachineIdB,
     bool Flag94, bool Flag95, byte Realm, byte B97) : ILoginMessage
@@ -298,15 +193,6 @@ public sealed record AccountLogin(uint Version, string Account, byte[] MachineId
          .Bool(Flag94).Bool(Flag95).U8(Realm).U8(B97);
     internal static AccountLogin Read(ushort id, ref LoginReader r) =>
         new(r.U32(), r.Str(), r.Fixed(32), r.Fixed(32), r.Fixed(32), r.Bool(), r.Bool(), r.U8(), r.U8());
-}
-
-/// <summary>C→S 0x05 (vtable 0x1435d8b30, 0x14213c1c0/0x14213c290, sender 0x14213eda0): login with a binary token.</summary>
-public sealed record TokenLogin(byte Realm, byte[] MachineIdB, byte[] MachineIdA, byte B69, byte[] Token) : ILoginMessage
-{
-    public const ushort Id = 0x05;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U8(Realm).Fixed(MachineIdB, 32).Fixed(MachineIdA, 32).U8(B69).Blob(Token);
-    internal static TokenLogin Read(ushort id, ref LoginReader r) => new(r.U8(), r.Fixed(32), r.Fixed(32), r.U8(), r.Blob());
 }
 
 /// <summary>C→S 0x06 / 0x07 (vtable 0x1435d8ae8, 0x14213bf60/0x14213c050, senders 0x14213eba0 / 0x14213ef90): login with a string ticket.</summary>
@@ -332,27 +218,6 @@ public sealed record TwoDigests(byte[] DigestA, byte[] DigestB) : ILoginMessage
     public ushort MessageId => Id;
     public void WriteFields(LoginWriter w) => w.Fixed(DigestA, 32).Fixed(DigestB, 32);
     internal static TwoDigests Read(ushort id, ref LoginReader r) => new(r.Fixed(32), r.Fixed(32));
-}
-
-/// <summary>C→S 0x0e (vtable 0x1435c0898, 0x141f92c90/0x141f92d10, sender 0x1421406f0): realm byte + u32.</summary>
-public sealed record U8U32(byte Realm, uint Value) : ILoginMessage
-{
-    public const ushort Id = 0x0e;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.U8(Realm).U32(Value);
-    internal static U8U32 Read(ushort id, ref LoginReader r) => new(r.U8(), r.U32());
-}
-
-/// <summary>C→S 0x12 (vtable 0x1435d8b10, 0x14213cb50/0x14213cc30, sender 0x142140490, called by the create screen's
-/// 0x140cf5ef0): create a character. Name is the name box, League the chosen <see cref="LeagueEntry.Name"/>. The two
-/// u32 were 0 and S78 the chosen CharacterStartStates.dat Id ("DexDefault" for a Ranger, live 2026-10-18).
-/// PasswordDigest is SHA-256 of the UTF-16LE league password (private leagues), or zeros.</summary>
-public sealed record CreateCharacter(string Name, string League, uint U50, uint U54, string S78, byte[] PasswordDigest) : ILoginMessage
-{
-    public const ushort Id = 0x12;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.WStr(Name).WStr(League).U32(U50).U32(U54).WStr(S78).Fixed(PasswordDigest, 32);
-    internal static CreateCharacter Read(ushort id, ref LoginReader r) => new(r.WStr(), r.WStr(), r.U32(), r.U32(), r.WStr(), r.Fixed(32));
 }
 
 /// <summary>C→S 0x1c (sender 0x142140a80): two u16; the second defaults to the client's count at +0xe58.</summary>
@@ -382,19 +247,10 @@ public sealed record EpicLogin(string Name, byte Realm, byte[] Token) : ILoginMe
     internal static EpicLogin Read(ushort id, ref LoginReader r) => new(r.WStr(), r.U8(), r.Blob());
 }
 
-/// <summary>C→S 0x3d (vtable 0x1435d8b68, 0x14213cee0/0x14213cf70, sender 0x142140890): two wide strings + bool.</summary>
-public sealed record TwoWStringsBool(string A, string B, bool Flag) : ILoginMessage
-{
-    public const ushort Id = 0x3d;
-    public ushort MessageId => Id;
-    public void WriteFields(LoginWriter w) => w.WStr(A).WStr(B).Bool(Flag);
-    internal static TwoWStringsBool Read(ushort id, ref LoginReader r) => new(r.WStr(), r.WStr(), r.Bool());
-}
-
 public enum LoginDirection { ServerToClient, ClientToServer }
 
-/// <summary>PoE1 3.29.3b, PoE2 0.5.5, or PoE2 1.0. Each connection uses a single dialect in both directions.</summary>
-public enum LoginDialect { Poe1, Poe2, Poe2V100 }
+/// <summary>PoE2 0.5.5 and 1.0. Each connection uses a single dialect in both directions.</summary>
+public enum LoginDialect { Poe2, Poe2V100 }
 
 /// <summary>Id → layout tables for both directions and a framing-free stream decoder.</summary>
 public static class LoginCodec
@@ -404,49 +260,31 @@ public static class LoginCodec
     private static ILoginMessage ReadKeyExchange(ushort id, ref LoginReader r) => new KeyExchange(r.Blob(), r.Blob());
     private static ILoginMessage ReadEmpty(ushort id, ref LoginReader r) => new EmptyMessage(id);
 
-    // Mirrors the client's factory 0x14219c350.
-    private static readonly Dictionary<ushort, Reader> ServerToClient = new()
+    // Logical ids for PoE2 0.5.5f. The 1.0 tables below override only the layouts that changed.
+    private static readonly Dictionary<ushort, Reader> Poe2ServerToClient = new()
     {
-        [0x01] = ReadEmpty, [0x02] = ReadKeyExchange, [0x04] = LoginResult.Read,
-        [0x0b] = U16Message.Read, [0x0d] = U16Message.Read, [0x0f] = U16Message.Read,
-        [0x11] = Blob11.Read, [0x13] = CreateCharacterResult.Read, [0x14] = InstanceInfo.Read, [0x15] = List15.Read,
-        [0x17] = U16Message.Read, [0x1a] = LeaguesWithProgress.Read, [0x1b] = LeagueList.Read, [0x1e] = U16Message.Read,
+        [0x01] = ReadEmpty, [0x02] = ReadKeyExchange, [0x04] = LoginResultPoe2.Read,
+        [0x0b] = U16Message.Read, [0x0d] = ResultPoe2.Read, [0x0f] = ResultPoe2.Read,
+        [0x11] = CharacterDetailPoe2.Read, [0x13] = CreateCharacterResultPoe2.Read,
+        [0x14] = InstanceInfoPoe2.Read, [0x15] = CharacterListPoe2.Read, [0x16] = U32U16U16.Read,
+        [0x17] = U16Message.Read, [0x1a] = LeaguesWithProgress.Read, [0x1b] = LeagueListPoe2.Read, [0x1e] = U16Message.Read,
         [0x1f] = U32Message.Read, [0x20] = U32Message.Read,
         [0x24] = WStringMessage.Read, [0x25] = WStringMessage.Read, [0x26] = WStringMessage.Read,
         [0x28] = WStringMessage.Read, [0x29] = WStringMessage.Read,
-        [0x3c] = TwoU32.Read, [0x3e] = U16Bool.Read, [0x41] = StringMessage.Read, [0x43] = U8WString.Read,
+        [0x3c] = TwoU32.Read, [0x3e] = RenameCharacterResultPoe2.Read, [0x41] = StringMessage.Read, [0x43] = U8WString.Read,
         [0x44] = U16Message.Read, [0x47] = StringList47.Read,
     };
 
-    // Collected from the client's senders (writes to the login socket at +0xdd0). 0x01 (no fields) was seen live after
-    // 0x18 on the character screen (2026-10-16), probably a keepalive; it shares class 0x14316c930 with S→C 0x01.
-    private static readonly Dictionary<ushort, Reader> ClientToServer = new()
+    private static readonly Dictionary<ushort, Reader> Poe2ClientToServer = new()
     {
-        [0x01] = ReadEmpty, [0x02] = ReadKeyExchange, [0x03] = AccountLogin.Read, [0x05] = TokenLogin.Read,
+        [0x01] = ReadEmpty, [0x02] = ReadKeyExchange, [0x03] = AccountLogin.Read, [0x05] = TokenLoginPoe2.Read,
         [0x06] = TicketLogin.Read, [0x07] = TicketLogin.Read, [0x08] = U32Raw64.Read, [0x0a] = TwoDigests.Read,
-        [0x0c] = WStringU8Message.Read, [0x0e] = U8U32.Read, [0x12] = CreateCharacter.Read,
-        [0x18] = ReadEmpty, [0x19] = ReadEmpty, [0x1c] = TwoU16.Read, [0x21] = ReadEmpty, [0x22] = HexCode.Read,
-        [0x23] = ReadEmpty, [0x2a] = WStringU8Message.Read, [0x2b] = WStringU8Message.Read, [0x2c] = EpicLogin.Read,
-        [0x39] = ReadEmpty, [0x3a] = U8Message.Read, [0x3d] = TwoWStringsBool.Read,
+        [0x0c] = DeleteCharacterPoe2.Read, [0x0e] = PlayPoe2.Read, [0x10] = CharacterDetailRequestPoe2.Read,
+        [0x12] = CreateCharacterPoe2.Read, [0x18] = U32Message.Read, [0x19] = ReadEmpty,
+        [0x1c] = TwoU16.Read, [0x21] = ReadEmpty, [0x22] = HexCode.Read, [0x23] = ReadEmpty,
+        [0x2a] = WStringU8Message.Read, [0x2b] = WStringU8Message.Read, [0x2c] = EpicLogin.Read,
+        [0x39] = ReadEmpty, [0x3a] = U8Message.Read, [0x3d] = RenameCharacterPoe2.Read,
         [0x3f] = WStringMessage.Read, [0x40] = WStringMessage.Read, [0x42] = U8Message.Read, [0x46] = U32Message.Read,
-    };
-
-    // PoE2 (PathOfExileSteam.exe, factory 0x14214fbe0): PoE1's tables with the layouts that changed (LoginMessagesPoe2.cs)
-    // plus two ids PoE1 lacks: C→S 0x10 and S→C 0x16. S→C 0x11 is 0x10's answer, a character detail. C→S 0x18
-    // (character list request, sender 0x140f03f10) gained a u32: the U32_10 of the 0x04 that logged in, read back from
-    // the record at login+0xef0. S→C 0x14 kept PoE1's InstanceInfo layout in 0.5.5e (reader 0x14214ee60) and gained a
-    // length-prefixed field in 0.5.5f (InstanceInfoPoe2); this table is the current client's, 0.5.5f.
-    private static readonly Dictionary<ushort, Reader> Poe2ServerToClient = new(ServerToClient)
-    {
-        [0x04] = LoginResultPoe2.Read, [0x11] = CharacterDetailPoe2.Read, [0x13] = CreateCharacterResultPoe2.Read,
-        [0x14] = InstanceInfoPoe2.Read, [0x15] = CharacterListPoe2.Read, [0x16] = U32U16U16.Read,
-        [0x1b] = LeagueListPoe2.Read, [0x3e] = RenameCharacterResultPoe2.Read,
-        [0x0d] = ResultPoe2.Read, [0x0f] = ResultPoe2.Read,
-    };
-    private static readonly Dictionary<ushort, Reader> Poe2ClientToServer = new(ClientToServer)
-    {
-        [0x05] = TokenLoginPoe2.Read, [0x0c] = DeleteCharacterPoe2.Read, [0x0e] = PlayPoe2.Read, [0x10] = CharacterDetailRequestPoe2.Read,
-        [0x12] = CreateCharacterPoe2.Read, [0x18] = U32Message.Read, [0x3d] = RenameCharacterPoe2.Read,
     };
 
     // The tables use logical ids. Only the codec translates between logical ids and wire ids.
@@ -459,7 +297,7 @@ public static class LoginCodec
         [0x10] = CharacterDetailRequestPoe2.Read100,
     };
 
-    public static bool IsKnown(LoginDirection dir, ushort id, LoginDialect dialect = LoginDialect.Poe1) =>
+    public static bool IsKnown(LoginDirection dir, ushort id, LoginDialect dialect) =>
         Poe2Build.LoginFromWire(id, dialect) is ushort logical && Table(dir, dialect).ContainsKey(logical);
 
     /// <summary>
@@ -467,7 +305,7 @@ public static class LoginCodec
     /// id throws: without a length prefix the rest of the stream cannot be resynchronized.
     /// </summary>
     public static bool TryDecode(LoginDirection dir, ReadOnlySpan<byte> buf, out ILoginMessage? message, out int consumed,
-        LoginDialect dialect = LoginDialect.Poe1)
+        LoginDialect dialect)
     {
         message = null; consumed = 0;
         var r = new LoginReader(buf);
@@ -487,7 +325,6 @@ public static class LoginCodec
         (LoginDirection.ClientToServer, LoginDialect.Poe2V100) => Poe2V100ClientToServer,
         (LoginDirection.ServerToClient, LoginDialect.Poe2) => Poe2ServerToClient,
         (LoginDirection.ClientToServer, LoginDialect.Poe2) => Poe2ClientToServer,
-        (LoginDirection.ServerToClient, _) => ServerToClient,
-        _ => ClientToServer,
+        _ => throw new ArgumentOutOfRangeException(nameof(dialect)),
     };
 }

@@ -29,7 +29,7 @@ public class ItemDefenceBaseRollTests
     }
 
     [Fact]
-    public void A_legacy_default_item_still_sends_the_minimum_roll()
+    public void An_item_without_a_defence_roll_sends_the_minimum()
     {
         Assert.Equal(0, new Item(1, ["Armour"], 0).Payload()[6]);
     }

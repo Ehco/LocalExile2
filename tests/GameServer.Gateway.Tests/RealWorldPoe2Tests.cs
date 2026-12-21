@@ -60,7 +60,7 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
         using var decoder = new NodeOodleDecoder("node", worker);
         using var files = GameFileSystem.OpenBundles(bundles, decoder);
         byte[]? Read(string path) => files.TryReadFile(path, out var data) ? data : null;
-        var terrain = new TerrainCache(Read) { Poe2 = true };
+        var terrain = new TerrainCache(Read);
         var levels = new ServerLevelsPoe2(ServerLevelsPoe2.Mode.Prefer, Path.Combine(stage, "data/walkability"),
             (id, seed) => Poe2Level.Generate(terrain, Read, id, seed), line => output.WriteLine(line));
         const uint seed = 1;

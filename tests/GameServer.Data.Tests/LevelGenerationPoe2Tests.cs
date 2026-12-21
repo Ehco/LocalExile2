@@ -5,9 +5,7 @@ using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Data.Tests;
 
-/// <summary>The level generator's PoE2 pieces (PoE2 Steam build 26744644, Agents/docs/re/011-level-generation.md §2,
-/// §3, §3b, §6): the RNG and the tile hash are the PoE1 client's, the topology variants and the extra terrain features
-/// are not.</summary>
+/// <summary>PoE2 random draws, tile hashes, topology variants and extra terrain features.</summary>
 public class LevelGenerationPoe2Tests
 {
     [Fact]
@@ -48,7 +46,7 @@ public class LevelGenerationPoe2Tests
 
     static AreaInfo Poe2Area(string id = "G1_2", bool town = false, int type = 2, Func<int, int>? chance = null,
         params TopologyInfo[] tops) =>
-        new(id, town, tops.Length == 0 ? [new TopologyInfo("a.tgr", [0], 1)] : tops, AreaType: type, LeagueChance: chance, Poe2: true);
+        new(id, town, tops.Length == 0 ? [new TopologyInfo("a.tgr", [0], 1)] : tops, AreaType: type, LeagueChance: chance);
 
     [Fact]
     public void Poe2VariantFallsBackToTheClientDefaultThenOne()
@@ -65,9 +63,9 @@ public class LevelGenerationPoe2Tests
         var area = Poe2Area(tops: mixed);
         Assert.Equal(expected, area.DefaultVariant);
         Assert.Equal(expected, Assert.Single(LevelGenerator.Choices(area, 99)).Variant);
-        // PoE1 keeps 60 as the fallback.
-        var poe1 = new AreaInfo("1_1_2", false, [new TopologyInfo("x.tgr", [0], 60), new TopologyInfo("y.tgr", [0], 57)]);
-        Assert.Equal(["x.tgr"], LevelGenerator.Choices(poe1, 1).Select(c => c.Graph));
+        // With no matching variant or plain graph, a missing topology is an error.
+        Assert.Throws<InvalidOperationException>(() =>
+            LevelGenerator.Choices(Poe2Area(tops: [new("unrelated.tgr", [0], 60)]), 99));
     }
 
     [Fact]
@@ -78,7 +76,7 @@ public class LevelGenerationPoe2Tests
         var rng = new LevelRandom(1);
         Assert.Empty(ExtraTerrainFeatures.Roll(Poe2Area(chance: at => at is 0x6c or 0x70 ? 100 : at == 0x14 ? 4 : 0), rng));
         Assert.Equal(0, rng.Draws);
-        // A nonzero chance is not ported: it throws instead of drawing differently from the client.
+        // Rolling a nonzero chance requires the league tables.
         Assert.Throws<NotSupportedException>(() => ExtraTerrainFeatures.Roll(Poe2Area(chance: at => at == 0x40 ? 5 : 0), new LevelRandom(1)));
         // Towns and the skipped area types roll nothing whatever their chances.
         Assert.Empty(ExtraTerrainFeatures.Roll(Poe2Area(town: true, type: 1, chance: _ => 50), new LevelRandom(1)));
@@ -138,7 +136,7 @@ public class LevelGenerationPoe2Tests
             "Data/Balance/Topologies.datc64" => topologies,
             _ => null,
         }, "G1_2", 2);
-        Assert.True(area.Poe2);
+        Assert.Equal(Poe2Data.DefaultVariant, area.DefaultVariant);
         Assert.False(area.IsTown);
         Assert.False(area.RandomnessDisabled);
         Assert.Equal(2, area.AreaType);
@@ -154,7 +152,7 @@ public class LevelGenerationPoe2Tests
     public void EdgeWigglePointKeepsTheModThirteenStep()
     {
         // The edge tiling's wiggle point (0x1420c7520 calls 0x1421a6f80 for a wiggling .et with no tile beside the
-        // cell): PoE1's 0x140df93f0, ((y·0x7bb + side·0x10a3 + x·0x337) mod 13) mod 3, sides 1 and 2 mirrored from the
+        // cell): ((y·0x7bb + side·0x10a3 + x·0x337) mod 13) mod 3, sides 1 and 2 mirrored from the
         // neighbour's 3 and 0. Clearfell seed 1's woods.et cells then match the client's draws and tile hash. Side 3
         // at (0, 0) tells the steps apart: 12777 mod 13 = 11 → 2 (point 7), where mod 3 alone gives 0 (point 1).
         var point = typeof(LevelRandom).Assembly.GetType("GameServer.Data.Terrain.Generation.DungeonTiler")!

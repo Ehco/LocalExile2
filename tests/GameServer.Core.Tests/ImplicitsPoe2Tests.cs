@@ -11,6 +11,18 @@ public class ImplicitsPoe2Tests
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Main = 1, Ring1 = 7;
 
+    [Fact]
+    public void Hidden_mods_never_write_a_list_or_set_bit_eleven()
+    {
+        var implicitMod = new ItemMod(ModSection.Implicit, 0x1234, [5]);
+        var hidden = new ItemMod(ModSection.Hidden, 0xabcd, [12]);
+        var item = new Item(1, ["Mods"], 0) { RequiredLevel = 1, Mods = [implicitMod] };
+        Assert.Equal(item.Payload(), (item with { Mods = [implicitMod, hidden] }).Payload());
+        var monster = new BlobWriter();
+        MagicProperties.WriteObjectPoe2(monster, mods: [implicitMod, hidden]);
+        Assert.Equal("1800" + "00" + "01" + "3412" + "00" + "05" + "00", Convert.ToHexString(monster.ToArray()));
+    }
+
     static Poe2Items.ImplicitMod Implicit(string id, ushort hash, params (string Id, int Min, int Max)[] stats) =>
         new(id, hash, [.. stats.Select(s => new Poe2Items.ModRange(s.Id, s.Min, s.Max))]);
 
@@ -275,7 +287,7 @@ public class ImplicitsPoe2Tests
     [Fact]
     public void A_scroll_of_wisdom_identifies_and_orbs_wait_for_it()
     {
-        var item = new Item(1, ["Base", "Mods"], 0) { Poe2 = true, Rarity = ItemRarity.Magic, Identified = false };
+        var item = new Item(1, ["Base", "Mods"], 0) { Rarity = ItemRarity.Magic, Identified = false };
         var type = new Poe2Items.ItemType("Metadata/Items/Rings/Ring1", 1, "Iron Ring", 1, 1, 1, 1, 0, ["Base", "Mods"]);
         var table = new Poe2ModTable([new Poe2ModTable.Mod("X", 1, "x", "Prefix", 1, 1, ["g"], [], [("default", 1)])]);
 

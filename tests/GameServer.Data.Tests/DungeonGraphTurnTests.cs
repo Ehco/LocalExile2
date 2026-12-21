@@ -45,7 +45,7 @@ public class DungeonGraphTurnTests
         var g = TileGraph.Parse(Dungeon);
         Assert.True(g.IsDungeon);
         g.Turn(2, Type, tileGraph: false);
-        // Unturned, the blank's cell (2, 3) lies inside the boss room's 2 × 2 at (2, 3): the PoE1 order threw "Non-feature
+        // Unturned, the blank's cell (2, 3) lies inside the boss room's 2 × 2 at (2, 3): preparing before turning threw "Non-feature
         // node overlapping another node". Turned, the blank is at cell (2, 2) and the boss at (1, 1), as the trace's
         // draws (n(2964) for the blank, then its node door type) show.
         Assert.Equal((56, 56), (g.Nodes[0].X, g.Nodes[0].Y));

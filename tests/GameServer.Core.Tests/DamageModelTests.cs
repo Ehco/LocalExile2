@@ -4,16 +4,12 @@ namespace GameServer.Core.Tests;
 
 public class DamageModelTests
 {
-    [Fact]
-    public void Resistances_are_capped_and_floored()
-    {
-        Assert.Equal(75, DamageModel.Capped(90));
-        Assert.Equal(75, DamageModel.Capped(75));
-        Assert.Equal(0, DamageModel.Capped(0));
-        Assert.Equal(-60, DamageModel.Capped(-60));
-        Assert.Equal(-200, DamageModel.Capped(-300));
-        Assert.Equal(90, DamageModel.Capped(100, 90));
-        Assert.Equal(90, DamageModel.Capped(100, 200));
-    }
-
+    [Theory]
+    [InlineData(0, 4, true)]
+    [InlineData(0, 5, false)]
+    [InlineData(50, 49, true)]
+    [InlineData(50, 50, false)]
+    [InlineData(100, 99, true)]
+    public void The_hit_roll_must_be_below_the_clamped_chance(int chance, int roll, bool expected) =>
+        Assert.Equal(expected, DamageModel.Hits(chance, roll));
 }

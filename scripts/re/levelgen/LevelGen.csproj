@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Runs the server's port of the client's level generator against the game files and checks it against the client's
-       generation traces (data/walkability/<area>_seed<seed>.gen.json, live.ps1 -Walkmaps).
-       Agents/docs/re/011-level-generation.md. Oodle via Tools/ooz/ooz_worker.mjs (Node). -->
+  <!-- The private PoE2 data stage uses the Node decoder from Tools/ooz. -->
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\GameServer.Data\GameServer.Data.csproj" />
     <Compile Include="..\ggdump\NodeOodleDecoder.cs" Link="NodeOodleDecoder.cs" />

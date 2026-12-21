@@ -1,23 +1,13 @@
 namespace GameServer.Data.Terrain.Generation;
 
-/// <summary>The level generator's random numbers, as client 3.29.3b draws them
-/// (Agents/docs/re/011-level-generation.md §2).
-/// <list type="bullet">
-/// <item>A thread-local <c>std::mt19937</c> seeded with the area seed when generation starts (<c>0x14204d820</c>);
-/// <see cref="NextRaw"/> is one draw (<c>0x140a0f990</c>).</item>
-/// <item><see cref="Next(uint)"/> is <c>0x141ff9720</c>: MSVC's <c>_Rng_from_urng</c> (<c>0x141f5d130</c>) over [0, n), no draw
-/// for n ≤ 1, always 0 while the area disables randomness (WorldAreas byte +0x14e).</item>
-/// <item><see cref="PickIndex"/> / <see cref="PickOrientation"/> are <c>0x142046a70</c>: one MT draw seeds the
-/// MSVC <c>rand()</c> LCG (TLS +0x170, <c>0x140e3b310</c>), which then picks by rejection.</item>
-/// </list>
-/// The PoE2 client (Steam build 26744644) draws the same way: the mt19937 lives behind TLS +0x20190 (seeded by
-/// <c>0x141faad90</c>, the "randomness off" flag at its +4), <c>Next</c> is <c>0x141faafe0</c>, <c>Range</c>
-/// <c>0x141fab0b0</c>, <c>Uniform</c> <c>0x141f1c020</c>, the raw draw <c>0x140a65f30</c> and the LCG pick
-/// <c>0x14102ec20</c> (Agents/docs/re/011-level-generation.md §2).</summary>
 /// <summary>One draw as the PoE2 generation trace records it (<see cref="LevelRandom.Poe2Log"/>): its kind, argument,
 /// result (for 'g', result − lo), lo ('g' only) and who drew.</summary>
 public readonly record struct Poe2Draw(char Kind, uint Arg, uint Result, uint Lo = 0, string? Where = null);
 
+/// <summary>PoE2 level generation seeds an MT19937 with the area seed. Topology selection uses an LCG.
+/// For Steam build 26744644, the MT19937 lives behind TLS +0x20190 (seeded by <c>0x141faad90</c>).
+/// The generation trace records Next at <c>0x141faafe0</c>, Range at <c>0x141fab0b0</c>, Uniform at
+/// <c>0x141f1c020</c>, raw draws at <c>0x140a65f30</c> and LCG picks at <c>0x14102ec20</c>.</summary>
 public sealed class LevelRandom
 {
     const int N = 624, M = 397;
@@ -50,11 +40,11 @@ public sealed class LevelRandom
     public List<(char Kind, uint Arg, uint Result)>? Log { get; set; }
 
     /// <summary>When set, every draw as the PoE2 generation trace (scripts/walkmaps/poe2-gentrace.js) records it, beside
-    /// <see cref="Log"/> (which keeps PoE1's kinds): 'n' <see cref="Next(uint)"/> (<c>0x141faafe0</c>), 'g'
+    /// <see cref="Log"/>: 'n' <see cref="Next(uint)"/> (<c>0x141faafe0</c>), 'g'
     /// <see cref="Range"/> (<c>0x141fab0b0</c>: argument hi − lo + 1, 0 for the whole 2^32, result − lo, and lo), 'i' a
     /// direct <see cref="Uniform"/> (PoE2 calls <c>_Rng_from_urng</c> only from its wrappers; the port's direct calls are
     /// the shuffles, the client's IntRange <c>0x141f196f0</c> over [0, n − 1]), 'r' a direct <see cref="NextRaw"/>
-    /// (<c>0x140a65f30</c>), 'l' an LCG pick below n (<c>0x14102ec20</c>: argument n, the result; PoE1's LcgBits steps are
+    /// (<c>0x140a65f30</c>), 'l' an LCG pick below n (<c>0x14102ec20</c>: argument n, the result; individual LcgBits steps are
     /// not recorded). <see cref="Where"/> names each draw's caller.</summary>
     public List<Poe2Draw>? Poe2Log { get; set; }
 

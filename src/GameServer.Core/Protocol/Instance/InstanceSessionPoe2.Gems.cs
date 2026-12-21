@@ -79,7 +79,7 @@ public sealed partial class InstanceSessionPoe2
     private Item GemItem(Poe2Gems.Gem gem, int level, IReadOnlyList<string> fallback)
     {
         var type = _itemTypesByHash.GetValueOrDefault(gem.Hash);
-        return new Item(gem.Hash, type?.Components ?? fallback, type?.VisualIdentity ?? 0) { Poe2 = true, GemExperience = gem.ItemExperience(level) };
+        return new Item(gem.Hash, type?.Components ?? fallback, type?.VisualIdentity ?? 0) { GemExperience = gem.ItemExperience(level) };
     }
 
     // The gem of a slot as an item of the skill slots inventory, with its support sockets (white) and the supports in

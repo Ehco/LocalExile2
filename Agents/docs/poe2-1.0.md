@@ -10,8 +10,8 @@ Use separate data directories and disposable saves for each build. Keep the 0.5.
 - [@sealils](https://github.com/sealils/LocalExile2/tree/49d4914c4825b6070fb9654db6052d138ce8591e) contributed PR #5 and the following 224 commits covering simulation, bosses, combat, areas and progression. The merge retains that history.
 - [@overabstractor](https://github.com/overabstractor/LocalExile2/tree/c70a7e49c576598fd641d34f2182122f5e1f7e7f) contributed the 1.0 message mappings, layouts, stat changes, terrain variant and data tools used here. Their fork covers Steam builds 27347227 and 27353744. This branch leaves out viewer integration, automatic pickup, automatic ground cleanup and the client preparation package.
 
-The login connection selects its own codec, keeping the PoE1 and older PoE2 messages separate. The PoE2 instance
-profile is selected once at process startup. Set `Game_CLIENT=poe2` in both server environments.
+Both servers run PoE2 only. Leave `Game_CLIENT` unset or set it to `poe2`.
+Keep `Game_BIND` on loopback. Local sessions share a development identity.
 An unset `Game_POE2_BUILD`, `1.0` and `1.0.0` select 1.0. Use `0.5.5` only for legacy tests.
 Leave `Game_POE2_ID_SHIFTS` unset to use the built-in mapping. Both servers print the selected profile at startup.
 If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login assignment matches the listener.
@@ -88,37 +88,9 @@ and Gateway. This repository does not supply a configured Steam client or a preb
 
 ## Reproduce the offline tests
 
-For the [PR #9 Gateway comparison and contributor checklist](gateway-failures/README.md), see the 1,617 cases
-that failed on both revisions without the private PoE1 extract. The historical profile results below are a separate run.
+Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
 
-From the repository root with .NET 10 in PowerShell, run each profile in a fresh test process.
-
-```powershell
-dotnet build GameServer.slnx
-if ($LASTEXITCODE) { throw 'Build failed' }
-New-Item -ItemType Directory -Force data/tables | Out-Null
-foreach ($profile in '0.5.5', '1.0') {
-    $env:Game_POE2_BUILD = $profile
-    dotnet test tests/GameServer.Core.Tests --no-build
-    if ($LASTEXITCODE) { throw "Core failed on $profile" }
-    dotnet test tests/GameServer.Data.Tests --no-build
-    if ($LASTEXITCODE) { throw "Data failed on $profile" }
-    dotnet test tests/GameServer.Gateway.Tests --no-build --filter FullyQualifiedName~Poe2
-    if ($LASTEXITCODE) { throw "PoE2 Gateway failed on $profile" }
-}
-```
-
-Results on Windows with .NET SDK 10.0.405, 14 December 2026, with no private fixtures in the checkout.
-
-| Profile | Core | Data | PoE2 Gateway | Full Gateway passed / failed |
-|---|---:|---:|---:|---:|
-| 1.0 | 2,356 passed | 139 passed | 32 passed | 1,033 / 1,616 |
-| 0.5.5 | 2,356 passed | 139 passed | 32 passed | 1,032 / 1,617 |
-
-All 1,616 Gateway failures on 1.0 also occurred on the earlier baseline. These runs lack the PoE1 fixtures.
-Some timing-sensitive results varied between runs. A monster chase timing test failed once on 0.5.5 and passed
-on both profiles when run alone. The shared walkability comparison still needs the original PoE1 captures.
-The real-map test below was skipped in the table above and run separately with a private stage.
+The PoE2-only Release build passed with no warnings. Core passed 2,077 tests, Data passed 137, and Gateway passed 44 offline. Enabling the private stage for Steam build 27491293 brought Gateway to 45 passed with no skips. The generator, walkmap and roadmap tools passed 56 Python tests. The archived 0.5.5 PoE2 profile passed the same offline suites. Rerun the checks for each change.
 
 [LocalSessionPoe2Tests](../../tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs) exercises both directions of the
 login codec, character listing, Play, area entry, movement, inventory changes and rejoining. It uses synthetic
@@ -153,8 +125,7 @@ so the fallback excludes uniques. Both paths reject Bejewelled bases.
 A separate loopback check ran Auth and Gateway as processes with a disposable SQLite database, synthetic credentials
 and simulated input. It verified all 134 inventory grids, movement and a seven-scroll stack moved from (0,0) to (3,2).
 The stack reappeared at (3,2) after login. Both camp and Clearfell passed this check.
-The stock Steam client was not used. The existing `scripts/dev/live.ps1` launcher requires a standalone
-client layout and local login configuration that the Steam install alone does not provide.
+This earlier check used simulated input. The default test path requires no game launch.
 
 ## Generate a private trial dataset
 
@@ -171,14 +142,14 @@ python -B scripts/re/poe2/install_data.py --check
 python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-trial
 ```
 
-The generator creates a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
+The generator defaults to a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
 logs for each stage, and a private `data/` tree. Use `--stage` for a specific new directory. An existing destination
 is rejected. Nothing is installed over active data. Only use output from a completed run with `partial` set to
 `false`. Keep the generated files out of Git. During staging the generator ignores `QUEST_OBJECTS_OUT`,
 so a standalone output override cannot overwrite an existing quest catalogue.
 
-On Steam build **27491293**, all 23 steps produced 27 JSON files. The staged Clearfell round trip passed,
-and the seed-1 tile hashes for G1_town, G1_2 and G1_4 matched the values in the level generation notes.
+On Steam build **27491293**, all 23 steps produced 27 JSON files. Build detection worked with `Game_POE2_BUILD` unset. The staged Clearfell round trip passed,
+and the seed-1 tile hashes for G1_town, G1_2 and G1_4 matched the values in the [level generation notes](re/011-level-generation.md).
 
 On Steam build **27353744**, the first 17 steps completed and produced 21 JSON files, including 52 server-object types.
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
@@ -223,8 +194,7 @@ or use the existing stage after checking its manifest. Keep optional gameplay sw
 ```powershell
 $env:Game_POE2_BUILD = '1.0'
 $env:LE2_STAGE = (Resolve-Path 'artifacts/poe2-trial').Path
-New-Item -ItemType Directory -Force data/tables | Out-Null
-dotnet test tests/GameServer.Gateway.Tests --filter FullyQualifiedName~RealWorldPoe2Tests --logger 'console;verbosity=detailed'
+dotnet test tests/GameServer.Gateway.Tests -c Release --logger 'console;verbosity=detailed'
 ```
 
 For a non-default Steam library, set `Game_POE2_BUNDLES` to the same `Bundles2` path used during staging.

@@ -5,7 +5,7 @@ namespace GameServer.Core.World;
 /// <summary>
 /// Character progression rules that need no game files: the experience a kill gives (with Path of Exile's level
 /// penalty), the level an amount of experience reaches, and the passive skill points a level gives. The tables
-/// (ExperienceLevels.dat, DefaultMonsterStats.dat) are passed in by the caller. Docs: Agents/docs/protocol/15-progression.md.
+/// (ExperienceLevels.dat, DefaultMonsterStats.dat) are passed in by the caller.
 /// </summary>
 public static class Progression
 {

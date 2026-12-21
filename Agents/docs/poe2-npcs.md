@@ -8,7 +8,7 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
 ## Which object, which options
 
 - **The object.** A room places an NPC by its NPCs.datc64 `Id`. The client's object-type register files every NPCs row
-  under its Id on the `.ot` its `Metadata` column names (row `+0x10`; PoE1's [17](protocol/17-npcs.md) §2 "Types
+  under its Id on the `.ot` its `Metadata` column names (row `+0x10`; PoE1's [17](https://github.com/Ehco/LocalExile2/blob/965c2b49796275cbb06e1e192415cb5a9aea9ae3/Agents/docs/protocol/17-npcs.md) §2 "Types
   without an .ot", PoE2's GameObjectRegister `0x141e83130`, PORTING-POE2.md wave 68). So the server creates the object
   under the Id (its `0x2f7` type) with the components of the Metadata `.ot`. `server_objects.py` does that since
   2026-12-01 (`ot_of`; the row's `"ot"`): before, an Id without an `.ot` of its own was dropped, which left out the

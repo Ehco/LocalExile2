@@ -90,31 +90,6 @@ public class LoginCryptoTests
         Assert.Throws<CryptographicException>(() => client.Complete(r!));
     }
 
-    /// <summary>Uses the real client: generate keys from it, patch a copy, then handshake with values read back from
-    /// the patched image the way the client would. Skips silently when Client/Game.exe is not present.</summary>
-    [Fact]
-    public void Patched_client_image_handshakes_with_generated_keys()
-    {
-        string? exe = FindClient();
-        if (exe is null) return;
-        var image = new ClientImage(File.ReadAllBytes(exe));
-        var original = image.ReadVerifyKey();
-        Assert.Equal(2048, original.P.GetBitLength());
-        Assert.Equal(224, original.Q.GetBitLength());
-        Assert.True(LoginGroups.Static.IsValidElement(image.ReadServerStaticPublic()));
-
-        var keys = LoginServerKeys.Generate(image);
-        image.Patch(keys);
-        var patched = new ClientImage(image.Bytes);
-        Assert.Equal(keys.Signing.Y, patched.ReadVerifyKey().Y);
-        Assert.Equal(original.P, patched.ReadVerifyKey().P);
-        Assert.Equal(keys.ServerStaticPublic, patched.ReadServerStaticPublic());
-
-        var restored = LoginServerKeys.FromJson(keys.ToJson());
-        var client = new ClientHandshake(patched.ReadClientStaticPrivate(), patched.ReadServerStaticPublic(), patched.ReadVerifyKey());
-        AssertSessionWorks(client, new ServerHandshake(restored));
-    }
-
     [Fact]
     public void Detects_poe2_layout_with_short_client_static_private()
     {
@@ -212,21 +187,18 @@ public class LoginCryptoTests
         var ex = Assert.Throws<FormatException>(() => ClientImage.Load(image));
 
         Assert.Contains(ClientLayout.Poe2_055f.Name, ex.Message);
-        Assert.Contains(ClientLayout.Poe1_3293b.Name, ex.Message);
+        Assert.Contains(ClientLayout.Poe2_055e.Name, ex.Message);
     }
 
     [Fact]
-    public void Detects_poe1_layout()
+    public void Rejects_obsolete_layout()
     {
         BigInteger clientStaticPriv = LoginGroups.Static.RandomExponent();
         byte[] spki = SyntheticVerifyKey();
         byte[] image = [.. new byte[16], .. spki, .. new byte[0x350 - spki.Length], .. Fixed(clientStaticPriv, 384),
             .. Fixed(LoginGroups.Static.PublicFor(LoginGroups.Static.RandomExponent()), 384), .. new byte[0x100]];
 
-        var client = ClientImage.Load(image);
-
-        Assert.Same(ClientLayout.Poe1_3293b, client.Layout);
-        Assert.Equal(clientStaticPriv, client.ReadClientStaticPrivate());
+        Assert.Throws<FormatException>(() => ClientImage.Load(image));
     }
 
     /// <summary>A DER SPKI with the client's exact header and length (p 2048 bits, q 224, g and y 2047); the values
@@ -283,15 +255,5 @@ public class LoginCryptoTests
         serverCiphers.Send.Process(down);
         clientCiphers.Receive.Process(down);
         Assert.Equal("server to client", Encoding.ASCII.GetString(down));
-    }
-
-    private static string? FindClient()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            string p = Path.Combine(dir.FullName, "Client", "Game.exe");
-            if (File.Exists(p)) return p;
-        }
-        return null;
     }
 }

@@ -13,6 +13,16 @@ public class InstanceGemsPoe2Tests
     const uint Player = InstanceSessionPoe2.DefaultPlayerId;
     const uint MainInventory = 1, SkillSlots = 63;
 
+    [Fact]
+    public void A_skill_gem_writes_the_full_poe2_component_and_derives_the_variant_bit()
+    {
+        var gem = new Item(1, ["SkillGem"], 0) { GemExperience = 17, GemVariant = 3, GemFlags = 4 };
+        const string header = "01000000" + "0000" + "11000000" + "00000000";
+        Assert.Equal(header + "03000000" + "24000000", Convert.ToHexString(gem.Payload()));
+        var regular = gem with { GemVariant = 0, GemFlags = 0x24 };
+        Assert.Equal(header + "00000000" + "04000000", Convert.ToHexString(regular.Payload()));
+    }
+
     // Rolling Slam (BaseItemTypes 589) at gem level 1: GEPL 6113, GESSPL 7797 and the two slams' 7837 / 7877; the Uncut
     // Skill Gem (Level 1) is BaseItemTypes 4902.
     static readonly Poe2Gems.Gem RollingSlam = new("Metadata/Items/Gems/SkillGemRollingSlam", 589, "Rolling Slam", 984173153, 440, 204, 1,

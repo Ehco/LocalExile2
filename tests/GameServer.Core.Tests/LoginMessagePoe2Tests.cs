@@ -2,7 +2,7 @@ using GameServer.Core.Protocol.Login;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>PoE2 login layouts that differ from PoE1 (PORTING-POE2.md, wave 4).</summary>
+/// <summary>PoE2 login layouts (PORTING-POE2.md, wave 4).</summary>
 public class LoginMessagePoe2Tests
 {
     private static byte[] B(int n, byte v) => Enumerable.Repeat(v, n).ToArray();
@@ -142,7 +142,7 @@ public class LoginMessagePoe2Tests
     public void Instance_info_has_a_length_prefixed_field_between_the_area_and_the_ticket()
     {
         // 0.5.5f (PORTING-POE2.md, wave 35): str host, u16 port, u32, u16 area hash, u16 length + bytes, u32 ticket,
-        // bytes[64], bytes[8], u8. 0.5.5e had PoE1's 0x14, without the length-prefixed field.
+        // bytes[64], bytes[8], u8. The length-prefixed field was introduced in 0.5.5f.
         byte[] wire = LoginMessage.Encode(new InstanceInfoPoe2("h", 6112, 1, 0xabcd, [], 2, B(64, 0x11), B(8, 0x22), 3));
 
         Assert.Equal("0014" + "0001" + "68" + "17E0" + "00000001" + "ABCD" + "0000" + "00000002" +
@@ -156,39 +156,25 @@ public class LoginMessagePoe2Tests
     [Fact]
     public void Instance_info_reads_its_ticket_after_the_length_prefixed_field()
     {
-        // What the 0.5.5f client did with PoE1's layout on 2026-11-10: the ticket's first two bytes read as the
-        // field's length, so the message ran 2 + length bytes further and the ticket came from what followed.
-        byte[] poe1 = LoginMessage.Encode(new InstanceInfo("h", 6112, 1, 0xabcd, 0x00030000, B(64, 0x11), B(8, 0x22), 3));
-        byte[] follows = [0xde, 0xad, 0xbe, 0xef, .. B(64, 0x33), .. B(8, 0x44), 0x05];
-        // Length 3: the field takes the ticket's last two bytes and the first key byte, the ticket is read from the
-        // key, and the message ends 2 + 3 bytes into what follows.
-        byte[] wire = [.. poe1, .. follows];
+        var assignment = new InstanceInfoPoe2("h", 6112, 1, 0xabcd, [0, 0, 0x11], 0x11111111, B(64, 0x33), B(8, 0x44), 3);
+        byte[] first = LoginMessage.Encode(assignment);
+        byte[] wire = [.. first, 0, 1];
 
         Assert.True(LoginCodec.TryDecode(LoginDirection.ServerToClient, wire, out var m, out int consumed, LoginDialect.Poe2));
-
         var info = Assert.IsType<InstanceInfoPoe2>(m);
-        Assert.Equal([0x00, 0x00, 0x11], info.Blob);
-        Assert.Equal(0x11111111u, info.U32_38);
-        Assert.Equal(poe1.Length + 2 + 3, consumed);
+        Assert.Equal(assignment.Blob, info.Blob);
+        Assert.Equal(assignment.U32_38, info.U32_38);
+        Assert.Equal(first.Length, consumed);
     }
 
-    [Fact]
-    public void Poe2_knows_poe1_ids_plus_0x10_and_0x16()
+    [Theory]
+    [InlineData(LoginDirection.ClientToServer, 0x10)]
+    [InlineData(LoginDirection.ServerToClient, 0x16)]
+    public void Character_requests_and_replies_are_directional(LoginDirection direction, ushort id)
     {
-        foreach (var dir in Enum.GetValues<LoginDirection>())
-            for (int id = 0; id < 0x100; id++)
-            {
-                bool added = (dir, id) is (LoginDirection.ClientToServer, 0x10) or (LoginDirection.ServerToClient, 0x16);
-                Assert.Equal(added || LoginCodec.IsKnown(dir, (ushort)id), LoginCodec.IsKnown(dir, (ushort)id, LoginDialect.Poe2));
-            }
-    }
-
-    [Fact]
-    public void Poe1_keeps_its_own_layouts()
-    {
-        byte[] wire = LoginMessage.Encode(new TokenLogin(0x40, B(32, 0xbb), B(32, 0xaa), 0, B(4, 7)));
-        Assert.True(LoginCodec.TryDecode(LoginDirection.ClientToServer, wire, out var m, out _));
-        Assert.IsType<TokenLogin>(m);
+        var other = direction == LoginDirection.ClientToServer ? LoginDirection.ServerToClient : LoginDirection.ClientToServer;
+        Assert.True(LoginCodec.IsKnown(direction, id, LoginDialect.Poe2));
+        Assert.False(LoginCodec.IsKnown(other, id, LoginDialect.Poe2));
     }
 
     [Fact]

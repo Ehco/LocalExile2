@@ -1,20 +1,11 @@
-using LibGGPK3;
-using LibGGPK3.Records;
-
 namespace GameServer.Data.Ggpk;
 
-/// <summary>
-/// Read-only view over a standalone <c>Content.ggpk</c>: resolves files through
-/// the bundle index and decompresses bundle chunks with managed Oodle (OozSharp).
-/// No native Oodle library is required. <see cref="OpenBundles"/> reads a Steam install's loose
-/// <c>Bundles2</c> folder instead (PoE2: no Content.ggpk; its index needs the Node ooz decoder).
-/// </summary>
+/// <summary>Read-only access to PoE2's loose <c>Bundles2</c> files using a caller-supplied decoder.</summary>
 public sealed class GameFileSystem : IDisposable
 {
     private const long BundleCacheBudgetBytes = 1L << 30; // 1 GiB
 
-    private readonly GGPK? _ggpk;
-    private readonly string? _installRoot;
+    private readonly string _installRoot;
     private readonly IOodleDecoder _oodle;
     private readonly Dictionary<int, byte[]> _bundleCache = new();
     private readonly LinkedList<int> _lru = new();
@@ -23,9 +14,8 @@ public sealed class GameFileSystem : IDisposable
 
     public GameIndex Index { get; }
 
-    private GameFileSystem(GGPK? ggpk, string? installRoot, GameIndex index, IOodleDecoder oodle)
+    private GameFileSystem(string installRoot, GameIndex index, IOodleDecoder oodle)
     {
-        _ggpk = ggpk;
         _installRoot = installRoot;
         Index = index;
         _oodle = oodle;
@@ -39,27 +29,7 @@ public sealed class GameFileSystem : IDisposable
         var index = GameIndex.Parse(BundleFile.DecompressWhole(indexRaw, oodle));
         string root = Path.GetDirectoryName(Path.GetFullPath(bundlesDir).TrimEnd(Path.DirectorySeparatorChar, '/'))
             ?? throw new ArgumentException($"no parent folder: {bundlesDir}", nameof(bundlesDir));
-        return new GameFileSystem(null, root, index, oodle);
-    }
-
-    public static GameFileSystem Open(string ggpkPath, IOodleDecoder? oodle = null)
-    {
-        oodle ??= new ManagedOodleDecoder();
-        // Read-only and shared, so the data can be read while the game client has the GGPK open.
-        var ggpk = new GGPK(new FileStream(ggpkPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), false);
-        try
-        {
-            byte[] indexRaw = ReadGgpkFile(ggpk, "Bundles2/_.index.bin");
-            byte[] indexContent = BundleFile.DecompressWhole(indexRaw, oodle);
-            return new GameFileSystem(ggpk, null, GameIndex.Parse(indexContent), oodle);
-        }
-        catch
-        {
-            var stream = ggpk.UnsafeGetStream();
-            ggpk.Dispose();
-            stream.Dispose(); // LibGGPK3's Dispose returns early for a read-only stream.
-            throw;
-        }
+        return new GameFileSystem(root, index, oodle);
     }
 
     public bool TryReadFile(string path, out byte[] data)
@@ -99,8 +69,7 @@ public sealed class GameFileSystem : IDisposable
             return cached;
         }
 
-        byte[] raw = _ggpk is not null ? ReadGgpkFile(_ggpk, Index.BundleFiles[index])
-            : File.ReadAllBytes(Path.Combine(_installRoot!, Index.BundleFiles[index]));
+        byte[] raw = File.ReadAllBytes(Path.Combine(_installRoot, Index.BundleFiles[index]));
         _bundleCache[index] = raw;
         _lruNodes[index] = _lru.AddFirst(index);
         _cacheBytes += raw.Length;
@@ -126,25 +95,5 @@ public sealed class GameFileSystem : IDisposable
         }
     }
 
-    private static byte[] ReadGgpkFile(GGPK ggpk, string path)
-    {
-        if (ggpk.Root.TryFindNode(path, out var node) && node is FileRecord fr)
-            return fr.Read();
-        throw new FileNotFoundException($"file not found in GGPK: {path}", path);
-    }
-
-    /// <summary>Read a raw (undecoded) file straight from the GGPK container, bypassing bundles.</summary>
-    public static byte[] ReadRawGgpkFile(string ggpkPath, string path)
-    {
-        using var ggpk = new GGPK(ggpkPath);
-        return ReadGgpkFile(ggpk, path);
-    }
-
-    public void Dispose()
-    {
-        if (_ggpk is null) return;
-        var stream = _ggpk.UnsafeGetStream();
-        try { _ggpk.Dispose(); }
-        finally { stream.Dispose(); }
-    }
+    public void Dispose() => ClearBundleCache();
 }

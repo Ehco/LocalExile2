@@ -7,10 +7,7 @@ using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
-// The instance server for the PoE2 client (Game_CLIENT=poe2; PORTING-POE2.md, wave 13). It needs none of the PoE1
-// client, data or saves: it reads PoE2's opening, sends the area, then lets InstanceSessionPoe2 answer the client
-// (the player after its 0x9a, echoes of its direction moves) and ends a server frame every 33 ms, without which the
-// lockstep client neither runs nor draws its world.
+// The PoE2 lockstep client needs a server frame every 33 ms.
 partial class Program
 {
     // Clearfell Encampment (WorldAreas G1_town, HASH16), for a ticket Auth does not know (a local test login through
@@ -45,13 +42,15 @@ partial class Program
         ? Poe2WireIds.Parse(shifts)
         : GameServer.Core.Protocol.Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
 
-    static bool IsPoe2Client =>
-        string.Equals(Environment.GetEnvironmentVariable("Game_CLIENT"), "poe2", StringComparison.OrdinalIgnoreCase);
-
     static async Task<int> RunPoe2Gateway(int port, InstanceKeyring keyring)
     {
         Console.WriteLine($"[gateway] PoE2 profile {(GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5")}");
         var bind = IPAddress.Parse(Environment.GetEnvironmentVariable("Game_BIND") ?? "127.0.0.1");
+        if (!IPAddress.IsLoopback(bind))
+        {
+            Console.Error.WriteLine("[gateway] PoE2 requires a loopback Game_BIND.");
+            return 2;
+        }
         var listener = new TcpListener(bind, port);
         listener.Start();
         Console.WriteLine($"[gateway] PoE2 client: listening on {bind}:{port}");
@@ -193,10 +192,10 @@ partial class Program
                     Console.WriteLine($"[gateway] {remote} no {Poe2Passives.DefaultPath}: passives grant nothing (scripts/re/poe2/passives.py)");
                 Console.WriteLine($"[gateway] {remote} {ticket.Character}: level {ticket.Level} {ticket.Class} ({row.ObjectType}), "
                     + $"life {sheet.MaximumLife}, mana {sheet.MaximumMana}");
-                // The level start (ExperienceLevels: PoE2 0.5.5e's matches PoE1's) needs data/tables/ExperienceLevels.json;
+                // The PoE2 level start needs data/tables/ExperienceLevels.json;
                 // without it the experience is 0, the client shows level 1 and kills level nobody up.
                 var tour = Poe2TourState.Value;
-                if (AreaLayouts.Recording || tour is not null) Poe2Announce(area, seed);
+                if (Poe2Walkmap.Recording || tour is not null) Poe2Announce(area, seed);
                 var layout = await areaData;
                 // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
                 if (Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
@@ -238,7 +237,7 @@ partial class Program
                 var session = new InstanceSessionPoe2(new PlayerObjectPoe2(spawn.X, spawn.Y,
                     Life: (uint)sheet.MaximumLife, Mana: (uint)sheet.MaximumMana, EnergyShield: (uint)sheet.MaximumEnergyShield,
                     Stats: [.. sheet.Stats, .. Poe2StartingSkills.MainHandStats(row, weapon)],
-                    Name: ticket.Character, ClassRow: row.Index, Experience: Math.Max(CharacterStats.ExperienceFor(ticket.Level), ticket.Experience),
+                    Name: ticket.Character, ClassRow: row.Index, Experience: Math.Max(Poe2Experience.ExperienceFor(ticket.Level), ticket.Experience),
                     Skills: [.. Poe2StartingSkills.For(row, weapon),
                         .. InstanceGemsPoe2.Skills(Poe2GemTable.Value, ticket.Gems ?? [], InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, weapon)))],
                     Visible: weapon is null ? null : [Poe2Items.Visible(weapon)],
@@ -248,7 +247,7 @@ partial class Program
                     objectType: row.ObjectType, walkable: walkable,
                     walkSpeed: DirectionWalk.DefaultSpeed * (100 + sheet.MovementPercent) / 100.0, exits: exits, monsters: monsters,
                     minion: Poe2Minion(remote, (byte)Math.Clamp(ticket.Level, 1, 100)), minionAt: level => Poe2Minion(remote, level),
-                    levelStarts: CharacterStats.LevelStarts, onLevel: level => _ = SavePoe2Level(remote, opening.Ticket, level),
+                    levelStarts: Poe2Experience.LevelStarts, onLevel: level => _ = SavePoe2Level(remote, opening.Ticket, level),
                     itemTypes: Poe2ItemTypes.Value, weapon: weapon, serverObjects: serverObjects,
                     questFlags: [.. ticket.QuestFlags ?? [], .. Poe2ExtraQuestFlags], waypoints: ticket.Waypoints, quests: Poe2QuestTables.Value, area: Poe2Areas.ByHash(area),
                     onQuestFlags: flags => _ = SavePoe2List(remote, opening.Ticket, "set_quest_flags", flags),
@@ -760,7 +759,7 @@ partial class Program
         Poe2Areas.ById(id)?.Hash ?? Poe2QuestTables.Value.Waypoints.FirstOrDefault(w => w.Id == id)?.Hash;
 
     // data/walkability/current.json: which area and seed the next walk map belongs to (poe2_walkmap.py --follow), as the
-    // PoE1 Gateway writes it for scripts/walkmaps (AreaLayouts.Announce).
+    // Poe2Walkmap.Announce supplies it to scripts/walkmaps.
     static void Poe2Announce(ushort area, uint seed)
     {
         try

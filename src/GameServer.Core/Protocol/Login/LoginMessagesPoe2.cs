@@ -2,12 +2,10 @@ using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Protocol.Login;
 
-// PoE2 Steam client (build d46f4c27…, 0.5.5e) layouts that differ from PoE1. Addresses are in PathOfExileSteam.exe; see
-// PORTING-POE2.md (wave 4). Every other login message reads as in PoE1 (LoginCodec, LoginDialect.Poe2).
+// PoE2 login layouts. See PORTING-POE2.md for the build history.
 
 /// <summary>
-/// C→S 0x05 on PoE2 (vtable 0x143506370, write 0x1420e3670, read 0x1420e3740, sender 0x1420e7f80): PoE1's token login
-/// fields, but the token's u16 length comes first and its bytes come last: u16 length, u8 realm|0x40, bytes[32] id B,
+/// C→S 0x05 on PoE2 (vtable 0x143506370, write 0x1420e3670, read 0x1420e3740, sender 0x1420e7f80): the token's u16 length comes first and its bytes come last: u16 length, u8 realm|0x40, bytes[32] id B,
 /// bytes[32] id A, u8, token. The Steam client sends it at the login screen without user input.
 /// </summary>
 public sealed record TokenLoginPoe2(byte Realm, byte[] MachineIdB, byte[] MachineIdA, byte B69, byte[] Token) : ILoginMessage
@@ -24,7 +22,7 @@ public sealed record TokenLoginPoe2(byte Realm, byte[] MachineIdB, byte[] Machin
 }
 
 /// <summary>
-/// S→C 0x04 on PoE2 (vtable 0x143509ed8, write 0x14214dad0, read 0x14214dbe0): PoE1's login result with a u32 in front.
+/// S→C 0x04 on PoE2 (vtable 0x143509ed8, write 0x14214dad0, read 0x14214dbe0): the login record id precedes the result.
 /// The dispatch (0x1420e82b0 case 4) checks Result (+0x14); 0 sets state 3 (+0xee0) and appends a 0x78-byte record to
 /// the vector at login+0xef0 that holds U32_10, Data (converted by 0x141020fb0) and the Flags0/Flags1 bits. Either way the
 /// listeners at +0xa08 get (result, digest, name).
@@ -48,11 +46,8 @@ public sealed record LoginResultPoe2(uint U32_10, ushort Result, string AccountN
 }
 
 /// <summary>
-/// Element of S→C 0x15 on PoE2 (0x58-byte struct, write 0x142716570). PoE1's entry (ListEntry15) with a u8 (+0x51) and
-/// two u16s (+0x48, +0x4a) added; names are the PoE2 struct offsets. Level (+0x4c; the dispatch keeps the maximum at
-/// login+0xee8) and the class B4e (+0x4e) keep their PoE1 wire positions: Level 12 with B4e 3 showed "Level 12 Duelist"
-/// (live 2026-11-03), with "Hideout" under it. B4d sits where PoE1 had the dead marker and U46 where it had the portrait;
-/// neither is checked on PoE2.
+/// One character on the PoE2 selection screen. Names follow the PoE2 struct offsets.
+/// Level is at +0x4c and B4e selects the class row. B4d and U46 are unverified.
 /// </summary>
 public sealed record CharacterEntryPoe2(string Name, string League, byte B4d, byte B51, byte Level, uint U40, byte B4e,
     ushort U44, ushort U46, ushort U48, ushort U4a, byte B4f, byte B50, byte ExtraFlags = 0)
@@ -77,8 +72,8 @@ public readonly record struct U16CompactPair(ushort Key, int Value);
 /// <summary>
 /// S→C 0x15 on PoE2 (vtable 0x143509f98, write 0x14214df90, read 0x14214e210): the character list. U32_70 must equal the
 /// U32_10 of the 0x04 that logged in (dispatch 0x1420e86b4 looks the login record up by it and drops the list
-/// otherwise). Entries and B28/B29 go into that record, as in PoE1 (selected index, character slots). When B28 indexes
-/// an entry, Data (<see cref="CharacterPreviewPoe2"/>) is parsed into 31 records of 0x80 bytes (PoE1: 17) and, with
+/// otherwise). Entries and B28/B29 go into that record (selected index, character slots). When B28 indexes
+/// an entry, Data (<see cref="CharacterPreviewPoe2"/>) is parsed into 31 records of 0x80 bytes and, with
 /// U16_74, U16_76, Pairs, U32_68 and U32_6c (looked up in a hash map; a missing key gives an empty result), goes to the
 /// listeners at login+0xd08.
 /// </summary>
@@ -130,7 +125,7 @@ public sealed record CharacterListPoe2(uint U32_70, IReadOnlyList<CharacterEntry
     }
 }
 
-/// <summary>C→S 0x0c on PoE2: PoE1's wide string and u8, then the login record id (seen live on 1.0.0).</summary>
+/// <summary>C→S 0x0c on PoE2: a wide string and u8, then the login record id (seen live on 1.0.0).</summary>
 public sealed record DeleteCharacterPoe2(string Name, byte Value, uint RecordId) : ILoginMessage
 {
     public ushort MessageId => LoginServerSession.DeleteCharacterId;
@@ -138,7 +133,7 @@ public sealed record DeleteCharacterPoe2(string Name, byte Value, uint RecordId)
     internal static DeleteCharacterPoe2 Read(ushort id, ref LoginReader r) => new(r.WStr(), r.U8(), r.U32());
 }
 
-/// <summary>S→C 0x0d and 0x0f on PoE2: PoE1's u16 result, then the login record id (reader 0x14252f200 on 1.0.0, the
+/// <summary>S→C 0x0d and 0x0f on PoE2: a u16 result, then the login record id (reader 0x14252f200 on 1.0.0, the
 /// same code as 0x14215ddd0 of build 26744644).</summary>
 public sealed record ResultPoe2(ushort MessageId, ushort Result, uint RecordId) : ILoginMessage
 {
@@ -150,7 +145,7 @@ public sealed record ResultPoe2(ushort MessageId, ushort Result, uint RecordId) 
 public readonly record struct U32Pair(uint A, uint B);
 
 /// <summary>
-/// C→S 0x0e on PoE2 (vtable 0x143506470, write 0x1420e47e0, sender 0x1420e9ff0): Play. PoE1 sent u8 realm + u32 index;
+/// C→S 0x0e on PoE2 (vtable 0x143506470, write 0x1420e47e0, sender 0x1420e9ff0): Play.
 /// PoE2 sends one byte (bits 0–6: the realm byte at 0x143a0c068, bit 7: the sender's bool argument), then a compact count
 /// and one pair per local player slot (the screen has two): A = the character's index in the 0x15 list, B = the 0x04
 /// record id that list was sent for (0x1420e9ff0 looks the record up by B, then bounds-checks A). With one character
@@ -239,7 +234,7 @@ public sealed record U32U16U16(ushort MessageId, uint U32, ushort A, ushort B) :
 
 /// <summary>
 /// C→S 0x12 on PoE2 (vtable 0x143506430, write 0x1420e4cc0, read 0x1420e4e30, sender 0x1420e9ce0 from the create
-/// screen 0x140ece810): create a character. PoE1's fields with UTF-8 Name and League and a third u32: RecordId is the
+/// screen 0x140ece810): create a character. Name and League use UTF-8. RecordId is the
 /// login record's id (the 0x04 U32_10, via [ui+0x328]), U54 and U58 are always 0, StartState is the chosen
 /// CharacterStartStates Id ("IntFourDefault" for the Witch), PasswordDigest the private league password's digest (zeros
 /// without one). The client throws if no league is selected, so 0x1b must offer one.
@@ -256,7 +251,7 @@ public sealed record CreateCharacterPoe2(string Name, string League, uint Record
 }
 
 /// <summary>
-/// S→C 0x13 on PoE2 (vtable 0x143509e98, write 0x14214eb50, read 0x14214ebf0): PoE1's result and tracking flag plus the
+/// S→C 0x13 on PoE2 (vtable 0x143509e98, write 0x14214eb50, read 0x14214ebf0): the result, tracking flag and
 /// login record id, which only selects the record for the tracking-conversion request (when Tracking is set). On 0 the
 /// create screen (listener 0x140ed2ab0, then 0x140ecee50) finds the new character by exact name in the last 0x15 list
 /// (skipping entries whose B51 has bit 3) and sends Play with (its index, the record id): send the list first.
@@ -271,7 +266,7 @@ public sealed record CreateCharacterResultPoe2(ushort Result, bool Tracking, uin
 
 /// <summary>
 /// C→S 0x3d on PoE2 (vtable 0x14351c9c0, write 0x1420f4a30, read 0x1420f4b40; build 26744644): rename a character.
-/// PoE1's two wide strings and bool (<see cref="TwoWStringsBool"/>) became two UTF-8 strings, the bool and the login
+/// The request contains two UTF-8 strings, a bool and the login
 /// record id. The sender 0x1420f9b00 is called by the character screen's RenameCharacterWindow (its OK, through
 /// 0x140f23d80) with the window's old name (+0x400) and new name (+0x420); Play says the window was opened by Play
 /// (0x140f11b40's third argument), so the client enters the game with the character once renamed.
@@ -299,7 +294,7 @@ public sealed record RenameCharacterResultPoe2(ushort Result, bool Play, uint Re
     internal static RenameCharacterResultPoe2 Read(ushort id, ref LoginReader r) => new(r.U16(), r.Bool(), r.U32());
 }
 
-/// <summary>A PoE2 league (0xe8 bytes, read by 0x142716e10): PoE1's <see cref="LeagueEntry"/> without RawC4, with one
+/// <summary>A PoE2 league (0xe8 bytes, read by 0x142716e10): a <see cref="LeagueEntry"/> without RawC4, with one
 /// more byte, C2 (+0xc2).</summary>
 public sealed record LeagueEntryPoe2(string Name, string Description, string SsfParent, string HardcoreParent,
     string RuthlessParent, ulong RawD0, ulong RawD8, ulong RawC8, byte Flags0, byte Flags1, byte Flags2, byte StartStateSet,
@@ -316,7 +311,7 @@ public sealed record LeagueEntryPoe2(string Name, string Description, string Ssf
             r.U8(), r.U8(), r.U8(), r.U8(), r.U8(), r.U8());
 }
 
-/// <summary>S→C 0x1b on PoE2 (vtable 0x143509fd8, read 0x14214f1f0): PoE1's <see cref="LeagueList"/> with
+/// <summary>S→C 0x1b on PoE2 (vtable 0x143509fd8, read 0x14214f1f0): a league list with
 /// <see cref="LeagueEntryPoe2"/> entries. Dispatch 0x1420e930e replaces (or appends to) the list at login+0xf08.</summary>
 public sealed record LeagueListPoe2(long ServerTime, IReadOnlyList<LeagueEntryPoe2> Leagues, bool Flag0, bool Append)
     : ILoginMessage
@@ -341,21 +336,14 @@ public sealed record LeagueListPoe2(long ServerTime, IReadOnlyList<LeagueEntryPo
 }
 
 /// <summary>
-/// S→C 0x14 on PoE2 since 0.5.5f (PORTING-POE2.md, wave 35): PoE1's <see cref="InstanceInfo"/> with a length-prefixed
-/// field (u16 length, bytes) between the area hash and the ticket. 0.5.5e had PoE1's layout. Found live, not in the
-/// client's code: given PoE1's layout, the 0.5.5f client read the ticket's first two bytes as a length, kept waiting for
-/// that many bytes ("Contacting Server..."), and took the ticket from what followed. What the field holds is not known;
-/// the client accepts an empty one.
+/// The S→C 0x14 instance assignment has a length-prefixed blob between the area hash and ticket
+/// since 0.5.5f. The client accepts an empty blob (PORTING-POE2.md, wave 35).
 /// </summary>
 public sealed record InstanceInfoPoe2(string Host, ushort U16_30, uint U32_34, ushort AreaHash, byte[] Blob, uint U32_38,
     byte[] Key64, byte[] Data8, byte U8_86) : ILoginMessage
 {
-    public const ushort Id = InstanceInfo.Id;
+    public const ushort Id = 0x14;
     public ushort MessageId => Id;
-
-    /// <summary>The same assignment for the PoE2 client, with the added field empty.</summary>
-    public static InstanceInfoPoe2 From(InstanceInfo info) =>
-        new(info.Host, info.U16_30, info.U32_34, info.AreaHash, [], info.U32_38, info.Key64, info.Data8, info.U8_86);
 
     public void WriteFields(LoginWriter w) =>
         w.Str(Host).U16(U16_30).U32(U32_34).U16(AreaHash).Blob(Blob).U32(U32_38).Fixed(Key64, 64).Fixed(Data8, 8).U8(U8_86);

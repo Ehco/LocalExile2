@@ -120,9 +120,9 @@ public class Poe2TraceDiffTests
         // Range: argument n = hi − lo + 1, result − lo, and lo; the value is lo + result.
         var g = r.Poe2Log![1];
         Assert.Equal(('g', 7u, unchecked((uint)-3)), (g.Kind, g.Arg, g.Lo));
-        // PickIndex: Next(0xffffffff), then one LcgBelow(6) record with the index (not PoE1's LcgBits steps).
+        // PickIndex: Next(0xffffffff), then one LcgBelow(6) record with the index.
         Assert.Equal(('l', 6u), (r.Poe2Log![4].Kind, r.Poe2Log![4].Arg));
-        // PoE1's log is unchanged: n, u (Range's Uniform), u (the shuffle), n, then LcgBits' 'l' tries.
+        // The low-level log still records n, u (Range's Uniform), u (the shuffle), n, then LcgBits' 'l' tries.
         Assert.StartsWith("nuunl", string.Concat(r.Log!.Select(d => d.Kind)));
         Assert.All(r.Log!.Skip(4), d => Assert.Equal(('l', 3u), (d.Kind, d.Arg)));
     }

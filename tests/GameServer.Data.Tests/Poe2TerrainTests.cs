@@ -14,7 +14,7 @@ public class Poe2TerrainTests
     [InlineData("Data/Topologies.datc64", "Data/Balance/Topologies.datc64")]
     [InlineData("Data/Balance/WorldAreas.datc64", "Data/Balance/WorldAreas.datc64")]
     [InlineData("Metadata/Terrain/Gallows/Act1/1_2/master.tsi", "Metadata/Terrain/Gallows/Act1/1_2/master.tsi")]
-    public void TablePathsMoveUnderBalance(string poe1, string poe2) => Assert.Equal(poe2, Poe2Data.Path(poe1));
+    public void TablePathsMoveUnderBalance(string input, string expected) => Assert.Equal(expected, Poe2Data.Path(input));
 
     /// <summary>A .datc64: u32 count, the rows, 8 × 0xbb, then the variable data (offsets count from the 0xbb run).</summary>
     sealed class DatBuilder(int rowSize, int rows)
@@ -98,8 +98,7 @@ public class Poe2TerrainTests
         Assert.Equal(["Metadata/forest_E_S.tgr"], forest.SubArea!("G1_4")!.Skip(1).Select(t => t.Graph));
     }
 
-    /// <summary>A version 25 graph as PoE2's are (the town's one node, Clearfell's edges with points): the PoE1 reader takes
-    /// them unchanged. Synthetic names and numbers in the files' layout.</summary>
+    /// <summary>Synthetic PoE2 version 25 graph with Clearfell-style edge points.</summary>
     const string Graph = """
         version 25
         Size: 30 20

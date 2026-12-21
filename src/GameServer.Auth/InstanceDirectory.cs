@@ -11,12 +11,12 @@ using GameServer.Core.World;
 /// <summary>
 /// Auth's side of area instances: which instance each ticket belongs to, the live login connection of each in-game
 /// character (its session issues the tickets), and the localhost control server the Gateway calls
-/// (<see cref="InstanceControl"/>). Docs: Agents/docs/protocol/09-area-change.md.
+/// (<see cref="InstanceControl"/>).
 /// </summary>
-sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accounts = null,
-    IReadOnlyList<(string Id, ushort Hash16)>? towns = null, Func<string, ushort?>? loginHideout = null)
+sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accounts = null)
 {
-    private readonly IReadOnlyList<(string Id, ushort Hash16)> _towns = towns ?? WorldAreaTowns.Default;
+    private readonly (string Id, ushort Hash16)[] _towns =
+        Poe2Areas.Act1.Where(a => a.Town).Select(a => (a.Id, a.Hash)).ToArray();
 
     public InstanceRegistry Registry => registry;
 
@@ -32,7 +32,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     /// <summary>A logged-in client's login connection. Writes go through <see cref="SendAsync"/> (the reply loop and the
     /// control server both write).</summary>
     public sealed class LoginLink(NetworkStream stream, ConnectionCiphers ciphers, LoginServerSession session, string peer,
-        LoginDialect dialect = LoginDialect.Poe1)
+        LoginDialect dialect)
     {
         private readonly SemaphoreSlim _lock = new(1, 1);
         public LoginServerSession Session => session;
@@ -45,9 +45,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             {
                 var logged = message switch
                 {
-                    LoginResult result => result with { Digest = [], Data = [] },
                     LoginResultPoe2 result => result with { Digest = [], Data = [] },
-                    InstanceInfo info => info with { Key64 = [] },   // the instance connection's key
                     InstanceInfoPoe2 info => info with { Key64 = [] },
                     _ => message,
                 };
@@ -60,14 +58,12 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
         }
     }
 
-    /// <summary>Play (login 0x0e): enter <paramref name="area"/> if given (the PoE2 client: Clearfell Encampment), else the
-    /// chosen home, or last town if none; record the ticket and login link.</summary>
-    public (ushort Area, uint Ticket) AssignStart(LoginServerSession session, LoginLink link, ushort? area = null)
+    /// <summary>Register the login link and enter the configured PoE2 start area.</summary>
+    public (ushort Area, uint Ticket) AssignStart(LoginServerSession session, LoginLink link)
     {
         string character = session.CharacterName ?? "?";
         _links[character] = link;
-        // Explicitly selected homes take precedence; characters without a choice retain town progression.
-        var inst = registry.Enter(area ?? loginHideout?.Invoke(character) ?? WorldAreaTowns.LoginArea(session.CharacterLastTown, _towns),
+        var inst = registry.Enter(Poe2Login.StartArea,
             character, session.CharacterLeague?.Name, session.CharacterLeague?.Ssf ?? false, session.CharacterId?.ToString("N"));
         return (inst.AreaHash, NewTicket(session, character, inst));
     }
@@ -159,7 +155,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     CharacterId = info.CharacterId,
                     Account = character is { } owner ? accounts!.GetAccount(owner.AccountId)?.Name : null,
                     League = info.League?.Name, Hardcore = info.League?.Hardcore ?? false,
-                    Ssf = info.League?.Ssf ?? false, Ruthless = info.League?.Ruthless ?? false,
+                    Ssf = info.League?.Ssf ?? false,
                     Class = (int)info.Class, Level = info.Level,
                     LastTown = character?.LastTown is { } last
                         && _towns.FirstOrDefault(t => t.Id == last) is { Id: not null } known ? known.Hash16 : (ushort)0,

@@ -54,12 +54,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public int GemExperience { get; init; }
     public Item? InherentSkill { get; init; }
 
-    /// <summary>A gem's variant: its index in the SkillGems row's GemVariants (0 the normal gem, then the transfigured,
-    /// Trarthan or Vaal ones; SkillGem component +0x3c).</summary>
+    /// <summary>The GemEffects index of the SkillGem component.</summary>
     public int GemVariant { get; init; }
 
-    /// <summary>SkillGem component +0x10: bit 2 (0x04) is the client's "level locked" (right-click on the gem; its level-up
-    /// check 0x142472db0 returns false then). Payload derives bit 5 from GemVariant, as the native copy does.</summary>
+    /// <summary>The SkillGem flags. Payload derives bit 5 from GemVariant.</summary>
     public byte GemFlags { get; init; }
 
     public ItemRarity Rarity { get; init; }
@@ -97,9 +95,6 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// <summary>The item's note: a Merchant's tab listing's price as the client's price dialog writes it ("~b/o 5
     /// exalted", <see cref="InstanceAsyncTradePoe2.Note"/>). Base flag bit 4; null or empty for no note.</summary>
     public string? Note { get; init; }
-
-    /// <summary>A PoE2 item (PORTING-POE2.md, wave 26): its Mods component is PoE2's (<see cref="Poe2Mods"/>).</summary>
-    public bool Poe2 { get; init; }
 
     /// <summary>The four item types whose data ends with an extra u16 (0x1421ebe90; the writer sends 1).</summary>
     static readonly uint[] TrailingU16 = [0x192c7aab, 0x365f206a, 0x503da850, 0x9aff2df6];
@@ -161,7 +156,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                         // PoE2 (build 26744644, Base reader 0x1425b17b0 at 0x1425b1d01): bit 7 first reads a u8 (+5) and a
                         // u32 (+8) into a 0x28-byte record at the Base's +0xb8, then the same u8-counted list (its entry
                         // reader 0x1419a2c00 is the compact uint). Their meaning is unknown: 0 and 0.
-                        if (Poe2) w.U8(0).U32(0);
+                        w.U8(0).U32(0);
                         w.U8((byte)Price.Count);
                         foreach (var (type, amount) in Price)
                         {
@@ -177,13 +172,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Armour":
                     w.U8(DefenceBaseRoll);
                     break;
-                // 0x1421df6e0: u8 +0x2b8 (item level), u8 +0x2bc (level requirement, kept as sent), u16 flags (bit 6
-                // incubator, bit 4 → u8, bit 15 a 0x1c8 record), the base magic properties 0x142201d70 (MagicProperties), u8, u8.
-                case "Mods" when Poe2: Poe2Mods(w); break;
-                case "Mods":
-                    w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U16((ushort)(Mirrored ? 0x2 : 0));
-                    MagicProperties(w); w.U8(0).U8(0);
-                    break;
+                case "Mods": Poe2Mods(w); break;
                 case "Quality": w.U8(Quality); break;                 // 0x1424aec50
                 case "Charges": w.CompactI(Charges); break;           // 0x14249d4b0: signed compact (0x141e490e0)
                 case "Stack": w.U16(StackSize); break;                // 0x1423f4b30
@@ -193,20 +182,12 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 // MapKey 0x1424ae7c0 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
                 case "MapKey": w.U8(0); break;
-                // 0x14246eb00: i32 experience (-1: one level over the cap), u32 +0x3c the variant (the copy 0x14246fa50
-                // checks it against the GemVariants count and sets +0x10 bit 5 when it is not 0), u8 +0x10, u16 +0x40 an
-                // IndexableSupportGems index (0: none).
-                // The network reader copies the flags byte verbatim; unlike the native copy it does not derive
-                // bit 5 from the variant. Normalize it here for both standalone and nested socket gems.
                 // PoE2's SkillGem (build 26744644: vtable 0x14352bf60, read 0x1421f7690, write 0x1421f7590): i32 — a
                 // GemType 1 (support) gem's level, otherwise experience the client derives the level from (0x1421f8730,
                 // ItemExperiencePerLevel; -1 = the max level + 1) — u32 (+0x34), u32 the GemEffects index (+0x30), u8 flags
                 // (+0x10), u8 (+0x38; the client's own default 7), u16 a support index (+0x12, 0x1421f88e0).
-                // PoE1's 11 bytes crashed the client ("buffer underflow", live 2026-11-05).
-                case "SkillGem" when Poe2: w.I32(GemExperience).U32(0).U32((uint)GemVariant)
+                case "SkillGem": w.I32(GemExperience).U32(0).U32((uint)GemVariant)
                     .U8((byte)((GemFlags & ~0x20) | (GemVariant > 0 ? 0x20 : 0))).U8(0).U16(0); break;
-                case "SkillGem": w.I32(GemExperience).U32((uint)GemVariant)
-                    .U8((byte)((GemFlags & ~0x20) | (GemVariant > 0 ? 0x20 : 0))).U16(0); break;
                 // 0x1421e2e20: u8 = bit0/bit1 (special, nothing more) | socket count << 2 | link group count << 5; per socket
                 // u8 colour << 1 | has gem, then the gem (item data without the length prefix); then a u8 per link group
                 // (assumed: the group's socket count).
@@ -227,30 +208,18 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         return w.ToArray();
     }
 
-    /// <summary>
-    /// ObjectMagicProperties as 0x142201d70 reads it: u16 flags (bits 0-2 rarity, bit 3 identified, bit 9 an
-    /// AlternateQualityTypes row u8 + u8, bit 7 a custom name / bit 8 Words.dat name parts, one bit per mod list), u8
-    /// (+0x7a), then the lists in the reader's order: bit 4, 6, 10, 11 and, for identified items only, the name and
-    /// bit 5. A mod (0x142430380): u16 Mods.dat HASH16 (unknown → "Deserialised a mod that we don't recognise"), then a
-    /// signed compact (0x141e490e0) per stat of the row.
-    /// </summary>
-    void MagicProperties(BlobWriter w) =>
-        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount);
+    /// <summary>Mods +0x263. The value 7 lets the client use an equipped item's skills.</summary>
+    public const byte Poe2Usable = 7;
 
     /// <summary>
     /// PoE2's Mods component (read 0x1421e3420, write 0x1421e3100; vtable 0x1435151f8): u8 item level (+0x240), u8 level
     /// requirement (+0x244), u8 usable (+0x263, <see cref="Poe2Usable"/>), u8 flags (bit 0 → +0x264, bit 1 +0x265, bit 2 +0x266, bit 3 → +0x268 and a u8
     /// +0x269, bit 4 +0x26a, bit 5 → u16, u16, u8, bit 6 +0x26c, bit 7 +0x24c), two u8-counted lists of nested items,
     /// the magic properties (0x1423c2ee0: u16 flags, u8 +0x7a, then lists by flag), then for unidentified items one u8
-    /// (+0x248). Only items without mods are checked live; bit 1 is taken to be PoE1's mirrored flag. On build 26744644 the
+    /// (+0x248). Only items without mods are checked live; the mirrored flag is assumed to be bit 1. On build 26744644 the
     /// reader is 0x1421f3870 and the magic properties 0x1423d3830, whose mods carry an extra u8 (MagicProperties.Write;
     /// wave 39).
     /// </summary>
-    /// <summary>Mods +0x263: 0 makes the client treat the item as unusable (its popup's "You cannot use this item",
-    /// 0x1425d1300 → 0x1425f0fa0; a worn weapon's slot is drawn red and its skills refused). An item without Mods gets 7
-    /// there (0x1425d15ff); what each bit means is not known.</summary>
-    public const byte Poe2Usable = 7;
-
     void Poe2Mods(BlobWriter w)
     {
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
@@ -258,7 +227,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         if (InherentSkill is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
         else w.U8(0);
         w.U8(0);
-        global::GameServer.Core.Protocol.Instance.MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount, poe2: true);
+        MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount);
         if (!Identified) w.U8(0);
     }
 
@@ -267,14 +236,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public byte[] Wire() => new LoginWriter().Blob(Payload()).ToArray();
 }
 
-/// <summary>
-/// An equipped item as the player's model shows it (Inventories component entry, 0x141e1ee30 → 0x1424f44e0). u8 slot
-/// (Inventories.dat column 7: Weapon1 0, Offhand1 1, BodyArmour1 2, Helm1 4, Gloves1 5, Boots1 6, Ring1 8, Ring2 9,
-/// Belt1 10, Amulet1 11), then the record: u8 the item's type (0 = empty, nothing else; else its ItemClasses row + 1:
-/// the client's weapon type for skill weapon restrictions, 0x1424f44e0 → entry +8, read by 0x141e1f310), two (u16 ItemVisualIdentity HASH16, u32
-/// TieredMicrotransactions key, u8) references (0x1424f3fc0, 0x1424f4250), u8 ItemStances row (0x1424f4b10; Wand = 2),
-/// u16 ItemVisualIdentity HASH16 (0x1424f4730), u8 (+0x1e).
-/// </summary>
+/// <summary>A visual slot for <see cref="CharacterPreviewPoe2.Record"/> and equipment updates.</summary>
 public sealed record VisibleItem(byte Slot, ushort VisualIdentity, byte Stance = 0xff, byte Type = 1)
 {
     /// <summary>
@@ -292,277 +254,8 @@ public sealed record VisibleItem(byte Slot, ushort VisualIdentity, byte Stance =
     /// <summary>An empty slot (tag 0): what clears an unequipped item from the model. A slot left out of the list keeps
     /// whatever the model showed before.</summary>
     public static VisibleItem Empty(byte slot) => new(slot, 0);
-
-    public void Write(BlobWriter w)
-    {
-        if (VisualIdentity == 0) { w.U8(Slot).U8(0); return; }
-        w.U8(Slot).U8(Type)
-            .U16(SkinVisual != 0 ? SkinVisual : VisualIdentity).U32(SkinHash).U8(0)
-            .U16(EffectVisual).U32(EffectHash).U8(0)
-            .U8(Stance).U16(VisualIdentity).U8(0);
-    }
-}
-
-/// <summary>
-/// An item lying on the ground, `Metadata/MiscellaneousObjects/WorldItem`: Positioned, BaseEvents (no data), Animated,
-/// WorldItem, InteractionAction (+ client Render, Targetable). WorldItem (0x141ea10a0): u32 a (non-zero → one more u32),
-/// u8 (+0x50), u32 ItemVisualIdentity HASH16 override (0 = the item's own), then the item data without its length
-/// prefix (0x1421ec390). The component then calls its vtable +0xb0 with the item, the u8 and both u32.
-/// </summary>
-public sealed record WorldItemObject(int GridX, int GridY, Item Item)
-{
-    public const string MetadataPath = "Metadata/MiscellaneousObjects/WorldItem";
-
-    public byte[] Blob()
-    {
-        var w = new BlobWriter();
-        w.U8(0).U8(0);                                   // object flags, base data entry count
-        w.I32(GridX).I32(GridY).F32(0).U16(0).U8(0).U8(0); // Positioned
-        w.U8(0);                                         // Animated: none
-        w.U32(0).U8(0).U32(0).Bytes(Item.Payload());     // WorldItem
-        w.U8(0);                                         // InteractionAction
-        w.U8(0);                                         // tasks
-        return w.ToArray();
-    }
 }
 
 /// <summary>An item at a grid cell of an inventory. <see cref="Id"/> identifies it within the inventory (the client keeps
 /// a map by id and drops duplicates).</summary>
 public sealed record InventoryItem(uint Id, byte X, byte Y, Item Item);
-
-public static class InstanceItems
-{
-    public const ushort InventoryChangeId = 0xbf, PickUpItemId = 0x28, DropItemId = 0x29, PlaceItemId = 0x2a, InventoryRequestId = 0x2d,
-        ItemActionId = 0x4a, SplitStackId = 0x7c, CommandId = 0x16, SocketGemId = 0x30, UnsocketGemId = 0x2f,
-        LevelUpGemId = 0x31, LockGemId = 0xd7;
-
-    /// <summary>
-    /// C→S 0x31 (14 bytes, live 2026-10-23): the level-up arrow on a socketed gem with experience one below its next
-    /// level's threshold (the client's "+", 19-gems.md §4). u32 inventory id, u32 item id, u32 socket index.
-    /// </summary>
-    public static SocketGem ReadLevelUpGem(ReadOnlySpan<byte> m) => ReadSocketGem(m);
-
-    /// <summary>
-    /// C→S 0xd7 (15 bytes, live 2026-10-23): the gem's level lock toggled by a right-click. u32 inventory id, u32 item
-    /// id, u32 socket index, u8 locked (1 lock, 0 unlock; SkillGem +0x10 bit 2).
-    /// </summary>
-    public sealed record LockGem(uint InventoryId, uint ItemId, uint Socket, bool Locked);
-
-    public const int LockGemLength = 15;
-
-    public static LockGem ReadLockGem(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U32(), r.U8() != 0);
-    }
-
-    /// <summary>
-    /// C→S 0x2f (17 bytes): take the gem out of a socket onto the cursor (a click on a socketed gem with nothing held).
-    /// u32 inventory id, u32 item id, u32 socket index, then three bytes (u8 0 in every capture, two that vary).
-    /// </summary>
-    public static SocketGem ReadUnsocketGem(ReadOnlySpan<byte> m) => ReadSocketGem(m);
-
-    /// <summary>
-    /// C→S 0x30 (class 0x1435c0838, write 0x141f90650; 16 bytes): put the held gem into a socket. u32 inventory id, u32
-    /// item id, u32 socket index, u8 +0x1c, u8 +0x1d (both vary between clicks; unused here).
-    /// </summary>
-    public sealed record SocketGem(uint InventoryId, uint ItemId, uint Socket);
-
-    public static SocketGem ReadSocketGem(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U32());
-    }
-
-    /// <summary>Commands.dat row 8 (DestroyCursorItem, "/destroy") + 1: what the Keep / Destroy popup's Destroy sends.</summary>
-    public const byte DestroyCursorItemCommand = 9;
-
-    /// <summary>Commands.dat row 44 (WarpToHideout, "/hideout") + 1: the chat command that goes to the hideout.</summary>
-    public const byte WarpToHideoutCommand = 45;
-
-    /// <summary>
-    /// C→S 0x16 (class 0x1435bff00, write 0x141f91480, sender 0x14215c3b0): a chat command from Commands.dat with
-    /// SendsGenericCommandPacket. u8 command (row + 1), then the argument: u16 byte count + UTF-8 (0x140e0c9b0; at most
-    /// 300 characters, 1000 for command 0x39). The Keep / Destroy popup for an item dropped in town sends
-    /// <see cref="DestroyCursorItemCommand"/> with no argument.
-    /// </summary>
-    public sealed record Command(byte Id, string Argument);
-
-    public static Command ReadCommand(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        byte id = r.U8();
-        return new(id, System.Text.Encoding.UTF8.GetString(r.Blob()));
-    }
-
-    /// <summary>The length of a 0x16 at the start of <paramref name="data"/>, or null until its header has arrived.</summary>
-    public static int? CommandLength(ReadOnlySpan<byte> data) =>
-        data.Length < 5 ? null : 5 + System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(data[3..]);
-
-    // C→S 0x29 (class 0x14316c930, id only, sender 0x140117b80): drop the held item into the world. Outside town the
-    // client sends it at once; in town (and for quest items) it shows the Keep / Destroy popup instead and sends nothing
-    // unless Destroy is chosen (0x16, DestroyCursorItemCommand).
-
-    /// <summary>
-    /// S→C 0xbf (dispatcher case 0x34, class 0x1435dbd28, write 0x1421a37f0 → 0x1425079a0; handler 0x141d62550 →
-    /// 0x1421f5160): change one inventory. u8 manager, u32 inventory id, u32 revision (→ inventory +0x1e8), u32 removed
-    /// count (0xffffffff = remove every item) + that many u32 item ids, u32 added count + (u32 id, u8 x, u8 y, item), u8
-    /// flag (1: 4 × u32 follow, the 0xc0 flag-bit-4 block). An unknown inventory id is fatal ("Got an inventory set change
-    /// for an inventory that isn't in the set").
-    /// </summary>
-    public static byte[] InventoryChange(uint inventoryId, uint revision, IReadOnlyList<uint> removed, IReadOnlyList<InventoryItem> added, byte manager = 0)
-    {
-        var w = new LoginWriter().U16(InventoryChangeId).U8(manager).U32(inventoryId).U32(revision).U32((uint)removed.Count);
-        foreach (uint id in removed) w.U32(id);
-        w.U32((uint)added.Count);
-        foreach (var it in added) w.U32(it.Id).U8(it.X).U8(it.Y).Bytes(it.Item.Wire());
-        return w.U8(0).ToArray();
-    }
-
-    /// <summary>
-    /// C→S 0x28 (class 0x1435bf5f0, write 0x141fa0d00; 13 bytes): a click on an item in an inventory, which picks it up to
-    /// the cursor. u32 inventory id with HNC side-channel bits in bits 21-29 (the reader 0x141fa0ea0 masks with
-    /// 0xc01fffff), u32 item id, u8, u8, u8 (+0x18..+0x1a; the first was 3 in every capture).
-    /// </summary>
-    public sealed record PickUpItem(uint InventoryId, uint ItemId, byte A, byte B, byte C);
-
-    public static PickUpItem ReadPickUpItem(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32() & 0xc01fffff, r.U32(), r.U8(), r.U8(), r.U8());
-    }
-
-    /// <summary>
-    /// C→S 0x2a (class 0x1435bf710, write 0x141f8feb0, sender 0x14215f400; 18 bytes): put the item held on the cursor
-    /// into an inventory. u32 inventory id, u32 x, u32 y (the target cell; 0, 0 for equipment), u8 +0x1d (1 with Shift:
-    /// one of a held stack, the sender's param 7), u8 +0x1c (3 in every capture), u8 +0x1e, u8 +0x1f. The client sends it for any click while it holds an item, including on an
-    /// occupied cell (a swap).
-    /// </summary>
-    public sealed record PlaceItem(uint InventoryId, uint X, uint Y, byte A, byte B, byte C, byte D);
-
-    public static PlaceItem ReadPlaceItem(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U32(), r.U8(), r.U8(), r.U8(), r.U8());
-    }
-
-    public const int InventoryRequestLength = 8;
-
-    // C→S 0x2d (class 0x1435c02b8, write 0x141f90340, senders 0x14215f520 / 0x14215f570; 8 bytes): an inventory request,
-    // not mapped yet. The right-click item use is 0x58 below.
-
-    public const ushort UseItemId = 0x58;
-    public const int UseItemLength = 10;
-
-    /// <summary>
-    /// C→S 0x58 (class 0x1435bf8a8, write 0x141f926a0; 10 bytes): use an item that needs no target, such as an Orb of
-    /// Regret. u32 inventory id, u32 item id, both big-endian. The client sends it again while a usable item is held.
-    /// </summary>
-    public sealed record UseItemRequest(uint InventoryId, uint ItemId);
-
-    public static UseItemRequest ReadUseItem(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32());
-    }
-
-    public const ushort UseFlaskId = 0x70;
-    public const int UseFlaskLength = 6;
-
-    /// <summary>
-    /// C→S 0x70 (6 bytes, live 2026-10-20): a flask key was pressed. u32 big-endian, the flask slot (0 for key 1, 1 for
-    /// key 2, …: the x cell in the flask bar, Inventories row 11). Inferred from presses of the start kit's two flasks, not
-    /// read from the client's serializer. The client changes nothing itself: the server spends the charges and recovers.
-    /// </summary>
-    public static uint ReadUseFlask(ReadOnlySpan<byte> m) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(m[2..]);
-
-    /// <summary>
-    /// S→C 0x263: item-use result. Reader 0x1421aded0: u32 type HASH32, inventory id, item id, string, u32 result.
-    /// The empty string and zero result let the native callback play the base item's use sound; 0x4e2 refuses a full
-    /// recovery pool without that sound. The result occupies four wire bytes despite its u16 client field.
-    /// </summary>
-    public static byte[] ItemUsed(uint typeHash, uint inventoryId, uint itemId, ushort result = 0) =>
-        new LoginWriter().U16(0x263).U32(typeHash).U32(inventoryId).U32(itemId).U16(0).U32(result).ToArray();
-
-    public const ushort UseItemTypeOnId = 0x72;
-    public const int UseItemTypeOnLength = 23;
-
-    /// <summary>
-    /// C→S 0x72 (23 bytes, live 2026-10-21): the held currency used again with Shift (the client keeps it on the cursor
-    /// while the inventory has more). It names the currency by its BaseItemTypes HASH32, not by item: u32 type, then u32
-    /// inventory id and u32 item id of the target, all big-endian; then nine uninterpreted bytes, varying by currency.
-    /// Fusing capture: 00 00 00 00 01 00 06 00 00; Chromatic: 00 00 00 00 01 00 07 00 02.
-    /// </summary>
-    public sealed record UseItemTypeOn(uint TypeHash, uint TargetInventoryId, uint TargetId);
-
-    public static UseItemTypeOn ReadUseItemTypeOn(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U32());
-    }
-
-    public const ushort UseItemOnId = 0x71;
-    public const int UseItemOnLength = 18;
-
-    /// <summary>
-    /// C→S 0x71 (18 bytes, live 2026-10-20): use an item on another one, e.g. right-click a Scroll of Wisdom, then click
-    /// an unidentified item. u32 inventory id and u32 item id of the used item, then of the target, all big-endian.
-    /// </summary>
-    public sealed record UseItemOn(uint InventoryId, uint ItemId, uint TargetInventoryId, uint TargetId);
-
-    public static UseItemOn ReadUseItemOn(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U32(), r.U32());
-    }
-
-    public const ushort UseItemOnPassiveId = 0x77;
-    public const int UseItemOnPassiveLength = 12;
-
-    /// <summary>
-    /// C→S 0x77 (12 bytes, live 2026-10-29): a tattoo used on a passive. Captured after right-clicking
-    /// Tattoo of the Ngamahu Firewalker and clicking an allocated small Strength node:
-    /// <c>0077 00000001 0000049C 5335</c> — u32 inventory id, u32 item id, u16 PassiveSkillGraphId, all big-endian.
-    /// </summary>
-    public sealed record UseItemOnPassive(uint InventoryId, uint ItemId, ushort Node);
-
-    public static UseItemOnPassive ReadUseItemOnPassive(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U16());
-    }
-
-    public const int ItemActionLength = 14;
-
-    /// <summary>
-    /// C→S 0x4a (class 0x1435bf6d0, write 0x141fa08d0, sender 0x14215f5c0; 14 bytes): a click with the held item on an
-    /// item (live 2026-10-19: a held Scroll Fragment clicked on another one sends this, not 0x2a). u32 inventory id with
-    /// HNC side-channel bits from bit 20 (mask 0xc00fffff), u32 the clicked item's id, u8 flags (bits 0-2: sender params 6
-    /// and 7 shifted left once, bit 2 = Shift held; HNC bits 3-7), u8 (3 unless the caller passes its own), u16 (two bytes, low first; differs
-    /// on every click, unknown).
-    /// </summary>
-    public sealed record ItemAction(uint InventoryId, uint ItemId, byte Flags, byte B, ushort Extra);
-
-    public static ItemAction ReadItemAction(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        uint inventory = r.U32() & 0xc00fffff, item = r.U32();
-        byte flags = (byte)(r.U8() & 0x07), b = r.U8(), lo = r.U8(), hi = r.U8();
-        return new(inventory, item, flags, b, (ushort)(lo | hi << 8));
-    }
-
-    public const int SplitStackLength = 17;
-
-    /// <summary>
-    /// C→S 0x7c (class 0x1435bfdd8, write 0x141f90870, sender 0x142165640; 17 bytes): Shift + click on a stack, then the
-    /// split window's amount. u32 inventory id, u32 item id, u32 amount, u8 (3 unless the caller passes its own), u16 (two
-    /// bytes, low first; differs every time, unknown). No side-channel bits.
-    /// </summary>
-    public sealed record SplitStack(uint InventoryId, uint ItemId, uint Amount, byte B);
-
-    public static SplitStack ReadSplitStack(ReadOnlySpan<byte> m)
-    {
-        var r = new LoginReader(m[2..]);
-        return new(r.U32(), r.U32(), r.U32(), r.U8());
-    }
-}

@@ -1,15 +1,14 @@
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// An item on the ground in PoE2, `Metadata/MiscellaneousObjects/WorldItem` (PORTING-POE2.md, wave 25). The .ot is PoE1's
-/// (Positioned, BaseEvents, Animated, WorldItem, InteractionAction + client Render, Targetable) and so is the WorldItem
+/// An item on the ground in PoE2, `Metadata/MiscellaneousObjects/WorldItem` (PORTING-POE2.md, wave 25). The WorldItem
 /// reader (vtable +0x98, 0x141e02860): u32 (non-zero → one more u32), u8 flags (bit 0 → +0x50, bit 1 → +0x56), u32
 /// ItemVisualIdentity HASH16 override (0: the item's own), then the item data (0x1421ecfc0). It hands the item to
 /// vtable +0xc0 (0x141e02d40). Positioned is the PoE2 player's (17 bytes).
 /// </summary>
 public sealed record WorldItemObjectPoe2(int GridX, int GridY, Item Item)
 {
-    public const string MetadataPath = WorldItemObject.MetadataPath;
+    public const string MetadataPath = "Metadata/MiscellaneousObjects/WorldItem";
 
     public byte[] Blob()
     {

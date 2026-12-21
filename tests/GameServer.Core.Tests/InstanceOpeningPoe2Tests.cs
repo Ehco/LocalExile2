@@ -63,13 +63,11 @@ public class InstanceOpeningPoe2Tests
     }
 
     [Fact]
-    public void Area_instance_defaults_match_the_poe1_ones_for_the_shared_fields()
+    public void Area_instance_defaults_encode_the_Clearfell_opening_fields()
     {
-        byte[] poe1 = new AreaInstance(InstanceId: 1, AreaHash: 0x3f70, Seed: 7, Level: 0).Encode();
-        byte[] poe2 = new AreaInstancePoe2(InstanceId: 1, AreaHash: 0x3f70, Seed: 7, Level: 0).Encode();
-        // PoE1 0x1d after the id: u32 .. B28 is 4+2+2+4+4+3+3 = 22 bytes; PoE2 inserts B10 before them.
-        Assert.Equal(poe1.AsSpan(2, 22).ToArray(), poe2.AsSpan(3, 22).ToArray());
-        Assert.Equal(AreaInstancePoe2.Id, (ushort)(poe2[0] << 8 | poe2[1]));
+        byte[] wire = new AreaInstancePoe2(InstanceId: 1, AreaHash: 0x3f70, Seed: 7, Level: 0).Encode();
+        Assert.Equal("001E00" + "00000001" + "3F70" + "0000" + "00000007" + "03000223" +
+            "000000" + "00" + "00" + "3C" + "00000000" + "00000000000000000000", Convert.ToHexString(wire));
     }
 
     [Fact]

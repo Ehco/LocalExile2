@@ -124,25 +124,6 @@ public class ShopServicesPoe2Tests
     }
 
     [Fact]
-    public void A_poe2_slot_does_not_raise_the_poe1_list_or_creation_limit()
-    {
-        var accounts = new AccountService(new JsonAccountStore(), maxCharacters: 1);
-        var account = accounts.Register("shared", "pw1234").Value!;
-        Assert.True(accounts.CreateCharacter(account.Id, "Wanderer", CharacterClass.Witch).Ok);
-        Assert.True(accounts.SetCharacterSlots("Wanderer", 1, 70).Ok);
-
-        var poe1 = new LoginServerSession(accounts);
-        poe1.Handle(new AccountLogin(2, "shared", new byte[32], AccountService.ClientPasswordDigest("pw1234"),
-            new byte[32], false, false, 0x40, 0));
-        var list = Assert.IsType<List15>(Assert.Single(poe1.Handle(new EmptyMessage(0x18))));
-        Assert.Single(list.Entries);
-        Assert.Equal(1, list.B29);
-        var result = Assert.Single(poe1.Handle(new CreateCharacter("Second", "Standard", 0, 0, "DexDefault", new byte[32])));
-        Assert.Equal(LoginServerSession.ResultTooManyCharacters, Assert.IsType<CreateCharacterResult>(result).Result);
-        Assert.Single(accounts.Characters(account.Id));
-    }
-
-    [Fact]
     public void Bought_slots_raise_the_accounts_limit_and_the_character_lists_slot_count()
     {
         var accounts = new AccountService(new JsonAccountStore(), maxCharacters: 2);
@@ -163,6 +144,7 @@ public class ShopServicesPoe2Tests
         // At most 255 slots in all, the most 0x15's byte and the client's TooManyCharacterSlots allow.
         Assert.True(accounts.SetCharacterSlots("Wanderer", 1000, 0).Ok);
         Assert.Equal(253, accounts.GetAccount(id)!.Poe2CharacterSlots);
+        Assert.True(accounts.CreateCharacter(id, "Fourth", CharacterClass.Ranger).Ok);
         Assert.Equal(AccountService.CharacterSlotLimit, accounts.MaxCharactersOf(id));
         Assert.False(accounts.SetCharacterSlots("Nobody", 1, 0).Ok);
     }
@@ -185,10 +167,10 @@ public class ShopServicesPoe2Tests
             var directory = new InstanceDirectory(new InstanceRegistry(), accounts);
             InstanceDirectory.LoginLink? link = null;
             var session = new LoginServerSession(accounts) { Assign = s => directory.AssignStart(s, link!) };
-            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test");
+            link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
             session.Handle(new AccountLogin(2, account.Name, new byte[32], AccountService.ClientPasswordDigest("pw1234"),
                 new byte[32], false, false, 0x40, 0));
-            var info = Assert.IsType<InstanceInfo>(Assert.Single(session.Handle(new U8U32(0, 0))));
+            var info = Assert.IsType<InstanceInfoPoe2>(Assert.Single(session.Handle(new PlayPoe2(0, [new(0, 0)]))));
 
             var before = directory.Handle(new() { Op = "resolve", Ticket = info.U32_38 });
             var set = directory.Handle(new() { Op = "set_character_slots", Ticket = info.U32_38, CharacterSlots = 10, ShopPoints = 20 });

@@ -137,7 +137,7 @@ public static class Poe2Items
     public static Item Create(ItemType type, int stack = 1, Random? random = null) =>
         new(type.Hash, type.Components, type.VisualIdentity)
         {
-            StackSize = (ushort)Math.Clamp(stack, 1, Math.Max(1, type.MaxStack)), Poe2 = true,
+            StackSize = (ushort)Math.Clamp(stack, 1, Math.Max(1, type.MaxStack)),
             Mods = type.Implicits is { Length: > 0 } ? RollImplicits(type, random ?? new Random(unchecked((int)type.Hash))) : [],
             // These sockets are inherent. The .it socket_info limit is two on the Primordial Blade.
             Sockets = IsBejewelled(type) && type.Components.Contains("Sockets")
