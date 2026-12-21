@@ -30,6 +30,9 @@ and Im broke and unemployed, so help out folks.
 The [1.0 guide](Agents/docs/poe2-1.0.md) covers the build, data generation and offline walkthrough.
 The [older handoff](HANDOFF-POE2.md) preserves the 0.5.5 setup notes.
 
+**Want to help with testing?** Pick a task from the [Gateway failure checklist](Agents/docs/gateway-failures/README.md).
+It groups 1,617 baseline failures by shared cause or test area, with source links, commands and a prompt for AI contributors.
+
 ## About the project
 A local, from-scratch server for the **Path of Exile 2** Steam client, written in C# (.NET 10) to serve the client's
 own network protocol. You play on your own machine against servers running on 127.0.0.1.

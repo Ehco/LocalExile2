@@ -76,6 +76,10 @@ Nothing yet.
 
 ## Tests
 
+For the PoE2 1.0 comparison around PR #9, see the [Gateway failure checklist](../docs/gateway-failures/README.md).
+Both full Gateway runs had 1,032 passes, 1,617 failures and one skip without the private PoE1 extract.
+The separate staged PoE2 Gateway run passed all 33 cases. The smaller suite counts below describe earlier coverage.
+
 `dotnet test tests/GameServer.Core.Tests` (378 tests), `tests/GameServer.Data.Tests` (15) and
 `tests/GameServer.Gateway.Tests` (376: currency on items (from the inventory or a stash tab), the currency tab's
 crafting slot, gem levels, gem requirements (level and attributes) and the level stall, the level-up stopped between

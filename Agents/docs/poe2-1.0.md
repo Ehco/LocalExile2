@@ -88,6 +88,9 @@ and Gateway. This repository does not supply a configured Steam client or a preb
 
 ## Reproduce the offline tests
 
+For the [PR #9 Gateway comparison and contributor checklist](gateway-failures/README.md), see the 1,617 cases
+that failed on both revisions without the private PoE1 extract. The historical profile results below are a separate run.
+
 From the repository root with .NET 10 in PowerShell, run each profile in a fresh test process.
 
 ```powershell

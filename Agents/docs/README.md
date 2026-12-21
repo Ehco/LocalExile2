@@ -41,6 +41,7 @@ Protocol reference and reverse-engineering notes for the Path of Exile 3.29.3b c
 | Doc | Content |
 |---|---|
 | [poe2-1.0.md](poe2-1.0.md) | 1.0 development profile, offline test results, staged local data and gaps. The older notes below cover build 26744644 and earlier clients. |
+| [Gateway failure checklist](gateway-failures/README.md) | 1,617 baseline cases in 24 groups, fixture checks, ownership, rerun commands and AI handoff. |
 | [../../HANDOFF-POE2.md](../../HANDOFF-POE2.md) | the PoE2 port's handoff: where it stands, setting up, live tests, switches, next steps, the wave index |
 | [../../PORTING-POE2.md](../../PORTING-POE2.md) | the wave-by-wave findings: addresses, message layouts, live results |
 | [poe2-client-messages.md](poe2-client-messages.md) | every C→S message of the PoE2 client: code and wire ids, layout, builder, live counts, how the Gateway handles it |
