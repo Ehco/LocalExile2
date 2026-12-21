@@ -1,6 +1,6 @@
 # ITEM-1 · Critical hits with weapons and gems
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22ITEM-1%22)
+[Open ITEM-1 in the tracker](https://ehco.github.io/LocalExile2/#ITEM-1) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22ITEM-1%22)
 
 **178 cases across 65 methods.** Resolve the weapon and gem in the shared contact setup. Claim the group or one source file [before starting](README.md#claim-work).
 

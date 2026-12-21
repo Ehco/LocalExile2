@@ -1,6 +1,6 @@
 # GEM-3 · Gem, skill and projectile metadata
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22GEM-3%22)
+[Open GEM-3 in the tracker](https://ehco.github.io/LocalExile2/#GEM-3) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22GEM-3%22)
 
 **20 cases across 15 methods.** Resolve effects, requirements, cost and skill flags. Claim the group or one source file [before starting](README.md#claim-work).
 

@@ -1,6 +1,6 @@
 # ITEM-7 · Unique items and special modifiers
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22ITEM-7%22)
+[Open ITEM-7 in the tracker](https://ehco.github.io/LocalExile2/#ITEM-7) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22ITEM-7%22)
 
 **6 cases across 4 methods.** Verify unique definitions, artwork and native mods. Claim the group or one source file [before starting](README.md#claim-work).
 

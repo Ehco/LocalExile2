@@ -1,6 +1,6 @@
 # MOD-1 · Crafting modifier selection
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOD-1%22)
+[Open MOD-1 in the tracker](https://ehco.github.io/LocalExile2/#MOD-1) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOD-1%22)
 
 **85 cases across 64 methods.** Rebuild the modifier pool and check the selection predicate. Claim the group or one source file [before starting](README.md#claim-work).
 

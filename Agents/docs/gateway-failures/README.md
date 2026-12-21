@@ -1,5 +1,13 @@
 # Gateway failure checklist
 
+**[Open the interactive tracker](https://ehco.github.io/LocalExile2/)** to search by test, ID or symptom.
+Choose **Copy AI prompt** on any row or select a group and choose **Copy group prompt**.
+Open a row to copy its share link, such as [GW-0097](https://ehco.github.io/LocalExile2/#GW-0097).
+Checkmarks stay in your browser. Use the [claim process](#claim-work) to coordinate with other contributors.
+
+The [tracker source](https://github.com/Ehco/LocalExile2/blob/gh-pages/index.html) contains a snapshot of these
+baseline cases. Check current issues and PRs for changes since the run.
+
 **1,617 failed cases · 898 test methods · 24 work groups.** Pick a group below, [claim one file or method](#claim-work) and use its checklist to reproduce the failure. Each `GW-####` link opens the test at the recorded revision. Each section also links to the first line where execution stopped.
 
 > **Start with the data.** Both runs lacked the private PoE1 tables. Many tests stopped before reaching the behavior in their names. A failed case is evidence to investigate. The number of distinct bugs is still unknown.

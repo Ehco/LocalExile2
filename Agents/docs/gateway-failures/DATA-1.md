@@ -1,6 +1,6 @@
 # DATA-1 · Missing files
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22DATA-1%22)
+[Open DATA-1 in the tracker](https://ehco.github.io/LocalExile2/#DATA-1) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22DATA-1%22)
 
 **84 cases across 56 methods.** Check 13 named inputs and the extraction report. Claim the group or one source file [before starting](README.md#claim-work).
 

@@ -1,6 +1,6 @@
 # MOB-1 · Monster and projectile assets
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOB-1%22)
+[Open MOB-1 in the tracker](https://ehco.github.io/LocalExile2/#MOB-1) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOB-1%22)
 
 **9 cases across 9 methods.** Resolve varieties, clips, release timing and art scale. Claim the group or one source file [before starting](README.md#claim-work).
 

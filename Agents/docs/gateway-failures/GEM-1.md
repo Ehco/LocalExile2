@@ -1,6 +1,6 @@
 # GEM-1 · Arcane Might and effect constants
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22GEM-1%22)
+[Open GEM-1 in the tracker](https://ehco.github.io/LocalExile2/#GEM-1) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22GEM-1%22)
 
 **26 cases across 2 methods.** Find key 11814 in skill-owned effect stats. Claim the group or one source file [before starting](README.md#claim-work).
 

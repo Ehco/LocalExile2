@@ -1,6 +1,6 @@
 # TREE-1 · Passive tree and masteries
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22TREE-1%22)
+[Open TREE-1 in the tracker](https://ehco.github.io/LocalExile2/#TREE-1) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22TREE-1%22)
 
 **12 cases across 10 methods.** Check graph membership, node IDs and mastery effects. Claim the group or one source file [before starting](README.md#claim-work).
 

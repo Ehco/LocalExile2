@@ -1,6 +1,6 @@
 # ITEM-3 · Currency rules and local rolls
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22ITEM-3%22)
+[Open ITEM-3 in the tracker](https://ehco.github.io/LocalExile2/#ITEM-3) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22ITEM-3%22)
 
 **78 cases across 57 methods.** Resolve item bases before testing roll eligibility. Claim the group or one source file [before starting](README.md#claim-work).
 

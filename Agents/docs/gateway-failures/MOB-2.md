@@ -1,6 +1,6 @@
 # MOB-2 · Hit chance and missing hit packets
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOB-2%22)
+[Open MOB-2 in the tracker](https://ehco.github.io/LocalExile2/#MOB-2) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOB-2%22)
 
 **11 cases across 6 methods.** Check accuracy and evasion before network timeouts. Claim the group or one source file [before starting](README.md#claim-work).
 

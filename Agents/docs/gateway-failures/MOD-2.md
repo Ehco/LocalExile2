@@ -1,6 +1,6 @@
 # MOD-2 · Weapon and character modifiers
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOD-2%22)
+[Open MOD-2 in the tracker](https://ehco.github.io/LocalExile2/#MOD-2) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22MOD-2%22)
 
 **65 cases across 41 methods.** Check the requested native rows and stat locality. Claim the group or one source file [before starting](README.md#claim-work).
 

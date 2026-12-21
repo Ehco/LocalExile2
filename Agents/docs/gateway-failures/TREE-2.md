@@ -1,6 +1,6 @@
 # TREE-2 · Jewel slots and cluster sockets
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22TREE-2%22)
+[Open TREE-2 in the tracker](https://ehco.github.io/LocalExile2/#TREE-2) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22TREE-2%22)
 
 **27 cases across 25 methods.** Verify socket mapping and cluster topology. Claim the group or one source file [before starting](README.md#claim-work).
 

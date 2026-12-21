@@ -1,6 +1,6 @@
 # STAT-2 · Rage, critical hits and spell damage
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22STAT-2%22)
+[Open STAT-2 in the tracker](https://ehco.github.io/LocalExile2/#STAT-2) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22STAT-2%22)
 
 **99 cases across 29 methods.** Resolve stat keys used to set combat state. Claim the group or one source file [before starting](README.md#claim-work).
 

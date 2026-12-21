@@ -1,6 +1,6 @@
 # STAT-3 · Other stat keys and panel rows
 
-[All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22STAT-3%22)
+[Open STAT-3 in the tracker](https://ehco.github.io/LocalExile2/#STAT-3) · [All groups](README.md) · [Setup](README.md#reproduce-the-run) · [Compare results](README.md#compare-a-rerun) · [Find claims](https://github.com/Ehco/LocalExile2/issues?q=is%3Aopen%20%22STAT-3%22)
 
 **123 cases across 87 methods.** Validate named stats and row IDs across consumers. Claim the group or one source file [before starting](README.md#claim-work).
 
