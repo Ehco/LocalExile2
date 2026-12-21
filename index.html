@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://api.github.com; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>LocalExile2 · Gateway failure tracker</title>
-<meta name="description" content="Explore 1,617 baseline Gateway failures in 24 groups. Copy a focused AI prompt, open the test and track your own progress.">
+<meta name="description" content="Find available Gateway tests, claim work via GitHub, see active contributors and verified fixes, and copy focused AI prompts.">
 <link rel="icon" href="data:,">
 <style>
 :root{color-scheme:dark;--bg:#0b1018;--panel:#111a26;--edge:#283445;--muted:#adbfd2;--text:#edf3fa;--a:#7bdfc3;--gold:#f4c481;--mono:Consolas,'Courier New',monospace}
@@ -127,32 +127,119 @@ header a{font-size:14px;font-weight:600}
   .hero{gap:15px}.progress{padding:12px 15px}
 }
 @media(max-width:380px){.idwrap{margin-right:114px}article .quick svg{display:none}}
+/* Shared progress and claims */
+.hero{padding:22px 0 17px}
+.intro p{max-width:780px}
+.progress{padding:14px 18px;max-width:408px}
+.progress progress{margin:7px 0}
+#teamBoard{background:var(--panel);border:1px solid var(--edge);border-radius:12px;margin-bottom:16px;padding:13px 18px;display:flex;gap:18px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.boardSide{display:flex;flex-direction:column;gap:4px;align-items:flex-start;flex:1 1 290px}
+.boardSide .micro{letter-spacing:.07em}
+#sync{padding:4px 10px;font-size:13px}
+#syncText{color:var(--muted);font-size:13px}
+#teamBoard.unavailable #syncText{color:var(--gold)}
+#teamBoard.unavailable{border-color:#9a7648}
+.totals{flex:1.7 1 520px;display:grid;gap:8px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.totals button{padding:7px 12px;display:flex;flex-direction:column;align-items:flex-start;background:#0e1621;line-height:1.3;font-size:13px;color:var(--muted);border:1px solid #243548}
+.totals button:hover,.totals button[aria-pressed=true]{border-color:#69cdb6;background:#192e33}
+.totals b{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums}
+#num-available{color:var(--a)}#num-claimed{color:#e8c17d}#num-review{color:#c3acff}#num-fixed{color:#96c4ff}
+.tools{grid-template-columns:minmax(260px,1fr) minmax(180px,28%) minmax(130px,16%) minmax(122px,14%)}
+.teamline{display:flex;flex-wrap:wrap;align-items:center;gap:7px 13px;min-height:35px;font-size:13px;padding:0 19px 12px 131px}
+.teamline a{overflow-wrap:anywhere;max-width:100%;font-weight:500}
+.teamline .claim{font-size:13px;font-weight:650;padding:5px 15px;background:#183b33;border-color:#357863;color:#acf4df}
+.teamline .claim:hover{background:#22564a}
+.statuspill{font-weight:600;color:var(--muted);display:inline-flex;align-items:center;gap:7px}
+.statuspill:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+[data-status=available] .statuspill{color:var(--a)}
+[data-status=claimed] .statuspill,.overlap{color:var(--gold)}
+[data-status=review] .statuspill{color:#c3acff}
+[data-status=fixed] .statuspill{color:#96c4ff}
+article:has(details[open]) .teamline{padding:12px 18px 13px;border-top:1px solid var(--edge)}
+summary{padding-bottom:9px}
+#claimBox{padding:24px;width:min(540px,96%);max-height:94vh}
+#claimBox h2{font-size:23px;letter-spacing:-.025em}
+#claimBox p{margin:9px 0 14px;font-size:14px}
+#claimMethod,#claimIDs{display:block;font:13px/1.5 var(--mono);overflow-wrap:anywhere;color:var(--muted)}
+#scope{display:block;margin:7px 0 12px;width:100%}
+#claimIDs{background:var(--bg);padding:9px 12px;border-radius:6px;color:var(--gold);max-height:125px;overflow:auto}
+#claimIDs:empty{display:none}
+#claimBox .row{justify-content:flex-end}
+#openIssue{border-radius:8px;text-decoration:none;padding:10px 14px}
+#claimBox label{font-weight:600}
+#scopeNote{font-size:13px;color:var(--muted)}
+#agentBox{padding:23px;width:min(650px,95%)}
+#agentBox h2{font-size:21px}#agentBox p{margin:12px 0 18px}
+#agentBox .row{justify-content:flex-end}
+@media(max-width:990px){
+ .tools{grid-template-columns:minmax(0,1.8fr) 1fr 1fr}.search{grid-column:1/-1}
+ .progress{max-width:none}.boardSide{flex-basis:100%}#teamBoard{gap:10px}
+}
+@media(max-width:800px){.teamline{padding-left:124px}}
+@media(max-width:620px){
+ .hero{gap:12px;padding:14px 0}.progress{padding:10px 14px}
+ .tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ #pack{grid-column:1/-1}.tools select{padding:9px;font-size:14px}
+ #teamBoard{padding:10px}.totals{gap:5px}.totals button{padding:6px;font-size:11px}
+ .totals b{font-size:18px}.teamline{padding:2px 14px 14px}
+ #claimBox{padding:16px}.boardSide .row{gap:7px}
+}
+@media(max-width:370px){.totals button{font-size:10px;padding:5px 3px}.boardSide .row{gap:5px}}
 </style>
 </head>
 <body>
 <header>
 <div class="row brand"><svg width="30" height="34" viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 2 30 10v16l-14 8L2 26V10z"/><path d="M9 26V14l7-6 7 6v12M13 24l3-6 3 6"/></svg>LocalExile2 <span class="chip">GATEWAY</span></div>
-<div class="row"><a target="_blank" rel="noopener noreferrer" href="https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/gateway-failures/README.md">Contributor guide ↗</a><button id="save">Export progress</button><button id="load">Import progress</button><input type="file" accept=".json" id="file" hidden></div>
+<div class="row"><a target="_blank" rel="noopener noreferrer" href="https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/gateway-failures/README.md">Contributor guide ↗</a><button id="agentStart" class="cta">Work with AI</button><button id="save">Export progress</button><button id="load">Import progress</button><input type="file" accept=".json" id="file" hidden></div>
 </header>
 <main>
 <section class="hero">
 <div class="intro">
 <div class="micro">Compared runs · b965903 and 701093a</div>
 <h1>Gateway failure tracker</h1>
-<p class="muted"><b id="total"></b> baseline failures in <b id="packs"></b> groups. Pick a case and <b>copy its AI prompt</b> or open the row for evidence and links. Both runs lacked private PoE1 data, so check those inputs first.</p>
+<p class="muted"><b id="total"></b> baseline failures in <b id="packs"></b> groups. Choose an available case and <b>claim it on GitHub</b> before starting. Both runs lacked private PoE1 data. Verify the inputs first.</p>
 </div>
-<div class="progress"><div class="row"><span class="micro">Verified locally</span><strong id="count"></strong></div><progress id="bar" aria-label="Cases verified locally"></progress><small id="storage">Checks stay in this browser. They never update GitHub. Export a copy to move your progress.</small></div>
+<div class="progress"><div class="row"><span class="micro">My local checks</span><strong id="count"></strong></div><progress id="bar" aria-label="Cases verified locally"></progress><small id="storage">Personal checks stay in this browser. Shared fixes come from the reviewed checklist on main.</small></div>
+</section>
+<section id="teamBoard" aria-label="Shared project progress">
+<div class="boardSide">
+<div class="row"><span class="micro">Team progress</span><button id="sync">Refresh</button><a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/gateway-failures/README.md#claim-work" target="_blank" rel="noopener noreferrer"><small>How it works ↗</small></a></div>
+<span id="syncText" role="status">Checking GitHub…</span>
+</div>
+<div class="totals" aria-label="All cases by shared status">
+<button id="tab-available"><b id="num-available">—</b>Available</button>
+<button id="tab-claimed"><b id="num-claimed">—</b>Claimed</button>
+<button id="tab-review"><b id="num-review">—</b>In review</button>
+<button id="tab-fixed"><b id="num-fixed">—</b>Fixed</button>
+</div>
 </section>
 <section aria-label="Filter test cases" class="tools">
-<div class="search"><svg width="19" height="19" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="9" r="7"/><path d="m14 14 6 6"/></svg><input type="search" id="q" placeholder="Search by ID, test, file or symptom" aria-label="Search test cases"></div>
+<div class="search"><svg width="19" height="19" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="9" r="7"/><path d="m14 14 6 6"/></svg><input type="search" id="q" placeholder="Search ID, test, symptom, @owner or #issue" aria-label="Search test cases"></div>
 <select id="pack" aria-label="Work group"></select>
-<select id="state" aria-label="Verification status"><option value="all">All statuses</option><option value="open">Needs verification</option><option value="done">Verified locally</option></select>
+<select id="shared" aria-label="Shared status"><option value="all">All statuses</option><option value="available">Available</option><option value="claimed">Claimed</option><option value="review">In review</option><option value="fixed">Fixed</option></select>
+<select id="state" aria-label="My local checks"><option value="all">My checks · all</option><option value="open">Unchecked</option><option value="done">Checked locally</option></select>
 </section>
 <div class="tagline"><span id="results" aria-live="polite"></span><div class="row"><a id="guide" target="_blank" rel="noopener noreferrer" hidden>Group guide ↗</a><button id="groupCopy" hidden>Copy group prompt</button><button id="reset">Clear filters</button></div></div>
 <section id="cards" aria-label="Test results"></section>
-<div class="foot"><span>Check for an existing claim in the group guide before starting work.</span><div class="row"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></div></div>
+<div class="foot"><span>Close your claim issue to release it. Only cases checked on main count as fixed.</span><div class="row"><button id="prev">← Previous</button><span id="page"></span><button id="next">Next →</button></div></div>
 </main>
 <div id="notice" role="status"></div>
+<dialog id="agentBox" aria-labelledby="agentTitle">
+<h2 id="agentTitle">Start the contributor queue</h2>
+<p>Paste this into a coding agent with a local checkout and GitHub access. This prompt authorizes public claims and tested pull requests from your account. For a read-only preview, use the <a href="https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/gateway-failures/START.md" target="_blank" rel="noopener noreferrer">AI start guide ↗</a>.</p>
+<p id="agentText" class="copytext">Work through the LocalExile2 Gateway queue at https://github.com/Ehco/LocalExile2/blob/main/Agents/docs/gateway-failures/START.md. Read the latest main and AGENTS.md first. Use my signed-in GitHub account to claim one available method at a time, update only your own claim issues, and open focused, tested pull requests against Ehco/LocalExile2 main. Confirm each handoff before taking the next method. Never merge or push directly to main. Stop if blocked, verification is incomplete, claims overlap, or no work remains. Report case IDs, evidence and links.</p>
+<div class="row"><button id="cancelAgent">Close</button><button id="starter" class="cta">Copy starter prompt</button></div>
+</dialog>
+<dialog id="claimBox" aria-labelledby="claimTitle">
+<h2 id="claimTitle">Claim a case</h2>
+<span id="claimMethod"></span>
+<p>Submit the prefilled public issue with your GitHub account. Keep the title prefix and first line so the tracker can identify your work.</p>
+<label for="scope">What are you taking?</label>
+<select id="scope"><option value="case">This case only</option><option value="method">Available rows of this method</option></select>
+<span id="claimIDs"></span><p id="scopeNote"></p>
+<p>Return here and refresh to confirm your username. If two claims overlap, coordinate in the earliest open issue. Close yours to release the work.</p>
+<div class="row"><button id="cancelClaim">Cancel</button><a id="openIssue" class="cta" target="_blank" rel="noopener noreferrer" hidden>Continue to GitHub ↗</a></div>
+</dialog>
 <dialog id="fallback"><h2>Copy the selected text</h2><textarea id="manual" aria-label="Text to copy" readonly></textarea><button id="close">Close</button></dialog>
 <noscript>Enable JavaScript to search and copy prompts, or open the contributor guide above.</noscript>
 <script type="application/json" id="groups">{
@@ -1884,7 +1971,7 @@ function promptFor(r,whole=false){
  'Test: '+r.test,'Definition: '+r.link,'Observed stop: '+r.source+' '+r.stop_link,'Baseline symptom: '+r.symptom,
  'After setup, run from the repository root. This filter may select sibling rows.',command(r)
  ];
- return [...intro,'',
+ return [...intro,teamPrompt(r,whole),'',
  'The baseline used .NET 10, Release, Game_POE2_BUILD=1.0, LE2_STAGE unset and a data/tables directory. Both runs lacked private PoE1 3.29.3b data. Check the inputs first. If blocked, identify exactly what is missing. A pass with data alone needs no code change.',
  '',...focus,'','Group guidance: '+r.task,'Verification: '+r.verify,'',
  'If the failure persists with the correct inputs, make a focused fix with regression coverage. Preserve assertions, test discovery and production data paths. Compare affected tests and the full suite on identical inputs. Report exact IDs, revisions, commands, counts, remaining blockers and changed files. Keep game files, credentials, raw logs and personal paths private. Leave publication and issue updates to the contributor.'
@@ -1892,7 +1979,8 @@ function promptFor(r,whole=false){
 }
 function card(r){
  const article=node('article'),d=node('details'),s=node('summary'),left=node('span','idwrap'),right=node('span','summarytext');
- const badge=node('span','verified','✓ Verified');
+ article.dataset.id=r.id;
+ const badge=node('span','verified','✓ Local check');
  badge.hidden=!done.has(r.id);
  left.append(node('span','case',r.id),node('span','group',r.pack),badge);
  right.append(node('span','title',r.title),node('span','test',r.test),node('span','sym',r.symptom));
@@ -1905,9 +1993,11 @@ function card(r){
  path.setAttribute('d','M7 7h10v11H7z M4 14H2V2h10v2');
  path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.6');
  icon.append(path);quick.prepend(icon);
- article.append(quick,d);
+ const bar=teamRow(r);article.append(quick,d,bar);
  d.ontoggle=()=>{
-  if(!d.open||d.childElementCount>1)return;
+  if(!d.open){article.append(bar);return;}
+  s.after(bar);
+  if(d.querySelector('.body'))return;
   const body=node('div','body'),links=node('div','row links'),steps=node('div','steps'),actions=node('div','row actions');
   link(links,'Test method',r.link);link(links,'Stopped at '+r.source,r.stop_link);link(links,'Group guide',r.guide);link(links,'Setup',docs+'README.md#reproduce-the-run');
   for(const [heading,text] of [['What to investigate',r.task],['How to verify',r.verify]]){
@@ -1927,12 +2017,15 @@ function card(r){
  return article;
 }
 function reset(){
+ $('shared').value='all';
  $('pack').value='';$('q').value='';$('state').value='all';onFilter();
 }
 function draw(){
+ paintSummary();
+ const shared=$('shared').value;
  const pack=$('pack').value,mode=$('state').value,words=$('q').value.trim().toLowerCase().split(/\s+/);
  const base=groups.get(pack)||data;
- const found=base.filter(r=>(mode==='all'||done.has(r.id)===(mode==='done'))&&words.every(w=>r.index.includes(w)));
+ const found=base.filter(r=>(mode==='all'||done.has(r.id)===(mode==='done'))&&teamMatches(r,shared,words));
  const pages=Math.max(1,Math.ceil(found.length/size));page=Math.max(0,Math.min(page,pages-1));
  const first=page*size,last=Math.min(first+size,found.length);
  $('results').textContent=found.length?fmt(first+1)+'–'+fmt(last)+' of '+fmt(found.length)+' cases':'No matching cases';
@@ -1959,16 +2052,317 @@ function followLink(){
  const target=location.hash.slice(1).toUpperCase();
  $('q').value=ids.has(target)?target:'';
  $('pack').value=groups.has(target)?target:'';
- $('state').value='all';refresh();
+ $('shared').value='all';$('state').value='all';refresh();
  if(ids.has(target))$('cards').querySelector('details').open=true;
 }
 function onFilter(){
  if(location.hash && location.protocol==='https:')history.replaceState(null,'',location.pathname+location.search);
  refresh();
 }
-$('pack').onchange=$('q').oninput=$('state').onchange=onFilter;
+$('shared').onchange=$('pack').onchange=$('q').oninput=$('state').onchange=onFilter;
 window.addEventListener('hashchange',followLink);
-progress(false);followLink();
+// Shared state comes from two public, read-only GitHub endpoints. No browser
+// credential, local progress or untrusted issue text is sent with these requests.
+const api = 'https://api.github.com/repos/Ehco/LocalExile2';
+const casesById = new Map(data.map(r => [r.id, r]));
+const methods = new Map();
+for (const r of data) {
+ if (!methods.has(r.selector)) methods.set(r.selector, []);
+ methods.get(r.selector).push(r);
+}
+
+// Git blob IDs for the 24 original, all-unchecked lists. A changed list must
+// be read and validated in full before any of its rows can count as fixed.
+const emptyLists = {
+ "DATA-1": "bc4665c44f732221f7dcf620d01bdf6d2e25a237",
+ "GEM-1": "fa3eaede7784e4cfd1de2589271ffbcf2a24b3bd",
+ "GEM-2": "b3970c73906e16e35e345705c514d11aa5b68cb8",
+ "GEM-3": "d848b6e6d8506f8cc0c5cfa0927a5b582d99ce89",
+ "ITEM-1": "5c0c497b224942617dcb46bfe22f5fd7c6b9275b",
+ "ITEM-2": "b0ab89fe74620320376d5f7582bba9e1c271dac5",
+ "ITEM-3": "1733fec50b8c3c1d1819df985e05d5fddf2ea06d",
+ "ITEM-4": "104da7c557d2bd48af3ff9c5b28f5a3cd6eff592",
+ "ITEM-5": "769d8f13a6adab68171d2c99711fd10fd963c210",
+ "ITEM-6": "e76af82e7e26b6876fdb094f562d33954a56c8fb",
+ "ITEM-7": "4f6baa7f76253fa83853b371b13a80befc84498f",
+ "MOB-1": "762f3e50421b26d359a2c8504d01b7544dfd0aa7",
+ "MOB-2": "51451da38e5719a5ae1433518f3c8b630f0354d7",
+ "MOD-1": "030958af11ff9c629de1d7090ddd1ae4afe066bd",
+ "MOD-2": "63dd8f2b5bbe3eb87b2ee07a0178e6193fa1a97b",
+ "MOD-3": "e3fc0a4528cfe9800f214ca3cf295be9677be361",
+ "STAT-1": "d1a929be798d2e1aca3510a43d87c97f7db0a6ed",
+ "STAT-2": "8237c5a327de94508b2a83bd20366bd4d4ae4436",
+ "STAT-3": "07ab528126f034e77ad5c9fdcc49f53697feea5c",
+ "TREE-1": "6785616338f754427686564ce3c2a5da8b27f7fc",
+ "TREE-2": "feefc21f9895ee56e6b004ec5ea1c180363ad2ee",
+ "TREE-3": "9e84365ecc35291aa1e8184ecfe32a544637992a",
+ "TREE-4": "ac6517dcafd2f3d8218c492f3e026595b45cbf87",
+ "WORLD-1": "8b2513e3e7bd8352b41fd431ed882c807e403422"
+};
+const checkedLists = new Map(Object.entries(emptyLists).map(([name,sha]) => [name,{sha,marks:[]}]));
+const states = {available:'Available', claimed:'Claimed', review:'In review', fixed:'Fixed', unknown:'Unconfirmed'};
+const publicState = {marks:new Map(), tickets:new Map(), updated:0, error:'', syncing:null};
+let retryAt = 0, activeCase = null, returningFromGitHub = false;
+const syncInterval = 180000;
+const clockTime = ms => new Date(ms).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+
+async function readPublic(path, signal) {
+ const res = await fetch(api+path,{credentials:'omit',redirect:'error',cache:'no-store',signal});
+ if (!res.ok) {
+  if (res.status===403 || res.status===429) {
+   const reset = Number(res.headers.get('x-ratelimit-reset'))*1000;
+   retryAt = Math.max(Date.now()+60000, reset||0);
+   throw Error('GitHub request limit. Retry after '+clockTime(retryAt)+'.');
+  }
+  throw Error('GitHub returned '+res.status+'.');
+ }
+ return res.json();
+}
+
+function parseChecklist(group,bytes) {
+ const lines = atob(bytes).split(/\r?\n/), expected = new Set(groups.get(group).map(r=>r.id)), marks=[];
+ for (let i=0;i<lines.length;i++) {
+  const match = /^- \[([ xX])\] \[(GW-\d{4})\]\(/.exec(lines[i]);
+  if (!match) continue;
+  const id=match[2];
+  if (!expected.delete(id)) throw Error('Unexpected case in '+group+'.');
+  if (match[1]!==' ') marks.push([id,i+1]);
+ }
+ if (expected.size) throw Error('Incomplete checklist for '+group+'.');
+ return marks;
+}
+async function readFixed(signal) {
+ const files = await readPublic('/contents/Agents/docs/gateway-failures?ref=main',signal);
+ if (!Array.isArray(files)) throw Error('Checklist index unavailable.');
+ const pending=[...groups.keys()], fixed=new Map();
+ async function worker() {
+  while (pending.length) {
+   const group=pending.pop(), file=files.find(f=>f.name===group+'.md');
+   if (!file || !/^[0-9a-f]{40}$/.test(file.sha)) throw Error('Missing list for '+group+'.');
+   let entry=checkedLists.get(group);
+   if (entry.sha!==file.sha) {
+    const blob=await readPublic('/git/blobs/'+file.sha,signal);
+    if (blob.encoding!=='base64' || !blob.content || blob.truncated || (blob.sha && blob.sha!==file.sha)) throw Error('Incomplete list for '+group+'.');
+    entry={sha:file.sha, marks:parseChecklist(group,blob.content)};
+    checkedLists.set(group,entry);
+   }
+   for (const [id,line] of entry.marks) fixed.set(id,docs+group+'.md#L'+line);
+  }
+ }
+ await Promise.all([worker(),worker(),worker()]);
+ return fixed;
+}
+
+// The first line is a list of explicit case IDs. Limit sibling claims to
+// the anchor method even if someone pastes an entire group into an issue.
+function claimIds(issue) {
+ const line=(issue.body||'').split(/\r?\n/,1)[0].trim();
+ const extra=/^Gateway cases: GW-\d{4}(?: GW-\d{4})*$/.test(line) ? line.match(/\bGW-\d{4}\b/g)||[] : [];
+ if (issue.pull_request) {
+  const anchors=(issue.title.match(/\bGW-\d{4}\b/g)||[]).filter(id=>ids.has(id));
+  const selectors=new Set(anchors.map(id=>casesById.get(id).selector));
+  return [...new Set([...anchors,...extra.filter(id=>selectors.has(casesById.get(id)?.selector))])];
+ }
+ const match=/^\[Gateway claim\]\s+(GW-\d{4})\b/i.exec(issue.title);
+ if (!match) return [];
+ const first=casesById.get(match[1].toUpperCase());
+ if (!first) return [];
+ return [...new Set([first.id,...extra.filter(id=>casesById.get(id)?.selector===first.selector)])];
+}
+async function readClaims(signal) {
+ const tickets=new Map(), seen=new Set();
+ for (let pageNo=1;;pageNo++) {
+  const list=await readPublic('/issues?state=open&sort=created&direction=asc&per_page=100&page='+pageNo,signal);
+  if (!Array.isArray(list)) throw Error('Missing issue list.');
+  for (const issue of list) {
+   if (issue.state!=='open') continue;
+   const number=issue.number;
+   if (!Number.isSafeInteger(number) || number<1 || seen.has(number)) throw Error('Issue list changed. Refresh again.');
+   seen.add(number);
+   const pr=!!issue.pull_request, author=issue.user?.login||'deleted-user';
+   const ticket={number,author,pr,url:repository+(pr?'/pull/':'/issues/')+number};
+   for (const id of claimIds(issue)) {
+    if (!tickets.has(id)) tickets.set(id,[]);
+    tickets.get(id).push(ticket);
+   }
+  }
+  if (list.length<100) break;
+ }
+ for (const entries of tickets.values()) entries.sort((a,b)=>Number(a.pr)-Number(b.pr)||a.number-b.number);
+ return tickets;
+}
+function sharedStatus(r) {
+ const fixed=publicState.marks.get(r.id), list=publicState.tickets.get(r.id)||[];
+ const state=!publicState.updated || publicState.error ? 'unknown' : fixed?'fixed':
+  list.some(t=>t.pr)?'review':list.length?'claimed':'available';
+ return {state,fixed,list};
+}
+function teamPrompt(r,whole) {
+ if (!publicState.updated || publicState.error) return 'Shared status is unavailable. Confirm current claims, open PRs and checked cases on GitHub before starting.';
+ if (!whole && sharedStatus(r).state==='fixed') return 'The reviewed checklist already marks '+r.id+' fixed. Check the evidence at '+sharedStatus(r).fixed+' and stop unless a new regression is confirmed.';
+ const related=whole?groups.get(r.pack):methods.get(r.selector);
+ const omit=[], work=new Set();
+ for (const other of related) {
+  const s=sharedStatus(other);
+  if (s.state==='fixed') omit.push(other.id);
+  else if (s.list.length) for (const ticket of s.list) work.add(ticket.url);
+ }
+ return ['Recheck the live tracker before editing. Only work on your agreed IDs. A shared test filter does not give ownership of sibling cases.',
+   omit.length?'Already verified on main. Exclude '+omit.join(', ')+'.':'',
+   work.size?'Related work is active. Coordinate before editing and avoid duplicate work. '+[...work].join(' '):'',
+   'With passing evidence, include the corresponding [x] checklist edits in the proposed patch, preserving IDs and linking the sanitized evidence. Suggest a PR title with the first GW ID and a first body line starting with "Gateway cases: " followed by space-separated IDs for this method. Leave blocked and untested cases unchecked.'].filter(Boolean).join('\n');
+}
+function teamMatches(r,filter,words) {
+ const s=sharedStatus(r);
+ if (filter!=='all' && filter!==s.state) return false;
+ return words.every(w=>r.index.includes(w)||s.list.some(t=>('@'+t.author+' #'+t.number).toLowerCase().includes(w)));
+}
+function paintSummary() {
+ const counts={available:0,claimed:0,review:0,fixed:0,unknown:0};
+ for (const r of data) counts[sharedStatus(r).state]++;
+ const offline=counts.unknown>0;
+ for (const name of ['available','claimed','review','fixed']) {
+  $('num-'+name).textContent=offline?'—':fmt(counts[name]);
+  $('tab-'+name).setAttribute('aria-pressed',String($('shared').value===name));
+ }
+ $('teamBoard').classList.toggle('unavailable',!!publicState.error);
+ $('sync').disabled=!!publicState.syncing;
+ $('sync').textContent=publicState.syncing?'Refreshing…':'Refresh';
+ $('syncText').textContent=publicState.error?publicState.error+' Shared status unavailable. Check GitHub before starting.':
+  publicState.updated?'Updated '+clockTime(publicState.updated)+' · Checks every 3 min while visible':'Checking public issues and main…';
+}
+function teamRow(r) {
+ const bar=node('div','teamline'), s=sharedStatus(r);
+ bar.dataset.status=s.state;
+ bar.append(node('span','statuspill',states[s.state]));
+ if (s.state==='available') {
+  const btn=button('Claim',()=>prepareClaim(r),'claim');
+  btn.setAttribute('aria-label','Claim '+r.id);
+  bar.append(btn);
+ } else if (s.state==='unknown') {
+  if (publicState.error) link(bar,'Check GitHub',repository+'/issues');
+ } else if (s.state==='fixed') {
+  link(bar,'Verified on main',s.fixed);
+ } else {
+  const claims=s.list.filter(t=>!t.pr);
+  for (const t of s.list) {
+   const prefix=t.pr?'PR ':t!==claims[0]?'Overlap ':'';
+   link(bar,prefix+'#'+t.number+' @'+t.author,t.url);
+  }
+  if (claims.length>1) bar.append(node('span','overlap','Coordinate in #'+claims[0].number+' first'));
+ }
+ if (s.state==='available') {
+  const siblings=methods.get(r.selector).filter(x=>x.id!==r.id && ['claimed','review'].includes(sharedStatus(x).state));
+  if (siblings.length) {
+   const t=sharedStatus(siblings[0]).list[0];
+   link(bar,'Same method · @'+t.author+' #'+t.number,t.url);
+  }
+ }
+ return bar;
+}
+function redrawTeam() {
+ const expanded=new Set([...document.querySelectorAll('article details[open]')].map(d=>d.parentNode.dataset.id));
+ const focus=document.activeElement, focusId=focus?.closest('article')?.dataset.id;
+ draw();
+ for (const a of document.querySelectorAll('article')) {
+  if (expanded.has(a.dataset.id)) a.querySelector('details').open=true;
+  if (a.dataset.id===focusId) a.querySelector(focus.classList.contains('quick')?'.quick':'summary').focus({preventScroll:true});
+ }
+ if ($('claimBox').open) fillClaim();
+}
+async function synchronize() {
+ if (publicState.syncing) return publicState.syncing;
+ if (Date.now()<retryAt) { notify('GitHub is limiting requests. Retry after '+clockTime(retryAt)+'.'); return; }
+ const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),20000);
+ const run=Promise.all([readFixed(controller.signal),readClaims(controller.signal)]).then(([marks,tickets])=>{
+  publicState.marks=marks;publicState.tickets=tickets;publicState.updated=Date.now();publicState.error='';
+ }).catch(err=>{
+  controller.abort();
+  publicState.error=err.name==='AbortError'?'GitHub timed out.':err.message.startsWith('GitHub ')?err.message:'Could not read the complete GitHub status.';
+ }).finally(()=>{
+  clearTimeout(timeout);publicState.syncing=null;
+  redrawTeam();
+ });
+ publicState.syncing=run;
+ paintSummary();
+ return run;
+}
+
+function fillClaim() {
+ const r=activeCase;
+ if (!r) return;
+ const link=$('openIssue'), select=$('scope'), target=$('claimIDs');
+ link.hidden=true;link.removeAttribute('href');select.disabled=true;target.textContent='';
+ if (publicState.syncing) { $('scopeNote').textContent='Checking the latest GitHub activity…';return; }
+ if (sharedStatus(r).state!=='available') {
+  $('scopeNote').textContent='This case is no longer available or could not be confirmed. Return to the tracker and refresh.';
+  return;
+ }
+ const family=methods.get(r.selector), available=family.filter(x=>sharedStatus(x).state==='available');
+ const other=family.length-available.length;
+ select.options[1].textContent='Available rows of this method ('+available.length+')';
+ select.options[1].disabled=available.length<2;
+ if (available.length<2) select.value='case';
+ select.disabled=available.length<2;
+ const chosen=select.value==='method'?available:[r];
+ const names=chosen.map(x=>x.id).join(' '), packs=[...new Set(chosen.map(x=>x.pack))].join(', ');
+ target.textContent=names;
+ $('scopeNote').textContent=other?other+' related '+(other===1?'row is':'rows are')+' already claimed, in review or fixed. Coordinate before changing shared code.':
+  'Only the listed IDs will be claimed. You can keep related rows in one issue.';
+ const issue=new URL(repository+'/issues/new');
+ issue.searchParams.set('title','[Gateway claim] '+r.id+' · '+packs+' · '+r.title);
+ issue.searchParams.set('body',[
+  'Gateway cases: '+names,'',
+  'I am working on the cases listed above in '+packs+'.',
+  '[Tracker]('+tracker+'#'+r.id+') · [Test]('+r.link+') · [How to record a fix]('+docs+'README.md#record-the-result)',
+  '', 'Method: '+r.test.split('(')[0],
+  '', 'Branch or PR and current progress:',
+  '', 'Verification (revision, inputs, tests and results by ID):',
+  '', '<!-- Keep the title prefix and the first line. Close to release. Check off verified IDs in the main checklist via PR. Keep private data and raw logs out. -->'
+ ].join('\n'));
+ link.href=issue.href;link.hidden=false;
+}
+async function prepareClaim(r) {
+ activeCase=r;$('scope').value='case';$('claimTitle').textContent='Claim '+r.id;
+ $('claimMethod').textContent=r.test.split('(')[0];
+ $('claimBox').showModal();
+ if (Date.now()-publicState.updated>15000 || publicState.error) synchronize();
+ fillClaim();
+}
+$('scope').onchange=fillClaim;
+$('agentStart').onclick=()=>$('agentBox').showModal();
+$('cancelAgent').onclick=()=>$('agentBox').close();
+$('starter').onclick=()=>{
+ $('agentBox').close();
+ copy($('agentText').textContent.trim());
+};
+$('cancelClaim').onclick=()=>$('claimBox').close();
+$('openIssue').onclick=()=>{
+ returningFromGitHub=true;
+ $('claimBox').close();
+ notify('Submit the issue on GitHub, then refresh to confirm your claim.');
+};
+$('claimBox').onclose=()=>{activeCase=null};
+$('sync').onclick=synchronize;
+function resume() {
+ if (document.hidden || publicState.syncing) return;
+ if (returningFromGitHub || Date.now()-publicState.updated>=syncInterval) {
+  returningFromGitHub=false;synchronize();
+ }
+}
+window.addEventListener('focus',resume);
+document.addEventListener('visibilitychange',resume);
+setInterval(()=>{if(!document.hidden)synchronize()},syncInterval);
+window.addEventListener('storage',e=>{
+ if(e.key!==key)return;
+ try{done=e.newValue?new Set(read(e.newValue)):new Set();progress(false);redrawTeam()}catch{noStore()}
+});
+for (const state of ['available','claimed','review','fixed']) {
+ $('tab-'+state).onclick=()=>{ $('shared').value=$('shared').value===state?'all':state;onFilter(); };
+}
+
+
+progress(false);followLink();synchronize();
 </script>
 </body>
 </html>
