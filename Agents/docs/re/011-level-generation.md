@@ -19,6 +19,9 @@ Steam build 27491293 with the 1.0 profile generated these three areas from seed 
 
 Compare the same build, area and seed. A matching tile hash alone cannot establish that a quest object is reachable, that exits are paired correctly or that a player can return. Use the [Clearfell route](../poe2-1.0.md#run-the-clearfell-route) and [multi-seed task](https://ehco.github.io/LocalExile2/#WORLD-01) for those checks.
 
+Use `scripts/re/levelgen/lg.ps1 poe2 files G1_town` to inspect the terrain files and identify missing or unparseable entries.
+Use `scripts/re/levelgen/lg.ps1 poe2 graph G1_town` to inspect the topology, including room slots and edges.
+
 ## Comparing local traces
 
 - **PoE2 trace diff:** `lg.ps1 poe2 diff <area> <seed> [trace]` (`Poe2Diff.cs`, `Poe2Trace.cs`) runs the port on PoE2's

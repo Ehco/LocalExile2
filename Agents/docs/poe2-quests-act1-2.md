@@ -31,7 +31,7 @@ them on). The 2026-12-04 additions are on by default: `Game_POE2_QUEST_BLOCKERS`
 | **HoodedMentorController link.** The fallen Hooded One's `create_transitioned` calls `controller.IfState( questcomplete, … )`; the controller (`1_4/Objects/HoodedMentorController`, server_only, Positioned/Transitionable/empty StateMachine) is placed by no room line. The server now spawns it at his cell and links the two as object variables: S→C `0x304` with an object value (`controller` on him, `mentor` on it). Decoded: the value reader `0x141e8d110` takes type 1 itself, u8 count, u8 1, count × u32 **little-endian** entity ids (an id not yet known is resolved when its object arrives, `0x141e81850`). An unprefixed script name compiles to opcode `0x1b` (`0x14273b230`), looked up by `0x142202c80`: locals, the object's own variables, its parents, then globals, so the variable set on him is found. The controller stays untransitioned: which flag makes the real server transition it (its questcomplete would hide him) is in no client file | `InstanceGealPoe2.SetValues`, `Poe2MentorController`, `InstanceSessionPoe2.ObjectLinks.cs` | `Game_POE2_MENTOR_CONTROLLER` (on) |
 | The audit itself: `scripts/re/poe2/quest_audit.py` (setters per step); `quest_objects.py` writes the new types and each row's `"blocking"`; `ot_components.py` keeps the Positioned quest-flag keys | | |
 
-Tests: `QuestWalkthroughPoe2Tests` (Core), `test_ot_components.py`.
+Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser tests](../../scripts/re/poe2/test_ot_components.py).
 
 ## Act 1
 

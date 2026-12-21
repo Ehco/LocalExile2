@@ -90,7 +90,7 @@ and Gateway. This repository does not supply a configured Steam client or a preb
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
 
-The PoE2-only Release build passed with no warnings. Core passed 2,077 tests, Data passed 137, and Gateway passed 44 offline. Enabling the private stage for Steam build 27491293 brought Gateway to 45 passed with no skips. The generator, walkmap and roadmap tools passed 56 Python tests. The archived 0.5.5 PoE2 profile passed the same offline suites. Rerun the checks for each change.
+The PoE2-only Release build passed with no warnings. Core passed 2,079 tests, Data passed 137, and Gateway passed 44 offline. Enabling the private stage for Steam build 27491293 brought Gateway to 45 passed with no skips. The generator, walkmap and roadmap tools passed 69 Python tests. The archived 0.5.5 PoE2 profile passed the same offline suites. Rerun the checks for each change.
 
 [LocalSessionPoe2Tests](../../tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs) exercises both directions of the
 login codec, character listing, Play, area entry, movement, inventory changes and rejoining. It uses synthetic
@@ -122,10 +122,9 @@ first. When that table lacks the core, the server can use the effects and jewell
 to fill a compatible empty augment socket. Only the full crafting table records whether a core fits unique items,
 so the fallback excludes uniques. Both paths reject Bejewelled bases.
 
-A separate loopback check ran Auth and Gateway as processes with a disposable SQLite database, synthetic credentials
-and simulated input. It verified all 134 inventory grids, movement and a seven-scroll stack moved from (0,0) to (3,2).
-The stack reappeared at (3,2) after login. Both camp and Clearfell passed this check.
-This earlier check used simulated input. The default test path requires no game launch.
+A loopback check ran Auth and Gateway as separate processes with a disposable SQLite database and a local password
+account. It verified login, character selection, movement and all 134 inventory grids. The harness moved seven scrolls
+from (0,0) to (3,2) and verified the position by reconnecting. Camp and Clearfell both passed using simulated input.
 
 ## Generate a private trial dataset
 

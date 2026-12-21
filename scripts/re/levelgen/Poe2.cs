@@ -18,7 +18,9 @@ static class Poe2
     static Poe2Files? _fs;
     static TerrainCache? _files;
 
-    static string Bundles => Environment.GetEnvironmentVariable("LEVELGEN_POE2_BUNDLES") is { Length: > 0 } b ? b : DefaultBundles;
+    static string Bundles => Environment.GetEnvironmentVariable("LEVELGEN_POE2_BUNDLES") is { Length: > 0 } b ? b
+        : Environment.GetEnvironmentVariable("POE2_BUNDLES") is { Length: > 0 } shared ? shared
+        : Environment.GetEnvironmentVariable("Game_POE2_BUNDLES") is { Length: > 0 } game ? game : DefaultBundles;
 
     static string Captures => Environment.GetEnvironmentVariable("LEVELGEN_POE2_CAPTURES") is { Length: > 0 } c ? c
         : Path.Combine(Shared.Root(), "data", "walkability");
@@ -63,6 +65,9 @@ static class Poe2
     {
         switch (args.FirstOrDefault())
         {
+            case "files":
+            case "graph":
+                return FileCommands.Run(args);
             case "ls":
                 // poe2 ls <regex>: the PoE2 game paths that match.
                 var re = new System.Text.RegularExpressions.Regex(args[1], System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -266,7 +271,7 @@ static class Poe2
                 return 0;
             default:
                 // poe2 <area> <seed>: generate and compare with the capture.
-                if (args.Length < 2) { Console.Error.WriteLine("usage: poe2 <area> <seed> | poe2 all | poe2 ls <regex> | poe2 cat <path>… | poe2 row <Table> <Id>"); return 2; }
+                if (args.Length < 2) { Console.Error.WriteLine("usage: poe2 <area> <seed> | poe2 all | poe2 ls <regex> | poe2 cat <path>… | poe2 row <Table> <Id> | poe2 files <area> [level] [--list] | poe2 graph <area> [index]"); return 2; }
                 try { Compare(args[0], uint.Parse(args[1]), quiet: false); }
                 finally { Shared.ResetHooks(); }
                 return 0;

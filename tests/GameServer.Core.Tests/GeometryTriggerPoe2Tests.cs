@@ -12,6 +12,7 @@ namespace GameServer.Core.Tests;
 /// the trigger points the client's generators give, the waves' times, the objects the server creates and their hits,
 /// and the triggered-action message 0x1f9.
 /// </summary>
+[Collection(nameof(Act1BossScripts))]
 public class GeometryTriggerPoe2Tests
 {
     // GTCarrionCroneIceSpikeField (row 508) and …EnemyTargeted (row 519), as spawned_objects.py prints them.
@@ -170,6 +171,7 @@ public class GeometryTriggerPoe2Tests
     [Fact]
     public void Beiras_targeted_field_creates_the_spikes_on_the_server_and_the_first_one_on_the_player_hits()
     {
+        bool previous = Act1BossScripts.SpawnedObjects;
         try
         {
             var session = Beira(Poe2Bosses.Parse(Json));
@@ -184,12 +186,13 @@ public class GeometryTriggerPoe2Tests
             Assert.Contains(sent, m => m[0] == 0x01 && m[1] == 0xcd);  // its hit at the clip's contact
             Assert.Contains(sent, m => m[0] == 0x02 && m[1] == 0xfa);  // removed when offering_start_01 (2 s) ends
         }
-        finally { Act1BossScripts.SpawnedObjects = true; }
+        finally { Act1BossScripts.SpawnedObjects = previous; }
     }
 
     [Fact]
     public void Without_the_rows_or_with_the_switch_off_the_field_keeps_the_scripts_circles()
     {
+        bool previous = Act1BossScripts.SpawnedObjects;
         try
         {
             var withoutRows = Beira(Poe2Bosses.Parse(Json.Replace("\"trigger\"", "\"unused\"")));
@@ -197,6 +200,6 @@ public class GeometryTriggerPoe2Tests
             var off = Beira(Poe2Bosses.Parse(Json), spawned: false);
             Assert.DoesNotContain(Run(off, 0, 4), CreatesSpike);
         }
-        finally { Act1BossScripts.SpawnedObjects = true; }
+        finally { Act1BossScripts.SpawnedObjects = previous; }
     }
 }

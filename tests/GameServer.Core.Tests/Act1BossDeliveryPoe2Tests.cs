@@ -5,6 +5,11 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
+// Only these switch writers need exclusive access. Other boss and monster tests
+// read the process-wide flags while ticking or constructing their sessions.
+[CollectionDefinition(nameof(Act1BossScripts), DisableParallelization = true)]
+public sealed class Act1BossSwitchesCollection { }
+
 /// <summary>
 /// How the Act 1 bosses' GeometryTrigger skills reach the client (Agents/docs/poe2-act1-bosses.md): the line shape, the
 /// random direction, the jitter and the retrying placement of the client's GeometryTrigger action (0x141a0bc61,
@@ -12,6 +17,7 @@ namespace GameServer.Core.Tests;
 /// the Brambleghast's vine cascade (S→C 0x1f9) and volatile trees (the spawner object, then the tree), the Rust King's
 /// ring of soldiers and Candlemass's candle barrage. The rows are bosses.json's (spawned_objects.py, build 26744644).
 /// </summary>
+[Collection(nameof(Act1BossScripts))]
 public class Act1BossDeliveryPoe2Tests
 {
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
@@ -251,6 +257,7 @@ public class Act1BossDeliveryPoe2Tests
     [Fact]
     public void Without_the_switch_the_cascade_sends_no_triggered_action_but_still_hits()
     {
+        bool previous = Act1BossScripts.TriggeredPartActions;
         try
         {
             Act1BossScripts.TriggeredPartActions = false;
@@ -264,7 +271,7 @@ public class Act1BossDeliveryPoe2Tests
             Assert.DoesNotContain(sent, x => Is(x.M, InstanceSkillsPoe2.TriggeredActionId));
             Assert.Contains(sent, x => Is(x.M, InstanceSkillsPoe2.ActionHitId));
         }
-        finally { Act1BossScripts.TriggeredPartActions = true; }
+        finally { Act1BossScripts.TriggeredPartActions = previous; }
     }
 
     const string Spawner = "Metadata/Monsters/CarnivorousPlantEater/OldForest/TreeVolatileSpawner";

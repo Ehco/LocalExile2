@@ -4,7 +4,7 @@ namespace GameServer.Core.World;
 /// The live area instances of the official-client servers (Auth hands out tickets for them, Gateway serves them).
 /// Rules (as on the official servers):
 /// <list type="bullet">
-/// <item>A town has at most one live instance per full league; entering a town joins that league's instance.</item>
+/// <item>Each league shares one town instance. A capture tour can request a private layout with another seed.</item>
 /// <item>Other areas can have any number of instances. A plain area transition click joins the character's previous live instance of
 /// that area, else creates one; the instance chooser (Ctrl+click on an area transition) lists them and can create a new one.</item>
 /// <item>An instance is kept for <see cref="Lifetime"/> (default 6 minutes, within the observed 5–7) after its last player
@@ -58,15 +58,15 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
         }
     }
 
-    /// <summary>Creates and joins a new instance (chooser "new instance"). For a town this joins the existing one.
-    /// <paramref name="seed"/> ≠ 0 is the new instance's seed instead of <see cref="SeedFor"/>'s (dev: capture tours).</summary>
+    /// <summary>Creates and joins a new instance. Towns use the shared layout unless a capture tour
+    /// explicitly asks for another seed. The tour's ticket can resolve that layout until it expires.</summary>
     public AreaInstanceState EnterNew(ushort area, string character, string? league = null, bool solo = false, string? soloIdentity = null,
-        uint seed = 0)
+        uint seed = 0, bool allowTownSeed = false)
     {
         lock (_lock)
         {
             Prune();
-            return Join(IsTown(area) ? TownLocked(area, league)
+            return Join(IsTown(area) && !(allowTownSeed && seed > 1) ? TownLocked(area, league)
                 : CreateLocked(area, league, solo ? soloIdentity ?? character : null, seed), character);
         }
     }
@@ -130,18 +130,17 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private static string LeagueKey(string? league) => string.IsNullOrWhiteSpace(league) ? "STANDARD" : league.Trim().ToUpperInvariant();
 
     private static bool CanEnter(AreaInstanceState inst, string? character, string? league, bool solo) =>
-        inst.League == LeagueKey(league) && (inst.IsTown
+        !inst.IsTourTown && inst.League == LeagueKey(league) && (inst.IsTown
             || (solo ? string.Equals(inst.SoloOwner, character, StringComparison.OrdinalIgnoreCase)
                 : inst.SoloOwner is null));
 
     private AreaInstanceState TownLocked(ushort area, string? league) =>
-        _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)) ?? CreateLocked(area, league);
+        _instances.Values.FirstOrDefault(i => !i.IsTourTown && i.AreaHash == area && i.League == LeagueKey(league)) ?? CreateLocked(area, league);
 
     private AreaInstanceState CreateLocked(ushort area, string? league, string? soloOwner = null, uint requested = 0)
     {
         bool town = IsTown(area);
-        // Towns use seed 1 (their layout is fixed anyway); other areas the requested seed, else SeedFor's, else random.
-        uint seed = town ? 1u : requested != 0 ? requested : SeedFor?.Invoke(area) ?? (uint)Random.Shared.Next(1, int.MaxValue);
+        uint seed = requested != 0 ? requested : town ? 1u : SeedFor?.Invoke(area) ?? (uint)Random.Shared.Next(1, int.MaxValue);
         var inst = new AreaInstanceState(_nextId++, area, town, seed, _clock.GetUtcNow(), LeagueKey(league), soloOwner);
         _instances[inst.Id] = inst;
         return inst;
@@ -176,6 +175,8 @@ public sealed class AreaInstanceState(ulong id, ushort areaHash, bool isTown, ui
     public ushort AreaHash { get; } = areaHash;
     public bool IsTown { get; } = isTown;
     public uint Seed { get; } = seed;
+    // A non-default town layout is private to a tour. Ordinary travel and the chooser must never join it.
+    internal bool IsTourTown => IsTown && Seed != 1;
     public DateTimeOffset Created { get; } = created;
     /// <summary>Canonical full league identity: Hardcore and SSF variants are separate economies.</summary>
     public string League { get; } = league;

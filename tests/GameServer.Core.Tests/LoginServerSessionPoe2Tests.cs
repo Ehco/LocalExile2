@@ -1,6 +1,9 @@
+using System.Net;
+using System.Net.Sockets;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
+using GameServer.Core.World;
 using GameServer.Storage;
 
 namespace GameServer.Core.Tests;
@@ -89,6 +92,41 @@ public class LoginServerSessionPoe2Tests
         var assignment = Assert.IsType<InstanceInfoPoe2>(Assert.Single(RoundTrip(session, new PlayPoe2(0, [new(0, 0)]))));
         Assert.Equal((ushort)0x3f70, assignment.AreaHash);
         Assert.Equal(assignment.AreaHash, new ControlResponse().LastTown);
+    }
+
+    [Fact]
+    public async Task A_tour_transfer_resolves_the_requested_town_seed_and_ordinary_travel_returns_to_camp()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new TcpClient();
+        await client.ConnectAsync((IPEndPoint)listener.LocalEndpoint);
+        using var peer = await listener.AcceptTcpClientAsync();
+        var accounts = new AccountService(new JsonAccountStore());
+        var registry = new InstanceRegistry();
+        var directory = new InstanceDirectory(registry, accounts);
+        InstanceDirectory.LoginLink? link = null;
+        var session = new LoginServerSession(accounts)
+        {
+            SteamAccount = "steam", Assign = s => directory.AssignStart(s, link!)
+        };
+        link = new InstanceDirectory.LoginLink(peer.GetStream(), session.Keyring.Ciphers(1), session, "test", LoginDialect.Poe2V100);
+        RoundTrip(session, SteamLogin, LoginDialect.Poe2V100);
+        var login = Assert.IsType<InstanceInfoPoe2>(Assert.Single(
+            RoundTrip(session, new PlayPoe2(0, [new(0, 0)]), LoginDialect.Poe2V100)));
+
+        const ushort camp = 0x3f70;
+        var shared = registry.Enter(camp, "Other");
+        var stop = directory.Handle(new() { Op = "transfer", Ticket = login.U32_38, Area = camp, New = true, Seed = 42 });
+        Assert.True(stop.Ok);
+        Assert.NotEqual(shared.Id, stop.Instance);
+        var arrival = directory.Handle(new() { Op = "resolve", Ticket = stop.Ticket });
+        Assert.True(arrival.Ok);
+        Assert.Equal((camp, 42u, stop.Instance), (arrival.Area, arrival.Seed, arrival.Instance));
+
+        var home = directory.Handle(new() { Op = "transfer", Ticket = stop.Ticket, Area = camp });
+        Assert.True(home.Ok);
+        Assert.Equal((shared.Id, 1u), (home.Instance, home.Seed));
     }
 
     [Fact]

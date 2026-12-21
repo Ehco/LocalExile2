@@ -53,6 +53,27 @@ public class InstanceRegistryTests
     }
 
     [Fact]
+    public void A_seeded_tour_before_normal_login_cannot_replace_the_shared_town()
+    {
+        var clock = new FakeClock();
+        var reg = new InstanceRegistry(clock);
+        var capture = reg.EnterNew(Town, "Tour", seed: 42, allowTownSeed: true);
+        Assert.True(capture.IsTown);
+        Assert.Equal(42u, capture.Seed);
+        Assert.Same(capture, reg.Get(capture.Id));
+        Assert.Empty(reg.List(Town));
+        Assert.Null(reg.EnterExisting(capture.Id, "Other"));
+
+        var shared = reg.Enter(Town, "Other");
+        Assert.Equal(1u, shared.Seed);
+        Assert.Same(shared, Assert.Single(reg.List(Town)));
+        Assert.Same(shared, reg.EnterNew(Town, "Tour", seed: 1, allowTownSeed: true));
+        clock.Now += reg.Lifetime;
+        Assert.Same(shared, reg.Enter(Town, "Visitor"));
+        Assert.Null(reg.Get(capture.Id));
+    }
+
+    [Fact]
     public void An_empty_instance_expires_after_its_lifetime()
     {
         var clock = new FakeClock();

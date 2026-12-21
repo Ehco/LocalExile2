@@ -193,8 +193,9 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 AreaInstanceState? inst = req.Instance != 0
                     ? registry.EnterExisting(req.Instance, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                         req.Area, info.CharacterId?.ToString("N"))
+                    // The Gateway requests a fresh town with an explicit seed only for a capture tour.
                     : req.New ? registry.EnterNew(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
-                        info.CharacterId?.ToString("N"), req.Seed)
+                        info.CharacterId?.ToString("N"), req.Seed, allowTownSeed: true)
                     : registry.Enter(req.Area, info.Character, info.League?.Name, info.League?.Ssf ?? false,
                         info.CharacterId?.ToString("N"));
                 if (inst is null) return new ControlResponse { Ok = false, Error = $"instance {req.Instance} unavailable in this league" };
