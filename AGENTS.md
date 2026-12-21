@@ -11,6 +11,10 @@ All agent and contributor documentation is in [Agents/](Agents/). Read these fir
    per area in `Agents/roadmap/`).
 4. [Agents/docs/README.md](Agents/docs/README.md): the protocol reference and reverse-engineering notes.
 
+For Gateway failure queue work, follow the [AI start guide](Agents/docs/gateway-failures/START.md).
+Check current main and existing claims with `python scripts/dev/gateway_work.py next` before choosing a method.
+The `claim` subcommand posts a public issue. Use it only when authorized to claim work.
+
 Tip: `live.ps1` runs the Gateway with hot reload, so a saved Gateway edit usually applies while the player stays in
 game; it may be worth trying before a restart.
 Suggestions for working with it are in [live testing](Agents/docs/dev/live-testing.md) ("hot reload").

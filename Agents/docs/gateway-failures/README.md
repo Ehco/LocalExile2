@@ -1,12 +1,11 @@
 # Gateway failure checklist
 
-**[Open the interactive tracker](https://ehco.github.io/LocalExile2/)** to search by test, ID or symptom.
-Choose **Copy AI prompt** on any row or select a group and choose **Copy group prompt**.
-Open a row to copy its share link, such as [GW-0097](https://ehco.github.io/LocalExile2/#GW-0097).
-Checkmarks stay in your browser. Use the [claim process](#claim-work) to coordinate with other contributors.
+**[Open the interactive tracker](https://ehco.github.io/LocalExile2/)** to claim a case, find contributors by
+GitHub username, filter by status or copy a case or group prompt. Select **Work with AI** or give an agent the
+[AI queue start guide](START.md) for one method at a time.
 
-The [tracker source](https://github.com/Ehco/LocalExile2/blob/gh-pages/index.html) contains a snapshot of these
-baseline cases. Check current issues and PRs for changes since the run.
+The [tracker on main](tracker/index.html) uses the original failures as a baseline. It reads open issues, open PRs
+and the current checkboxes on `main`. **My local checks** and progress imports stay in your browser.
 
 **1,617 failed cases · 898 test methods · 24 work groups.** Pick a group below, [claim one file or method](#claim-work) and use its checklist to reproduce the failure. Each `GW-####` link opens the test at the recorded revision. Each section also links to the first line where execution stopped.
 
@@ -21,17 +20,35 @@ baseline cases. Check current issues and PRs for changes since the run.
 
 ## Claim work
 
-Use **Find claims** on a group page. Search open issues and PRs for the group and case IDs, including the shared catalog if relevant. Join an existing thread or [open one tracking issue](https://github.com/Ehco/LocalExile2/issues/new) for a coherent slice. Include the group ID in the title. Keep the owner, case IDs, branch and latest evidence in that thread. Group by shared cause instead of opening an issue per row.
+1. Open a case such as [GW-0097](https://ehco.github.io/LocalExile2/#GW-0097). Check its group for related work. Contact the linked owner if the same method or dependency is already being investigated.
+2. Choose **Claim** for a single case or the available rows of its method. **Continue to GitHub** opens a public issue draft. Submit it with your GitHub account. Keep the title prefix, anchor ID and first body line unchanged.
+3. Return to the tracker and **Refresh** to confirm your username. The tracker checks every three minutes while visible. A draft reserves nothing. If submissions overlap, the lowest open claim number takes priority. Coordinate in that issue and close the duplicate.
+4. Record your branch, blocker or PR in the issue. Close it to release the claim. Before releasing work for review, confirm the PR appears on the tracker for all affected IDs.
+
+| Shared status | What everyone sees |
+| --- | --- |
+| Available | No active reservation or checked fix for the row. A related method warning links to work on sibling cases. |
+| Claimed | An open claim issue links to the contributor who filed it. |
+| In review | An open PR names the case. A related claim stays visible while open. |
+| Fixed | The exact box is checked on `main`. This takes precedence over issues and PRs. See the linked line for evidence. |
+| Unconfirmed | GitHub data is loading, incomplete or rate-limited. Claims are disabled until the tracker can verify the state. |
+
+The tracker uses public GitHub reads. Submit claims and updates on GitHub. No tokens are needed in the tracker.
+Closing an issue, merging a PR without checking the relevant boxes, or checking an item locally cannot mark a case fixed.
+
+### Format for a manual claim or PR
+
+For a claim, start the issue title with `[Gateway claim] GW-0097`. For a PR, include an exact ID in its title, for example `Verify Arcane Might constants for GW-0097`. Use the actual IDs. Start the issue or PR body with one space-separated list as shown below. Only IDs from the method named in the title are included from that line. Use a separate claim for a different method.
 
 ```text
-[GEM-1] Verify skill constants for GW-0097 and sibling rows
-Owner / branch:
-Scope and IDs:
+Gateway cases: GW-0097 GW-0098
+
+Branch or PR:
 Base and head commits / SDK / profile / available inputs:
 Reproduction filter and counts:
 First failing line before and after:
 Passes with data alone / still failing / untested / new failures:
-Next action / blocker / PR:
+Next action or blocker:
 ```
 
 ### Give this to an AI contributor
