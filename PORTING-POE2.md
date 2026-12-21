@@ -3181,6 +3181,9 @@ last u32 and two u16), S→C `0xda` closes it (u32, u8; wave 27). C→S `0xd2` i
 2. A click on a shop item, then on the inventory: expect C→S `00A9 00 0001xxxx
    00000001 xx yy ..` and the item in the inventory, the gold down. Ctrl + click: `00AD 00
    0001xxxx ..`. Any other id from the window is the real one; its bytes say the layout.
+   On 1.0 (live 2026-12-20) a click on a shop item sent wire `00B6 00 00010001 00000001 01 00 00 00 00`: the
+   reward pick's ID (`RewardPickId`) with the same layout, which the session buys with when no reward is open.
+   Chat `/gold <amount>` (or `/gold set <amount>`) gives gold to test with.
 3. The Sell side of the window: which C→S messages it sends (`0xd2`–`0xd8`?).
 
 ## Wave 45 — ranged monsters: the Vile Imp's sling (2026-11-29)
@@ -3649,7 +3652,10 @@ Code: `World/Poe2MonsterEmerge.cs`, `InstanceSessionPoe2.Emerge.cs`, two calls i
   id at its own cell, then `0x2f9` Transitionable → 2, or its StateMachine waiting state at 1 (the ranged larva's
   hole). It is aggroed but busy for max(1 s, emergeMs + 0.3 s), then chases and attacks as any other.
 - An **aggro** variety steps its Transitionable to 2 once, the first time it aggroes (its aggro sound).
-- Bosses and dormant adds keep their own intro (the boss framework).
+- A boss its type creates hidden (the Devourer: `create_untransitioned = { DisableRendering(); }`) rises when its fight
+  starts (`BossRise`): the emerge action, then the Transitionable at 2 or its waiting state at 1. Without it the boss
+  fought with its life bar up and no model (live 2026-12-20). Hidden adds a boss wakes rise the same way.
+  A boss whose `.ot` is `immobile` does not walk (`BossScriptPoe2.Immobile`: the Devourer's head and tail).
 - **Switches:** on by default; `Game_POE2_EMERGE=0` turns all of it off. `Game_POE2_EMERGE_CELLS` sets the rise
   distance (default 24, as PoE1; ours).
 
@@ -7564,13 +7570,17 @@ S→C `0x1c8` (Actor handler `0x142159130`: the message's target cell at `+0x24`
   echo carries the input. Walking resumes in the full requested direction when the roll finishes.
 - A held skill's next action waits for the roll's end. A roll pressed during a roll gets no answer unless it comes in
   the roll's last 100 ms (the queued slot drops the roll's action after its `action_allowed_queue_time_override_ms`,
-  read at `0x141e4efc5`); then it starts from the first roll's end cell at its end.
+  read at `0x141e4efc5`); then it starts at once, from the player's cell then. Queued for the first roll's end with its
+  predicted end cell, chained rolls threw the player back whenever the client's roll had ended elsewhere.
+- A roll blocked on its straight line goes round by the client's path search (`Poe2Pathfinder.Find`, `RollPath`), as far
+  as the roll's distance. Stopped at the wall, the next roll started cells away from the client's player. Monster bodies
+  in the way are not modelled.
 - The sprint (wave 43) is unchanged; when it starts at the roll's `sprint_start` (0.5 s) the estimate ends the roll's
   movement there and walks on in the direction at the sprint's speed (our model of the re-targeted controller).
 
 **Not settled** (the live checks below).
 - The roll's play rate (we take 1.0 s: the clip's length, `action_attack_or_cast_time_uses_animation_length`) and
-  whether the movement is linear; the pathfinder's way round obstacles (we stop at the first wall on the straight line).
+  whether the movement is linear; chained rolls along walls and through monsters.
 - What the controller does after the sprint chain (`0x141b9b5c0`; the `_sprinting` clips' 639 units).
 - A skill used during the roll: a server `0x1c8` is never queued by the client (flag `0x8000`, "The action queue"); the
   action queue now holds the use until the roll's lock window ends (`dodge_roll_*_01`: 17-800 ms of 1000) and sends its
@@ -10396,7 +10406,9 @@ which component calls it was not traced.
 - **The no-data components.** Boss types add `Preload` (every one), `ControlZone`, `Transitionable`, and a few `NPC`,
   `InteractionAction`, `MinimapIcon`, `TriggerableBlockage`, `SectorEvents`, `Brackets` or shared timers. Preload's two .ot
   type vtables (`0x1433b99a0`, `0x1433b9a88`, name getter `0x141701650`) have `ret 0` as slot 19, the component builder:
-  the client builds no Preload component, so it takes neither bytes nor a component index. ControlZone is built and reads
+  the client builds no Preload component, so it takes neither bytes nor a component index (0.5.5).
+  **1.0 builds it** (no bytes, but an index; component list read from the live client: StateMachine 12, Preload 13,
+  Transitionable 14 on the Devourer), so every component after it moves up by one. ControlZone is built and reads
   nothing (wave 27). With the switch on, `MonsterObjectPoe2` accepts both; 69 of the 78 boss types outside the maps can then be
   written; blocked: the Crowbell (SectorEvents), Doryani in the past and Jamanra the Risen King (NPC, InteractionAction),
   the Mastodon (Brackets), the Bodach and Yama (MinimapIcon), Diamora (TriggerableBlockage), the two Viper Napuatzi (a shared

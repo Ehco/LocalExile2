@@ -262,7 +262,8 @@ Once per machine. Everything generated here lives in `data/`, which git ignores.
      `python scripts/re/poe2/monster_hit_timing_audit.py` lists every Act 1-3 monster skill's timing and gaps
      (`--speeds` the walk speeds; PORTING-POE2.md, "Animation keys the ACT lacks").
    - **Player clips** (the player's hit timing): `python scripts/re/poe2/player_clips.py` (with `POE2_BUNDLES`) writes
-     `data/poe2/player-clips.json` (the six class ACTs' stances, keys and timeline contacts, 6 MB). Without it the
+     `data/poe2/player-clips.json` (the six class ACTs' stances, keys and timeline contacts, 6 MB; rerun it for contacts
+     relative to a clip's own view, which older files had negative or too late). Without it the
      player's hits keep the earlier shares (0.5 / 0.667 of the action), logged as gaps (PORTING-POE2.md, "The player").
    - **Monster hit types** (wave 92): after `monster_varieties.py`, with dat.py's cache, `python
      scripts/re/poe2/monster_hit_types.py` writes `data/poe2/monster-hit-types.json` (204 varieties, 61 typed hits, the

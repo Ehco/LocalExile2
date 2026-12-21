@@ -40,8 +40,9 @@ public class MonsterNpcPoe2Tests
         Assert.Equal("Metadata/Monsters/NPC/BitterGuy@9", o.CreationPath);
         Assert.True(o.IsNpc);
         Assert.Equal(1, o.SharedTimers);
-        // Preload is not built (no index); SectorEvents is, after ControlZone.
-        Assert.Equal(-1, o.ComponentIndex("Preload"));
+        // Preload has an index on 1.0 only; SectorEvents is before it, after ControlZone.
+        bool built = GameServer.Core.Protocol.Poe2Build.Is100;
+        Assert.Equal(built, o.ComponentIndex("Preload") >= 0);
         Assert.Equal(18, o.ComponentIndex("SectorEvents"));
         Assert.Equal(12, o.ComponentIndex("StateMachine"));
         // Without the monster row the type is not written (the server-object writer has no Life or Actor).

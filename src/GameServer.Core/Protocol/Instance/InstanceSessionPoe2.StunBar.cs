@@ -167,12 +167,12 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // A spell's build-up stats: freeze multiplier, and whether (and how much) its lightning electrocutes.
-    private static (double FreezeMore, bool CanElectrocute, double ElectrocuteMore) BarStats(SpellCast c, SpellPayload part)
+    // A hit's build-up stats: freeze multiplier, and whether (and how much) its lightning electrocutes.
+    private static (double FreezeMore, bool CanElectrocute, double ElectrocuteMore) BarStats(Func<string, int> stat, Func<string, bool> flag)
     {
-        int electrocutes = SpellStat(c, part, "active_skill_electrocutes_as_though_dealt_damage_+%_final");
-        bool can = SpellFlag(c, part, "base_lightning_damage_can_electrocute") || electrocutes != 0
-            || SpellFlag(c, part, "always_electrocute");
-        return (1 + SpellStat(c, part, "active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0, can, 1 + electrocutes / 100.0);
+        int electrocutes = stat("active_skill_electrocutes_as_though_dealt_damage_+%_final");
+        bool can = flag("base_lightning_damage_can_electrocute") || electrocutes != 0
+            || flag("always_electrocute");
+        return (1 + stat("active_skill_hit_damage_freeze_multiplier_+%_final") / 100.0, can, 1 + electrocutes / 100.0);
     }
 }

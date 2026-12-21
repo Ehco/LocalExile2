@@ -19,7 +19,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>"Aggro" varieties (no emerge; the Lumbering Drowned, the Quill Crabs …) get the Transitionable step to 2 when
 /// they first aggro: their on_transition plays their aggro sound.</item>
 /// </list>
-/// Bosses keep their own intro (the boss framework). <c>Game_POE2_EMERGE=0</c> turns all of it off (the Gateway leaves the
+/// A boss rises when its fight starts (<see cref="BossRise"/>). <c>Game_POE2_EMERGE=0</c> turns all of it off (the Gateway leaves the
 /// entries out).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
@@ -90,13 +90,41 @@ public sealed partial class InstanceSessionPoe2
             _monsterLife[i] = (int)_monsters[i].Object.Life;
             _usedCorpses.Remove(i);
         }
-        var at = MonsterCell(i, now);
         var s = _monsterStates[i];
         s.Aggro = true;
         s.FreeAt = s.NextDecision = now + e.RiseSeconds;
+        foreach (var m in RiseMessages(i, e, now)) yield return m;
+    }
+
+    private IEnumerable<byte[]> RiseMessages(int i, Poe2MonsterEmerge.Entry e, double now)
+    {
+        var at = MonsterCell(i, now);
         yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.ActionId, MonsterActionFlags);
         var update = e.Via == Poe2MonsterEmerge.ViaState ? StateUpdate(i, e.State) : TransitionUpdate(i);
         if (update is not null) yield return update;
+    }
+
+    // How long a boss or its add is busy rising: the ACT's clip of the action, else the entry's own estimate.
+    private double RiseLength(int i, Poe2MonsterEmerge.Entry e) =>
+        e.Action is { } action && AnimationClips.KeyLengthMs(_monsters[i].VarietyId, action) is int ms and > 0 ? ms / 1000.0 : e.RiseSeconds;
+
+    // At the start of a fight: a boss its type creates hidden (the Devourer: create_untransitioned DisableRendering) rises.
+    // Its Transitionable stays transitioned over a reset; a waiting state goes back to 0 with the others, so it rises again.
+    private IEnumerable<byte[]> BossRise(int i, BossState b, double now)
+    {
+        if (_monsters[i].Emerge is not { Emerges: true } e) yield break;
+        bool byState = e.Via == Poe2MonsterEmerge.ViaState;
+        if (byState ? b.Object.State(e.State ?? "") != 0 : b.Risen) yield break;
+        b.Risen = true;
+        BossBusy(i, now + RiseLength(i, e));
+        if (!byState)
+        {
+            foreach (var m in RiseMessages(i, e, now)) yield return m;
+            yield break;
+        }
+        var at = MonsterCell(i, now);
+        yield return InstanceSkillsPoe2.ActionStarted(MonsterId(i), at.X, at.Y, at.X, at.Y, e.ActionId, MonsterActionFlags);
+        foreach (var m in SetBossState(i, e.State!, 1)) yield return m;
     }
 
     // The component update stepping the i-th monster's Transitionable to its transitioned state (2), or null without one.

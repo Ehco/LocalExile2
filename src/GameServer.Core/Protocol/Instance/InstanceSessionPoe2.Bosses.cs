@@ -75,6 +75,8 @@ public sealed partial class InstanceSessionPoe2
         public readonly List<int> Woken = [];
         // The fight left the stance the variety is created in (its intro stance change was sent).
         public bool LeftCreationStance;
+        // It has risen from the waiting state it is created hidden in (BossRise).
+        public bool Risen;
     }
 
     private readonly Dictionary<int, BossState> _bosses = [];
@@ -167,6 +169,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in StartMove(i, b, move, at, player, now)) yield return m;
             yield break;
         }
+        if (b.Script.Immobile) yield break;
         // No move fits: on towards the player (round the walls with the walk map).
         double stopAt = Math.Max(1, MonsterReach(i) - 1);
         (int X, int Y) target;
@@ -193,6 +196,7 @@ public sealed partial class InstanceSessionPoe2
         // whose ACT block holds only her pre-emerge Idle) "does change to stance1 when a proximity trigger is
         // triggered": the ChangeToStance1 basic action its .ot declares (HagBoss.ot).
         foreach (var m in BossIntroStanceChange(i, b, now)) yield return m;
+        foreach (var m in BossRise(i, b, now)) yield return m;
         // A script's own intro action (Count Geonor's CTS1BossFightStart, whose on_effect_start plays his intro line), only
         // when the boss has that skill (an unknown effect would name its first skill, the melee). BossBase's stance change
         // aims at the boss's own cell, as BossIntroStanceChange's; any other intro at the player.
@@ -559,7 +563,14 @@ public sealed partial class InstanceSessionPoe2
         (s.Aggro, s.NextDecision, s.FreeAt) = (true, now + DecisionSeconds, now);
         yield return InstanceProtocolPoe2.CreateObject(MonsterId(k), InstanceEntities.ObjectTypeHash(_monsters[k].TypePath), o.Blob());
         if (o.Skills is { Count: > 0 }) yield return InstanceSkillsPoe2.WeaponRecords(MonsterId(k), InstanceSkillsPoe2.UnarmedType);
-        if (emerge) foreach (var m in WakeBasicAction(k, now)) yield return m;
+        if (!emerge) yield break;
+        // One its type hides until it rises (the Devourer's grubs); the others' Emerge as before.
+        if (_monsters[k].Emerge is { Emerges: true } waits)
+        {
+            foreach (var m in RiseMessages(k, waits, now)) yield return m;
+            BossBusy(k, now + RiseLength(k, waits));
+        }
+        else foreach (var m in WakeBasicAction(k, now)) yield return m;
     }
 
     internal IEnumerable<byte[]> SetBossState(int i, string state, int value)

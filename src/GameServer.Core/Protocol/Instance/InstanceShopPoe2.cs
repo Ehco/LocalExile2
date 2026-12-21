@@ -268,11 +268,19 @@ public static class InstanceShopPoe2
     /// <summary>The <c>/points</c> chat command, or null for any other line. The amount is decimal, digits only (spaces,
     /// commas and underscores between them are allowed: "1,000"); one too big for the balance is clamped to
     /// <see cref="MaxPoints"/>. <paramref name="error"/> says what is wrong with a malformed amount.</summary>
-    public static (PointsAction Action, uint Amount, string? Error)? ParsePointsCommand(string text)
+    public static (PointsAction Action, uint Amount, string? Error)? ParsePointsCommand(string text) =>
+        ParseAmountCommand(text, "/points", "points");
+
+    /// <summary>The <c>/gold</c> chat command (the character's gold, as <c>/points</c> parses it), or null for any other
+    /// line.</summary>
+    public static (PointsAction Action, uint Amount, string? Error)? ParseGoldCommand(string text) =>
+        ParseAmountCommand(text, "/gold", "gold");
+
+    private static (PointsAction Action, uint Amount, string? Error)? ParseAmountCommand(string text, string word, string unit)
     {
         string t = text.Trim();
-        if (!t.StartsWith("/points", StringComparison.OrdinalIgnoreCase)) return null;
-        string rest = t[7..];
+        if (!t.StartsWith(word, StringComparison.OrdinalIgnoreCase)) return null;
+        string rest = t[word.Length..];
         if (rest.Length > 0 && !char.IsWhiteSpace(rest[0])) return null;
         rest = rest.Trim();
         if (rest.Length == 0) return (PointsAction.Show, 0, null);
@@ -285,7 +293,7 @@ public static class InstanceShopPoe2
         else if (rest.StartsWith('+')) rest = rest[1..].Trim();
         string digits = new([.. rest.Where(c => c is not (',' or '_' or ' '))]);
         if (digits.Length == 0 || !digits.All(char.IsAsciiDigit))
-            return (action, 0, $"'{rest}' is not a number of points (0 to {MaxPoints})");
+            return (action, 0, $"'{rest}' is not a number of {unit} (0 to {MaxPoints})");
         // Clamp rather than refuse: a typed amount above the client's u32 is the maximum.
         ulong amount = 0;
         foreach (char c in digits)

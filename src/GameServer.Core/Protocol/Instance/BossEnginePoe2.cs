@@ -188,6 +188,9 @@ public sealed record BossScriptPoe2
 {
     public IReadOnlyList<BossPhasePoe2> Phases { get; init; } = [];
     public BossIntroPoe2? Intro { get; init; }
+
+    /// <summary>Its .ot's Pathfinding immobile: it never walks to the player.</summary>
+    public bool Immobile { get; init; }
     public BossArenaPoe2? Arena { get; init; }
     /// <summary>Monsters the boss may summon: the Gateway places this many of each variety dormant with the boss.</summary>
     public IReadOnlyList<(string Variety, int Count)> Adds { get; init; } = [];

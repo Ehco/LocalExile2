@@ -24,8 +24,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The items the Buyback tab offers, oldest first.</summary>
     public IReadOnlyList<SoldItem> Buyback { get { lock (_lock) return [.. _sold]; } }
 
-    // The open buy window's lines by shop item id (empty: none open), and each tab inventory's last revision. Shop item
-    // ids count up from FirstShopItemId at each opening, so a Buyback tab laid out again never reuses one.
+    // Reward picks and vendor buys share 0xb6 on 1.0. Keep ids unique across windows in this session so a
+    // delayed pick cannot buy a new shop or buyback line.
     private readonly Dictionary<uint, ShopLine> _shop = [];
     private uint _nextShopItemId = InstanceNpcsPoe2.FirstShopItemId;
     private bool _shopOpen;
@@ -93,6 +93,23 @@ public sealed partial class InstanceSessionPoe2
     }
     private readonly Dictionary<uint, uint> _shopRevisions = [];
 
+    // The /gold chat command (wave 41's vendors have no other source than loot): adds to or sets the character's gold,
+    // saved, and says the balance in chat.
+    private IReadOnlyList<byte[]> GoldCommand(InstanceShopPoe2.PointsAction action, uint amount, string? error)
+    {
+        if (error is not null) return [InstanceShopPoe2.ChatLine(error + ". Type /gold <amount> or /gold set <amount>.")];
+        if (action != InstanceShopPoe2.PointsAction.Show)
+        {
+            _gold = InstanceShopPoe2.Apply(action, _gold, amount);
+            ProgressChanged();
+        }
+        VendorLog?.Invoke($"/gold {action} {amount}: {_gold} gold");
+        return [GoldMessage(), InstanceShopPoe2.ChatLine($"Gold: {_gold:N0}.")];
+    }
+
+    /// <summary>A line per buy from a vendor: what was bought, or why it was refused.</summary>
+    public Action<string>? VendorLog { get; set; }
+
     /// <summary>The shop item ids of the open buy window (empty when none is open).</summary>
     public IReadOnlyCollection<uint> ShopItems { get { lock (_lock) return [.. _shop.Keys]; } }
 
@@ -141,7 +158,6 @@ public sealed partial class InstanceSessionPoe2
         var tabs = _shopOpen ? StockOf(_objects[npc].TypePath) : [];
         var ids = new List<uint>();
         var windowTabs = new List<InstanceNpcsPoe2.ShopTab>();
-        uint itemId = InstanceNpcsPoe2.FirstShopItemId;
         for (int t = 0; t < tabs.Count; t++)
         {
             uint tab = InstanceNpcsPoe2.FirstShopTabId + (uint)t;
@@ -153,9 +169,9 @@ public sealed partial class InstanceSessionPoe2
                 if (grid.FreeCell(type.Width, type.Height) is not { } cell) break;   // the tab is full
                 var priced = Poe2Shops.Priced(type, offer, gold!);
                 grid.Restore(priced, type.Width, type.Height, cell.X, cell.Y);
+                uint itemId = _nextShopItemId++;
                 items.Add(new(itemId, cell.X, cell.Y, priced));
                 _shop[itemId] = new(tab, itemId, cell.X, cell.Y, offer, type, priced);
-                itemId++;
             }
             _shopRevisions[tab] = 1;
             ids.Add(tab);
@@ -165,7 +181,6 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceInventoriesPoe2.AddInventory(tab, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
             yield return InstanceInventoriesPoe2.InventoryChange(tab, 1, [], items, InstanceNpcsPoe2.ShopManager);
         }
-        _nextShopItemId = itemId;
         if (_shopOpen)
         {
             _shopRevisions[InstanceNpcsPoe2.BuybackTabId] = 0;
@@ -182,9 +197,22 @@ public sealed partial class InstanceSessionPoe2
     // enough gold or no room: only the gold is sent again (the client shows the price it cannot pay).
     private IReadOnlyList<byte[]> BuyFromShop(uint itemId, uint? inventory, byte x, byte y)
     {
-        if (_talkingTo == 0 || !_shop.TryGetValue(itemId, out var line)) return [];
-        if (inventory is uint into && into != _mainInventory.InventoryId) return [];
-        if (line.Offer.Gold > _gold) return [GoldMessage()];
+        string what = $"buy 0x{itemId:x} into {(inventory is uint at ? $"0x{at:x}" : "any")} at {x},{y}";
+        if (_talkingTo == 0 || !_shop.TryGetValue(itemId, out var line))
+        {
+            VendorLog?.Invoke($"{what}: refused, {(_talkingTo == 0 ? "no vendor open" : $"not a line of the window ({_shop.Count} lines)")}");
+            return [];
+        }
+        if (inventory is uint into && into != _mainInventory.InventoryId)
+        {
+            VendorLog?.Invoke($"{what}: refused, not the main inventory (0x{_mainInventory.InventoryId:x})");
+            return [];
+        }
+        if (line.Offer.Gold > _gold)
+        {
+            VendorLog?.Invoke($"{what}: refused, {line.Offer.Gold} gold asked, {_gold} held");
+            return [GoldMessage()];
+        }
         // A Buyback line gives back the very item sold (its mods, rarity, charges), not a new one of its type; a gamble
         // base turns into a random item of its class (wave 71).
         var type = line.Type;
@@ -198,7 +226,12 @@ public sealed partial class InstanceSessionPoe2
         item ??= Poe2Shops.Create(line.Type, line.Offer);
         byte[]? change = inventory is not null && type.MaxStack <= 1 ? _mainInventory.Restore(item, type.Width, type.Height, x, y) : null;
         change ??= _mainInventory.Add(item, type.Width, type.Height, type.MaxStack);
-        if (change is null) return [GoldMessage()];
+        if (change is null)
+        {
+            VendorLog?.Invoke($"{what}: refused, no room for {type.Id}");
+            return [GoldMessage()];
+        }
+        VendorLog?.Invoke($"{what}: {type.Id} for {line.Offer.Gold} gold");
         _gold -= (uint)line.Offer.Gold;
         byte[] shown;
         if (line.Sold is { } sold)

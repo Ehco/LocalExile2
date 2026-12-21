@@ -62,8 +62,8 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
          "Actor", "Monster", "Functions", "Transitionable", "StateMachine", "NPC", "MinimapIcon", "InteractionAction",
          "ControlZone", "SectorEvents", "Preload"];
 
-    /// <summary>Components the client does not build (MonsterObjectPoe2's NotBuilt): no bytes, no index.</summary>
-    static readonly HashSet<string> NotBuilt = ["Preload"];
+    /// <summary>Components the client does not build (Preload on 0.5.5 only): no bytes, no index.</summary>
+    static HashSet<string> NotBuilt => MonsterObjectPoe2.NotBuilt;
 
     /// <summary>
     /// The room line's fixed height (world z, negative is up; the .arm line's "has fixed height" field, RoomDoodad
@@ -180,8 +180,8 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     public bool IsCheckpoint => string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
-    /// index a component update (S→C 0x2f9) names, the ones the client does not build (Preload) not counted; -1 without
-    /// it.</summary>
+    /// index a component update (S→C 0x2f9) names, the ones the client does not build (Preload on 0.5.5) not counted; -1
+    /// without it.</summary>
     public int ComponentIndex(string component)
     {
         if (NotBuilt.Contains(component)) return -1;

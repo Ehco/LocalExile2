@@ -61,7 +61,7 @@ public sealed partial class InstanceSessionPoe2
     // After a supported hit took the i-th monster from `before`: Culling Strike (the rest of its life when it is left at
     // or under the threshold), the leech of the physical attack damage dealt (the culled rest does not count), and the
     // life / mana on a cull.
-    private IEnumerable<byte[]> AfterSupportedHit(SkillModifiers m, int i, int before, double now)
+    private IEnumerable<byte[]> AfterSupportedHit(SkillModifiers m, int i, int before, double now, double physicalShare = 1)
     {
         int full = Math.Max(1, (int)_monsters[i].Object.Life);
         int after = _monsterLife[i], dealt = Math.Max(0, before - after);
@@ -69,7 +69,7 @@ public sealed partial class InstanceSessionPoe2
         if (culled) foreach (var msg in DamageMonster(i, after, now)) yield return msg;
         bool attack = m.SkillTypes.Count == 0 || m.SkillTypes.Contains("Attack");
         // Wave 104: at most EffectiveMaxDamageForLeech counts; with Game_POE2_COMBAT_RULES the leech comes over time.
-        int leeched = Poe2CombatRules.LeechDamage(dealt);
+        int leeched = Poe2CombatRules.LeechDamage((int)Math.Round(dealt * physicalShare));
         if (attack && m.LifeLeechPermyriad > 0) foreach (var msg in Leech(InstanceCombatPoe2.LifePool, leeched * m.LifeLeechPermyriad / 10_000.0)) yield return msg;
         if (attack && m.ManaLeechPermyriad > 0) foreach (var msg in Leech(InstanceCombatPoe2.ManaPool, leeched * m.ManaLeechPermyriad / 10_000.0)) yield return msg;
         if (culled && m.LifeOnCullPercent > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * m.LifeOnCullPercent / 100.0)) yield return msg;

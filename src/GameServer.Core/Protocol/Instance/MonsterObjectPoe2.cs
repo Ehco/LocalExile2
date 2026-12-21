@@ -38,7 +38,7 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// <item>Preload: both of its .ot type vtables on build 26744644 (<c>0x1433b99a0</c>, <c>0x1433b9a88</c>; name getter
     /// <c>0x141701650</c>) have <c>ret 0</c> (<c>0x14010c9b0</c>) as slot 19, the component builder: the client builds no
     /// Preload component, so it has no place in the creation data or in the component indexes
-    /// (<see cref="ComponentIndex"/>).</item>
+    /// (<see cref="ComponentIndex"/>). 1.0 does build it, see <see cref="NotBuilt"/>.</item>
     /// <item>ControlZone: built (slot 19 <c>0x141702c90</c>), its vtable <c>0x1433cea10</c> reads nothing (wave 27,
     /// <see cref="ServerObjectPoe2"/>).</item>
     /// </list>
@@ -47,8 +47,10 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// </summary>
     static readonly HashSet<string> NoDataExtras = ["Preload", "ControlZone"];
 
-    /// <summary>Components the client does not build at all (no data, no index).</summary>
-    static readonly HashSet<string> NotBuilt = ["Preload"];
+    /// <summary>Components the client does not build at all (no data, no index): Preload on 0.5.5. 1.0 builds it, still
+    /// without data, so it takes an index (read in the live client: the Devourer's list has Preload at 13 and
+    /// Transitionable at 14).</summary>
+    internal static readonly HashSet<string> NotBuilt = Poe2Build.Is100 ? [] : ["Preload"];
 
     /// <summary>Accept <see cref="NoDataExtras"/> (set by the Gateway from <c>Game_POE2_BOSSES=1</c>).</summary>
     public static bool AllowNoDataExtras { get; set; } = World.Poe2Bosses.Enabled;

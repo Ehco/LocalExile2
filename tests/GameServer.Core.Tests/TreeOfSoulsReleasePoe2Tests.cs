@@ -82,9 +82,9 @@ public class TreeOfSoulsReleasePoe2Tests
         var placed = Placed(Rows, notes);
         Assert.Empty(notes);
         var fallen = placed.Single(o => o.TypePath == Fallen);
-        // Preload takes no bytes and no component index: StateMachine is the 8th component (index 7).
+        // Preload takes no bytes; it is after the StateMachine (index 7) and has an index on 1.0 only.
         Assert.Equal(7, fallen.ComponentIndex("StateMachine"));
-        Assert.Equal(-1, fallen.ComponentIndex("Preload"));
+        Assert.Equal(GameServer.Core.Protocol.Poe2Build.Is100, fallen.ComponentIndex("Preload") >= 0);
         Assert.True(fallen.Present(new HashSet<string>()));
         var farrow = placed.Single(o => o.TypePath == Farrow);
         Assert.Equal("ExpeditionQuestCatacombsUnlocked", farrow.AppearFlag);

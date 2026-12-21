@@ -30,7 +30,8 @@ BOSSES = REPO / "src/GameServer.Core/Protocol/Instance/Bosses"
 # Dependencies run first. server_objects uses the same private cache and extractor.
 STEPS = ["experience_levels", "passives", "mods", "buffs", "quests", "chests", "stash_layouts", "item_types", "gems",
          "bosses", "monster_varieties", "monster_hit_types", "monster_mods", "monster_skills", "animation_clips",
-         "player_clips", "server_objects"]
+         "player_clips", "server_objects", "supports", "ground_effects", "monster_emerge", "quest_objects",
+         "passive_tree", "crafting"]
 EXTRA_OUTPUTS = {"passives": ["gold-respec-prices"], "mods": ["words"],
                  "monster_varieties": ["default-monster-stats", "monster-packs"]}
 
@@ -173,7 +174,7 @@ def main():
             shutil.copyfile(source, dest)
         # Ignore output redirects and debug flags inherited from standalone tools.
         for key in list(os.environ):
-            if key.startswith(("POE2_", "LEVELGEN_")):
+            if key.startswith(("POE2_", "LEVELGEN_")) or key == "QUEST_OBJECTS_OUT":
                 del os.environ[key]
         os.environ.update(Game_POE2_BUILD=profile, POE2_BUNDLES=str(args.bundles), POE2_STEAMDUMP=str(steamdump), POE2_LEVELGEN=str(levelgen),
                           POE2_CACHE=str((stage if args.keep else root) / "cache"), POE2_STRICT_GENERATION="1",

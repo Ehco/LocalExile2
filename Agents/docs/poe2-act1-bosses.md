@@ -87,6 +87,7 @@ projectiles' clone takes the counter's 2. Every boss and monster skill record no
 | MudBurrowerBurrowSpam | `minotaur_burrow` (MinotaurBurrow) | body move | a circle at the player | gap: MinotaurBurrow not decoded; no untargetable time (the clip's `stop_collidable` / `start_collidable`) |
 | GAMudBurrowerHeadSlam | `geometry_attack`, GroundSlam | action | a cone | built, ours (shape) |
 | MudBurrowerGoopGT | `geometry_trigger` 355 → MPAMudBurrowerGoopSmallBall (14 waves, one per contact of spit_epic_01) | triggered projectiles | a 45-cell cone | gap: origin 6 (ahead by row +0x40) is not decoded |
+| Start of the fight | `create_untransitioned` hides him; boss.arm's `mapboss` is at the arena's edge, 76 cells from its middle | Emerge3, then Transitionable 2 | at 85 cells (so by the middle), arena 155 cells; he does not walk (`immobile`), the NoRetarget burrow reaches any cell of it | built, ours (distances) |
 | The tail at 75 % | MudBurrowerTailBoss_ (no bosses.json row) | summon | woken, untargetable 2 s | built, threshold a guide's |
 
 ## The Brambleghast (G1_4, level 4)

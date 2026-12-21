@@ -142,7 +142,7 @@ public class BossesPoe2Tests
     }
 
     [Fact]
-    public void Preload_is_written_as_nothing_and_takes_no_component_index_only_when_allowed()
+    public void Preload_is_written_as_nothing_and_takes_a_component_index_on_1_0()
     {
         bool before = MonsterObjectPoe2.AllowNoDataExtras;
         try
@@ -157,8 +157,9 @@ public class BossesPoe2Tests
             var with = new MonsterObjectPoe2(1, 2, 10, components, SharedStates: ["a"]);
             var without = new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Transitionable"], SharedStates: ["a"]);
             Assert.Equal(without.Blob(), with.Blob());
-            Assert.Equal(13, with.ComponentIndex("ControlZone"));             // Preload not built, ControlZone built
-            Assert.Equal(14, with.ComponentIndex("Transitionable"));
+            int built = GameServer.Core.Protocol.Poe2Build.Is100 ? 1 : 0;     // 0.5.5's client builds no Preload, 1.0's does
+            Assert.Equal(13 + built, with.ComponentIndex("ControlZone"));
+            Assert.Equal(14 + built, with.ComponentIndex("Transitionable"));
         }
         finally { MonsterObjectPoe2.AllowNoDataExtras = before; }
     }

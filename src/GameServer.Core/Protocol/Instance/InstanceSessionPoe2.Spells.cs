@@ -112,7 +112,7 @@ public sealed partial class InstanceSessionPoe2
             cast = cast with { Aim = (moved.X - cast.From.X, moved.Y - cast.From.Y) };
         var c = new SpellCast(cast, def, more, area);
         var sent = new List<byte[]>();
-        if (Poe2SpellKeys.Channels.Contains(def.EffectId))
+        if (IsChannel(def))
         {
             if (!cast.Repeat || _spellChannel?.SkillId != cast.SkillId)
             {
@@ -133,6 +133,11 @@ public sealed partial class InstanceSessionPoe2
 
     // The held channel and Flameblast's stages built so far.
     private SpellCast? _spellChannel;
+
+    // A spell held down: the listed ones, and any channelled gem the general rule plays (PlaysAsSpell).
+    private static bool IsChannel(SpellDef def) =>
+        Poe2SpellKeys.Channels.Contains(def.EffectId) || def.Kind == SpellKind.Channel && !Poe2SpellKeys.All.Contains(def.EffectId);
+
     private int _spellChannelStages;
 
     // The button let go: the channel ends; Flameblast releases its energy round the player (radius 20 + 6 a stage units,
@@ -709,7 +714,8 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> SpellCone(SpellCast c, SpellPayload part, (int X, int Y) from, double now)
     {
         double radius = SpellRadius(part.Radius > 0 ? part.Radius : 30, c);
-        double half = Math.Max(15, c.Def.First.Stat("incinerate_cone_angle", 30));
+        double half = Math.Max(15, c.Def.First.Stat("incinerate_cone_angle") is > 0 and var cone ? cone
+            : c.Def.First.Stat("active_skill_cone_angle") is > 0 and var whole ? whole / 2.0 : 30);
         var aim = _spellChannel?.Cast.SkillId == c.SkillId && _heldCast is { } held ? held.Aim : c.Aim;
         var sent = new List<byte[]>();
         foreach (int i in MonstersInCone((from.X, from.Y), (aim.X, aim.Y), radius, half, now))

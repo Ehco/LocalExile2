@@ -119,7 +119,19 @@ with areas (+0x18) a slot per MapConnections neighbour (by pin row): the compass
 6 NE, 7 NW). The pins, by row and then stably by slot count (most first), each take the pair the LCG seeded with
 params +0 picks among those `0x141fb51b0` lists, set their slots index by index to its directions, and push the
 opposite code (`0x141f9b1a0`'s 9 × 9 table, row 2) into each neighbour's slot facing them; a change that leaves the
-area no pair is undone. `0x141fb51b0`: the codes asked are `0x141fb4ec0`'s, one per WorldAreas connection (+0x16, each
+area no pair is undone. **1.0 rewrote that step** (`0x142401aa0`, build 27491293; `Poe2WorldMap.Propagate100`): the
+pins start from their position order and are sorted stably (`0x1424032c0`): those with topologies, G1_town, the fewest
+different codes a connection can take over the area's topologies and orientations (`0x1424017a0`), the most slots.
+Each pin then takes the (topology, orientation) with the lowest score (`0x1424037b0`; ties: params +0 modulo their
+number). Per connection: 2^d for d steps on the ring N, NE, E, SE, S, SW, W, NW between the turned direction and the
+neighbour's compass code (0 for none), 0x200 for a code used twice, 0x80 for the code of a slot no connection uses,
+0x40 when a placed pin already faces the neighbour from that side. A code a placed neighbour pushed is kept at no
+cost, and a candidate that turns the direction elsewhere is dropped; when nothing scores below 8 every candidate is
+scored again without that rule (2 more each, added to the same list). A direction 8 takes the free code of lowest
+cost (`0x142403400`; G1_town only straight ones). The opposite codes go to the neighbours not placed yet. With the
+0.5.5 step the Grelwood's seed-1 pick on 1.0 was `oldforest_S_N.tgr` and the player could not move; the new one gives
+`oldforest_W_N.tgr` orientation 1 and the 1.0 client's tile hashes for G1_town (892597717), G1_2 (13315637) and G1_4
+(326038131). `0x141fb51b0`: the codes asked are `0x141fb4ec0`'s, one per WorldAreas connection (+0x16, each
 HASH16 once) in its order, from the slot of the connection's pin (or of a pin whose parent, +0x84, it is); a topology
 fits orientation o when each code turned by o's inverse (`0x142f20078`) is its direction (`0x141fb56d0`), else also
 when that direction is 8 (`0x141fb57c0`), else also when it is one of the two codes beside (`0x141fb58b0`); each

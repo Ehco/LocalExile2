@@ -79,7 +79,26 @@ public sealed partial class InstanceSessionPoe2
             if (_skillOverrides.TryGetValue(key, out var own)) return (key, own);
             if (Skills.Find(key) is { } found) return (key, found);
         }
-        return null;
+        // Any other spell gem whose damage the spells' model can place, so a gem not named in Poe2SpellKeys plays too.
+        return GemOf(skillId) is { } g && PlaysAsSpell(g.Gem, g.Level) ? (g.Gem.Effect.Id, g.Gem.Is("Channel") ? GeneralChannel : GeneralSpell) : null;
+    }
+
+    private static readonly SkillBehaviourPoe2 GeneralSpell = new((s, cast) => s.SpellUse(cast));
+    private static readonly SkillBehaviourPoe2 GeneralChannel =
+        new((s, cast) => s.SpellUse(cast)) { Echo = false, WhileMoving = true, Release = (s, cast) => s.SpellChannelEnd(cast) };
+
+    private readonly Dictionary<(string Effect, int Level), bool> _playsAsSpell = [];
+
+    // The skill types of what the player does not cast itself: a triggered skill, an aura, a totem's or a minion's.
+    private static readonly string[] NotCastTypes = ["Persistent", "Triggered", "InbuiltTrigger", "Minion", "SummonsTotem", "SummonsAttackTotem", "UsedByTotem", "Aura", "HasReservation"];
+
+    // Not a kind another system plays (Poe2SkillKinds: minions, curses, buffs, warcries).
+    private bool PlaysAsSpell(Poe2Gems.Gem gem, int level)
+    {
+        if (_playsAsSpell.TryGetValue((gem.Effect.Id, level), out bool known)) return known;
+        return _playsAsSpell[(gem.Effect.Id, level)] = gem.Kind == Poe2Gems.SkillKind && gem.Is("Spell") && !gem.Is("Attack")
+            && !NotCastTypes.Any(gem.Is) && Poe2SkillKinds.Of(gem.Effect.Id) is null
+            && Poe2Spells.Resolve(gem, level) is { Kind: not SpellKind.None };
     }
 
     private SupportBehaviourPoe2? SupportBehaviourOf(string effectId) =>
@@ -151,7 +170,7 @@ public sealed partial class InstanceSessionPoe2
         using var source = measure?.Enter(measure.Emit("cast_attempt", now, PlayerId, target,
             new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
-        bool channel = Poe2SpellKeys.Channels.Contains(key);
+        bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (!SpendMana(skillId, out var spent))
         {

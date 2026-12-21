@@ -104,12 +104,17 @@ public class TownPortalPoe2Tests
     }
 
     [Fact]
-    public void The_portal_object_is_multiplex_portal_with_its_eight_components()
+    public void The_portal_object_is_multiplex_portal_with_its_components_in_the_builds_order()
     {
         var blob = new PortalObjectPoe2(10, 20, PortalObjectPoe2.PlayerPortal).Blob();
         Assert.Equal("02" + "00" + "0A000000" + "14000000" + "00000000" + "0000" + "000000"   // flags, base data, Positioned
-            + "0400" + Convert.ToHexString([.. Compact(1), 2, .. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2])   // StateMachine
-            + "00" + "01" + "01" + "02" + "00" + "00", Convert.ToHexString(blob));   // Animated, Portal, Transitionable, MinimapIcon, InteractionAction, tasks
+            + (GameServer.Core.Protocol.Poe2Build.Is100
+                // 1.0: Animated, then StateMachine with portal, map_device_index, map_device_large, is_interactable, portal_state
+                // and the comment after it (the client's sixth state)
+                ? "00" + "0600" + Convert.ToHexString([.. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2, .. Compact(1), 2, .. Compact(2), 2,
+                    .. Compact(0), 2])
+                : "0400" + Convert.ToHexString([.. Compact(1), 2, .. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2]) + "00")
+            + "01" + "01" + "02" + "00" + "00", Convert.ToHexString(blob));   // Portal, Transitionable, MinimapIcon, InteractionAction, tasks
     }
 
     static byte[] Compact(int v)

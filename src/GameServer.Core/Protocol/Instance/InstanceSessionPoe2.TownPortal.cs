@@ -214,7 +214,7 @@ public sealed partial class InstanceSessionPoe2
         Poe2TownPortals.Set(PortalCharacter, new(_area.Hash, PortalInstance, x, y, town.Hash));
         PortalLog?.Invoke($"town portal 0x{p.Id:x} opens at ({x}, {y}) of {_area.Id} instance {PortalInstance}, to {town.Id}");
         yield return InstanceProtocolPoe2.CreateObject(p.Id, InstanceEntities.ObjectTypeHash(PortalObjectPoe2.MetadataPath),
-            new PortalObjectPoe2(x, y, TownPortalType).Blob());
+            new PortalObjectPoe2(x, y, TownPortalType, Look: PortalObjectPoe2.Opening).Blob());
         _portalLists.Add((now + ListSeconds, p.Id));
         _portalLists.Add((now + ListSeconds + RelistSeconds, p.Id));
     }

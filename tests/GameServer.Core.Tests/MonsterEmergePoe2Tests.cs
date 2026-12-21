@@ -56,6 +56,28 @@ public class MonsterEmergePoe2Tests
     }
 
     [Fact]
+    public void A_boss_created_hidden_rises_once_when_its_fight_starts_and_an_immobile_one_does_not_walk()
+    {
+        // MudBurrowerHeadBoss.ot: create_untransitioned DisableRendering, on_transition EnableRendering, Emerge3, immobile.
+        string[] components = [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Transitionable"];
+        var entry = new Poe2MonsterEmerge.Entry("Emerge3", 9114, 9114, Hidden: true, Via: "transitionable", EmergeMs: 1173);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(Act1BossScripts.Devourer, 235, components, entry, ["boss_life_bar", "first_aggro", "dead"])], random: new Random(1));
+        session.OverrideBoss(Act1BossScripts.Devourer, Act1BossScripts.DevourerScript);
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+
+        var sent = new List<byte[]>();
+        for (double t = 0; t < 8; t += 0.1) sent.AddRange(session.Tick(t));
+
+        Assert.True(session.BossFighting(0));
+        var rise = InstanceSkillsPoe2.ActionStarted(First, 235, 200, 235, 200, 0x2000239A, InstanceSessionPoe2.MonsterActionFlags);
+        var step = InstanceProgressionPoe2.ComponentUpdate(First, 13, [2]);
+        Assert.Single(sent, m => m.SequenceEqual(rise));
+        Assert.Single(sent, m => m.SequenceEqual(step));
+        Assert.DoesNotContain(sent, m => m[0] == 0x00 && m[1] == 0x64);
+    }
+
+    [Fact]
     public void Its_creation_blob_keeps_the_waiting_state()
     {
         var larva = Monster(Larva, 210, WithTransitionable, LarvaEntry);

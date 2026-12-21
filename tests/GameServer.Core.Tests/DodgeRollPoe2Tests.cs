@@ -120,20 +120,56 @@ public class DodgeRollPoe2Tests
     }
 
     [Fact]
-    public void A_roll_pressed_during_a_roll_plays_only_in_its_last_100_ms_and_from_its_end()
+    public void A_roll_goes_round_a_wall_by_the_client_s_own_path()
+    {
+        // A wall ahead with a gap to one side: the client's path search goes through the gap.
+        static bool Open(int x, int y) => x is > 0 and < 460 && y is > 0 and < 460 && (x != 220 || y >= 206);
+        var session = InWorld(walkable: Open);
+        session.WalkArea = new GameServer.Core.World.Poe2Pathfinder.Area(460, 460, (x, y) => Open(x, y) ? 255 : 0);
+
+        session.Handle(Roll(1, 0), 0);
+
+        var end = session.RollEnd!.Value;
+        Assert.True(end.X > 235, $"{end}");
+        for (double t = 0.05; t < 1; t += 0.05)
+        {
+            session.Tick(t);
+            var at = session.Walk.Cell(t);
+            Assert.InRange(Math.Abs(at.X - 200), 0, 46 * t + 1);
+        }
+        session.Tick(1.0);
+        Assert.Equal(end, session.Walk.Cell(1.0));
+    }
+
+    [Fact]
+    public void Rolls_against_a_wall_never_leave_the_open_ground()
+    {
+        static bool Open(int x, int y) => x is > 0 and < 460 && y is > 0 and < 460 && x + y < 415;
+        var session = InWorld(walkable: Open);
+        session.WalkArea = new GameServer.Core.World.Poe2Pathfinder.Area(460, 460, (x, y) => Open(x, y) ? 255 : 0);
+        for (int n = 0; n < 6; n++)
+        {
+            session.Handle(Roll(1, n % 2), n * 0.95);
+            for (double t = 0.05; t < 0.95; t += 0.05) { session.Tick(n * 0.95 + t); Assert.True(Open(session.Walk.Cell(n * 0.95 + t).X, session.Walk.Cell(n * 0.95 + t).Y)); }
+        }
+    }
+
+    [Fact]
+    public void A_roll_pressed_during_a_roll_plays_only_in_its_last_100_ms_and_from_the_player_s_cell()
     {
         var session = InWorld();
         session.Handle(Roll(1, 0), 0);
 
         // The client would drop it after 100 ms in the queued slot (action_allowed_queue_time_override_ms = 100).
         Assert.Empty(session.Handle(Roll(1, 0), 0.5));
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 246, 200, 247, 200, 0x103, 0x0400), session.Handle(Roll(1, 0), 0.95).Single());
-        session.Tick(0.97);
-        Assert.Equal((245, 200), session.Walk.Cell(0.97));   // still the first roll
-        session.Tick(1.5);
-        Assert.Equal((269, 200), session.Walk.Cell(1.5));
-        session.Tick(2.0);
-        Assert.Equal((292, 200), session.Walk.Cell(2.0));
+        // The client cuts the first roll at the 0x1c8 and puts the player on its from-cell.
+        session.Tick(0.95);
+        Assert.Equal((244, 200), session.Walk.Cell(0.95));
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(0x1000, 244, 200, 245, 200, 0x103, 0x0400), session.Handle(Roll(1, 0), 0.95).Single());
+        session.Tick(1.45);
+        Assert.Equal((267, 200), session.Walk.Cell(1.45));
+        session.Tick(1.95);
+        Assert.Equal((290, 200), session.Walk.Cell(1.95));
     }
 
     [Fact]

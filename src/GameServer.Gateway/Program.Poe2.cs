@@ -241,7 +241,10 @@ partial class Program
                     Name: ticket.Character, ClassRow: row.Index, Experience: Math.Max(CharacterStats.ExperienceFor(ticket.Level), ticket.Experience),
                     Skills: [.. Poe2StartingSkills.For(row, weapon),
                         .. InstanceGemsPoe2.Skills(Poe2GemTable.Value, ticket.Gems ?? [], InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, weapon)))],
-                    Visible: weapon is null ? null : [Poe2Items.Visible(weapon)]),
+                    Visible: weapon is null ? null : [Poe2Items.Visible(weapon)],
+                    // The flags the character already has: without them the 0x2f9 after the entry turns them all on at
+                    // once, which the client can take for quests that just advanced.
+                    QuestFlags: [.. Poe2QuestTables.Value.FlagRows([.. ticket.QuestFlags ?? [], .. Poe2ExtraQuestFlags])]),
                     objectType: row.ObjectType, walkable: walkable,
                     walkSpeed: DirectionWalk.DefaultSpeed * (100 + sheet.MovementPercent) / 100.0, exits: exits, monsters: monsters,
                     minion: Poe2Minion(remote, (byte)Math.Clamp(ticket.Level, 1, 100)), minionAt: level => Poe2Minion(remote, level),
@@ -378,6 +381,7 @@ partial class Program
                     Console.WriteLine($"[gateway] {remote} no {Poe2PassiveTree.DefaultPath}: no tree connections or ascendancies (scripts/re/poe2/passive_tree.py)");
                 session.EndgameLog = line => Console.WriteLine($"[gateway] {remote} endgame: {line}");
                 session.CheckpointLog = line => Console.WriteLine($"[gateway] {remote} {line}");
+                session.VendorLog = line => Console.WriteLine($"[gateway] {remote} vendor: {line}");
                 // Wave 87: the client's own error reports (C→S 0x31e; "Buffer Underflow" = a server message read short).
                 session.ClientErrorLog = text => Console.WriteLine($"[gateway] {remote} client error report: {text}");
                 if (Poe2MtxTable.Value.Count == 0)

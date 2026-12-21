@@ -209,7 +209,10 @@ public static class InstanceNpcsPoe2
     /// </summary>
     public const ushort RewardPickId = 0xfe01;
 
-    /// <summary>C→S wire 0xb6 on 1.0 (<see cref="RewardPickId"/>): the reward window's choice placed into a cell.</summary>
+    /// <summary>C→S wire 0xb6 on 1.0 (<see cref="RewardPickId"/>): an item of a manager-1 window placed into a cell, the
+    /// reward window's choice or a vendor line bought (live 2026-12-20: <c>00B6 00 00010001 00000001 01 00 00 00 00</c>,
+    /// shop item 0x10001 into the main inventory). A pick that is no open reward is a buy, refused unless it names a line
+    /// of the open buy window.</summary>
     public static Buy? ReadRewardPick(ReadOnlySpan<byte> m) => ReadBuyLayout(m, RewardPickId);
 
     private static Buy? ReadBuyLayout(ReadOnlySpan<byte> m, ushort id)

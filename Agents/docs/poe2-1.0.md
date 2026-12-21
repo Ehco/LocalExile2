@@ -20,9 +20,9 @@ If using a custom `Game_GATEWAY_PORT`, set it in both environments so the login 
 
 This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/LocalExile2/pull/8) to the Echo build.
 
-- After the Miller quest, choose Renly's reward and place it in an empty backpack cell. The 1.0 server
-  handles that choice separately from a vendor purchase. Replaying a choice after the window closes
-  cannot spend gold, even if the next shop uses the same item ID.
+- After the Miller quest, choose Renly's reward and place it in an empty backpack cell. The 1.0 client
+  uses the same message for reward picks and vendor purchases. The server assigns fresh item IDs across
+  windows so a delayed reward click cannot spend gold at the next shop.
 - Hold a direction and fire a bow or use Lightning Arrow. The server continues walking during a ranged
   basic attack or a skill marked `UsableWhileMoving`. Turning or stopping preserves the pending shot.
   Explicit movement restrictions take priority. The server still estimates full walk speed between
@@ -122,6 +122,8 @@ login codec, character listing, Play, area entry, movement, inventory changes an
 messages, an in-memory account store and a deterministic area assignment.
 [CombatRoutePoe2Tests](../../tests/GameServer.Core.Tests/CombatRoutePoe2Tests.cs) checks that a kill only gives
 one reward, a scroll stays on the ground until picked up, and a stash deposit survives rejoining.
+[AttackEffectsPoe2Tests](../../tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs) compares mana leech with
+0%, 80% and 100% physical damage conversion. It also checks that supports can prevent guaranteed bleeding and ignite.
 [JewelSocketsPoe2Tests](../../tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs) exercises jewel insertion and
 removal on a Primordial Blade in the main hand and backpack. It also checks rejected clicks and reloads a rolled jewel.
 [ReflectionPoe2Tests](../../tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs) checks the innate skill, its supports,
@@ -169,9 +171,13 @@ python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-trial
 The generator creates a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
 logs for each stage, and a private `data/` tree. Use `--stage` for a specific new directory. An existing destination
 is rejected. Nothing is installed over active data. Only use output from a completed run with `partial` set to
-`false`. Keep the generated files out of Git.
+`false`. Keep the generated files out of Git. During staging the generator ignores `QUEST_OBJECTS_OUT`,
+so a standalone output override cannot overwrite an existing quest catalogue.
 
-On Steam build **27353744**, all 17 steps completed and produced 21 JSON files, including 52 server-object types.
+On Steam build **27491293**, all 23 steps produced 27 JSON files. The staged Clearfell round trip passed,
+and the seed-1 tile hashes for G1_town, G1_2 and G1_4 matched the values in the level generation notes.
+
+On Steam build **27353744**, the first 17 steps completed and produced 21 JSON files, including 52 server-object types.
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
 Selecting the older variant on the new build prevented Clearfell Encampment from generating.
 
