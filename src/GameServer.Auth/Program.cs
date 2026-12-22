@@ -145,9 +145,13 @@ static async Task Serve(LoginServerKeys keys)
     }
     Console.WriteLine($"[auth] login server on tcp/{port}, PoE2 account {poe2.Account}");
     Console.WriteLine($"[auth] leagues: {string.Join(", ", LeagueCatalog.FromEnvironment().All.Select(l => l.Name))}");
+    using var shutdown = new CancellationTokenSource();
+    using var localStop = GameServer.Core.Diagnostics.LocalStop.Listen(shutdown);
     while (true)
     {
-        var tcp = await listener.AcceptTcpClientAsync();
+        TcpClient tcp;
+        try { tcp = await listener.AcceptTcpClientAsync(shutdown.Token); }
+        catch (OperationCanceledException) { listener.Stop(); break; }
         _ = Task.Run(() => HandleConnection(tcp, keys, accounts, keyring, directory, poe2));
     }
 }

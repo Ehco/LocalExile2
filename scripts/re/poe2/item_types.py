@@ -31,7 +31,7 @@ A weapon that grants a skill by itself (ItemInherentSkills: wands, staves ...) h
 name, cast time and per level [level, GEPL row, GESSPL row, minimum and maximum spell damage].
 
 The classes' starting weapons (Characters StartWeapons, wave 26) are added with:
-- itemClass: the ItemClasses row (the visible item's type is this + 1); stance: the ItemStances row named after the
+- itemClass: the ItemClasses row (the visible item's type is this + 1); stance: the ItemStance foreign key of the
   class, or null; wieldable: the WieldableClasses row of that class (the client's main_hand_weapon_type enum);
 - weapon: WeaponTypes damage, attack time (ms), reach and critical chance (null for wands, which have no row);
 - startingClasses: the Characters rows that start with it;
@@ -100,7 +100,7 @@ RANGED = {"Bow", "Crossbow"}
 
 def starting_weapons(bases):
     """Extra fields of the classes' starting weapons, by BaseItemTypes row."""
-    classes, stances = dat.table("ItemClasses"), {r["Id"]: r["_row"] for r in dat.table("ItemStances")}
+    classes = dat.table("ItemClasses")
     weapons = {r["BaseItemType"]: r for r in dat.table("WeaponTypes")}
     wieldable = {r["ItemClass"]: r["_row"] for r in dat.table("WieldableClasses")}
     active = {r["Id"]: r["_row"] for r in dat.table("ActiveSkills")}
@@ -120,7 +120,7 @@ def starting_weapons(bases):
                 e = next(e for e in effects if e["ActiveSkill"] == active[MELEE[klass]] and e["Id"].endswith("Player"))
                 attack = {"effectsPerLevelRow": per_level[(e["_row"], 1)], "statSetsPerLevelRow": stat_sets[(e["StatSet"], 1)],
                           **({"projectile": True} if klass in RANGED else {})}
-            out[row] = {"itemClass": bases[row]["ItemClass"], "stance": stances.get(klass.replace(" ", "")),
+            out[row] = {"itemClass": bases[row]["ItemClass"], "stance": classes[bases[row]["ItemClass"]]["ItemStance"],
                         "wieldable": wieldable.get(bases[row]["ItemClass"]),
                         "weapon": w and {"minimumDamage": w["DamageMin"], "maximumDamage": w["DamageMax"],
                                          "attackMs": w["Speed"], "range": w["RangeMax"], "critical": w["CritChance"]},
@@ -169,14 +169,14 @@ def gear_values(bases):
     the ItemStances row and WieldableClasses row of the class (what equipping it shows and swings: wands, sceptres,
     rings ... too, which have no WeaponTypes or ArmourTypes row), the WeaponTypes values and the class's basic attack for
     a weapon, the ArmourTypes values for an armour (waves 33 and 39)."""
-    classes, stances = dat.table("ItemClasses"), {r["Id"]: r["_row"] for r in dat.table("ItemStances")}
+    classes = dat.table("ItemClasses")
     wieldable = {r["ItemClass"]: r["_row"] for r in dat.table("WieldableClasses")}
     attacks = basic_attacks()
     out = {}
     for r in bases:
         if r["Id"].startswith(GEAR_PREFIXES) and r["ItemClass"] is not None:
             klass = classes[r["ItemClass"]]["Id"]
-            out[r["_row"]] = {"itemClass": r["ItemClass"], "className": klass, "stance": stances.get(klass.replace(" ", "")),
+            out[r["_row"]] = {"itemClass": r["ItemClass"], "className": klass, "stance": classes[r["ItemClass"]]["ItemStance"],
                               "wieldable": wieldable.get(r["ItemClass"])}
     for w in dat.table("WeaponTypes"):
         row = w["BaseItemType"]

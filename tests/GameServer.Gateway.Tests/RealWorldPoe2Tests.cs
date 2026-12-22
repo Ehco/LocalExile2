@@ -95,6 +95,44 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
             Assert.NotEmpty(Poe2MonsterPacks.Load(Path.Combine(stage, Poe2MonsterPacks.LaterPath)));
         }
         var warrior = Poe2Classes.Of(CharacterClass.Warrior);
+        var club = Poe2Items.StartingWeapon(itemTypes, warrior.Index)!;
+        CheckMillerGem(warrior, club, itemTypes, gems, quests, types);
+        Assert.Equal((byte)3, club.Stance);
+        var clips = Poe2PlayerClips.Load(Path.Combine(stage, Poe2PlayerClips.DefaultPath));
+        var equipped = new InstanceSessionPoe2(new(200, 200, 100, ClassRow: warrior.Index,
+            Skills: Poe2StartingSkills.For(warrior, club), Visible: [Poe2Items.Visible(club)]),
+            itemTypes: itemTypes, weapon: club) { PlayerClips = clips };
+        var hands = Assert.Single(equipped.Handle(Convert.FromHexString("009A000000000000000000"), 0),
+            m => Code(m) == InstanceSkillsPoe2.WeaponRecordsId);
+        var record = new LoginReader(hands.AsSpan(13));
+        Assert.Equal(1, record.U8());
+        Assert.Equal(13, record.U8());
+        Assert.Equal(InstanceSkillsPoe2.NoWeaponType, record.U8());
+        Assert.Equal("OneHandSword", record.WStr());
+        var slam = gems.Gems.Single(g => g.Effect.Id == "RollingSlamPlayer");
+        double seconds = AttacksPoe2.AttackSeconds(club.Weapon!.AttackMs, slam.At(1)!.Combat);
+        var (timing, gap) = clips.Contact(warrior.ObjectType, slam.Effect.Id, club.Stance, null, seconds);
+        Assert.True(timing is not null, gap);
+        Assert.True(timing.Contacts.Length >= 2);
+
+        // Melee alternates between clips with different contacts. Check every variant
+        // in the actual stance instead of assuming a common timestamp.
+        using var clipFile = JsonDocument.Parse(File.ReadAllText(Path.Combine(stage, Poe2PlayerClips.DefaultPath)));
+        var data = clipFile.RootElement;
+        var act = data.GetProperty("classes").GetProperty(warrior.ObjectType).GetString()!;
+        var stance = data.GetProperty("characters").GetProperty(act).GetProperty("OneHandSword");
+        foreach (var effect in new[] { "MeleePlayer", "Melee1HMacePlayer" })
+        {
+            var key = clips.KeyOf(effect)!.Value.Key;
+            var chain = data.GetProperty("chains")[stance.GetProperty(key).GetInt32()];
+            Assert.NotEmpty(chain.EnumerateArray());
+            foreach (var part in chain.EnumerateArray())
+            {
+                Assert.NotEmpty(part.EnumerateArray());
+                foreach (var variant in part.EnumerateArray())
+                    Assert.NotEmpty(data.GetProperty("clips").GetProperty(variant.GetProperty("clip").GetString()!).GetProperty("contact").EnumerateArray());
+            }
+        }
         Assert.True(quests.FlagCount > 0 && types.Count > 0 && varieties.Count > 0 && stats.Count >= 2);
 
         // Same generator as ServerLevelsPoe2.Shared with explicit absolute paths for the test host.
@@ -208,6 +246,30 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
 
             var notes = new List<string>();
             var npcs = Poe2ServerObjects.InArea(Poe2Areas.WithTileNpcs(objects, layout.TileNpcs), types, notes, area.Level, stats);
+            if (area.Town && townGrid is null)
+            {
+                var back = Assert.Single(exits, e => e.DestinationHash16 == bank.Hash);
+                Assert.False(walkable(back.GridX, back.GridY));
+                Assert.True(Poe2Areas.CameFrom.TryAdd(++ticket, new(bank.Hash)));
+                var landed = Program.Poe2Spawn("post-miller", ticket, area.Hash, exits, objects, walkable, layout.Points);
+                var marker = Assert.Single(layout.Points, p => p.Name == "entrance1");
+                Assert.Equal((marker.X, marker.Y), landed);
+                Assert.True(walkable(landed.X, landed.Y));
+                var blacksmith = Assert.Single(npcs, o => o.TypePath.EndsWith("/RenlyIntro"));
+                var toForge = new Routes(layout, landed, npcs, exits)
+                    .To((blacksmith.GridX, blacksmith.GridY), InstanceSessionPoe2.TalkReach);
+                var arrival = new InstanceSessionPoe2(new(landed.X, landed.Y, 100), area: town, walkable: walkable,
+                    exits: exits, questFlags: ["MillerDefeated"], serverObjects: npcs);
+                arrival.Handle(Convert.FromHexString("009A000000000000000000"), 0);
+                arrival.Tick(0);
+                double time = 0;
+                Walk(arrival, toForge, ref time);
+                Assert.Null(arrival.LeavingTo);
+                Assert.Equal(toForge[^1], arrival.Walk.Cell(time));
+                Assert.True(Poe2Areas.CameFrom.TryAdd(++ticket, new(bank.Hash)));
+                var fallback = Program.Poe2Spawn("no-markers", ticket, area.Hash, exits, objects, walkable);
+                Assert.True(walkable(fallback.X, fallback.Y));
+            }
             var rng = new Random(100);
             IReadOnlyList<Poe2Monster> monsters = [];
             if (!area.Town)
@@ -367,6 +429,57 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
             }
         }
         Move(0, 0, now);
+    }
+
+    static void CheckMillerGem(Poe2Classes.Row warrior, Poe2Items.ItemType club,
+        IReadOnlyDictionary<string, Poe2Items.ItemType> items, Poe2Gems gems, Poe2Quests quests,
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types)
+    {
+        var renly = Poe2ServerObjects.Of(types["Metadata/NPC/Four_Act1/RenlyIntro"], 210, 200);
+        var saved = new List<int>();
+        var grants = Program.LoginGemGrants(campaign: true, gems: true, testUncut: true);
+        Assert.Equal((false, false), grants);
+        Assert.Equal((true, false), Program.LoginGemGrants(campaign: false, gems: true, testUncut: false));
+        InstanceSessionPoe2 Join(string[] flags)
+        {
+            var basic = Poe2StartingSkills.For(warrior, club);
+            var s = new InstanceSessionPoe2(new(200, 200, 100, ClassRow: warrior.Index,
+                Skills: [.. basic, .. InstanceGemsPoe2.Skills(gems, saved, InstanceGemsPoe2.HandOf(basic))]),
+                objectType: warrior.ObjectType, itemTypes: items, weapon: club, quests: quests, questFlags: flags,
+                serverObjects: [renly], gemTable: gems, gems: saved,
+                startingGem: grants.Socketed, startingUncutGem: grants.Uncut, onGems: values => saved = [.. values])
+                { RewardWindow = true };
+            s.Handle(Convert.FromHexString("009A000000000000000000"), 0);
+            return s;
+        }
+        void Ask(InstanceSessionPoe2 s)
+        {
+            s.Handle(Convert.FromHexString($"01A5002000C2660400FF08{s.ServerObjectId(0):X8}000000D2000000C8"), 0);
+            s.Tick(3);
+            s.Handle(Convert.FromHexString("00A10001"), 4);
+        }
+        var fresh = Join([]);
+        Assert.Empty(fresh.SkillSlots);
+        Assert.DoesNotContain(fresh.PlayerSkills, s => s.Id == InstanceGemsPoe2.FirstGemSkillId);
+        Ask(fresh);
+        Assert.Empty(fresh.RewardChoices);
+        Assert.Empty(saved);
+        var winner = Join(["MillerDefeated"]);
+        Ask(winner);
+        uint reward = Assert.Single(winner.RewardChoices);
+        uint inv = InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
+        winner.Handle(Convert.FromHexString($"00A900{reward:X8}{inv:X8}0302000000"), 5);
+        Assert.Contains("MillerRewardTaken", winner.QuestFlags);
+        var uncut = Assert.Single(winner.MainInventory);
+        Assert.Equal(items["Metadata/Items/Gems/SkillGemUncutQuest1"].Hash, uncut.Item.TypeHash);
+        Assert.Empty(winner.SkillSlots);
+        var chosen = gems.StartingGem(warrior.ObjectType)!;
+        winner.Handle(Convert.FromHexString($"005F00{chosen.Row:X8}{inv:X8}{uncut.Id:X8}"), 6);
+        Assert.Equal(chosen.Hash, Assert.Single(winner.SkillSlots).Item.TypeHash);
+        var rejoined = Join([.. winner.QuestFlags]);
+        Assert.Equal(chosen.Hash, Assert.Single(rejoined.SkillSlots).Item.TypeHash);
+        Ask(rejoined);
+        Assert.Empty(rejoined.RewardChoices);
     }
 
     // Search cardinal neighbours of the real grid, avoiding the same checkpoint footprint as the server.

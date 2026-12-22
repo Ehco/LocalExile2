@@ -66,6 +66,7 @@ partial class Program
         StartPoe2LaterActs();   // wave 90, Game_POE2_LATER_ACTS=1
         StartPoe2Endgame();     // wave 105, Game_POE2_ENDGAME=1
         using var cts = new CancellationTokenSource();
+        using var localStop = GameServer.Core.Diagnostics.LocalStop.Listen(cts);
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         // Windows timers tick every 15.6 ms unless a process asks for finer: the 33 ms frames then came 31 or 46 ms
         // apart, and the lockstep client, which moves a frame at a time, hitched (measured 2026-11-29).
@@ -203,7 +204,7 @@ partial class Program
                 if (Poe2Walkmap.Recording || tour is not null) Poe2Announce(area, seed);
                 var layout = await areaData;
                 // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
-                if (Poe2AreaId(area) == "G1_1" || Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
+                if (Poe2AreaId(area) is "G1_1" or "G1_town" || Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
                 // A capture records no fixed heights: the room lines' come from the generation (the Tree of Souls' Hooded One).
                 layout = await ServerLevelsPoe2.Shared.WithHeights(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
@@ -239,6 +240,7 @@ partial class Program
                 // weapon only to a save without equipment and without the weapon, and makes the player again for
                 // saved equipment (InstanceSessionPoe2.Equipment.cs, wave 39).
                 var weapon = Poe2Items.StartingWeapon(Poe2ItemTypes.Value, row.Index);
+                var grants = LoginGemGrants(Poe2CampaignStart, Poe2GemsOn, Poe2UncutGem);
                 var session = new InstanceSessionPoe2(new PlayerObjectPoe2(spawn.X, spawn.Y,
                     Life: (uint)sheet.MaximumLife, Mana: (uint)sheet.MaximumMana, EnergyShield: (uint)sheet.MaximumEnergyShield,
                     Stats: [.. sheet.Stats, .. Poe2StartingSkills.MainHandStats(row, weapon)],
@@ -262,7 +264,7 @@ partial class Program
                     gold: ticket.Gold == 0 ? Poe2StartingGold : ticket.Gold,
                     onProgress: (experience, gold) => _ = SavePoe2Progress(remote, opening.Ticket, experience, gold),
                     gems: Poe2GemsOn ? ticket.Gems : null, onGems: gems => _ = SavePoe2Gems(remote, opening.Ticket, gems), gemTable: Poe2GemTable.Value,
-                    startingGem: Poe2GemsOn, startingUncutGem: Poe2UncutGem, items: ticket.Items, onItems: items => inventorySaves.Save(items),
+                    startingGem: grants.Socketed, startingUncutGem: grants.Uncut, items: ticket.Items, onItems: items => inventorySaves.Save(items),
                     startingFlasks: Poe2FlasksOn,
                     skillSlots: ticket.SkillSlots, onSkillSlots: slots => _ = SavePoe2SkillSlots(remote, opening.Ticket, slots),
                     weaponSet: ticket.WeaponSet, onWeaponSet: set => _ = SavePoe2WeaponSet(remote, opening.Ticket, set),
@@ -320,7 +322,7 @@ partial class Program
                     // The server's NPC barks (S→C 0x1f2, Poe2Barks): on unless Game_POE2_BARKS=0.
                     Barks = Environment.GetEnvironmentVariable("Game_POE2_BARKS") != "0",
                     // The town portal (Program.Poe2TownPortal.cs): C→S 0xd0, Portal Scrolls, the portal back in town.
-                    RequireMiller = Environment.GetEnvironmentVariable("Game_POE2_CAMPAIGN_START") == "1" && Poe2Bosses.Enabled,
+                    RequireMiller = Poe2CampaignStart && Poe2Bosses.Enabled,
                     TownPortalOn = Poe2TownPortalOn, TownPortalCast = Poe2TownPortalCast, TownPortalType = Poe2TownPortalType,
                     TownPortalCostsScroll = Poe2TownPortalCost, PortalCharacter = ticket.Character, PortalInstance = instance,
                     TownPortalSpot = Poe2TownPortals.Spot(objects),
@@ -575,6 +577,13 @@ partial class Program
 
     // Without data/poe2/mods.json (scripts/re/poe2/mods.py) no currency orb changes an item (wave 39).
     static readonly Lazy<Poe2ModTable> Poe2ModTable = new(() => GameServer.Core.World.Poe2ModTable.Load());
+
+    // A campaign character may have empty sockets before earning a gem or after removing one.
+    // Restore only saved gems in every area. The direct-to-town sandbox keeps its test grants.
+    static readonly bool Poe2CampaignStart = Environment.GetEnvironmentVariable("Game_POE2_CAMPAIGN_START") == "1";
+
+    internal static (bool Socketed, bool Uncut) LoginGemGrants(bool campaign, bool gems, bool testUncut) =>
+        campaign ? (false, false) : (gems, testUncut);
 
     // Game_POE2_UNCUT_GEM=1 puts an Uncut Skill Gem (Level 1) in the inventory at each entry without one (to test the gem window).
     static readonly bool Poe2UncutGem = Environment.GetEnvironmentVariable("Game_POE2_UNCUT_GEM") == "1";
@@ -1055,6 +1064,20 @@ partial class Program
         {
             Console.WriteLine($"[gateway] {remote} arrives at ({byWaypoint.X}, {byWaypoint.Y}), by the waypoint");
             return byWaypoint;
+        }
+        // The town's lumbermill transition is outside the walk grid. The room names
+        // the inbound landing by connection index, independently of the exit object.
+        if (came is { ByWaypoint: false, ByPortal: false } && Poe2AreaId(hash) == "G1_town" &&
+            from == Poe2Areas.ById("G1_1")!.Hash)
+        {
+            var entry = points?.FirstOrDefault(p => p.Name == "entrance1" && (walkable is null || walkable(p.X, p.Y)));
+            if (entry is not null)
+            {
+                Console.WriteLine($"[gateway] {remote} G1_town from Riverbank at entrance1 ({entry.X}, {entry.Y})");
+                return (entry.X, entry.Y);
+            }
+            // Older captures can lack named points. Never fall back to the blocked gate.
+            return Poe2Areas.WaypointArrival(objects, walkable) ?? InstanceSessionPoe2.G1TownSpawn;
         }
         if (!transferred && Poe2Areas.ByHash(hash) is { Town: false, Connections: [var first, ..] } && Poe2Areas.ById(first) is { } way)
             from = way.Hash;

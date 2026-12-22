@@ -96,7 +96,7 @@ public sealed partial class InstanceSessionPoe2
     /// the total experience and the gold whenever either changes (a kill, a gold pile taken, a refund), to save.</param>
     /// <param name="gems">The character's socketed skill gems (<see cref="Poe2Gems.Encode"/>), from its save;
     /// <paramref name="onGems"/> gets each new whole list to save; <paramref name="gemTable"/> gives their skills;
-    /// <paramref name="startingGem"/> sockets the class's starting gem for a character with no gem (as PoE2 does);
+    /// <paramref name="startingGem"/> sockets the class's starting gem for an empty development loadout;
     /// <paramref name="startingUncutGem"/> puts an Uncut Skill Gem (Level 1) in its inventory as well (for tests).</param>
     /// <param name="items">The character's saved inventory (<see cref="SavedItem"/>); <paramref name="onItems"/> gets the
     /// whole inventory to save after each change (a pickup, a move, a gem cut). <paramref name="startingFlasks"/> gives a

@@ -211,6 +211,13 @@ failures. G5_15 still fails terrain fill on the tested client data.
 
 ## Mouse movement
 
+Generate item-types.json and player-clips.json from the same build. Use the
+ItemClasses.ItemStance foreign key for weapons and shields. A Wooden Club uses
+OneHandSword (row 3). The active mace record in 0x324 needs the stance name and
+refresh byte on login and equipment changes. The default stance lacks DoubleSlam.
+RealWorldPoe2Tests checks the Warrior's record, Rolling Slam contacts and every
+Melee animation variant. Ordinary attack combo order is still estimated.
+
 Rolling Slam checks the player's walkable cells through the last contact and sends one
 stationary direction at recovery. A new movement command supersedes the pending stop.
 For a live check, aim into a wall, release, then click along the wall during recovery.
@@ -231,6 +238,11 @@ Use the generated 1.0 data, a matching Bundles2 directory and the Node decoder. 
 Leave `Game_POE2_START_AREA`, `Game_POE2_SPAWN` and `Game_POE2_ARRIVE` unset. Explicit test overrides take precedence.
 
 Fresh characters start in G1_1 at the introduction room's first walkable default point.
+Campaign login restores saved gems only, including after travel or removing the last gem.
+Movement, dodge and the equipped weapon's attacks remain available. After MillerDefeated,
+Renly offers one level 1 SkillGemUncutQuest1. Cutting it grants the chosen skill.
+Characters.StartSkillGem and the uncut test grant apply only outside campaign mode.
+Existing saved gems have no provenance and are preserved.
 The campaign exit and town portal require MillerDefeated with bosses enabled. Rejoining
 before the kill returns to the Riverbank. Characters with camp progress retain camp entry.
 Riverbank entry grants SamuelDyingWords for TheMiller stage 6 until the opening cinematic
@@ -272,3 +284,24 @@ The full route and quest progression still need live verification.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.
 4. Publish a compatibility claim only for builds with recorded live results. Preserve the 0.5.5 release separately.
+
+## Local Waypoint profile for PoE2
+
+The Windows deployment uses Waypoint/Waypoint.exe with a sibling poe2.profile marker.
+Its server root is the parent of that folder. Build Waypoint/Waypoint.slnx in Release
+and publish Waypoint/src/Waypoint for win-x64. Keep scripts/dev/live.ps1 and the existing
+启动服务端.bat at the server root in their respective paths. The adapter reads literal
+Game_ settings from the batch file, fixes loopback ports 21265 and 6112 and starts only
+Auth and Gateway. Stop after disconnecting. It signals only processes from this root.
+Use the original console controls if you started with the batch file.
+
+Run Waypoint.exe --check to exercise the profile and temporary settings round trip.
+Use scripts/dev/live.ps1 -Action Check for server prerequisites without launching anything.
+
+### Riverbank to Clearfell Encampment
+
+A gate transfer from G1_1 to G1_town uses the town room's walkable entrance1.
+The lumbermill transition is the exit object and can sit outside the walkable grid.
+A capture without this marker uses the waypoint arrival or the usual camp spawn.
+RealWorldPoe2Tests walks from the post-Miller landing to RenlyIntro and checks
+that no return transfer fires. Waypoint and portal travel retain their own rules.
