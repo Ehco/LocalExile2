@@ -23,6 +23,22 @@ partial class Program
         return types;
     });
 
+    // The intro room supplies two spawn markers but no static NPC. Use the spare marker
+    // and its orientation until the server-side cinematic placement is known.
+    internal static Poe2Areas.PlacedObject? RiverbankGuide(ServerLevelsPoe2.AreaData layout,
+        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlySet<string> flags)
+    {
+        if (flags.Overlaps(["SamuelZombieAttackSeen", "MillerSeen", "MillerDefeated", "MillerRewardSeen", "MillerRewardTaken", "Visited-G1_town"]) ||
+            objects.Concat(layout.QuestTiles).Concat(layout.TileNpcs).Any(o => o.Type.Equals(Poe2QuestObjects.WoundedMan, StringComparison.OrdinalIgnoreCase)))
+            return null;
+        foreach (var p in layout.Points)
+            if (p.Name == "default2" && p.Room.EndsWith("/entrance_intro.arm", StringComparison.OrdinalIgnoreCase) &&
+                layout.Walkable?.Invoke(p.X, p.Y) == true)
+                return new(Poe2QuestObjects.WoundedMan, "Metadata/NPC/Four_Act1/intro_zombie_interact/introsettlerpeasant01bloody.ao",
+                    p.Room, p.X, p.Y, p.Angle);
+        return null;
+    }
+
     /// <summary>The objects the area's server objects are made from: with the quest objects on, the level's plus the
     /// quest objects its tiles place (Leitis, the rune stakes) and the ally of each summon point (Una at the Grim Tangle's
     /// and the Tree of Souls' "Summon Una", Finn at each "Summon Finn"), created by the point's click, or on entry once
@@ -32,6 +48,7 @@ partial class Program
     {
         if (!Poe2QuestObjectsOn) return objects;
         var added = new List<Poe2Areas.PlacedObject>(layout.QuestTiles);
+        if (Poe2AreaId(hash) == "G1_1" && RiverbankGuide(layout, objects, flags) is { } guide) added.Add(guide);
         added.AddRange(Poe2QuestObjects.SummonedAllies(objects));
         if (added.Count > 0)
             Console.WriteLine($"[gateway] {remote} {Poe2AreaId(hash)}: quest objects " + string.Join(", ", added.Select(o => $"{o.Type.Split('/')[^1]} ({o.X}, {o.Y})")));

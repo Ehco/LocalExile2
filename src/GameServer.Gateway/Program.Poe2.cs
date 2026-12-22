@@ -58,6 +58,11 @@ partial class Program
         var levels = ServerLevelsPoe2.Shared;
         Console.WriteLine($"[gateway] poe2 levels: {levels.Policy} (Game_POE2_SERVER_LEVELS: 1 prefers the generator, 0 turns it off)");
         if (Environment.GetEnvironmentVariable("Game_POE2_LEVEL_CHECK") != "0") _ = levels.CheckCaptures();
+        var questData = Poe2QuestTables.Value;
+        var gemData = Poe2GemTable.Value;
+        Console.WriteLine($"[gateway] {questData.Definitions.Count} quests, {questData.Definitions.Values.Sum(q => q.States.Length)} stages, " +
+            $"{gemData.Count} gems, {gemData.ClientTables.Counts.GetValueOrDefault("ActiveSkills")} active skills, " +
+            $"{gemData.ClientTables.Counts.GetValueOrDefault("GrantedEffects")} effects");
         StartPoe2LaterActs();   // wave 90, Game_POE2_LATER_ACTS=1
         StartPoe2Endgame();     // wave 105, Game_POE2_ENDGAME=1
         using var cts = new CancellationTokenSource();
@@ -198,13 +203,13 @@ partial class Program
                 if (Poe2Walkmap.Recording || tour is not null) Poe2Announce(area, seed);
                 var layout = await areaData;
                 // The boss framework (wave 75, Game_POE2_BOSSES=1) places bosses at their rooms' "mapboss" points.
-                if (Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
+                if (Poe2AreaId(area) == "G1_1" || Poe2Bosses.Enabled || Poe2QuestObjectsOn || Poe2QuestKillsOn || Poe2TileNpcsOn) layout = await ServerLevelsPoe2.Shared.WithPoints(layout, Poe2AreaId(area), seed);   // wave 102: quest chests, tiles, boss spots
                 // A capture records no fixed heights: the room lines' come from the generation (the Tree of Souls' Hooded One).
                 layout = await ServerLevelsPoe2.Shared.WithHeights(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
                 exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
-                var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable);
+                var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable, layout.Points);
                 // Wave 105 (Game_POE2_ENDGAME=1): the character's Atlas, and the waystone run of the map it entered.
                 var mapRun = Poe2EndgameRun(remote, ticket.Character, ticket.Atlas, area, instance);
                 // The tour only waits for the client's capture: no monsters on the way.
@@ -315,6 +320,7 @@ partial class Program
                     // The server's NPC barks (S→C 0x1f2, Poe2Barks): on unless Game_POE2_BARKS=0.
                     Barks = Environment.GetEnvironmentVariable("Game_POE2_BARKS") != "0",
                     // The town portal (Program.Poe2TownPortal.cs): C→S 0xd0, Portal Scrolls, the portal back in town.
+                    RequireMiller = Environment.GetEnvironmentVariable("Game_POE2_CAMPAIGN_START") == "1" && Poe2Bosses.Enabled,
                     TownPortalOn = Poe2TownPortalOn, TownPortalCast = Poe2TownPortalCast, TownPortalType = Poe2TownPortalType,
                     TownPortalCostsScroll = Poe2TownPortalCost, PortalCharacter = ticket.Character, PortalInstance = instance,
                     TownPortalSpot = Poe2TownPortals.Spot(objects),
@@ -1016,7 +1022,8 @@ partial class Program
     // transfer left, else by the exit to the area's first connection (its entrance1: the way in), else the middle of
     // Clearfell Encampment.
     internal static (int X, int Y) Poe2Spawn(string remote, uint ticket, ushort hash, IReadOnlyList<AreaTransitionObjectPoe2> exits,
-        IReadOnlyList<Poe2Areas.PlacedObject> objects, Func<int, int, bool>? walkable)
+        IReadOnlyList<Poe2Areas.PlacedObject> objects, Func<int, int, bool>? walkable,
+        IReadOnlyList<GameServer.Data.Terrain.Generation.Poe2RoomPoint>? points = null)
     {
         bool transferred = Poe2Areas.CameFrom.TryRemove(ticket, out var came);
         ushort from = came?.From ?? 0;
@@ -1029,6 +1036,19 @@ partial class Program
         {
             Console.WriteLine($"[gateway] {remote} logs in at ({at.X}, {at.Y}) (Game_POE2_SPAWN)");
             return at;
+        }
+        // The Riverbank's only connection is at the far end, beyond the Miller.
+        if (!transferred && Poe2AreaId(hash) == "G1_1")
+        {
+            foreach (var point in (points ?? []).Where(p => p.Room.EndsWith("/entrance_intro.arm", StringComparison.OrdinalIgnoreCase)
+                         && p.Name is "default1" or "default2").OrderBy(p => p.Name, StringComparer.Ordinal))
+                if (walkable is null || walkable(point.X, point.Y)) return (point.X, point.Y);
+
+            // Captures without named points still have the introduction's visit trigger.
+            var marker = objects.FirstOrDefault(o => o.Type.EndsWith("/1_1/Objects/VisitedQuestFlag", StringComparison.Ordinal));
+            if (marker is not null && (walkable is null || walkable(marker.X, marker.Y))) return (marker.X, marker.Y);
+            Console.WriteLine($"[gateway] {remote} missing Riverbank entrance, using seed-1 default1");
+            return (1095, 307);
         }
         if (came is { ByPortal: true } && Poe2PortalArrival(remote, came, objects, walkable) is { } byPortal) return byPortal;
         if (came is { ByWaypoint: true } && Poe2Areas.WaypointArrival(objects, walkable) is { } byWaypoint)

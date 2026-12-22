@@ -209,8 +209,15 @@ public sealed class Poe2Gems
 
     /// <summary>The tables of <paramref name="path"/>, or <see cref="Empty"/> without the file. The support data of
     /// supports.json beside it (<see cref="Poe2Supports"/>, wave 46 follow-up) joins each gem when that file is there.</summary>
-    public static Poe2Gems Load(string path = DefaultPath) =>
-        WithSupports(LoadGems(path), Poe2Supports.Load(Path.Combine(Path.GetDirectoryName(path) ?? "", "supports.json")));
+    public static Poe2Gems Load(string path = DefaultPath)
+    {
+        var folder = Path.GetDirectoryName(path) ?? "";
+        var gems = WithSupports(LoadGems(path), Poe2Supports.Load(Path.Combine(folder, "supports.json")));
+        if (!ReferenceEquals(gems, Empty)) gems.ClientTables = Poe2ClientTables.Load(folder);
+        return gems;
+    }
+
+    public Poe2ClientTables ClientTables { get; private set; } = Poe2ClientTables.Empty;
 
     /// <summary>The gems with their supports.json entries (<see cref="Gem.SupportData"/>, <see cref="Gem.SkillData"/>).</summary>
     public static Poe2Gems WithSupports(Poe2Gems gems, Poe2Supports supports)

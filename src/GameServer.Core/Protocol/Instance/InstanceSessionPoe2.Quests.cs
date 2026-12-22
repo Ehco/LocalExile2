@@ -10,6 +10,11 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>How near (in cells) the walk estimate must come to the area's waypoint to activate it, PoE1's rule.</summary>
     public const int WaypointActivationReach = 25;
 
+    public Poe2Quests.Stage? QuestStage(string id) { lock (_lock) return _quests.CurrentStage(id, _questFlags); }
+
+    public bool RequireMiller { get; init; }
+    private bool CampLocked => RequireMiller && _area?.Id == "G1_1" && !_questFlags.Contains("MillerDefeated");
+
     private readonly HashSet<string> _questFlags = [];
     private readonly HashSet<string> _waypoints = [];
     private Poe2Quests _quests = Poe2Quests.Empty;
@@ -48,6 +53,11 @@ public sealed partial class InstanceSessionPoe2
             int entered = 0;
             // Wave 103 (Poe2LaterQuests.Granted): never NEVER_SET, and no Act 2/3 town grants a flag-gated connection's visit.
             foreach (string flag in _quests.EnteredFlags(area.Id).Concat(Poe2LaterQuests.Granted(_quests, area))) if (_questFlags.Add(flag)) entered++;
+            // The opening cinematic is absent. Start the tracker on entry, including saves from before
+            // the fix, but never backfill a later stage or grant the encounter or reward.
+            if (area.Id == "G1_1" && _quests.FlagRow("SamuelDyingWords") is not null &&
+                !_questFlags.Overlaps(["MillerSeen", "MillerDefeated", "MillerRewardSeen", "MillerRewardTaken", "Visited-G1_town"]) &&
+                _questFlags.Add("SamuelDyingWords")) entered++;
             if (entered > 0) _onQuestFlags?.Invoke([.. _questFlags]);
             if (area.Town && _quests.WaypointBit(area.Hash) is not null && _waypoints.Add(area.Id)) _onWaypoints?.Invoke([.. _waypoints]);
         }

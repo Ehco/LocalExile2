@@ -37,6 +37,7 @@ import dat  # noqa: E402
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, "data", "poe2", "gems.json")
 PREFIXES = ("Metadata/Items/Gems/", "Metadata/Items/Gem/")
+GEM_PATHS = tuple(p.casefold() for p in PREFIXES)
 
 
 def combat(stat_sets, stat_ids, multipliers, set_rows, level_rows, level_stats=None):
@@ -253,10 +254,15 @@ def main():
         v.update(attack_skill(e2, None, gepl_rows[gepl2], skill_types, requirements)[0])
         return {"effect": row, "id": e2["Id"], "gepl": gepl2, "rows": [s for s in sets2 if s is not None], **v}
 
+    # A fixed-level effect can have one stat row keyed at a different level (Hydra).
+    # Keep the client's effect level and the actual referenced stat row, never interpolate.
+    by_set = {}
+    for (stat_set, level), index in stat_rows.items():
+        by_set.setdefault(stat_set, []).append(index)
     skills = []
     for g in gems:
         base = bases[g["BaseItemType"]]
-        if not base["Id"].startswith(PREFIXES) or not g["GemEffects"]:
+        if not base["Id"].casefold().startswith(GEM_PATHS) or not g["GemEffects"]:
             continue
         fx = gem_effects[g["GemEffects"][0]]
         if fx["GrantedEffect"] is None:
@@ -267,6 +273,8 @@ def main():
         levels = []
         for level, gepl in sorted(per_level.get(e["_row"], {}).items()):
             sets = [stat_rows.get((s, level)) for s in [e["StatSet"], *(e["AdditionalStatSets"] or [])]]
+            if sets[0] is None and len(per_level[e["_row"]]) == 1 and len(by_set.get(e["StatSet"], [])) == 1:
+                sets[0] = by_set[e["StatSet"]][0]
             if sets[0] is None:
                 continue
             rows = [s for s in sets if s is not None]

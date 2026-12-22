@@ -45,6 +45,7 @@ def fetch(paths):
 # Stat5/6/7/8 at +0x12e/+0x196/+0x1df/+0x1ef, which only fit with 8-byte values (PORTING-POE2.md, wave 39).
 OVERRIDES = {
     "Mods": {f"Stat{i}Value": "interval" for i in range(1, 9)},
+    "AlternatePassiveSkills": {f"Stat{i}": "interval" for i in range(1, 7)},
 }
 
 
@@ -53,7 +54,12 @@ def columns(name):
     for t in schema["tables"]:
         if t["name"] == name and t.get("validFor", 3) & 2:
             fix = OVERRIDES.get(name, {})
-            return [dict(c, type=fix[c.get("name")]) if c.get("name") in fix else c for c in t["columns"]]
+            cols = [dict(c, type=fix[c.get("name")]) if c.get("name") in fix else c for c in t["columns"]]
+            if name == "AlternatePassiveSkills":
+                # 1.0 has six ranges and a further word before the two strings at offsets 128 and 136.
+                cols.insert(next(i for i, c in enumerate(cols) if c.get("name") == "FlavourText"),
+                            {"name": "_unknown124", "type": "i32"})
+            return cols
     raise SystemExit(f"{name}: no PoE2 table in {SCHEMA}")
 
 

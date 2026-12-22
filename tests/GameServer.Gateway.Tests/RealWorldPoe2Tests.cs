@@ -16,6 +16,10 @@ using Cell = (int X, int Y);
 
 namespace GameServer.Gateway.Tests;
 
+[CollectionDefinition("Private campaign", DisableParallelization = true)]
+public sealed class PrivateCampaignCollection { }
+
+[Collection("Private campaign")]
 public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
 {
     sealed class LocalWorldFactAttribute : FactAttribute
@@ -53,6 +57,43 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
         var stats = Poe2Monsters.LoadLevels(Path.Combine(stage, Poe2Monsters.DefaultLevelsPath));
         var packs = Poe2MonsterPacks.Load(Path.Combine(stage, Poe2MonsterPacks.DefaultPath));
         var itemTypes = Poe2Items.Load(Path.Combine(stage, Poe2Items.DefaultPath));
+        var gems = Poe2Gems.Load(Path.Combine(stage, Poe2Gems.DefaultPath));
+        if (manifest.RootElement.GetProperty("steps").EnumerateArray().Any(x => x.GetString() == "client_tables"))
+        {
+            var catalog = gems.ClientTables;
+            Assert.Equal(catalog.Counts["Quest"], quests.Definitions.Count);
+            Assert.Equal(catalog.Counts["QuestStates"], quests.Definitions.Values.Sum(q => q.States.Length));
+            Assert.Equal(catalog.Counts["QuestFlags"], quests.FlagCount);
+            Assert.Equal(catalog.Counts["SkillGems"], gems.Count);
+            using var skills = catalog.Read("SkillGems");
+            using var effects = catalog.Read("GemEffects");
+            foreach (var gem in gems.Gems)
+            {
+                var skill = skills.RootElement[gem.SkillGemsRow];
+                Assert.Equal(gem.Row, skill.GetProperty("BaseItemType").GetInt32());
+                Assert.Equal(gem.GemEffectsRow, skill.GetProperty("GemEffects")[0].GetInt32());
+                Assert.Equal(gem.Effect.Row, effects.RootElement[gem.GemEffectsRow].GetProperty("GrantedEffect").GetInt32());
+                Assert.Equal(gem.Effect.ActiveSkill, catalog.ActiveSkillFor(gem.Effect.Id));
+            }
+            using var offers = catalog.Read("QuestRewardOffers");
+            foreach (var offer in offers.RootElement.EnumerateArray())
+            {
+                var loaded = quests.Offer(offer.GetProperty("Id").GetString());
+                Assert.NotNull(loaded);
+                Assert.All(loaded.Rewards, r => Assert.True(itemTypes.ContainsKey(r.Item), r.Item));
+            }
+            Assert.Equal(0, quests.CurrentStage("TheMiller", new HashSet<string> { "MillerRewardTaken" })?.Order);
+            Assert.Equal(5, quests.CurrentStage("TheMiller", new HashSet<string> { "MillerSeen" })?.Order);
+            Assert.NotEmpty(Poe2QuestObjects.Load(Path.Combine(stage, Poe2QuestObjects.DefaultPath)));
+        }
+        if (manifest.RootElement.GetProperty("steps").EnumerateArray().Any(x => x.GetString() == "server_objects_later"))
+        {
+            var laterTypes = Poe2ServerObjects.WithLater(types,
+                Poe2ServerObjects.LoadLater(Path.Combine(stage, Poe2ServerObjects.LaterPath)), false, []);
+            Assert.True(laterTypes.Count > types.Count);
+            Assert.NotEmpty(Poe2Monsters.Load(Path.Combine(stage, Poe2Monsters.LaterPath)));
+            Assert.NotEmpty(Poe2MonsterPacks.Load(Path.Combine(stage, Poe2MonsterPacks.LaterPath)));
+        }
         var warrior = Poe2Classes.Of(CharacterClass.Warrior);
         Assert.True(quests.FlagCount > 0 && types.Count > 0 && varieties.Count > 0 && stats.Count >= 2);
 
@@ -68,6 +109,79 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
         var clearfell = Poe2Areas.ById("G1_2")!;
         ushort? from = null;
         InstanceSessionPoe2? previous = null;
+        var bank = Poe2Areas.ById("G1_1")!;
+        var bankLayout = await levels.Load(bank.Id, seed);
+        var (bankExits, bankObjects) = Program.Poe2Layout("local-test", bank.Hash, seed, bankLayout);
+        IReadOnlyList<ServerObjectPoe2> guides = [];
+        if (File.Exists(Path.Combine(stage, Poe2ServerObjects.LaterPath)))
+        {
+            var guide = Program.RiverbankGuide(bankLayout, bankObjects, new HashSet<string>());
+            Assert.NotNull(guide);
+            Assert.Null(Program.RiverbankGuide(bankLayout, bankObjects, new HashSet<string> { "SamuelZombieAttackSeen" }));
+            var catalog = Poe2ServerObjects.WithLater(types, Poe2ServerObjects.LoadLater(Path.Combine(stage, Poe2ServerObjects.LaterPath)), false, []);
+            guides = Poe2ServerObjects.InArea([guide], catalog, []);
+            var npc = Assert.Single(guides);
+            Assert.Equal([0, 0, 0], npc.SharedStates);
+            Assert.Equal([1, 1, 0], npc.ForFlags(new HashSet<string> { "SamuelZombieAttackSeen" }).SharedStates);
+        }
+        var bankGate = Assert.Single(bankExits, e => e.DestinationHash16 == town.Hash);
+        var intro = Assert.Single(bankLayout.Points, p => p.Name == "default1" && p.Room.EndsWith("/entrance_intro.arm"));
+        var start = Program.Poe2Spawn("local-test", 0x714affff, bank.Hash, bankExits, bankObjects, bankLayout.Walkable, bankLayout.Points);
+        Assert.Equal((intro.X, intro.Y), start);
+        Assert.True(bankLayout.Walkable!(start.X, start.Y));
+        var boss = Assert.Single(bankLayout.Points, p => p.Name == "mapboss");
+        var paths = new Routes(bankLayout, start, [], []);
+        Assert.True(paths.CanReach((boss.X, boss.Y), 10));
+        Assert.True(paths.CanReach((bankGate.GridX, bankGate.GridY), InstanceSessionPoe2.MaxExitTriggerShift));
+        // Replay a ground click along the real opening route with the Gateway's collision grid.
+        var here = paths.To((boss.X, boss.Y), 10)[15];
+        var walker = new InstanceSessionPoe2(new(start.X, start.Y, 100), walkable: bankLayout.Walkable)
+        {
+            WalkArea = Poe2Pathfinder.Area.FromGrid(bankLayout.Cells!, bankLayout.Width, bankLayout.Height)
+        };
+        walker.Handle(Convert.FromHexString("009A000000000000000000"), 0);
+        var move = Convert.FromHexString($"01A500200029090400FF00{here.X - start.X:X8}{here.Y - start.Y:X8}");
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEchoId, Code(Assert.Single(walker.Handle(move, 0))));
+        walker.Handle(Convert.FromHexString("01AD002000290900"), .01);
+        for (int frame = 1; frame <= 60; frame++) walker.Tick(frame / 30.0);
+        Assert.Equal(here, walker.Walk.Cell(2));
+        Assert.False(walker.Walk.Walking);
+
+        var bosses = Poe2Bosses.Load(Path.Combine(stage, Poe2Bosses.DefaultPath));
+        var miller = Assert.Single(bosses.InArea(bank.Id));
+        // Campaign mode enables the boss serializer, including the Miller's Preload component.
+        var previousExtras = MonsterObjectPoe2.AllowNoDataExtras;
+        IReadOnlyList<Poe2Monster> encounter;
+        try
+        {
+            MonsterObjectPoe2.AllowNoDataExtras = true;
+            encounter = Poe2Monsters.InArea([new(miller.Id, null, null, boss.X, boss.Y, boss.Angle)],
+                varieties, bank.Level, stats, []);
+            Assert.Equal(Act1BossScripts.Miller, Assert.Single(encounter).VarietyId);
+            var opening = new InstanceSessionPoe2(new(start.X, start.Y, 100), quests: quests, area: bank, monsters: encounter, serverObjects: guides)
+                { BossTable = bosses, RequireMiller = true };
+            var initial = opening.Handle(Convert.FromHexString("009A000000000000000000"), 0);
+            Assert.Equal(6, opening.QuestStage("TheMiller")?.Order);
+            Assert.Contains("SamuelDyingWords", opening.QuestFlags);
+            Assert.Contains(initial, m => m.SequenceEqual(InstanceQuestsPoe2.PlayerQuestFlags(opening.PlayerId, quests.FlagRows(opening.QuestFlags))));
+            Assert.True(opening.BossPhase(0) >= 0);
+            Assert.Contains("Visited-G1_1", opening.QuestFlags);
+            Assert.DoesNotContain("MillerDefeated", opening.QuestFlags);
+            if (guides.Count > 0)
+            {
+                var man = guides[0];
+                uint id = opening.ServerObjectId(0);
+                Assert.True(paths.CanReach((man.GridX, man.GridY), InstanceSessionPoe2.TalkReach));
+                opening.Handle(Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{man.GridX:X8}{man.GridY:X8}"), 0);
+                Assert.Contains(opening.Tick(2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+                opening.Handle(Convert.FromHexString("00A10000"), 2.1);
+                opening.Handle(Convert.FromHexString("00A400"), 2.2);
+                Assert.Contains("SamuelZombieAttackSeen", opening.QuestFlags);
+                Assert.Equal(6, opening.QuestStage("TheMiller")?.Order);
+            }
+        }
+        finally { MonsterObjectPoe2.AllowNoDataExtras = previousExtras; }
+
         byte[]? townGrid = null;
         uint ticket = 0x714b0000;
         foreach (var area in new[] { town, clearfell, town })

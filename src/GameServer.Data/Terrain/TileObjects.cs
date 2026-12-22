@@ -110,14 +110,16 @@ public static partial class TileObjectFile
             var t = TerrainText.Tokenize(line);
             if (t.Count == 0) continue;
             int q = t.FindIndex(x => x.Quoted);
+            // Version 7 keeps the position selector but omits version 8's trailing flip and scale.
+            bool legacy = lines[0].Trim() == "version 7";
             bool hasPos = q > 2 && t[2].Float != 0;
-            if (q != (hasPos ? 13 : 11) || t.Count < q + 4) throw new InvalidDataException($"text .tmd record: {line}");
+            if (q != (hasPos ? 13 : 11) - (legacy ? 2 : 0) || t.Count < q + 4) throw new InvalidDataException($"text .tmd record: {line}");
             var (x, y) = hasPos
                 ? (t[3].Float, t[4].Float)
                 : ((t[0].Float + 0.5f) * TilePlacement.WorldPerCell, (t[1].Float + 0.5f) * TilePlacement.WorldPerCell);
             int z = hasPos ? 5 : 3;
             objects.Add(new TileObject(x, y, t[z].Float, 0, t[z + 1].Float, t[q + 1].Text, t[q + 2].Text, t[q + 3].Text,
-                t[q].Text.Length > 0 ? t[q].Text : null, ((int)t[0].Float, (int)t[1].Float)) { Mirror = t[z + 6].Float != 0 });
+                t[q].Text.Length > 0 ? t[q].Text : null, ((int)t[0].Float, (int)t[1].Float)) { Mirror = !legacy && t[z + 6].Float != 0 });
         }
         return objects;
     }

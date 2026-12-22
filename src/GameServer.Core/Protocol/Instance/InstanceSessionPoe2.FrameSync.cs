@@ -57,6 +57,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var b in _groundBolts) Take(b.Release);
             foreach (var h in _skillHits) Take(h.At);
             foreach (var h in _areaHits) Take(h.At);
+            if (_slamTravel is { } slam) Take(slam.Landed ? slam.End : slam.Contact);
             foreach (var p in _skillProjectiles) if (p.Release > now) Take(p.Release);
             // The held skill's next action at the end of the last (HeldTick); a stun or a roll holding it ends on the beat.
             if (_held is not null && _attackFreeAt > now) Take(_attackFreeAt);

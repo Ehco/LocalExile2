@@ -17,6 +17,7 @@ public sealed class DirectionWalk
     private const double MaxStep = 0.25;
 
     private double _speed;
+    private double _remaining = double.PositiveInfinity;
     private readonly Func<int, int, bool>? _walkable;
     private double _x, _y, _since, _dx, _dy, _pausedUntil = double.NegativeInfinity;
 
@@ -57,6 +58,7 @@ public sealed class DirectionWalk
     public (int X, int Y) Turn(int dx, int dy, double now)
     {
         var here = Cell(now);
+        _remaining = double.PositiveInfinity;
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
         (_dx, _dy) = length > 0 ? (dx / length, dy / length) : (0, 0);
         return here;
@@ -86,6 +88,15 @@ public sealed class DirectionWalk
         (_x, _y, _since, _dx, _dy) = (x + 0.5, y + 0.5, now, 0, 0);
     }
 
+    // A delayed tick must never carry a click past its waypoint. Keyboard turns stay unbounded.
+    public void WalkTo(int x, int y, double now)
+    {
+        Advance(now);
+        double dx = x + 0.5 - _x, dy = y + 0.5 - _y;
+        _remaining = Math.Sqrt(dx * dx + dy * dy);
+        (_dx, _dy) = _remaining > 0 ? (dx / _remaining, dy / _remaining) : (0, 0);
+    }
+
     private (int X, int Y) Here => ((int)Math.Floor(_x), (int)Math.Floor(_y));
 
     private void Advance(double now)
@@ -95,6 +106,14 @@ public sealed class DirectionWalk
         if (elapsed <= 0 || !Walking) return;
         double distance = _speed * elapsed;
         if (!double.IsFinite(distance)) return;
+        distance = Math.Min(distance, _remaining);
+        _remaining -= distance;
+        AdvanceDistance(distance);
+        if (_remaining <= 0) (_dx, _dy) = (0, 0);
+    }
+
+    private void AdvanceDistance(double distance)
+    {
         if (_walkable is null)
         {
             (_x, _y) = (_x + _dx * distance, _y + _dy * distance);
@@ -104,7 +123,13 @@ public sealed class DirectionWalk
         {
             double step = Math.Min(distance, MaxStep);
             distance -= step;
-            if (!TryStep(_dx * step, _dy * step) && !Slide(step)) return;
+            if (!TryStep(_dx * step, _dy * step) && !Slide(step))
+            {
+                // A click has a finite destination. Stop on contact instead of walking in
+                // place until its distance budget runs out. WASD keeps the held direction.
+                if (double.IsFinite(_remaining)) _remaining = 0;
+                return;
+            }
         }
     }
 

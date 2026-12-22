@@ -184,6 +184,62 @@ catalogue there alongside the matching staged data before starting the server. K
 intact when trying the one-item version in a separate setup. Run `python -B scripts/re/poe2/test_echo_catalog.py`
 to check the lookup and overwrite guards with synthetic tables.
 
+## Compare quest and skill data with the client
+
+Run the normal private stage with `--later-acts --client-tables` for a full data comparison.
+The first option adds monster varieties, packs and NPCs with their dialogue variants.
+NPC definitions come from the NPC and dialogue tables, including variants absent from
+a single generated map. This catalogue does not certify that every layout generates.
+The second option adds `data/poe2/client-tables.json` and table files under
+`data/poe2/client-tables/`. The manifest records undecoded names separately.
+Keep these files private and install only a validated stage that matches the client.
+
+The Gateway loads quest definitions and their ordered stages from `quests.json`.
+A session's QuestStage checks required and excluded flags without awarding progress.
+The client draws its tracker from the flags. SkillGems, GemEffects and GrantedEffects
+keep their original row numbers. The skill engine can resolve weapon grants by the
+linked ActiveSkills id when no effect-specific handler exists. Additional rows are
+available through Poe2ClientTables. A data row alone does not implement an encounter,
+NPC action or skill mechanic.
+
+Use `Game_POE2_LATER_ACTS=1` on both processes. Enable `Game_POE2_QUEST_OBJECTS=1`,
+`Game_POE2_QUEST_TRAVEL=1`, `Game_POE2_BOSSES=1`, `Game_POE2_GEMS=1` and
+`Game_POE2_REWARD_WINDOW=1` on the Gateway. The optional `Game_POE2_LATER_OBJECTS=all`
+includes NPC component layouts without live verification. Leave proximity kill credit
+off. With the local default seed, G4_8b uses 2 and G6_6_2 uses 3 to avoid overlap
+failures. G5_15 still fails terrain fill on the tested client data.
+
+## Mouse movement
+
+Rolling Slam checks the player's walkable cells through the last contact and sends one
+stationary direction at recovery. A new movement command supersedes the pending stop.
+For a live check, aim into a wall, release, then click along the wall during recovery.
+The carry distance remains an estimate. See AreaAttackPoe2Tests for the offline cases.
+
+In click-to-move mode, select Move on the skill bar and bind it to the left mouse button.
+The server lists the built-in Move action on entry, stores the binding across areas and
+rejoins, and walks toward the clicked cell after release. A new click redirects the route.
+Long clicks refresh their direction after eight cells. Short clicks aim at the target
+cell. Switching to direction input keeps the position reached during the click.
+The existing direction controls remain available. The packed slot value uses 0xff2909
+for Move so its wire id 0x20002909 fits the existing 24-bit skill field.
+
+## Start at the Riverbank
+
+Use the generated 1.0 data, a matching Bundles2 directory and the Node decoder. Set
+`Game_POE2_CAMPAIGN_START=1` and `Game_POE2_BOSSES=1` for both servers before launching.
+Leave `Game_POE2_START_AREA`, `Game_POE2_SPAWN` and `Game_POE2_ARRIVE` unset. Explicit test overrides take precedence.
+
+Fresh characters start in G1_1 at the introduction room's first walkable default point.
+The campaign exit and town portal require MillerDefeated with bosses enabled. Rejoining
+before the kill returns to the Riverbank. Characters with camp progress retain camp entry.
+Riverbank entry grants SamuelDyingWords for TheMiller stage 6 until the opening cinematic
+is implemented. With quest objects and the later NPC catalog enabled, the wounded man
+uses the spare default2 marker in the intro room. His interaction sets SamuelZombieAttackSeen.
+The exact cinematic placement and synchronized stabbing animation remain unverified.
+Without campaign mode the
+standard development login still enters camp directly.
+
 ## Run the Clearfell route
 
 The [real-map test](../../tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs) uses the staged tables and the

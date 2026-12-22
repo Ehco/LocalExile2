@@ -25,10 +25,32 @@ public sealed partial class InstanceSessionPoe2
     public const double RollCells = 3;
 
     // A hit of an attack at the ground: it lands at At on the monsters within Radius cells of Centre, rolling damage
-    // in [Minimum, Maximum]; Carry, when set, is where the action has taken the player by then.
-    private sealed record PendingAreaHit(double At, (int X, int Y) Centre, double Radius, int Minimum, int Maximum, (int X, int Y)? Carry, uint SkillId = 0);
+    // in [Minimum, Maximum].
+    private sealed record PendingAreaHit(double At, (int X, int Y) Centre, double Radius, int Minimum, int Maximum, uint SkillId = 0);
 
     private readonly List<PendingAreaHit> _areaHits = [];
+
+    // A slam moves on its last contact. Wait for recovery before sending the stationary
+    // direction so the client can finish the animation. New input owns movement from then on.
+    private sealed record SlamTravel((int X, int Y) From, (int X, int Y) To, double Contact, double End, bool Landed = false);
+    private SlamTravel? _slamTravel;
+
+    private byte[]? SlamTravelTick(double now)
+    {
+        if (_slamTravel is not { } travel || now < travel.Contact) return null;
+        if (_playerLife <= 0 || _clickPath is not null) { _slamTravel = null; return null; }
+        if (!travel.Landed)
+        {
+            var delta = (travel.To.X - travel.From.X, travel.To.Y - travel.From.Y);
+            var cell = AttacksPoe2.MoveEnd(travel.From, delta, Distance(travel.From, travel.To), _playerWalkable);
+            Walk.Place(cell.X, cell.Y, now);
+            _slamTravel = travel with { Landed = true };
+        }
+        if (now < travel.End) return null;
+        _slamTravel = null;
+        var at = Walk.Cell(now);
+        return InstanceMovementPoe2.DirectionMoveEcho(PlayerId, 0, 0, at.X, at.Y);
+    }
 
     // The level's combat values of the gem behind a skill id (FirstGemSkillId + slot), with its supports' cost, damage
     // and area (InstanceGemsPoe2.Supported, wave 46); null for the other skills.
@@ -56,11 +78,13 @@ public sealed partial class InstanceSessionPoe2
         {
             double scale = (10_000 + hits[k].Multiplier) / 10_000.0, reach = k == 0 ? weapon : far;
             bool last = k == hits.Count - 1 && hits.Count > 1;
-            _areaHits.Add(new(start + seconds * (k + 1) / (hits.Count + 1), Toward(from, aim, reach),
+            double at = start + seconds * (k + 1) / (hits.Count + 1);
+            if (last) _slamTravel = new(from, Toward(from, aim, Math.Max(0, far - weapon)), at, start + seconds);
+            _areaHits.Add(new(at, Toward(from, aim, reach),
                 AreaCells(hits[k].Radius) + AreaSlack,
                 (int)Math.Round(attack.MinimumDamage * scale, MidpointRounding.AwayFromZero),
                 (int)Math.Round(attack.MaximumDamage * scale, MidpointRounding.AwayFromZero),
-                last ? Toward(from, aim, Math.Max(0, far - weapon)) : null, skillId));
+                skillId));
         }
         _attackFreeAt = start + seconds;
     }
@@ -83,7 +107,6 @@ public sealed partial class InstanceSessionPoe2
         _areaHits.RemoveAll(a => a.At <= now);
         foreach (var hit in landed)
         {
-            if (hit.Carry is { } carry) Walk.Place(carry.X, carry.Y, now);
             foreach (var m in BreakChestsIn(hit.Centre, hit.Radius)) yield return m;
             for (int i = 0; i < _monsters.Count; i++)
             {

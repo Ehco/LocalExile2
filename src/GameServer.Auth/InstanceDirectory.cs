@@ -63,7 +63,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     {
         string character = session.CharacterName ?? "?";
         _links[character] = link;
-        var inst = registry.Enter(Poe2Login.StartArea,
+        var start = Poe2Login.StartArea ?? Poe2Areas.LoginArea(Poe2Login.CampaignStart ? accounts?.FindCharacter(character) : null);
+        var inst = registry.Enter(start,
             character, session.CharacterLeague?.Name, session.CharacterLeague?.Ssf ?? false, session.CharacterId?.ToString("N"));
         return (inst.AreaHash, NewTicket(session, character, inst));
     }

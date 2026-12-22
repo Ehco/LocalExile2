@@ -83,8 +83,17 @@ def main():
     out = os.environ.get("POE2_OBJECTS_OUT") or (LATER_OUT if later else OUT)
     if later:
         source = os.environ["POE2_EXTRA_OBJECTS"]
-        words = (generated_types("later") if source == "later"
-                 else {w for line in open(source, encoding="utf-8") for w in line.split()})
+        if source == "campaign-npcs":
+            # Include dialogue variants even when no seed-1 room places them. The Gateway
+            # still creates only the NPCs actually placed by the running area's layout.
+            speakers = {line["NPCKey"] for line in dat.table("NPCTalk")}
+            words = {row["Id"] for row in npcs if row["Act"] in range(1, 7)
+                     or row["_row"] in speakers or row["QuestFlags"] is not None}
+        elif source == "later":
+            words = generated_types("later")
+        else:
+            with open(source, encoding="utf-8") as extra:
+                words = {w for line in extra for w in line.split()}
         placed = sorted(set(placed) | {w for w in words if server_type(w)})
     files = monster_varieties.load(sorted(set(placed) | {ot_of(npcs, npc_rows, t) for t in placed}))
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]

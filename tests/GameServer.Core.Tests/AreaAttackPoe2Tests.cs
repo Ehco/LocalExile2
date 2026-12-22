@@ -62,6 +62,43 @@ public class AreaAttackPoe2Tests
         Assert.Equal((205, 200), session.Walk.Cell(1.1));               // rolled towards the aim
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rolling_slam_stops_before_a_wall_syncs_once_and_allows_the_next_click(bool typed)
+    {
+        var gem = typed ? RollingSlam with { Effect = RollingSlam.Effect with { Types = ["Attack", "Melee", "Slam"] } } : RollingSlam;
+        var table = new Poe2Gems([gem], []);
+        int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
+        var player = new PlayerObjectPoe2(200, 200, 58, Mana: 48, ClassRow: 6,
+            Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WarriorSkills))]);
+        var session = new InstanceSessionPoe2(player, gems: gems, gemTable: table, walkable: (x, _) => x != 203);
+        session.Handle(AreaGenerated, 0);
+        Assert.Contains("01C8", Ids(session.Handle(UseAt(SlamId, 12, 0), 0)));
+        session.Handle(Convert.FromHexString("01AC00"), .05);
+        var frames = Enumerable.Range(1, 60).SelectMany(i => session.Tick(i / 30.0)).ToArray();
+        Assert.Equal((202, 200), session.Walk.Cell(2));
+        var stop = InstanceMovementPoe2.DirectionMoveEcho(session.PlayerId, 0, 0, 202, 200);
+        Assert.Single(frames, m => m.SequenceEqual(stop));
+        session.Handle(UseAt(InstanceSessionPoe2.ClickMoveSkill, 0, 8), 2);
+        session.Tick(3);
+        Assert.Equal((202, 208), session.Walk.Cell(3));
+        Assert.False(session.Walk.Walking);
+    }
+
+    [Fact]
+    public void Clicking_after_landing_replaces_the_pending_slam_stop()
+    {
+        var session = InWorld();
+        session.Handle(UseAt(SlamId, 8, 0), 0);
+        session.Handle(Convert.FromHexString("01AC00"), .05);
+        session.Tick(1.1);
+        session.Handle(UseAt(InstanceSessionPoe2.ClickMoveSkill, 0, 60), 1.2);
+        Assert.DoesNotContain(session.Tick(1.7), m => m.SequenceEqual(InstanceMovementPoe2.DirectionMoveEcho(session.PlayerId, 0, 0, 205, 200)));
+        session.Tick(8);
+        Assert.Equal((205, 260), session.Walk.Cell(8));
+    }
+
     [Fact]
     public void A_basic_attack_at_the_ground_hits_in_front_of_the_player()
     {

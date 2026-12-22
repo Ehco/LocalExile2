@@ -112,7 +112,7 @@ public class InstanceGemsPoe2Tests
         Assert.Equal([2 << 24 | (int)skill], saved);
         var second = new InstanceSessionPoe2(player, skillSlots: saved);
         Assert.Contains(second.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(
-            InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL << 2 : 0UL))])));
+            InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL << 2 : 0UL)), (0x20002909, 0UL)])));
         Assert.Single(echo);
     }
 
@@ -179,7 +179,7 @@ public class InstanceGemsPoe2Tests
 
     // The skill list the client holds after the gem's skill joined it: the starting skills and the gem's, in full.
     static byte[] FullListWithGem() => InstanceProtocolPoe2.SkillList(
-        [.. WarriorSkills.Select(s => s.Id).Append(InstanceGemsPoe2.FirstGemSkillId).Order().Select(id => (id, 0UL))]);
+        [.. WarriorSkills.Select(s => s.Id).Append(InstanceGemsPoe2.FirstGemSkillId).Append(0x20002909u).Order().Select(id => (id, 0UL))]);
 
     // A 0x66 merge only updates entries the client's list has (0x142148430 on build 26744644): a learned skill needs the
     // full list, or it stays off the skill bar and the picker until the next area (live 2026-11-30). Once listed, its
@@ -189,7 +189,7 @@ public class InstanceGemsPoe2Tests
     {
         var session = InWorld();
         var entering = session.EnterWorld();
-        Assert.Equal(InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => s.Id).Order().Select(id => (id, 0UL))]),
+        Assert.Equal(InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => s.Id).Append(0x20002909u).Order().Select(id => (id, 0UL))]),
             entering.Single(m => Convert.ToHexString(m, 0, 2) == "0066"));
 
         var cut = session.Handle(Cut((uint)RollingSlam.Row, MainInventory, session.MainInventory.Single().Id), 0);

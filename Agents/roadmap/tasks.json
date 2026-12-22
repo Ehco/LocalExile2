@@ -595,7 +595,7 @@
     "title": "Start fresh characters before the Miller fight",
     "priority": "P0",
     "kind": "Implementation",
-    "evidence": "Auth defaults to Clearfell Encampment and InitQuests grants the camp’s expected visit and Miller flags. This skips the opening encounter on the normal starting route.",
+    "evidence": "Campaign mode opts into G1_1. Act1QuestsPoe2Tests checks login and the kill gate. RealWorldPoe2Tests checked the seed-1 introduction point, reachable boss and exit, Miller script, wounded man placement and stage 6 player flags with private 1.0 data. Act1QuestsPoe2Tests also checks reconnect and that MillerSeen prevents backfill. Live tutorial and full reward/reconnect flow remain unverified.",
     "task": "Add an opt-in campaign start at G1_1 for a genuinely new character. Route the player to camp after the Miller encounter and keep the existing camp entry available for established characters and development tests.",
     "verify": "Use separate fresh and existing characters. Check that a new character cannot collect the quest reward before the kill, a completed character can claim it once and reconnect never replays the introduction or erases progress.",
     "files": [

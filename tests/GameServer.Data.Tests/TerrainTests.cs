@@ -58,6 +58,18 @@ public class TerrainTests
     }
 
     [Fact]
+    public void Tmd_version_7_handles_cell_and_world_positions_without_flip_or_scale()
+    {
+        var rows = TileObjectFile.ParseText("version 7\n" +
+            "4 7 0 2 0 0 0 0 1 \"a\" \"\" \"\" \"door\"\n" +
+            "5 6 1 55 66 3 0 0 0 0 1 \"b\" \"\" \"\" \"open\"");
+        Assert.Equal(2, rows.Count);
+        Assert.Equal((4, 7, 2f, false), (rows[0].CellX, rows[0].CellY, rows[0].Z, rows[0].Mirror));
+        Assert.Equal((55f, 66f, 3f, "open"), (rows[1].X, rows[1].Y, rows[1].Z, rows[1].Type));
+        Assert.Throws<InvalidDataException>(() => TileObjectFile.ParseText("version 8\n4 7 0 2 0 0 0 0 1 \"a\" \"\" \"\" \"door\""));
+    }
+
+    [Fact]
     public void Tmd_text_form_version_8()
     {
         // Art/Models/Terrain/CaveDungeon/cave_exit_v01_01.tmd

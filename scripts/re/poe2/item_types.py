@@ -53,7 +53,7 @@ import ot_components  # noqa: E402  (parse and merge of .ot/.it files)
 OUT = os.path.join(dat.REPO, "data", "poe2", "item-types.json")
 PREFIX = "Metadata/Items/Currency/"
 # The skill, support and uncut gems (wave 30): the gem window cuts an uncut gem into a skill gem that sits in a skill slot.
-GEM_PREFIXES = ("Metadata/Items/Gems/", "Metadata/Items/Gem/")
+GEM_PREFIXES = ("metadata/items/gems/", "metadata/items/gem/")
 # The flasks (wave 32): life and mana flasks, with Flasks.datc64 and ComponentCharges.datc64 values.
 FLASK_PREFIX = "Metadata/Items/Flasks/"
 # The equipment (wave 33): weapons, armours and jewellery, with WeaponTypes and ArmourTypes values.
@@ -314,7 +314,8 @@ def waystone_values():
 def main():
     bases = dat.table("BaseItemTypes")
     starts = starting_weapons(bases)
-    rows = [r for r in bases if r["Id"].startswith((PREFIX, *GEM_PREFIXES, FLASK_PREFIX, *GEAR_PREFIXES, *OTHER_PREFIXES))
+    rows = [r for r in bases if (r["Id"].startswith((PREFIX, FLASK_PREFIX, *GEAR_PREFIXES, *OTHER_PREFIXES))
+                         or r["Id"].lower().startswith(GEM_PREFIXES))
             and r["Name"] and not r["Name"].startswith("[")]
     socketables = socketable_values()
     waystones = waystone_values()
@@ -329,6 +330,11 @@ def main():
     quest = {r["BaseItemType"] for r in dat.table("QuestItems") if r["BaseItemType"] is not None}
     rows += [bases[row] for row in sorted(quest) if bases[row]["Id"].startswith(QUEST_PREFIX)
              and bases[row]["Name"] and not bases[row]["Name"].startswith("[")]
+    # Several campaign and endgame reward bases live outside the usual quest folders.
+    rewards = {r["Reward"] for r in dat.table("QuestRewards")
+               if r["RewardOffer"] is not None and r["Reward"] is not None}
+    rows += [bases[i] for i in sorted(rewards - {r["_row"] for r in rows})
+             if bases[i]["Name"] and not bases[i]["Name"].startswith("[")]
     visuals = dat.table("ItemVisualIdentity")
     classes = dat.table("ItemClasses")
     tag_ids = [t["Id"] for t in dat.table("Tags")]
