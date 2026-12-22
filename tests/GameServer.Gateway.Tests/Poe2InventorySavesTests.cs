@@ -50,4 +50,103 @@ public class Poe2InventorySavesTests
         Assert.Equal(1, count);
         Assert.Equal("rejected", Assert.Single(errors));
     }
+
+    // The first write takes an item out of the personal stash, the queued one puts it in the guild stash. Sending the
+    // second after a lost first would leave the item in both.
+    [Theory]
+    [InlineData("cancelled", nameof(TaskCanceledException))]
+    [InlineData("faulted", nameof(IOException))]
+    [InlineData("rejected", "rejected")]
+    public async Task A_failed_first_write_stops_the_queued_guild_deposit_and_the_area_transfer(string failure, string reported)
+    {
+        var first = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new List<ControlRequest>();
+        var errors = new List<string>();
+        var writes = new Poe2InventorySaves(7, (request, _) =>
+        {
+            calls.Add(request);
+            return calls.Count == 1 ? first.Task : Task.FromResult(new ControlResponse { Ok = true });
+        }, errors.Add);
+        var item = new SavedItem(1, 0, 0, 123, 4);
+        writes.Save([item], []);
+        writes.Save([], guild: [item]);
+        bool transferred = false;
+        var transfer = writes.TransferOnceSaved(() => { transferred = true; return Task.CompletedTask; });
+        Assert.False(transfer.IsCompleted);
+        Assert.Empty(errors);
+
+        if (failure == "cancelled") first.SetCanceled();
+        else if (failure == "faulted") first.SetException(new IOException("connection lost"));
+        else first.SetResult(new() { Ok = false, Error = "rejected" });
+
+        Assert.False(await transfer);
+        Assert.False(transferred);
+        Assert.False(await writes.Drain());
+        Assert.Null(Assert.Single(calls).GuildStash);
+        Assert.Equal(reported, Assert.Single(errors));
+
+        // The queue stays stopped: a change made while the session closes is not written either.
+        writes.Save([item]);
+        Assert.False(await writes.Drain());
+        Assert.Single(calls);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task A_send_that_throws_before_returning_a_task_is_one_reported_failure()
+    {
+        int count = 0;
+        var errors = new List<string>();
+        var writes = new Poe2InventorySaves(7, (_, _) =>
+        {
+            count++;
+            throw new InvalidOperationException("no request sent");
+        }, errors.Add);
+        writes.Save([], []);
+        writes.Save([], guild: []);
+        Assert.False(await writes.TransferOnceSaved(() => throw new InvalidOperationException("transferred")));
+        Assert.Equal(1, count);
+        Assert.Equal(nameof(InvalidOperationException), Assert.Single(errors));
+    }
+
+    [Fact]
+    public async Task Every_queued_snapshot_is_saved_in_order_before_the_area_transfer()
+    {
+        var replies = Enumerable.Range(0, 3)
+            .Select(_ => new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var started = Enumerable.Range(0, 3)
+            .Select(_ => new TaskCompletionSource<ControlRequest>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var steps = new List<string>();
+        var writes = new Poe2InventorySaves(7, async (request, _) =>
+        {
+            int i = steps.Count(s => s.StartsWith("send"));
+            steps.Add($"send {i}");
+            started[i].SetResult(request);
+            var reply = await replies[i].Task;
+            steps.Add($"saved {i}");
+            return reply;
+        }, Assert.Fail);
+        var item = new SavedItem(1, 0, 0, 123, 4);
+        writes.Save([], [item]);
+        writes.Save([item], []);
+        writes.Save([], guild: [item]);
+        var transfer = writes.TransferOnceSaved(() => { steps.Add("transfer"); return Task.CompletedTask; });
+
+        var sent = new List<ControlRequest>();
+        for (int i = 0; i < 3; i++)
+        {
+            sent.Add(await started[i].Task.WaitAsync(TimeSpan.FromSeconds(30)));
+            Assert.False(transfer.IsCompleted);
+            replies[i].SetResult(new() { Ok = true });
+        }
+
+        Assert.True(await transfer);
+        Assert.Equal(["send 0", "saved 0", "send 1", "saved 1", "send 2", "saved 2", "transfer"], steps);
+        Assert.Equal(item, Assert.Single(sent[0].Stash!));
+        Assert.Equal(item, Assert.Single(sent[1].Items!));
+        Assert.Empty(sent[1].Stash!);
+        Assert.Empty(sent[2].Items!);
+        Assert.Null(sent[2].Stash);
+        Assert.Equal(item, Assert.Single(sent[2].GuildStash!));
+    }
 }

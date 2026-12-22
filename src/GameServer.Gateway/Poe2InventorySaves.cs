@@ -25,6 +25,15 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
         lock (_gate) return _tail;
     }
 
+    // The next area's session loads the saved inventory, so the player only moves once every queued write is saved.
+    // False: a write failed and the transfer never started.
+    public async Task<bool> TransferOnceSaved(Func<Task> transfer)
+    {
+        if (!await Drain()) return false;
+        await transfer();
+        return true;
+    }
+
     async Task<bool> WriteAfter(Task<bool> previous, ControlRequest request)
     {
         // A later inventory-only snapshot may depend on an earlier transfer into or out of the stash.

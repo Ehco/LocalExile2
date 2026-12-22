@@ -35,8 +35,8 @@
     "test": "Poe2InventorySavesTests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · Poe2InventorySavesTests.A_failed_first_write_stops_the_queued_guild_deposit_and_the_area_transfer (cancelled, faulted and rejected), A_send_that_throws_before_returning_a_task_is_one_reported_failure and Every_queued_snapshot_is_saved_in_order_before_the_area_transfer passed in the offline suite."
   },
   {
     "id": "SAVE-03",
