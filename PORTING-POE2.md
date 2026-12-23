@@ -10144,10 +10144,74 @@ To check live (`Game_POE2_TRACE=1`; put the orbs in the inventory with the stash
 6. A Mirror: the copy in the inventory, "Mirrored".
 7. Relog: quality, corruption, sockets and the fractured mod are still there.
 
-Not done: Hinekora's Lock (the foreseen result needs its window), catalysts (the quality type is the magic properties'
+Not done: catalysts (the quality type is the magic properties'
 bit 9, not written), the salvage bench, shards turning into orbs at a full stack (CurrencyItems FullStack_BaseItemType),
 Vaal Orbs on gems, the rune / soul core / omen item data, Chance's unique table (`UniqueRoller`), the Abyss /
 desecration omens and currencies, the Incursion and other league currencies.
+
+### Hinekora's Lock (ITEM-08)
+
+Static, on Steam build 27491293 (1.0) and its tables; nothing here was seen live. Ids are 1.0's wire ids, the code's in
+brackets. **`Game_POE2_HINEKORAS_LOCK=1` lets the lock be used; without it the lock is refused and not spent, as
+before.**
+
+**The item.** CurrencyItems action `hinekoras_lock`, used like an orb (`0x9a` (`0x8f`)). By its own text it lets an item
+foresee what the next currency does to it, and any change to the item takes that away. The client offers it
+(`0x142155950`) unless:
+
+| The target | ClientStrings |
+|---|---|
+| has no Mods component | ItemErrorTargetNoMods |
+| is not identified | ItemErrorTargetNotIdentified |
+| is mirrored | ItemErrorItemMirrored |
+| is locked already | ItemErrorAlreadyHasHinekorasLock |
+| is of the class UniqueFragment | ItemErrorWrongBaseType |
+
+A corrupted item is not refused. To the client a locked item is one bit, the top one of the Mods component's flag byte
+(`0x1429070d0`, kept at `+0x24c`): no seed and no result comes with it. The lowest bit of that byte is the mirrored
+flag. We sent it as the second one, which was a guess and is corrected.
+
+**The preview** (`0x1404d7970`, `0x1404c55c0`). With a currency on the cursor, the client asks half a second after the
+cursor comes to a locked item, once each time:
+
+| 1.0 wire (code) | Fields after the route byte | |
+|---|---|---|
+| C→S `0x2ef` (`0x2ce`) | u16 number, u32 inventory, u32 item, u32 target inventory, u32 target item | the fields of `0x9a` (`0x8f`) with a number |
+| C→S `0x2f0` (`0x2cf`) | u16 number, 3 × (u32 inventory, u32 item) | a currency that takes a second item first |
+| C→S `0x2f1` (`0x2d0`) | u16 number, u32 HASH32 of the currency's type, u32 inventory, u16, u16, u32 target inventory, u32 target item, u8 | a currency without an item id; its use seems to be `0x9b` (`0x90`), which has the same fields but the number |
+| S→C `0x2f2` (`0x2d1`) | u16 number, **little-endian** u32 code and u64 count, then the items (u16 length and the item) | the answer (`0x1421710e0`) |
+
+Code 0 shows the first item of the answer, and an answer without one is allowed for. Any other code shows the failed
+picture (`0x1404c5a10`), without a text. The client uses `0x579` itself when it cannot ask: ItemErrorGenericFailure.
+
+**Leaving** the item, going to another one or closing the panel removes the view (`0x1404efe40`) and sends nothing. An
+answer that comes later has another number than the next request and is dropped. **Using** the currency sends the same
+`0x9a` as on any item: it does not say that a result was shown. So the server has to come to the same result again by
+itself.
+
+**On this server** the lock is a seed on the item (`Item.Foresight`, saved in `SavedCraft`), and `Poe2Crafting.Apply`
+draws from it and the currency's Id instead of from its own chance. A preview is the same call with its result only
+sent. There is nothing to keep and nothing to cancel, and the item shown is the item made. What happens to the lock:
+
+| | The lock |
+|---|---|
+| A currency, rune or essence that changes the item | gone |
+| A jewel put in or taken out; a support in the weapon's own skill | gone |
+| A preview, of the same or another currency; a use that is refused | stays |
+| Moving the item, a price note, logging out | stays |
+| A Mirror of Kalandra | stays on the original, which does not change; the copy has none |
+
+A preview is answered with the failure code when the item is not locked, when either item is not there, when the use
+itself would be refused, and for `0x2f0` and `0x2f1`, whose use the server does not know. An item that would be
+destroyed (Orb of Chance) is answered with code 0 and no item. Active omens count as in the use, and only the use takes
+them. Tests: `CraftingPoe2TestsForesight`.
+
+**Ours, not the game's:** the seed; that a currency shows the same result every time it is asked; that a jewel or a
+support counts as a change; the lock staying on a mirrored original.
+
+**To check live** (`Game_POE2_HINEKORAS_LOCK=1`, `Game_POE2_TRACE=1`): a lock on a rare item, then its tooltip; an
+Exalted Orb on the cursor over it: after half a second `0x2ef`, and the item with one more modifier; away and back: the
+same item; the click: that very item, without the lock. A mirrored item should now say so in its tooltip.
 
 ## Wave 106 — the camp's crafting stations: the Salvage Bench and the Reforging Bench (2026-11-30)
 

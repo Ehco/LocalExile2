@@ -143,7 +143,7 @@ public class ReflectionPoe2Tests : IDisposable
         static byte[] Click(bool place, uint id, byte grant = 0, uint socket = 0) => Convert.FromHexString(
             place == Poe2Build.Is100
                 ? $"00390000000003{id:X8}{socket:X8}{grant:X2}7F7F" : $"00380000000003{id:X8}{socket:X8}00{grant:X2}7F7F");
-        var first = Load([new(3, 0, 0, Blade.Hash, 1, Rarity: 3, Name: [2584912558u], Craft: new(Sockets: [ruby, 0])),
+        var first = Load([new(3, 0, 0, Blade.Hash, 1, Rarity: 3, Name: [2584912558u], Craft: new(Sockets: [ruby, 0], Foresight: 7)),
             new(1, 0, 0, support, 1, GemExperience: 2)]);
         uint id = first.Weapon1.Single().Id;
         Assert.Empty(first.Handle(Click(false, id), 0));
@@ -151,7 +151,9 @@ public class ReflectionPoe2Tests : IDisposable
         first.Handle(Convert.FromHexString("002A000000000100000001000000"), 0);
         Assert.Empty(first.Handle(Click(true, id, 1), 0));
         Assert.Empty(first.Handle(Click(true, id, 0, 5), 0));
+        Assert.Equal(7u, first.Weapon1.Single().Item.Foresight);
         Assert.NotEmpty(first.Handle(Click(true, id), 0));
+        Assert.Equal(0u, first.Weapon1.Single().Item.Foresight);                // a support is a change: Hinekora's Lock is gone
         Assert.Null(first.Held);
         Assert.Equal(502u, Assert.Single(first.PlayerSkills.Single(s => s.Id == Grant).Supports!).EffectsPerLevelRow);
         Assert.Empty(first.Gems);

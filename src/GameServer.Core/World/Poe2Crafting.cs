@@ -74,12 +74,23 @@ public static class Poe2Crafting
         public Func<string, Poe2Items.ItemType?>? TypeOf { get; init; }
         public Func<Poe2Items.ItemType, Random, Item?>? Unique { get; init; }
 
+        /// <summary>Whether Hinekora's Lock may be used (<see cref="Poe2Foresight"/>); refused without it.</summary>
+        public bool Locks { get; init; }
+
         internal bool Has(string omen) => Omens.Any(o => o == omen || o.EndsWith("/" + omen, StringComparison.Ordinal));
     }
 
     /// <summary>What <paramref name="currency"/> (a BaseItemTypes Id: an orb, an essence, a rune) makes of the target, or
-    /// null when it refuses it.</summary>
+    /// null when it refuses it. On an item under Hinekora's Lock that is settled already (<see cref="Poe2Foresight"/>), and
+    /// what comes out is not locked.</summary>
     public static Outcome? Apply(string currency, Item target, Poe2Items.ItemType type, Context c)
+    {
+        if (currency == HinekorasLock) return c.Locks ? Changed(Poe2Foresight.Lock(target, c.Random)) : null;
+        return target.Foresight == 0 ? Make(currency, target, type, c)
+            : Make(currency, target with { Foresight = 0 }, type, c with { Random = Poe2Foresight.RandomOf(target.Foresight, currency) });
+    }
+
+    static Outcome? Make(string currency, Item target, Poe2Items.ItemType type, Context c)
     {
         if (target.Mirrored) return null;                            // "Mirrored copies cannot be modified"
         if (c.Data.SoulCoreOf(currency) is { } core) return Changed(Socket(core, currency, target, type, c));
@@ -103,7 +114,6 @@ public static class Poe2Crafting
             case GreaterJewellersOrb: return Changed(Jeweller(target, 4));
             case PerfectJewellersOrb: return Changed(Jeweller(target, 5));
             case MirrorOfKalandra: return Mirror(target);
-            case HinekorasLock: return null;                         // the foreseen result needs its own window: not done
         }
         if (!target.Components.Contains("Mods") || target.Corrupted) return null;
         if (currency == VaalOrb) return Vaal(target, type, c);

@@ -43,7 +43,7 @@ public sealed partial class InstanceSessionPoe2
             cursor = added;
             slots[index] = slots[index] with { Gem = null };
         }
-        var updated = host.Item with { InherentSkill = innate with { Sockets = slots } };
+        var updated = host.Item with { InherentSkill = innate with { Sockets = slots }, Foresight = 0 };
         var change = inventory.Replace(host.Id, updated)!;
         ItemsChanged();
         return inventory == MainHandInventory ? [cursor, change, .. EquipmentChanged()] : [cursor, change];
