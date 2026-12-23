@@ -19,19 +19,59 @@ namespace GameServer.Gateway.Tests;
 [CollectionDefinition("Private campaign", DisableParallelization = true)]
 public sealed class PrivateCampaignCollection { }
 
-[Collection("Private campaign")]
-public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
+/// <summary>The installed bundles, opened on the first use and kept for the class. The Gateway shares its terrain files
+/// between areas and seeds in the same way.</summary>
+public sealed class LocalBundles : IDisposable
 {
-    sealed class LocalWorldFactAttribute : FactAttribute
+    readonly Lazy<(NodeOodleDecoder Decoder, GameFileSystem Files, TerrainCache Terrain)> opened = new(() =>
     {
-        public LocalWorldFactAttribute()
-        {
-            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LE2_STAGE")))
-                Skip = "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md.";
-            else if (!Poe2Build.Is100)
-                Skip = "The staged data is for the PoE2 1.0 profile.";
-        }
+        string bundles = Environment.GetEnvironmentVariable("Game_POE2_BUNDLES")
+            ?? @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
+        string worker = Path.Combine(Directory.GetCurrentDirectory(), "Tools/ooz/ooz_worker.mjs");
+        Assert.True(File.Exists(Path.Combine(bundles, "_.index.bin")), bundles);
+        Assert.True(File.Exists(worker), worker);
+        var decoder = new NodeOodleDecoder("node", worker);
+        var files = GameFileSystem.OpenBundles(bundles, decoder);
+        return (decoder, files, new TerrainCache(path => files.TryReadFile(path, out var data) ? data : null));
+    });
+
+    byte[]? Read(string path) => opened.Value.Files.TryReadFile(path, out var data) ? data : null;
+
+    public Poe2Level Generate(string area, uint seed) => Poe2Level.Generate(opened.Value.Terrain, Read, area, seed);
+
+    public void Dispose()
+    {
+        if (!opened.IsValueCreated) return;
+        opened.Value.Files.Dispose();
+        opened.Value.Decoder.Dispose();
     }
+}
+
+[Collection("Private campaign")]
+public sealed class RealWorldPoe2Tests(ITestOutputHelper output, LocalBundles bundles) : IClassFixture<LocalBundles>
+{
+    static string? SkipReason =>
+        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LE2_STAGE"))
+            ? "Requires a private PoE2 1.0 data stage. See Agents/docs/poe2-1.0.md."
+            : Poe2Build.Is100 ? null : "The staged data is for the PoE2 1.0 profile.";
+
+    sealed class LocalWorldFactAttribute : FactAttribute { public LocalWorldFactAttribute() => Skip = SkipReason; }
+    sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = SkipReason; }
+
+    // LE2_STAGE, checked to be a complete 1.0 generation.
+    JsonDocument OpenStage(out string stage)
+    {
+        Assert.True(Poe2Build.Is100, "Set Game_POE2_BUILD=1.0 before starting the test host.");
+        stage = Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!);
+        var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(stage, "manifest.json")));
+        Assert.False(manifest.RootElement.GetProperty("partial").GetBoolean());
+        Assert.Equal("1.0", manifest.RootElement.GetProperty("profile").GetString());
+        output.WriteLine($"Local server data for Steam build {manifest.RootElement.GetProperty("steamBuild")}");
+        return manifest;
+    }
+
+    ServerLevelsPoe2 Levels(string stage) =>
+        new(ServerLevelsPoe2.Mode.Prefer, Path.Combine(stage, "data/walkability"), bundles.Generate, line => output.WriteLine(line));
 
     static ushort Code(byte[] m) => BinaryPrimitives.ReadUInt16BigEndian(m);
     static int Distance(Cell a, Cell b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
@@ -39,18 +79,7 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
     [LocalWorldFact]
     public async Task Walk_from_camp_to_Clearfell_and_back_against_local_bundles()
     {
-        Assert.True(Poe2Build.Is100, "Set Game_POE2_BUILD=1.0 before starting the test host.");
-        string root = Directory.GetCurrentDirectory();
-        string stage = Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!);
-        string bundles = Environment.GetEnvironmentVariable("Game_POE2_BUNDLES")
-            ?? @"C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\Bundles2";
-        string worker = Path.Combine(root, "Tools/ooz/ooz_worker.mjs");
-        Assert.True(File.Exists(Path.Combine(bundles, "_.index.bin")), bundles);
-        Assert.True(File.Exists(worker), worker);
-        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(stage, "manifest.json")));
-        Assert.False(manifest.RootElement.GetProperty("partial").GetBoolean());
-        Assert.Equal("1.0", manifest.RootElement.GetProperty("profile").GetString());
-        output.WriteLine($"Local server data for Steam build {manifest.RootElement.GetProperty("steamBuild")}");
+        using var manifest = OpenStage(out string stage);
         var quests = Poe2Quests.Load(Path.Combine(stage, Poe2Quests.DefaultPath));
         var types = Poe2ServerObjects.Load(Path.Combine(stage, Poe2ServerObjects.DefaultPath));
         var varieties = Poe2Monsters.Load(Path.Combine(stage, Poe2Monsters.DefaultPath));
@@ -136,12 +165,7 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
         Assert.True(quests.FlagCount > 0 && types.Count > 0 && varieties.Count > 0 && stats.Count >= 2);
 
         // Same generator as ServerLevelsPoe2.Shared with explicit absolute paths for the test host.
-        using var decoder = new NodeOodleDecoder("node", worker);
-        using var files = GameFileSystem.OpenBundles(bundles, decoder);
-        byte[]? Read(string path) => files.TryReadFile(path, out var data) ? data : null;
-        var terrain = new TerrainCache(Read);
-        var levels = new ServerLevelsPoe2(ServerLevelsPoe2.Mode.Prefer, Path.Combine(stage, "data/walkability"),
-            (id, seed) => Poe2Level.Generate(terrain, Read, id, seed), line => output.WriteLine(line));
+        var levels = Levels(stage);
         const uint seed = 1;
         var town = Poe2Areas.ById("G1_town")!;
         var clearfell = Poe2Areas.ById("G1_2")!;
@@ -363,15 +387,7 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
                 output.WriteLine($"Reached a monster spawn at {targets[0]} via {excursion.Count - 1} walkable steps.");
                 var victim = Enumerable.Range(0, monsters.Count).Where(i => monsters[i].Attack is not null && session.MonsterLife(i) > 0)
                     .MinBy(i => Distance(targets[0], session.MonsterCell(i, now)));
-                int hp = session.MonsterLife(victim), swings = 0;
-                while (session.MonsterLife(victim) > 0 && session.PlayerLife > 0 && swings < 24)
-                {
-                    var pos = session.MonsterCell(victim, now);
-                    session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.PunchId:X8}0400FF08{session.MonsterId(victim):X8}{pos.X:X8}{pos.Y:X8}"), now);
-                    session.Handle(Convert.FromHexString("01AC00"), now);
-                    for (int tick = 0; tick < 31; tick++) session.Tick(now += 0.033);
-                    swings++;
-                }
+                int hp = session.MonsterLife(victim), swings = Fight(session, victim, ref now);
                 output.WriteLine($"Fight against {monsters[victim].VarietyId} ({swings} swings): monster HP {hp} to {session.MonsterLife(victim)}, player HP {session.PlayerLife}, experience {session.Experience}, ground items {session.GroundItems.Count}");
                 Assert.Equal(0, session.MonsterLife(victim));
                 Assert.True(session.PlayerLife > 0 && session.Experience > 0);
@@ -402,6 +418,230 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output)
             previous = session;
         }
         Assert.Fail("Did not re-enter camp.");
+    }
+
+    // The camp has seed 1 and the wilds take any (InstanceRegistry). Another seed's wilds are generated at the far
+    // end of the trip, so the way back shows whether each area is still the one its own seed made.
+    [LocalWorldTheory]
+    [InlineData(1u, 2u)]
+    [InlineData(2u, 1234567890u)]
+    [InlineData(1234567890u, 1u)]
+    public async Task Walk_from_camp_through_Clearfell_to_the_Tree_of_Souls_and_back(uint seed, uint other)
+    {
+        using var manifest = OpenStage(out string stage);
+        var trip = new Trip(stage);
+        var levels = Levels(stage);
+        Poe2Areas.Area town = Poe2Areas.ById("G1_town")!, clearfell = Poe2Areas.ById("G1_2")!, grelwood = Poe2Areas.ById("G1_4")!;
+        Poe2Areas.Area[] route = [town, clearfell, grelwood, clearfell, town];
+        var seen = new Dictionary<string, ServerLevelsPoe2.AreaData>();
+        for (int leg = 0; leg < route.Length; leg++)
+        {
+            var area = route[leg];
+            uint own = area.Town ? 1 : seed;
+            try
+            {
+                var layout = await levels.Load(area.Id, own);
+                Assert.True(layout.Source == "generated", "The level was not generated.");
+                if (seen.TryGetValue(area.Id, out var first))
+                {
+                    AssertSameLayout(first, layout);
+                    // As after the level left the cache: generated again with the other seed's files already read.
+                    AssertSameLayout(first, await Levels(stage).Load(area.Id, own));
+                }
+                else seen[area.Id] = layout;
+                output.WriteLine(trip.Visit(area, own, layout, leg + 1 < route.Length ? route[leg + 1] : null));
+                if (area != grelwood) continue;
+                foreach (var wild in new[] { clearfell, grelwood })
+                {
+                    var theirs = await levels.Load(wild.Id, other);
+                    Assert.Equal("generated", theirs.Source);
+                    Assert.False(seen[wild.Id].Cells.AsSpan().SequenceEqual(theirs.Cells), $"{wild.Id} is the same for seeds {seed} and {other}.");
+                }
+            }
+            catch (Exception e) { throw new Xunit.Sdk.XunitException($"{area.Id} seed {own}, stop {leg + 1} of {route.Length}: {e.Message}", e); }
+        }
+    }
+
+    static void AssertSameLayout(ServerLevelsPoe2.AreaData first, ServerLevelsPoe2.AreaData again)
+    {
+        Assert.Equal((first.Width, first.Height), (again.Width, again.Height));
+        Assert.True(first.Cells.AsSpan().SequenceEqual(again.Cells), "The walkable cells changed between visits.");
+        Assert.Equal(first.Objects, again.Objects);
+        Assert.Equal(first.Points, again.Points);
+        Assert.Equal(first.Entrances, again.Entrances);
+    }
+
+    // One character's way through the areas, kept from one session to the next as the Gateway keeps it.
+    sealed class Trip(string stage)
+    {
+        const string Una = "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling";
+        static readonly byte[] Ready = Convert.FromHexString("009A000000000000000000");
+
+        // The people the character can meet on this trip, and each area's exits to other areas.
+        static readonly Dictionary<string, string[]> People = new()
+        {
+            ["G1_town"] = ["Metadata/NPC/Four_Act1/Renly", "Metadata/NPC/Four_Act1/Una"], ["G1_2"] = [],
+            ["G1_4"] = ["Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", Una],
+        };
+        static readonly Dictionary<string, string[]> Ways = new()
+        {
+            ["G1_town"] = ["G1_1", "G1_2"], ["G1_2"] = ["G1_3", "G1_4", "G1_town"], ["G1_4"] = ["G1_2", "G1_5", "G1_6"],
+        };
+
+        readonly Poe2Quests quests = Poe2Quests.Load(Path.Combine(stage, Poe2Quests.DefaultPath));
+        readonly IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types = Poe2ServerObjects.Load(Path.Combine(stage, Poe2ServerObjects.DefaultPath));
+        readonly IReadOnlyDictionary<string, Poe2Monsters.Variety> varieties = Poe2Monsters.Load(Path.Combine(stage, Poe2Monsters.DefaultPath));
+        readonly IReadOnlyList<Poe2Monsters.LevelStats> stats = Poe2Monsters.LoadLevels(Path.Combine(stage, Poe2Monsters.DefaultLevelsPath));
+        readonly IReadOnlyDictionary<string, IReadOnlyList<Poe2MonsterPacks.Pack>> packs = Poe2MonsterPacks.Load(Path.Combine(stage, Poe2MonsterPacks.DefaultPath));
+        readonly IReadOnlyDictionary<string, Poe2Items.ItemType> items = Poe2Items.Load(Path.Combine(stage, Poe2Items.DefaultPath));
+        static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
+        Poe2Items.ItemType Club => Poe2Items.StartingWeapon(items, Warrior.Index)!;
+        InstanceSessionPoe2? previous;
+        Poe2Areas.Area? from;
+        uint ticket = 0x71500000;
+
+        public string Visit(Poe2Areas.Area area, uint seed, ServerLevelsPoe2.AreaData layout, Poe2Areas.Area? next)
+        {
+            var walkable = layout.Walkable!;
+            var (exits, objects) = Program.Poe2Layout("local-test", area.Hash, seed, layout);
+            Assert.Equal(Ways[area.Id], exits.Where(e => e.InAreaTarget is null).Select(e => Poe2Areas.ByHash(e.DestinationHash16)!.Id).Order(StringComparer.Ordinal));
+
+            // The level graph numbers the wilds' exit rooms by the area's connections. That checks the hand-written rules.
+            if (!area.Town)
+                foreach (var exit in exits.Where(e => e.InAreaTarget is null))
+                {
+                    string room = objects.First(o => (o.X, o.Y) == (exit.GridX, exit.GridY) && o.Model == exit.Model).Room!;
+                    Assert.True(layout.Entrances.TryGetValue(room, out int number), $"The level graph has no entrance number for {room}.");
+                    Assert.Equal(area.Connections[number - 1], Poe2Areas.ByHash(exit.DestinationHash16)!.Id);
+                }
+
+            // In by the exit that leads back to where the character came from.
+            ticket++;
+            if (from is not null) Assert.True(Poe2Areas.CameFrom.TryAdd(ticket, new(from.Hash)));
+            Cell spawn = Program.Poe2Spawn("local-test", ticket, area.Hash, exits, objects, walkable, layout.Points);
+            Assert.True(walkable(spawn.X, spawn.Y), $"The arrival {spawn} is blocked.");
+            if (from is not null) Assert.Equal(from.Hash, exits.MinBy(e => Distance(spawn, (e.GridX, e.GridY)))!.DestinationHash16);
+
+            var npcs = Poe2ServerObjects.InArea(Poe2Areas.WithTileNpcs(objects, layout.TileNpcs), types, [], area.Level, stats);
+            var open = new Routes(layout, spawn, npcs, []);
+            foreach (var exit in exits.Where(e => e.InAreaTarget is null))
+                Assert.True(open.CanReach((exit.GridX, exit.GridY), InstanceSessionPoe2.MaxExitTriggerShift),
+                    $"No way from {spawn} to {Poe2Areas.ByHash(exit.DestinationHash16)!.Id} at ({exit.GridX}, {exit.GridY}).");
+            foreach (var person in People[area.Id]) Assert.Contains(npcs, o => o.TypePath == person);
+            // Two notices are left out: the camp's ClearfellPosting1 and the Grelwood's OldForestGlyph1 hang 9 cells from
+            // the walkable ground, more than TalkReach.
+            var meet = npcs.Where(o => o.IsWaypoint || o.IsNpc && !o.Talks.Values.Any(t => t.Category == "Glyph")).ToList();
+            Assert.Contains(meet, o => o.IsWaypoint);
+            foreach (var o in meet)
+                Assert.True(open.CanReach((o.GridX, o.GridY), InstanceSessionPoe2.TalkReach), $"No way from {spawn} to {o.TypePath} at ({o.GridX}, {o.GridY}).");
+
+            var gate = next is null ? null : Assert.Single(exits, e => e.DestinationHash16 == next.Hash);
+            var routes = new Routes(layout, spawn, npcs, [.. exits.Where(e => e != gate)]);
+            // One monster near the first way through Clearfell. A whole area of them would end the walk.
+            var monsters = area.Id == "G1_2" && previous!.Experience == 0 ? NearestMonster(area, layout, exits, spawn, routes) : [];
+            var session = new InstanceSessionPoe2(new(spawn.X, spawn.Y, 100, Name: "Local", ClassRow: Warrior.Index,
+                Skills: Poe2StartingSkills.For(Warrior), Experience: previous?.Experience ?? 0), walkable: walkable, itemTypes: items,
+                exits: exits, monsters: monsters, serverObjects: npcs, random: new Random(100), quests: quests, area: area,
+                items: previous?.SavedItems ?? StartingItems(), gold: previous?.Gold ?? 25,
+                questFlags: previous?.QuestFlags ?? new HashSet<string> { "MillerDefeated", "MillerRewardTaken", "TreeOfSoulsQuestReceived" }, waypoints: previous?.Waypoints);
+            session.Handle(Ready, 0);
+            Assert.True(session.InWorld);
+            if (previous is not null)
+            {
+                Assert.Equal((previous.Experience, previous.Gold), (session.Experience, session.Gold));
+                Assert.Equal(Json(previous.SavedItems), Json(session.SavedItems));
+                Assert.Subset(session.QuestFlags.ToHashSet(), previous.QuestFlags.ToHashSet());
+            }
+            // The items the character set out with, as they were: a comparison with the last session alone would miss a save that is always wrong.
+            Assert.Equal([(items[Poe2Crafting.ArmourersScrap].Hash, 7, 0, 0), (Club.Hash, 1, 10, 1)],
+                session.SavedItems.Select(i => (i.TypeHash, i.Stack, (int)(i.Craft?.Quality ?? 0), i.Craft?.Sockets?.Count ?? 0)));
+            Assert.Equal(25u, session.Gold);
+
+            double now = 0;
+            session.Tick(now);
+            var here = spawn;
+            if (monsters.Count > 0)
+            {
+                here = (monsters[0].Object.GridX, monsters[0].Object.GridY);
+                Walk(session, routes.To(here, 0), ref now);
+                Fight(session, 0, ref now);
+                Assert.True(session.MonsterLife(0) <= 0 && session.PlayerLife > 0 && session.Experience > 0, "The fight in Clearfell gave no experience.");
+                here = session.Walk.Cell(now);
+            }
+            if (area.Id == "G1_4") here = AskUna(session, npcs, routes, ref now);
+            Assert.Null(session.LeavingTo);
+            if (gate is not null)
+            {
+                var way = new Routes(layout, here, npcs, [.. exits.Where(e => e != gate)]).To((gate.GridX, gate.GridY), InstanceSessionPoe2.MaxExitTriggerShift);
+                Walk(session, way, ref now);
+                Assert.Equal(next!.Hash, session.LeavingTo);
+                Assert.Equal(gate, session.LeavingBy);
+                session.Handle(Convert.FromHexString("0355"), now + 0.1);
+                Assert.True(session.LeaveAcknowledged);
+            }
+            else
+            {
+                Assert.True(session.Experience > 0);
+                Assert.Contains("UnaTreeQuestGiveSeen", session.QuestFlags);
+            }
+            (previous, from) = (session, area);
+            return $"{area.Id} seed {seed}: in at {spawn}, {meet.Count} NPCs and waypoints and {Ways[area.Id].Length} exits reachable, " +
+                $"out at {session.Walk.Cell(now)} to {next?.Id ?? "nowhere"}, {session.Experience} XP, {session.Gold} gold";
+        }
+
+        // The objective of "Secrets in the Dark" here: Una, kneeling at the Tree of Souls, sends the character to the Red Vale.
+        Cell AskUna(InstanceSessionPoe2 session, IReadOnlyList<ServerObjectPoe2> npcs, Routes routes, ref double now)
+        {
+            Assert.Equal("Search the Grelwood", session.QuestStage("TreeOfSouls")?.Message);
+            int index = npcs.ToList().FindIndex(o => o.TypePath == Una);
+            Assert.True(index >= 0, "Una is not at the Tree of Souls.");
+            var una = npcs[index];
+            var path = routes.To((una.GridX, una.GridY), InstanceSessionPoe2.TalkReach);
+            Walk(session, path, ref now);
+            uint id = session.ServerObjectId(index);
+            session.Handle(Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{una.GridX:X8}{una.GridY:X8}"), now);
+            Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+            session.Handle(Convert.FromHexString("00A10001"), now += 0.1);
+            session.Handle(Convert.FromHexString("00A400"), now += 0.1);
+            Assert.Contains("UnaTreeQuestGiveSeen", session.QuestFlags);
+            Assert.Equal("Find the Red Vale", session.QuestStage("TreeOfSouls")?.Message);
+            return session.Walk.Cell(now);
+        }
+
+        IReadOnlyList<Poe2Monster> NearestMonster(Poe2Areas.Area area, ServerLevelsPoe2.AreaData layout, IReadOnlyList<AreaTransitionObjectPoe2> exits,
+            Cell spawn, Routes routes)
+        {
+            var members = Poe2MonsterPacks.Place(packs[area.Id], layout.Walkable!, layout.Width, layout.Height,
+                layout.Cells!.Count(c => c >= 1), [spawn, .. exits.Select(e => (e.GridX, e.GridY))], new Random(100));
+            return [Poe2Monsters.InArea(members, varieties, area.Level, stats, []).Where(m => m.Attack is not null)
+                .Where(m => Distance(spawn, (m.Object.GridX, m.Object.GridY)) >= 40 * 40 && routes.CanReach((m.Object.GridX, m.Object.GridY), 0))
+                .MinBy(m => Distance(spawn, (m.Object.GridX, m.Object.GridY)))!];
+        }
+
+        // Two items to carry along: a stack and a piece of gear with quality and a socket.
+        IReadOnlyList<SavedItem> StartingItems()
+        {
+            uint main = InstanceInventoriesPoe2.InventoryId(InstanceSessionPoe2.MainInventoryRow);
+            return [new(main, 0, 0, items[Poe2Crafting.ArmourersScrap].Hash, 7),
+                new(main, 5, 1, Club.Hash, 1, ItemLevel: 3, Craft: new SavedCraft(Quality: 10, Sockets: [0]))];
+        }
+
+        static string Json(IReadOnlyList<SavedItem> saved) => JsonSerializer.Serialize(saved);
+    }
+
+    // Punches a monster until one of the two is down, and returns the punches.
+    static int Fight(InstanceSessionPoe2 session, int victim, ref double now)
+    {
+        int swings = 0;
+        while (session.MonsterLife(victim) > 0 && session.PlayerLife > 0 && swings < 24)
+        {
+            var pos = session.MonsterCell(victim, now);
+            session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.PunchId:X8}0400FF08{session.MonsterId(victim):X8}{pos.X:X8}{pos.Y:X8}"), now);
+            session.Handle(Convert.FromHexString("01AC00"), now);
+            for (int tick = 0; tick < 31; tick++) session.Tick(now += 0.033);
+            swings++;
+        }
+        return swings;
     }
 
     static void Walk(InstanceSessionPoe2 session, List<Cell> route, ref double now)

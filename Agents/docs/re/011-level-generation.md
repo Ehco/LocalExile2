@@ -22,6 +22,20 @@ Compare the same build, area and seed. A matching tile hash alone cannot establi
 Use `scripts/re/levelgen/lg.ps1 poe2 files G1_town` to inspect the terrain files and identify missing or unparseable entries.
 Use `scripts/re/levelgen/lg.ps1 poe2 graph G1_town` to inspect the topology, including room slots and edges.
 
+## Seeds that stop the generator
+
+The camp uses seed 1. Every other area gets a random seed, so a seed that stops the generator can reach a player.
+On Steam build 27491293 with the 1.0 profile, 8 of 240 random seeds failed for G1_4 and none of the same 240 failed for G1_2.
+Six stopped with `Mismatching ground types` and two with `Failed to find suitable fill tile/room`. Three seeds from an earlier sample also stop with `Mismatching ground types`, each in a fresh process:
+
+```powershell
+dotnet scripts/re/levelgen/bin/Release/net10.0/LevelGen.dll poe2 level 1090313099 G1_4
+dotnet scripts/re/levelgen/bin/Release/net10.0/LevelGen.dll poe2 level 1397430462 G1_4
+dotnet scripts/re/levelgen/bin/Release/net10.0/LevelGen.dll poe2 level 252594745 G1_4
+```
+
+Without a capture the Gateway then serves the area with no collision, objects or exits. `Poe2LaterRescue` sends players back to town only from later acts. The cause is open. No client trace of these seeds exists, so it is unknown whether the client can build them.
+
 ## Comparing local traces
 
 - **PoE2 trace diff:** `lg.ps1 poe2 diff <area> <seed> [trace]` (`Poe2Diff.cs`, `Poe2Trace.cs`) runs the port on PoE2's

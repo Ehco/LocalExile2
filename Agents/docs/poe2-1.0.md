@@ -286,6 +286,11 @@ walked to Clearfell, defeated a level-two monster in five attacks, collected fou
 to camp with 18 XP. The simulated character finished the fight with 86 of 100 life. The default monster filter
 skipped the Rotten Wolf variant with a Preload component. This run produced 99 monsters from 133 pack members.
 
+A second route in the same file goes from camp through Clearfell to the Grelwood (G1_4) and back, with wild areas from seeds
+1, 2 and 1234567890. It checks the exits against the level graph, the way to every NPC and waypoint except wall notices, the talk with Una at
+the Tree of Souls, and the layout, items, gold and experience on the way back after another seed was generated. Only one
+Clearfell monster is placed. A failure names the area and seed. [Some other seeds](re/011-level-generation.md#seeds-that-stop-the-generator) cannot be generated yet.
+
 These are server checks. Separate live checks on Steam build 27491293 covered login, the character list,
 Clearfell Encampment, movement and [sword combat](#try-echo-of-kalandra).
 The full route and quest progression still need live verification.
