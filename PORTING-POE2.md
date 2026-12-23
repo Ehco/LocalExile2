@@ -9856,7 +9856,10 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   `OnlyFrom` source, plus the builder) and `InstanceSessionPoe2.Uniques`. A gear drop is a unique at `UniqueChance`
   0.25 % × (1 + rarity / 100) (ours, low: no public weight exists; one in 400 gear items, one in 25 from a unique boss),
   by weight among the entries the item level reaches; a restricted entry only from its source (`Poe2DropContext.SourceId`,
-  the monster's variety). Without a pool nothing is drawn. The unique tables (wave 70) fill the pool.
+  the monster's variety, or `AreaId`, the area it was killed in). Without a pool nothing is drawn. The unique tables
+  (wave 70) fill the pool. The client does not say where a unique drops: an entry of `data/poe2/uniques.json` without a
+  `source` is global, and a confirmed one is entered by hand as `"source":{"monster":"<MonsterVarieties Id>"}` or
+  `{"area":"<WorldAreas Id>"}` (`uniques.py` keeps it when it writes the file again).
 
 **Vendors** (`Poe2Shops.Stock`, per vendor by the NPC type's last segment, `VendorOf`):
 - Renly: two tabs, Weapons (One / Two Hand Mace, Warstaff, Spear, Bow, Crossbow, Quiver; 12 lines) and Armour (body,

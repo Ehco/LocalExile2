@@ -20,7 +20,8 @@ ItemVisualIdentity HASH16; the base's when the unique has no layout row), gold (
 attribute requirements poe2db shows, section (poe2db's Weapon / Armour / Other / Cultivated), release (the league it came
 with), legacy (no UniqueStashLayout row: not in this client's unique collection), mods [{id, hash, text, stats [{id, min,
 max}]}] in the tooltip's order (the base's own implicits are left out: the server rolls them from the type), and unmatched
-(lines no Mods row matched; the server leaves them off).
+(lines no Mods row matched; the server leaves them off). A "source" added by hand ({"monster": MonsterVarieties Id} or
+{"area": WorldAreas Id}: the only place the unique drops) is kept; without one it drops anywhere.
 """
 import argparse
 import html
@@ -73,6 +74,14 @@ def text(fragment):
 
 
 SECTIONS = {"WeaponUnique": "weapon", "ArmourUnique": "armour", "OtherUnique": "other", "CultivatedUniques": "cultivated"}
+
+
+def kept_sources(path):
+    """The hand-entered "source" of each unique in the file about to be rewritten, by name."""
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return {u["name"]: u["source"] for u in json.load(f) if u.get("source") is not None}
 
 
 def unique_list():
@@ -270,6 +279,12 @@ def main(echo_only=None):
                     **({"legacy": True} if row is None else {}), "mods": entry_mods,
                     **({"unmatched": unmatched} if unmatched else {})})
     output = echo_only or OUT
+    sources = {} if echo_only else kept_sources(OUT)
+    for u in out:
+        if u["name"] in sources:
+            u["source"] = sources.pop(u["name"])
+    if sources:
+        print(f"sources of uniques no longer listed, dropped: {', '.join(sorted(sources))}", file=sys.stderr)
     with open(output, "x" if echo_only else "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in out) + "\n]\n")
     print(f"{len(out)} uniques ({sum(1 for u in out if u['base'] is None)} without a base, "
