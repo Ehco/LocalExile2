@@ -267,7 +267,8 @@ partial class Program
                     startingGem: grants.Socketed, startingUncutGem: grants.Uncut, items: ticket.Items, onItems: items => inventorySaves.Save(items),
                     startingFlasks: Poe2FlasksOn,
                     skillSlots: ticket.SkillSlots, onSkillSlots: slots => _ = SavePoe2SkillSlots(remote, opening.Ticket, slots),
-                    weaponSet: ticket.WeaponSet, onWeaponSet: set => _ = SavePoe2WeaponSet(remote, opening.Ticket, set),
+                    weaponSet: ticket.WeaponSet, onWeaponSet: set => inventorySaves.SaveWeaponSet(set, error =>
+                        Console.WriteLine($"[gateway] {remote} weapon set not saved: {error}")),
                     mods: Poe2ModTable.Value,
                     // Lit checkpoints are the character's: this Gateway's copy, else the saved ones (set_checkpoints).
                     checkpoints: Poe2Checkpoints.GetValueOrDefault(Poe2CheckpointKey(ticket.Character, area, instance))
@@ -621,13 +622,6 @@ partial class Program
     {
         var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_skill_slots", Ticket = ticket, Values = [.. slots] });
         if (!saved.Ok) Console.WriteLine($"[gateway] {remote} skill bar not saved: {saved.Error ?? "no answer"}");
-    }
-
-    // The active weapon set goes to Auth ("set_weapon_set") after each swap (wave 48).
-    static async Task SavePoe2WeaponSet(string remote, uint ticket, byte set)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_weapon_set", Ticket = ticket, WeaponSet = set });
-        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} weapon set not saved: {saved.Error ?? "no answer"}");
     }
 
     // The account's whole list of stash folders goes to Auth ("set_stash_folders") at each change (wave 53).

@@ -59,7 +59,7 @@ public class WeaponSetPoe2Tests
         InstanceSkillsPoe2.WeaponRecords(s.PlayerId, current, one, two);
 
     // The bow's hand type (ItemClasses row 13 + 1) and the club's (12 + 1).
-    const byte BowType = 14, ClubType = 13;
+    const byte BowType = 14, ClubType = 13, ShieldType = 27;
 
     [Fact]
     public void Weapon_set_two_takes_weapons_and_off_hands_like_set_one()
@@ -148,6 +148,47 @@ public class WeaponSetPoe2Tests
             session.Handle(Swap(2), 0));
         Assert.Empty(swaps);
     }
+
+    [Theory]
+    [InlineData(new byte[] { 1 }, 1)]
+    [InlineData(new byte[] { 1, 0, 1, 1, 2, 255 }, 1)]    // the active set again, then two that do not exist
+    [InlineData(new byte[] { 1, 0, 1, 0, 3 }, 0)]
+    public void A_rejoin_after_quick_swaps_loads_the_last_set_with_its_equipment(byte[] asked, byte last)
+    {
+        SavedItem[] worn = [Saved(Weapon1, WoodenClub), Saved(Offhand1, Shield), Saved(Weapon2, Bow)];
+        var stored = new List<byte>();
+        var session = InWorld(items: worn, swaps: stored);
+        foreach (byte set in asked) session.Handle(Swap(set), 0);
+        Assert.Equal(last, stored[^1]);
+        Assert.All(stored, set => Assert.InRange(set, 0, 1));
+
+        var again = InWorld(items: session.SavedItems, weaponSet: stored[^1]);
+
+        Assert.Equal(last, session.WeaponSet);
+        Assert.Equal(last, again.WeaponSet);
+        foreach (var s in new[] { session, again })
+        {
+            Assert.Equal(worn.Select(i => (i.InventoryId, i.TypeHash)).Order(), s.SavedItems.Select(i => (i.InventoryId, i.TypeHash)).Order());
+            Assert.Empty(s.MainInventory);
+            // The bow's 9 or the club's 10 for the hand in use.
+            Assert.Equal(last == 1 ? 9 : 10, s.PlayerSkills.Single(k => k.Id == Poe2StartingSkills.PunchId).Stats!
+                .Single(k => k.Key == Poe2StartingSkills.MainHandMaximumPhysicalDamage).Value);
+        }
+        Assert.Equal(Skills(session), Skills(again));
+        // The hands, the look and the stats a swap to the last set sends are the same for both.
+        Assert.Equal(SwappedAway(session, last), SwappedAway(again, last));
+        var hands = last == 1 ? (BowType, NoWeapon) : (ClubType, ShieldType);
+        Assert.Contains(again.EnterWorld(), m => m.SequenceEqual(Records(again, hands, (ClubType, ShieldType), (BowType, NoWeapon))));
+    }
+
+    static string[] Skills(InstanceSessionPoe2 s) => [.. s.PlayerSkills.OrderBy(k => k.Id).Select(k =>
+        $"{k.Id:x} {k.EffectsPerLevelRow} {string.Join(",", (k.Stats ?? []).OrderBy(v => v.Key).Select(v => $"{v.Key}={v.Value}"))}")];
+
+    // The messages of a swap to the other set and back. Without the skill list (0x66): the first one after a rejoin is
+    // whole and the later ones are merges, so it depends on what the client has had. Skills compares what is in it.
+    static string[] SwappedAway(InstanceSessionPoe2 s, byte active) =>
+        [.. new[] { (byte)(1 - active), active }.SelectMany(set => s.Handle(Swap(set), 1))
+            .Where(m => (m[0] << 8 | m[1]) != InstanceProtocolPoe2.SkillListId).Select(Convert.ToHexString)];
 
     [Fact]
     public void An_empty_set_two_is_the_bare_hand()

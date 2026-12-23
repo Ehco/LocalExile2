@@ -92,6 +92,75 @@ public class Poe2InventorySavesTests
         Assert.Single(errors);
     }
 
+    // Auth stores what arrives last. The first swap's answer is held back while the player swaps again and moves an item.
+    [Fact]
+    public async Task The_last_weapon_set_is_stored_after_a_delayed_earlier_one_and_before_the_area_transfer()
+    {
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var steps = new List<string>();
+        int stored = -1;
+        var writes = new Poe2InventorySaves(7, async (request, _) =>
+        {
+            steps.Add(request.Op == "set_weapon_set" ? $"set {request.WeaponSet}" : request.Op);
+            Assert.Equal(7u, request.Ticket);
+            if (steps.Count == 1) await first.Task;
+            if (request.Op == "set_weapon_set") stored = request.WeaponSet;
+            return new() { Ok = true };
+        }, Assert.Fail);
+        writes.SaveWeaponSet(1, Assert.Fail);
+        writes.Save([]);
+        writes.SaveWeaponSet(0, Assert.Fail);
+        var transfer = writes.TransferOnceSaved(() => { steps.Add($"transfer with set {stored}"); return Task.CompletedTask; });
+        Assert.Equal(["set 1"], steps);
+        Assert.False(transfer.IsCompleted);
+
+        first.SetResult();
+
+        Assert.True(await transfer);
+        Assert.Equal(["set 1", "set_items", "set 0", "transfer with set 0"], steps);
+    }
+
+    [Theory]
+    [InlineData(false, "rejected")]
+    [InlineData(true, nameof(IOException))]
+    public async Task A_lost_weapon_set_is_reported_and_the_later_writes_go_on(bool throws, string reported)
+    {
+        var calls = new List<ControlRequest>();
+        var lost = new List<string>();
+        var writes = new Poe2InventorySaves(7, (request, _) =>
+        {
+            calls.Add(request);
+            if (calls.Count > 1) return Task.FromResult(new ControlResponse { Ok = true });
+            return throws ? throw new IOException("connection lost") : Task.FromResult(new ControlResponse { Ok = false, Error = "rejected" });
+        }, Assert.Fail);
+        writes.SaveWeaponSet(1, lost.Add);
+        writes.Save([]);
+        writes.SaveWeaponSet(0, lost.Add);
+
+        Assert.True(await writes.Drain());
+        Assert.Equal(reported, Assert.Single(lost));
+        Assert.Equal(["set_weapon_set", "set_items", "set_weapon_set"], calls.Select(c => c.Op));
+        Assert.Equal(0, calls[^1].WeaponSet);
+    }
+
+    [Fact]
+    public async Task A_weapon_set_is_not_written_after_a_lost_inventory_write()
+    {
+        var calls = new List<ControlRequest>();
+        var errors = new List<string>();
+        var writes = new Poe2InventorySaves(7, (request, _) =>
+        {
+            calls.Add(request);
+            return Task.FromResult(new ControlResponse { Ok = false, Error = "rejected" });
+        }, errors.Add);
+        writes.Save([]);
+        writes.SaveWeaponSet(1, Assert.Fail);
+
+        Assert.False(await writes.Drain());
+        Assert.Equal("set_items", Assert.Single(calls).Op);
+        Assert.Equal("rejected", Assert.Single(errors));
+    }
+
     [Fact]
     public async Task A_send_that_throws_before_returning_a_task_is_one_reported_failure()
     {

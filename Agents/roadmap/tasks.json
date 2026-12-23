@@ -137,8 +137,8 @@
     "test": "WeaponSetPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Each swap was sent to Auth on its own connection, so a delayed earlier one could be stored last; reproduced on the unmodified Gateway method. The selection now waits in the character's save queue, in order and before an area transfer; a lost one is reported and the later writes go on. A rejoin after repeated, repeated-same and invalid selections loads the last set with the same hands, skills, stats and items."
   },
   {
     "id": "SAVE-08",
