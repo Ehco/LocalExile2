@@ -1219,8 +1219,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "HitMonster records the attack skill only after its hit roll succeeds, so a miss leaves the credit with the last skill that landed. CombatRulesPoe2TestsHitCredit covers a later poison kill, a stun seen after a miss, armour break credit, a later hit that lands and two monsters."
   },
   {
     "id": "BUILD-01",
