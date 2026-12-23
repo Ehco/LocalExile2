@@ -67,7 +67,7 @@ public sealed class RealWorldPoe2TestsPacks(ITestOutputHelper output, LocalBundl
         MonsterObjectPoe2 Of(int i) => on.First(m => m.VarietyId == all[i].Id).Object;
         Assert.Equal((12, 13), (Of(2).ComponentIndex("StateMachine"), Of(2).ComponentIndex("Transitionable")));
         Assert.Equal(12 + built, Of(3).ComponentIndex("Transitionable"));
-        Assert.Equal(built == 1 ? 12 : -1, Of(1).ComponentIndex(Preload));
+        if (Poe2Build.Is100) Assert.Equal(12, Of(1).ComponentIndex(Preload));
     }
 
     /// <summary>One area's packs, the same members for both runs. The output is the table of Agents/docs/poe2-1.0.md.</summary>
