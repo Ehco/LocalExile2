@@ -59,14 +59,15 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The item goes and what it salvages into goes into the main inventory (onto its stacks first); nothing happens
-    // without the window, for an item outside the main inventory, one that gives nothing, or without room.
+    // without the window, for an item outside the main inventory, one that gives nothing, or without room. A reward whose
+    // currency type is not loaded cannot be paid, so the item stays rather than go for a part of what it gives.
     private IReadOnlyList<byte[]> SalvageItem(uint inventoryId, uint itemId)
     {
         if (_salvageBench == 0 || inventoryId != _mainInventory.InventoryId || _mainInventory.Find(itemId) is not { } entry
             || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
-        var given = Poe2Benches.Salvage(entry.Item, type, SalvageRandom)
-            .Where(g => _itemTypes.ContainsKey(g.Currency)).Select(g => (Type: _itemTypes[g.Currency], g.Count)).ToList();
-        if (given.Count == 0) return [];
+        var rewards = Poe2Benches.Salvage(entry.Item, type, SalvageRandom);
+        if (rewards.Count == 0 || rewards.Any(r => !_itemTypes.ContainsKey(r.Currency))) return [];
+        var given = rewards.Select(r => (Type: _itemTypes[r.Currency], r.Count)).ToList();
         var stacks = given.SelectMany(g => Enumerable.Repeat(((byte)g.Type.Width, (byte)g.Type.Height),
             (g.Count + Math.Max(1, g.Type.MaxStack) - 1) / Math.Max(1, g.Type.MaxStack))).ToArray();
         if (!_mainInventory.CanHold(entry, stacks)) return [];

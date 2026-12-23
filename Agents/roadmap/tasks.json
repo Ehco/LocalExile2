@@ -215,8 +215,8 @@
     "test": "BenchesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · BenchesPoe2Tests.Quality_and_a_socket_are_both_paid_once_and_saved_together and An_item_whose_reward_has_no_type_is_kept_whole_and_nothing_is_paid passed in the offline suite."
   },
   {
     "id": "ITEM-03",
