@@ -786,8 +786,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-endgame-unlock.md: what gives each accepted flag on build 27491293; Doryani's A Chance to Rebuild in G6_6_2 is the only campaign source. EndgamePoe2TestsUnlock and, with a private stage, RealWorldPoe2TestsHubUnlock: locked for earlier characters and after every campaign area, open once he is heard and after a reconnect, override off. Missing exits still keep a character from walking to him. Not checked in a live client."
   },
   {
     "id": "SKILL-01",
