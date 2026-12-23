@@ -1100,8 +1100,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatRulesPoe2TestsShield runs one encounter with every roll given: evaded, blocked and landed swings in turn, the shield taken off or the other weapon set used midway, and the shield back. Each swing's LastDefence and life change is asserted, avoided hits add no chill, freeze, bleed or poison, and the old shield rolls no block after the swap. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "COMBAT-04",
