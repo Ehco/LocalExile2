@@ -398,24 +398,34 @@ public sealed partial class InstanceSessionPoe2
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
         int damage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
-        // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing), a crit, its armour.
-        if (CombatRules && !PlayerAttackRoll(i, skill, from, now, ref damage)) yield break;
+        // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
+        AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage) : null;
+        if (CombatRules && roll is null) yield break;
+        damage = roll?.Damage ?? damage;
         yield return TrackHit(melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
             : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)
                 ? PlayerProjectileHit(skill, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
         if (use is { Modifiers.IsEmpty: false }) damage = ConditionalDamage(use.Modifiers, DamageType.Physical, i, damage);
+        var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage) : AttackDamageTypes(use, set, damage);
+        double whole = damage;
+        // Under the rules each part then meets its own defence, and what follows the hit gets the parts that are left.
+        if (roll is { } landed)
+        {
+            types = MitigateAttack(i, skill, landed, types, now);
+            whole = types.Total;
+            damage = WholeHit(whole);
+        }
         int before = _monsterLife[i];
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
-        try { foreach (var m in DamageMonster(i, damage, now, stun)) yield return m; }
+        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null)) yield return m; }
         finally { _stunHitMelee = false; }
         if (use is null) yield break;
-        var types = AttackDamageTypes(use, set, damage);
         if (!use.Modifiers.IsEmpty)
         {
-            double physicalShare = damage > 0 ? Math.Clamp(types.Physical / damage, 0, 1) : 0;
-            foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, physicalShare)) yield return m;
+            double physicalShare = whole > 0 ? Math.Clamp(types.Physical / whole, 0, 1) : 0;
+            foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, physicalShare, mitigated: roll is not null)) yield return m;
         }
         if (_monsterLife[i] > 0) foreach (var m in AttackAilments(use, set, i, types, now)) yield return m;
     }

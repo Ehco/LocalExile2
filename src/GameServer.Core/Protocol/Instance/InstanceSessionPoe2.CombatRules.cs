@@ -18,8 +18,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <item>the player's attack: its accuracy (6 a level + 8 a dexterity + accuracy_rating, Ã— accuracy_rating_+%, falling
 /// off beyond 20 units to âˆ’90 % at 90) against the monster's evasion through the monster's entropy; a missed attack
 /// lands nothing (no action hit). A hit may crit (the weapon's critical chance, 5 % unarmed, Ã— the increases and the
-/// supports'), for +100 % (+ base_critical_strike_multiplier_+); its physical damage is reduced by the monster's armour
-/// (at most 75 %);</item>
+/// supports'), for +100 % (+ base_critical_strike_multiplier_+); its physical part is reduced by the monster's armour (at
+/// most 75 %) and each converted part by its own resistance, once, before leech and the ailments;</item>
 /// <item>a hit's resistances on a monster: the curse's lowering added to the resistance (not a separate multiplier), the
 /// player's penetration (base_reduce_enemy_*_resistance_%) taking a positive resistance down to 0 at most;</item>
 /// <item>the spells' ailments on monsters at the data's chances: shock 25 Ã— and ignite 20 Ã— the hit's share of the
@@ -242,13 +242,14 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // A player attack's roll on the i-th monster from `from`: false when it misses; else `damage` after a critical hit
-    // and the monster's armour.
-    private bool PlayerAttackRoll(int i, uint skillId, (int X, int Y) from, double now, ref int damage)
+    // What a player attack that landed rolled: its damage after a critical hit and before any mitigation.
+    private readonly record struct AttackRoll(int Damage, double CriticalChance, double? CriticalRoll);
+
+    // A player attack's roll of `damage` on the i-th monster from `from`: null when it misses.
+    private AttackRoll? PlayerAttackRoll(int i, uint skillId, (int X, int Y) from, double now, int damage)
     {
         (LastAttackMissed, LastAttackCritical) = (false, false);
-        var level = _monsters[i].LevelStats;
-        int evasion = level?.Evasion ?? 0;
+        int evasion = _monsters[i].LevelStats?.Evasion ?? 0;
         if (evasion > 0)
         {
             double units = Distance(from, MonsterCell(i, now)) * UnitsPerCell;
@@ -258,7 +259,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 measure?.Emit("avoid", now, PlayerId, MonsterId(i), new { outcome = "miss", accuracy, evasion, units }, skillId);
                 LastAttackMissed = true;
-                return false;
+                return null;
             }
         }
         double chance = PlayerAttackCriticalChance(skillId, now);
@@ -268,15 +269,25 @@ public sealed partial class InstanceSessionPoe2
             LastAttackCritical = true;
             damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(PlayerAttackCriticalBonus(now)), MidpointRounding.AwayFromZero);
         }
-        int afterCritical = damage;
-        int armour = level?.Armour ?? 0;
-        if (armour > 0 && damage > 0)
-            damage = Math.Max(1, (int)Math.Round(damage * (1 - Poe2CombatRules.ArmourReduction(armour, damage, Poe2CombatRules.MonsterMaxPhysicalReduction)),
-                MidpointRounding.AwayFromZero));
-        measure?.Emit("attack_defence", now, PlayerId, MonsterId(i), new { armour, evasion, critical = LastAttackCritical,
-            chance_percent = chance, roll_percent = critRoll, afterCritical, afterArmour = damage }, skillId);
-        return true;
+        return new(damage, chance, critRoll);
     }
+
+    // What the i-th monster takes of each part of a landed player attack: the physical part less its armour, each other
+    // part less that type's resistance (with the curses and the player's penetration). DamageMonster takes the sum as mitigated.
+    private DamagePoe2 MitigateAttack(int i, uint skillId, AttackRoll roll, DamagePoe2 parts, double now)
+    {
+        int armour = _monsters[i].LevelStats?.Armour ?? 0;
+        double physical = parts.Physical
+            * (1 - Poe2CombatRules.ArmourReduction(armour, parts.Physical, Poe2CombatRules.MonsterMaxPhysicalReduction));
+        measure?.Emit("attack_defence", now, PlayerId, MonsterId(i), new { armour, evasion = _monsters[i].LevelStats?.Evasion ?? 0,
+            critical = LastAttackCritical, chance_percent = roll.CriticalChance, roll_percent = roll.CriticalRoll,
+            afterCritical = roll.Damage, afterArmour = WholeHit(parts.Total - parts.Physical + physical), parts }, skillId);
+        return DamagePoe2.From(t => t == DamageType.Physical ? physical
+            : parts[t] <= 0 ? 0 : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: true));
+    }
+
+    // The whole points of a hit's damage: a hit that deals any deals at least 1.
+    private static int WholeHit(double damage) => damage <= 0 ? 0 : Math.Max(1, (int)Math.Round(damage, MidpointRounding.AwayFromZero));
 
     /// <summary>The player's penetration of a damage type (base_reduce_enemy_*_resistance_%, and the elemental one for
     /// fire, cold and lightning).</summary>
@@ -296,28 +307,27 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // MonsterTakenMore under the rules: per type of the hit, the monster's resistance (its mods and auras, capped) plus
-    // the largest curse lowering of that type (Ã— the curse share), then the player's penetration (not a minion's);
-    // the mean of 1 âˆ’ resistance over the types.
-    private double RulesTakenMore(int i, Poe2SkillKinds.Element elements, double now, bool byPlayer)
+    // MonsterTakenMore under the rules, for a hit known by its elements only: the mean of RulesTaken over its types.
+    private double RulesTakenMore(int i, Poe2SkillKinds.Element elements, double now, bool byPlayer) =>
+        Poe2MonsterModEffects.Types(elements).Average(t => RulesTaken(i, t, now, byPlayer));
+
+    // The factor the i-th monster's resistance leaves of damage of one type: its mods' and auras' resistance (capped) plus the
+    // largest curse lowering of that type (× the curse share), then the player's penetration (not a minion's).
+    private double RulesTaken(int i, Poe2DamageType t, double now, bool byPlayer)
     {
-        var debuffs = DebuffsOn(i, now).ToList();
         double share = MonsterCurseShare(i);
-        return Poe2MonsterModEffects.Types(elements).Average(t =>
-        {
-            int resistance = Poe2MonsterModEffects.Resistance(s => ModAndAuraStat(i, s), t);
-            int lowered = 0;
-            foreach (var d in debuffs)
-                foreach (var (element, value) in d.Resist)
-                    if (Poe2MonsterModEffects.Types(element).Contains(t) && element != Poe2SkillKinds.Element.Physical) lowered = Math.Min(lowered, value);
-            resistance = Math.Max(Poe2CombatRules.ResistanceFloor, resistance + (int)Math.Round(lowered * share, MidpointRounding.AwayFromZero));
-            int afterCurse = resistance;
-            int penetration = byPlayer ? PlayerPenetration(t, now) : 0;
-            if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
-            measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = lowered,
-                curse_share = share, afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });
-            return Poe2CombatRules.ResistFactor(resistance);
-        });
+        int resistance = Poe2MonsterModEffects.Resistance(s => ModAndAuraStat(i, s), t);
+        int lowered = 0;
+        foreach (var d in DebuffsOn(i, now))
+            foreach (var (element, value) in d.Resist)
+                if (Poe2MonsterModEffects.Types(element).Contains(t) && element != Poe2SkillKinds.Element.Physical) lowered = Math.Min(lowered, value);
+        resistance = Math.Max(Poe2CombatRules.ResistanceFloor, resistance + (int)Math.Round(lowered * share, MidpointRounding.AwayFromZero));
+        int afterCurse = resistance;
+        int penetration = byPlayer ? PlayerPenetration(t, now) : 0;
+        if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
+        measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = lowered,
+            curse_share = share, afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });
+        return Poe2CombatRules.ResistFactor(resistance);
     }
 
     // ---- Recovery --------------------------------------------------------------------------------------------------

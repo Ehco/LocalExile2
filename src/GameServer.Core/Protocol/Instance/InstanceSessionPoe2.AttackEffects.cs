@@ -88,14 +88,20 @@ public sealed partial class InstanceSessionPoe2
         var split = new DamagePoe2(damage - total * share, fire * share, cold * share, lightning * share, chaos * share);
         if (use.Modifiers.IsEmpty) return split;
         var supported = use.Modifiers.Apply(split);
-        return supported.Total <= 0 ? split : DamagePoe2.From(t => supported[t] * damage / supported.Total);
+        return supported.Total <= 0 ? split : DamagePoe2.From(t => damage * (supported[t] / supported.Total));
     }
+
+    // Whether the damage over time being applied has met the monster's defences: an attack's under the combat rules, whose
+    // ailments come from the parts the hit left (MitigateAttack), so its ticks do not meet them again.
+    private bool _dotsMitigated;
 
     // Ailments of the attack gem's hit on the i-th monster, using the same damage split as leech.
     private IEnumerable<byte[]> AttackAilments(AttackUse use, int set, int i, DamagePoe2 types, double now)
     {
         var rolled = DamagePoe2.Types.Where(t => types[t] >= 0.5).Select(t => (SpellType(t), (int)Math.Round(types[t]))).ToList();
-        return ApplyHitAilments(use.SkillId, s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, rolled, now, attack: true);
+        _dotsMitigated = CombatRules;
+        try { return ApplyHitAilments(use.SkillId, s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, rolled, now, attack: true); }
+        finally { _dotsMitigated = false; }
     }
 
     private static Poe2DamageType SpellType(DamageType t) => t switch
