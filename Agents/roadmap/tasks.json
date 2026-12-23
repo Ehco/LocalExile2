@@ -626,8 +626,8 @@
     "test": "RewardPickPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · RewardPickPoe2Tests.A_full_backpack_refuses_the_reward_until_a_cell_is_free, A_reopened_dialogue_offers_the_refused_reward_again_and_drops_the_old_choice and A_refused_reward_survives_a_new_login_and_a_paid_one_does_not_come_back passed in the offline suite."
   },
   {
     "id": "QUEST-03",
