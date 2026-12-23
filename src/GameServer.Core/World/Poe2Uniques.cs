@@ -147,7 +147,7 @@ public sealed class Poe2Uniques
 
     /// <summary>A saved unique back (rarity 3 and its name word): the unique the word names, its art, and each saved mod
     /// that is still one of the unique's own with a value per stat (the client stops on an unknown mod or a wrong count);
-    /// null when the word names no unique (the caller keeps the item normal).</summary>
+    /// null when the word names no unique (the session keeps such a record out of its grids and in the save).</summary>
     public Item? Restore(Item baseItem, uint word, IEnumerable<ItemMod> saved, bool identified)
     {
         if (ByWord(word) is not { } unique) return null;

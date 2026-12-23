@@ -63,7 +63,7 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
             // one that fits nowhere (a tab the guild no longer has) is kept aside and saved again, never dropped.
             foreach (var s in saved)
             {
-                if (_itemTypesByHash.GetValueOrDefault(s.TypeHash) is not { } type) { _guildOverflow.Add(s); continue; }
+                if (_itemTypesByHash.GetValueOrDefault(s.TypeHash) is not { } type || IsUnresolvedUnique(s)) { _guildOverflow.Add(s); continue; }
                 var item = Restored(type, s);
                 var tab = GuildTabOf(s.InventoryId, any: true);
                 byte[]? change = tab?.Restore(item, type.Width, type.Height, s.X, s.Y) ?? tab?.Add(item, type.Width, type.Height, 1)
