@@ -294,8 +294,8 @@
     "test": "JewelSocketsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "JewelSocketsPoe2TestsAugments pairs one rune with a unique, an ordinary and a Bejewelled host under allowing, refusing and missing crafting data, and reloads each result."
   },
   {
     "id": "ITEM-07",
