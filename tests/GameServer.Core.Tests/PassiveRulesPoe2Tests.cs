@@ -6,7 +6,7 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>Wave 101: the passive tree's weapon set nodes, the client's point rules and connections, the ascendancy,
-/// the other trees' choose / confirm and the passives' increased damage (PORTING-POE2.md, wave 101).</summary>
+/// and the passives' increased damage (PORTING-POE2.md, wave 101).</summary>
 public class PassiveRulesPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -519,20 +519,12 @@ public class PassiveRulesPoe2Tests
     }
 
     [Fact]
-    public void The_other_trees_choose_and_confirm_are_read()
+    public void The_ascendancy_choice_and_the_class_byte_are_read()
     {
-        Assert.Equal(((ushort)0x1234, (ushort)0x66b9, false), InstancePassivesPoe2.ReadChoose(Convert.FromHexString("0046001234" + "66B9")));
-        Assert.Equal(((ushort)0x1234, (ushort)0, true), InstancePassivesPoe2.ReadChoose(Convert.FromHexString("0361001234" + "0000")));
-        Assert.Equal(((ushort)0x1234, false), InstancePassivesPoe2.ReadConfirm(Convert.FromHexString("0047001234")));
-        Assert.Equal(((ushort)0x1234, true), InstancePassivesPoe2.ReadConfirm(Convert.FromHexString("0362001234")));
-        Assert.Null(InstancePassivesPoe2.ReadChoose(Convert.FromHexString("0047001234")));
         Assert.Equal((byte)3, InstancePassivesPoe2.ReadAscendancyChoice(Convert.FromHexString("00410003")));
         Assert.Null(InstancePassivesPoe2.ReadAscendancyChoice(Convert.FromHexString("004100")));
         Assert.Equal(0x26, InstancePassivesPoe2.ClassByte(6, 1));
         Assert.Equal(7, new InstancePassivesPoe2.Allocate(1, 7, 0, 0).WeaponSet);
-
-        var session = InWorld(1);
-        Assert.Empty(session.Handle(Convert.FromHexString("0361001234" + "0000"), 0));
     }
 
     [Fact]

@@ -1921,9 +1921,9 @@ stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
 - **C→S** (sender `0x1409ac830`): `0x3c` allocate, 9 bytes: u8 route, u16 BE
   node, u8, u16 BE chosen node or 0, u8 (`003C 00 0F60 00 0000 00`, `003C 00
   3455 00 66B9 00`), one per node of the path, sent on Apply; `0x3e` refund,
-  6 bytes: u8 route, u16 BE node, u8; `0x48` refund all, 3 bytes. `0x46` /
-  `0x47` (`0x360` / `0x361`, 7 and 5 bytes) are built by the same screen and
-  not mapped. The client checks the connection itself; the server checks the
+  6 bytes: u8 route, u16 BE node, u8; `0x3f` refund all, 3 bytes. `0x46` /
+  `0x47` / `0x48` and `0x361` / `0x362` are the Atlas and Genesis trees'
+  (BUILD-07, below wave 101). The client checks the connection itself; the server checks the
   points, keeps the node with its choice and sends the whole tree again (the
   client undoes a click the tree comes back without). A node the server
   already has costs no point when asked for again (the client re-sends what it
@@ -1950,7 +1950,7 @@ stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
   `0x1409e3500(out, state, node, panel, flag)` (u32 cost, u8 affordable)
   queues a refund only while the gold covers it. The Gateway sends `0x2db`
   after the tree on entering (`Game_POE2_GOLD`, the same at each entry, not
-  saved) and again after each refund; a refund (`0x3e`) or refund all (`0x48`)
+  saved) and again after each refund; a refund (`0x3e`) or refund all (`0x3f`)
   costs the level's price per node and is refused whole (tree and gold sent
   back unchanged) when the gold is short.
 
@@ -4785,8 +4785,8 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
 2. *`0x46` / `0x47` and wire `0x364` / `0x365`* (code `0x361` / `0x362`). The same loop switches on the screen's mode
    `[+0x2f0]`: mode 1 sends `0x46` / `0x47` to the `[+0x1b0]` connection (route `+0x3a54`), mode 2 sends wire `0x364` /
    `0x365` to the instance (route `+0x181`). Choose = u8 route, u16 BE node, u16 BE chosen option or 0; Confirm = u8
-   route, u16 BE node. The character tree is mode 0, so both come from another tree screen; which one is mode 1 or 2
-   (the Atlas, a league tree) is open (callers `0x14099a820` ← `0x1404c4390`, `0x1409967f0`, `0x140996dc0` ←
+   route, u16 BE node. The character tree is mode 0; mode 1 is the Atlas and mode 2 the Genesis Tree, and "Confirm" is
+   a refund ("The Atlas and Genesis trees' requests", below) (callers `0x14099a820` ← `0x1404c4390`, `0x1409967f0`, `0x140996dc0` ←
    `0x140d068b0`, the AscendancySelectorWindow, not followed to the end).
 3. *`0x3a` +0xaa is the ascendancy points*, not refund points: `0x141eac700` compares the ascendancy nodes (`+0x2dc` −
    `+0x2e8` − `+0x2e4`) with `+0x2d8`, which `0x3a`'s second u16 fills. PoE2 has no refund points.
@@ -4858,8 +4858,70 @@ count; the sheet follows a weapon swap. A path of several nodes in one Apply log
 order is assumed to be path order). Refund, once the click goes through (wave 28): a leaf against a middle node. With
 `Game_POE2_ASCENDANCY=1` and `AscendancyPoints1`: `/ascendancy Titan` shows Titan's subtree with 2 points, an
 ascendancy node allocates, and whether the character panel or portrait needs the Player component's class byte (still
-the plain row). Whether anything sends `0x41` or wire `0x364` / `0x365` ("passives: other tree" in the log), and from
-which screen.
+the plain row). Whether anything sends `0x41`, and from which screen.
+
+### The Atlas and Genesis trees' requests (BUILD-07)
+
+Static, on Steam build 27491293 (1.0); nothing here was seen live. It names what wave 101 left open as "the other trees'
+Choose / Confirm". The second one is a refund: the confirmation is the Apply button, which sends both kinds.
+
+**Which tree.** The passive tree screen shows three trees and takes the kind from the second byte of the tree's graph file
+(`.psg`), which it keeps as the first int of the loaded graph (`[screen+0x2f8]`). The apply loop `0x140afc2b0` (`0x1409a5390`
+before) picks the message by it:
+
+| Kind | Graph (`PassiveSkillTrees`) | Allocate, code → 1.0 wire | Refund | Reset | Sent to |
+|---|---|---|---|---|---|
+| 0 | Default, Royale: the character's tree | `0x3c` → `0x41` | `0x3e` → `0x43` | `0x3f` → `0x44` | the character's connection `[+0x1a8]`, route `+0x181` |
+| 1 | Atlas, EndgameMap, EndgameMapStandard | `0x46` → `0x4b` | `0x47` → `0x4c` | `0x48` → `0x4d` | the connection of the object at `[+0x1b0]`, route its `+0x3c5c` |
+| 2 | BrequelTree: the Genesis Tree | `0x361` → `0x391` | `0x362` → `0x392` | none found | the character's connection |
+
+- Allocate is u8 route, u16 BE node, u16 BE option or 0; refund is u8 route, u16 BE node; reset is u8 route.
+- The two EndgameMap graphs have kind 1 but no root node. The loop does not tell them from the Atlas tree.
+- **The reset** is the screen's "reset all" button. Its two callers (`0x140bbf6a0`, `0x140bbf770`) switch on the open tab:
+  the character's sends `0x44` (`0x1424f7f10`), the Atlas's `0x4d` (`0x140b58400`), any other nothing. Each goes out only
+  after the server granted the reset: bit 0 of the flags in `0x3a` (`+0xb0`), or in the Atlas's `0x48` (`+0x7c`). This server
+  grants neither. It read code `0x48` as the character's until now, so an Atlas reset would have cleared the character's
+  tree and charged its gold.
+
+**Pending and confirmed.** What the player clicks is the client's alone until it is applied: a list at `[screen+0x3f8]`
+(32 bytes an entry: node, option, weapon set `+0x18`, allocate or refund `+0x19`).
+
+| Player's action | Client | Sent |
+|---|---|---|
+| Select: click a node (`0x140b05c40`) | adds an entry, after checking the points and the path | nothing |
+| Replace: click a pending node again, or pick another option | takes the entry out; adds the new one unless it is what the server confirmed already | nothing |
+| Cancel (`0x140afcc90`) | restores the nodes and clears the list | nothing |
+| Confirm: Apply | puts the entries in an order that keeps each allocation connected (`0x140b0b3f0`), sends them, clears the list | one allocate or refund for each entry |
+| Ctrl + click with nothing pending | adds the entry and applies it at once | one request |
+
+So every request that arrives is confirmed, and a node that was cancelled or replaced never arrives. While the
+character's reset is granted, Ctrl + click waits for Apply too.
+
+**What must survive a reload.** On entering, the client knows of these trees what the server's messages say:
+
+| Tree | 1.0 wire | Fields after the route byte | Kept at |
+|---|---|---|---|
+| Atlas | `0x48` | u32 points of the main tree, 6 × u32 points by `AtlasPassiveSkillSubtrees` row, a set of ids (u16 n × (u8 block, u64)), u8 flags (bit 0 the reset, bit 1 no lists follow), u16 n × raw u16 nodes, u8 n × raw u32 | `[[+0x1b0]+0x3ca8]` |
+| Genesis | `0x390` | 5 × u32 points by `BrequelPassiveSubtrees` row (Currency, Rings, Amulets, Belts, Breachstones), 5 × u32 unlock progress by the same row, u8 no lists follow, u8 n × raw u16 nodes, u8 n × raw u32 | `[[+0x1b0]+0x3cb8]` |
+
+- To save, for each tree: the allocated nodes (graph ids of that tree's own graph, so apart from the character's), the
+  points earned (the main and the six of the Atlas, the five of the Genesis Tree), the Genesis Tree's five unlock
+  numbers (a node with a threshold opens once its branch's number reaches it, `0x1422b0950`) and the Atlas's id set. The
+  client counts the points spent from the nodes. The u32 list has the shape of the character's choices (node, option `<< 16`);
+  with 1.0's graphs, where neither tree has a multiple choice node, it stays empty.
+- Nothing pending is to be saved.
+- `0x49` adds or removes one id of the Atlas's set (u32 id, a flag); `0x4a` resets other fields of the same object.
+
+**On this server** both trees' requests are read (`ReadOtherTree`), logged as "Atlas tree: allocate node 100 (not kept)" and
+dropped. No answer goes back, and the character's nodes, points, gold and save stay as they were. The nodes' numbers may be
+the same as the character's, so they must never reach its handlers. Tests: `PassiveRulesPoe2TestsOtherTrees`.
+
+**Unresolved.**
+- An option other than 0 on either tree. The log marks it.
+- Whom the object at `[+0x1b0]` belongs to: the character, or the account's league. That decides where a save goes.
+- What raises the Genesis Tree's unlock numbers, what the Atlas's ids (1 to 5,028) stand for, and what `0x4a` carries.
+- What the server answers to a request, and whether the reset costs anything. The character's still costs the price of
+  every node here, which is our choice from wave 28; the client's text calls it a one-time grant.
 
 ## Wave 47 — the camp stash (2026-11-29)
 

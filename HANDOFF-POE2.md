@@ -152,7 +152,7 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   the client's primed thresholds (10/30/40/50 %) are what the code's 40/50/60/70 % should be. With
   `Game_POE2_PLAYER_AILMENTS=1`: the ailment buffs on the HUD from Grave Skeleton casters and Rusted Soldier archers; a
   charm moved into the flask bar.
-- Wave 93: which tree action sends wire `0x364` / `0x365`; no "not framed" line after it.
+- Wave 93: a node applied on the Genesis Tree logs "passives: Genesis tree: ..."; no "not framed" line after it.
 - Wave 94 (`Game_POE2_MTX_DRAW=1` for the Gateway and Auth): a body armour skin, a weapon effect, attachments, a pet
   that follows, footprints, the character screen.
 - Wave 95: flask charges per kill (half a charge per normal kill, 2 magic, 10 rare); Seething at low life; with
@@ -170,8 +170,7 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   `MapUberBoss_CopperCitadel 1` against `MapCrypt 1` (no shrine draw), `G4_1_1 1` (ShipPlugin's sub-area).
 - Wave 101 (`Game_POE2_PASSIVE_RULES=1`): `0x3c` byte 5 on set I / II nodes, the node kept on its set, "Weapon Set"
   points, the sheet following a swap, a multi-node Apply not refused; with `Game_POE2_ASCENDANCY=1` and
-  `AscendancyPoints1`, `/ascendancy Titan` and an ascendancy node; whether anything sends `0x41` or wire `0x364` /
-  `0x365`.
+  `AscendancyPoints1`, `/ascendancy Titan` and an ascendancy node; whether anything sends `0x41`.
 - Wave 102: Renly's TheMiller (option 1, one Uncut Skill Gem) and TheOutcast's charms (Finn, option 17) open `0xa8` on
   the `0x600` grid; whether the pick is `0xa9` (dragging the choice into the inventory) or `0xad` and whether the
   emptied grid closes the window. With

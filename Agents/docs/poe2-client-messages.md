@@ -42,7 +42,7 @@ sizes paired in order with this page's. "Supported" are the ids the server sends
 
 - The passive tree's apply loop on 1.0 (`0x140afc2b0`) sends wire `0x4b` / `0x4c` and `0x391` / `0x392`, the same two modes
   as `0x46` / `0x47` and `0x361` / `0x362` before.
-- The old map read `0x391` (choose, 7 bytes) as `0x362` (confirm, 5 bytes), did not frame `0x38f`, `0x392` and `0x39f`, and
+- The old map read `0x391` (allocate, 7 bytes) as `0x362` (refund, 5 bytes), did not frame `0x38f`, `0x392` and `0x39f`, and
   sent the mystery box's prize as `0x25e`, which the client only sends.
 - An uncertain id keeps the shift of the range below it. Pin it before using it.
 
@@ -148,9 +148,9 @@ code ID because its wire ID already means something else on the older client.
 | `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2; the last byte is the override flag, no weapon set byte (wave 101) | `0x1409a5390` |  | Handled (wave 28) |
 | `0x40` | `0x40` | - | writer: `2 1 1` | `0x1421221a0` |  | Not handled (catalogued, not seen live) |
 | `0x41` | `0x41` | AscendancyChoice | u8 route, u8 the Ascendancy row (row pointer / 165; by the string "AscendancyChoiceResponse", class `0x14339fd58`); a row with a BaseAscendancy goes another way (`0x1421221a0`) | `0x140d0bfd0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` (wave 101, not seen live) |
-| `0x46` | `0x46` | ChoosePassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, sent to the `[+0x1b0]` connection (route `+0x3a54`), not the character tree (wave 101) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
-| `0x47` | `0x47` | ConfirmPassive | u8 route, u16 BE node; mode 1 as `0x46` (wave 101) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
-| `0x48` | `0x48` | RefundAllPassives | u8 route | `0x1409d3ac0` |  | Handled (wave 28) |
+| `0x46` | `0x46` | AllocateAtlasPassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, the Atlas tree, sent to the `[+0x1b0]` connection (route `+0x3a54`) (BUILD-07) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
+| `0x47` | `0x47` | RefundAtlasPassive | u8 route, u16 BE node; mode 1 as `0x46`, a refund (BUILD-07) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
+| `0x48` | `0x48` | ResetAtlasPassives | u8 route; on 1.0 (wire `0x4d`, `0x140b58400`) sent to the `[+0x1b0]` connection from the Atlas tab. The character's reset is code `0x3f` (1.0 wire `0x44`, `0x1424f7f10`), not in this table (BUILD-07) | `0x1409d3ac0` |  | Read and logged; `0x3f` handled (BUILD-07) |
 | `0x4b` | `0x4b` | - | writer: `2 1 2` | `0x140c4a350` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x4c` | `0x4c` | - | writer: `2 1 1` | `0x140c16150` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x55` | `0x55` | - | writer (slot 1 `0x141f57aa0`): `2 1 c142cc9f00 4 4 c142cc9f00 1 1 1` | `0x14211ec70` |  | Not handled (catalogued, not seen live) |
@@ -411,8 +411,8 @@ code ID because its wire ID already means something else on the older client.
 | `0x35b` | `0x35e` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9362` (+3) |  | Not handled (wave 105) |
 | `0x35f` | `0x362` | ShopEventLog | u8 route, u16 BE n, n event bytes (the shop's buttons append one byte each; event `0x28` sends; writer slot 1 `0x141f56bd0`) | `0x1406f57b0` | 3 | Ignored (wave 108: framed; the builder waits for nothing) |
 | `0x360` | `0x363` | - | no C→S builder on this build (wave 93) | - |  | Not framed |
-| `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
-| `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x361` | `0x364` | AllocateGenesisPassive | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, the Genesis Tree, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x362` | `0x365` | RefundGenesisPassive | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2, a refund) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
@@ -642,15 +642,9 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
 
 ## Open points
 
-- **The passive tree's second Choose and Confirm** (settled statically in wave 93).
-  - The tree screen's apply loop `0x1409a5390` sends wire `0x364` with the class of `0x46` (vtable `0x1434fc540`,
-    7 bytes) and wire `0x365` with the class of `0x47` (vtable `0x1434fb5e8`, 5 bytes), to the instance with the route
-    byte `+0x181`.
-  - They are code `0x361` / `0x362` (`InstancePassivesPoe2.ChooseAltId` / `ConfirmAltId`), now framed at 7 and 5
-    bytes. Wire `0x363` has no C→S builder.
-  - Wave 101: the two u16 are the node and its chosen option (or 0), as in `0x46`. Still to see live: which tree
-    screen is mode 2, and mode 1 (`0x46` / `0x47` on the `[+0x1b0]` connection); the ascendancy selector's opening
-    message for `0x41`.
+- **The Atlas and Genesis trees' requests** (`0x46`–`0x48`, `0x361` / `0x362`; mapped statically in BUILD-07,
+  PORTING-POE2.md). Still to see live: any of them, what the server answers, and whether the Atlas belongs to the
+  character or to the account's league. The ascendancy selector's opening message for `0x41` is open too.
 - **The leave report (`0x355`).** Framed whole since wave 108 (u16 n, then u16 6 and 0x360 bytes); its contents are
   not read. Read struct `0x1411ece60` to learn what it carries; its size suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind

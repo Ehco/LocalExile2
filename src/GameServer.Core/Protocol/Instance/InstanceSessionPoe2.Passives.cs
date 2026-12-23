@@ -28,8 +28,8 @@ public sealed partial class InstanceSessionPoe2
     // The passive stat keys last sent, so a stat that goes away (a refund, a weapon swap) is sent as 0.
     private readonly HashSet<uint> _sentPassiveKeys = [];
 
-    /// <summary>Lines about the passive messages the server only reads (the other trees' 0x46 / 0x47, an ascendancy
-    /// choice refused), for the Gateway's log.</summary>
+    /// <summary>Lines about the passive messages the server only reads (the Atlas and Genesis trees' requests, an
+    /// ascendancy choice refused), for the Gateway's log.</summary>
     public Action<string>? PassiveLog { get; set; }
 
     /// <summary>The allocations as the character record keeps them (<see cref="Poe2Passives.Encode"/>), with the wave 101
@@ -251,7 +251,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> RefundPassive(ushort node) =>
         _passives.ContainsKey(node) ? RefundPassives([node]) : [PassivesMessage()];
 
-    // Câ†’S 0x48: every node at once, at the same price each.
+    // Câ†’S 0x3f: every node at once, at the same price each.
     private IReadOnlyList<byte[]> RefundAllPassives() =>
         _passives.Count == 0 ? [PassivesMessage()] : RefundPassives([.. _passives.Keys]);
 
@@ -280,14 +280,10 @@ public sealed partial class InstanceSessionPoe2
     // other message.
     private IReadOnlyList<byte[]>? HandlePassiveExtras(ReadOnlySpan<byte> message)
     {
-        if (InstancePassivesPoe2.ReadChoose(message) is { } choose)
+        // The "choose" is an allocate and the "confirm" a refund, on the Atlas or the Genesis tree.
+        if (InstancePassivesPoe2.ReadOtherTree(message) is { } other)
         {
-            PassiveLog?.Invoke($"other tree choose: node {choose.Node} option {choose.Choice}{(choose.Alternative ? " (0x364)" : " (0x46)")}");
-            return [];
-        }
-        if (InstancePassivesPoe2.ReadConfirm(message) is { } confirm)
-        {
-            PassiveLog?.Invoke($"other tree confirm: node {confirm.Node}{(confirm.Alternative ? " (0x365)" : " (0x47)")}");
+            LogOtherTree(other);
             return [];
         }
         if (InstancePassivesPoe2.ReadAscendancyChoice(message) is byte row) return ChooseAscendancy(_passiveTree.AscendancyAt(row), $"row {row}");
@@ -295,6 +291,20 @@ public sealed partial class InstanceSessionPoe2
             && (line.Equals("/ascendancy", StringComparison.OrdinalIgnoreCase) || line.StartsWith("/ascendancy ", StringComparison.OrdinalIgnoreCase)))
             return AscendancyCommand(line["/ascendancy".Length..].Trim());
         return null;
+    }
+
+    // The server keeps no Atlas or Genesis tree: the request is confirmed on the client and lost here. Its node is one of
+    // another graph, so it must not reach the character's nodes, points or gold, whatever number it carries.
+    private void LogOtherTree(InstancePassivesPoe2.OtherTreeRequest request)
+    {
+        string what = request.Action switch
+        {
+            InstancePassivesPoe2.OtherTreeAction.Allocate => $"allocate node {request.Node}",
+            InstancePassivesPoe2.OtherTreeAction.Refund => $"refund node {request.Node}",
+            _ => "refund all",
+        };
+        PassiveLog?.Invoke($"{request.Tree} tree: {what} (not kept)"
+            + (request.Resolved ? "" : $", option {request.Option} unresolved"));
     }
 
     // /ascendancy [name | 1-3]: a test aid for the choice the trials' altar would offer (its window is never opened).

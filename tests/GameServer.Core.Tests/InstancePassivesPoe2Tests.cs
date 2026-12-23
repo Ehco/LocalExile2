@@ -31,7 +31,7 @@ public class InstancePassivesPoe2Tests
 
     static byte[] Refund(ushort node) => new LoginWriter().U16(InstancePassivesPoe2.RefundId).U8(0).U16(node).U8(0).ToArray();
 
-    static readonly byte[] RefundAll = Convert.FromHexString("004800");
+    static readonly byte[] RefundAll = Convert.FromHexString("003F00");
 
     // A level 1 Warrior in the world with the quest points and gold given, saving its allocations into saved.
     static InstanceSessionPoe2 InWorld(ushort questPoints, List<IReadOnlyCollection<int>>? saved = null, IEnumerable<int>? passives = null,
@@ -88,7 +88,7 @@ public class InstancePassivesPoe2Tests
         Assert.Equal((MeleeDamage, (byte)0), InstancePassivesPoe2.ReadRefund(Refund(MeleeDamage)));
         Assert.Null(InstancePassivesPoe2.ReadRefund(Allocate(MeleeDamage)));
         Assert.True(InstancePassivesPoe2.IsRefundAll(RefundAll));
-        Assert.False(InstancePassivesPoe2.IsRefundAll(Convert.FromHexString("004700")));
+        Assert.False(InstancePassivesPoe2.IsRefundAll(Convert.FromHexString("004800")));   // the Atlas tree's
     }
 
     [Fact]
