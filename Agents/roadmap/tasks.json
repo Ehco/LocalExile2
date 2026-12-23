@@ -118,8 +118,8 @@
     "test": "ItemSafetyPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "With the bag and cursor filled while a flask and nine scrolls are on offer, cancel, goodbye and a disconnect each keep every item once in the save, through another move and another sale, and the items return with their quantities and quality once cells are free. Gold is unchanged. One defect fixed: a stack on offer returned only to a free cell, not onto a stack with room."
   },
   {
     "id": "SAVE-07",
