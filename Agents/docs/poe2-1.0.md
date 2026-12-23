@@ -258,6 +258,14 @@ These are server checks. Separate live checks on Steam build 27491293 covered lo
 Clearfell Encampment, movement and sword combat.
 The full route and quest progression still need live verification.
 
+## Waystone recovery
+
+With the optional endgame enabled, `/atlas run <node>` prepares the layout and monsters before spending the waystone.
+If generation fails or the entrance cannot reach every required target, the player stays in the hub with the waystone
+and any earlier portals intact. Retry the command for a fresh seed. A successful run reuses the checked layout and
+monsters on re-entry. The [server tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) use synthetic encounters
+and check four-direction walk-grid connectivity. Live map traversal still needs verification.
+
 ## Before a playable release
 
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
