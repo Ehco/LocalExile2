@@ -3864,6 +3864,15 @@ Static work on Steam build 26744644; nothing here has been tried live. Code: `Po
   burns monsters within `infernal_familiar_minion_burn_radius` (25 units) for 20 % of its life per second.
   The minions' own command skills (the Arsonist's detonation, the Reaver's enrage, the Brute's warcry, the Frost Mage's
   shield, the Storm Mage's strike, the Sniper's gas arrow) are not done.
+- **The supports of a summoning skill** (SKILL-10; 1.0 data, build 27491293, not seen live) go onto its own minions as
+  they are summoned: more or less maximum life, damage dealt and damage taken (`MinionLifeMore`, `MinionDamageMore`,
+  `MinionDamageTakenMore`). Each is once on top of the offerings. The client's texts say "Minions from Supported Skills
+  deal / take / have X% more …" without naming a kind of damage, so the hound's burn has it too; the Cleric's heal does
+  not. In the data these are Feeding Frenzy I / II and Meat Shield I / II, and for life Loyalty and Romira's Requital,
+  which only take companions: no skill served so far is one. A minion keeps what it was summoned with; a support put in
+  or taken out counts from the next summoning (ours: what the real server does was not found). The variety's definition
+  is shared by every skill and stays as it is; only the minion's own copy has the other life. Supports that change the
+  minions' own attacks through the skill's minion types (Fire Attunement, Brutality) still do nothing for them.
 - **Raging Spirits** (persistent): a fire spell gem the player uses (tags fire and spell, not minion) summons
   `skill_raging_spirits_max_per_action` (2) spirits for 5 s, at most 10; the monsters do not go for them.
 - **Offerings** impale the skeleton nearest the aim (it dies and, persistent, comes back): Bone Offering, every minion
@@ -4360,8 +4369,9 @@ Destruction on Rolling Slam (refused); Rapid Attacks I: the slams come faster an
 up; an Uncut Support Gem (Level 1) offers only level-1 supports in the gem window.
 
 Not done: the projectile, chain, pierce, fork, ailment and duration values are computed but the skills that use them
-are K1–K3's; cooldowns (Hourglass, Expanse) are not enforced; the minion modifiers are not applied to the minions; the
-supports' granted buffs (Ice Bite, Innervate, Arcane Surge) and triggers.
+are K1–K3's; cooldowns (Hourglass, Expanse) are not enforced; of the minion modifiers, the added gem level (the others are
+applied since SKILL-10, "The supports of a summoning skill" in wave 64); the supports' granted buffs (Ice Bite, Innervate,
+Arcane Surge) and triggers.
 
 ## Wave 61 — the skill engine: a behaviour per skill, buffs on the wire (2026-11-29)
 

@@ -8,8 +8,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// the Spirit they reserve): their minions stay, come back after minion_base_resummon_time_ms when they die, and a use of
 /// the skill commands them at the monster nearest the aim; Raging Spirits summons short-lived spirits when the player
 /// casts a fire spell; the offerings impale a skeleton for a buff; Detonate Dead explodes a corpse. A minion's level is
-/// its gem's (MinionGemLevelScaling), its life, damage and attack its variety's, as Unearth's. The minion fights with
-/// the monster combat of InstanceSessionPoe2.Minions.cs (a ranged one from its MaximumAttackDistance).
+/// its gem's (MinionGemLevelScaling), its life, damage and attack its variety's, as Unearth's, with its own skill's
+/// supports. The minion fights with the monster combat of InstanceSessionPoe2.Minions.cs (a ranged one from its
+/// MaximumAttackDistance).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -284,7 +285,8 @@ public sealed partial class InstanceSessionPoe2
         return p;
     }
 
-    // A minion's hit on a monster: its elements, its offering's damage and the monster's curses (InstanceSessionPoe2.Curses.cs).
+    // A minion's hit on a monster: its elements, its supports' and offering's damage and the monster's curses
+    // (InstanceSessionPoe2.Curses.cs).
     private IEnumerable<byte[]> MinionDamagesMonster(Minion m, int i, int damage, double now) =>
         HitWith(m.Elements, m, () => DamageMonster(i, Math.Max(1, (int)Math.Round(damage * MinionDamageMore(m, now), MidpointRounding.AwayFromZero)), now));
 
@@ -355,7 +357,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The Infernal Hound burns the monsters near it: infernal_familiar_minion_burns_for_%_max_life (20) of its maximum
-    // life per second, within infernal_familiar_minion_burn_radius (25 units), in HoundBurnSeconds ticks.
+    // life per second, within infernal_familiar_minion_burn_radius (25 units), in HoundBurnSeconds ticks; its supports'
+    // damage counts for the burn too ("Minions from Supported Skills deal X% more Damage", of any kind).
     private IEnumerable<byte[]> HoundTick(double now)
     {
         if (now < _nextHoundBurn) yield break;
@@ -364,7 +367,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (SkillKind(hound.SkillId) is not { Gem.Effect.Id: "SummonInfernalHoundPlayer" } kind) continue;
             double radius = AreaCells(kind.Combat.Stat("infernal_familiar_minion_burn_radius", 25)) + AreaSlack;
-            int damage = (int)Math.Max(1, Math.Round(hound.MaximumLife * kind.Combat.Stat("infernal_familiar_minion_burns_for_%_max_life", 20) / 100.0 * HoundBurnSeconds));
+            int damage = (int)Math.Max(1, Math.Round(hound.MaximumLife * kind.Combat.Stat("infernal_familiar_minion_burns_for_%_max_life", 20) / 100.0
+                * HoundBurnSeconds * hound.DamageMore));
             var at = MinionCell(hound, now);
             for (int i = 0; i < _monsters.Count; i++)
             {
@@ -432,9 +436,10 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<Offering> OfferingsOn(Minion m, double now) =>
         _offerings.Where(o => now < o.Until && (double.IsPositiveInfinity(o.Radius) || Distance(MinionCell(m, now), o.Centre) <= o.Radius));
 
-    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.DamageMore);
+    // Its skill's supports and the offerings on it, each once.
+    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore);
     private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore);
-    private double MinionTakenMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.TakenMore);
+    private double MinionTakenMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageTakenMore, (a, o) => a * o.TakenMore);
 
     /// <summary>Soul Offering's more spell damage for the player's spells while it lasts (1 without it).</summary>
     public double PlayerSpellDamageMore(double now) { lock (_lock) return _offerings.Where(o => now < o.Until).Aggregate(1.0, (a, o) => a * o.SpellMore); }
