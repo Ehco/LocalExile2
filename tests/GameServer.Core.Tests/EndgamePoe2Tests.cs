@@ -266,6 +266,68 @@ public class EndgamePoe2Tests : IDisposable
         Assert.True(Poe2Endgame.OpenOf("Exile")!.Completed);
     }
 
+    [Fact]
+    public void A_slow_preparation_cannot_replace_the_run_that_opened_while_it_was_generating()
+    {
+        var state = Poe2Endgame.StateOf("Exile")!;
+        int node = state.Runnable[0].Id;
+        Poe2Endgame.OpenMap? replacement = null;
+        var result = Poe2Endgame.Activate("Exile", node, new(1, 65), _ =>
+        {
+            replacement = Poe2Endgame.Activate("Exile", node, new(2, 66)).Map;
+            var rare = new Poe2Monster("Rare", 1, 65, new MonsterObjectPoe2(0, 0, 1, MonsterObjectPoe2.BaseComponents)
+                { Rarity = MonsterRarity.Rare });
+            return new([1], 1, 1, (0, 0), [rare]);
+        }, commitCost: () => throw new InvalidOperationException("Stale preparation attempted to charge a waystone."));
+        Assert.Null(result.Map);
+        Assert.Contains("changed during preparation", result.Why);
+        Assert.NotNull(replacement);
+        Assert.Same(replacement, Poe2Endgame.OpenOf("Exile"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Only_an_acknowledged_waystone_debit_can_publish_a_replacement(bool accepted)
+    {
+        var state = Poe2Endgame.StateOf("Exile")!;
+        int node = state.Runnable[0].Id;
+        var previous = Poe2Endgame.Activate("Exile", node, new(1, 65)).Map!;
+        int writes = 0;
+        var unknown = new SavedItem(1, 3, 3, 0x12345678, 1);
+        var hub = Session(Hub, flags: ["EndGameAvailable"],
+            items: [new SavedItem(1, 0, 0, Waystone.Hash, 1, ItemLevel: 62),
+                    new SavedItem(1, 1, 0, Waystone.Hash, 1, ItemLevel: 63), unknown],
+            onItems: _ => Assert.Fail("The confirmed debit must not be queued a second time."),
+            commitCost: saved =>
+            {
+                writes++;
+                Assert.Same(previous, Poe2Endgame.OpenOf("Exile"));
+                Assert.Equal(63, Assert.Single(saved, s => s.TypeHash == Waystone.Hash).ItemLevel);
+                Assert.Contains(unknown, saved);
+                return accepted;
+            });
+        var original = hub.MainInventory.ToArray();
+        var messages = hub.Handle(Chat($"/atlas run {node}"), 1);
+        Assert.Equal(1, writes);
+        Assert.True(state.CanRun(node));
+        if (accepted)
+        {
+            Assert.NotSame(previous.Run, hub.EnteringMap!.Run);
+            Assert.Equal(Poe2Endgame.Portals - 1, Poe2Endgame.OpenOf("Exile")!.PortalsLeft);
+            Assert.Equal(63, Assert.Single(hub.MainInventory).Item.ItemLevel);
+        }
+        else
+        {
+            Assert.Same(previous, Poe2Endgame.OpenOf("Exile"));
+            Assert.Null(hub.EnteringMap);
+            Assert.Null(hub.LeavingTo);
+            Assert.Equal(original, hub.MainInventory);
+            Assert.Equal(InstanceShopPoe2.ChatLine("Waystone save unconfirmed. Reconnect to check your inventory."),
+                Assert.Single(messages));
+        }
+    }
+
     static byte[] Chat(string text) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();
 
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
@@ -273,13 +335,13 @@ public class EndgamePoe2Tests : IDisposable
     static InstanceSessionPoe2 Session(Poe2Areas.Area area, IEnumerable<string>? flags = null, bool on = true,
         IEnumerable<SavedItem>? items = null, IReadOnlyList<Poe2Monster>? monsters = null, Poe2Waystones.MapRun? run = null,
         Action<SavedAtlasPoe2>? onAtlas = null, Func<Poe2Endgame.OpenMap, Poe2MapEncounter?>? prepare = null,
-        Action<IReadOnlyList<SavedItem>>? onItems = null)
+        Action<IReadOnlyList<SavedItem>>? onItems = null, Func<IReadOnlyList<SavedItem>, bool>? commitCost = null)
     {
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: [.. WarriorSkills]);
         var session = new InstanceSessionPoe2(player, walkSpeed: 10, questFlags: flags, quests: Poe2Quests.Empty, area: area,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Waystone.Id] = Waystone }, items: items, monsters: monsters,
             random: new Random(1), onItems: onItems)
-        { EndgameOn = on, EndgameCharacter = "Exile", MapRun = run, OnAtlas = onAtlas, PrepareMap = prepare };
+        { EndgameOn = on, EndgameCharacter = "Exile", MapRun = run, OnAtlas = onAtlas, PrepareMap = prepare, CommitWaystone = commitCost };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }

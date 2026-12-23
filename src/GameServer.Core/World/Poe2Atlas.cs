@@ -110,6 +110,8 @@ public static class Poe2Atlas
     /// revealed when it links to a completed one; only a revealed node that is not completed can be run.</summary>
     public sealed class State
     {
+        internal object Gate { get; } = new();
+
         public State(Layout layout, IEnumerable<int>? completed = null)
         {
             Layout = layout;

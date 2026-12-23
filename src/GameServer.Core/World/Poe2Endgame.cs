@@ -92,9 +92,10 @@ public static class Poe2Endgame
     /// <summary>Opens node <paramref name="node"/> of the character's Atlas with a waystone's run (replacing a map opened
     /// before), or null with the reason when the node cannot be run.</summary>
     public static (OpenMap? Map, string? Why) Activate(string character, int node, Poe2Waystones.MapRun run,
-        Func<OpenMap, Poe2MapEncounter?>? prepare = null)
+        Func<OpenMap, Poe2MapEncounter?>? prepare = null, Func<bool>? commitCost = null)
     {
         if (StateOf(character) is not { } state) return (null, "the Atlas is not loaded");
+        var previous = OpenOf(character);
         if (state.Layout.At(node) is not { } n) return (null, $"no node {node}");
         if (!state.CanRun(node)) return (null, state.IsCompleted(node) ? $"node {node} is completed" : $"node {node} is not revealed");
         if (Poe2Areas.ById(n.Area) is not { Town: false } area) return (null, $"{n.Area} is not a served map");
@@ -106,8 +107,16 @@ public static class Poe2Endgame
             if (encounter.Failure(n.Area) is { } why) return (null, why);
             map = map with { Encounter = encounter };
         }
-        Open[character] = map;
-        return (map, null);
+        lock (state.Gate)
+        {
+            // Do not hold the progress lock during generation, or let a late roll replace a newer run.
+            if (!ReferenceEquals(previous, OpenOf(character)) || !state.CanRun(node))
+                return (null, "the active map or node changed during preparation");
+            // Only the winner may charge the inventory. Keep the old run visible until Auth acknowledges the write.
+            if (commitCost is not null && !commitCost()) return (null, "waystone save unconfirmed");
+            Open[character] = map;
+            return (map, null);
+        }
     }
 
     /// <summary>Takes a portal into the character's open map: the map as it was (its instance to enter, 0 for a new one),
