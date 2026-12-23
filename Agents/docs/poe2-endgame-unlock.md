@@ -11,7 +11,7 @@ Traced on Steam build 27491293 in the game tables, generated levels and server s
 |---|---|---|
 | `DoryaniGoToZigguratEndgameSeen` | The hub's `RequiredFlags`; steps 1 and 7 of The Edge of Oblivion | **Doryani's "A Chance to Rebuild"** (NPCTalk row 2598, `Four_Act6/DoryaniEndgameTransition`), once it is heard. The only dialogue option that sets any of the four |
 | `Visited-G_Endgame_Town` | The hub's `FlagOnEntered` | Entering the hub, so it keeps the hub open but cannot open it first |
-| `EndGameAvailable` | `RequiredFlags` of 245 areas, none in the campaign; conditions of some options | Entering one of those areas, which are reached from the hub |
+| `EndGameAvailable` | `RequiredFlags` of 245 areas, none in the campaign; conditions of some options | Entering one of those areas; none is a campaign area |
 | `EndGameEnabled` | Conditions of some options; the Endgame row of `Acts` | Nothing found |
 
 The preset characters of `CharacterStartQuestState` also hold these flags. The server does not use them.

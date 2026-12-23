@@ -104,6 +104,7 @@ public class EndgamePoe2TestsUnlock : IDisposable
         Session(Hub, saved[^1], visit);
         Assert.Contains(Visited, visit[^1]);
         Assert.True(Leaves(Session(Town, visit[^1], [])));
+        Assert.True(Leaves(Session(Town, [Visited], [])));   // the visit is enough by itself
         Assert.False(Poe2Endgame.OpenToAll);
     }
 }
