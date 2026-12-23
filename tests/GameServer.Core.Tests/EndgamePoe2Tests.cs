@@ -27,6 +27,7 @@ public class EndgamePoe2Tests : IDisposable
 
     public EndgamePoe2Tests()
     {
+        Poe2TownPortals.Close("Exile");
         Poe2Endgame.Reset();
         Poe2Areas.ServeEndgame([Hub, Blooming, Savanna]);
         (Poe2Endgame.Rules, Poe2Endgame.Enabled, Poe2Endgame.OpenToAll) = (Rules, true, false);
@@ -265,19 +266,83 @@ public class EndgamePoe2Tests : IDisposable
         Assert.False(replacement.Completed);
     }
 
+    [Theory]
+    [InlineData("last entry")]
+    [InlineData("spent")]
+    [InlineData("replaced map")]
+    [InlineData("replaced portal")]
+    [InlineData("wrong instance")]
+    [InlineData("wrong area")]
+    [InlineData("missing run")]
+    public void Clicking_the_hub_return_uses_a_portal_only_for_the_current_map_and_instance(string scenario)
+    {
+        var node = Poe2Endgame.StateOf("Exile")!.Runnable.First(n => n.Area == Blooming.Id);
+        var map = Poe2Endgame.Activate("Exile", node.Id, new(1, 65)).Map!;
+        Assert.NotNull(Poe2Endgame.Entered("Exile", map.Hash, map.Seed, 42));
+        for (int i = 1; i < Poe2Endgame.Portals; i++) Assert.NotNull(Poe2Endgame.TakePortal("Exile"));
+
+        void Cast(ulong instance)
+        {
+            var field = Session(scenario == "wrong area" ? Savanna : Blooming,
+                run: scenario == "missing run" ? null : map.Run, portalInstance: instance);
+            field.Handle(Convert.FromHexString("00D000"), 0);
+            field.Tick(2);
+            Assert.Equal(Hub.Hash, field.TownPortal!.Value.LeadsTo);
+        }
+        Cast(scenario == "wrong instance" ? 41ul : 42ul);
+        var town = Session(Hub, flags: ["EndGameAvailable"], portalInstance: 1);
+        town.Tick(0);
+        var p = town.TownPortal!.Value;
+        var click = Convert.FromHexString($"01A5002000C2660400FF08{p.Id:X8}{p.X:X8}{p.Y:X8}");
+        town.Handle(click, 1);
+
+        // Other sessions can use the last entry or replace the map or portal during the approach.
+        if (scenario == "spent") Assert.NotNull(Poe2Endgame.TakePortal("Exile"));
+        if (scenario == "replaced map")
+        {
+            var next = Poe2Endgame.Activate("Exile", node.Id, new(1, 65)).Map!;
+            Assert.NotNull(Poe2Endgame.Entered("Exile", next.Hash, next.Seed, 43));
+        }
+        if (scenario == "replaced portal") Cast(42);
+        var active = Poe2Endgame.OpenOf("Exile")!;
+        var open = Poe2TownPortals.Of("Exile")!;
+        town.Tick(3);
+        if (scenario != "last entry")
+        {
+            Assert.Null(town.LeavingTo);
+            Assert.Null(town.EnteringMap);
+            Assert.Null(town.LeavingByPortal);
+            Assert.Same(active, Poe2Endgame.OpenOf("Exile"));
+            Assert.Same(open, Poe2TownPortals.Of("Exile"));
+            return;
+        }
+
+        Assert.Equal(map.Hash, town.LeavingTo);
+        Assert.Same(map.Run, town.EnteringMap!.Run);
+        Assert.Equal(42ul, town.EnteringMap.Instance);
+        Assert.Equal(new InstanceSessionPoe2.PortalTravel(42, (open.X, open.Y)), town.LeavingByPortal);
+        Assert.Null(Poe2TownPortals.Of("Exile"));
+        Assert.Equal(0, Poe2Endgame.OpenOf("Exile")!.PortalsLeft);
+        Assert.Null(Poe2Endgame.TakePortal("Exile"));
+    }
+
     static byte[] Chat(string text) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();
 
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
 
     static InstanceSessionPoe2 Session(Poe2Areas.Area area, IEnumerable<string>? flags = null, bool on = true,
         IEnumerable<SavedItem>? items = null, IReadOnlyList<Poe2Monster>? monsters = null, Poe2Waystones.MapRun? run = null,
-        Action<SavedAtlasPoe2>? onAtlas = null)
+        Action<SavedAtlasPoe2>? onAtlas = null, ulong portalInstance = 0)
     {
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6, Skills: [.. WarriorSkills]);
         var session = new InstanceSessionPoe2(player, walkSpeed: 10, questFlags: flags, quests: Poe2Quests.Empty, area: area,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Waystone.Id] = Waystone }, items: items, monsters: monsters,
             random: new Random(1))
-        { EndgameOn = on, EndgameCharacter = "Exile", MapRun = run, OnAtlas = onAtlas };
+        {
+            EndgameOn = on, EndgameCharacter = "Exile", MapRun = run, OnAtlas = onAtlas,
+            TownPortalOn = portalInstance != 0, PortalCharacter = "Exile", PortalInstance = portalInstance,
+            TownPortalSpot = area.Town ? (210, 200, 0f) : null,
+        };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }

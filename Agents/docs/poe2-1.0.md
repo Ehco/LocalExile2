@@ -82,7 +82,10 @@ account. It verified login, character selection, movement and all 134 inventory 
 from (0,0) to (3,2) and verified the position by reconnecting. Camp and Clearfell both passed using simulated input.
 
 The [Core portal tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) cover six entries per waystone
-and reject late completion after the same map opens again. The [Gateway tests](../../tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs)
+and reject late completion after the same map opens again. Clicking the hub's return portal and using
+`/atlas enter` draw from the same six entries. A return click must match the current cast, run, area and instance.
+Replacing the portal during the walk leaves the new portal and the entry count intact.
+The [Gateway tests](../../tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs)
 hold the first assignment open to check that a second portal waits for the same instance. These checks use
 simulated sessions. Live portal travel still needs verification.
 
