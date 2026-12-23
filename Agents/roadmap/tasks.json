@@ -1342,8 +1342,8 @@
     "needs": [
       "BUILD-01"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Behind Game_POE2_PASSIVE_DAMAGE, basic attacks, attack gems and their projectiles, explosions and poison clouds take the passives' increased damage by the skill's types, once, with the weapon set in use as the attack starts and before the monster's armour. PassiveRulesPoe2TestsAttackDamage compares nine kinds of hit with a fixed roll, matching and other nodes, both weapon sets and the switch off. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "BUILD-07",
