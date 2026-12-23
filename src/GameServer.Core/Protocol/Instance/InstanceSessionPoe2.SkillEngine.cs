@@ -217,7 +217,9 @@ public sealed partial class InstanceSessionPoe2
         if (BehaviourOf(held.SkillId) is null) return null;
         if (now < _attackFreeAt) return [];
         // A target that died: the hold goes on at the ground where it fell.
-        uint? target = held.Target is uint t && MonsterIndex(t) is not null ? t : null;
+        // One away for an intermission is no target either until it is back.
+        bool away = held.Target is uint boss && MonsterIndex(boss) is int b && BossUntargetable(b, now);
+        uint? target = held.Target is uint t && MonsterIndex(t) is not null && !away ? t : null;
         var aim = held.Aim;
         if (held.Target is uint gone && target is null)
         {
@@ -225,7 +227,9 @@ public sealed partial class InstanceSessionPoe2
             var player = Walk.Cell(now);
             if (i >= 0 && i < _monsters.Count) { var fell = MonsterCell((int)i, now); aim = (fell.X - player.X, fell.Y - player.Y); }
         }
-        return UseRegistered(held.SkillId, held.Flags, target, aim, now, repeat: true) ?? [];
+        var sent = UseRegistered(held.SkillId, held.Flags, target, aim, now, repeat: true) ?? [];
+        if (away && _held is { } goesOn && goesOn.SkillId == held.SkillId) _held = goesOn with { Target = held.Target };
+        return sent;
     }
 
     // A re-aim (0x1a8) of the held skill with a behaviour: the hold's aim, and the behaviour's ReAim. Null: not such a skill.

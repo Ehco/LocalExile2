@@ -60,6 +60,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> ApplyHitAilments(uint skillId, Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
         IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now, bool attack)
     {
+        if (BossUntargetable(i, now)) return [];   // the hit did nothing: no burn or poison that outlasts the intermission
         double threshold = SpellMaximumLife(i);
         var a = SpellAilmentOf(i);
         var sent = new List<byte[]>();
