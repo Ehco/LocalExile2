@@ -122,6 +122,16 @@ CONDITIONAL = ("while", "per_", "from", "_vs_", "minion", "enraged", "over_time"
                "randomise", "poise", "combo", "command", "fortress", "detonation", "ignite")
 
 
+COST_KEYS = {"Mana": "mana", "ManaPerMinute": "manaPerMinute"}
+
+
+def costs(cost_types, wanted, amounts):
+    """A level's mana costs: "mana" for each use, "manaPerMinute" for a channel's time (Cyclone 438 at level 1, 7.3 a
+    second). <cost_types>: the CostTypes Ids by row. The other resources are not exported."""
+    return {COST_KEYS[cost_types[t]]: amount for t, amount in zip(wanted or [], amounts or [])
+            if t is not None and cost_types[t] in COST_KEYS}
+
+
 def support(stat_sets, stat_ids, stat_set, gepl):
     """A support gem level's values the server applies (InstanceGemsPoe2.Supported): GrantedEffectsPerLevel
     CostMultiplier (percent; Magnified Area 130), the combined "more damage" percent of its unconditional
@@ -290,9 +300,7 @@ def main():
             # The mana a use costs: GrantedEffectsPerLevel CostAmounts for the effect's CostTypes "Mana" (Unearth 7 at
             # level 1); the server spends it on each use.
             # (Its own name: this loop once reused `kind` and wrote a cost type's index as the gem's kind.)
-            for cost_type, amount in zip(e["CostTypes"] or [], gepl_rows[gepl]["CostAmounts"] or []):
-                if cost_type is not None and cost_types[cost_type] == "Mana":
-                    values["mana"] = amount
+            values.update(costs(cost_types, e["CostTypes"], gepl_rows[gepl]["CostAmounts"]))
             if e["IsSupport"]:
                 values["support"] = support(stat_sets, stat_ids, e["StatSet"], gepl_rows[gepl])
             # The skill engine's values (K0): cooldown, stored uses, spirit, attack speed and each stat set's level part.

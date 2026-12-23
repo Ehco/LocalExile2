@@ -176,7 +176,7 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
-        if (!SpendMana(skillId, out var spent))
+        if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];

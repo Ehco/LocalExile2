@@ -6644,6 +6644,35 @@ a key-bound skill held then let go (`0x1ac` or `0x1ad`); whether `0x1a9` appears
 than Flameblast (Whirling Slash, Tempest Bell); the client's own crossbow ammo state; options bits 0–1 and the input
 action's `+0x211` bit 0.
 
+### Cyclone's least channel time and its mana on 1.0, and the copy's channel (2026-12-23)
+
+Read from the client's data and code on Steam build 27491293; nothing here was compared with a live session.
+
+| Value (`GrantedEffectStatSets` `CyclonePlayer`, `GrantedEffectsPerLevel`) | | What the client makes of it |
+|---|---|---|
+| `channel_start_lock_cancelling_of_attack_time_%`, with `channel_start_lock_cancelling_scales_with_attack_speed` | 230 | `minimum_channel_time_ms` (`0x1427f8fc0`): that share of `main_hand_total_base_attack_duration_ms` (the weapon's time alone, `0x1427110c0`) over 1 + `main_hand_attack_speed_+%` (the gem's own +230% is in it, `0x142710510`). So 2.3 strokes: 557.6 ms with an 800 ms sword, whose stroke is 242.4 ms |
+| cost type `ManaPerMinute` (gem level 1: 438, level 19: 2737), with `attack_speed_modifiers_apply_to_over_time_cost` | | `mana_cost_per_minute` (`0x1427d1ac0`): the base times 1 + the increases of attack speed and cost, times the final ones; the gem's own +230% is not among them. The stroke shortens as the rate rises, so a stroke costs the same at any attack speed: 11.06 mana at level 19 with that sword |
+| `channel_end_duration_as_%_of_use_time` | 180 | The time of the closing animation (`0x141d79c00`). Not used here |
+| `main_channelling_action_sustains_every_%_of_attack_time` | 600 | `main_channelling_action_sustains_every_ms` (`0x1427f95f0`): an interval inside the channel, not its length. Not used here |
+
+A channel action's method returns the least time in seconds (`0x141c149f0`); its callers were not traced.
+
+**Built.** `gems.py` writes `manaPerMinute` beside `mana` (34 skills have one). Each stroke of Cyclone, the player's and the
+Reflection's, pays for its own time when it starts; before, Cyclone cost nothing with the game's data, because its cost
+type was not exported. The Reflection keeps one channel (one `0x1c8`, one hit and one payment a stroke, one `0x1cc`)
+where it started and finished one for every stroke, less than half of the least time. The channel ends with the first
+stroke that is over after the least time when no target is in reach or the copy has another attack to use, and at the
+end of the stroke in progress when the owner cannot pay or the copy's skills change. Dismissing the copy ends it at once.
+
+**Ours, not the game's:** taking the mana by the stroke (the data has a rate only); going on for as long as a target is in
+reach. **Missing observation:** how long the game's own Reflection holds Cyclone on a target that stays, with Cyclone alone and
+with a second sword skill, and whether it moves while it channels. A capture of its `0x1c8` and `0x1cc` with the owner's
+mana updates would settle all three.
+
+**Not done.** `gems.json` must be generated again, or Cyclone goes on costing nothing. The other 33 skills with a cost a
+minute are still charged only their cost a use. The skill bar shows no cost for Cyclone (the record carries `mana_cost`
+only). The player's own Cyclone may still end after one stroke. The copy's strokes hit one monster each.
+
 ## Held retarget — a held re-aim onto another monster (2026-11-30)
 
 Static RE of Steam build 26744644 (capstone with `scripts/re/poe2/pe2.py`; no decompiled client), and unit tests; the
