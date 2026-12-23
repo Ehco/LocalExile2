@@ -31,6 +31,8 @@ partial class Program
         public IReadOnlyList<SavedItem>? GuildStash { get; init; }
         /// <summary>The character's endgame Atlas (wave 105; null: none saved).</summary>
         public SavedAtlasPoe2? Atlas { get; init; }
+        /// <summary>Auth's number for this load, sent with every inventory save.</summary>
+        public ulong Session { get; init; }
     }
 
     // Game_POE2_TRACE=1 logs every decrypted client chunk (its first 48 bytes), to map new C→S messages.
@@ -139,7 +141,7 @@ partial class Program
                 Console.WriteLine($"[gateway] {remote} PoE2 opening: ticket=0x{opening.Ticket:x8} address=0x{opening.Address:x8} " +
                     $"digest={Convert.ToHexString(opening.Digest)} time={opening.Time} flag={opening.Flag}");
                 var ticket = await ResolvePoe2Ticket(remote, opening.Ticket);
-                inventorySaves = new(opening.Ticket, (request, token) => InstanceControl.CallAsync(request, ct: token), error =>
+                inventorySaves = new(opening.Ticket, Poe2InventorySaves.InSession(ticket.Session, (request, token) => InstanceControl.CallAsync(request, ct: token)), error =>
                 {
                     Console.WriteLine($"[gateway] {remote} inventory save failed ({error}), closing the session");
                     closed.Cancel();
@@ -527,7 +529,7 @@ partial class Program
                 (byte)Math.Clamp(resolved.WeaponSet, 0, 1), resolved.Stash ?? [], resolved.StashFolders ?? [],
                 resolved.ShopPoints, resolved.Microtransactions ?? [], resolved.Cosmetics ?? [], resolved.StashTabs ?? [],
                 resolved.MysteryBoxes ?? [], resolved.CharacterSlots, resolved.CharacterSlotBase, resolved.Checkpoints ?? [])
-            { Account = resolved.Account, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [], Atlas = resolved.Atlas };
+            { Account = resolved.Account, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [], Atlas = resolved.Atlas, Session = resolved.Session };
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}); " +
                           "Clearfell Encampment, seed 1, instance 1");
         return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, [], [], []);

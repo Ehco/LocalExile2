@@ -159,8 +159,8 @@
     "needs": [
       "SAVE-02"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Overlapping sessions of one account are possible: each login gets its own ticket and older tickets stay valid. resolve numbers every load and Auth refuses set_items from a session once a newer one loaded the character or, with a stash, any character of its account. Poe2InventorySavesTestsOverlap runs both logins on Auth's ticket directory and a disposable SQLite store: a delayed personal or guild stash save no longer undoes a newer transfer, refused changes leave both characters and stashes consistent, and another account stays separate."
   },
   {
     "id": "SAVE-09",
