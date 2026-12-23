@@ -177,7 +177,12 @@ public class QuestWalkthroughPoe2TestsSong
         var session = Session(new Saved(), [Released, Summoned, Song], Una(Leaves, excludes: []));
         Assert.DoesNotContain("Other", session.QuestFlags);
 
-        Sing(session, 0);
+        Sing(session, 0);                                          // the script at 6 s: due at 9.4
+        session.Handle(Click(0x1003), 6.1);
+        session.Handle(InstanceCombatPoe2Tests.Release, 6.1);
+        session.Tick(7);
+        session.Handle(Option(0), 7.1);
+        session.Handle(Continue, 8);                               // and again: the first one's time stands
         session.Tick(9.3);
         Assert.DoesNotContain("Other", session.QuestFlags);
         session.Tick(9.5);
