@@ -196,8 +196,8 @@
     "test": "LootPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · LootPoe2Tests.A_stack_that_only_partly_fits_stays_whole_on_the_ground_until_a_cell_is_free and A_step_away_cancels_the_pickup_and_leaves_the_stack_for_a_later_click passed in the offline suite."
   },
   {
     "id": "ITEM-02",
