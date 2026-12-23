@@ -149,4 +149,36 @@ public class Poe2InventorySavesTests
         Assert.Null(sent[2].Stash);
         Assert.Equal(item, Assert.Single(sent[2].GuildStash!));
     }
+
+    [Fact]
+    public async Task A_trade_waits_for_the_older_gold_balance_and_a_lost_trade_stops_the_newer_one()
+    {
+        var replies = Enumerable.Range(0, 2)
+            .Select(_ => new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var sent = new TaskCompletionSource<ControlRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new List<ControlRequest>();
+        var errors = new List<string>();
+        var writes = new Poe2InventorySaves(7, (request, _) =>
+        {
+            calls.Add(request);
+            if (calls.Count == 2) sent.SetResult(request);
+            return replies[calls.Count - 1].Task;
+        }, errors.Add);
+        var item = new SavedItem(1, 0, 0, 123, 1);
+        writes.SaveProgress(150, 100);                  // a kill
+        writes.SaveTrade([item], new(150, 60));         // a purchase for 40 gold
+        writes.SaveProgress(160, 60);                   // the next kill
+        Assert.Equal(("set_progress", 7u, 150u, 100u), (calls.Single().Op, calls[0].Ticket, calls[0].Experience, calls[0].Gold));
+
+        replies[0].SetResult(new() { Ok = true });
+        var trade = await sent.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(("set_items", 7u, new SavedProgress(150, 60)), (trade.Op, trade.Ticket, trade.Progress));
+        Assert.Equal(item, Assert.Single(trade.Items!));
+        Assert.Null(trade.Stash);
+
+        replies[1].SetResult(new() { Ok = false, Error = "rejected" });
+        Assert.False(await writes.Drain());
+        Assert.Equal(2, calls.Count);                   // 60 gold was never saved without the item
+        Assert.Equal("rejected", Assert.Single(errors));
+    }
 }

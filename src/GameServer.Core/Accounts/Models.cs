@@ -54,7 +54,7 @@ public enum CharacterClass { Scion, Marauder, Ranger, Witch, Duelist, Templar, S
 /// <param name="Waypoints">PoE2: the WorldAreas Ids whose waypoint the character has activated ("set_waypoints").</param>
 /// <param name="Passives">PoE2: the allocated passive nodes (PassiveSkillGraphIds, "set_passives"; wave 28).</param>
 /// <param name="Experience">PoE2: the character's total experience and <paramref name="Gold"/> its gold
-/// ("set_progress"; wave 29). PoE1 keeps both in the character saves.</param>
+/// ("set_progress", or "set_items" for a vendor trade; wave 29). PoE1 keeps both in the character saves.</param>
 /// <param name="Gems">PoE2: the socketed skill gems (Poe2Gems.Encode, "set_gems"; wave 30).</param>
 /// <param name="Items">PoE2: the main inventory's items and the one on the cursor ("set_items"; wave 31).</param>
 /// <param name="SkillSlots">PoE2: the skill bar, one value per bound slot (slot &lt;&lt; 24 | skill id; "set_skill_slots").</param>
@@ -95,6 +95,9 @@ public sealed record SavedItem(uint InventoryId, byte X, byte Y, uint TypeHash, 
     int? RequiredLevel = null, IReadOnlyList<SavedMod>? Mods = null, IReadOnlyList<SavedMod>? Implicits = null,
     IReadOnlyList<uint>? Name = null, bool Unidentified = false, SavedCraft? Craft = null, string? Note = null,
     int GemExperience = 0);
+
+/// <summary>A PoE2 character's total experience and gold, saved together.</summary>
+public sealed record SavedProgress(uint Experience, uint Gold);
 
 /// <summary>A mod of a <see cref="SavedItem"/>: its Mods HASH16 and rolled values, one per stat.</summary>
 public sealed record SavedMod(ushort Hash, IReadOnlyList<int> Values);

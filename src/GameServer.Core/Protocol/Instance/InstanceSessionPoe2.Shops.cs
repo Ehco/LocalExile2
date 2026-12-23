@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -47,9 +48,20 @@ public sealed partial class InstanceSessionPoe2
         int gold = Poe2Shops.SellPrice(entry.Item, type, _modTable);
         if (gold <= 0 || from.Remove(entry.Id) is not { } removed) return [];
         _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)gold);
-        ItemsChanged();
-        ProgressChanged();
+        TradeChanged();
         return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, gold)]), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Sell)];
+    }
+
+    /// <summary>Saves a vendor trade (a buy, a sale, a buyback): the whole inventory after it with the experience and gold,
+    /// to be written together. Without it the two go out apart, through onItems and onProgress.</summary>
+    public Action<IReadOnlyList<SavedItem>, SavedProgress>? OnTrade { get; set; }
+
+    // A trade only moves items between the vendor and the character: a stash move was saved when it was made.
+    private void TradeChanged()
+    {
+        if (OnTrade is null) { ProgressChanged(); ItemsChanged(); return; }
+        OnTrade(SaveItems(), new(_experience, _gold));
+        if (measure is not null) MeasureLoadout();
     }
 
     // The vendor's line for a sale or a buyback (S→C 0x2e5; the client plays open, close and buy itself): the NPC's
@@ -254,8 +266,7 @@ public sealed partial class InstanceSessionPoe2
             shown = InstanceInventoriesPoe2.InventoryChange(line.Tab, revision, [line.ItemId],
                 [new InventoryItem(line.ItemId, line.X, line.Y, line.Priced)], InstanceNpcsPoe2.ShopManager);
         }
-        ProgressChanged();
-        ItemsChanged();
+        TradeChanged();
         return line.Sold is not null ? [shown, change, GoldMessage(), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Buyback)]
             : [shown, change, GoldMessage()];
     }

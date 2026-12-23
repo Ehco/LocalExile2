@@ -7,7 +7,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// sale (Program.Npcs.cs OpenNpcSale / OfferForSale / CloseSale) with PoE2's ids: two manager-1 offer inventories
 /// (S→C 0xdf), then S→C 0xd9 with no other party. Items go into "Your Offer" (C→S 0xd3, or a grid move onto it) and back
 /// (0xd4); the vendor's offer is the gold <see cref="Poe2Shops.SellPrice"/> gives, as gold stacks in its grid. Accept
-/// (C→S 0xd7) pays the gold (S→C 0x2db, saved through onProgress) and the items are gone; Cancel (0xd2) or the end of
+/// (C→S 0xd7) pays the gold (S→C 0x2db, saved with the items: OnTrade) and the items are gone; Cancel (0xd2) or the end of
 /// the dialogue puts every offered item back in the inventory. Then S→C 0xda closes the window and the dialogue ends.</summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -149,8 +149,7 @@ public sealed partial class InstanceSessionPoe2
         int total = SaleTotal();
         _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)total);
         (_saleMine, _saleTheirs) = (null, null);
-        ProgressChanged();
-        ItemsChanged();
+        TradeChanged();
         byte[][] sold = [GoldMessage(), InstanceNpcsPoe2.TradeClose(0, accepted: true)];
         return _shop.Count > 0 ? [.. sold, .. OpenSale(_saleNpc)] : [.. sold, .. EndDialogue()];
     }

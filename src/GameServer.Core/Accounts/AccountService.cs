@@ -286,32 +286,34 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
-    /// <summary>Replaces a PoE2 character's saved inventory, found by name (wave 31).</summary>
-    public Result<Character> SetItems(string characterName, IReadOnlyList<SavedItem> items)
+    /// <summary>Replaces a PoE2 character's saved inventory, found by name, in one store write with whatever changed with
+    /// it: the account's stash or guild stash (an item moved between them; waves 47 and 60), and the character's experience
+    /// and gold (a vendor trade: the item and its price). What is null is left as it is.</summary>
+    public Result<Character> SetItems(string characterName, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem>? stash = null,
+        IReadOnlyList<SavedItem>? guildStash = null, SavedProgress? progress = null)
     {
         lock (_gate)
         {
             var c = store.FindCharacter(characterName);
             if (c is null) return Result<Character>.Fail(AuthError.NotFound);
             var u = c with { Items = [.. items] };
-            store.UpdateCharacter(u);
+            if (progress is not null) u = u with { Experience = progress.Experience, Gold = progress.Gold };
+            if (stash is null && guildStash is null)
+            {
+                store.UpdateCharacter(u);
+                return Result<Character>.Success(u);
+            }
+            if (store.GetAccount(c.AccountId) is not { } account) return Result<Character>.Fail(AuthError.NotFound);
+            if (stash is not null) account = account with { Poe2Stash = [.. stash] };
+            if (guildStash is not null) account = account with { Poe2GuildStash = [.. guildStash] };
+            store.UpdateCharacterAndAccount(u, account);
             return Result<Character>.Success(u);
         }
     }
 
-    /// <summary>Replaces a PoE2 character's saved inventory and its account's stash together, found by the character's
-    /// name (wave 47): an item moved between them is saved in one place, in one store write.</summary>
-    public Result<Character> SetItemsAndStash(string characterName, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash)
-    {
-        lock (_gate)
-        {
-            var c = store.FindCharacter(characterName);
-            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Character>.Fail(AuthError.NotFound);
-            var u = c with { Items = [.. items] };
-            store.UpdateCharacterAndAccount(u, account with { Poe2Stash = [.. stash] });
-            return Result<Character>.Success(u);
-        }
-    }
+    /// <summary>Replaces a PoE2 character's saved inventory and its account's stash together (wave 47).</summary>
+    public Result<Character> SetItemsAndStash(string characterName, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash) =>
+        SetItems(characterName, items, stash);
 
     /// <summary>Replaces the stash folders of a PoE2 character's account, found by the character's name (wave 53). The
     /// stash's items are left as they are.</summary>
@@ -453,23 +455,6 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
             var u = account with { Poe2Guild = guild };
             store.UpdateAccount(u);
             return Result<Account>.Success(u);
-        }
-    }
-
-    /// <summary>Replaces a PoE2 character's inventory and, in the same write, its account's guild stash (and with
-    /// <paramref name="stash"/> its personal stash too): an item moved between the inventory and the guild stash (wave 60).</summary>
-    public Result<Character> SetItemsAndGuildStash(string characterName, IReadOnlyList<SavedItem> items,
-        IReadOnlyList<SavedItem>? stash, IReadOnlyList<SavedItem> guildStash)
-    {
-        lock (_gate)
-        {
-            var c = store.FindCharacter(characterName);
-            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Character>.Fail(AuthError.NotFound);
-            var u = c with { Items = [.. items] };
-            var a = account with { Poe2GuildStash = [.. guildStash] };
-            if (stash is not null) a = a with { Poe2Stash = [.. stash] };
-            store.UpdateCharacterAndAccount(u, a);
-            return Result<Character>.Success(u);
         }
     }
 

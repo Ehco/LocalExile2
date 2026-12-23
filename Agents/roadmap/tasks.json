@@ -57,8 +57,8 @@
     "needs": [
       "SAVE-02"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · LocalSessionPoe2Tests.A_vendor_trade_survives_a_rejoin_whole_or_not_at_all (buy, sell, sale window and buyback across saved, rejected, interrupted and lost-reply writes), LocalSessionPoe2Tests.A_retried_purchase_keeps_the_experience_and_stash_saved_since_the_failure and Poe2InventorySavesTests.A_trade_waits_for_the_older_gold_balance_and_a_lost_trade_stops_the_newer_one passed in the offline suites."
   },
   {
     "id": "SAVE-04",

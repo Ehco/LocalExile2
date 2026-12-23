@@ -262,7 +262,7 @@ partial class Program
                     passives: ticket.Passives, onPassives: nodes => _ = SavePoe2Passives(remote, opening.Ticket, nodes),
                     questPassivePoints: Poe2QuestPassivePoints, passiveNodes: Poe2PassiveNodes.Value,
                     gold: ticket.Gold == 0 ? Poe2StartingGold : ticket.Gold,
-                    onProgress: (experience, gold) => _ = SavePoe2Progress(remote, opening.Ticket, experience, gold),
+                    onProgress: inventorySaves.SaveProgress,
                     gems: Poe2GemsOn ? ticket.Gems : null, onGems: gems => _ = SavePoe2Gems(remote, opening.Ticket, gems), gemTable: Poe2GemTable.Value,
                     startingGem: grants.Socketed, startingUncutGem: grants.Uncut, items: ticket.Items, onItems: items => inventorySaves.Save(items),
                     startingFlasks: Poe2FlasksOn,
@@ -291,6 +291,7 @@ partial class Program
                     stashLayouts: Poe2StashLayoutTable.Value)
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
+                    OnTrade = inventorySaves.SaveTrade,
                     // The walk values for the client's monster path search (Poe2Pathfinder; Game_POE2_MONSTER_CLIENT_PATH).
                     WalkArea = layout.Cells is { } walkCells ? Poe2Pathfinder.Area.FromGrid(walkCells, layout.Width, layout.Height) : null,
                     RecreateCheckpoints = Poe2CheckpointRecreate,
@@ -733,14 +734,6 @@ partial class Program
     {
         var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_passives", Ticket = ticket, Values = [.. nodes] });
         Console.WriteLine(saved.Ok ? $"[gateway] {remote} {nodes.Count} passives saved" : $"[gateway] {remote} passives not saved: {saved.Error ?? "no answer"}");
-    }
-
-    // The total experience and the gold go to Auth's account store at each change ("set_progress"; wave 29): the
-    // character comes back with both.
-    static async Task SavePoe2Progress(string remote, uint ticket, uint experience, uint gold)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_progress", Ticket = ticket, Experience = experience, Gold = gold });
-        if (!saved.Ok) Console.WriteLine($"[gateway] {remote} experience {experience} and gold {gold} not saved: {saved.Error ?? "no answer"}");
     }
 
     // A kill's new level goes to Auth's account store (and the next tickets): the character comes back at that level
