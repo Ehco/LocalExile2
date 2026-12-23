@@ -489,8 +489,8 @@
     "test": "LaterActsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · LaterActsPoe2TestsCaravan passed in the offline Gateway suite: both ramps walked before and after A2PerennialKingSlain, with CaravanStopping and with Visited-G3_1, the council ramp always leading to the parked stop, the side ramp open only for the Hooded One's reveal, the stop kept on every return, and nothing held with later acts off. RealWorldPoe2TestsCaravan passed on the generated town (build 27491293, seeds 1 and 2). No live client."
   },
   {
     "id": "WORLD-07",
