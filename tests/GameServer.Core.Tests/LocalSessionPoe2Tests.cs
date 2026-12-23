@@ -175,6 +175,7 @@ public class LocalSessionPoe2Tests
         var bought = Assert.Single(session.MainInventory);
 
         // Another visit earns experience and puts scrolls in the stash before the purchase is tried again.
+        market.Join();
         var scrolls = new SavedItem(0x800, 1, 2, Market.Scroll.Hash, 5);
         Assert.True(market.Handle(new() { Op = "set_progress", Experience = 175, Gold = 100 }).Ok);
         Assert.True(market.Handle(new() { Op = "set_items", Items = [], Stash = [scrolls] }).Ok);
@@ -210,6 +211,7 @@ public class LocalSessionPoe2Tests
         readonly SaveDatabase _db;
         readonly InstanceDirectory _directory;
         uint _ticket;
+        ulong _session;
         bool _closed;
 
         /// <summary>What becomes of the next save. The session is closed after any but Saved, as the Gateway does.</summary>
@@ -245,16 +247,15 @@ public class LocalSessionPoe2Tests
             return market;
         }
 
-        public ControlResponse Handle(ControlRequest request) => _directory.Handle(request with { Ticket = _ticket });
+        /// <summary>A request of the session that joined last, as the Gateway sends it.</summary>
+        public ControlResponse Handle(ControlRequest request) => _directory.Handle(request with { Ticket = _ticket, Session = _session });
 
-        public IReadOnlyList<SavedItem> Stash => Handle(new() { Op = "resolve" }).Stash!;
+        // Read from the store: a "resolve" is a new load, after which Auth refuses the joined session's saves.
+        Character Trader => Accounts.FindCharacter("Trader")!;
+        public IReadOnlyList<SavedItem> Stash => Accounts.GetAccount(Trader.AccountId)!.Poe2Stash ?? [];
 
         /// <summary>The character and its stash as the next login finds them.</summary>
-        public string Saved()
-        {
-            var r = Handle(new() { Op = "resolve" });
-            return State(r.Experience, r.Gold, r.Items!, r.Stash!);
-        }
+        public string Saved() => State(Trader.Experience, Trader.Gold, Trader.Items ?? [], Stash);
 
         public static string State(uint experience, uint gold, IEnumerable<SavedItem> items, IEnumerable<SavedItem> stash) =>
             JsonSerializer.Serialize(new { experience, gold, items, stash });
@@ -296,6 +297,7 @@ public class LocalSessionPoe2Tests
             _closed = false;
             var r = Handle(new() { Op = "resolve" });
             Assert.True(r.Ok);
+            _session = r.Session;
             var renly = new ServerObjectPoe2("Metadata/NPC/Four_Act1/Renly", 210, 200,
                 ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"], SharedStates: [1])
             {
