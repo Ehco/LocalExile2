@@ -331,4 +331,100 @@ public class LootPoe2Tests
 
         Assert.Empty(Fight("CroneDropUsed").GroundItems);   // used already: not again
     }
+
+    // A bag of 60 scroll stacks, all full but the first (38 of 40), and 5 scrolls dropped at the player's feet: two fit on
+    // the first stack, the other three need a cell.
+    static (InstanceSessionPoe2 Session, uint Ground, List<IReadOnlyList<SavedItem>> Saves) FullBagOverFiveScrolls()
+    {
+        var saves = new List<IReadOnlyList<SavedItem>>();
+        var items = Enumerable.Range(0, 60).Select(i => new SavedItem(1, (byte)(i % 12), (byte)(i / 12), Wisdom.Hash, i == 0 ? 38 : 40))
+            .Append(new SavedItem(InstanceItemsPoe2.CursorInventoryId, 0, 0, Wisdom.Hash, 5));
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom }, items: items, onItems: saves.Add);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Convert.FromHexString("002B00"), 1);
+        Assert.Null(session.Held);
+        Assert.Equal(60, session.MainInventory.Count);
+        saves.Clear();
+        return (session, Assert.Single(session.GroundItems).Key, saves);
+    }
+
+    const int AllScrolls = 38 + 59 * 40 + 5;
+
+    static IReadOnlyList<byte[]> ClickAndWait(InstanceSessionPoe2 session, uint id, double now)
+    {
+        session.Handle(Pick(id), now);
+        session.Handle(InstanceCombatPoe2Tests.Release, now);
+        return session.Tick(now + 1);
+    }
+
+    // The last cell's full stack goes to the hand: exactly one cell is free.
+    static byte[] ClearLastCell(InstanceSessionPoe2 session, double now)
+    {
+        uint last = session.MainInventory.Single(e => (e.X, e.Y) == (11, 4)).Id;
+        return session.Handle(Convert.FromHexString($"002A0000000001{last:X8}000000"), now)[0];
+    }
+
+    [Fact]
+    public void A_stack_that_only_partly_fits_stays_whole_on_the_ground_until_a_cell_is_free()
+    {
+        var (session, id, saves) = FullBagOverFiveScrolls();
+        var ground = session.GroundItems[id];
+        var bag = session.MainInventory;
+
+        // Refused twice: nothing is sent or saved, and the same stacks and the same ground item are there.
+        for (int now = 2; now <= 4; now += 2)
+        {
+            Assert.Empty(ClickAndWait(session, id, now));
+            Assert.Equal(bag, session.MainInventory);
+            Assert.Same(ground, Assert.Single(session.GroundItems, g => g.Key == id).Value);
+            Assert.Equal(5, (int)ground.Item.StackSize);
+        }
+        Assert.Empty(saves);
+
+        // 60 changes brought the bag in on entry. The next one is the 61st: the refusals used no revision.
+        uint first = bag.Single(e => (e.X, e.Y) == (0, 0)).Id, last = bag.Single(e => (e.X, e.Y) == (11, 4)).Id;
+        Assert.Equal(InstanceInventoriesPoe2.InventoryChange(1, 61, [last], []), ClearLastCell(session, 6));
+        var taken = ClickAndWait(session, id, 7);
+
+        var grown = session.MainInventory.Single(e => (e.X, e.Y) == (0, 0));
+        var rest = session.MainInventory.Single(e => (e.X, e.Y) == (11, 4));
+        Assert.Equal((40, 3), ((int)grown.Item.StackSize, (int)rest.Item.StackSize));
+        Assert.Equal([InstanceProtocolPoe2.RemoveObject(id), InstanceInventoriesPoe2.InventoryChange(1, 62, [first],
+            [new InventoryItem(grown.Id, 0, 0, grown.Item), new InventoryItem(rest.Id, 11, 4, rest.Item)])], taken);
+        Assert.Empty(session.GroundItems);
+        Assert.Equal(AllScrolls, saves[^1].Sum(s => s.Stack));
+
+        // A late second click on the item that is gone gives nothing.
+        int saved = saves.Count;
+        Assert.DoesNotContain(ClickAndWait(session, id, 9), m => m[1] == InstanceInventoriesPoe2.InventoryChangeId);
+        Assert.Equal(saved, saves.Count);
+        Assert.Equal(AllScrolls, session.SavedItems.Sum(s => s.Stack));
+    }
+
+    [Fact]
+    public void A_step_away_cancels_the_pickup_and_leaves_the_stack_for_a_later_click()
+    {
+        var (session, id, saves) = FullBagOverFiveScrolls();
+        var ground = session.GroundItems[id];
+        ClearLastCell(session, 2);                              // room for it: only the step stops the pickup
+        var bag = session.MainInventory;
+        saves.Clear();
+        session.Handle(Move(0, 0, 240, 200), 3);                // 40 cells away: a walk of 20 comes first
+
+        session.Handle(Pick(id), 4);
+        session.Handle(InstanceCombatPoe2Tests.Release, 4);
+        Assert.Empty(session.Tick(4.2));                        // on the way
+        session.Handle(Move(1, 0, 233, 200), 4.2);
+        Assert.DoesNotContain(session.Tick(6), m => m[1] == InstanceInventoriesPoe2.InventoryChangeId);
+
+        Assert.Same(ground, Assert.Single(session.GroundItems, g => g.Key == id).Value);
+        Assert.Equal(bag, session.MainInventory);
+        Assert.Empty(saves);
+
+        session.Handle(Move(0, 0, 240, 200), 7);
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(id), ClickAndWait(session, id, 7)[0]);
+        Assert.Empty(session.GroundItems);
+        Assert.Equal(AllScrolls, Assert.Single(saves).Sum(s => s.Stack));
+    }
 }
