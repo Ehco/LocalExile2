@@ -183,6 +183,19 @@ public sealed partial class InstanceSessionPoe2
         if (_decayHold is { Cut: false } hold) _decayHold = (Math.Min(Math.Min(hold.End, _attackFreeAt), now), hold.Delay, true);
     }
 
+    // A stun's or a freeze's InterruptActionsForDuration: the action in progress goes with its hits not landed and its
+    // casts and projectiles not released, and so does the use waiting for it. What has left the player already flies on.
+    private void InterruptAttack(double now)
+    {
+        CancelAttack(now);
+        _areaHits.RemoveAll(h => h.At > now);
+        _approach = null;
+        _attackFreeAt = Math.Min(_attackFreeAt, now);
+        _clientActionEnds = Math.Min(_clientActionEnds, now);   // the hits of what flies on name the clone
+        _queuedUse = null;   // InstanceSessionPoe2.ActionQueue.cs
+        CutPlayerAction(now);
+    }
+
     // Until when the player's heavy stun build-up does not decay (the action's end, or a cancel's, plus the delay).
     private double DecayHeldUntil() => _decayHold is { } h ? (h.Cut ? h.End : Math.Min(h.End, _attackFreeAt)) + h.Delay
         : double.NegativeInfinity;
@@ -209,9 +222,7 @@ public sealed partial class InstanceSessionPoe2
         // player stands where it is until then (HoldWalk). A held skill's button is still held (the client goes on re-aiming it, live
         // 2026-11-30, and sends no new press after the stun), so the hold stays and goes on when the stun ends (HeldTick);
         // ended here, a held cast stopped for good. The action's heavy stun window goes with it.
-        _attack = null;
-        _queuedUse = null;   // the use waiting for the action goes too (InstanceSessionPoe2.ActionQueue.cs)
-        CutPlayerAction(now);
+        InterruptAttack(now);
         HoldWalk(_playerPoise.StunnedUntil, now);
         if (outcome != StunPoe2.Outcome.Heavy) yield break;
         // is_heavy_stunned on the player for the stun (its stun bar and buff); off at its end (StunTick).
