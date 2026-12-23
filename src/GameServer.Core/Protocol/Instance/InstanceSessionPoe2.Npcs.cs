@@ -52,7 +52,7 @@ public sealed partial class InstanceSessionPoe2
         var npc = _objects[ServerObjectIndex(id)!.Value];
         var from = Walk.Cell(now);
         double dx = npc.GridX - from.X, dy = npc.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
-        double walk = Math.Max(0, distance - TalkReach);
+        double walk = Math.Max(0, distance - (Poe2LaterQuests.Reach(npc.TypePath) ?? TalkReach));
         var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
         _talk = new(id, from, stop, now, now + walk / _walkSpeed);
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, npc.GridX, npc.GridY, use.SkillId, use.Flags, id)];

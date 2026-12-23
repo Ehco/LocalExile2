@@ -68,6 +68,11 @@ public sealed partial class InstanceSessionPoe2
             if (summon.Flag is { } flag) foreach (var m in SetQuestFlags([flag])) yield return m;
             yield break;
         }
+        if (string.Equals(o.TypePath, Poe2LaterQuests.GoddessBurn, StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var m in IgniteGoddess(i, now)) yield return m;
+            yield break;
+        }
         if (Poe2QuestObjects.Uses.GetValueOrDefault(o.TypePath) is not { } use
             || !use.Requires.All(_questFlags.Contains) || use.Excludes.Any(_questFlags.Contains)) yield break;
         foreach (var m in SetQuestFlags(use.Sets)) yield return m;

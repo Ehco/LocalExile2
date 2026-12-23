@@ -1,4 +1,4 @@
-"""Writes data/poe2/quest-objects.json: the Act 1 quest objects the server can create (wave 102), with the components
+"""Writes data/poe2/quest-objects.json: the quest objects of Acts 1 (wave 102) and 2 the server can create, with the components
 the client deserializes for them, in the same row shape as data/poe2/server-objects.json (scripts/re/poe2/server_objects.py).
 
     python scripts/re/poe2/quest_objects.py ["C:/Program Files (x86)/Steam/steamapps/common/Path of Exile 2/Bundles2"]
@@ -42,6 +42,9 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
   - 1_4 HoodedMentorController (Positioned, Transitionable, an empty StateMachine; server_only): the object the fallen
     Hooded One's Preload names. No room line places it; the server spawns it by him and links them (S→C 0x304,
     Poe2MentorController).
+  - QuestObjects/Four_Act2/WaterGoddess_BurnInteract ("Ignite the Goddess", Act 2, used only with
+    Game_POE2_LATER_ACTS=1): a room line of 2_4_2/Rooms/Unique/boss_01.arm, on the Water Goddess in the Buried Shrines.
+    WaterGoddess_Fire (the Everburning Cinders), which her options' script names, is placed by no generated level.
   Each row gets "blocking" (Positioned object_size and its quest-flag keys) when the type blocks.
   The quest chests (Una/Lutebox and 1_13_2 BlacksmithChest: named points of 1_13_1's Road/feature_una_quest_01.arm and
   1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
@@ -94,6 +97,7 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaDoorBlocker",
     "Metadata/Terrain/Gallows/Act1/1_7/Objects/GraveyardArenaExitDoor",
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/HoodedMentorController",
+    "Metadata/QuestObjects/Four_Act2/WaterGoddess_BurnInteract",
 ]
 BLOCK_KEYS = ("block_quest_flag", "unblock_quest_flag", "block_quest_flag_all", "unblock_quest_flag_all")
 LEFT_OUT = {

@@ -183,9 +183,23 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 185–182 | Keth, the Lost City, the Shrines | AsalaA2HornOfVastiriQuestGiveSeen, Visited-G2_4_1/2/3 | MatriarchCouncil option 11; entering | works (data) |
 | 181, 180 | Azarian seen / killed | ForsakenSonSeen, ForsakenSonKilled | his fight and death, B + L | works (tests: quest bosses' flags) |
 | 179 | Her plea | WaterGoddessPleaMade | the Water Goddess' options 2 / 3 | works (data) |
-| 178, 177 | Burn her; the Essence | WaterGoddessBurned, WaterGoddessEssenceDropped | – | open: the Everburning Cinders (`QuestObjects/Four_Act2/WaterGoddess_Fire`, targetable with WaterGoddessPleaMade, Transitionable) are not served, and no client file names the flags they set |
-| 176 | Return to the caravan | EssenceOfTheWaterGodHeld | the Essence's held flag | open in practice: nothing drops the Essence (the step above) |
+| 178, 177 | Burn her; the Essence | WaterGoddessBurned, WaterGoddessEssenceDropped | "Ignite the Goddess" (below) | works (tests), with `Game_POE2_QUEST_OBJECTS=1` and `Game_POE2_LATER_ACTS=1`; not seen live |
+| 176 | Return to the caravan | EssenceOfTheWaterGodHeld | the Essence's held flag | works (tests) |
 | 175, 174 | Reward | EssenceOfTheWaterGodRewardSeen / …Taken | Zarka option 20; the offer | works (data) |
+
+**The burning** (build 27491293; `Poe2LaterQuests.GoddessBurn`). The tracker and her options' script speak of the
+Everburning Cinders (`QuestObjects/Four_Act2/WaterGoddess_Fire`), but none of 24 generated Buried Shrines levels places
+them. Each places one `QuestObjects/Four_Act2/WaterGoddess_BurnInteract` ("Ignite the Goddess") on the goddess instead, a
+room line of `2_4_2/Rooms/Unique/boss_01.arm`.
+
+- From the files: the object is not targetable until it transitions, and its interaction distance is 32. The goddess'
+  `burned` state plays `burn_01` (10 s) and leaves her charred; she stands on an altar, 25 cells from walkable ground.
+- Ours: her plea transitions the object; the click sets WaterGoddessBurned and removes it; the Essence falls when `burn_01`
+  ends, on the first walkable cell from her towards the player, once they are within 50 cells, and sets
+  WaterGoddessEssenceDropped. An Essence never picked up falls again on a later visit; one the character has had does not.
+- Open: `drop_item` and `late` of her states and the `WaterGoddessFailed` object beside her are not used. The level's tiles
+  place her twice on one cell (WaterGoddessUnnamed, WaterGoddessNamed) and both are served; no file says when one replaces
+  the other.
 
 ### A Theft of Ivory (Quest 19, StealTheMastodonTusks)
 
