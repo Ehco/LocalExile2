@@ -245,7 +245,8 @@ public class LocalSessionPoe2Tests
             return market;
         }
 
-        public ControlResponse Handle(ControlRequest request) => _directory.Handle(request with { Ticket = _ticket });
+        public ControlResponse Handle(ControlRequest request) =>
+            _directory.Handle(request with { Ticket = _ticket, Session = _directory.GenerationForTicket(_ticket) });
 
         public IReadOnlyList<SavedItem> Stash => Handle(new() { Op = "resolve" }).Stash!;
 
@@ -278,7 +279,7 @@ public class LocalSessionPoe2Tests
                     Assert.True(Handle(request).Ok);
                     throw new IOException("stopped before the commit");
                 }));
-            else Assert.True(Handle(request).Ok);
+            else { var resp = Handle(request); Assert.True(resp.Ok, resp.Error ?? "not ok"); }
         }
 
         void Sql(string text)

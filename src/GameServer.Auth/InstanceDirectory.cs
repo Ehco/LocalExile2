@@ -122,6 +122,13 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
         }
     }
 
+    /// <summary>The load generation the directory currently holds for a ticket's character: a save must carry it.</summary>
+    internal ulong GenerationForTicket(uint ticket)
+    {
+        lock (_loads)
+            return _tickets.TryGetValue(ticket, out var info) ? _loads.GetValueOrDefault(accounts?.FindCharacter(info.Character)?.Id ?? Guid.Empty) : 0;
+    }
+
     internal ControlResponse Handle(ControlRequest req)
     {
         if (accounts is null || req.Op is not ("resolve" or "set_items")) return Answer(req);
