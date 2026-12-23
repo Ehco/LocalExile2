@@ -1120,8 +1120,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatRulesPoe2TestsLeech compares overlapping life and mana leech over 199 small steps and one step of the same length, with depleted, nearly full and full pools. Leech counts from its hit and ends in the step that fills its pool, a lethal hit clears it, and without the rules it is paid once. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "COMBAT-05",
