@@ -377,7 +377,7 @@ public sealed partial class InstanceSessionPoe2
         // The sell window (InstanceSessionPoe2.Sale.cs): offer, take back, Accept (0xd7, or 0xd2 with an answer), Cancel.
         if (InWorld && InstanceNpcsPoe2.ReadTradeOffer(message) is { } offer) return OfferForSale(offer.InventoryId, offer.ItemId, offer.X, offer.Y);
         if (InWorld && InstanceNpcsPoe2.ReadTradeMove(message) is { } tradeMove) return MoveForSale(tradeMove.ItemId, tradeMove.InventoryId);
-        if (InWorld && InstanceNpcsPoe2.ReadTradeAccept(message) is not null) return AcceptSale();
+        if (InWorld && InstanceNpcsPoe2.ReadTradeAccept(message) is uint shown) return AcceptSale(shown);
         if (InWorld && InstanceNpcsPoe2.IsTradeUnaccept(message)) return [];
         if (InWorld && _saleMine is not null && InstanceNpcsPoe2.ReadTradeAnswer(message) is { Other: 0 } answer)
             return answer.Answer != 0 ? AcceptSale() : [.. EndDialogue()];

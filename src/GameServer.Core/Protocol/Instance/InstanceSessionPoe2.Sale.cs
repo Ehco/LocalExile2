@@ -24,6 +24,9 @@ public sealed partial class InstanceSessionPoe2
     private int SaleTotal() => _saleDisenchant ? 0 : _saleMine?.Items.Sum(e =>
         _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is { } type ? Poe2Shops.SellPrice(e.Item, type, _modTable) : 0) ?? 0;
 
+    // The revision of "Your Offer" that the vendor's offer was made for (Quote).
+    private uint _saleQuoted;
+
     // Una's "Disenchant Items" (wave 71): the offer is paid in shards (Poe2Shops.Disenchant), not gold.
     private bool _saleDisenchant;
 
@@ -105,6 +108,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> Quote()
     {
         if (_saleTheirs is not { } theirs) yield break;
+        _saleQuoted = _saleMine!.Revision;
         foreach (var e in theirs.Items.ToList()) yield return theirs.Remove(e.Id)!;
         if (_saleDisenchant)
         {
@@ -123,11 +127,14 @@ public sealed partial class InstanceSessionPoe2
     // C→S 0xd7 (Accept, with the revision of the vendor's offer the client saw) or 0xd2 with a non-zero answer: the
     // offered items are sold for the gold quoted (a quote is sent on every change, so it is the one shown), S→C 0xda
     // ends the trade. With the buy window open the window stays and a new sale opens on it; otherwise the dialogue
-    // ends (as PoE1's server: the client is still talking to the NPC). An empty offer is not sold. The revision is not
-    // checked: the NPC's offer is only ever the current quote.
-    private IReadOnlyList<byte[]> AcceptSale()
+    // ends (as PoE1's server: the client is still talking to the NPC). An empty offer is not sold. An Accept of an
+    // earlier quote (sent before the client had the last change), or of one that "Your Offer" changed under (a currency
+    // used on an offered item), sells nothing: the quote goes out again, with a new revision. 0xd2 names no revision
+    // (`shown` null) and takes the last quote.
+    private IReadOnlyList<byte[]> AcceptSale(uint? shown = null)
     {
         if (_saleMine is not { } mine || mine.Items.Count == 0) return [];
+        if (mine.Revision != _saleQuoted || (shown is { } revision && revision != _saleTheirs!.Revision)) return [.. Quote()];
         // Revalidate every item on acceptance. The quote omits ineligible items, but accepting clears the entire grid.
         if (mine.Items.Any(e => _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is not { } type || !CanSell(e.Item, type)))
             return [];
