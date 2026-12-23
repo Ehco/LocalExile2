@@ -134,7 +134,7 @@ public sealed partial class InstanceSessionPoe2
     // The held channel and Flameblast's stages built so far.
     private SpellCast? _spellChannel;
 
-    // A spell held down: the listed ones, and any channelled gem the general rule plays (PlaysAsSpell).
+    // A spell held down: the listed ones, and any channelled gem the general rule plays (SkillDispatchPoe2.GeneralOf).
     private static bool IsChannel(SpellDef def) =>
         Poe2SpellKeys.Channels.Contains(def.EffectId) || def.Kind == SpellKind.Channel && !Poe2SpellKeys.All.Contains(def.EffectId);
 
