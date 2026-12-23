@@ -266,6 +266,10 @@ and any earlier portals intact. Retry the command for a fresh seed. A successful
 monsters on re-entry. The [server tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) use synthetic encounters
 and check four-direction walk-grid connectivity. Live map traversal still needs verification.
 
+If a map boss marker is blocked, preparation can place that boss one cell north, south, east or west on open
+ground. The entrance must still reach the resulting position. A valid marker stays in place. This adjustment
+leaves campaign placements and the underlying terrain unchanged.
+
 ## Before a playable release
 
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
