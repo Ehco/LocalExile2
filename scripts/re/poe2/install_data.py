@@ -4,6 +4,7 @@ From the repository root, build the two tools in Release and run npm ci in Tools
     python scripts/re/poe2/install_data.py --check
     python scripts/re/poe2/install_data.py --stage artifacts/trial --through experience_levels --keep
     python scripts/re/poe2/install_data.py --stage artifacts/full
+    python scripts/re/poe2/install_data.py --verify artifacts/full
 
 Use --bundles or POE2_BUNDLES for a different Steam library. POE2_STEAMDUMP and
 POE2_LEVELGEN override the built executables. Review the stage's manifest and logs
@@ -85,10 +86,44 @@ def preflight(args, steps, steamdump, levelgen):
 def steam_build(bundles):
     manifest = bundles.parent.parent.parent / "appmanifest_2694490.acf"
     if manifest.is_file():
-        match = re.search(r'"buildid"\s+"(\d+)"', manifest.read_text(encoding="utf-8", errors="replace"))
-        if match:
+        text = manifest.read_text(encoding="utf-8", errors="replace")
+        folder = re.search(r'"installdir"\s+"([^"]+)"', text)
+        match = re.search(r'"buildid"\s+"(\d+)"', text)
+        # A copy kept beside the Steam installation is not the build Steam lists.
+        if match and (not folder or folder[1].casefold() == bundles.parent.name.casefold()):
             return match[1]
     return "unknown"
+
+
+def verify_stage(stage, build):
+    """Check a finished stage against the installed Steam build. Returns what could be compared, exits on a mismatch.
+
+    The Gateway tests' LocalStage applies the same rules before a private route.
+    """
+    again = "Generate a new stage from the selected installation."
+    try:
+        manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise SystemExit(f"No manifest.json in {stage}. It is written last, so the run did not finish. {again}") from None
+    except ValueError as exc:
+        raise SystemExit(f"Unreadable manifest.json in {stage}: {exc}. {again}") from None
+    if not isinstance(manifest, dict) or not all(isinstance(manifest.get(k), list) for k in ("steps", "files")):
+        raise SystemExit(f"The manifest.json in {stage} lists no steps or files. {again}")
+    if manifest.get("profile") != "1.0":
+        raise SystemExit(f"The stage's profile is {manifest.get('profile')}, not 1.0. {again}")
+    if manifest.get("partial") is not False:
+        raise SystemExit(f"The stage is partial ({len(manifest['steps'])} steps). Run the generator without --through.")
+    missing = [name for name in manifest["files"] if not (stage / "data" / name).is_file()]
+    if missing or not manifest["files"]:
+        raise SystemExit(f"The stage misses {len(missing)} of its {len(manifest['files'])} files: {', '.join(missing[:3])}. {again}")
+    staged = manifest.get("steamBuild")
+    if not isinstance(staged, str) or not staged.isdigit():
+        return f"The stage does not name its Steam build. Installed: {build}. Not compared."
+    if build == "unknown":
+        return f"The stage is from Steam build {staged}. The installation's build is not available. Not compared."
+    if staged != build:
+        raise SystemExit(f"The stage is from Steam build {staged}, the installation is build {build}. {again}")
+    return f"The stage and the installation are both Steam build {build}."
 
 
 def validate(data, name, build):
@@ -162,6 +197,7 @@ def main():
     from extractor import DEFAULT_BUNDLES
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="Check paths and prerequisites without writing or extracting")
+    parser.add_argument("--verify", type=Path, metavar="STAGE", help="Compare an existing stage with the installation, writing nothing")
     parser.add_argument("--bundles", type=Path, default=DEFAULT_BUNDLES)
     parser.add_argument("--stage", type=Path, help="New directory, default artifacts/poe2-<random>")
     parser.add_argument("--through", choices=STEPS, default=STEPS[-1], help="Stop after this step for a partial trial")
@@ -170,6 +206,13 @@ def main():
     parser.add_argument("--client-tables", action="store_true", help="Preserve all decoded quest and skill rows")
     args = parser.parse_args()
     args.bundles = args.bundles.resolve()
+    if args.verify:
+        if args.stage or args.check:
+            parser.error("--verify takes no --stage or --check")
+        if not (args.bundles / "_.index.bin").is_file():
+            raise SystemExit(f"No _.index.bin in {args.bundles}. Set --bundles to the Steam Bundles2 directory.")
+        print(verify_stage(args.verify.resolve(), steam_build(args.bundles)))
+        return
     steps = STEPS[:STEPS.index(args.through) + 1]
     if args.later_acts:
         if steps != STEPS:

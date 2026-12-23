@@ -17,7 +17,7 @@ using Cell = (int X, int Y);
 namespace GameServer.Gateway.Tests;
 
 [CollectionDefinition("Private campaign", DisableParallelization = true)]
-public sealed class PrivateCampaignCollection { }
+public sealed class PrivateCampaignCollection : ICollectionFixture<LocalStage> { }
 
 [Collection("Private campaign")]
 public sealed class RealWorldPoe2Tests(ITestOutputHelper output)

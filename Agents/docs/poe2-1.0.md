@@ -272,7 +272,15 @@ that no return transfer fires. Waypoint and portal travel retain their own rules
 
 The [real-map test](../../tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs) uses the staged tables and the
 installed bundles. The commands assume the stage path above. If that path already exists, generate to a new one
-or use the existing stage after checking its manifest. Keep optional gameplay switches at their defaults.
+or check the existing stage against the installation first:
+
+```powershell
+python -B scripts/re/poe2/install_data.py --verify artifacts/poe2-trial
+```
+
+It stops on an unfinished or partial stage, missing files, another profile, or a Steam build other than the installed one.
+If Steam's `appmanifest_2694490.acf` is not in the library, or describes another folder, it says that the builds were not
+compared. The test applies the same rules before it plays a session. Keep optional gameplay switches at their defaults.
 
 ```powershell
 $env:Game_POE2_BUILD = '1.0'
