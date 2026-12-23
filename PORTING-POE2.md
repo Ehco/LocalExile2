@@ -6421,6 +6421,9 @@ durations, the chill and shock durations); ResistancePenaltyPerAreaLevel (0 to l
   flat, × increased, −90 % at 90 units (a miss sends no `0x1cd`; spell bolts skip the roll); monster armour A / (A + 10
   · D), at most 75 %; a curse lowers the resistance (`1 − (res − 23)`) instead of multiplying; penetration lowers a
   positive resistance to 0 at most (`base_reduce_enemy_*_resistance_%`).
+- An attack gem's hit by type (COMBAT-01, `MitigateAttack`): after the crit and the conditional more the hit is split by
+  its conversion, armour takes its share of the physical part only and each other part meets its own resistance, once.
+  Leech and the attack's ailments come from the parts left, and the ailments' ticks are not resisted again.
 - Spell ailments on monsters: shock chance × 25 % and ignite × 20 % of the hit's share (about 4× and 5× fewer), chill
   100 × share, at most 50 %; ignite, bleed and poison from the hit before mitigation, resisted as damage over time.
 - The player's defences: evasion (the same formula, entropy, spells evadable), block (the shield's Block × (1 +
@@ -6433,9 +6436,9 @@ durations, the chill and shock durations); ResistancePenaltyPerAreaLevel (0 to l
   32 against the base evasion 7, and the player's against monster evasion 24, both hit 100 %).
 
 **Not done.** The passives' and items' added, increased and more damage on attacks (wave 101's
-`Game_POE2_PASSIVE_DAMAGE` covers the passives' increased damage), conversion and gain as per type (the hit is one
-number), spell crits, monster crits (+30 %), deflection (no deflection rating summed), armour against elemental damage
-(`armour_%_applies_to_*`), the monster ailment threshold from DefaultMonsterStats instead of maximum life, the ailment
+`Game_POE2_PASSIVE_DAMAGE` covers the passives' increased damage), conversion and gain as per type for spells (the
+hit is one number) and for a warcry's gained fire (a multiplier), spell crits, monster crits (+30 %), deflection (no
+deflection rating summed), armour against elemental damage (`armour_%_applies_to_*`), the monster ailment threshold from DefaultMonsterStats instead of maximum life, the ailment
 durations on monsters (the data says chill and shock 8 s against non-players, the server keeps 2 s and 4 s, the wiki
 says 4), accuracy, evasion and armour multipliers per variety, and the 50 % monster damage scale
 (`Game_POE2_MONSTER_DAMAGE`; consider 100 once the rules are live).

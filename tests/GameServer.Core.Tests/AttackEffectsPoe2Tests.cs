@@ -12,6 +12,7 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
     const uint GemId = InstanceGemsPoe2.FirstGemSkillId;
+    const string ToCold = "active_skill_base_physical_damage_%_to_convert_to_cold";
 
     static Poe2Items.ItemType Weapon(int wieldable, int range) =>
         new($"Metadata/Items/Weapons/Test{wieldable}", 1, "Test", 1, 2, 3, 1, 1, [], Weapon: new(100, 100, 800, range, 500), Wieldable: wieldable);
@@ -34,10 +35,19 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
         InWorld(weapon, gem, null, life, monsters);
 
     static InstanceSessionPoe2 InWorld(Poe2Items.ItemType? weapon, Poe2Gems.Gem gem, Dictionary<string, int>? supportStats,
-        int life, params (int X, int Y)[] monsters)
+        int life, params (int X, int Y)[] monsters) =>
+        InWorld(weapon, gem, supportStats, [.. monsters.Select(z => Zombie(life, z.X, z.Y))]);
+
+    static Poe2Monster Zombie(int life, int x, int y) => new("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
+        new MonsterObjectPoe2(x, y, (uint)life, MonsterObjectPoe2.BaseComponents));
+
+    static InstanceSessionPoe2 InWorld(Poe2Items.ItemType? weapon, Poe2Gems.Gem gem, Dictionary<string, int>? supportStats,
+        IReadOnlyList<Poe2Monster> monsters, params (string Id, uint Key, int Value)[] passive)
     {
         int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
-        var table = new Poe2Gems([gem], []);
+        // GemTags row 1 (cold) on a gem that converts to cold, as the released ones have.
+        var tags = new Dictionary<int, IReadOnlyList<int>> { [gem.Row] = gem.Effect.Sets?[0].Stats.GetValueOrDefault(ToCold) > 0 ? [1] : [] };
+        var table = new Poe2Gems([gem], []).WithTags(tags);
         if (supportStats is not null)
         {
             var support = Gem("Support", [], new(0, 0), Set("Support", [])) with
@@ -46,14 +56,14 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
                 SupportData = new(701, "Support", "Support", 1, 1, ["Attack"], [], [], false, false, [new(1, 100, supportStats)])
             };
             gems = [.. gems, Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)];
-            table = new Poe2Gems([gem, support], []);
+            table = new Poe2Gems([gem, support], []).WithTags(tags);
         }
         var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, weapon), weapon is null ? (byte)0 : Poe2StartingSkills.WeaponSetOneSource);
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 5800, Mana: 4800, ClassRow: 6,
             Skills: [.. Poe2StartingSkills.For(Warrior), .. InstanceGemsPoe2.Skills(table, gems, hand)]);
-        var list = monsters.Select(z => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
-            new MonsterObjectPoe2(z.X, z.Y, (uint)life, MonsterObjectPoe2.BaseComponents))).ToList();
-        var session = new InstanceSessionPoe2(player, monsters: list, random: new Random(1), gems: gems, gemTable: table) { AilmentRandom = new Random(1) };
+        var session = new InstanceSessionPoe2(player, monsters: monsters, random: new Random(1), gems: gems, gemTable: table,
+            passives: passive.Length > 0 ? [1000] : null, passiveNodes: new(new Dictionary<ushort, Poe2Passives.Node> { [1000] = new(1000, "test", "Test", passive) }))
+        { AilmentRandom = new Random(1) };
         session.Handle(AreaGenerated, 0);
         return session;
     }
@@ -209,6 +219,135 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
             Run(session, 0, 1);
             Assert.Equal(percent > 0, session.MonsterChillSlow(0, 1) > 0);
         }
+    }
+
+    // COMBAT-01: one strike for exactly 100 (200 with `critical`) under the combat rules, `cold` percent of it converted, on a
+    // zombie of 500 life with these defences. Stops on the frame it lands or, on a miss, after two seconds.
+    static InstanceSessionPoe2 RulesStrike(int cold, int armour = 0, int resistance = 0, int penetration = 0, bool critical = false,
+        int evasion = 0, Dictionary<string, int>? support = null, string[]? flags = null, List<byte[]>? sent = null, bool rules = true)
+    {
+        var gem = Gem("Strike", ["Attack", "Melee", "MeleeSingleTarget"], new(0, 0),
+            Set("Strike", flags ?? [], (ToCold, cold)));
+        var zombie = Zombie(500, 204, 200) with
+        {
+            LevelStats = new(2, 500, 10, 10, Accuracy: 0, Evasion: evasion, Armour: armour),
+            Rolled = new(MonsterRarity.Normal, [], [], new Dictionary<string, int> { ["base_cold_damage_resistance_%"] = resistance }),
+        };
+        var session = InWorld(Club, gem, support, [zombie], ("base_reduce_enemy_cold_resistance_%", 0, penetration),
+            ("critical_strike_chance_+%", 0, critical ? 1900 : -100));                      // of the 5 % unarmed base
+        session.CombatRules = rules;
+        session.Handle(UseAt(4, 0), 0);
+        session.Handle(Release, 0.01);
+        for (double t = 0.02; t < 2 && session.MonsterLife(0) == 500; t += 0.02)
+        {
+            var frame = session.Tick(t);
+            sent?.AddRange(frame);
+        }
+        return session;
+    }
+
+    // Armour 1000 takes 1000 / (1000 + 10 x the physical part) off that part, at most 75 %: 50 of 100 and 15 of 20. The cold
+    // part has its own resistance, less the penetration.
+    [Theory]
+    [InlineData(0, 0, 0, 0, 100)]
+    [InlineData(0, 1000, 0, 0, 50)]
+    [InlineData(0, 0, 50, 0, 100)]
+    [InlineData(100, 1000, 0, 0, 100)]
+    [InlineData(100, 0, 50, 0, 50)]
+    [InlineData(100, 1000, 50, 0, 50)]
+    [InlineData(100, 0, 50, 20, 70)]
+    [InlineData(80, 1000, 0, 0, 85)]
+    [InlineData(80, 0, 50, 0, 60)]
+    [InlineData(80, 1000, 50, 0, 45)]
+    [InlineData(80, 1000, 50, 20, 61)]
+    public void Each_part_of_an_attack_meets_its_own_defence_once(int cold, int armour, int resistance, int penetration, int dealt)
+    {
+        Assert.Equal(dealt, Lost(RulesStrike(cold, armour, resistance, penetration), 0, 500));
+        if (resistance == 0) Assert.Equal(100, Lost(RulesStrike(cold, armour, rules: false), 0, 500));   // without the rules as before
+    }
+
+    [Fact]
+    public void An_unconverted_attack_loses_what_the_armour_took_before()
+    {
+        for (int more = -60; more <= 100; more++)
+        {
+            Dictionary<string, int> support = new() { ["support_test_attack_damage_+%_final"] = more };
+            int damage = Lost(RulesStrike(0, support: support), 0, 500);
+            Assert.Equal(damage, Lost(RulesStrike(0, rules: false, support: support), 0, 500));
+            double left = 1 - Poe2CombatRules.ArmourReduction(5000, damage, Poe2CombatRules.MonsterMaxPhysicalReduction);
+            Assert.Equal((int)Math.Round(damage * left, MidpointRounding.AwayFromZero), Lost(RulesStrike(0, armour: 5000, support: support), 0, 500));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 133)]                                                                    // 200 less 1000 / (1000 + 2000)
+    [InlineData(80, 171)]                                                                   // 40 less 1000 / (1000 + 400), and 160
+    [InlineData(100, 200)]
+    public void A_critical_hit_is_rolled_before_the_armour_takes_its_share(int cold, int dealt)
+    {
+        var session = RulesStrike(cold, armour: 1000, critical: true);
+        Assert.True(session.LastAttackCritical);
+        Assert.Equal(dealt, Lost(session, 0, 500));
+        // A support's conditional "more" is part of the hit too, as its unconditional one in the weapon's damage is.
+        session = RulesStrike(cold, armour: 1000, support: new() { ["support_test_damage_vs_enemies_on_full_life_+%_final"] = 100 });
+        Assert.False(session.LastAttackCritical);
+        Assert.Equal(dealt, Lost(session, 0, 500));
+    }
+
+    [Theory]
+    [InlineData(0, 50, 0)]
+    [InlineData(80, 5, 40)]
+    [InlineData(100, 0, 50)]
+    public void Leech_and_ailments_take_the_parts_the_monster_took(int converted, int physical, int cold)
+    {
+        var session = RulesStrike(converted, armour: 1000, resistance: 50, flags: ["global_bleed_on_hit"],
+            support: new() { ["base_mana_leech_from_physical_attack_damage_permyriad"] = 1000 });
+        Assert.Equal(physical + cold, Lost(session, 0, 500));
+        Assert.Equal(physical * 0.1, session.LeechLeft.Mana, 9);
+        Assert.Equal(physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100.0 / 60, session.MonsterSpellDot(0), 9);
+        Assert.Equal(cold / 500.0, session.MonsterChillSlow(0, 1), 9);
+    }
+
+    [Fact]
+    public void An_attacks_damage_over_time_does_not_meet_the_defences_again()
+    {
+        // 80 physical of 100 and 20 cold: the bleeding, 12 a second, is physical and the zombie's cold resistance is not its.
+        int Bled(int resistance)
+        {
+            var session = RulesStrike(20, resistance: resistance, flags: ["global_bleed_on_hit"]);
+            int after = session.MonsterLife(0);
+            Assert.Equal(12, session.MonsterSpellDot(0), 9);
+            for (double t = 2; t < 5; t += 0.05) session.Tick(t);
+            return after - session.MonsterLife(0);
+        }
+        int bled = Bled(0);
+        Assert.InRange(bled, 30, 60);
+        Assert.Equal(bled, Bled(50));
+    }
+
+    [Fact]
+    public void A_cull_takes_the_whole_rest_of_a_resistant_monsters_life()
+    {
+        // 900 cold against 50 % leaves 50 of 500, the last tenth.
+        var support = new Dictionary<string, int> { ["support_test_damage_vs_enemies_on_full_life_+%_final"] = 800 };
+        Assert.Equal(450, Lost(RulesStrike(100, resistance: 50, support: support), 0, 500));
+        support["culling_strike"] = 1;
+        Assert.Equal(500, Lost(RulesStrike(100, resistance: 50, support: support), 0, 500));
+    }
+
+    [Fact]
+    public void A_missed_attack_has_no_hit_effects()
+    {
+        var sent = new List<byte[]>();
+        var session = RulesStrike(80, evasion: 1_000_000, flags: ["global_bleed_on_hit"], sent: sent,
+            support: new() { ["base_mana_leech_from_physical_attack_damage_permyriad"] = 1000 });
+        Assert.True(session.LastAttackMissed);
+        Assert.Equal(500, session.MonsterLife(0));
+        Assert.DoesNotContain(sent, m => m[0] == 0x01 && m[1] == 0xcd);                     // no action hit
+        Assert.Equal((0, 0), session.LeechLeft);
+        Assert.Equal(0, session.MonsterSpellDot(0));
+        Assert.Equal(0, session.MonsterChillSlow(0, 1));
+        Assert.Equal(0, session.MonsterStunShare(0));
     }
 
     /// <summary>Every attack and damaging spell gem of gems.json, used once on a pack with a weapon it takes: none throws,

@@ -824,6 +824,7 @@ public sealed partial class InstanceSessionPoe2
         public required int Monster;
         public required string Key;
         public double PerSecond, Until, Due;
+        public bool Mitigated;      // the monster's defences are in PerSecond already (AttackAilments)
         public CombatMeasurementPoe2.Link? Trace;
         public SpellCast? Spreads;
     }
@@ -842,6 +843,7 @@ public sealed partial class InstanceSessionPoe2
         var previous = dot?.Trace;
         double oldRate = dot?.PerSecond ?? 0;
         if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key });
+        if (perSecond > dot.PerSecond) dot.Mitigated = _dotsMitigated;
         dot.PerSecond = Math.Max(dot.PerSecond, perSecond);
         dot.Until = Math.Max(dot.Until, until);
         dot.Spreads ??= spreads;
@@ -923,8 +925,8 @@ public sealed partial class InstanceSessionPoe2
                 if (MonsterAlive(i) && SpellSegmentDistance(MonsterPosition(i, now), g.A, g.B) <= g.Radius)
                     foreach (var (type, perSecond) in g.Dot) sent.AddRange(SpellAddDot(i, $"{g.Key}:{type}", perSecond, now + dt, now));
         }
-        var accrued = new Dictionary<int, double>();
-        var contributors = measure is null ? null : new Dictionary<int, List<long>>();
+        var accrued = new Dictionary<(int Monster, bool Mitigated), double>();
+        var contributors = measure is null ? null : new Dictionary<(int Monster, bool Mitigated), List<long>>();
         foreach (var d in _spellDots.ToList())
         {
             if (!MonsterAlive(d.Monster))
@@ -937,12 +939,13 @@ public sealed partial class InstanceSessionPoe2
             d.Due += d.PerSecond * Math.Min(dt, Math.Max(0, d.Until - (now - dt)));
             if (d.Due >= 1)
             {
-                accrued[d.Monster] = accrued.GetValueOrDefault(d.Monster) + Math.Floor(d.Due);
+                var sum = (d.Monster, d.Mitigated);
+                accrued[sum] = accrued.GetValueOrDefault(sum) + Math.Floor(d.Due);
                 var component = measure?.Emit("dot_tick", now, null, MonsterId(d.Monster), new { key = d.Key, rate = d.PerSecond,
                     whole = (int)Math.Floor(d.Due), fraction = d.Due - Math.Floor(d.Due) }, parent: d.Trace);
                 if (component is not null && contributors is not null)
                 {
-                    if (!contributors.TryGetValue(d.Monster, out var ids)) contributors[d.Monster] = ids = [];
+                    if (!contributors.TryGetValue(sum, out var ids)) contributors[sum] = ids = [];
                     ids.Add(component.Id);
                 }
                 d.Due -= Math.Floor(d.Due);
@@ -953,12 +956,13 @@ public sealed partial class InstanceSessionPoe2
                 _spellDots.Remove(d);
             }
         }
-        foreach (var (i, damage) in accrued)
+        foreach (var (sum, damage) in accrued)
         {
+            var (i, mitigated) = sum;
             if (!MonsterAlive(i)) continue;
             using var combined = measure?.Enter(measure.Emit("dot_application", now, null, MonsterId(i),
-                new { contributors = contributors?.GetValueOrDefault(i)?.ToArray(), amount = (int)damage }));
-            sent.AddRange(DamageMonsterQuietly(i, (int)damage, now));
+                new { contributors = contributors?.GetValueOrDefault(sum)?.ToArray(), amount = (int)damage }));
+            sent.AddRange(DamageMonster(i, (int)damage, now, mitigated: mitigated));
             if (MonsterAlive(i)) continue;
             foreach (var d in _spellDots.Where(d => d.Monster == i && d.Spreads is not null).ToList())
             {

@@ -1060,8 +1060,8 @@
     "test": "AttackEffectsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PlayerAttackRoll now only rolls the hit and the crit. MitigateAttack then takes armour off the physical part and each converted part's own resistance with penetration off the rest, once, and leech, ailments, their damage over time and culling use the parts left. AttackEffectsPoe2Tests compares physical, mixed and fully converted hits against armour and resistance, crits, leech, a miss, and unconverted damage at 161 support values. Not checked with a live client."
   },
   {
     "id": "COMBAT-02",

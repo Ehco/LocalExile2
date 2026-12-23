@@ -204,11 +204,12 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The empowered attacks left from the last warcry.</summary>
     public int EmpoweredAttacks { get { lock (_lock) return _empowered; } }
 
-    // DamageMonster's adjustment of a hit: the monster's curses for the hit's elements, and a player's empowered attack.
-    private int AdjustHit(int i, int damage, double now)
+    // DamageMonster's adjustment of a hit: the monster's curses for the hit's elements (unless its parts met them already),
+    // and a player's empowered attack.
+    private int AdjustHit(int i, int damage, double now, bool mitigated)
     {
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
-        double more = MonsterTakenMore(i, elements, now);
+        double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
         if (!_hitSourceSet && _empoweredUse) more *= _empowerMore;
         return more == 1 ? damage : Math.Max(1, (int)Math.Round(damage * more, MidpointRounding.AwayFromZero));
     }

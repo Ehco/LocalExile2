@@ -60,13 +60,13 @@ public sealed partial class InstanceSessionPoe2
 
     // After a supported hit took the i-th monster from `before`: Culling Strike (the rest of its life when it is left at
     // or under the threshold), the leech of the physical attack damage dealt (the culled rest does not count), and the
-    // life / mana on a cull.
-    private IEnumerable<byte[]> AfterSupportedHit(SkillModifiers m, int i, int before, double now, double physicalShare = 1)
+    // life / mana on a cull. `mitigated`: the hit met the monster's defences by type, so the cull does not meet them again.
+    private IEnumerable<byte[]> AfterSupportedHit(SkillModifiers m, int i, int before, double now, double physicalShare = 1, bool mitigated = false)
     {
         int full = Math.Max(1, (int)_monsters[i].Object.Life);
         int after = _monsterLife[i], dealt = Math.Max(0, before - after);
         bool culled = after > 0 && m.Culls((int)(_monsters[i].Rolled?.Rarity ?? MonsterRarity.Normal), after / (double)full);
-        if (culled) foreach (var msg in DamageMonster(i, after, now)) yield return msg;
+        if (culled) foreach (var msg in DamageMonster(i, after, now, mitigated: mitigated)) yield return msg;
         bool attack = m.SkillTypes.Count == 0 || m.SkillTypes.Contains("Attack");
         // Wave 104: at most EffectiveMaxDamageForLeech counts; with Game_POE2_COMBAT_RULES the leech comes over time.
         int leeched = Poe2CombatRules.LeechDamage((int)Math.Round(dealt * physicalShare));

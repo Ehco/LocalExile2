@@ -778,12 +778,17 @@ public sealed partial class InstanceSessionPoe2
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
         int damage = _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1);
-        // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour.
+        // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour
+        // (a gem's attack lands through HitMonster: this one is the weapon's own, all physical).
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
         using var ancestry = measure?.Enter(a.Trace);
         using var hit = measure?.Enter(measure.Emit("hit", now, PlayerId, MonsterId(a.Monster),
             new { rolled = damage, minimum = a.Attack.MinimumDamage, maximum = a.Attack.MaximumDamage, weapon = MainHand?.Id }, a.SkillId));
-        if (CombatRules && attack && !PlayerAttackRoll(a.Monster, a.SkillId, from, now, ref damage)) yield break;
+        if (CombatRules && attack)
+        {
+            if (PlayerAttackRoll(a.Monster, a.SkillId, from, now, damage) is not { } landed) yield break;
+            damage = WholeHit(MitigateAttack(a.Monster, a.SkillId, landed, DamagePoe2.Of(DamageType.Physical, landed.Damage), now).Total);
+        }
         ushort shotFlags = a.Attack.Ranged ? InstanceSkillsPoe2.MeleeHitFlags : InstanceSkillsPoe2.SpellChaosHitFlags;
         yield return TrackHit(a.Attack.Projectile
             ? ProjectileHitAction
@@ -794,15 +799,16 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
-    // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs).
-    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0)
+    // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs). `mitigated`: the monster's
+    // resistances are in `damage` already (MitigateAttack).
+    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
         damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
         int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
-        damage = AdjustHit(i, damage, now);
+        damage = AdjustHit(i, damage, now, mitigated);
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
         int afterModifiers = damage;
         damage = BossAdjustDamage(i, damage, now);
@@ -810,7 +816,7 @@ public sealed partial class InstanceSessionPoe2
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
         measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
             maximum = _monsters[i].Object.Life, input, afterShock, afterModifiers, afterBoss = damage, owner = _hitBy is null ? (uint?)null : PlayerId,
-            elements_used_by_adjust_hit = (_hitSourceSet ? _hitElements : _playerHitElements).ToString() });
+            elements_used_by_adjust_hit = (mitigated ? Poe2SkillKinds.Element.None : _hitSourceSet ? _hitElements : _playerHitElements).ToString() });
         if (_monsterLife[i] == 0 && overkill < damage) OnMonsterKilled(i, overkill, now);
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
