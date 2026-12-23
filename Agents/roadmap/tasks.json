@@ -235,8 +235,8 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "An Orb of Chance now puts the base's item level on the unique it makes; the Gateway had made every one at level 1. The client's text says the orb upgrades the item, as the orbs of Transmutation and Alchemy do, so keeping the level is inferred and was not seen live. CraftingPoe2TestsChance uses one base at levels 1, 15, 82 and 100: the message, the save and the reloaded item have that level, and the level requirement stays the unique's own. A destroyed item, the omen and every refusal are as before."
   },
   {
     "id": "ITEM-04",
