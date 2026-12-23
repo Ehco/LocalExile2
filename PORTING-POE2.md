@@ -9782,7 +9782,7 @@ then scales by the sum of local increases and quality. Physical weapon damage ro
   plus its total range. On build 27491293 the minimum and maximum keys from Stats are cold `0x100/101`, fire
   `0x104/105`, lightning `0x108/109`, chaos `0x10c/10d`, physical `0x110/111` and total `0x290/291`.
   Supports process those damage types individually before the server sums the hit range.
-- On Echo of Kalandra, socketed jewels contribute global modifiers. The sword's own rolls grant extra fire per Ruby,
+- On the unique sword, socketed jewels contribute global modifiers. The sword's own rolls grant extra fire per Ruby,
   cold per Sapphire and lightning per Emerald. The model treats Diamond's “each Damage Types” as all five types
   including physical. This interpretation still needs a live comparison. With 150% increased physical damage,
   a Ruby and an Emerald at 10% each, `JewelStatsPoe2Tests` expects 160–298 physical plus 16–30 fire and 16–30 lightning.

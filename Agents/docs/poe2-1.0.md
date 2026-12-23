@@ -41,56 +41,6 @@ The client exe that ships to an install must carry those patches: run
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
 
-## Try Echo of Kalandra
-
-Live checks on Steam build **27491293** covered equipping the sword, casting its level 20 Reflection,
-sword attacks and inserting and removing jewels. Use a disposable local character with a working 1.0 client
-and Gateway. This repository does not supply a configured Steam client or a prebuilt character.
-
-### Get the sword
-
-1. [Generate the matching tables and unique catalogue](#generate-a-private-trial-dataset).
-   Check the Gateway's active `data/poe2/` directory. It needs `uniques.json` with **Echo of Kalandra**,
-   `item-types.json` with the Primordial Blade and `gems.json` with `ReflectionPlayer`.
-   The server reads from the repository root. Generating a trial stage alone leaves the active files unchanged.
-2. To give the sword to a test character, set `$env:Game_POE2_UNIQUE = 'Echo of Kalandra'` in the Gateway's
-   PowerShell session before starting it. Leave a contiguous 2 × 4 space in the backpack and enter an area.
-   The switch checks the backpack at each area entry, so it can give another copy after the first is equipped.
-   Clear it with `$env:Game_POE2_UNIQUE = $null` and restart the Gateway after the test.
-3. Check the displayed requirements. The test blade required level 90, 84 Strength and 84 Dexterity.
-   Equip the identified unique in the active main hand with the off hand empty.
-   A regular Primordial Blade has jewel sockets but grants no Reflection.
-
-### Use Reflection and the sockets
-
-- Select a skill-bar slot and assign **Reflection** from the skill picker. No separate Reflection gem is needed.
-  In a combat area, aim at open ground near enemies and use the bound key or mouse button.
-  Let the cast finish. Recasting replaces the double, and removing the sword or switching away dismisses it.
-- To see the double attack, equip a compatible sword melee skill gem such as **Perforate** and keep mana available.
-  It spends the owner's mana. With no eligible attack gem, the double follows you.
-  For **Cyclone**, hold its assigned button to keep spinning and release it to stop.
-- For a jewel, pick it up and left-click an empty socket **on the blade**. With an empty cursor, right-click
-  the socketed jewel to take it out. The two Bejewelled sockets reject runes and soul cores.
-  The sword gains extra fire damage from Rubies, cold from Sapphires and lightning from Emeralds.
-  Diamonds grant all three. Compatible support gems go in **Reflection's own support sockets** in the Skills panel.
-  Server tests cover five support sockets and keeping their contents on the sword across reloads.
-  Placing supports in these sockets still needs a live client check.
-
-### If something is missing
-
-- If **the sword is missing**, check for free space and the Gateway's `PoE2 uniques` count.
-  A zero count means the unique catalogue did not load any entries. Check the file for the exact name.
-- If **Reflection is missing**, check identification, active weapon set and the matching skill table.
-  The weapon grants the skill independently of the tooltip text. Check the picker even if the grant line is absent.
-- If **the double only hits once**, the server currently models the first melee contact of a copied attack.
-  Some later stages and channel behaviour are incomplete.
-- The double uses the owner's class and visible gear.
-  On 1.0 the server requests the client's original `MirroredBladeEmerge` (468) and
-  `MirroredBladeMinionSurplusDeath` (470) clips. The [recorded Clearfell fight](https://youtu.be/MHzOqFWf6b4?t=33)
-  shows shards and a glass double during emergence. The character model then returns to its normal appearance.
-  A persistent glass treatment and dedicated Reflection sound remain unverified. The server adds neither
-  replacement audio nor substitute visual effects.
-
 ## Reproduce the offline tests
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
@@ -305,7 +255,7 @@ the Tree of Souls, and the layout, items, gold and experience on the way back af
 Clearfell monster is placed. A failure names the area and seed. [Some other seeds](re/011-level-generation.md#seeds-that-stop-the-generator) cannot be generated yet.
 
 These are server checks. Separate live checks on Steam build 27491293 covered login, the character list,
-Clearfell Encampment, movement and [sword combat](#try-echo-of-kalandra).
+Clearfell Encampment, movement and sword combat.
 The full route and quest progression still need live verification.
 
 ## Before a playable release

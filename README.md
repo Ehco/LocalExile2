@@ -8,13 +8,6 @@ A local C# server for the **PoE2 1.0 Steam client**, built with .NET 10. The pro
 
 The automated server route starts in Clearfell Encampment, talks to Renly, travels into Clearfell, fights a monster, collects loot and returns to town. It uses private local PoE2 data and simulated input. The offline tests also cover combat, gear, stash, character saves and rejoining.
 
-Live checks on Steam build **27491293** covered login, Clearfell Encampment, movement, sword combat and
-inserting and removing jewels on **Echo of Kalandra**. The identified sword grants level 20 Reflection.
-The double emerges in a flash of glass, takes on the character's appearance and uses equipped sword attacks.
-Watch the [44-second showcase](https://youtu.be/MHzOqFWf6b4) or the [Short](https://youtube.com/shorts/S11qj7gQRoE).
-[Try Echo of Kalandra](Agents/docs/poe2-1.0.md#try-echo-of-kalandra) covers the required local data,
-skill bar, sockets and known limitations.
-
 See [current status](Agents/Status.md) for the limits of these checks and the [1.0 guide](Agents/docs/poe2-1.0.md) for data generation, moving attacks, Renly and the sword.
 
 ## Run the tests
