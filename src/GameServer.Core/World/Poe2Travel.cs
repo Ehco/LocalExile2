@@ -17,7 +17,8 @@ namespace GameServer.Core.World;
 /// connection k (wave 99, <see cref="CaravanDoors"/>); the server serves one plain exit at the parked stop's.</item>
 /// <item><b>Town travel</b>: from a town, a 0x5b to one of the town's own WorldAreas connections travels there even
 /// without that area's waypoint (Act 1's camp to Act 2's Vastiri Outskirts, the Act 4 port's islands, the caravan's
-/// stops). The real server's rules (quest flags, the boat's sailing) are not decoded.</item>
+/// stops). An island's own condition (WorldAreas RequiredFlags, MakoruSetSail for most) is not asked for: a character
+/// cannot earn it here (Agents/docs/poe2-island-travel.md). The ship and its row boat are not served.</item>
 /// </list>
 /// </summary>
 public static class Poe2Travel
@@ -80,6 +81,10 @@ public static class Poe2Travel
 
     const string ArrivalType = "Metadata/MiscellaneousObjects/AreaTransition_Auto";
 
+    /// <summary>Where the row boat from the ship lands on an Act 4 island, in the room of its way in. The crew who offer
+    /// "Return to Ship" stand by it.</summary>
+    public const string LandingType = "Metadata/MiscellaneousObjects/RowBoatEnd";
+
     /// <summary>The caravan town's exit objects (one per connection and side).</summary>
     public const string CaravanExitType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/ExitTransition";
 
@@ -141,7 +146,8 @@ public static class Poe2Travel
     }
 
     /// <summary>Where a player appears when Act 1's rules find no place (no exit back, wave 90): an arrival marker on
-    /// walkable ground, else by the area's waypoint, else by its first exit, else by its first NPC or object, else null.</summary>
+    /// walkable ground, else by the area's waypoint, else where the row boat lands (<see cref="LandingType"/>), else by its
+    /// first exit, else by its first NPC or object, else null.</summary>
     public static (int X, int Y)? FallbackArrival(IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<AreaTransitionObjectPoe2> exits,
         Func<int, int, bool>? walkable)
     {
@@ -149,6 +155,8 @@ public static class Poe2Travel
         if (Poe2Areas.WaypointArrival(objects, walkable) is { } byWaypoint) return byWaypoint;
         // Act 3's town has its own waypoint types (WaypointTimePresent).
         if (objects.FirstOrDefault(o => o.Type.Contains("/Waypoint", StringComparison.Ordinal)) is { } other) return Near(other.X, other.Y, walkable);
+        // An island's exits lead on (the Isle of Kin's to the Volcanic Warrens, at its far end): not where a ship arrives.
+        if (objects.FirstOrDefault(o => o.Type == LandingType) is { } landing) return Near(landing.X, landing.Y, walkable);
         if (exits.FirstOrDefault() is { } exit) return Near(exit.GridX, exit.GridY, walkable);
         // No exit at all (an island reached by boat, G4_6, G4_11_1a, G4_14): by its first NPC, else its first object.
         if ((objects.FirstOrDefault(o => o.Type.StartsWith("Metadata/NPC/", StringComparison.Ordinal)) ?? objects.FirstOrDefault()) is { } any)

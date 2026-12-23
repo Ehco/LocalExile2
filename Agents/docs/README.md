@@ -3,6 +3,7 @@
 Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile and the [feature roadmap](../Roadmap.md) to choose work. Historical observations from other PoE2 builds can help identify where to start. Verify them on the target build before relying on specific values.
 
 - [Instance messages](poe2-client-messages.md)
+- [Sailing to the Act 4 islands](poe2-island-travel.md)
 - [Map generation and seed checks](re/011-level-generation.md)
 - [NPCs and dialogue](poe2-npcs.md)
 - [Quest state and rewards](poe2-quests.md) and [Act 1 and 2 steps](poe2-quests-act1-2.md)

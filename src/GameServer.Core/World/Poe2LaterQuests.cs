@@ -143,15 +143,15 @@ public static class Poe2LaterQuests
     /// <summary>
     /// The flags entering an area grants (<see cref="Poe2Quests.GrantedFlags"/>) as the later acts need them. NEVER_SET
     /// is never granted: G2_11 and G3_15 (RequiredFlags NEVER_SET) granted it, and with it options meant never to show
-    /// ("Asala" gossip, the endgame rewards' NEVER_SET rows) would. An Act 2/3 town does not grant the visit flag of a
-    /// connection that needs flags of its own: quests.py's "first area" rule (Act 1's camp grants Visited-G1_1) made the
+    /// ("Asala" gossip, the endgame rewards' NEVER_SET rows) would. An Act 2, 3 or 4 town does not grant the visit flag of
+    /// a connection that needs flags of its own: quests.py's "first area" rule (Act 1's camp grants Visited-G1_1) made the
     /// caravan grant Visited-G2_13, which put Ascent to Power's "Find a Relic Altar" in the tracker on boarding, and
-    /// Visited-G2_11 (a NEVER_SET area).
+    /// Visited-G2_11 (a NEVER_SET area). It made Kingsmarch grant the visits of six islands, Plunder's Point included.
     /// </summary>
     public static IReadOnlyList<string> Granted(Poe2Quests quests, Poe2Areas.Area area)
     {
         var granted = quests.GrantedFlags(area.Id).Where(f => f != NeverSet);
-        if (area.Town && area.Act is 2 or 3)
+        if (area.Town && area.Act is >= 2 and <= 4)
         {
             var needy = area.Connections.Where(c => c != area.Id && quests.GrantedFlags(c).Count > 0)
                 .SelectMany(quests.EnteredFlags).ToHashSet(StringComparer.Ordinal);
