@@ -210,6 +210,22 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    /// <summary>The player's accuracy with a skill's supports (<see cref="PlayerAccuracy"/> for one without any) against a
+    /// monster this many cells from the player, before the distance falloff.</summary>
+    public double PlayerAttackAccuracy(uint skillId, double cells, double now)
+    {
+        lock (_lock)
+        {
+            double accuracy = PlayerAccuracy(now);
+            if (skillId == 0) return accuracy;
+            var m = GemModifiers(skillId);
+            return accuracy * m.AccuracyMore * (cells <= CloseAccuracyCells ? m.CloseAccuracyMore : 1);
+        }
+    }
+
+    // Two metres: a radius of 20 (AreaCells).
+    private static readonly double CloseAccuracyCells = AreaCells(20);
+
     // A local stat of the main hand (its own mods).
     private int MainHandLocal(string id)
     {
@@ -254,7 +270,8 @@ public sealed partial class InstanceSessionPoe2
         if (evasion > 0)
         {
             double units = Distance(from, MonsterCell(i, now)) * UnitsPerCell;
-            double accuracy = Poe2CombatRules.AccuracyAtDistance(PlayerAccuracy(now), units);
+            double accuracy = Poe2CombatRules.AccuracyAtDistance(
+                PlayerAttackAccuracy(skillId, Distance(Walk.Cell(now), MonsterCell(i, now)), now), units);
             var entropy = _monsterEvasion.TryGetValue(i, out var e) ? e : _monsterEvasion[i] = new EvasionEntropy();
             if (!entropy.Hits(Poe2CombatRules.HitChance(accuracy, evasion), now, CombatRandom))
             {
