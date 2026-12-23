@@ -44,7 +44,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_CHARMS` | off | `1` lets charms trigger (kill charges for charms come either way) | 95 |
 | `Game_POE2_FLASK_BUFF` | off | `1` also sends the `flask_effect_life` / `flask_effect_mana` buff on a flask use | 95 |
 | `Game_POE2_TOWN_REFILL` | off | `1` keeps life, mana, energy shield and the flasks full in a town every tick (the behaviour before the healing well); off, the well does it (ClientStrings 7528, 888, 889) | healing well |
-| `Game_POE2_CONTAGION_DEBUFF` | off | `1` sends Contagion's debuff (`0x1eb` row 499) with the 8 implementation values its client object reads; off, no buff whose implementation reads that list is sent (the empty list crashed the client) | Contagion crash |
+| `Game_POE2_CONTAGION_DEBUFF` | off | `1` sends Contagion's debuff (`0x1eb` row 499) with the 8 implementation values its client object reads; off, no buff whose implementation reads that list is sent (the empty list crashed the client) | Contagion crash, Buff list lengths on 1.0 |
 | `Game_POE2_MONSTER_SKILLS` | off | `1` gives regular monsters their whole skill set and the skill AI | 96 |
 | `Game_POE2_MONSTER_DEATH_ACTIONS` | off | `1` also sends a dead monster's `0x1c8` with its death skill | 96 |
 | `Game_POE2_QUEST_TRAVEL` | off | `1` lets the Hooded One's "Travel East" travel to G2_1 (served only with `Game_POE2_LATER_ACTS=1`) | 97 |
