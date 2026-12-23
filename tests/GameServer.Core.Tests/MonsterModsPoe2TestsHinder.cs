@@ -161,7 +161,7 @@ public class MonsterModsPoe2TestsHinder
 
         List<byte[]> sent = [];
         double left = 0;
-        for (double t = 0.42; left == 0; t += 0.01)
+        for (double t = 0.42; left == 0 && t < 2; t += 0.01)
             if (session.Tick(t) is { Count: > 0 } change) (sent, left) = ([.. change], t);
         Assert.Equal([DebuffEnds(), .. Speed(0)], sent);
         Assert.Equal((514, 500), session.Walk.Cell(left));
@@ -289,7 +289,7 @@ public class MonsterModsPoe2TestsHinder
         session.Tick(0.5);
         Assert.Equal((true, false), (session.Sprinting, session.Hindered));
         var sent = new List<byte[]>();
-        for (double t = 0.55; !session.Hindered; t += 0.01) sent = [.. session.Tick(t)];
+        for (double t = 0.55; !session.Hindered && t < 2; t += 0.01) sent = [.. session.Tick(t)];
         Assert.Equal([Debuff(), .. Speed(1200, sprinting: true)], sent);    // 1.6 × 0.7
         Close(DirectionWalk.DefaultSpeed * 1.12, session.Walk.Speed);
 
