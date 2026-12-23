@@ -46,11 +46,11 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Points the character may still allocate: (level âˆ’ 1) Ã— <see cref="PointsPerLevel"/>, the quest points
     /// (<see cref="QuestPassivePoints"/>) and the allocated nodes' SkillPointsGranted, less the points spent: the sum
     /// the client shows (0x141eaf940, PORTING-POE2.md waves 28 and 101).</summary>
-    public int PassivePointsLeft { get { lock (_lock) return PointsLeft(); } }
+    public int PassivePointsLeft { get { lock (_lock) return PointsLeft(Allocations()).Passive; } }
 
     /// <summary>The weapon set points left (wave 101 rules): the quest weapon set points and the nodes'
     /// WeaponPointsGranted, less the larger set's node count (0x141eaf9d0).</summary>
-    public int WeaponSetPointsLeft { get { lock (_lock) return WeaponSetPoints() + _passiveTree.Spend(Allocations()).GrantedWeaponSet - _passiveTree.Spend(Allocations()).WeaponSet; } }
+    public int WeaponSetPointsLeft { get { lock (_lock) return PointsLeft(Allocations()).WeaponSet; } }
 
     /// <summary>The ascendancy points left (wave 101): the trials' (<see cref="AscendancyPoints"/>) less the ascendancy
     /// nodes that cost one.</summary>
@@ -101,13 +101,18 @@ public sealed partial class InstanceSessionPoe2
     private int AscendancyPointsOf(IEnumerable<string> flags) => _ascendancyOn ? _passiveTree.AscendancyPoints(flags) : 0;
 
     // A node's SkillPointsGranted (passives.json "points") is counted by the client too (+0x2d0).
-    private int GrantedPoints() => _passives.Keys.Sum(n => _passiveNodes.Find(n)?.Points ?? 0);
+    private int GrantedPoints(IEnumerable<ushort> nodes) => nodes.Sum(n => _passiveNodes.Find(n)?.Points ?? 0);
 
     // node â†’ weapon set byte (0: the main tree), as the client keeps its +0x1a8 list.
     private Dictionary<ushort, byte> Allocations() => _passives.Keys.ToDictionary(n => n, n => _passiveSets.GetValueOrDefault(n));
 
-    private int PointsLeft() => (_level - 1) * PointsPerLevel + QuestPoints() + GrantedPoints()
-        - (_passiveRules ? _passiveTree.Spend(Allocations()).Passive : _passives.Count);
+    // The passive and weapon set points these allocations would leave, below 0 when they spend too many.
+    private (int Passive, int WeaponSet) PointsLeft(IReadOnlyDictionary<ushort, byte> allocations)
+    {
+        var spent = _passiveTree.Spend(allocations);
+        return ((_level - 1) * PointsPerLevel + QuestPoints() + GrantedPoints(allocations.Keys) - (_passiveRules ? spent.Passive : allocations.Count),
+            WeaponSetPoints() + spent.GrantedWeaponSet - spent.WeaponSet);
+    }
 
     private void InitPassives(IEnumerable<int>? passives, ushort questPoints, Poe2Passives? nodes, Action<IReadOnlyCollection<int>>? onPassives, uint gold)
     {
@@ -187,7 +192,7 @@ public sealed partial class InstanceSessionPoe2
         bool known = _passives.ContainsKey(allocate.Node);
         NoteSheetKeys();
         if (_passiveRules) return AllocateWithRules(allocate);
-        if (!known && PointsLeft() <= 0) return [PassivesMessage()];
+        if (!known && PointsLeft(Allocations()).Passive <= 0) return [PassivesMessage()];
         _passives[allocate.Node] = allocate.Choice;
         return PassivesChanged();
     }
@@ -260,13 +265,16 @@ public sealed partial class InstanceSessionPoe2
         long cost = (long)_passiveNodes.RefundCost(_level) * nodes.Count;
         if (cost > _gold) return [PassivesMessage(), GoldMessage()];
         NoteSheetKeys();
+        var all = Allocations();
+        var rest = Allocations();
+        foreach (ushort n in nodes) rest.Remove(n);
+        if (Overdrawn(PointsLeft(all), PointsLeft(rest)) is { } overdrawn)
+            return [.. Refused($"refund of {string.Join(", ", nodes)} would leave {overdrawn} too many spent"), GoldMessage()];
         if (_passiveRules && nodes.Count < _passives.Count)
         {
             // Wave 101: a refund may not cut other nodes off (the client's own check would drop them).
-            var all = Allocations();
             var cutBefore = _passiveTree.Unconnected(all, _player.ClassRow, _ascendancyClass);
-            foreach (ushort n in nodes) all.Remove(n);
-            if (_passiveTree.Unconnected(all, _player.ClassRow, _ascendancyClass).Except(cutBefore).FirstOrDefault() is var cut and not 0)
+            if (_passiveTree.Unconnected(rest, _player.ClassRow, _ascendancyClass).Except(cutBefore).FirstOrDefault() is var cut and not 0)
                 return [.. Refused($"refund of {string.Join(", ", nodes)} would leave node {cut} unconnected"), GoldMessage()];
         }
         _gold -= (uint)cost;
@@ -275,6 +283,13 @@ public sealed partial class InstanceSessionPoe2
         ProgressChanged();
         return [.. reply, GoldMessage()];
     }
+
+    // The points a refund would overdraw, or null: a refunded node takes the points it grants with it. A pool already over
+    // (an old save) may stay so or get better, not worse. The weapon set points count with the wave 101 rules only.
+    private string? Overdrawn((int Passive, int WeaponSet) before, (int Passive, int WeaponSet) after) =>
+        after.Passive < Math.Min(0, before.Passive) ? $"{-after.Passive} passive points"
+        : _passiveRules && after.WeaponSet < Math.Min(0, before.WeaponSet) ? $"{-after.WeaponSet} weapon set points"
+        : null;
 
     // Wave 101: the other trees' choose / confirm (logged), the ascendancy choice (0x41) and /ascendancy; null for any
     // other message.
