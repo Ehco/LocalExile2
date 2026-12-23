@@ -10,7 +10,7 @@ namespace GameServer.Core.Tests;
 /// carries the key, S→C 0xe8 for a request), what each takes and where, Ctrl + click into and out of them; the slotted
 /// tabs' CurrencyTab_StackSize stacks and the split of a big stack on its way out (C→S 0x99's count, Ctrl + click).</summary>
 [Collection(nameof(Poe2Uniques))]   // the unique test sets Poe2Uniques.Current, as ItemBasesPoe2Tests does
-public class SubStashesPoe2Tests
+public partial class SubStashesPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Main = 1, Tab4 = 0x804;
@@ -36,7 +36,7 @@ public class SubStashesPoe2Tests
     // Quill's cell at x 4 of the Wand category, Wisdom's slot of a Currency tab and its CurrencyTab_StackSize.
     static Poe2StashLayouts Layouts() => new(
         [new(0, "NormalStash", 12, 12), new(3, "CurrencyStash", 53, 4), new(4, "UniqueStash", 146, 4), new(5, "MapStash", 12, 8)],
-        [("MapTab", 5), ("UniqueTab", 4), ("CurrencyTab", 3)],
+        [("MapTab", 5), ("UniqueTab", 4), ("CurrencyTab", 3), ("MerchantTab", InstanceStashPoe2.TradeStash)],
         new Dictionary<byte, IReadOnlyList<Poe2StashLayouts.Slot>> { [3] = [new(14, Wisdom.Id, Wisdom.Id, 1, 1)] },
         new Dictionary<byte, IReadOnlySet<string>> { [3] = new HashSet<string> { Wisdom.Id }, [5] = new HashSet<string> { Tier1.Id, Tier2.Id } },
         tabStacks: new Dictionary<string, int> { [Wisdom.Id] = 5000 },
