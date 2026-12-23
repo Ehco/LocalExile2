@@ -1239,8 +1239,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatStatsLocked and PlayerStatBag now read the passives through PassiveModifiers, as the sheet does, so a weapon set node counts only while its set is in use. PassiveRulesPoe2Tests gives each set its own defence and charge stats beside a shared node, swaps twice within 0.25 seconds and compares the sheet, the combat stats, the defences and the charges at each step, and the charges of a kill after zero, one and two swaps. Not checked with a live client."
   },
   {
     "id": "BUILD-02",
