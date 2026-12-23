@@ -81,6 +81,11 @@ A loopback check ran Auth and Gateway as separate processes with a disposable SQ
 account. It verified login, character selection, movement and all 134 inventory grids. The harness moved seven scrolls
 from (0,0) to (3,2) and verified the position by reconnecting. Camp and Clearfell both passed using simulated input.
 
+The [Core portal tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) cover six entries per waystone
+and reject late completion after the same map opens again. The [Gateway tests](../../tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs)
+hold the first assignment open to check that a second portal waits for the same instance. These checks use
+simulated sessions. Live portal travel still needs verification.
+
 ## Generate a private trial dataset
 
 The staged generator in this branch targets **1.0**. It needs a locally installed Steam copy, Python 3,
