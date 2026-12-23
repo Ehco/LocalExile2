@@ -429,8 +429,8 @@
     "test": "TownPortalPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · TownPortalPoe2Tests.A_trip_through_the_portal_returns_once_to_its_own_instance and A_late_click_on_a_replaced_portal_back_leaves_the_new_one_open passed in the offline suite."
   },
   {
     "id": "WORLD-04",

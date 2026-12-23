@@ -230,6 +230,130 @@ public class TownPortalPoe2Tests
         Assert.Null(other.TownPortal);
     }
 
+    static readonly (int, int, float) Marker = (206, 200, 4.6f);
+
+    // Opens a portal in the session with the HUD button, from `at` on, and returns what the character then has open.
+    static Poe2TownPortals.Open OpenPortal(InstanceSessionPoe2 session, string who, double at)
+    {
+        Assert.Single(session.Handle(Create, at));
+        Run(session, at, at + 2.5);
+        return Poe2TownPortals.Of(who)!;
+    }
+
+    // Clicks the portal standing in the session and walks the few cells to it.
+    static List<byte[]> TakeStanding(InstanceSessionPoe2 session, double at)
+    {
+        session.Handle(Click(session.TownPortal!.Value.Id), at);
+        return Run(session, at, at + 2);
+    }
+
+    [Fact]
+    public void A_trip_through_the_portal_returns_once_to_its_own_instance()
+    {
+        string who = "PortalTrip" + Guid.NewGuid(), friend = "PortalFriend" + Guid.NewGuid();
+        // Two characters in the same area, each in an instance of its own.
+        Poe2TownPortals.Open mine = OpenPortal(Session(who, instance: 7), who, 1), theirs = OpenPortal(Session(friend, instance: 8), friend, 1);
+        Assert.Equal((7ul, 8ul), (mine.Instance, theirs.Instance));
+
+        // Out: the default choice of town instance, by the portal back.
+        var field = Session(who, instance: 7);
+        Run(field, 0, 1);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Camp), TakeStanding(field, 1));
+        Assert.Equal(new InstanceSessionPoe2.PortalTravel(0, null), field.LeavingByPortal);
+        Assert.Equal(mine, Poe2TownPortals.Of(who));
+
+        // Back: the instance the portal was opened in, at its cell.
+        InstanceSessionPoe2 town = Session(who, area: "G1_town", instance: 1, spot: Marker), again = Session(who, area: "G1_town", instance: 1, spot: Marker);
+        Run(town, 0, 1);
+        Run(again, 0, 1);
+        Assert.Contains(InstanceProtocolPoe2.ChangeArea(Clearfell), TakeStanding(town, 1));
+        Assert.Equal(new InstanceSessionPoe2.PortalTravel(7, (mine.X, mine.Y)), town.LeavingByPortal);
+        Assert.Null(Poe2TownPortals.Of(who));
+
+        // A second time: the same session, one that still shows the portal, and one entered since.
+        Assert.DoesNotContain(TakeStanding(town, 4), m => Is(m, InstanceProtocolPoe2.ChangeAreaId));
+        Assert.DoesNotContain(TakeStanding(again, 4), m => Is(m, InstanceProtocolPoe2.ChangeAreaId));
+        Assert.Null(again.LeavingTo);
+        var later = Session(who, area: "G1_town", instance: 1, spot: Marker);
+        Run(later, 0, 1);
+        Assert.Null(later.TownPortal);
+
+        // The other character's portal was never touched, and leads to its own instance.
+        Assert.Equal(theirs, Poe2TownPortals.Of(friend));
+        var other = Session(friend, area: "G1_town", instance: 1, spot: Marker);
+        Run(other, 0, 1);
+        TakeStanding(other, 1);
+        Assert.Equal(8ul, other.LeavingByPortal!.Instance);
+    }
+
+    [Theory]
+    [InlineData("G1_2", 8ul)]   // the same area in another instance
+    [InlineData("G1_2", 7ul)]   // the same instance, another cell
+    [InlineData("G1_4", 9ul)]   // another area
+    public void A_late_click_on_a_replaced_portal_back_leaves_the_new_one_open(string area, ulong instance)
+    {
+        string who = "PortalLate" + Guid.NewGuid();
+        Poe2TownPortals.Set(who, new(Clearfell, 7, 300, 310, Camp));
+        var town = Session(who, area: "G1_town", instance: 1, spot: Marker);
+        Run(town, 0, 1);
+        town.Handle(Click(town.TownPortal!.Value.Id), 1);
+
+        // The character's portal is replaced while the click is still on its way.
+        var replacement = OpenPortal(Session(who, area, instance), who, 1);
+        Assert.DoesNotContain(Run(town, 1, 3), m => Is(m, InstanceProtocolPoe2.ChangeAreaId));
+        Assert.Null(town.LeavingTo);
+        Assert.Equal(replacement, Poe2TownPortals.Of(who));
+
+        // The new portal still brings the character back to where it stands.
+        var now = Session(who, area: "G1_town", instance: 1, spot: Marker);
+        Run(now, 0, 1);
+        TakeStanding(now, 1);
+        Assert.Equal(new InstanceSessionPoe2.PortalTravel(instance, (replacement.X, replacement.Y)), now.LeavingByPortal);
+    }
+
+    [Fact]
+    public void A_late_click_on_a_replaced_field_portal_does_nothing()
+    {
+        string who = "PortalField" + Guid.NewGuid();
+        var session = Session(who);
+        OpenPortal(session, who, 1);
+        uint first = session.TownPortal!.Value.Id;
+        var second = OpenPortal(session, who, 5);
+        Assert.NotEqual(first, session.TownPortal!.Value.Id);
+
+        session.Handle(Click(first), 8);
+        Assert.DoesNotContain(Run(session, 8, 10), m => Is(m, InstanceProtocolPoe2.ChangeAreaId));
+        Assert.Null(session.LeavingTo);
+        Assert.Equal(second, Poe2TownPortals.Of(who));
+    }
+
+    [Fact]
+    public void Only_one_call_closes_a_portal()
+    {
+        string who = "PortalClose" + Guid.NewGuid();
+        Poe2TownPortals.Open old = new(Clearfell, 7, 300, 310, Camp), replacement = old with { Instance = 8 };
+        Poe2TownPortals.Set(who, replacement);
+        Assert.False(Poe2TownPortals.Close(who, old));
+        Assert.Equal(replacement, Poe2TownPortals.Of(who));
+
+        var closed = new bool[8];
+        Parallel.For(0, closed.Length, i => closed[i] = Poe2TownPortals.Close(who, replacement));
+        Assert.Single(closed, c => c);
+        Assert.Null(Poe2TownPortals.Of(who));
+        Assert.False(Poe2TownPortals.Close(who));
+        Assert.False(Poe2TownPortals.Close(null));
+    }
+
+    [Fact]
+    public void The_return_lands_on_walkable_ground_at_the_portal()
+    {
+        var at = (X: 300, Y: 310);
+        Assert.Equal(at, Poe2TownPortals.Beside(at, (_, _) => true));
+        var near = Poe2TownPortals.Beside(at, (x, y) => x >= 302);
+        Assert.Equal(302, near.X);
+        Assert.InRange(near.Y, 308, 312);
+    }
+
     [Fact]
     public void A_portal_scroll_used_from_the_inventory_is_spent_and_opens_the_portal()
     {
