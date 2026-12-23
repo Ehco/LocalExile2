@@ -37,6 +37,7 @@ public sealed partial class InstanceSessionPoe2
         [InstancePassivesPoe2.ChooseAltId] = InstancePassivesPoe2.ChooseLength, [InstancePassivesPoe2.ConfirmId] = InstancePassivesPoe2.ConfirmLength,
         [InstancePassivesPoe2.ConfirmAltId] = InstancePassivesPoe2.ConfirmLength, [0x137] = 4,
         [InstancePassivesPoe2.AscendancyChoiceId] = InstancePassivesPoe2.AscendancyChoiceLength,
+        [InstancePassivesPoe2.FirstAscendancyChoiceId] = InstancePassivesPoe2.AscendancyChoiceLength,
         [InstanceGemsPoe2.CutGemId] = InstanceGemsPoe2.CutGemLength, [InstanceGemsPoe2.CutGemIntoSlotId] = InstanceGemsPoe2.CutGemIntoSlotLength,
         [InstanceItemsPoe2.PickUpId] = InstanceItemsPoe2.PickUpLength, [InstanceItemsPoe2.PlaceId] = InstanceItemsPoe2.PlaceLength,
         [InstanceItemsPoe2.UseOnId] = InstanceItemsPoe2.UseOnLength,

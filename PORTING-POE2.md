@@ -4804,7 +4804,7 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
    (Witchhunter, graph 8272) grants 100 weapon set points.
 6. *C→S `0x41` = the ascendancy choice* (4 bytes; sender `0x140d0bfd0`, by the string "AscendancyChoiceResponse"; class
    `0x14339fd58`): u8 route, u8 the Ascendancy row (row pointer / 165). A row with a BaseAscendancy (the Abyssal Lich)
-   goes another way (`0x1421221a0`, not followed).
+   goes another way (`0x1421221a0`): it is `0x40`, which on 1.0 is also the first choice (below).
 7. *Ascendancy points come from quest flags:* QuestStaticRewards column `_5` = 2 for `AscendancyPoints1..4` (8 in
    all). Related flags: `CanRespecAscendancy`, `ChangedAscendancy`, `AscendancyDevice2Used..4Used`,
    `AscendancyDevices1And2Used`, `SekhemaPillarUsed`, `TrialmasterDefeatedInCombat`, `UtlimatumTrialComplete`.
@@ -4829,13 +4829,13 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   choice the node does not offer are refused (the choices are point 10's; the 435 graph nodes without a row are all
   dead ends on 1.0); a node the connection check would drop is refused (main nodes connect through main nodes, set
   nodes through main nodes and their own set's, ascendancy nodes from their start and only for the character's
-  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`); one that would cut other nodes off is
+  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`, times the node's factor below); one that would cut other nodes off is
   refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats
   count only while its set is in use, on the sheet, in the combat rules' stats (wave 104) and in the charge and flask
   stats (wave 95) alike: a weapon swap sends the passive stats again, a stat that went away as 0, and renews the
   combat stats at once. Charges above a maximum that went down stay until the next gain of their type.
-- **`Game_POE2_ASCENDANCY=1`.** `0x41`, or the chat test aid **`/ascendancy [name | 1-3]`** (no server message opens the
-  selector window), sets the ascendancy; a change drops the old ascendancy's nodes; `0x3a` carries the class byte with
+- **`Game_POE2_ASCENDANCY=1`.** An earned `0x40` or `0x41` (below), or the chat test aid **`/ascendancy [name | 1-3]`** (no
+  server message opens the window), sets the ascendancy; a change drops the old one's nodes; `0x3a` carries the class byte with
   the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
   For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
 - **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports:
@@ -4850,6 +4850,28 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
 - Not done: jewel sockets (jewel items, the socket inventory and the override path of `0x3c` byte 8; a socket node
   allocates like any node); keystones (they send their raw stats; the stat engine implements none). Attributes, life,
   mana and ES were already in the sheet (wave 28).
+
+**Earning and changing an ascendancy (BUILD-04, 2026-12-24).** Static, on Steam build 27491293; the addresses are its own.
+- *Two messages.* The ascendancy window (`0x140ea7510`) gets the character's class byte. Without an ascendancy in it the
+  choice goes out as `0x40` (wire `0x45`). With one the window is in change mode (`+0x781`) and sends `0x41` (wire `0x46`).
+  A row with a BaseAscendancy goes out as `0x40` in both.
+- *A change costs gold* (CalculateAscendancyGraphRefundCost): the refund of the ascendancy's nodes. A node costs
+  (`0x1422cb420`) the level's GoldRespecPrices, times 0 when it is IsFree or IsMultipleChoice, times AscendancyRespecCost
+  (GameConstants, 5) when it is an ascendancy's. An ordinary refund is checked and charged by the same function. The
+  window's button is off when the gold does not cover it, for the character's own ascendancy, and for a row with a
+  BaseAscendancy.
+- *What earns the first.* Ascent to Power (QuestStates 215) says to choose at the altar with G2_2SaltGolemBossKilled
+  (Rattlecage) and without HaveAscendancy. With HaveAscendancy (214) it says to fetch the points, as the altar's own
+  label does (`AscendancyDevice.ot`).
+- *What allows a change.* "Change Ascendancy" of the Trialmaster and of Balbala (NPCTalk 27 and 491) needs HaveAscendancy
+  and CanRespecAscendancy.
+- *The server.* A first choice needs G2_2SaltGolemBossKilled or a trial's points and sets HaveAscendancy. A change needs
+  `0x41`, CanRespecAscendancy and the gold. Anything else is refused and logged, with the nodes, the class and the gold as
+  they were. `/ascendancy` asks for none of it and sets no flag.
+- *Open.* What sets CanRespecAscendancy and whether a change uses it up. ChangedAscendancy is only among the flags of some
+  premade characters (CharacterStartQuestState), beside HaveAscendancy; the server does not set it. The Trial of Chaos marks
+  its end with UtlimatumTrialComplete, a flag of the session (SessionQuestFlags), so it earns nothing here. The altar
+  itself, its points and the AscendancyDevice flags are not served.
 
 **To check live.** With `Game_POE2_PASSIVE_RULES=1` and a Book of Specialisation used (or `Game_POE2_QUEST_FLAGS` with
 a skill book flag and `Game_POE2_PASSIVE_POINTS`): a node on set I and set II (`0x3c` byte 5 = 1 / 2 in

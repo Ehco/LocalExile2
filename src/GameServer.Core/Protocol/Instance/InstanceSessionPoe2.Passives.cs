@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using GameServer.Core.Accounts;
 using GameServer.Core.World;
 
@@ -246,6 +247,9 @@ public sealed partial class InstanceSessionPoe2
         return [PassivesMessage()];
     }
 
+    // What the refund of these nodes costs: the level's price each, times the client's factor for the node.
+    private long RefundPrice(IEnumerable<ushort> nodes) => (long)_passiveNodes.RefundCost(_level) * nodes.Sum(_passiveTree.RefundFactor);
+
     // Câ†’S 0x3e: a refund costs the level's gold per node (the client checks the same before it asks, 0x1409ad790);
     // short of gold, the tree and the gold go back unchanged and the client undoes the refund.
     private IReadOnlyList<byte[]> RefundPassive(ushort node) =>
@@ -257,7 +261,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<byte[]> RefundPassives(IReadOnlyList<ushort> nodes)
     {
-        long cost = (long)_passiveNodes.RefundCost(_level) * nodes.Count;
+        long cost = RefundPrice(nodes);
         if (cost > _gold) return [PassivesMessage(), GoldMessage()];
         NoteSheetKeys();
         if (_passiveRules && nodes.Count < _passives.Count)
@@ -290,7 +294,8 @@ public sealed partial class InstanceSessionPoe2
             PassiveLog?.Invoke($"other tree confirm: node {confirm.Node}{(confirm.Alternative ? " (0x365)" : " (0x47)")}");
             return [];
         }
-        if (InstancePassivesPoe2.ReadAscendancyChoice(message) is byte row) return ChooseAscendancy(_passiveTree.AscendancyAt(row), $"row {row}");
+        if (InstancePassivesPoe2.ReadFirstAscendancyChoice(message) is byte first) return AscendancyPicked(first, change: false);
+        if (InstancePassivesPoe2.ReadAscendancyChoice(message) is byte row) return AscendancyPicked(row, change: true);
         if (InstanceShopPoe2.ReadChat(message) is { } text && text.Trim() is var line
             && (line.Equals("/ascendancy", StringComparison.OrdinalIgnoreCase) || line.StartsWith("/ascendancy ", StringComparison.OrdinalIgnoreCase)))
             return AscendancyCommand(line["/ascendancy".Length..].Trim());
@@ -298,6 +303,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // /ascendancy [name | 1-3]: a test aid for the choice the trials' altar would offer (its window is never opened).
+    // It asks for no trial and no gold and sets no quest flag, and says so.
     private IReadOnlyList<byte[]> AscendancyCommand(string argument)
     {
         if (!_ascendancyOn) return [InstanceShopPoe2.ChatLine("Ascendancies are off on this server (start the Gateway with Game_POE2_ASCENDANCY=1).")];
@@ -307,17 +313,51 @@ public sealed partial class InstanceSessionPoe2
                 + $"{AscendancyPointsTotal()} points. /ascendancy <{string.Join(" | ", own.Select(a => a.Name))}>")];
         var pick = own.FirstOrDefault(a => a.Name.Equals(argument, StringComparison.OrdinalIgnoreCase) || a.Id.Equals(argument, StringComparison.OrdinalIgnoreCase)
             || (int.TryParse(argument, out int n) && a.ClassNo == n));
-        return [.. ChooseAscendancy(pick, argument), InstanceShopPoe2.ChatLine(pick is null
+        return [.. ChooseAscendancy(pick, $"/ascendancy {argument}"), InstanceShopPoe2.ChatLine(pick is null
             ? $"Ascendancy: no '{argument}' for this class ({string.Join(", ", own.Select(a => a.Name))})."
-            : $"Ascendancy: {_passiveTree.AscendancyOf(_player.ClassRow, _ascendancyClass)?.Name ?? "none"}.")];
+            : $"Ascendancy: {_passiveTree.AscendancyOf(_player.ClassRow, _ascendancyClass)?.Name ?? "none"} (test command: trial and gold not checked).")];
     }
+
+    // The choice of the ascendancy window (0x40, or 0x41 for a change), which has to be earned: the first by a trial, a
+    // change by the flag its NPC options need and the gold the window shows, the refund of the ascendancy's nodes. A
+    // refusal leaves the nodes, the ascendancy and the gold as they are. The window sends 0x41 only to a character with
+    // an ascendancy; without one it is taken as the first choice, but a 0x40 never replaces one: no price was shown.
+    private IReadOnlyList<byte[]> AscendancyPicked(byte row, bool change)
+    {
+        string what = $"row {row}";
+        var pick = _passiveTree.AscendancyAt(row);
+        if (!CanBecome(pick) || (_ascendancyClass != 0 && pick.ClassNo == _ascendancyClass)) return ChooseAscendancy(pick, what);
+        bool first = _ascendancyClass == 0;
+        long cost = first ? 0 : RefundPrice(_passives.Keys.Where(IsAscendancyNode));
+        string? why = pick.Base is not null ? "no trial gives it"
+            : first ? (_passiveTree.EarnedAscendancy(_questFlags) ? null : "no trial done")
+            : !change ? "the character has one"
+            : !_questFlags.Contains(Poe2PassiveTree.CanRespecFlag) ? $"no change without {Poe2PassiveTree.CanRespecFlag}"
+            : cost > _gold ? $"the change costs {cost} gold"
+            : null;
+        if (why is not null)
+        {
+            PassiveLog?.Invoke($"ascendancy choice {what} refused: {why}");
+            return [PassivesMessage(), GoldMessage()];
+        }
+        _gold -= (uint)cost;
+        var sent = ChooseAscendancy(pick, what).ToList();
+        if (first) sent.AddRange(SetQuestFlags([Poe2PassiveTree.HaveAscendancyFlag]));
+        else ProgressChanged();
+        return [.. sent, GoldMessage()];
+    }
+
+    private bool CanBecome([NotNullWhen(true)] Poe2PassiveTree.Ascendancy? pick) =>
+        _ascendancyOn && pick is not null && !pick.Disabled && pick.Character == _player.ClassRow;
+
+    private bool IsAscendancyNode(ushort node) => _passiveTree.Find(node)?.Ascendancy is not null;
 
     // The character becomes the ascendancy: one of its class's, enabled. Another one before it loses its nodes (PoE2
     // refunds them when the ascendancy changes, the CanRespecAscendancy / ChangedAscendancy flags); the tree goes again.
     private IReadOnlyList<byte[]> ChooseAscendancy(Poe2PassiveTree.Ascendancy? pick, string what)
     {
         if (!_ascendancyOn) { PassiveLog?.Invoke($"ascendancy choice {what} ignored (Game_POE2_ASCENDANCY off)"); return []; }
-        if (pick is null || pick.Disabled || pick.Character != _player.ClassRow)
+        if (!CanBecome(pick))
         {
             PassiveLog?.Invoke($"ascendancy choice {what} refused: not one of the class's");
             return [PassivesMessage()];
@@ -325,9 +365,9 @@ public sealed partial class InstanceSessionPoe2
         byte classNo = (byte)Math.Clamp(pick.ClassNo, 0, 7);
         if (classNo == _ascendancyClass) return [PassivesMessage()];
         NoteSheetKeys();
-        foreach (ushort n in _passives.Keys.Where(n => _passiveTree.Find(n)?.Ascendancy is not null).ToList()) { _passives.Remove(n); _passiveSets.Remove(n); }
+        foreach (ushort n in _passives.Keys.Where(IsAscendancyNode).ToList()) { _passives.Remove(n); _passiveSets.Remove(n); }
         _ascendancyClass = classNo;
-        PassiveLog?.Invoke($"ascendancy: {pick.Name} (row {pick.Row}, class byte 0x{InstancePassivesPoe2.ClassByte(_player.ClassRow, classNo):x2})");
+        PassiveLog?.Invoke($"ascendancy by {what}: {pick.Name} (row {pick.Row}, class byte 0x{InstancePassivesPoe2.ClassByte(_player.ClassRow, classNo):x2})");
         return PassivesChanged();
     }
 
