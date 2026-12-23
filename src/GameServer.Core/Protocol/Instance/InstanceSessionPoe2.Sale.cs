@@ -148,9 +148,19 @@ public sealed partial class InstanceSessionPoe2
         }
         int total = SaleTotal();
         _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)total);
+        // Each item goes to the Buyback list as a quick sale does, at its own part of the total: what the quote drops by
+        // when it leaves the offer.
+        var bought = new List<SoldItem>();
+        foreach (var e in mine.Items.ToList())
+        {
+            mine.Remove(e.Id);
+            int left = SaleTotal();
+            bought.Add(new(e.Item, _itemTypesByHash[e.Item.TypeHash], total - left));
+            total = left;
+        }
         (_saleMine, _saleTheirs) = (null, null);
         TradeChanged();
-        byte[][] sold = [GoldMessage(), InstanceNpcsPoe2.TradeClose(0, accepted: true)];
+        byte[][] sold = [GoldMessage(), .. RememberSold(bought), InstanceNpcsPoe2.TradeClose(0, accepted: true)];
         return _shop.Count > 0 ? [.. sold, .. OpenSale(_saleNpc)] : [.. sold, .. EndDialogue()];
     }
 
