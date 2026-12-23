@@ -62,7 +62,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>How near the walk must come to a portal to take it (cells): PortalBase.ot's object_size 1 plus a cell.</summary>
     public const int PortalReach = 2;
 
-    private sealed record StandingPortal(uint Id, int X, int Y, ushort LeadsTo, bool Back);
+    // A portal back holds the open portal it was shown for.
+    private sealed record StandingPortal(uint Id, int X, int Y, ushort LeadsTo, bool Back, Poe2TownPortals.Open? Open = null);
 
     private StandingPortal? _portal;
     private double? _portalContactAt;
@@ -184,7 +185,7 @@ public sealed partial class InstanceSessionPoe2
         if (open.Area == _area.Hash && open.Instance == PortalInstance && !_area.Town)
             p = new(NewObjectId(), open.X, open.Y, open.Town, Back: false);
         else if (open.Town == _area.Hash && TownPortalSpot is { } spot)
-            p = new(NewObjectId(), spot.X, spot.Y, open.Area, Back: true);
+            p = new(NewObjectId(), spot.X, spot.Y, open.Area, Back: true, open);
         else yield break;
         _portal = p;
         float rotation = p.Back && TownPortalSpot is { } s ? s.Rotation : 0;
@@ -226,11 +227,11 @@ public sealed partial class InstanceSessionPoe2
     private byte[]? TakePortal(StandingPortal p)
     {
         if (LeavingTo is not null) return null;
-        var open = Poe2TownPortals.Of(PortalCharacter);
         if (p.Back)
         {
-            if (open is null || open.Area != p.LeadsTo) return null;
-            Poe2TownPortals.Close(PortalCharacter, open);
+            // Only the click that closes it goes through. A portal taken or replaced since it was shown here, also by one
+            // in another instance of the same area, leads nowhere and leaves the character's new portal open.
+            if (p.Open is not { } open || !Poe2TownPortals.Close(PortalCharacter, open)) return null;
             (LeavingTo, LeavingAtWaypoint, LeavingByPortal) = (open.Area, false, new PortalTravel(open.Instance, (open.X, open.Y)));
             PortalLog?.Invoke($"back through the portal to 0x{open.Area:x4} instance {open.Instance} at ({open.X}, {open.Y}); the portal closes");
         }

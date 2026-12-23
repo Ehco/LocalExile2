@@ -23,12 +23,11 @@ public static class Poe2TownPortals
     public static void Set(string character, Open portal) => ByCharacter[character] = portal;
 
     /// <summary>Closes the character's portal (taken back from town, or its instance is gone). With
-    /// <paramref name="only"/>, only while it is still that portal.</summary>
-    public static void Close(string? character, Open? only = null)
+    /// <paramref name="only"/>, only while it is still that portal. Returns whether this call closed one.</summary>
+    public static bool Close(string? character, Open? only = null)
     {
-        if (character is null) return;
-        if (only is null) ByCharacter.TryRemove(character, out _);
-        else ByCharacter.TryRemove(new KeyValuePair<string, Open>(character, only));
+        if (character is null) return false;
+        return only is null ? ByCharacter.TryRemove(character, out _) : ByCharacter.TryRemove(new KeyValuePair<string, Open>(character, only));
     }
 
     /// <summary>The town a portal opened in <paramref name="area"/> leads to: the town of the area's act (WorldAreas Act;
