@@ -188,6 +188,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Seed = inst?.Seed ?? 0, Instance = info.Instance, Created = inst?.Created.ToUnixTimeMilliseconds() ?? 0, IsTown = inst?.IsTown ?? false, Character = info.Character,
                     CharacterId = info.CharacterId,
                     Account = character is { } owner ? accounts!.GetAccount(owner.AccountId)?.Name : null,
+                    AccountCharacters = character is { } one ? [.. accounts!.Characters(one.AccountId).Select(c => c.Id)] : null,
                     League = info.League?.Name, Hardcore = info.League?.Hardcore ?? false,
                     Ssf = info.League?.Ssf ?? false,
                     Class = (int)info.Class, Level = info.Level,
