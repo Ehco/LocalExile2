@@ -115,6 +115,10 @@ public sealed record ControlRequest
     /// <summary>"set_items": the account's whole PoE2 guild stash (null: unchanged), saved with <see cref="Items"/> (and
     /// <see cref="Stash"/>) in one write (wave 60).</summary>
     public List<SavedItem>? GuildStash { get; init; }
+    /// <summary>"set_items": the number "resolve" gave the session with the inventory and stashes it changes. Auth refuses
+    /// the save once a newer session loaded the character, or (with Stash or GuildStash) any character of the account:
+    /// these are whole snapshots, so an older one would undo the newer session's.</summary>
+    public ulong Session { get; init; }
     /// <summary>"set_atlas": the character's endgame Atlas seed and completed nodes (wave 105).</summary>
     public SavedAtlasPoe2? Atlas { get; init; }
 }
@@ -130,6 +134,8 @@ public sealed record ControlResponse
     /// across Auth restarts, which start the ids at 1 again.</summary>
     public long Created { get; init; }
     public uint Ticket { get; init; }
+    /// <summary>"resolve": this load of the character and its account's stashes, for <see cref="ControlRequest.Session"/>.</summary>
+    public ulong Session { get; init; }
     public bool IsTown { get; init; }
     public string? Character { get; init; }
     /// <summary>Stable account-character identity; reused display names must not reactivate old tickets/world state.</summary>

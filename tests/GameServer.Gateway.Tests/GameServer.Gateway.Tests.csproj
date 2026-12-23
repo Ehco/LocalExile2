@@ -19,5 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameServer.Gateway\GameServer.Gateway.csproj" />
+    <!-- Its own alias: both servers have a Program in the global namespace. -->
+    <ProjectReference Include="..\..\src\GameServer.Auth\GameServer.Auth.csproj" Aliases="auth" />
   </ItemGroup>
 </Project>

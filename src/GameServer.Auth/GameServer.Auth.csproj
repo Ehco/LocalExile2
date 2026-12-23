@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="GameServer.Core.Tests" />
+    <InternalsVisibleTo Include="GameServer.Gateway.Tests" />
     <ProjectReference Include="..\GameServer.Core\GameServer.Core.csproj" />
     <ProjectReference Include="..\GameServer.Storage\GameServer.Storage.csproj" />
   </ItemGroup>

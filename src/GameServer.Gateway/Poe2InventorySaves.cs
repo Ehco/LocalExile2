@@ -34,6 +34,11 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
         lock (_gate) _tail = WriteAfter(_tail, request);
     }
 
+    // Auth refuses a snapshot from a session that is no longer the last to have loaded the character or the stash.
+    internal static Func<ControlRequest, CancellationToken, Task<ControlResponse>> InSession(ulong session,
+        Func<ControlRequest, CancellationToken, Task<ControlResponse>> send) =>
+        (request, token) => send(request with { Session = session }, token);
+
     public Task<bool> Drain()
     {
         lock (_gate) return _tail;

@@ -4916,8 +4916,12 @@ pick up, place, swap and stack work in a tab as in the inventory.
 (`Stash`); a move that changes the stash sends `"set_items"` with `Items` and `Stash`, which
 `AccountService.SetItemsAndStash` writes in one `IAccountStore.UpdateCharacterAndAccount` (`SqliteAccountStore`: one
 transaction), so an item moved between the inventory and the stash is saved in one place. Other moves save the
-inventory alone, as before. On entering, a saved item on a taken cell (or of another inventory id) goes to the first
-free cell of its tab, then of any tab; items of an unknown type are left out, as the inventory does.
+inventory alone, as before. Two sessions of an account may overlap (a second login, or a save still on its way during a
+character switch), and each save is a whole snapshot, so "resolve" numbers every load (`Session`) and Auth refuses a
+"set_items" of a session once a newer one loaded the character, or with a stash any character of the account
+(`InstanceDirectory.Handle`); the Gateway then closes the refused session.
+On entering, a saved item on a taken cell (or of another inventory id) goes to the first free cell of its tab, then of
+any tab; items of an unknown type are left out, as the inventory does.
 
 **To check live** (Gateway with `Game_POE2_TRACE=1`, in the camp):
 1. Entering: no client complaint on `0x23` (the tab records) or the `0xdf` buffer (its four row-26 inventories at
