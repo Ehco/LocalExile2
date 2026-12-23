@@ -12,8 +12,12 @@ namespace GameServer.Core.World;
 /// </summary>
 public sealed class Poe2Passives
 {
+    /// <param name="Choices">The nodes it must be allocated as one of (PassiveSkillVariants of its VariantType), null for
+    /// none.</param>
+    /// <param name="AttributeChoices">The choices it adds to every attribute node's (Traveller's Wisdom), null for none.</param>
     public sealed record Node(ushort GraphId, string Id, string Name, IReadOnlyList<(string Id, uint Key, int Value)> Stats,
-        int Points = 0, bool Attribute = false, bool Keystone = false, bool Notable = false);
+        int Points = 0, bool Attribute = false, bool Keystone = false, bool Notable = false,
+        IReadOnlyList<ushort>? Choices = null, IReadOnlyList<ushort>? AttributeChoices = null);
 
     public const string DefaultPath = "data/poe2/passives.json", DefaultPricesPath = "data/poe2/gold-respec-prices.json";
 
@@ -22,13 +26,16 @@ public sealed class Poe2Passives
 
     /// <param name="respecPrices">The gold a refund of one node costs, by level from 1.</param>
     public Poe2Passives(IReadOnlyDictionary<ushort, Node> nodes, IReadOnlyList<int>? respecPrices = null) =>
-        (_nodes, _respecPrices) = (nodes, respecPrices ?? []);
+        (_nodes, _respecPrices, HasChoices) = (nodes, respecPrices ?? [], nodes.Values.Any(n => n.Choices is not null));
 
     public static readonly Poe2Passives Empty = new(new Dictionary<ushort, Node>());
 
     public int Count => _nodes.Count;
 
     public Node? Find(ushort graphId) => _nodes.GetValueOrDefault(graphId);
+
+    /// <summary>Whether the nodes' choices are known (a passives.json from before them has none).</summary>
+    public bool HasChoices { get; }
 
     /// <summary>The gold a refund of one node costs at <paramref name="level"/> (clamped to the table); 0 without the
     /// table, so refunds are free.</summary>
@@ -48,7 +55,8 @@ public sealed class Poe2Passives
             var stats = e.TryGetProperty("stats", out var list)
                 ? list.EnumerateArray().Select(s => (s[0].GetString() ?? "", s[1].GetUInt32(), s[2].GetInt32())).ToList() : [];
             nodes.TryAdd(id, new Node(id, e.GetProperty("id").GetString() ?? "", e.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
-                stats, e.TryGetProperty("points", out var p) ? p.GetInt32() : 0, Flag(e, "attribute"), Flag(e, "keystone"), Flag(e, "notable")));
+                stats, e.TryGetProperty("points", out var p) ? p.GetInt32() : 0, Flag(e, "attribute"), Flag(e, "keystone"), Flag(e, "notable"),
+                GraphIds(e, "choices"), GraphIds(e, "attributeChoices")));
         }
         return new(nodes, prices);
     }
@@ -59,6 +67,9 @@ public sealed class Poe2Passives
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         return [.. doc.RootElement.EnumerateArray().OrderBy(e => e[0].GetInt32()).Select(e => e[1].GetInt32())];
     }
+
+    static IReadOnlyList<ushort>? GraphIds(JsonElement e, string name) =>
+        e.TryGetProperty(name, out var v) ? [.. v.EnumerateArray().Select(g => (ushort)g.GetUInt32())] : null;
 
     static bool Flag(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 

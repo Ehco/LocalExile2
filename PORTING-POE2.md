@@ -4813,11 +4813,21 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
    its class's; 5152 graph nodes. Wave 28's live allocations fit (Melee Damage 3936 next to the Warrior start).
 9. *C→S `0x2ef`* (`0x140d02e90`, to the `[+0x1b0]` connection): a string, a u32 and two u16 row indices (75- and
    31-byte rows); it looks like the build planner. Not handled.
+10. *A node's choices* (build 27491293). The record the client's check reads at +0x1b3 (`0x141eb1120`, wave 28) is the
+   row's VariantType (+0x1a3 on 1.0, whose columns from SkillPointsGranted on sit 0x10 lower): a PassiveSkillVariantTypes
+   row, and PassiveSkillVariants lists the PassiveSkills of each. Every attribute node has GenericAttribute (Strength,
+   Dexterity, Intelligence), 14 ascendancy notables and 7 quest reward nodes of the graph have types of their own
+   (Formative Years, Lucid Dreaming ...). PathfinderAlternateAttribute (Damage, Defences, Cost Efficiency) is no node's
+   type: Traveller's Wisdom's stat `display_travellers_wisdom_extra_attribute_options` offers it on attribute nodes.
+   `passives.py` writes both as "choices" and "attributeChoices". The IsMultipleChoice nodes (two on 1.0) have no
+   type: their options are nodes of the graph, allocated by themselves.
 
 **Built** (behind the switches; off, the tree works as in wave 28).
 - **`Game_POE2_PASSIVE_RULES=1`.** The weapon set byte is kept, echoed in `0x3a` and saved. The passive, weapon set and
   ascendancy pools are checked as the client counts them (a pool already overdrawn stays; a node is refused only when it
-  raises the overdraft); a node the connection check would drop is refused (main nodes connect through main nodes, set
+  raises the overdraft); a node outside the graph or without a PassiveSkills row, a weapon set byte above 2 and a
+  choice the node does not offer are refused (the choices are point 10's; the 435 graph nodes without a row are all
+  dead ends on 1.0); a node the connection check would drop is refused (main nodes connect through main nodes, set
   nodes through main nodes and their own set's, ascendancy nodes from their start and only for the character's
   ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`); one that would cut other nodes off is
   refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats

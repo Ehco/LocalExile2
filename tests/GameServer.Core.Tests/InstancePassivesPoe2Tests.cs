@@ -280,7 +280,8 @@ public class InstancePassivesPoe2Tests
         File.WriteAllText(nodes, """
             [
              {"graphId":3936,"id":"melee_damage1","name":"Melee Damage","stats":[["melee_damage_+%",100,10]],"points":0},
-             {"graphId":23570,"id":"strength26","name":"Attribute","stats":[],"points":0,"attribute":true},
+             {"graphId":23570,"id":"strength26","name":"Attribute","stats":[],"points":0,"attribute":true,"choices":[26297,14927]},
+             {"graphId":46454,"id":"wisdom1","name":"Traveller's Wisdom","stats":[],"points":0,"attributeChoices":[46793]},
              {"graphId":100,"id":"keystone1","name":"Resolute Technique","stats":[["never_crit",50,1],["hits_cant_be_evaded",51,1]],"points":0,"keystone":true,"notable":true}
             ]
             """);
@@ -289,9 +290,13 @@ public class InstancePassivesPoe2Tests
         {
             var table = Poe2Passives.Load(nodes, prices);
 
-            Assert.Equal(3, table.Count);
+            Assert.Equal(4, table.Count);
             Assert.Equal([("melee_damage_+%", 100u, 10)], table.Find(3936)!.Stats);
             Assert.True(table.Find(23570)!.Attribute);
+            Assert.True(table.HasChoices);
+            Assert.Equal([26297, 14927], table.Find(23570)!.Choices!);
+            Assert.Equal([46793], table.Find(46454)!.AttributeChoices!);
+            Assert.Equal((null, null, null), (table.Find(3936)!.Choices, table.Find(3936)!.AttributeChoices, table.Find(46454)!.Choices));
             Assert.Equal((true, true, 2), (table.Find(100)!.Keystone, table.Find(100)!.Notable, table.Find(100)!.Stats.Count));
             Assert.Null(table.Find(1));
             Assert.Equal((15, 19, 25, 25), (table.RefundCost(1), table.RefundCost(2), table.RefundCost(3), table.RefundCost(4)));

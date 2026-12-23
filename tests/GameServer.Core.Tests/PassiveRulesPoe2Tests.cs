@@ -43,6 +43,8 @@ public class PassiveRulesPoe2Tests
         [C] = new(C, "c", "C", []),
         [D] = new(D, "d", "D", []),
         [W] = new(W, "w", "Weapon Master", []),
+        [T] = new(T, "t", "T", []),
+        [U] = new(U, "u", "U", []),
     }, respecPrices: [10]);
 
     static byte[] Allocate(ushort node, byte set = 0, ushort choice = 0) =>
@@ -274,6 +276,171 @@ public class PassiveRulesPoe2Tests
         Assert.Empty(session.PassiveWeaponSets);
         Assert.Equal([], session.Handle(new LoginWriter().U16(InstancePassivesPoe2.AscendancyChoiceId).U8(0).U8(3).ToArray(), 0));
         Assert.Equal(0, session.AscendancyClass);
+    }
+
+    // Beside the start: an attribute node, a notable with choices (Formative Years), a multiple choice node, whose option is
+    // a node of its own, a node that adds choices to attribute nodes (Traveller's Wisdom) and NoRow, which the graph has
+    // without a passive skill.
+    const ushort Attribute = 400, Years = 401, Multiple = 402, OptionBeside = 403, Wisdom = 404, NoRow = 405;
+    // What the nodes with choices are allocated as: passive skills without a place in the graph.
+    const ushort Strength = 26297, Dexterity = 14927, MoreDamage = 46793, Blackguard = 19496, Nowhere = 9999;
+
+    static readonly Poe2PassiveTree ChoiceTree = new(new Dictionary<ushort, Poe2PassiveTree.Node>
+    {
+        [Root] = new(Root, [A, D, W, Attribute, Years, Multiple, Wisdom, NoRow]),
+        [A] = new(A, [Root]),
+        [D] = new(D, [Root]),
+        [W] = new(W, [Root], WeaponPoints: 100),
+        [Attribute] = new(Attribute, [Root]),
+        [Years] = new(Years, [Root]),
+        [Multiple] = new(Multiple, [Root, OptionBeside], MultipleChoice: true),
+        [OptionBeside] = new(OptionBeside, [Multiple], Option: true),
+        [Wisdom] = new(Wisdom, [Root]),
+        [NoRow] = new(NoRow, [Root]),
+    }, new Dictionary<ushort, IReadOnlyList<int>> { [Root] = [WarriorRow] });
+
+    static readonly Poe2Passives ChoiceNodes = new(new Dictionary<ushort, Poe2Passives.Node>
+    {
+        [A] = new(A, "a", "A", [("damage_+%", DamageKey, 10)]),
+        [D] = new(D, "d", "D", [("damage_+%", DamageKey, 500)]),
+        [W] = new(W, "w", "Weapon Master", []),
+        [Attribute] = new(Attribute, "attributes1", "Attribute", [], Attribute: true, Choices: [Strength, Dexterity]),
+        [Years] = new(Years, "years", "Formative Years", [], Choices: [Blackguard]),
+        [Multiple] = new(Multiple, "multiple", "Path Seeker", []),
+        [OptionBeside] = new(OptionBeside, "option", "Path of the Warrior", [("damage_+%", DamageKey, 3)]),
+        [Wisdom] = new(Wisdom, "wisdom", "Traveller's Wisdom", [], AttributeChoices: [MoreDamage]),
+        [Blackguard] = new(Blackguard, "blackguard", "Blackguard Training", [("damage_+%", DamageKey, 500)]),
+        [Strength] = new(Strength, "generic_attribute_strength", "Strength", [("base_strength", Poe2CharacterStats.Strength, 5)]),
+        [Dexterity] = new(Dexterity, "generic_attribute_dexterity", "Dexterity", [("base_dexterity", Poe2CharacterStats.Dexterity, 5)]),
+        [MoreDamage] = new(MoreDamage, "pathfinder_alternate_generic_attribute_damage", "Damage", [("damage_+%", DamageKey, 5)]),
+    });
+
+    static InstanceSessionPoe2 Choosing(List<IReadOnlyCollection<int>> saved, List<string> log, Poe2PassiveTree? tree = null, Poe2Passives? nodes = null)
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: WarriorRow),
+            onPassives: saved.Add, questPassivePoints: 9, passiveNodes: nodes ?? ChoiceNodes) { PassiveLog = log.Add };
+        session.SetUpPassiveRules(tree ?? ChoiceTree, true);
+        session.Handle(AreaGenerated, 0);
+        return session;
+    }
+
+    [Fact]
+    public void An_attribute_node_takes_an_attribute_and_later_another_for_the_same_point()
+    {
+        List<IReadOnlyCollection<int>> saved = [];
+        List<string> log = [];
+        var session = Choosing(saved, log);
+        var (strength, dexterity) = (session.Sheet.Strength, session.Sheet.Dexterity);
+
+        session.Handle(Allocate(Attribute, choice: Strength), 0);
+        Assert.Equal((strength + 5, dexterity, 8), (session.Sheet.Strength, session.Sheet.Dexterity, session.PassivePointsLeft));
+        Assert.Equal([Poe2Passives.Encode(Attribute, Strength)], saved[^1]);
+
+        session.Handle(Allocate(Attribute, choice: Dexterity), 0);
+        Assert.Equal((strength, dexterity + 5, 8), (session.Sheet.Strength, session.Sheet.Dexterity, session.PassivePointsLeft));
+        Assert.Equal([Poe2Passives.Encode(Attribute, Dexterity)], saved[^1]);
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void Other_nodes_with_choices_multiple_choice_options_and_added_attribute_choices_are_taken()
+    {
+        List<string> log = [];
+        var session = Choosing([], log);
+
+        session.Handle(Allocate(Years, choice: Blackguard), 0);
+        Assert.Contains((DamageKey, 500), session.Sheet.Stats);
+        session.Handle(Allocate(Multiple), 0);
+        session.Handle(Allocate(OptionBeside), 0);   // costs no point
+        Assert.Contains((DamageKey, 503), session.Sheet.Stats);
+        session.Handle(Allocate(Wisdom), 0);
+        session.Handle(Allocate(Attribute, choice: MoreDamage), 0);
+        Assert.Contains((DamageKey, 508), session.Sheet.Stats);
+        Assert.Equal(5, session.PassivePointsLeft);
+        Assert.Empty(log);
+
+        // What Traveller's Wisdom adds is for attribute nodes only.
+        session.Handle(Allocate(Years, choice: MoreDamage), 0);
+        Assert.Equal("passive refused: node 401: 46793 is not one of its choices", Assert.Single(log));
+        Assert.Contains((DamageKey, 508), session.Sheet.Stats);
+    }
+
+    [Theory]
+    // Nodes: one nobody has, one with a passive skill but no place in the graph, one the graph has without a passive skill.
+    [InlineData(Nowhere, 0, 0, "not in the tree")]
+    [InlineData(Strength, 0, 0, "not in the tree")]
+    [InlineData(NoRow, 0, 0, "no passive skill")]
+    // Sets: there are two.
+    [InlineData(D, 3, 0, "no weapon set 3")]
+    [InlineData(D, 255, 0, "no weapon set 255")]
+    [InlineData(A, 3, 0, "no weapon set 3")]
+    // Choices: none for an ordinary or a multiple choice node, one of its own for a node that has them.
+    [InlineData(D, 0, Strength, "26297 is not one of its choices")]
+    [InlineData(A, 0, D, "103 is not one of its choices")]
+    [InlineData(Attribute, 0, 0, "0 is not one of its choices")]
+    [InlineData(Attribute, 0, D, "103 is not one of its choices")]
+    [InlineData(Attribute, 0, Attribute, "400 is not one of its choices")]
+    [InlineData(Attribute, 0, Nowhere, "9999 is not one of its choices")]
+    [InlineData(Attribute, 0, MoreDamage, "46793 is not one of its choices")]
+    [InlineData(Attribute, 1, Blackguard, "19496 is not one of its choices")]
+    [InlineData(Years, 0, 0, "0 is not one of its choices")]
+    [InlineData(Years, 0, Strength, "26297 is not one of its choices")]
+    [InlineData(Multiple, 0, OptionBeside, "403 is not one of its choices")]
+    public void An_unknown_node_a_wrong_set_or_a_foreign_choice_changes_nothing(int node, int set, int choice, string why)
+    {
+        List<IReadOnlyCollection<int>> saved = [];
+        List<string> log = [];
+        var session = Choosing(saved, log);
+        session.Handle(Allocate(W), 0);
+        session.Handle(Allocate(A, set: 1), 0);
+        byte[] before = TreeOf(session.Handle(Allocate(Attribute, choice: Strength), 0));
+        var state = State();
+
+        var reply = session.Handle(Allocate((ushort)node, (byte)set, (ushort)choice), 0);
+
+        // The tree goes back as it was, so the client undoes the click, and nothing else is sent.
+        Assert.Equal(before, Assert.Single(reply));
+        Assert.Equal(state, State());
+        Assert.Equal(new Dictionary<ushort, byte> { [A] = 1 }, session.PassiveWeaponSets);
+        Assert.Equal($"passive refused: node {node}: {why}", Assert.Single(log));
+
+        (int, int, int, string, string) State() => (saved.Count, session.PassivePointsLeft, session.WeaponSetPointsLeft,
+            string.Join(' ', session.Passives), string.Join(' ', session.Sheet.Stats));
+    }
+
+    [Fact]
+    public void Without_the_tree_or_the_passive_skills_only_what_is_known_is_checked()
+    {
+        // No tree: nothing says which nodes there are, so they are taken with their choice, on one of the two sets.
+        List<string> log = [];
+        var session = Choosing([], log, tree: Poe2PassiveTree.Empty);
+        session.Handle(Allocate(Nowhere, choice: D), 0);
+        Assert.Equal([Poe2Passives.Encode(Nowhere, D)], session.Passives);
+        session.Handle(Allocate(A, set: 3), 0);
+        Assert.Equal([Poe2Passives.Encode(Nowhere, D)], session.Passives);
+        Assert.Equal("passive refused: node 100: no weapon set 3", Assert.Single(log));
+
+        // The tree without the passive skills: the nodes and connections are checked, the choices cannot be.
+        log.Clear();
+        session = Choosing([], log, nodes: Poe2Passives.Empty);
+        session.Handle(Allocate(Attribute, choice: Strength), 0);
+        session.Handle(Allocate(Nowhere), 0);
+        session.Handle(Allocate(OptionBeside), 0);
+        Assert.Equal([Poe2Passives.Encode(Attribute, Strength)], session.Passives);
+        Assert.Equal(["passive refused: node 9999: not in the tree", "passive refused: node 403: not connected"], log);
+
+        // Passive skills from before their choices were written: the nodes are checked, the choices cannot be.
+        log.Clear();
+        session = Choosing([], log, nodes: new(new Dictionary<ushort, Poe2Passives.Node>
+        {
+            [Attribute] = new(Attribute, "attributes1", "Attribute", [], Attribute: true),
+            [Years] = new(Years, "years", "Formative Years", []),
+        }));
+        session.Handle(Allocate(Attribute, choice: Strength), 0);
+        session.Handle(Allocate(Years, choice: Blackguard), 0);
+        session.Handle(Allocate(NoRow), 0);
+        Assert.Equal([Poe2Passives.Encode(Attribute, Strength), Poe2Passives.Encode(Years, Blackguard)], session.Passives);
+        Assert.Equal("passive refused: node 405: no passive skill", Assert.Single(log));
     }
 
     [Fact]
