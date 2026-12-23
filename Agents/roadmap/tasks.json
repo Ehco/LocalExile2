@@ -1298,8 +1298,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "The ascendancy window of Steam build 27491293 sends 0x40 for a first choice and 0x41 for a change, which it prices at the refund of the old nodes; its NPC options need CanRespecAscendancy. Tests send both and check class, nodes, points, gold and flags after an unearned, first, repeated, forbidden and allowed choice, then again after a reload. Windows and Linux suites run; no live client."
   },
   {
     "id": "BUILD-05",
