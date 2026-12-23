@@ -184,6 +184,12 @@ public sealed partial class InstanceSessionPoe2
     private Item Restored(Poe2Items.ItemType type, SavedItem saved) =>
         RestoredItem(type, saved) is var item && !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item;
 
+    // A saved unique whose name word is not in the loaded table (data/poe2/uniques.json missing or older than the save).
+    // Restored knows only its base, and the next save would then lose the unique for good. The inventory, the stash and the
+    // guild stash keep the record aside instead, as an unknown type's, and try it again on the next entry.
+    private static bool IsUnresolvedUnique(SavedItem saved) =>
+        saved.Rarity == (byte)ItemRarity.Unique && saved.Name is [uint word, ..] && Poe2Uniques.Current.ByWord(word) is null;
+
     private Item RestoredItem(Poe2Items.ItemType type, SavedItem saved)
     {
         var item = Poe2Items.Create(type, saved.Stack);

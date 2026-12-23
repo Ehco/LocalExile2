@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -5,9 +6,13 @@ using GameServer.Core.World;
 namespace GameServer.Core.Tests;
 
 /// <summary>Replays inventory saves and the vendor's grid and quick-sale paths without client data.</summary>
-public class ItemSafetyPoe2Tests
+[Collection(nameof(Poe2Uniques))]   // the unique tests set Poe2Uniques.Current
+public class ItemSafetyPoe2Tests : IDisposable
 {
-    const uint Main = 1, Tab = 0x800;
+    readonly Poe2Uniques _previous = Poe2Uniques.Current;
+    public void Dispose() => Poe2Uniques.Current = _previous;
+
+    const uint Main = 1, MainHand = 3, Tab = 0x800, GuildTab = 0x900;
     static readonly Poe2Items.ItemType Scroll = new("Metadata/Items/Currency/CurrencyIdentification", 2, "Scroll of Wisdom",
         1351093167, 1, 1, 1, 2083, ["Base", "Usable", "Stack"], 40);
     static readonly Poe2Items.ItemType Gold = new(Poe2Items.GoldCoin, 1943, "Gold", 0xaabbccdd, 1, 1, 1, 1,
@@ -15,6 +20,12 @@ public class ItemSafetyPoe2Tests
     static readonly Poe2Items.ItemType Flask = new(Poe2Items.LesserLifeFlask, 20, "Lesser Life Flask", 0x22222222, 1, 2, 1, 3,
         ["Base", "Quality", "Mods", "Flask", "Charges"], Flask: new(1, 50, 0, 30, 60, 10));
     static readonly Poe2Items.ItemType Bound = new("Test/Bound", 25, "Bound Item", 0x33333333, 1, 1, 1, 4, ["Base"], Unsellable: true);
+    static readonly Poe2Items.ItemType Wand = new("Metadata/Items/Weapons/OneHandWeapons/Wands/FourWand1", 2154, "Withered Wand",
+        303032520, 1, 3, 1, 35395, ["Base", "LocalStats", "Mods", "AttributeRequirements", "Wieldable", "Quality", "Sockets"],
+        ItemClass: 8, ClassName: "Wand", Stance: 2, Wieldable: 2, StartingClasses: [1], Tags: ["default", "wand", "onehand"]);
+    const uint QuillWord = 1150629299;
+    static readonly Poe2Uniques Catalogue = new([new("The Wicked Quill", QuillWord, Wand.Id, 47799, "Wand", 1, null, "weapon", null, false,
+        [new("UniqueSpellDamageOnWeapon6", 15644, [new("spell_damage_+%", 60, 100)])])]);
 
     static byte[] Pick(uint inventory, uint id) => Convert.FromHexString($"002A00{inventory:X8}{id:X8}000000");
     static byte[] Place(uint inventory) => Convert.FromHexString($"002C00{inventory:X8}0000000000000000000000");
@@ -24,7 +35,7 @@ public class ItemSafetyPoe2Tests
         Action<IReadOnlyList<SavedItem>>? onItems = null, ServerObjectPoe2? npc = null)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30),
-            walkSpeed: 10, itemTypes: new[] { Scroll, Gold, Flask, Bound }.ToDictionary(t => t.Id),
+            walkSpeed: 10, itemTypes: new[] { Scroll, Gold, Flask, Bound, Wand }.ToDictionary(t => t.Id),
             items: items, stash: stash, onStashMove: onMove, onItems: onItems, serverObjects: npc is null ? [] : [npc],
             quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: 85);
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
@@ -163,5 +174,77 @@ public class ItemSafetyPoe2Tests
         Assert.Equal(Bound.Hash, Assert.Single(session.SavedItems).TypeHash);
         Assert.Empty(session.Buyback);
         Assert.Equal(85u, session.Gold);
+    }
+
+    // The saved Wicked Quill: a base the server always knows, and a name only the unique catalogue does.
+    static SavedItem Quill(uint inventory, byte x = 0, byte y = 0) => new(inventory, x, y, Wand.Hash, 1, ItemLevel: 30,
+        Rarity: (byte)ItemRarity.Unique, RequiredLevel: 1, Mods: [new SavedMod(15644, [83])], Name: [QuillWord],
+        Craft: new SavedCraft(Quality: 12, Corrupted: true, Sockets: [0]));
+
+    static string Json(SavedItem item) => JsonSerializer.Serialize(item);
+
+    static List<Poe2Inventory.Entry> Shown(InstanceSessionPoe2 session, uint inventory) =>
+        [.. inventory switch { MainHand => session.Worn.Values.SelectMany(w => w), Tab => session.StashTab(0), GuildTab => session.GuildStashTab(0), _ => session.MainInventory }];
+
+    static List<SavedItem> AllSaved(InstanceSessionPoe2 session) => [.. session.SavedItems, .. session.SavedStash, .. session.SavedGuildStash];
+
+    static InstanceSessionPoe2 EnterWith(IEnumerable<SavedItem> saved)
+    {
+        var all = saved.ToList();
+        var session = Enter(items: all.Where(i => i.InventoryId < Tab), stash: all.Where(i => i.InventoryId is >= Tab and < GuildTab));
+        session.SetUpGuild(true, "Probe", new SavedGuild("Probe", "P"), all.Where(i => i.InventoryId >= GuildTab), null, null);
+        return session;
+    }
+
+    [Theory]
+    [InlineData(Main)]
+    [InlineData(MainHand)]
+    [InlineData(Tab)]
+    [InlineData(GuildTab)]
+    public void A_unique_missing_from_the_catalogue_stays_in_the_save_and_comes_back_once(uint inventory)
+    {
+        // In the bag, away from the first free cell, which the held scroll takes on the next entry.
+        var quill = Quill(inventory, x: inventory == Main ? (byte)9 : (byte)0);
+        var plain = new SavedItem(Main, 6, 0, Wand.Hash, 1, RequiredLevel: 1);
+        Poe2Uniques.Current = Poe2Uniques.Empty;
+        var without = EnterWith([quill, plain, new(Main, 3, 0, Scroll.Hash, 4)]);
+
+        // The ordinary wand is there. The unique is not shown as one.
+        var wand = Assert.Single(without.MainInventory, e => e.Item.TypeHash == Wand.Hash);
+        Assert.Equal((6, ItemRarity.Normal), (wand.X, wand.Item.Rarity));
+        if (inventory != Main) Assert.Empty(Shown(without, inventory));
+
+        without.Handle(Pick(Main, without.MainInventory.Single(e => e.Item.TypeHash == Scroll.Hash).Id), 1);
+        Assert.NotNull(without.Held);
+        var saved = AllSaved(without);
+        Assert.Equal(3, saved.Count);
+        Assert.Equal(Json(quill), Json(Assert.Single(saved, i => i.Rarity == (byte)ItemRarity.Unique)));
+
+        Poe2Uniques.Current = Catalogue;
+        var again = EnterWith(saved);
+        var item = Assert.Single(Shown(again, inventory), e => e.Item.Rarity == ItemRarity.Unique).Item;
+        Assert.Equal([QuillWord], item.NameWords);
+        Assert.Equal([83], Assert.Single(item.Mods).Values);
+        Assert.Equal((12, true, 30), (item.Quality, item.Corrupted, item.ItemLevel));
+        Assert.Equal(3, AllSaved(again).Count);
+        Assert.Equal(Json(quill), Json(Assert.Single(AllSaved(again), i => i.Rarity == (byte)ItemRarity.Unique)));
+        Assert.Equal(ItemRarity.Normal, Assert.Single(again.MainInventory, e => e.X == 6).Item.Rarity);
+    }
+
+    [Fact]
+    public void A_unique_whose_cell_was_used_meanwhile_comes_back_in_a_free_one()
+    {
+        Poe2Uniques.Current = Poe2Uniques.Empty;
+        var without = EnterWith([Quill(Main), new(Main, 3, 0, Scroll.Hash, 4)]);
+        without.Handle(Pick(Main, Assert.Single(without.MainInventory).Id), 1);
+        without.Handle(Place(Main), 2);
+        Assert.Equal((0, 0), (Assert.Single(without.MainInventory).X, without.MainInventory[0].Y));
+
+        Poe2Uniques.Current = Catalogue;
+        var again = EnterWith(AllSaved(without));
+        Assert.Equal(2, again.MainInventory.Count);
+        var back = Assert.Single(again.MainInventory, e => e.Item.Rarity == ItemRarity.Unique);
+        Assert.Equal(Json(Quill(Main, back.X, back.Y)), Json(Assert.Single(again.SavedItems, i => i.Rarity == (byte)ItemRarity.Unique)));
+        Assert.Contains(again.MainInventory, e => (e.X, e.Y, e.Item.StackSize) == (0, 0, 4));
     }
 }

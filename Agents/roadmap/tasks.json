@@ -77,8 +77,8 @@
     "test": "ItemSafetyPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · ItemSafetyPoe2Tests.A_unique_missing_from_the_catalogue_stays_in_the_save_and_comes_back_once (backpack, worn, stash and guild stash) and A_unique_whose_cell_was_used_meanwhile_comes_back_in_a_free_one passed in the offline suite."
   },
   {
     "id": "SAVE-05",
