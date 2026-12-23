@@ -159,6 +159,25 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
         return true;
     }
 
+    /// <summary>Whether <see cref="Add"/> would take all of these stackable amounts right now, one after the other in
+    /// stacks of at most their type's size: the stacks here that are not full take what they can, the rest needs free
+    /// cells. Nothing changes, so a payout can be refused whole before a part of it is given.</summary>
+    public bool CanAdd(IEnumerable<(uint TypeHash, byte Width, byte Height, int MaxStack, int Count)> payout)
+    {
+        var cells = new List<(byte Width, byte Height)>();
+        foreach (var amounts in payout.GroupBy(p => p.TypeHash))
+        {
+            var type = amounts.First();
+            int stack = Math.Max(1, type.MaxStack);
+            long left = amounts.Sum(a => (long)a.Count)
+                - _items.Where(e => e.Item.TypeHash == type.TypeHash && e.Item.StackSize < stack).Sum(e => (long)stack - e.Item.StackSize);
+            long added = left <= 0 ? 0 : (left + stack - 1) / stack;
+            if (added > width * height) return false;
+            cells.AddRange(Enumerable.Repeat((type.Width, type.Height), (int)added));
+        }
+        return CanHold(null, [.. cells]);
+    }
+
     private IEnumerable<Entry> Overlapping(int x, int y, int itemWidth, int itemHeight) =>
         _items.Where(e => x < e.X + e.Width && e.X < x + itemWidth && y < e.Y + e.Height && e.Y < y + itemHeight);
 

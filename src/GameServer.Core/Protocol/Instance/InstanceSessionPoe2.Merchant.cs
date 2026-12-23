@@ -75,8 +75,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (InstanceAsyncTradePoe2.ParseNote(entry.Item.Note) is not { } price || !_itemTypes.TryGetValue(price.TypeId, out var currency)) continue;
                 int per = Math.Max(1, currency.MaxStack);
-                var stacks = Enumerable.Repeat(((byte)currency.Width, (byte)currency.Height), (price.Amount + per - 1) / per).ToArray();
-                if (!_mainInventory.CanHold(null, stacks) || tab.Remove(entry.Id) is not { } removed) continue;
+                if (!HasRoomFor([(currency, price.Amount)]) || tab.Remove(entry.Id) is not { } removed) continue;
                 messages.Add(removed);
                 for (int left = price.Amount; left > 0; left -= per)
                     if (_mainInventory.Add(Poe2Items.Create(currency, Math.Min(left, per)), currency.Width, currency.Height, currency.MaxStack) is { } paid)
