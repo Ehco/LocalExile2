@@ -457,13 +457,16 @@ partial class Program
                         && (session.LeaveAcknowledged || clock.Elapsed.TotalSeconds - since >= Poe2LeaveTimeout.TotalSeconds))
                     {
                         transferred = true;
-                        if (!await inventorySaves.Drain()) { reason = "inventory save failed"; break; }
-                        // Through a map's portal (wave 105): its own instance, made with the map's seed the first time.
-                        var entering = session.EnteringMap;
-                        var byPortal = session.LeavingByPortal;   // a town portal: its instance and arrival
-                        await TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send,
-                            seed: entering is { Instance: 0 } ? entering.Seed : tourSeed, instance: entering?.Instance ?? byPortal?.Instance ?? 0,
-                            portal: byPortal);
+                        bool moved = await inventorySaves.TransferOnceSaved(() =>
+                        {
+                            // Through a map's portal (wave 105): its own instance, made with the map's seed the first time.
+                            var entering = session.EnteringMap;
+                            var byPortal = session.LeavingByPortal;   // a town portal: its instance and arrival
+                            return TransferPoe2(remote, opening.Ticket, area, session.LeavingTo!.Value, session.LeavingAtWaypoint, keyring, Send,
+                                seed: entering is { Instance: 0 } ? entering.Seed : tourSeed, instance: entering?.Instance ?? byPortal?.Instance ?? 0,
+                                portal: byPortal);
+                        });
+                        if (!moved) { reason = "inventory save failed"; break; }
                     }
                     unread = unread[rest..];
                     if (unread.Length >= 2 && !(Poe2Ids.TryFromWire((ushort)(unread[0] << 8 | unread[1]), out ushort framed)
