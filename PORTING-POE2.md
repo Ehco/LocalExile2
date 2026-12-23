@@ -3662,7 +3662,39 @@ step-back rate (ours).
 
 **Not done; ours.** Use rates, the kite rule, the default radius (12 units), the summon, dash and teleport ranges and
 the on-death delay are ours. Not modelled: multi-projectile spreads, cones and lasers (circles), curses on the player
-(the action only), the Vile Hag's revive, the larva's `multistage` 2.
+other than Elemental Weakness (the action only), the Vile Hag's revive, the larva's `multistage` 2.
+
+### A monster's timed curse on the player (BOSS-06, 2026-12-24)
+
+Static work and unit tests on Steam build 27491293; not tried live. Code: `Poe2MonsterSkills.CurseOf`,
+`InstanceSessionPoe2.MonsterCurses.cs`; tests: `MonsterSkillsPoe2Tests` (`.Curses.cs`). Only a monster with a kit
+(`Game_POE2_MONSTER_SKILLS=1`) casts it.
+
+**The data.** Fourteen curse skills belong to monsters. `VoidMageElementalWeakness` (GrantedEffects 1981, the Gemling
+Mage, `TheLieutenantMage_`) names every number once: cast 1000 ms, cooldown 8000 ms, `curse_delay_duration_ms` 1500,
+`active_skill_base_area_of_effect_radius` 26 (23.9 cells), `base_skill_effect_duration` 8000,
+`base_skill_buff_all_elements_resistance_%_to_apply` −30, `spell_maximum_action_distance_+%` −30. Its buff is
+BuffDefinitions 87 `curse_elemental_weakness` (one value, `elemental_resistance_%_from_curse`; not CancelOnDeath). Not
+applied, their data leaves something open: Ribrattle's Despair, Temporal Chains and Enfeeble (`curse_apply_as_aura`,
+`infinite_skill_effect_duration`, no radius) and the Serpent Shaman's Vulnerability (no radius; 4000 ms in the stat set
+and 6000 or 8000 ms by level).
+
+**Built.** Cast from up to 21 cells (30 less 30 %) at the player's cell. At the cast's contact (its clip's, else 60 % of
+the cast time) the curse is on its way and lands 1.5 s later on a player within the radius (and the areas' slack of 2).
+A mage killed, stunned or frozen before the contact curses nobody. For 8 s the fire, cold and lightning resistances are
+30 lower, before the cap: under `Game_POE2_COMBAT_RULES=1` for every typed hit and damage over time, without it for the
+typed hits of `Game_POE2_PLAYER_AILMENTS`; with neither the hits have no type and the buff is only shown. A repeat
+replaces the curse (the time starts again, nothing adds up); the end, a resurrection or another area gives the
+resistances back; a pause stops its time.
+
+**Ours.** The curse centred on the player's cell when the cast began, its landing without its caster once cast, and a
+repeat's refresh (as the player's own curses, wave 64; the row's MergeMode 6 is not traced). The player's own curse
+effect and curse avoidance stats are not read.
+
+**Not placed yet.** No area the server serves places a Gemling Mage: its two packs in G5_11 have a count of 0 (patrols,
+their members under AdditionalMonsters), which `monster_varieties.py` leaves out, and `monster_skills.py` writes kits for
+Act 1's varieties only. **To check live** once one is placed: the curse's icon and its 8 s on the player's bar, and the
+resistances on the character sheet.
 
 ## Wave 77 — the Act 2 and Act 3 bosses, scripted on the boss framework (2026-11-29)
 

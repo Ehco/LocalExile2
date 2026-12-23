@@ -28,7 +28,8 @@ import dat  # noqa: E402
 
 SKIPPED = {"necromancer_revive_skeleton", "execute_corpse_geal", "spawn_object", "walk_emerge", "do_nothing",
            "face_last_target", "revive_minion", "transform"}
-CURSES = {"despair", "temporal_chains", "enfeeble", "vulnerability"}
+CURSES = {"despair", "temporal_chains", "enfeeble", "vulnerability", "elemental_weakness"}
+TIMED_CURSES = {"elemental_weakness"}   # Poe2MonsterSkills.CurseOf: laid on the player
 RANGED_AREAS = {"rain_of_arrows", "rain_of_spores", "incendiary_shot", "fragmentation_rounds", "rapid_shot", "delayed_blast",
                 "utula_remote_slam", "firestorm_monster"}
 DASHES = {"dash_to_target", "dash_attack_to_target", "leap_slam", "shield_charge", "table_charge"}
@@ -48,7 +49,7 @@ def server_kind(s, parts, monster):
     shot = s.get("projectile") or next((p.get("projectile") for p in parts if p.get("projectile")), None)
     spell = s.get("spell") or next((p.get("spell") for p in parts if p.get("spell")), None)
     if a in CURSES:
-        return "curse (action only)"
+        return "curse (timed)" if a in TIMED_CURSES else "curse (action only)"
     if a.startswith("summon_specific_monsters"):
         return "summon" if s.get("summon") else "not used (no summon data)"
     if a == "monster_detonate_dead_area":
@@ -91,7 +92,7 @@ DELIVERY = {
     "summon_specific_monsters_on_target": "summon",
     "dash_to_target": "body move", "dash_attack_to_target": "body move", "leap_slam": "body move",
     "shield_charge": "body move", "table_charge": "body move", "teleport_no_los": "body move", "walk_emerge": "body move",
-    "despair": "curse", "temporal_chains": "curse", "enfeeble": "curse",
+    "despair": "curse", "temporal_chains": "curse", "enfeeble": "curse", "elemental_weakness": "curse",
 }
 
 
@@ -138,7 +139,8 @@ def status(delivery, kind, s):
     if delivery == "body move":
         return "moves the monster (estimate / 0x1dd)"
     if delivery == "curse":
-        return "action only; the curse is not applied"
+        return ("lands on the player after its delay (0x1eb, the resistances lowered)" if kind == "curse (timed)"
+                else "action only; the curse is not applied")
     return kind
 
 
