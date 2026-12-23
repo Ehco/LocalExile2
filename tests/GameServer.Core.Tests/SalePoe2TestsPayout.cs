@@ -230,7 +230,7 @@ public class SalePoe2TestsPayout
     public void A_stack_over_its_types_size_takes_nothing_and_costs_nothing()
     {
         var inventory = new Poe2Inventory(1, 2, 1);
-        inventory.Restore(Poe2Items.Create(Wisdom, 45), 1, 1, 0, 0);
+        inventory.Restore(Poe2Items.Create(Wisdom) with { StackSize = 45 }, 1, 1, 0, 0);
         Assert.True(inventory.CanAdd([(Wisdom.Hash, 1, 1, 40, 40)]));
         Assert.False(inventory.CanAdd([(Wisdom.Hash, 1, 1, 40, 41)]));
     }
