@@ -23,14 +23,17 @@ public sealed class Poe2WireIds
 
     /// <summary>PoE2 1.0.0 (Steam build 27347227): the readers' fingerprints (111 of 116 unchanged), the shape of the
     /// messages sent here (0x5a → 0x65, 0xe8 → 0xf6, 0x14a → 0x15c, 0x14e → 0x160, 0x2db → 0x2fc) and what the client
-    /// sends on entering (0xbc, 0x13d, 0x14c, 0x17a, 0x23d, 0x357). Where a shift starts between two known ids is a guess (0xa3 is 13 higher, seen live):
-    /// 0x10b, 0x230, 0x2bb and 0x340 are (logs/diag/comprobar.py runs the client's readers on the
-    /// server's messages: all the ids sent consume their whole body). The buy 0xa9 came as 0xb8: two ids were added before
+    /// sends on entering (0xbc, 0x13d, 0x14c, 0x17a, 0x23d, 0x357). 0xa3 is 13 higher, seen live.
+    /// <para>From 0x10b up the entries were checked against the messages build 27491293 builds and reads: an entry starts at the
+    /// first id known to have its shift. The ids just below it that no pair pins are uncertain, and none of them is used here:
+    /// 0x10c–0x113, 0x232–0x237, 0x24f–0x258, 0x2bb–0x2c2, 0x347–0x350, 0x358 and 0x36b–0x36d
+    /// (Agents/docs/poe2-client-messages.md, "The 1.0 boundaries").</para>
+    /// The buy 0xa9 came as 0xb8: two ids were added before
     /// it and the two after 0xaa, 0xab and 0xac, are gone (0xad is 13 higher again). The first of the added two, 0xb6, is
     /// the reward window's pick (<see cref="InstanceNpcsPoe2.RewardPickId"/>).</summary>
-    public static readonly Poe2WireIds Client100 = new([(0x0e, 5), (0x55, 11), (0x96, 12), (0xa2, 13), (0xa9, 15), (0xad, 13), (0xe8, 14), (0x10b, 18),
-        (0x1c9, 19), (0x1d8, 21), (0x1fc, 24), (0x1ff, 25), (0x221, 27), (0x230, 28), (0x26f, 32), (0x2bb, 33), (0x2f1, 36), (0x30e, 38),
-        (0x316, 39), (0x318, 45), (0x340, 47)], removed: [0xab, 0xac],
+    public static readonly Poe2WireIds Client100 = new([(0x0e, 5), (0x55, 11), (0x96, 12), (0xa2, 13), (0xa9, 15), (0xad, 13), (0xe8, 14), (0x114, 18),
+        (0x1c9, 19), (0x1d8, 21), (0x1fc, 24), (0x1ff, 25), (0x221, 27), (0x238, 28), (0x23e, 29), (0x248, 30), (0x259, 32), (0x2bb, 33), (0x2f1, 36), (0x30e, 38),
+        (0x316, 39), (0x318, 45), (0x351, 47), (0x359, 48), (0x36e, 49)], removed: [0xab, 0xac],
         rewardPickWire: 0xb6);
 
     private readonly (ushort From, int Delta)[] _shifts;

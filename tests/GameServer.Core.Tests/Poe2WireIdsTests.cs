@@ -27,6 +27,99 @@ public class Poe2WireIdsTests
         Assert.Equal(id, decoded);
     }
 
+    // Both sides of each shift next to 0x10b, 0x230, 0x2bb and 0x340, paired by their layouts in the 1.0 client
+    // (Agents/docs/poe2-client-messages.md, "The 1.0 boundaries").
+    [Theory]
+    [InlineData(InstanceBenchesPoe2.ThreeToOneMoveId, 0x118)]
+    [InlineData(0x10b, 0x119)]    // CtrlClickDivinationTrade, still 14 higher
+    [InlineData(0x114, 0x126)]    // the first one known to be 18 higher
+    [InlineData(InstanceShopPoe2.PurchaseId, 0x152)]
+    [InlineData(InstanceShopPoe2.PickCosmeticId, 0x247)]
+    [InlineData(0x230, 0x24b)]    // the cosmetics panel's messages, still 27 higher
+    [InlineData(0x231, 0x24c)]
+    [InlineData(InstanceMysteryBoxesPoe2.RecordAddedId, 0x254)]
+    [InlineData(InstanceMysteryBoxesPoe2.RecordRemovedId, 0x255)]
+    [InlineData(InstanceMysteryBoxesPoe2.OpenId, 0x256)]
+    [InlineData(InstanceSessionPoe2.TutorialDoneId, 0x259)]
+    [InlineData(0x23e, 0x25b)]
+    [InlineData(0x240, 0x25d)]
+    [InlineData(InstanceMysteryBoxesPoe2.RevealId, 0x25f)]
+    [InlineData(0x247, 0x264)]
+    [InlineData(0x248, 0x266)]
+    [InlineData(0x24c, 0x26a)]
+    [InlineData(0x25c, 0x27c)]
+    [InlineData(0x273, 0x293)]
+    [InlineData(0x2b8, 0x2d8)]
+    [InlineData(InstanceGealPoe2.CallFunctionId, 0x2da)]
+    [InlineData(0x2c3, 0x2e4)]
+    [InlineData(0x33d, 0x36a)]
+    [InlineData(0x340, 0x36d)]    // the pair one function builds, still 45 higher
+    [InlineData(0x341, 0x36e)]
+    [InlineData(0x346, 0x373)]
+    [InlineData(InstanceCheckpointsPoe2.ListRequestId, 0x380)]
+    [InlineData(InstanceCheckpointsPoe2.ListId, 0x381)]
+    [InlineData(InstanceCheckpointsPoe2.TravelId, 0x382)]
+    [InlineData(InstanceProtocolPoe2.LeavingId, 0x384)]
+    [InlineData(0x357, 0x386)]
+    [InlineData(0x359, 0x389)]
+    [InlineData(Poe2ClientMessages.ShopEventsId, 0x38f)]
+    [InlineData(InstancePassivesPoe2.ChooseAltId, 0x391)]
+    [InlineData(InstancePassivesPoe2.ConfirmAltId, 0x392)]
+    [InlineData(0x36a, 0x39a)]
+    [InlineData(InstanceBenchesPoe2.CloseUiId, 0x39f)]
+    public void One_point_zero_boundaries_map_both_ways(ushort id, ushort wire) =>
+        One_point_zero_handles_both_insertions_and_removals(id, wire);
+
+    [Theory]
+    [InlineData(0x25a)]           // u8 route, u8: added before 0x23e
+    [InlineData(0x265)]           // u8 route, u16, u8: added before 0x248
+    [InlineData(0x388)]           // server messages where the old map expected a client's
+    [InlineData(0x39e)]
+    public void Ids_one_point_zero_added_have_no_number_in_the_code(ushort wire) =>
+        Assert.False(Poe2WireIds.Client100.TryFromWire(wire, out _));
+
+    [Fact]
+    public void No_two_ids_share_a_one_point_zero_wire_id()
+    {
+        var seen = new Dictionary<ushort, ushort>();
+        for (ushort id = 1; id < 0x380; id++)
+        {
+            if (id is 0xab or 0xac) continue;
+            ushort wire = Poe2WireIds.Client100.ToWire(id);
+            Assert.True(seen.TryAdd(wire, id), $"0x{id:x} and 0x{seen[wire]:x} are both 0x{wire:x}");
+            Assert.True(Poe2WireIds.Client100.TryFromWire(wire, out ushort back) && back == id, $"0x{id:x}");
+        }
+    }
+
+    [Fact]
+    public void One_point_zero_choose_confirm_shop_log_and_close_are_split_as_themselves()
+    {
+        byte[] wire = [.. Convert.FromHexString("0391000F6066B9"), .. Convert.FromHexString("0392000F60"),
+            .. Convert.FromHexString("038F0000021028"), .. Convert.FromHexString("039F0047"), .. Convert.FromHexString("038000")];
+
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+
+        Assert.Equal(wire.Length, rest);
+        Assert.Equal(5, messages.Count);
+        Assert.Equal(((ushort)0x0f60, (ushort)0x66b9, true), InstancePassivesPoe2.ReadChoose(messages[0]));
+        Assert.Null(InstancePassivesPoe2.ReadConfirm(messages[0]));   // a choice was once taken for a confirm
+        Assert.Equal(((ushort)0x0f60, true), InstancePassivesPoe2.ReadConfirm(messages[1]));
+        Assert.Equal([0x03, 0x5f, 0, 0, 2, 0x10, 0x28], messages[2]);
+        Assert.Equal((byte)0x47, InstanceBenchesPoe2.ReadCloseUi(messages[3]));
+        Assert.Equal([0x03, 0x51, 0], messages[4]);
+    }
+
+    [Fact]
+    public void One_point_zero_mystery_box_reveal_goes_out_under_the_clients_id()
+    {
+        byte[] reveal = InstanceMysteryBoxesPoe2.Reveal(0x52A1B144);
+
+        byte[] wire = Poe2WireIds.Client100.ToWire(reveal);
+
+        Assert.Equal([0x02, 0x5f], wire[..2]);
+        Assert.Equal(reveal[2..], wire[2..]);
+    }
+
     [Fact]
     public void Removed_messages_cannot_alias_purchases_or_the_following_messages()
     {
@@ -77,7 +170,8 @@ public class Poe2WireIdsTests
             Assert.Throws<ArgumentOutOfRangeException>(() => ids.ToWire(pick));
             Assert.False(ids.TryFromWire((ushort)(ids.ToWire(pick - 1) + 1), out _));
         }
-        Assert.False(Poe2WireIds.Client100.TryFromWire(0xfe30, out _));
+        // 1.0 knows the pick by its own wire id only, not by the last shift.
+        Assert.False(Poe2WireIds.Client100.TryFromWire((ushort)(Poe2WireIds.Client100.ToWire(pick - 1) + 1), out _));
     }
 
     [Theory]

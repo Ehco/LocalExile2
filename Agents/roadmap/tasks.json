@@ -1862,8 +1862,8 @@
     "test": "Poe2WireIdsTests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Paired the 1.0 client's builders and readers (Steam build 27491293, static) with the documented 0.5.5 layouts on both sides of 0x10b, 0x230, 0x2bb and 0x340. Three guesses were wrong, and so were the shifts of 0x23e-0x258 and from 0x359 up: the mystery box reveal, the alternate passive choose and confirm, the shop log and the window close had the wrong 1.0 id. Regressions cover both directions, the added ids and the split. Ranges no pair pins stay labelled uncertain. No live client was run."
   },
   {
     "id": "CLIENT-02",
