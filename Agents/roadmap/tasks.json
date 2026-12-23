@@ -1701,8 +1701,8 @@
     "test": "SubStashesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SubStashesPoe2TestsFolders moves a Map and a Unique tab in and out of folders with a Merchant's tab stored between them, buys tabs and reopens the saved layout. After each list both items stay in their storage, every page index answers with its own page and any other index with nothing. A second copy of a unique is refused or exchanged, never lost. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "TRADE-08",
