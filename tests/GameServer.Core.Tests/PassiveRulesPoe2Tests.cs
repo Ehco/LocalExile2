@@ -153,6 +153,87 @@ public class PassiveRulesPoe2Tests
             [.. session.Sheet.Stats, (DamageKey, 0)]).First()));
     }
 
+    // A on the main tree, B on set I and D on set II: each its own defences and charge stats. The keys are made up.
+    const uint ArmourKey = 0x7001, EvasionKey = 0x7002, FireKey = 0x7003, ColdKey = 0x7004, PowerKey = 0x7005, DurationKey = 0x7006;
+    static readonly Poe2Passives SetNodes = new(new Dictionary<ushort, Poe2Passives.Node>
+    {
+        [A] = new(A, "a", "A", [("base_physical_damage_reduction_rating", ArmourKey, 100), ("max_power_charges", PowerKey, 1),
+            ("endurance_charge_on_kill_%", 0x7007, 100)]),
+        [B] = new(B, "b", "B", [("base_physical_damage_reduction_rating", ArmourKey, 200), ("base_fire_damage_resistance_%", FireKey, 30),
+            ("max_power_charges", PowerKey, 1), ("add_frenzy_charge_on_kill_%_chance", 0x7008, 100)]),
+        [D] = new(D, "d", "D", [("base_evasion_rating", EvasionKey, 500), ("base_cold_damage_resistance_%", ColdKey, 40),
+            ("max_power_charges", PowerKey, 3), ("power_charge_duration_+%", DurationKey, 100), ("add_power_charge_on_kill_%_chance", 0x7009, 100)]),
+    });
+    static readonly int[] SetAllocations = [A, B, D, Poe2Passives.EncodeWeaponSet(B, 1), Poe2Passives.EncodeWeaponSet(D, 2)];
+
+    static byte[] Swap(byte set) => new LoginWriter().U16(InstanceEquipmentPoe2.SwapWeaponSetId).U8(0).U8(set).ToArray();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]   // the sets of a save count without the rules too
+    public void The_sheet_the_defences_and_the_charges_follow_a_swap_inside_the_cached_stats_time(bool rules)
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: WarriorRow),
+            passives: SetAllocations, passiveNodes: SetNodes);
+        session.SetUpPassiveRules(Tree, rules);
+        session.Handle(AreaGenerated, 0);
+
+        // Every read is within CombatStatsSeconds of the first one, so only a swap can renew the stats.
+        const double first = 1, second = 1.1, third = 1.2;
+        Assert.True(third - first < InstanceSessionPoe2.CombatStatsSeconds);
+        SetOne(first);
+        session.Handle(Swap(1), second);
+        SetTwo(second);
+        session.Handle(Swap(0), third);
+        SetOne(third);
+
+        void SetOne(double now) => Check(now, armour: 300, evasion: 0, fire: 30, cold: 0, addedPower: 2, duration: 0);
+        void SetTwo(double now) => Check(now, armour: 100, evasion: 500, fire: 0, cold: 40, addedPower: 4, duration: 100);
+
+        void Check(double now, int armour, int evasion, int fire, int cold, int addedPower, int duration)
+        {
+            int Sheet(uint key) => session.Sheet.Stats.Where(s => s.Key == key).Sum(s => s.Value);
+            int Combat(string id) => session.CombatStats(now).GetValueOrDefault(id);
+            (int, int, int, int, int, int) expected = (armour, evasion, fire, cold, addedPower, duration);
+            Assert.Equal(expected, (Sheet(ArmourKey), Sheet(EvasionKey), Sheet(FireKey), Sheet(ColdKey), Sheet(PowerKey), Sheet(DurationKey)));
+            Assert.Equal(expected, (Combat("base_physical_damage_reduction_rating"), Combat("base_evasion_rating"),
+                Combat("base_fire_damage_resistance_%"), Combat("base_cold_damage_resistance_%"), Combat("max_power_charges"),
+                Combat("power_charge_duration_+%")));
+            Assert.Equal(armour, session.PlayerArmour(now));
+            Assert.Equal(Poe2CombatRules.PlayerBaseEvasion + evasion, session.PlayerEvasion(now));
+            Assert.Equal((fire, cold), (session.PlayerResistance(Poe2DamageType.Fire, now), session.PlayerResistance(Poe2DamageType.Cold, now)));
+
+            session.GainCharges(ChargeTypePoe2.Power, 20, now);
+            Assert.Equal(SkillChargesPoe2.BaseMaximum + addedPower, session.Charges(ChargeTypePoe2.Power, now));
+            double ends = now + SkillChargesPoe2.BaseSeconds * (100 + duration) / 100;
+            Assert.Equal(SkillChargesPoe2.BaseMaximum + addedPower, session.Charges(ChargeTypePoe2.Power, ends - 0.01));
+            Assert.Equal(0, session.Charges(ChargeTypePoe2.Power, ends + 0.01));
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(1, 0, 1)]
+    [InlineData(2, 1, 0)]
+    public void A_kill_gives_the_charges_of_the_main_tree_and_the_set_in_use(int swaps, int frenzy, int power)
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, [.. MonsterObjectPoe2.BaseComponents]);
+        var zombie = new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents), variety);
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: WarriorRow,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))),
+            monsters: [zombie], random: new Random(1), passives: SetAllocations, passiveNodes: SetNodes);
+        session.SetUpPassiveRules(Tree, true);
+        session.Handle(AreaGenerated, 0);
+        for (int i = 1; i <= swaps; i++) session.Handle(Swap((byte)(i % 2)), 0);
+
+        session.Handle(Convert.FromHexString("01A500000001020400FF08000010010000" + "00D2" + "000000C8"), 0);   // Punch
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        session.Tick(1);
+
+        Assert.Equal((1, frenzy, power), (session.Charges(ChargeTypePoe2.Endurance, 1), session.Charges(ChargeTypePoe2.Frenzy, 1),
+            session.Charges(ChargeTypePoe2.Power, 1)));
+    }
+
     [Fact]
     public void With_the_rules_an_unconnected_node_is_refused_and_a_path_in_order_is_taken()
     {

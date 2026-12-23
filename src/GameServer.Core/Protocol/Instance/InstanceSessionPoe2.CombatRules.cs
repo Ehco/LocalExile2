@@ -60,11 +60,12 @@ public sealed partial class InstanceSessionPoe2
     private Dictionary<string, int>? _combatStats;
     private double _combatStatsAt = double.NegativeInfinity;
 
-    /// <summary>How long the summed stats are kept (seconds; a change of the tree or the equipment shows after it).</summary>
+    /// <summary>How long the summed stats are kept (seconds; a change of the tree, the equipment or the
+    /// weapon set renews them at once).</summary>
     public const double CombatStatsSeconds = 0.25;
 
-    /// <summary>The player's stats by Stats Id: the allocated passives', the quest rewards' and the worn items' (their
-    /// global stats; the local ones are in the items' own values).</summary>
+    /// <summary>The player's stats by Stats Id: the passives' (a weapon set node's only while its set is in use), the
+    /// quest rewards' and the worn items' (their global stats; the local ones are in the items' own values).</summary>
     public IReadOnlyDictionary<string, int> CombatStats(double now)
     {
         lock (_lock) return CombatStatsLocked(now);
@@ -75,7 +76,7 @@ public sealed partial class InstanceSessionPoe2
         if (_combatStats is { } cached && now >= _combatStatsAt && now - _combatStatsAt < CombatStatsSeconds) return cached;
         var d = new Dictionary<string, int>(StringComparer.Ordinal);
         void Add(string id, int v) => d[id] = d.GetValueOrDefault(id) + v;
-        foreach (var (id, _, v) in _passiveNodes.Modifiers(_passives.Select(p => (p.Key, p.Value)))) Add(id, v);
+        foreach (var (id, _, v) in PassiveModifiers()) Add(id, v);
         foreach (var (id, _, v) in _quests.RewardStats(_questFlags)) Add(id, v);
         var uniques = Poe2Uniques.Current;
         foreach (var row in ActiveRows)

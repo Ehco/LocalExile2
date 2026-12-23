@@ -127,6 +127,7 @@ public sealed partial class InstanceSessionPoe2
         Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
+    // The sheet, the combat stats (CombatRules.cs) and the charge and flask stats (ChargeSources.cs) all read them here.
     private IEnumerable<(string Id, uint Key, int Value)> PassiveModifiers() =>
         _passiveNodes.Modifiers(_passives.Where(p => !_passiveSets.TryGetValue(p.Key, out byte s) || s == _weaponSet + 1).Select(p => (p.Key, p.Value)));
 

@@ -43,13 +43,13 @@ public sealed partial class InstanceSessionPoe2
     private readonly HashSet<int> _stunSeen = [], _heavyStunSeen = [];
     private bool _playerDeathSeen, _playerStunSeen;
 
-    /// <summary>The player's stats by Stats Id: the allocated passives, the quest rewards, the worn items' mods (their
-    /// local stats left out) and <see cref="BonusPlayerStats"/>.</summary>
+    /// <summary>The player's stats by Stats Id: the passives (a weapon set node only while its set is in use), the quest
+    /// rewards, the worn items' mods (their local stats left out) and <see cref="BonusPlayerStats"/>.</summary>
     internal Dictionary<string, int> PlayerStatBag()
     {
         var d = new Dictionary<string, int>(StringComparer.Ordinal);
         void Add(string id, int v) => d[id] = d.GetValueOrDefault(id) + v;
-        foreach (var (id, _, v) in _passiveNodes.Modifiers(_passives.Select(p => (p.Key, p.Value)))) Add(id, v);
+        foreach (var (id, _, v) in PassiveModifiers()) Add(id, v);
         foreach (var (id, _, v) in _quests.RewardStats(_questFlags)) Add(id, v);
         var uniques = Poe2Uniques.Current;
         foreach (var row in ActiveRows)

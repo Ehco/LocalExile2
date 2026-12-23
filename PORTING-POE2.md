@@ -4821,7 +4821,9 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   nodes through main nodes and their own set's, ascendancy nodes from their start and only for the character's
   ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`); one that would cut other nodes off is
   refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats
-  count only while its set is in use: a weapon swap sends the passive stats again, a stat that went away as 0.
+  count only while its set is in use, on the sheet, in the combat rules' stats (wave 104) and in the charge and flask
+  stats (wave 95) alike: a weapon swap sends the passive stats again, a stat that went away as 0, and renews the
+  combat stats at once. Charges above a maximum that went down stay until the next gain of their type.
 - **`Game_POE2_ASCENDANCY=1`.** `0x41`, or the chat test aid **`/ascendancy [name | 1-3]`** (no server message opens the
   selector window), sets the ascendancy; a change drops the old ascendancy's nodes; `0x3a` carries the class byte with
   the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
