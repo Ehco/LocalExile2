@@ -10,6 +10,58 @@ namespace GameServer.Core.Tests;
 public class Act1QuestsPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
+    [Theory]
+    [InlineData(0xfed3, 1, 2)]
+    [InlineData(0xcdd8, 1, 3)]
+    [InlineData(0xcdd8, 7, 7)]
+    [InlineData(0x0f14, 1, 1)]
+    public void Campaign_seeds_only_change_the_two_unsupported_defaults(ushort area, uint seed, uint expected) =>
+        Assert.Equal(expected, Poe2Areas.CampaignSeed(area, seed));
+
+    [Fact]
+    public void Campaign_login_keeps_unfinished_Riverbank_visits_and_respects_camp_progress()
+    {
+        var fresh = new Character(Guid.NewGuid(), Guid.NewGuid(), "Exile", CharacterClass.Warrior,
+            1, "Standard", AccountService.StartingArea, default, default);
+        Assert.Equal(0x0f14, Poe2Areas.LoginArea(fresh));
+        Assert.Equal(0x0f14, Poe2Areas.LoginArea(fresh with { Level = 2, QuestFlags = ["Visited-G1_1", "MillerSeen"] }));
+        Assert.Equal(0x3f70, Poe2Areas.LoginArea(fresh with { QuestFlags = ["MillerDefeated"] }));
+        Assert.Equal(0x3f70, Poe2Areas.LoginArea(fresh with { QuestFlags = ["Visited-G1_town"] }));
+        Assert.Equal(0x3f70, Poe2Areas.LoginArea(fresh with { LastTown = "G1_town" }));
+        Assert.Equal(0x3f70, Poe2Areas.LoginArea(fresh with { Waypoints = ["G1_town"] }));
+        Assert.Equal(0x3f70, Poe2Areas.LoginArea(null));
+    }
+
+    [Fact]
+    public void Riverbank_upgrades_a_visit_once_and_resends_the_tracker_on_reconnect()
+    {
+        var quests = new Poe2Quests(["Visited-G1_1", "SamuelDyingWords", "MillerSeen"], []);
+        var saves = new List<string[]>();
+        InstanceSessionPoe2 Enter(string[] flags) => new(new(200, 200, 100), quests: quests, area: Poe2Areas.ById("G1_1"),
+            questFlags: flags, onQuestFlags: value => saves.Add(value.ToArray()));
+        var first = Enter(["Visited-G1_1"]);
+        var again = Enter(Assert.Single(saves));
+        foreach (var session in new[] { first, again })
+            Assert.Contains(session.Handle(AreaGenerated, 0), m => m.SequenceEqual(InstanceQuestsPoe2.PlayerQuestFlags(session.PlayerId, [0, 1])));
+        Assert.DoesNotContain("SamuelDyingWords", Enter(["Visited-G1_1", "MillerSeen"]).QuestFlags);
+        Assert.Single(saves);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Campaign_exit_requires_the_Miller_kill(bool defeated)
+    {
+        var session = new InstanceSessionPoe2(new(200, 200, 100), walkSpeed: 10, area: Poe2Areas.ById("G1_1"),
+            exits: [new(220, 200, 0x3f70)], questFlags: defeated ? ["MillerDefeated"] : []) { RequireMiller = true };
+        session.Handle(AreaGenerated, 0);
+        session.Tick(0);
+        session.Handle(Convert.FromHexString("00630080B400000000"), 0);
+        session.Tick(2);
+        Assert.Equal(defeated, session.LeavingTo == 0x3f70);
+        Assert.Equal(defeated, session.QuestFlags.Contains("MillerDefeated"));
+    }
+
     static readonly byte[] Goodbye = Convert.FromHexString("00A400");
     static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
@@ -244,6 +296,27 @@ public class Act1QuestsPoe2Tests
         Assert.Equal("HoodedMentorInjured", Poe2QuestTriggers.ForcedNpc("triggerer.ForceInteractWithNPC( globals.hooded_one_injured );"));
         Assert.Equal(["MudBurrowerQuestSeenMudBurrower"], Poe2QuestTriggers.SeenFor(["MudBurrowerQuestDefeatedMudBurrower"]));
         Assert.Empty(Poe2QuestTriggers.SeenFor(["NoSuchFlag"]));
+    }
+
+    [Fact]
+    public void The_journal_uses_present_and_missing_flags_in_order_without_advancing_the_quest()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                {"flags":["seen","done"],"definitions":{"test":{"row":0,"act":1,"name":"Test","questId":1,
+                "states":[{"row":0,"order":3,"present":["seen"],"missing":[],"text":"later","message":""},
+                          {"row":1,"order":2,"present":["seen"],"missing":["done"],"text":"now","message":""}]}}}
+                """);
+            var table = Poe2Quests.Load(path);
+            var session = new InstanceSessionPoe2(new(200, 200, 100), quests: table, questFlags: ["seen"]);
+            Assert.Equal("now", session.QuestStage("test")?.Text);
+            Assert.DoesNotContain("done", session.QuestFlags);
+            Assert.Equal("later", table.CurrentStage("test", new HashSet<string> { "seen", "done" })?.Text);
+            Assert.Null(table.CurrentStage("test", new HashSet<string>()));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

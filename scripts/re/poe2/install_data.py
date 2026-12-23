@@ -32,7 +32,12 @@ STEPS = ["experience_levels", "passives", "mods", "buffs", "quests", "chests", "
          "bosses", "monster_varieties", "monster_hit_types", "monster_mods", "monster_skills", "animation_clips",
          "player_clips", "server_objects", "supports", "ground_effects", "monster_emerge", "quest_objects",
          "passive_tree", "crafting"]
-EXTRA_OUTPUTS = {"passives": ["gold-respec-prices"], "mods": ["words"],
+LATER_STEPS = {
+    "monster_varieties_later": ("monster_varieties", {"POE2_LATER_ACTS": "1"}),
+    "server_objects_later": ("server_objects", {"POE2_EXTRA_OBJECTS": "campaign-npcs"}),
+}
+EXTRA_OUTPUTS = {"monster_varieties_later": ["monster-packs-later"],
+                 "passives": ["gold-respec-prices"], "mods": ["words"],
                  "monster_varieties": ["default-monster-stats", "monster-packs"]}
 
 
@@ -62,6 +67,8 @@ def preflight(args, steps, steamdump, levelgen):
     if not any((p / "Tools/ooz/ooz_worker.mjs").is_file() for p in steamdump.parents):
         errors.append("Build SteamDump inside the checkout containing Tools/ooz/ooz_worker.mjs.")
     inputs = [HERE / (name + ".py") for name in STEPS + ["dat", "extractor", "geometry_attacks", "spawned_objects"]]
+    if "client_tables" in steps:
+        inputs.append(HERE / "client_tables.py")
     inputs.extend([HERE.parent / "ot_components.py", HERE / "buff-lists.json"])
     if (HERE / "poe2db-mods.json").is_file():
         inputs.append(HERE / "poe2db-mods.json")
@@ -99,6 +106,16 @@ def validate(data, name, build):
             rows["build"] = build
             with path.open("w", encoding="utf-8") as output:
                 json.dump(rows, output, separators=(",", ":"))
+    if name == "client_tables":
+        for table, expected in rows["rows"].items():
+            if not table.isalnum():
+                raise ValueError("Invalid table name")
+            relative = f"poe2/client-tables/{table}.json"
+            with (data / relative).open(encoding="utf-8") as source:
+                records = json.load(source)
+            if len(records) != expected or any(r["_row"] != i for i, r in enumerate(records)):
+                raise ValueError(f"Incomplete client table: {table}")
+            outputs.append(relative)
     return outputs
 
 
@@ -119,7 +136,13 @@ def generate(root, stage, steps, build):
                 try:
                     with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
                         try:
-                            runpy.run_path(str(scripts / (name + ".py")), run_name="__main__")
+                            script, settings = LATER_STEPS.get(name, (name, {}))
+                            os.environ.update(settings)
+                            try:
+                                runpy.run_path(str(scripts / (script + ".py")), run_name="__main__")
+                            finally:
+                                for key in settings:
+                                    del os.environ[key]
                         except SystemExit as exc:
                             if exc.code not in (0, None):
                                 raise
@@ -143,9 +166,17 @@ def main():
     parser.add_argument("--stage", type=Path, help="New directory, default artifacts/poe2-<random>")
     parser.add_argument("--through", choices=STEPS, default=STEPS[-1], help="Stop after this step for a partial trial")
     parser.add_argument("--keep", action="store_true", help="Keep extracted files in the stage's cache directory")
+    parser.add_argument("--later-acts", action="store_true", help="Include campaign monsters, packs and NPCs beyond Act 1")
+    parser.add_argument("--client-tables", action="store_true", help="Preserve all decoded quest and skill rows")
     args = parser.parse_args()
     args.bundles = args.bundles.resolve()
     steps = STEPS[:STEPS.index(args.through) + 1]
+    if args.later_acts:
+        if steps != STEPS:
+            parser.error("--later-acts requires the full base stage")
+        steps.extend(LATER_STEPS)
+    if args.client_tables:
+        steps.append("client_tables")
     steamdump = tool("SteamDump", HERE / "steamdump")
     levelgen = tool("LevelGen", HERE.parent / "levelgen")
     inputs = preflight(args, steps, steamdump, levelgen)
@@ -180,7 +211,7 @@ def main():
                           POE2_CACHE=str((stage if args.keep else root) / "cache"), POE2_STRICT_GENERATION="1",
                           LEVELGEN_POE2_BUNDLES=str(args.bundles), LEVELGEN_OOZ=str(OOZ / "ooz_worker.mjs"))
         outputs = generate(root, stage, steps, build)
-        manifest = {"profile": profile, "steamBuild": build, "partial": steps != STEPS, "steps": steps, "files": outputs}
+        manifest = {"profile": profile, "steamBuild": build, "partial": args.through != STEPS[-1], "steps": steps, "files": outputs}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         (root / "data").rename(stage / "data")
     print(f"Staged {len(outputs)} files in {stage / 'data'}. Live data is unchanged.")

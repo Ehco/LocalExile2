@@ -56,6 +56,7 @@ public static class Poe2QuestObjects
 
     /// <summary>The camp's bench: <see cref="Poe2Benches"/> owns it (wave 106); <see cref="Merge"/> leaves its row out.</summary>
     public const string CraftingBench = Poe2Benches.SalvageBenchPath;
+    public const string WoundedMan = "Metadata/Terrain/Gallows/Act1/1_1/Objects/TutorialNPCZombie";
     public const string Obelisk = "Metadata/Terrain/Gallows/Act1/1_5/Objects/QuestChestBase";
     public const string SummonAllyGrimTangle = "Metadata/Terrain/Gallows/Act1/1_6/Objects/SummonAlly";
     public const string UnaGrimTangle = "Metadata/NPC/Four_Act1/UnaGrimTangleSummon";
@@ -140,6 +141,7 @@ public static class Poe2QuestObjects
     public static readonly IReadOnlyDictionary<string, (string State, int Value, string Flag)[]> ServerRules =
         new Dictionary<string, (string, int, string)[]>(StringComparer.OrdinalIgnoreCase)
         {
+            [WoundedMan] = [("disabled", 1, "SamuelZombieAttackSeen"), ("active", 1, "SamuelZombieAttackSeen")],
             [Leitis] = [("released", 3, "ExecutionerSlain")],
             // The summoned Unas' spawned is the summon's (Summons): 0 out of the portal, 1 at the clip's end; on a later
             // entry Prepare creates them in 1. The points stay gone (create_state_activated_1 hides them).
@@ -215,6 +217,7 @@ public static class Poe2QuestObjects
     public static readonly IReadOnlyDictionary<string, (string State, int Value)[]> ServerDefaults =
         new Dictionary<string, (string, int)[]>(StringComparer.OrdinalIgnoreCase)
         {
+            [WoundedMan] = [("disabled", 0)],
             [SummonFinnHuntingGrounds] = [("visible", 1)],
             [SummonFinnFreythorn] = [("visible", 1)],
         };

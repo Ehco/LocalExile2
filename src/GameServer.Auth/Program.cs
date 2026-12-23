@@ -125,9 +125,13 @@ static async Task Serve(LoginServerKeys keys)
     var listener = new TcpListener(bind, port);
     listener.Start();
     var keyring = InstanceKeyring.LoadOrCreate(Environment.GetEnvironmentVariable("Game_INSTANCE_SECRET") ?? Path.Combine("data", "instance-secret.bin"));
-    // The local campaign starts in Clearfell. Use a stable seed unless a test requests another one.
+    // Use a stable seed unless a test requests another one.
     uint fixedSeed = uint.TryParse(Environment.GetEnvironmentVariable("Game_SEED"), out var seed) ? seed : 1;
-    var registry = new GameServer.Core.World.InstanceRegistry { SeedFor = _ => fixedSeed };
+    bool laterActs = Environment.GetEnvironmentVariable("Game_POE2_LATER_ACTS") == "1";
+    var registry = new GameServer.Core.World.InstanceRegistry
+    {
+        SeedFor = hash => laterActs ? GameServer.Core.World.Poe2Areas.CampaignSeed(hash, fixedSeed) : fixedSeed
+    };
     var directory = new InstanceDirectory(registry, accounts);
     _ = directory.ServeControlAsync(InstanceControl.Port);
     var poe2 = Poe2Login.FromEnvironment();
@@ -141,9 +145,13 @@ static async Task Serve(LoginServerKeys keys)
     }
     Console.WriteLine($"[auth] login server on tcp/{port}, PoE2 account {poe2.Account}");
     Console.WriteLine($"[auth] leagues: {string.Join(", ", LeagueCatalog.FromEnvironment().All.Select(l => l.Name))}");
+    using var shutdown = new CancellationTokenSource();
+    using var localStop = GameServer.Core.Diagnostics.LocalStop.Listen(shutdown);
     while (true)
     {
-        var tcp = await listener.AcceptTcpClientAsync();
+        TcpClient tcp;
+        try { tcp = await listener.AcceptTcpClientAsync(shutdown.Token); }
+        catch (OperationCanceledException) { listener.Stop(); break; }
         _ = Task.Run(() => HandleConnection(tcp, keys, accounts, keyring, directory, poe2));
     }
 }
@@ -286,11 +294,11 @@ static void Dump(byte[] data)
 // Local PoE2 account settings.
 sealed record Poe2Login(string Account, string Character)
 {
-    // WorldAreas G1_town (Clearfell Encampment), HASH16: the default local start.
+    public static readonly bool CampaignStart = Environment.GetEnvironmentVariable("Game_POE2_CAMPAIGN_START") == "1";
     // Game_POE2_START_AREA (a HASH16 in hex, e.g. 9875 for Clearfell) starts in another area, for tests.
-    public static readonly ushort StartArea =
+    public static readonly ushort? StartArea =
         ushort.TryParse(Environment.GetEnvironmentVariable("Game_POE2_START_AREA"),
-            System.Globalization.NumberStyles.HexNumber, null, out ushort area) ? area : (ushort)0x3f70;
+            System.Globalization.NumberStyles.HexNumber, null, out ushort area) ? area : null;
 
     public static Poe2Login FromEnvironment() =>
         new(Environment.GetEnvironmentVariable("Game_POE2_ACCOUNT") ?? "steam",

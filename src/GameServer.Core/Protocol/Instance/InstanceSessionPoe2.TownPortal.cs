@@ -94,7 +94,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> BeginTownPortal(double now, uint? scroll)
     {
         string how = scroll is null ? "0xd0" : "Portal Scroll";
-        if (LeavingTo is not null || _playerLife <= 0 || _portalContactAt is not null) return [];
+        if (CampLocked || LeavingTo is not null || _playerLife <= 0 || _portalContactAt is not null) return [];
         if (now < _portalCastUntil)
         {
             PortalLog?.Invoke($"{how}: ignored, the cast is still locked ({_portalCastUntil - now:0.00} s left)");

@@ -25,6 +25,7 @@ import dat  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "supports.json")
 PREFIXES = ("Metadata/Items/Gems/", "Metadata/Items/Gem/")
+GEM_PATHS = tuple(p.casefold() for p in PREFIXES)
 
 
 def main():
@@ -46,7 +47,7 @@ def main():
     supports, skills = [], []
     for g in gems:
         base = bases[g["BaseItemType"]]
-        if not base["Id"].startswith(PREFIXES) or not g["GemEffects"]:
+        if not base["Id"].casefold().startswith(GEM_PATHS) or not g["GemEffects"]:
             continue
         fx = gem_effects[g["GemEffects"][0]]
         if fx["GrantedEffect"] is None:

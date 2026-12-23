@@ -16,6 +16,26 @@ public static class Poe2Areas
     /// <param name="Act">WorldAreas +0x10 (the interludes are 6); Act 1's table leaves it 1.</param>
     public sealed record Area(string Id, ushort Hash, byte Level, string[] Connections, bool Town = false, int Act = 1);
 
+    // No campaign character means the legacy direct-to-camp route. A Riverbank visit alone
+    // does not finish the introduction, even if the character levelled up before disconnecting.
+    public static ushort LoginArea(Accounts.Character? character)
+    {
+        bool riverbank = character is { AreaId: "G1_1", LastTown: null, Waypoints: null or { Count: 0 } }
+            && (character.Level == 1 || character.QuestFlags?.Contains("Visited-G1_1") == true)
+            && character.QuestFlags?.Any(f => f is "MillerDefeated" or "MillerRewardTaken"
+                || (f.StartsWith("Visited-", StringComparison.Ordinal) && f != "Visited-G1_1")) != true;
+        return ById(riverbank ? "G1_1" : "G1_town")!.Hash;
+    }
+
+    // On the 1.0 campaign dataset these two seed-1 layouts fail to place overlap tiles.
+    // Auth chooses the seed before issuing the ticket, so the client and Gateway agree.
+    public static uint CampaignSeed(ushort hash, uint configured) => (hash, configured) switch
+    {
+        (0xfed3, 1) => 2, // G4_8b
+        (0xcdd8, 1) => 3, // G6_6_2
+        _ => configured,
+    };
+
     public static readonly Area[] Act1 =
     [
         new("G1_town", 0x3f70, 15, ["G1_1", "G1_2", "G1_2", "G1_2", "G2_1"], Town: true),

@@ -40,6 +40,32 @@ class InstallDataTests(unittest.TestCase):
             self.assertIn(install_data.HERE.parent / "ot_components.py", sources)
             self.assertTrue((install_data.REPO / "Tools/ooz/ooz_worker.mjs").is_file())
 
+    def test_client_tables_reject_reordered_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "poe2/client-tables").mkdir(parents=True)
+            (root / "poe2/client-tables.json").write_text('{"rows":{"Quest":2}}')
+            table = root / "poe2/client-tables/Quest.json"
+            table.write_text('[{"_row":0},{"_row":1}]')
+            self.assertEqual(len(install_data.validate(root, "client_tables", "unknown")), 2)
+            table.write_text('[{"_row":1},{"_row":0}]')
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                install_data.validate(root, "client_tables", "unknown")
+
+    def test_later_stage_requires_all_three_catalogues(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            (data / "poe2").mkdir()
+            for name in ("monster-varieties-later", "server-objects-later"):
+                (data / f"poe2/{name}.json").write_text("[1]")
+            with self.assertRaises(FileNotFoundError):
+                install_data.validate(data, "monster_varieties_later", "unknown")
+            (data / "poe2/monster-packs-later.json").write_text("[1]")
+            outputs = [path for step in install_data.LATER_STEPS
+                       for path in install_data.validate(data, step, "unknown")]
+            self.assertEqual(outputs, ["poe2/monster-varieties-later.json", "poe2/monster-packs-later.json",
+                                       "poe2/server-objects-later.json"])
+
     def test_quest_output_override_is_ignored_while_staging(self):
         with tempfile.TemporaryDirectory() as tmp:
             live = Path(tmp) / "live.json"

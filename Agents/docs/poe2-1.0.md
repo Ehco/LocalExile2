@@ -90,7 +90,7 @@ and Gateway. This repository does not supply a configured Steam client or a preb
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
 
-The PoE2-only Release build passed with no warnings. Core passed 2,079 tests, Data passed 137, and Gateway passed 44 offline. Enabling the private stage for Steam build 27491293 brought Gateway to 45 passed with no skips. The generator, walkmap and roadmap tools passed 69 Python tests. The archived 0.5.5 PoE2 profile passed the same offline suites. Rerun the checks for each change.
+The Release build passed with no warnings. Core passed 2,104 tests, Data passed 138, and Gateway passed 49 offline. Enabling the private stage for Steam build 27491293 brought Gateway to 50 passed with no skips. The generator, walkmap and roadmap tools passed 71 Python tests. The archived 0.5.5 PoE2 profile passed the same offline suites. Rerun the checks for each change.
 
 [LocalSessionPoe2Tests](../../tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs) exercises both directions of the
 login codec, character listing, Play, area entry, movement, inventory changes and rejoining. It uses synthetic
@@ -149,6 +149,8 @@ so a standalone output override cannot overwrite an existing quest catalogue.
 
 On Steam build **27491293**, all 23 steps produced 27 JSON files. Build detection worked with `Game_POE2_BUILD` unset. The staged Clearfell round trip passed,
 and the seed-1 tile hashes for G1_town, G1_2 and G1_4 matched the values in the [level generation notes](re/011-level-generation.md).
+With `--later-acts --client-tables`, the generator produced 203 files in 26 steps. Regenerate older stages
+in a new folder for the Riverbank checks. They require quest definitions and the updated weapon stances.
 
 On Steam build **27353744**, the first 17 steps completed and produced 21 JSON files, including 52 server-object types.
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
@@ -184,6 +186,88 @@ catalogue there alongside the matching staged data before starting the server. K
 intact when trying the one-item version in a separate setup. Run `python -B scripts/re/poe2/test_echo_catalog.py`
 to check the lookup and overwrite guards with synthetic tables.
 
+## Compare quest and skill data with the client
+
+Run the normal private stage with `--later-acts --client-tables` for a full data comparison.
+The first option adds monster varieties, packs and NPCs with their dialogue variants.
+NPC definitions come from the NPC and dialogue tables, including variants absent from
+a single generated map. This catalogue does not certify that every layout generates.
+The second option adds `data/poe2/client-tables.json` and table files under
+`data/poe2/client-tables/`. The manifest records undecoded names separately.
+Keep these files private and install only a validated stage that matches the client.
+
+The Gateway loads quest definitions and their ordered stages from `quests.json`.
+A session's QuestStage checks required and excluded flags without awarding progress.
+The client draws its tracker from the flags. SkillGems, GemEffects and GrantedEffects
+keep their original row numbers. The skill engine can resolve weapon grants by the
+linked ActiveSkills id when no effect-specific handler exists. Additional rows are
+available through Poe2ClientTables. A data row alone does not implement an encounter,
+NPC action or skill mechanic.
+
+Use `Game_POE2_LATER_ACTS=1` on both processes. Enable `Game_POE2_QUEST_OBJECTS=1`,
+`Game_POE2_QUEST_TRAVEL=1`, `Game_POE2_BOSSES=1`, `Game_POE2_GEMS=1` and
+`Game_POE2_REWARD_WINDOW=1` on the Gateway. The optional `Game_POE2_LATER_OBJECTS=all`
+includes NPC component layouts without live verification. Leave proximity kill credit
+off. With the local default seed, G4_8b uses 2 and G6_6_2 uses 3 to avoid overlap
+failures. G5_15 still fails terrain fill on the tested client data.
+
+## Mouse movement
+
+Generate item-types.json and player-clips.json from the same build. Use the
+ItemClasses.ItemStance foreign key for weapons and shields. A Wooden Club uses
+OneHandSword (row 3). The active mace record in 0x324 needs the stance name and
+refresh byte on login and equipment changes. The default stance lacks DoubleSlam.
+RealWorldPoe2Tests checks the Warrior's record, Rolling Slam contacts and every
+Melee animation variant. Ordinary attack combo order is still estimated.
+
+Rolling Slam checks the player's walkable cells through the last contact and sends one
+stationary direction at recovery. A new movement command supersedes the pending stop.
+For a live check, aim into a wall, release, then click along the wall during recovery.
+The carry distance remains an estimate. See AreaAttackPoe2Tests for the offline cases.
+
+In click-to-move mode, select Move on the skill bar and bind it to the left mouse button.
+The server lists the built-in Move action on entry, stores the binding across areas and
+rejoins, and walks toward the clicked cell after release. A new click redirects the route.
+Long clicks refresh their direction after eight cells. Short clicks aim at the target
+cell. Switching to direction input keeps the position reached during the click.
+The existing direction controls remain available. The packed slot value uses 0xff2909
+for Move so its wire id 0x20002909 fits the existing 24-bit skill field.
+
+## Start at the Riverbank
+
+Use the generated 1.0 data, a matching Bundles2 directory and the Node decoder. Set
+`Game_POE2_CAMPAIGN_START=1` and `Game_POE2_BOSSES=1` for both servers before launching.
+Leave `Game_POE2_START_AREA`, `Game_POE2_SPAWN` and `Game_POE2_ARRIVE` unset. Explicit test overrides take precedence.
+
+Fresh characters start in G1_1 at the introduction room's first walkable default point.
+Campaign login restores saved gems only, including after travel or removing the last gem.
+Movement, dodge and the equipped weapon's attacks remain available. After MillerDefeated,
+Renly offers one level 1 SkillGemUncutQuest1. Cutting it grants the chosen skill.
+Characters.StartSkillGem and the uncut test grant apply only outside campaign mode.
+Existing saved gems have no provenance and are preserved.
+The campaign exit and town portal require MillerDefeated with bosses enabled. Rejoining
+before the kill returns to the Riverbank. Characters with camp progress retain camp entry.
+Riverbank entry grants SamuelDyingWords for TheMiller stage 6 until the opening cinematic
+is implemented. For the wounded man, stage with `--later-acts`, set `Game_POE2_LATER_ACTS=1`
+on both servers and enable `Game_POE2_QUEST_OBJECTS=1` and `Game_POE2_LATER_OBJECTS=all`
+on Gateway. The default filter excludes his unverified layout on build 27491293.
+He uses the spare default2 marker in the intro room. His interaction sets SamuelZombieAttackSeen.
+The exact cinematic placement and synchronized stabbing animation remain unverified.
+Without campaign mode the standard development login still enters camp directly.
+
+On build 27491293, separate Auth and Gateway processes handled two logins each for a fresh
+campaign character and a character with the Miller reward already claimed. The first retained
+the introduction at the Riverbank. The second returned to camp with the reward flag intact.
+Both retained the moved inventory stack. These checks used disposable saves and simulated input.
+
+### Riverbank to Clearfell Encampment
+
+A gate transfer from G1_1 to G1_town uses the town room's walkable entrance1.
+The lumbermill transition is the exit object and can sit outside the walkable grid.
+A capture without this marker uses the waypoint arrival or the usual camp spawn.
+RealWorldPoe2Tests walks from the post-Miller landing to RenlyIntro and checks
+that no return transfer fires. Waypoint and portal travel retain their own rules.
+
 ## Run the Clearfell route
 
 The [real-map test](../../tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs) uses the staged tables and the
@@ -216,3 +300,20 @@ The full route and quest progression still need live verification.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.
 4. Publish a compatibility claim only for builds with recorded live results. Preserve the 0.5.5 release separately.
+
+## Optional Windows Waypoint profile
+
+This section applies to deployments that already have the external Waypoint launcher
+and a server batch file. A source checkout includes only the adapter. The build and
+server tests above run independently of this launcher.
+
+The Windows deployment uses Waypoint/Waypoint.exe with a sibling poe2.profile marker.
+Its server root is the parent of that folder. Build Waypoint/Waypoint.slnx in Release
+and publish Waypoint/src/Waypoint for win-x64. Keep scripts/dev/live.ps1 and the existing
+启动服务端.bat at the server root in their respective paths. The adapter reads literal
+Game_ settings from the batch file, fixes loopback ports 21265 and 6112 and starts only
+Auth and Gateway. Stop after disconnecting. It signals only processes from this root.
+Use the original console controls if you started with the batch file.
+
+Run Waypoint.exe --check to exercise the profile and temporary settings round trip.
+Use scripts/dev/live.ps1 -Action Check for server prerequisites without launching anything.

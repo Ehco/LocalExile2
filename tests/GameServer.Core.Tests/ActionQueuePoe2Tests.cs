@@ -104,6 +104,38 @@ public sealed class ActionQueuePoe2Tests
     }
 
     [Fact]
+    public void A_click_released_while_queued_walks_once_without_following_the_cursor()
+    {
+        var (s, _) = Caster();
+        s.Handle(Press(Spark, 10, 0), 0);
+        s.Handle(Release, .005);
+        s.Handle(Press(InstanceSessionPoe2.ClickMoveSkill, 0, 10), .01);
+        Assert.Equal(InstanceSessionPoe2.ClickMoveSkill, s.QueuedSkillId);
+        s.Handle(Convert.FromHexString("01AD002000290900"), .02);
+        s.Tick(.1);
+        Assert.Null(s.QueuedSkillId);
+        s.Handle(Convert.FromHexString("01A800000000140000000020002909"), .11);
+        s.Tick(2);
+        Assert.Equal((200, 210), s.Walk.Cell(2));
+    }
+
+    [Fact]
+    public void A_direction_press_supersedes_a_click_waiting_for_the_action_lock()
+    {
+        var (s, _) = Caster();
+        s.Handle(Press(Spark, 10, 0), 0);
+        s.Handle(Release, .005);
+        s.Handle(Press(InstanceSessionPoe2.ClickMoveSkill, 0, 10), .01);
+        Assert.Equal(InstanceSessionPoe2.ClickMoveSkill, s.QueuedSkillId);
+        s.Handle(Convert.FromHexString("00630080B400000000"), .02); // walk east
+        Assert.Null(s.QueuedSkillId);
+        s.Tick(.1);
+        var at = s.Walk.Cell(2);
+        Assert.True(at.X > 200);
+        Assert.Equal(200, at.Y);
+    }
+
+    [Fact]
     public void The_same_skill_pressed_during_its_cast_waits_and_both_casts_release()
     {
         // Live 2026-12-01 a press during a cast was answered at once and dated to the cast's end: the client cut its cast

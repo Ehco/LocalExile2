@@ -43,6 +43,20 @@ MAX_WAYPOINTS = 175
 SIDE_AREA_LEVEL_GAP = 5
 
 
+def definitions(quests, states, flags):
+    result = {q["Id"]: {"row": q["_row"], "act": q["Act"], "name": q["Name"],
+                         "questId": q["QuestId"], "states": []} for q in quests}
+    if len(result) != len(quests):
+        raise ValueError("Duplicate quest Id")
+    for s in states:
+        quest = result[quests[s["Quest"]]["Id"]]
+        quest["states"].append({"row": s["_row"], "order": s["Order"],
+                                "present": [flags[i] for i in s["FlagsPresent"]],
+                                "missing": [flags[i] for i in s["FlagsMissing"]],
+                                "text": s["Text"], "message": s["Message"]})
+    return result
+
+
 def main():
     flags = [r["Id"] for r in dat.table("QuestFlags")]
     areas = dat.table("WorldAreas")
@@ -73,6 +87,7 @@ def main():
     items = quest_items(flags)
     offers = reward_offers(flags)
     met = met_flags(flags)
+    journal = definitions(dat.table("Quest"), dat.table("QuestStates"), flags)
 
     def section(name, d):
         return (f',\n "{name}": {{\n' + ",\n".join(f"  {json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in d.items())
@@ -83,7 +98,7 @@ def main():
         f.write('{\n "flags": ' + json.dumps(flags, separators=(",", ":")) + ',\n "waypoints": [\n'
                 + ",\n".join("  " + json.dumps(w, separators=(",", ":")) for w in waypoints) + '\n ]'
                 + section("areas", entered) + section("passiveRewards", rewards) + section("questItems", items)
-                + section("rewardOffers", offers) + section("npcMetFlags", met) + "\n}\n")
+                + section("rewardOffers", offers) + section("npcMetFlags", met) + section("definitions", journal) + "\n}\n")
     print(f"{len(flags)} flags, {len(waypoints)} waypoint areas, {len(entered)} areas with entry flags, "
           f"{len(rewards)} passive point rewards ({sum(r['points'] for r in rewards.values())} points, "
           f"{sum(r['weaponSet'] for r in rewards.values())} weapon set points), {len(items)} quest items, "

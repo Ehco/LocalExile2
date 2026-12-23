@@ -96,7 +96,7 @@ public sealed partial class InstanceSessionPoe2
     /// the total experience and the gold whenever either changes (a kill, a gold pile taken, a refund), to save.</param>
     /// <param name="gems">The character's socketed skill gems (<see cref="Poe2Gems.Encode"/>), from its save;
     /// <paramref name="onGems"/> gets each new whole list to save; <paramref name="gemTable"/> gives their skills;
-    /// <paramref name="startingGem"/> sockets the class's starting gem for a character with no gem (as PoE2 does);
+    /// <paramref name="startingGem"/> sockets the class's starting gem for an empty development loadout;
     /// <paramref name="startingUncutGem"/> puts an Uncut Skill Gem (Level 1) in its inventory as well (for tests).</param>
     /// <param name="items">The character's saved inventory (<see cref="SavedItem"/>); <paramref name="onItems"/> gets the
     /// whole inventory to save after each change (a pickup, a move, a gem cut). <paramref name="startingFlasks"/> gives a
@@ -131,7 +131,11 @@ public sealed partial class InstanceSessionPoe2
         _minionAt = minionAt;
         _onSkillSlots = onSkillSlots;
         foreach (int saved in skillSlots ?? [])
-            if ((uint)saved >> 24 < InstanceProtocolPoe2.SkillBarSlots) _slots[(byte)((uint)saved >> 24)] = (uint)saved & 0xffffff;
+        {
+            uint slot = (uint)saved >> 24, id = (uint)saved & 0xffffff;
+            if (slot < InstanceProtocolPoe2.SkillBarSlots)
+                _slots[(byte)slot] = id == SavedMove ? ClickMoveSkill : id;
+        }
         _onProgress = onProgress;
         (_player, _objectType, PlayerId, _exits, _monsters) = (player, objectType, playerId, exits ?? [], monsters ?? []);
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
@@ -226,7 +230,55 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    private void PrepareMove(int dx, int dy, double now)
+    {
+        // A stationary input leaves an uninterrupted slam's landing intact.
+        if (dx != 0 || dy != 0) _slamTravel = null;
+        // The player's own action in progress and a direction the client does not let cancel it (Actor 0x141e5e000,
+        // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it. Only stationary skills pause the walk.
+        // Cutting it here started the held skill again at once: a second 0x1c8 within 1-32 ms of each move, whose
+        // cast restarted and whose cell put the player back (live 2026-11-30).
+        // A dodge roll is never cancelled by a direction (0x141e5e388, InstanceSessionPoe2.Dodge.cs).
+        bool actionKept = RollKeepsMove(now) || MoveKeepsAction(dx, dy, now);
+        if (!actionKept)
+        {
+            // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos
+            // Bolt is cast while moving). An action the client stands for (the walk paused) that the move cancels
+            // (against the facing, outside its lock window: MoveKeepsAction) is gone on the client before its
+            // release, so its casts go too (the action queue, Game_POE2_ACTION_QUEUE).
+            bool castCancelled = QueuePlayerActions && now < Walk.PausedUntil && _approach is null
+                && !(_attack is { } approaching && approaching.Stop != approaching.From && now < approaching.Arrive);
+            CancelAttack(now, dropCasts: castCancelled);
+            _approach = null;
+            _clientActionEnds = Math.Min(_clientActionEnds, now);   // its later projectile hits name the clone
+            EndPlayerAction(now);   // a use from now starts at once (the action queue)
+            // The client cancelled its action and walks now; a stun or a freeze still holds it (HoldWalk).
+            if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
+        }
+        CancelPickup(now);
+        CancelTalk(now);
+        CancelChestAction(now);
+        // A held spell goes on while the player walks (Chaos Bolt: can_perform_skill_while_moving; a WASD step ended
+        // the hold, live 2026-11-29); a held melee attack ends, unless its swing goes on.
+        if (actionKept) { }
+        else if (_held is { } walking && _player.Skills?.FirstOrDefault(sk => sk.Id == walking.SkillId) is { } heldSkill
+            && (AttackPoe2.Of(heldSkill) is { Projectile: true } || HeldWhileMoving(walking.SkillId))) { }
+        else _held = null;
+    }
+
     private IReadOnlyList<byte[]> HandleLocked(ReadOnlySpan<byte> message, double now)
+    {
+        if ((_clickHeld || _clickPath is not null) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not ClickMoveSkill })
+        {
+            _clickHeld = false;
+            if (_clickPath is null) return HandleInput(message, now);
+            var stop = StopClickMove(now);
+            return [stop, .. HandleInput(message, now)];
+        }
+        return HandleInput(message, now);
+    }
+
+    private IReadOnlyList<byte[]> HandleInput(ReadOnlySpan<byte> message, double now)
     {
         if (LeavingTo is not null && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == InstanceProtocolPoe2.LeavingId)
         {
@@ -259,6 +311,14 @@ public sealed partial class InstanceSessionPoe2
         // its target died), which the hold takes up after the stun.
         if (InWorld && PlayerStunBlocks(now) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stunnedUse)
             return UseDuringStun(stunnedUse, now);
+        if (ReadReleaseSkill(message) == ClickMoveSkill) _clickHeld = false;
+        if (InWorld && _clickHeld && _playerLife > 0 && !PlayerStunBlocks(now))
+        {
+            if (InstanceHeldPoe2.ReadAimAbsolute(message) is { SkillId: ClickMoveSkill } absolute)
+                return ClickMove(absolute.X, absolute.Y, now, absoluteCell: true);
+            if (InstanceSkillsPoe2.ReadAim(message) is { SkillId: ClickMoveSkill } relative)
+                return ClickMove(relative.X, relative.Y, now);
+        }
         // A held skill's continuations, re-aims and key release (wave 84, InstanceSessionPoe2.HeldSkills.cs).
         if (InWorld && HandleHeld(message, now) is { } heldAnswer) return heldAnswer;
         // A use while the player's action plays starts now (cutting it) or waits for it, as the client's own queue
@@ -266,6 +326,8 @@ public sealed partial class InstanceSessionPoe2
         // (Once per use: a noted use handled again, MergeAnswer, has passed it.)
         if (InWorld && _playerLife > 0 && !_noteDone && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gated && GateUse(message, gated, now) is { } waiting)
             return waiting;
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: ClickMoveSkill, TargetId: null } clickMove)
+            return ClickMove(clickMove.X, clickMove.Y, now);
         // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rollUse && UseDodgeRoll(rollUse, now) is { } rolled) return rolled;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
@@ -281,40 +343,17 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && HandleGeal(message, now) is { } geal) return geal;      // /geal: a client Function (S→C 0x2ba)
         if (InWorld && InstanceMovementPoe2.ReadDirectionMove(message, out _) is { } move)
         {
-            // The player's own action in progress and a direction the client does not let cancel it (Actor 0x141e5e000,
-            // InstanceSessionPoe2.HeldSkills.cs): the action plays on, the hold with it. Only stationary skills pause the walk.
-            // Cutting it here started the held skill again at once: a second 0x1c8 within 1-32 ms of each move, whose
-            // cast restarted and whose cell put the player back (live 2026-11-30).
-            // A dodge roll is never cancelled by a direction (0x141e5e388, InstanceSessionPoe2.Dodge.cs).
-            bool actionKept = RollKeepsMove(now) || MoveKeepsAction(move.Dx, move.Dy, now);
-            if (!actionKept)
-            {
-                // A move ends the attack in progress (the client drops its action), but not a bolt being cast (Chaos
-                // Bolt is cast while moving). An action the client stands for (the walk paused) that the move cancels
-                // (against the facing, outside its lock window: MoveKeepsAction) is gone on the client before its
-                // release, so its casts go too (the action queue, Game_POE2_ACTION_QUEUE).
-                bool castCancelled = QueuePlayerActions && now < Walk.PausedUntil && _approach is null
-                    && !(_attack is { } approaching && approaching.Stop != approaching.From && now < approaching.Arrive);
-                CancelAttack(now, dropCasts: castCancelled);
-                _approach = null;
-                _clientActionEnds = Math.Min(_clientActionEnds, now);   // its later projectile hits name the clone
-                EndPlayerAction(now);   // a use from now starts at once (the action queue)
-                // The client cancelled its action and walks now; a stun or a freeze still holds it (HoldWalk).
-                if (now < Walk.PausedUntil && !PlayerStunBlocks(now)) Walk.PauseUntil(now);
-            }
-            CancelPickup(now);
-            CancelTalk(now);
-            CancelChestAction(now);
-            // A held spell goes on while the player walks (Chaos Bolt: can_perform_skill_while_moving; a WASD step ended
-            // the hold, live 2026-11-29); a held melee attack ends, unless its swing goes on.
-            if (actionKept) { }
-            else if (_held is { } walking && _player.Skills?.FirstOrDefault(sk => sk.Id == walking.SkillId) is { } heldSkill
-                && (AttackPoe2.Of(heldSkill) is { Projectile: true } || HeldWhileMoving(walking.SkillId))) { }
-            else _held = null;
+            // A direction packet can carry the previous click's start cell. On handoff
+            // continue from the simulated cell instead of snapping back to that old anchor.
+            bool fromClick = _clickPath is not null;
+            _clickPath = null;
+            _clickHeld = false;
+            if (_queuedUse?.Use.SkillId == ClickMoveSkill) _queuedUse = null;
+            PrepareMove(move.Dx, move.Dy, now);
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
             // the estimate.
             if (RollKeepsMove(now)) MoveDuringRoll(move, now);
-            else if (move.X != 0 || move.Y != 0) Walk.Place(move.X, move.Y, now);
+            else if (!fromClick && (move.X != 0 || move.Y != 0)) Walk.Place(move.X, move.Y, now);
             var (x, y) = Walk.Turn(move.Dx, move.Dy, now);
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];
         }
@@ -428,6 +467,7 @@ public sealed partial class InstanceSessionPoe2
         if (message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == ReleaseId)
         {
             ReleaseQueuedUse(null);
+            _clickHeld = false;
             _held = null;
             return ReleaseRegistered(now);
         }
@@ -688,6 +728,7 @@ public sealed partial class InstanceSessionPoe2
     // Drops the attack in progress, the walk estimate where the approach has brought the player by now.
     private void CancelAttack(double now, bool dropCasts = true)
     {
+        _slamTravel = null;
         if (_startsNow) InterruptPlayerAction(now);   // a use the action queue let through (.ActionQueue.cs)
         CancelSkillHits(now, dropCasts);
         ReleaseBolts(now);
@@ -785,6 +826,9 @@ public sealed partial class InstanceSessionPoe2
 
     // Skill bar: slot → skill id, as the client set it (C→S 0x5c), saved with the character: each change of area is a
     // new session.
+    // The saved id field is 24 bits. Reserve a code for Move so its basic-action bit
+    // never spills into the slot byte. Existing granted skill ids keep their encoding.
+    private const uint SavedMove = 0xff0000 | MoveActionId;
     private readonly Dictionary<byte, uint> _slots = [];
     private readonly Action<IReadOnlyList<int>>? _onSkillSlots;
 
@@ -798,7 +842,7 @@ public sealed partial class InstanceSessionPoe2
         var changed = new List<uint>();
         if (_slots.TryGetValue(slot, out uint old)) { _slots.Remove(slot); changed.Add(old); }
         if (skillId != 0 && SkillIds.Contains(skillId)) { _slots[slot] = skillId; changed.Add(skillId); }
-        if (changed.Count > 0) _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | s.Value)).Order()]);
+        if (changed.Count > 0) _onSkillSlots?.Invoke([.. _slots.Select(s => (int)((uint)s.Key << 24 | (s.Value == ClickMoveSkill ? SavedMove : s.Value))).Order()]);
         return changed.Count == 0 ? [] : [SkillListUpdate(changed)];
     }
 
@@ -831,7 +875,7 @@ public sealed partial class InstanceSessionPoe2
         return InstanceProtocolPoe2.SkillList([.. list.Select(id => (id, SlotMask(id)))]);
     }
 
-    private IEnumerable<uint> SkillIds => (_player.Skills ?? []).Select(s => s.Id);
+    private IEnumerable<uint> SkillIds => (_player.Skills ?? []).Select(s => s.Id).Append(ClickMoveSkill);
 
     /// <summary>The server's per-frame work at <paramref name="now"/>: the hit of an attack when it lands (0x1cf, and the
     /// kill's experience 0x2f9 and drop 0x2f7), the monsters' chases, attacks and hits (0x1c8, 0x1cf on the player), and the change area (0x2f1) when the walk reaches
@@ -844,7 +888,8 @@ public sealed partial class InstanceSessionPoe2
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
             ApproachTick(now);
-            var sent = AsPlayer(() => QueueTick(now));   // a use that waited for the action in progress (.ActionQueue.cs)
+            var sent = LandAndRunQueue(now);
+            if (_clickPath is not null && ClickMoveTick(now) is { } order) sent.Add(order);
             sent.AddRange(AsPlayer(() => HeldTick(now)));
             sent.AddRange(ManaTick(now));
             sent.AddRange(CombatRulesTick(now));   // wave 104: life regeneration, leech (Game_POE2_COMBAT_RULES)
@@ -913,6 +958,7 @@ public sealed partial class InstanceSessionPoe2
         if (near is null) { _awayFromExits = true; return null; }
         if (!_awayFromExits) return null;
         if (near.InAreaTarget is { } inArea) return TakeInAreaTransition(inArea, now);   // wave 86: stairs within the area
+        if (CampLocked && near.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash) return null;
         (LeavingBy, LeavingTo) = (near, near.DestinationHash16);
         return InstanceProtocolPoe2.ChangeArea(near.DestinationHash16);
     }

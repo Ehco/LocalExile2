@@ -11,6 +11,16 @@ namespace GameServer.Core.World;
 /// </summary>
 public sealed class Poe2Quests
 {
+    public sealed record Stage(int Row, int Order, string[] Present, string[] Missing, string Text, string Message);
+    public sealed record Definition(int Row, int Act, string Name, int QuestId, Stage[] States);
+    public IReadOnlyDictionary<string, Definition> Definitions { get; private init; } = new Dictionary<string, Definition>();
+
+    // The tracker chooses the lowest matching order. Observing a stage never grants a flag.
+    public Stage? CurrentStage(string id, IReadOnlySet<string> flags) =>
+        Definitions.TryGetValue(id, out var quest)
+            ? quest.States.Where(s => s.Present.All(flags.Contains) && !s.Missing.Any(flags.Contains)).MinBy(s => s.Order)
+            : null;
+
     /// <summary>An area of the waypoint bitset: a WorldAreas row with HasWaypoint of kind 1 (town), 2 (area) or 31.</summary>
     public sealed record WaypointArea(string Id, ushort Hash, int Act, bool Town);
 
@@ -128,7 +138,13 @@ public sealed class Poe2Quests
         if (root.TryGetProperty("npcMetFlags", out var metFlags))
             foreach (var npc in metFlags.EnumerateObject())
                 if (int.TryParse(npc.Name, out int row) && npc.Value.GetString() is { Length: > 0 } flag) met[row] = flag;
-        return new(flags, waypoints, entered, granted, rewards, questItems, offers, met);
+        var definitions = root.TryGetProperty("definitions", out var journal)
+            ? journal.Deserialize<Dictionary<string, Definition>>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            : null;
+        return new(flags, waypoints, entered, granted, rewards, questItems, offers, met)
+        {
+            Definitions = definitions ?? new Dictionary<string, Definition>()
+        };
     }
 
     /// <summary>The quest item of this BaseItemTypes Id (QuestItems), or null for any other item.</summary>

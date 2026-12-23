@@ -39,7 +39,7 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 
 | n | Step | Needs | Set by | Status |
 |---|---|---|---|---|
-| 6 | The wounded man's words | SamuelDyingWords | – | open: no NPCTalk row, `.ot` or table sets it (the Riverbank prologue is not served) |
+| 6 | The wounded man's words | SamuelDyingWords | G1_1 entry before MillerSeen | server fallback for the missing prologue, sent in the initial player flags |
 | 5 | Kill the Bloated Miller | MillerSeen | the Miller's fight start (`Poe2QuestTriggers.SeenFlags`), B | works (tests: `BossesAct1Poe2Tests`) |
 | 4, 3 | Miller slain; spend a passive point | MillerDefeated | the camp grants it (Auth enters the camp; quests.json "granted") | works (data) |
 | 2 | Talk to the Blacksmith | MillerDefeated, Visited-G1_town | entering the camp | works (tests: `Act1QuestsPoe2Tests` Renly hidden until met, at the forge after) |

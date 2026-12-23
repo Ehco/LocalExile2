@@ -240,8 +240,10 @@ public sealed partial class InstanceSessionPoe2
                     var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
                     bool last = k == hits.Count - 1 && hits.Count > 1;
                     double radius = (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack;
-                    _skillHits.Add(new(HitTime(contacts, k, hits.Count, swing, seconds, effectId), Toward(from, aim, k == 0 ? weaponReach : far), null,
-                        radius, false, min, max, hits[k].Stun, last ? Toward(from, aim, Math.Max(0, far - weaponReach)) : null, 0,
+                    double at = HitTime(contacts, k, hits.Count, swing, seconds, effectId);
+                    if (last) _slamTravel = new(from, Toward(from, aim, Math.Max(0, far - weaponReach)), at, swing + seconds);
+                    _skillHits.Add(new(at, Toward(from, aim, k == 0 ? weaponReach : far), null,
+                        radius, false, min, max, hits[k].Stun, null, 0,
                         Use: use, Set: use.SetOfHit(k)));
                 }
                 break;

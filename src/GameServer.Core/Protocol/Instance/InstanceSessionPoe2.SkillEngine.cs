@@ -58,7 +58,11 @@ public sealed partial class InstanceSessionPoe2
             if (g.Gem.Effect.ActiveSkill is { } active) yield return active;
             yield return g.Gem.Effect.Id;
         }
-        else if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && MainHand?.Grants is { } grants) yield return grants.Id;
+        else if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && MainHand?.Grants is { } grants)
+        {
+            yield return grants.Id;
+            if (_gemTable.ClientTables.ActiveSkillFor(grants.Id) is { } active) yield return active;
+        }
     }
 
     private (Poe2Gems.Gem Gem, int Level, byte Slot)? GemOf(uint skillId)

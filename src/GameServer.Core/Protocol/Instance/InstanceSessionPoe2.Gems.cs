@@ -32,8 +32,8 @@ public sealed partial class InstanceSessionPoe2
     ];
 
     // The saved gems take their slots and become items (0xde on entering, after the starting weapon), with their saved
-    // supports in their sockets. A character with none gets its class's starting gem (Characters StartSkillGem) socketed
-    // in slot 0 and saved, as a new PoE2 character has it; the test knob startingUncutGem puts an Uncut Skill Gem (Level
+    // supports in their sockets. Outside campaign mode the gateway can seed an empty loadout
+    // from Characters.StartSkillGem for testing; the test knob startingUncutGem puts an Uncut Skill Gem (Level
     // 1) in its inventory as well (once: not while one is there).
     // Called after InitLoot: the item types are needed.
     private void InitGems(IEnumerable<int>? gems, Poe2Gems? table, Action<IReadOnlyCollection<int>>? onGems, bool startingGem, bool startingUncutGem)

@@ -57,6 +57,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var b in _groundBolts) Take(b.Release);
             foreach (var h in _skillHits) Take(h.At);
             foreach (var h in _areaHits) Take(h.At);
+            if (_slamTravel is { } slam) Take(slam.Landed ? slam.End : slam.Contact);
             foreach (var p in _skillProjectiles) if (p.Release > now) Take(p.Release);
             // The held skill's next action at the end of the last (HeldTick); a stun or a roll holding it ends on the beat.
             if (_held is not null && _attackFreeAt > now) Take(_attackFreeAt);
@@ -80,6 +81,15 @@ public sealed partial class InstanceSessionPoe2
         return double.IsFinite(next) ? next : null;
     }
 
+    // The queued action must see the same landing cell on precise and regular ticks.
+    private List<byte[]> LandAndRunQueue(double now)
+    {
+        var landing = SlamTravelTick(now);
+        var sent = AsPlayer(() => QueueTick(now));
+        if (landing is not null) sent.Insert(0, landing);
+        return sent;
+    }
+
     /// <summary>The player's own timed work due by <paramref name="now"/> (<see cref="PlayerDueAt"/>): the waiting use,
     /// the held skill's next action, the melee and bolt hits, the player's scheduled entries (a release, a projectile's
     /// hits), the area and skill hits. Its messages are what <see cref="Tick"/> would have sent for that work. Empty
@@ -92,7 +102,7 @@ public sealed partial class InstanceSessionPoe2
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);
             ApproachTick(now);
-            var sent = AsPlayer(() => QueueTick(now));
+            var sent = LandAndRunQueue(now);
             sent.AddRange(AsPlayer(() => HeldTick(now)));
             sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now, playerOnly: true));

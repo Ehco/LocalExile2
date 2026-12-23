@@ -308,14 +308,16 @@ public sealed partial class InstanceSessionPoe2
         var records = (HandTypes(_weaponSet), HandTypes(0), HandTypes(1));
         if (!always && records == _recordsSent) return null;
         // On 1.0 an empty name leaves the last explicit stance in place even with the refresh bit.
-        // Once this player has drawn a two-handed sword, keep naming the active stance on changes.
+        // The Warrior's default stance lacks DoubleSlam. Both mace classes need the
+        // ItemClasses.ItemStance name, including the off-hand suffix, on the first draw.
         // Stance(null, null) is "Unarmed" in every player ACT in build 27491293.
         bool sword = InstanceSkillsPoe2.UsesSwordStance(records.Item1);
-        _usesExplicitStance |= sword;
+        var main = WornType(Poe2Equipment.MainRow(_weaponSet));
+        bool mace = Poe2Build.Is100 && main is { Wieldable: 5 or 10, Stance: not null };
+        _usesExplicitStance |= sword || mace;
         string? stance = null;
         if (_usesExplicitStance && !sword)
         {
-            var main = WornType(Poe2Equipment.MainRow(_weaponSet));
             var off = OffHand;
             stance = main is { Stance: null } || off is { Stance: null } ? "default"
                 : PlayerClips.Stance(main?.Stance, off?.Stance) ?? "default";
