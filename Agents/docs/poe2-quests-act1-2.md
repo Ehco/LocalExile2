@@ -57,9 +57,9 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 41 | Gather the runes | UnaTreeQuestGiveSeen | the summoned Una's option 1 "Gather the Runes" (also the kneeling Una's), O | works (tests: `Act1QuestObjectsPoe2Tests`, `NpcDialoguePoe2Tests`) |
 | 40–38, 36–34, 33–31, 27, 26 | The Red Vale received / runes seen / guardians' fight | TreeOfSoulsRedValeReceived, …RunesSeen, …FightActive | – | open: no row or `.ot` sets them; the tracker skips to the pick-up steps |
 | 37, 35 | Activate the obelisks | TreeOfSoulsRedValeObeliskSeen | the first obelisk's click (1_5 QuestChestBase), O | works (tests: obelisks open in turn) |
-| 28–25 | Collect the runes | TreeOfSoulsRedValeRunesPickedUp1–3 | the Runed Artifacts' held flags (each obelisk drops one), O | works (tests: obelisks drop the runes) |
+| 28–25 | Collect the runes | TreeOfSoulsRedValeRunesPickedUp1–3 | the Runed Artifacts' held flags (each obelisk drops one), O | works (tests: `Act1QuestObjectsPoe2Tests` walkthrough). Open: an artifact left on the ground is lost when the character leaves or reconnects; its obelisk comes back open and drops nothing |
 | 26 | Destroy the Rust King | TreeOfSoulsRedValeBossActive | the Rust King boss's fight start, B | works (tests: `BossesAct1Poe2Tests`); the Rust King out of the obelisks is not served (open) |
-| 24 | Take the spikes from Renly | TreeOfSoulsRedValeRunesForged | Renly option 19 (the runes leave the inventory) | works (tests: `Act1QuestObjectsPoe2Tests`) |
+| 24 | Take the spikes from Renly | TreeOfSoulsRedValeRunesForged | Renly option 19 (the runes leave the inventory) | works (tests: `Act1QuestObjectsPoe2Tests`); needs all three, and a right-click on one does not forge them (its QuestItems row has no Script) |
 | 23, 22 | Return to the Grelwood | TreeOfSoulsRunesTakenFromRenly | Renly option 20 (offer TreeOfSouls, direct: the Spikes, held flag) | works (tests: `QuestRewardWindowPoe2Tests` direct offer) |
 | 21–16 | Stab the rune stakes | TreeOfSoulsRuneOne/Two/ThreeSpiked | each stake's click with the spikes (1_4 TreeOfSoulsNailStake1–3), O | works (tests: the three rune stakes) |
 | 15 | Released; speak to Una | TreeOfSoulsMentorReleased | the third stake (Spikes used) | works (tests: release in place, `TreeOfSoulsReleasePoe2Tests`) |

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -538,5 +539,225 @@ public class Act1QuestObjectsPoe2Tests
         Assert.Single(session.GroundItems);
         session.Tick(2);
         Assert.Single(session.GroundItems);
+    }
+
+    // ---- The Red Vale artifacts, from the obelisks to the stakes ----------------------------------------------------
+
+    const string Spikes = "Metadata/Items/QuestItems/Gallows/Act1/Spikes";
+    const string Forged = "TreeOfSoulsRedValeRunesForged", SpikesHeld = "TreeOfSoulsRunesTakenFromRenly", Released = "TreeOfSoulsMentorReleased";
+    static readonly string[] ArtifactHeld = ["TreeOfSoulsRedValeRunesPickedUp1", "TreeOfSoulsRedValeRunesPickedUp2", "TreeOfSoulsRedValeRunesPickedUp3"];
+
+    // Their sizes in item-types.json, and their QuestItems rows: no Script, unlike the items a player uses.
+    static readonly Dictionary<string, Poe2Items.ItemType> CarriedTypes = new()
+    {
+        [Poe2QuestObjects.Runes[0]] = Types[Poe2QuestObjects.Runes[0]] with { Width = 2 },
+        [Poe2QuestObjects.Runes[1]] = Types[Poe2QuestObjects.Runes[1]] with { Height = 2 },
+        [Poe2QuestObjects.Runes[2]] = Types[Poe2QuestObjects.Runes[2]] with { Width = 2, Height = 2 },
+        [Spikes] = Type(Spikes, 0x5004) with { Width = 2, Height = 2 },
+    };
+
+    static readonly Poe2Quests CarryQuests = new([.. Flags, .. ArtifactHeld, Forged, "RenlyTreeOfSoulsRunesForgedSeen"], [new("G1_town", 0x3f70, 1, true)],
+        questItems: new Dictionary<string, Poe2Quests.QuestItem>
+        {
+            [Poe2QuestObjects.Runes[0]] = new(ArtifactHeld[0], Forged),
+            [Poe2QuestObjects.Runes[1]] = new(ArtifactHeld[1], Forged),
+            [Poe2QuestObjects.Runes[2]] = new(ArtifactHeld[2], Forged),
+            [Spikes] = new(SpikesHeld, Released),
+        },
+        offers: [new("TreeOfSouls", null, [(Spikes, 1, 1)], Direct: true)]);
+
+    // Renly's two options of this quest (server-objects.json): the hand-in, then the spikes.
+    static readonly Poe2ServerObjects.ObjectType RenlyType = new("Metadata/NPC/Four_Act1/Renly", NpcComponents,
+        Talk:
+        [
+            new(19, "Quests", Requires: ArtifactHeld, Excludes: [Forged], Start: [Forged], Finish: Forged, Voiced: true),
+            new(20, "QuestReward", Requires: [Forged], Excludes: [SpikesHeld, Released], Start: ["RenlyTreeOfSoulsRunesForgedSeen"], Offer: "TreeOfSouls"),
+        ],
+        NpcRow: 273);
+
+    /// <summary>One character. Entering an area makes a new session from nothing but the flags and items the last one
+    /// gave to save, written as JSON and read back.</summary>
+    sealed class Walker
+    {
+        string _flags = "[]", _items = "[]";
+        double _now;
+
+        public InstanceSessionPoe2 Session { get; private set; } = null!;
+
+        public void Enter(string area, params Poe2ServerObjects.ObjectType[] types)
+        {
+            Session = new(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+                levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: CarriedTypes,
+                serverObjects: [.. types.Select((t, i) => Poe2ServerObjects.Of(t, 210 + i, 200))],
+                questFlags: System.Text.Json.JsonSerializer.Deserialize<string[]>(_flags),
+                onQuestFlags: flags => _flags = System.Text.Json.JsonSerializer.Serialize(flags),
+                items: System.Text.Json.JsonSerializer.Deserialize<Accounts.SavedItem[]>(_items),
+                onItems: items => _items = System.Text.Json.JsonSerializer.Serialize(items),
+                quests: CarryQuests, area: Poe2Areas.ById(area));
+            Session.Handle(AreaGenerated, _now = 0);
+        }
+
+        public void EnterRedVale() => Enter("G1_5", ObeliskType, ObeliskType, ObeliskType);
+        public void EnterCamp() => Enter("G1_town", RenlyType);
+        public void EnterGrelwood() => Enter("G1_4", StakeType(0), StakeType(1), StakeType(2));
+
+        public List<byte[]> ClickOn(uint id) => Use(Session, id, _now += 10);
+        public List<byte[]> ClickObject(int i) => ClickOn((uint)(0x1001 + i));
+        public void TakeDrop() => ClickOn(Assert.Single(Session.GroundItems).Key);
+
+        // An option of Renly's, with the Continue after its talk and the Goodbye.
+        public List<byte[]> Ask(int option)
+        {
+            ClickObject(0);
+            Assert.Equal(0x1001u, Session.TalkingTo);
+            var sent = Session.Handle(Option(option), _now += 4).ToList();
+            while (Session.TalkingTo != 0) sent.AddRange(Session.Handle(Convert.FromHexString("00A400"), ++_now));
+            return sent;
+        }
+
+        // The right-click in the main inventory (C→S 0x70).
+        public IReadOnlyList<byte[]> RightClick(uint item) =>
+            Session.Handle(Convert.FromHexString($"007000{InstanceInventoriesPoe2.InventoryId(0):X8}{item:X8}"), ++_now);
+
+        public string[] Backpack => [.. Session.MainInventory.Select(e => CarriedTypes.Values.Single(t => t.Hash == e.Item.TypeHash).Id).Order()];
+        public int[] Stabbed => [.. Session.ServerObjects.Select(o => o.State("stabbed") ?? -1)];
+        public bool Has(string flag) => Session.QuestFlags.Contains(flag);
+    }
+
+    static int InventoryChanges(IEnumerable<byte[]> sent) => sent.Count(m => m[0] == 0 && m[1] == 0xde);
+
+    // The item ids the inventory changes (S→C 0xde) take away.
+    static uint[] Removed(IEnumerable<byte[]> sent) => [.. sent.Where(m => m[0] == 0 && m[1] == 0xde).SelectMany(m =>
+        Enumerable.Range(0, (int)BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(12))).Select(i => BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(16 + 4 * i))))];
+
+    [Theory]
+    [InlineData(0, 1, 2)]
+    [InlineData(2, 0, 1)]
+    [InlineData(1, 2, 0)]
+    public void One_character_takes_the_three_artifacts_to_renly_and_the_spikes_to_the_tree(int first, int second, int third)
+    {
+        var walker = new Walker();
+        walker.EnterRedVale();
+        for (int i = 0; i < 2; i++)
+        {
+            walker.ClickObject(i);
+            walker.TakeDrop();
+            Assert.Equal(Poe2QuestObjects.Runes[..(i + 1)], walker.Backpack);
+            Assert.True(walker.Has(ArtifactHeld[i]));
+        }
+
+        // Restored after the second artifact: two obelisks stand open and give nothing more.
+        walker.EnterRedVale();
+        Assert.Equal([2, 2, 1], walker.Session.ServerObjects.Select(o => (int)o.TransitionState!));
+        Assert.Equal(Poe2QuestObjects.Runes[..2], walker.Backpack);
+        walker.ClickObject(0);
+        walker.ClickObject(1);
+        Assert.Empty(walker.Session.GroundItems);
+
+        // Renly takes nothing for two artifacts, and has no spikes to give.
+        walker.EnterCamp();
+        Assert.Equal(0, InventoryChanges([.. walker.Ask(19), .. walker.Ask(20)]));
+        Assert.Equal(Poe2QuestObjects.Runes[..2], walker.Backpack);
+        Assert.False(walker.Has(Forged) || walker.Has(SpikesHeld));
+
+        walker.EnterRedVale();
+        walker.ClickObject(2);
+        walker.TakeDrop();
+        Assert.Equal(Poe2QuestObjects.Runes, walker.Backpack);
+
+        // Each of the three leaves once; the spikes come once.
+        walker.EnterCamp();
+        uint[] carried = [.. walker.Session.MainInventory.Select(e => e.Id)];
+        Assert.Equal(carried.Order(), Removed(walker.Ask(19)).Order());
+        Assert.Empty(walker.Backpack);
+        Assert.True(walker.Has(Forged));
+        Assert.DoesNotContain(ArtifactHeld, walker.Has);
+        Assert.Equal(0, InventoryChanges(walker.Ask(19)));
+        Assert.Equal(1, InventoryChanges(walker.Ask(20)));
+        Assert.Equal([Spikes], walker.Backpack);
+        Assert.Equal(0, InventoryChanges(walker.Ask(20)));
+        Assert.Equal([Spikes], walker.Backpack);
+
+        // The same stake twice counts once.
+        walker.EnterGrelwood();
+        Assert.All(walker.Session.ServerObjects, o => Assert.Equal((1, 0), (o.State("ready"), o.State("stabbed"))));
+        int[] stabbed = [0, 0, 0];
+        foreach (int stake in new[] { first, first, second })
+        {
+            walker.ClickObject(stake);
+            stabbed[stake] = 1;
+            Assert.Equal(stabbed, walker.Stabbed);
+        }
+
+        // Restored after the second stake: both stay used, and using them again does not release the Hooded One.
+        walker.EnterGrelwood();
+        Assert.Equal(stabbed, walker.Stabbed);
+        walker.ClickObject(first);
+        walker.ClickObject(second);
+        Assert.Equal(stabbed, walker.Stabbed);
+        Assert.False(walker.Has(Released));
+        Assert.Equal([Spikes], walker.Backpack);
+
+        uint spikes = Assert.Single(walker.Session.MainInventory).Id;
+        Assert.Equal([spikes], Removed(walker.ClickObject(third)));
+        Assert.True(walker.Has(Released));
+        Assert.False(walker.Has(SpikesHeld));
+        Assert.Empty(walker.Backpack);
+        Assert.Equal([1, 1, 1], walker.Stabbed);
+
+        // Nothing of it can be had again.
+        walker.EnterGrelwood();
+        Assert.Equal([1, 1, 1], walker.Stabbed);
+        walker.EnterCamp();
+        Assert.Equal(0, InventoryChanges([.. walker.Ask(19), .. walker.Ask(20)]));
+        walker.EnterRedVale();
+        for (int i = 0; i < 3; i++) walker.ClickObject(i);
+        Assert.Empty(walker.Session.GroundItems);
+        Assert.Empty(walker.Backpack);
+        Assert.True(walker.Has(Released));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Renly_forges_nothing_while_any_artifact_is_missing(int missing)
+    {
+        var walker = new Walker();
+        walker.EnterRedVale();
+        for (int i = 0; i < 3; i++)
+        {
+            walker.ClickObject(i);
+            if (i != missing) walker.ClickOn(walker.Session.GroundItems.Single(g => g.Value.Item.TypeHash == CarriedTypes[Poe2QuestObjects.Runes[i]].Hash).Key);
+        }
+        string[] carried = [.. Poe2QuestObjects.Runes.Where((_, i) => i != missing)];
+        Assert.Equal(carried, walker.Backpack);
+
+        walker.EnterCamp();
+        Assert.Equal(0, InventoryChanges([.. walker.Ask(19), .. walker.Ask(20)]));
+        Assert.Equal(carried, walker.Backpack);
+        Assert.False(walker.Has(Forged) || walker.Has(SpikesHeld));
+    }
+
+    [Fact]
+    public void A_right_click_on_an_artifact_or_the_spikes_does_not_stand_in_for_renly_or_the_stakes()
+    {
+        var walker = new Walker();
+        walker.EnterRedVale();
+        walker.ClickObject(0);
+        walker.TakeDrop();
+        Assert.Empty(walker.RightClick(Assert.Single(walker.Session.MainInventory).Id));
+        Assert.Equal([Poe2QuestObjects.Runes[0]], walker.Backpack);
+        Assert.True(walker.Has(ArtifactHeld[0]));
+        Assert.False(walker.Has(Forged));
+
+        for (int i = 1; i < 3; i++) { walker.ClickObject(i); walker.TakeDrop(); }
+        walker.EnterCamp();
+        walker.Ask(19);
+        walker.Ask(20);
+        Assert.Empty(walker.RightClick(Assert.Single(walker.Session.MainInventory).Id));
+        Assert.Equal([Spikes], walker.Backpack);
+        Assert.True(walker.Has(SpikesHeld));
+        Assert.False(walker.Has(Released));
     }
 }
