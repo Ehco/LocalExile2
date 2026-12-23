@@ -1540,8 +1540,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once passed with one survivor after re-entry and one save across duplicate kills. Killing_the_map_boss_completes_the_node_and_saves_the_atlas passed with another rare still alive."
   },
   {
     "id": "BOSS-10",
