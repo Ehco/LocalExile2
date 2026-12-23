@@ -135,6 +135,11 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<uint, int> _bolts = [];
     private readonly Dictionary<uint, double> _reloadedAt = [];
 
+    // Whether the weapon in hand can use this crossbow ammo skill but its load is not done yet. The load goes on when
+    // another action or a weapon swap takes its place as the player's action.
+    private bool LoadingAmmo(uint skillId, double now) =>
+        _reloadedAt.TryGetValue(skillId, out double ready) && now < ready && !AttackRefused(skillId);
+
     /// <summary>The bolts loaded for a crossbow ammo skill (0 before its first load).</summary>
     public int LoadedBolts(uint skillId) { lock (_lock) return _bolts.GetValueOrDefault(skillId); }
 
