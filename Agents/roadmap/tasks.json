@@ -1920,8 +1920,8 @@
     "test": "LocalSessionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "LocalSessionPoe2TestsSelection drives two characters through both login codecs and Auth's instance directory: after a deletion on this or another connection a stale index enters nobody and gets the current list, a kept character keeps its place, and a fresh selection shows and loads that character's own items, also after a save and a rejoin."
   },
   {
     "id": "CLIENT-05",
