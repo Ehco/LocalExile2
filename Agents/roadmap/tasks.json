@@ -1480,8 +1480,8 @@
     "test": "MonsterSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "VoidMageElementalWeakness (GrantedEffects 1981, the Gemling Mage; build 27491293) lands 1.5 s after its cast's contact within 26 units and takes 30 % off the player's elemental resistances for 8 s, only with a monster kit (Game_POE2_MONSTER_SKILLS=1). MonsterSkillsPoe2Tests covers the landing, the last cell inside and the first outside, a cast cut off by death, stun and freeze, the repeat, expiry, resurrection, a pause, the damage taken with and without the combat rules, and the option off. Not tried live; no served area places a Gemling Mage yet (its G5_11 packs are patrols with a count of 0)."
   },
   {
     "id": "BOSS-07",
