@@ -1661,8 +1661,8 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Items sold through the sell window join the Buyback list at their own price, as a quick sale's do, within the same limit. ShopPoe2TestsBuyback buys one item of a two-item sale back with its mods, a stack whole, compares both routes, and checks that a taken-back, cancelled or disenchanted item leaves no entry. Not checked in a live client."
   },
   {
     "id": "TRADE-06",
