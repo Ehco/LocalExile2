@@ -54,12 +54,14 @@ public sealed partial class InstanceSessionPoe2
 
     // C→S 0x70 from the main inventory (the inventory panel's right-click, 0x140479ffd → 0x14211f5f0): a quest item with a
     // "used" flag the character does not have yet is consumed (0xde removal) and the flag set; the held flag goes with
-    // the last item of its type. Anything else (a currency, an item already used, an unknown id) changes nothing.
+    // the last item of its type. Only an item whose QuestItems row has a Script is used this way (the client builds just
+    // those with the Usable component); the others' "used" flag is their hand-in's, so a right-click on one Runed Artifact
+    // must not forge all three. Anything else (a currency, an item already used, an unknown id) changes nothing.
     private IReadOnlyList<byte[]> UseItem(uint itemId)
     {
         if (_mainInventory.Find(itemId) is not { } entry || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
         if (IsOmen(type)) return ToggleOmen(entry.Id);   // wave 72
-        if (_quests.QuestItemOf(type.Id) is not { Used: { } used } quest || _questFlags.Contains(used)) return [];
+        if (_quests.QuestItemOf(type.Id) is not { Used: { } used, Script.Length: > 0 } quest || _questFlags.Contains(used)) return [];
         if (_mainInventory.Remove(entry.Id) is not { } removed) return [];
         ItemsChanged();
         if (!_mainInventory.Items.Any(e => e.Item.TypeHash == entry.Item.TypeHash)) _questFlags.Remove(quest.Held);

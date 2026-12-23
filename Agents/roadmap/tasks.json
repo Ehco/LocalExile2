@@ -646,8 +646,8 @@
     "test": "Act1QuestObjectsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · Act1QuestObjectsPoe2Tests.One_character_takes_the_three_artifacts_to_renly_and_the_spikes_to_the_tree, Renly_forges_nothing_while_any_artifact_is_missing and A_right_click_on_an_artifact_or_the_spikes_does_not_stand_in_for_renly_or_the_stakes passed in the offline suite."
   },
   {
     "id": "QUEST-04",
