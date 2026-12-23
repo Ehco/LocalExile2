@@ -34,7 +34,16 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
         return true;
     }
 
-    async Task<bool> WriteAfter(Task<bool> previous, ControlRequest request)
+    // The active weapon set waits in the same line: of two quick swaps the later one is stored, and the next area loads it
+    // with the equipment saved before it. A lost one is only reported: no item depends on it.
+    public void SaveWeaponSet(byte set, Action<string> notSaved)
+    {
+        var request = new ControlRequest { Op = "set_weapon_set", Ticket = ticket, WeaponSet = set };
+        lock (_gate) _tail = WriteAfter(_tail, request, notSaved);
+    }
+
+    // With notSaved, a failure goes there and the writes behind it go on.
+    async Task<bool> WriteAfter(Task<bool> previous, ControlRequest request, Action<string>? notSaved = null)
     {
         // A later inventory-only snapshot may depend on an earlier transfer into or out of the stash.
         // Stop this session on the first uncertain write instead of committing partial state.
@@ -48,6 +57,11 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
             error = reply.Error ?? "no answer";
         }
         catch (Exception e) { error = e.GetType().Name; }
+        if (notSaved is not null)
+        {
+            notSaved(error);
+            return true;
+        }
         failed(error);
         return false;
     }
