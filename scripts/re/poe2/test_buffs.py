@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import buffs  # noqa: E402
 
-BASE, TEXT, RDATA = 0x140000000, 0x140001000, 0x140100000
+BASE, TEXT, RDATA, UNWIND = 0x140000000, 0x140001000, 0x140200000, 0x140300000   # the tool's NOP is in the text
 Insn = namedtuple("Insn", "address mnemonic op_str target", defaults=(None,))
 
 
@@ -53,7 +53,7 @@ class Client:
         pe2.BASE, pe2._text, pe2._tv, pe2._tvs, pe2.md = BASE, b"", TEXT - BASE, RDATA - TEXT, None
         pe2.SECTIONS = {".text": (TEXT - BASE, RDATA - TEXT, 0, 0), ".rdata": (RDATA - BASE, 0x10000, 0, 0)}
         pe2._begins = [s - BASE for s in starts]
-        pe2._pd = {(i, k): v for i, s in enumerate(starts) for k, v in enumerate((s - BASE, self.bounds(s)[1] - BASE, 0x200000 + i))}
+        pe2._pd = {(i, k): v for i, s in enumerate(starts) for k, v in enumerate((s - BASE, self.bounds(s)[1] - BASE, UNWIND - BASE + i))}
         pe2.func_bounds = self.bounds
         pe2.disasm = lambda start, end: [x for x in self.functions[self.bounds(start)[0]] + self.after(start, end) if start <= x.address < end]
         pe2.rip_target = lambda x: x.target
@@ -61,8 +61,8 @@ class Client:
         pe2.rip_refs = lambda lo, hi: [(x.address, 0, x.target) for f in self.functions.values() for x in f if x.target and lo <= x.target < hi]
 
         def read(a, n):
-            if a >= BASE + 0x200000:   # unwind info: version 1, UNW_FLAG_CHAININFO
-                return bytes([1 | (4 << 3 if starts[a - BASE - 0x200000] in self.chained else 0)])
+            if a >= UNWIND:   # version 1, UNW_FLAG_CHAININFO
+                return bytes([1 | (4 << 3 if starts[a - UNWIND] in self.chained else 0)])
             return self.rdata.get(a, b"\0" * n)[:n]
         pe2.read = read
         with patch.dict(sys.modules, pe2=pe2, numpy=ModuleType("numpy")):
@@ -128,8 +128,9 @@ class ListReads(unittest.TestCase):
     def test_fragments_tail_calls_and_vtables_are_followed(self):
         client = Client()
         client.add(F + 2, ("mov", "ecx, dword ptr [rax + 4]"), chained=True)          # goes on where F's entry ends
-        client.add(F + 3, ("mov", "ecx, dword ptr [rax + 0x1c]"))                     # the next function
-        self.assertEqual(self.reads(LIST, ("nop", ""), client=client), [1])
+        client.add(F + 3, ("mov", "ecx, dword ptr [rax + 0x18]"), chained=True)
+        client.add(F + 4, ("mov", "ecx, dword ptr [rax + 0x1c]"))                     # the next function
+        self.assertEqual(self.reads(LIST, ("nop", ""), client=client), [1, 6])
 
         client = Client()
         client.add(G, LIST, ("mov", "ecx, dword ptr [rax + 0x10]"))
@@ -150,18 +151,19 @@ class Registrations(unittest.TestCase):
     def client(self):
         c, tool = Client(), Client().tool()
         register, nop = ("call", hex(tool.REGISTER)), ("lea", "rax, [rip + 1]", tool.NOP)
-        names = [c.string(RDATA + 0x100 * i, n) for i, n in enumerate(("First", "Second", "FromTheCaller"))]
+        names = [c.string(RDATA + 0x100 * i, n) for i, n in enumerate(("First", "Second", "FromTheCaller", "Own"))]
         c.add(F, ("lea", "rax, [rip + 1]", G), nop, ("lea", "rdx, [rip + 1]", names[0]), ("call", hex(H)), register,
               ("lea", "rax, [rip + 1]", H), nop, ("lea", "rdx, [rip + 1]", names[1]), ("call", hex(H)), register)
-        c.add(G, ("lea", "rax, [rip + 1]", G), nop, register)                         # a helper: the name is its rcx
+        # A helper: the name is its rcx. It registers one of its own before.
+        c.add(G, ("lea", "rax, [rip + 1]", F), nop, ("lea", "rdx, [rip + 1]", names[3]), register, ("lea", "rax, [rip + 1]", G), nop, register)
         c.add(H, ("lea", "rcx, [rip + 1]", names[2]), ("call", hex(G)))
         c.functions = {k: [x._replace(address=k + i) for i, x in enumerate(f)] for k, f in c.functions.items()}
         return c
 
     def test_names_come_from_the_function_or_the_helpers_caller(self):
         tool = self.client().tool()
-        with patch.object(tool, "MIN_REGISTRATIONS", 3), patch.object(tool, "NOP", tool.NOP):
-            self.assertEqual(tool.registrations(), {"First": G, "Second": H, "FromTheCaller": G})
+        with patch.object(tool, "MIN_REGISTRATIONS", 4):
+            self.assertEqual(tool.registrations(), {"First": G, "Second": H, "FromTheCaller": G, "Own": F})
 
     def test_a_client_of_another_build_is_an_error_and_not_an_empty_measurement(self):
         with self.assertRaisesRegex(SystemExit, "another build"):

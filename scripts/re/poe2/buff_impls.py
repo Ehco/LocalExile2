@@ -131,7 +131,7 @@ def _reg64(r):
 
 def _stores(x):
     """Whether the instruction writes to its memory operand."""
-    return x.mnemonic.startswith('lock') or (x.op_str.startswith('dword ptr') and x.mnemonic not in ('cmp', 'test'))
+    return x.op_str.startswith('dword ptr') and x.mnemonic not in ('cmp', 'test')
 
 
 class _Length:
@@ -143,7 +143,7 @@ class _Length:
 
     def step(self, x, text, lists):
         if self.empty_jumps:
-            if x.mnemonic in self.empty_jumps and x.op_str.startswith('0x') and int(x.op_str, 16) > x.address:
+            if x.mnemonic in self.empty_jumps and x.op_str.startswith('0x'):
                 self.until = max(self.until, int(x.op_str, 16))
             self.empty_jumps = ()
         m = re.match(r'(\w+) (\w+), (.+)$', text)
