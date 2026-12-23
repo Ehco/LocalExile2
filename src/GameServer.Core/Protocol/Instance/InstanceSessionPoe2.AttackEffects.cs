@@ -236,7 +236,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 X = point.X, Y = point.Y, Ux = x, Uy = y, Release = now, Length = length, Radius = radius, FromPlayer = false,
                 Minimum = min, Maximum = max, Use = use, Set = set,
-                CellsPerSecond = ProjectileGeometry ? AttackProjectileSpeed(use.Gem.Effect.Id) : ProjectileCellsPerSecond,
+                CellsPerSecond = ShotSpeed(use),
             };
             if (struck is int s) shard.Struck.Add(s);
             _skillProjectiles.Add(shard);
