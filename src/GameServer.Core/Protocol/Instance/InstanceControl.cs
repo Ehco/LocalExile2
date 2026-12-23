@@ -55,7 +55,8 @@ public static class InstanceControl
 /// "set_passives" (Ticket, Values) → its whole list of allocated passive nodes;
 /// "set_progress" (Ticket, Experience, Gold) → its total experience and gold;
 /// "set_gems" (Ticket, Values) → its whole list of socketed skill gems;
-/// "set_items" (Ticket, Items, Stash) → its whole inventory, and with Stash its account's whole PoE2 stash in the same write;
+/// "set_items" (Ticket, Items, Stash) → its whole inventory, and with Stash its account's whole PoE2 stash in the same write,
+/// with Progress its total experience and gold too (a vendor trade);
 /// "set_shop" (Ticket, ShopPoints, Microtransactions) → its account's shop points and owned microtransactions (wave 56);
 /// "set_cosmetics" (Ticket, Cosmetics) → its whole list of worn cosmetics (wave 56);
 /// "set_checkpoints" (Ticket, Area, Values) → one area's lit checkpoints, kept with the character;
@@ -86,6 +87,9 @@ public sealed record ControlRequest
     public uint Gold { get; init; }
     /// <summary>"set_items": the whole inventory.</summary>
     public List<SavedItem>? Items { get; init; }
+    /// <summary>"set_items": the character's total experience and gold after a vendor trade (null: unchanged), saved with
+    /// <see cref="Items"/> in one write, so an item is never kept without its price or the other way round.</summary>
+    public SavedProgress? Progress { get; init; }
     /// <summary>"set_weapon_set": the active weapon set (0 or 1).</summary>
     public int WeaponSet { get; init; }
     /// <summary>"set_items": the account's whole PoE2 stash (null: unchanged), saved with <see cref="Items"/> in one write

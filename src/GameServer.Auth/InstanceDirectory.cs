@@ -237,9 +237,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
             case "set_items":
             {
                 if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
-                var r = req.GuildStash is { } guildStash ? accounts.SetItemsAndGuildStash(info.Character, req.Items ?? [], req.Stash, guildStash)
-                    : req.Stash is { } stash ? accounts.SetItemsAndStash(info.Character, req.Items ?? [], stash)
-                    : accounts.SetItems(info.Character, req.Items ?? []);
+                var r = accounts.SetItems(info.Character, req.Items ?? [], req.Stash, req.GuildStash, req.Progress);
                 if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
                 return new ControlResponse { Ok = true, Character = info.Character };
             }

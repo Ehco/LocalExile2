@@ -1,8 +1,8 @@
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 
-// Each set_items call has its own connection. Keep one outstanding call per session so an old
-// cursor snapshot cannot overwrite a newer deposit. A null stash means unchanged, [] means emptied.
+// Each set_items and set_progress call has its own connection. Keep one outstanding call per session so an old
+// cursor snapshot or gold balance cannot overwrite a newer one. A null stash means unchanged, [] means emptied.
 internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, CancellationToken, Task<ControlResponse>> send,
     Action<string> failed)
 {
@@ -17,6 +17,20 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
             Op = "set_items", Ticket = ticket, Items = [.. items],
             Stash = stash is null ? null : [.. stash], GuildStash = guild is null ? null : [.. guild],
         };
+        Queue(request);
+    }
+
+    // A vendor trade: the items and the gold paid or got for them in one write.
+    public void SaveTrade(IReadOnlyList<SavedItem> items, SavedProgress progress) =>
+        Queue(new ControlRequest { Op = "set_items", Ticket = ticket, Items = [.. items], Progress = progress });
+
+    // Experience and gold without an item change wait in the same line: an older balance arriving after a trade would
+    // undo its price, and a newer one after a lost trade would keep the price without the item.
+    public void SaveProgress(uint experience, uint gold) =>
+        Queue(new ControlRequest { Op = "set_progress", Ticket = ticket, Experience = experience, Gold = gold });
+
+    void Queue(ControlRequest request)
+    {
         lock (_gate) _tail = WriteAfter(_tail, request);
     }
 
