@@ -1742,8 +1742,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "A map run's waystone chance adds waystones to its monsters' drops, by that much of their share of the items, in one roll after all the others of the kill. EndgamePoe2TestsWaystoneChance checks both sides of the threshold, no and negative increase, the caps, that the other drops stay the same, and the same kill in the campaign. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "ATLAS-02",
