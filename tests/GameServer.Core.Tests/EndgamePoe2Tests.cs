@@ -87,6 +87,49 @@ public class EndgamePoe2Tests : IDisposable
         Assert.Same(exit, session.LeavingBy);
     }
 
+    [Theory]
+    [InlineData(true, true, false, null, false)]
+    [InlineData(true, true, false, "Visited-G_Endgame_Town", true)]
+    [InlineData(true, true, true, null, true)]
+    [InlineData(true, false, false, "EndGameAvailable", false)]
+    [InlineData(false, false, false, "Visited-G_Endgame_Town", false)]
+    public void A_saved_hub_waypoint_does_not_grant_access(bool served, bool enabled, bool openToAll,
+        string? savedFlag, bool allowed)
+    {
+        if (!served)
+        {
+            Poe2Areas.ServeEndgame([]);
+            (Poe2Endgame.Rules, Poe2Endgame.Enabled) = (null, false);
+        }
+        Poe2Endgame.OpenToAll = openToAll;
+        var town = Poe2Areas.ById("G1_town")!;
+        var quests = new Poe2Quests([], [new(Hub.Id, Hub.Hash, Hub.Act, true), new(town.Id, town.Hash, town.Act, true)]);
+        string[] flags = savedFlag is null ? [] : [savedFlag];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30),
+            questFlags: flags, quests: quests, waypoints: [Hub.Id, town.Id], area: Poe2Areas.ById("G1_2"))
+            { EndgameOn = enabled };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+        static byte[] Pin(ushort hash) => Convert.FromHexString($"005B00{hash:X4}0000100200");
+
+        var sent = session.Handle(Pin(Hub.Hash), 1);
+        if (allowed)
+        {
+            Assert.Equal([InstanceProtocolPoe2.ChangeArea(Hub.Hash)], sent);
+            Assert.Equal(Hub.Hash, session.LeavingTo);
+            Assert.True(session.LeavingAtWaypoint);
+        }
+        else
+        {
+            Assert.Empty(sent);
+            Assert.Null(session.LeavingTo);
+            Assert.False(session.LeavingAtWaypoint);
+            Assert.Equal([InstanceProtocolPoe2.ChangeArea(town.Hash)], session.Handle(Pin(town.Hash), 2));
+            Assert.Equal(town.Hash, session.LeavingTo);
+        }
+        Assert.True(session.QuestFlags.SetEquals(flags));
+        Assert.True(session.Waypoints.SetEquals([Hub.Id, town.Id]));
+    }
+
     [Fact]
     public void The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes()
     {
