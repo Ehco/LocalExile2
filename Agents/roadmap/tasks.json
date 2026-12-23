@@ -1681,8 +1681,8 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2TestsIdentity enters characters through Auth on a disposable database: a depleted stock stays with its character across visits and a rename, refreshes once per level gained, and is not inherited by another character, a replacement or a new owner of the name; a deleted character's stock is dropped. A Gateway test covers the ticket it resolves. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "TRADE-07",
