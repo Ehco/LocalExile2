@@ -20,6 +20,7 @@ public class BossesLateScriptsPoe2TestsUnusable
     static readonly string[] Unusable =
     [
         Record(NoSkills, "No skills"),
+        $$"""{"id":"{{NoSkills}}List","row":1,"name":"No skill list","areas":[]}""",
         // The shape of the Core of the Blight on build 27491293: actions of its own with neither damage nor a cooldown.
         Record(Core, "Plain actions", Skill("TestSummonReinforcements", "empty_action_spell", "SpellNova"), Skill("TestSummonBoss", "empty_action_spell", "SpellAoe")),
         Record(Triggered, "Triggered only", Skill("TestTriggeredHit", "geometry_attack", null)),
@@ -35,7 +36,7 @@ public class BossesLateScriptsPoe2TestsUnusable
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    [InlineData(3)]
+    [InlineData(4)]
     public void An_unusable_record_does_not_cost_the_valid_one_its_script(int before)
     {
         var registry = Registered(out int added, [.. Unusable.Take(before), ValidRecord, .. Unusable.Skip(before)]);
