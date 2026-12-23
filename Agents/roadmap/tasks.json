@@ -1560,8 +1560,8 @@
     "test": "BossesLateScriptsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-late-bosses.md: build, area, boss, script, usable move and placement for two Act 4 bosses, an interlude, a trial and a pinnacle boss, with missing records, fallback and missing room points apart. BossesLateScriptsPoe2TestsUnusable: a record without a usable move beside a valid one, whose registration survives. RealWorldPoe2TestsLateBosses repeats the samples on a private stage. Not checked in a live client."
   },
   {
     "id": "TRADE-01",
