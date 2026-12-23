@@ -188,12 +188,14 @@ public sealed partial class InstanceSessionPoe2
         return PassivesChanged();
     }
 
-    // Wave 101: the node on its weapon set, within the client's three pools, connected as the client's check wants it.
+    // Wave 101: a node of the tree with a choice it offers, on its weapon set, within the client's three pools, connected
+    // as the client's check wants it.
     private IReadOnlyList<byte[]> AllocateWithRules(InstancePassivesPoe2.Allocate allocate)
     {
         var node = _passiveTree.Find(allocate.Node);
+        if (InvalidAllocation(allocate, node) is { } invalid) return Refused($"node {allocate.Node}: {invalid}");
         bool ascendancyNode = node?.Ascendancy is not null;
-        byte set = ascendancyNode ? (byte)0 : Math.Min(allocate.WeaponSet, (byte)2);
+        byte set = ascendancyNode ? (byte)0 : allocate.WeaponSet;
         if (ascendancyNode && (!_ascendancyOn || _passiveTree.AscendancyOf(_player.ClassRow, _ascendancyClass)?.Row != node!.Ascendancy))
             return Refused($"node {allocate.Node}: ascendancy {node!.Ascendancy} is not the character's");
         var before = _passiveTree.Spend(Allocations());
@@ -212,6 +214,26 @@ public sealed partial class InstanceSessionPoe2
         _passives[allocate.Node] = allocate.Choice;
         if (set != 0) _passiveSets[allocate.Node] = set; else _passiveSets.Remove(allocate.Node);
         return PassivesChanged();
+    }
+
+    // What is wrong with an allocation before its points and connections count, or null: a weapon set there is not, a node
+    // that is not in the graph or has no passive skill, or a choice the node does not offer. A node with choices (an
+    // attribute node, some ascendancy notables) needs one of them, the client drops it without (0x141eb1120); any other
+    // node takes none, a multiple choice node included: its options are nodes of their own. Without the tree only the set
+    // is checked, without the passive skills or their choices (an older passives.json) no choice.
+    private string? InvalidAllocation(InstancePassivesPoe2.Allocate allocate, Poe2PassiveTree.Node? node)
+    {
+        if (allocate.WeaponSet > Poe2Equipment.WeaponSets) return $"no weapon set {allocate.WeaponSet}";
+        if (_passiveTree.Count == 0) return null;
+        if (node is null) return "not in the tree";
+        if (_passiveNodes.Count == 0) return null;
+        if (_passiveNodes.Find(allocate.Node) is not { } skill) return "no passive skill";
+        if (!_passiveNodes.HasChoices) return null;
+        bool offered = skill.Choices is { } choices
+            ? choices.Contains(allocate.Choice) || (skill.Attribute
+                && _passives.Keys.Any(n => _passiveNodes.Find(n)?.AttributeChoices?.Contains(allocate.Choice) == true))
+            : allocate.Choice == 0;
+        return offered ? null : $"{allocate.Choice} is not one of its choices";
     }
 
     private IReadOnlyList<byte[]> Refused(string why)

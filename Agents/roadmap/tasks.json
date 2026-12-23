@@ -1259,8 +1259,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "With the passive rules on, an allocation outside the graph or without a passive skill, on a third weapon set or with a choice its node does not offer is refused before anything changes. passives.py writes the choices from the client's PassiveSkillVariants. PassiveRulesPoe2Tests takes an attribute, another one for the same point, other nodes' choices and multiple choice options, refuses 17 wrong requests with the points, sheet and save unchanged, and covers missing data separately. Not checked with a live client."
   },
   {
     "id": "BUILD-03",

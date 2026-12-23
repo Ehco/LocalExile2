@@ -8,6 +8,11 @@ lists in S->C 0x3a): the graph id, the row's Id and Name, its stats as [Stats Id
 attribute node (the +5 attribute of the player's choice) or a jewel socket. The server adds the stats of the allocated
 nodes to the player's (Poe2CharacterStats) and sends them in its Stats component.
 
+"choices" are the graph ids a node must be allocated as one of: the PassiveSkillVariants of its VariantType (every
+attribute node's GenericAttribute: Strength, Dexterity, Intelligence; some ascendancy notables). "attributeChoices", on
+Traveller's Wisdom, are those of PathfinderAlternateAttribute, which no node has as its type: that notable's stat offers
+them on every attribute node.
+
 Also writes data/poe2/gold-respec-prices.json from GoldRespecPrices.datc64: [[level, gold], ...], what a refund of one
 node costs at each level (the client refuses the refund click when the character's gold is short).
 
@@ -24,12 +29,18 @@ import dat  # noqa: E402
 
 OUT = os.path.join(REPO, "data", "poe2", "passives.json")
 PRICES_OUT = os.path.join(REPO, "data", "poe2", "gold-respec-prices.json")
+EXTRA_ATTRIBUTES = "display_travellers_wisdom_extra_attribute_options"
 
 
 def main():
     stats = [r["Id"] for r in dat.table("Stats")]
+    skills = dat.table("PassiveSkills")
+    types = {r["Id"]: r["_row"] for r in dat.table("PassiveSkillVariantTypes")}
+    choices = {}
+    for v in dat.table("PassiveSkillVariants"):
+        choices.setdefault(v["Type"], []).append(skills[v["Variant"]]["PassiveSkillGraphId"])
     rows = []
-    for r in dat.table("PassiveSkills"):
+    for r in skills:
         if r["PassiveSkillGraphId"] is None or r["IsJustIcon"]:
             continue
         values = [r.get(f"Stat{i}Value") or 0 for i in range(1, 8)]
@@ -42,6 +53,10 @@ def main():
                 entry[key] = True
         if r["Ascendancy"] is not None:
             entry["ascendancyRow"] = r["Ascendancy"]
+        if r["VariantType"] is not None:
+            entry["choices"] = choices.get(r["VariantType"], [])
+        if any(s[0] == EXTRA_ATTRIBUTES for s in entry["stats"]):
+            entry["attributeChoices"] = choices.get(types["PathfinderAlternateAttribute"], [])
         rows.append(entry)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:

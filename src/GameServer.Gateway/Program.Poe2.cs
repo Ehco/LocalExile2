@@ -386,6 +386,8 @@ partial class Program
                 session.PassiveLog = line => Console.WriteLine($"[gateway] {remote} passives: {line}");
                 if ((Poe2PassiveRulesOn || Poe2AscendancyOn) && Poe2PassiveTreeTable.Value.Count == 0)
                     Console.WriteLine($"[gateway] {remote} no {Poe2PassiveTree.DefaultPath}: no tree connections or ascendancies (scripts/re/poe2/passive_tree.py)");
+                if (Poe2PassiveRulesOn && Poe2PassiveNodes.Value.Count > 0 && !Poe2PassiveNodes.Value.HasChoices)
+                    Console.WriteLine($"[gateway] {remote} {Poe2Passives.DefaultPath} lists no choices: they are not checked (run scripts/re/poe2/passives.py again)");
                 session.EndgameLog = line => Console.WriteLine($"[gateway] {remote} endgame: {line}");
                 session.CheckpointLog = line => Console.WriteLine($"[gateway] {remote} {line}");
                 session.VendorLog = line => Console.WriteLine($"[gateway] {remote} vendor: {line}");
