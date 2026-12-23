@@ -1382,8 +1382,8 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Each boss placement has its own id, which the kill callback reports and the instance remembers, and a killed boss's spot stays empty unless another boss had none. bosses.py keeps the Red Vale's three listings. BossesAct1Poe2Tests kills the middle of three Rust Kings, returns twice to the other two at their own points, clears them and finds three in a fresh instance. Generated 1.0 Red Vale levels have no mapboss point, so no Rust King is placed there yet. Not checked with a live client."
   },
   {
     "id": "BOSS-02",

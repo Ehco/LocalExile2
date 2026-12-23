@@ -43,8 +43,8 @@ public sealed partial class InstanceSessionPoe2
     /// every monster fights generically.</summary>
     public Poe2Bosses BossTable { get; init; } = Poe2Bosses.Empty;
 
-    /// <summary>Called (under the session's lock) with a boss's variety Id when it dies (the Gateway remembers the kill for
-    /// the instance).</summary>
+    /// <summary>Called (under the session's lock) when a boss dies, with its placement (<see cref="Poe2Monster.Placement"/>),
+    /// or its variety Id when it has none (the Gateway remembers the kill for the instance).</summary>
     public Action<string>? OnBossKilled { get; init; }
 
     /// <summary>The script a variety fights with: the session's override, the registry's, else its data's; null when it
@@ -458,7 +458,7 @@ public sealed partial class InstanceSessionPoe2
         if (b.Data?.KillFlag is { } kill) flags.Insert(0, kill);
         flags.AddRange(LaterBossKillFlags(i));   // wave 103: the Act 2/3 quests' kill flags
         if (flags.Count > 0) foreach (var m in SetQuestFlags(flags)) yield return m;
-        OnBossKilled?.Invoke(_monsters[i].VarietyId);
+        OnBossKilled?.Invoke(_monsters[i].Placement ?? _monsters[i].VarietyId);
         if (b.Script.OnDeath is { } onDeath) foreach (var m in onDeath(ctx, now)) yield return m;
         if (b.Script.NextVariety is { } nextVariety) foreach (var m in ctx.HandOver(now, nextVariety)) yield return m;
     }

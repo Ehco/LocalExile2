@@ -114,6 +114,10 @@ projectiles' clone takes the counter's 2. Every boss and monster skill record no
 | RustKingBossSummonSkeletonsGT | `geometry_trigger` 357 → RustKingBossSummonSkeleton (alternate_minion 1011), sword_summon_01's 18 contacts | summon at trigger points | one soldier per contact for 17 waves, evenly round him 60 → 55 cells out (no reachability test: a point in a wall moves to the nearest walkable cell) | built (17 adds) |
 | `pre_emerge_hidden` | `.ot` state | state | set at creation, cleared at aggro | built |
 
+WorldAreas names him three times for the Red Vale. The server remembers each one's death by itself, but places none yet:
+the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. Its three `Encounter_*` rooms each have a
+`1_5/Objects/TheRustKingInert` point beside the obelisk instead. How he comes out of the obelisk is open.
+
 ## The Rotten Druid (G1_6 / G1_10)
 
 | Skill | Data | Delivery | Server | Status |

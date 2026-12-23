@@ -188,6 +188,10 @@ public sealed record Poe2Monster(string VarietyId, ushort Row, byte Level, Monst
 {
     public string TypePath => MonsterObjectPoe2.TypePath(VarietyId, Level);
 
+    /// <summary>Which of the area's boss placements it is (World.Poe2Bosses.Place), the same on every entry into the
+    /// instance; null for one placed otherwise.</summary>
+    public string? Placement { get; init; }
+
     /// <summary>A magic or rare monster's mods and what they sum to (World.Poe2MonsterRarity); null for a normal one.</summary>
     public World.Poe2MonsterRarity.Rolled? Rolled { get; init; }
 
