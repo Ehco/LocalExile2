@@ -1022,8 +1022,8 @@
     "test": "SkillKindsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PersistentTick fits the active persistent skills again in slot order against the Spirit pool and their present costs, and an equipment change asks for that on the next frame. SkillKindsPoe2Tests swaps a sceptre away at six pool sizes, keeps a dead minion from coming back, restores the sceptre three times with one skill switched off by hand, and raises a gem to a level that costs more. Not checked with a live client."
   },
   {
     "id": "SKILL-13",

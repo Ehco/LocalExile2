@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit;
@@ -82,15 +83,26 @@ public class SkillKindsPoe2Tests
             ["corpse_explosion_monster_life_permillage_physical"] = 50 },
     });
 
+    // SKILL-12: a sceptre in weapon set I (Weapon1 is inventory id 3) and nothing in set II: the swap takes its 100 Spirit.
+    static readonly Poe2Items.ItemType Sceptre = new("Metadata/Items/Weapons/OneHandWeapons/Sceptres/FourSceptre1", 2217,
+        "Rattling Sceptre", 0x44444444, 2, 3, 1, 103, ["Base", "LocalStats", "Mods", "AttributeRequirements", "Quality", "Spirit", "Wieldable", "Sockets"],
+        ItemClass: 32, ClassName: "Sceptre", Stance: 13, Wieldable: 13, Spirit: 100);
+    static readonly Poe2Gems.Uncut UncutTwo = new("Metadata/Items/Gems/SkillGemUncut2", 4903, "Uncut Skill Gem (Level 2)", 0x55555555, 2, Poe2Gems.SkillKind);
+    static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> ItemTypes = new[] { Sceptre,
+        new Poe2Items.ItemType(UncutTwo.Id, UncutTwo.Row, UncutTwo.Name, UncutTwo.Hash, 1, 1, 1, 16301, ["Base", "Usable", "Stack"], 1) }.ToDictionary(t => t.Id);
+    static readonly SavedItem WornSceptre = new(3, 0, 0, Sceptre.Hash, 1);
+    static readonly byte[] SetOne = Convert.FromHexString("00FE0000"), SetTwo = Convert.FromHexString("00FE0001");
+
     static InstanceSessionPoe2 Session(Poe2Gems.Gem[] socketed, Poe2Monster[] monsters, int spirit = 0, uint life = 58,
-        Func<uint, string, int, byte[]?>? buff = null)
+        Func<uint, string, int, byte[]?>? buff = null, IReadOnlyList<SavedItem>? items = null)
     {
-        var table = new Poe2Gems(socketed, []).WithTags(new Dictionary<int, IReadOnlyList<int>> { [495] = [11, 4, 0] });
+        var table = new Poe2Gems(socketed, [UncutTwo]).WithTags(new Dictionary<int, IReadOnlyList<int>> { [495] = [11, 4, 0] });
         int[] gems = [.. socketed.Select((g, slot) => Poe2Gems.Encode(g.Row, 1, slot))];
         var session = new InstanceSessionPoe2(
             new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: life, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)],
                 Stats: spirit > 0 ? [(InstanceSessionPoe2.BaseSpiritKey, spirit)] : null),
-            monsters: monsters, gems: gems, gemTable: table, random: new Random(1))
+            monsters: monsters, gems: gems, gemTable: table, random: new Random(1),
+            itemTypes: items is null ? null : ItemTypes, items: items)
         { MinionOf = MinionOf, BuffMessage = buff };
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         return session;
@@ -321,6 +333,130 @@ public class SkillKindsPoe2Tests
 
         Assert.Equal(1, session.EmpoweredAttacks);
         Assert.Equal(181, session.PlayerMana);
+    }
+
+    // Skeletal Arsonists (90) in the first slot and Herald of Ash (30) in the second, on a sceptre's 100 Spirit and `own`
+    // that stays: both on by 0.8 s.
+    static InstanceSessionPoe2 BothOn(int own, Poe2Monster[]? monsters = null, List<string>? hidden = null, uint life = 58)
+    {
+        var session = Session([Arsonists, HeraldOfAsh], monsters ?? [Monster("Metadata/Monsters/Live", 1735, 300, 30)],
+            life: life, buff: (_, _, _) => [0xff], items: [WornSceptre]);
+        session.BonusSpirit = own;
+        session.BuffRemovedMessage = (_, buff) => { hidden?.Add(buff); return [0xfe]; };
+        session.Tick(0.1);
+        session.Tick(0.6);
+        session.Tick(0.8);
+        Assert.Equal([Slot0, Slot1], session.ActivePersistent);
+        Assert.Equal(120, session.SpiritReserved);
+        Assert.Single(session.MinionsOf(Slot0));
+        return session;
+    }
+
+    static byte[] Spirit(InstanceSessionPoe2 session, int maximum, int reserved) => InstanceCombatPoe2.StatsUpdate(session.PlayerId,
+        [(InstanceSessionPoe2.SpiritKey, maximum), (InstanceSessionPoe2.SpiritReservationKey, reserved)]);
+
+    // SKILL-12: the skills keep their Spirit in slot order, each while its cost fits in what the lower slots leave.
+    [Theory]
+    [InlineData(20, false, false, 0)]
+    [InlineData(30, false, true, 30)]
+    [InlineData(89, false, true, 30)]
+    [InlineData(90, true, false, 90)]
+    [InlineData(119, true, false, 90)]
+    [InlineData(120, true, true, 120)]
+    public void Losing_a_sceptres_Spirit_keeps_only_the_skills_that_still_fit(int own, bool arsonists, bool herald, int reserved)
+    {
+        var hidden = new List<string>();
+        var session = BothOn(own, hidden: hidden);
+        uint arsonist = session.MinionsOf(Slot0).Single();
+
+        session.Handle(SetTwo, 0.85);
+        var sent = session.Tick(0.9);                                                       // the next frame, not the next check
+
+        Assert.Equal(own, session.SpiritMaximum);
+        Assert.Equal(new[] { Slot0, Slot1 }.Where((_, i) => i == 0 ? arsonists : herald), session.ActivePersistent);
+        Assert.Equal(reserved, session.SpiritReserved);
+        Assert.Equal(arsonists ? [arsonist] : [], session.MinionsOf(Slot0));
+        Assert.Equal(herald ? [] : ["herald_of_ash"], hidden);
+        if (reserved < 120) Assert.Contains(Spirit(session, own, reserved), sent);
+
+        for (int i = 1; i <= 400; i++)
+        {
+            Assert.DoesNotContain(session.Tick(0.9 + i * 0.05), m => m.SequenceEqual(Spirit(session, own, reserved)));   // settled
+            Assert.Equal(reserved, session.SpiritReserved);
+            Assert.Equal(arsonists ? [arsonist] : [], session.MinionsOf(Slot0));
+        }
+    }
+
+    [Fact]
+    public void A_minion_waiting_to_come_back_stays_gone_without_its_Spirit()
+    {
+        // A zombie next to the player kills the arsonist: its resummon is due 12 s later, before the zombie has killed the
+        // player (whose life the swap brings back to the sheet's).
+        var session = BothOn(20, [Monster("Metadata/Monsters/Live", 1735, 203, 5000, damage: 1)], life: 50000);
+        double t = 0.8;
+        while (session.MinionsOf(Slot0).Count > 0 && t < 100) session.Tick(t += 0.05);
+        Assert.Empty(session.MinionsOf(Slot0));
+        Assert.Equal([Slot0, Slot1], session.ActivePersistent);
+
+        session.Handle(SetTwo, t);
+
+        for (int i = 1; i <= 260; i++)                                                      // 13 s
+        {
+            session.Tick(t + i * 0.05);
+            Assert.Empty(session.MinionsOf(Slot0));
+        }
+        Assert.True(session.PlayerLife > 0, "a dead player's minions do not come back anyway");
+        Assert.Equal(0, session.SpiritReserved);
+    }
+
+    [Fact]
+    public void The_Spirit_coming_back_switches_each_skill_on_once_but_not_one_switched_off_by_hand()
+    {
+        var session = BothOn(20);
+        session.Handle(Use(Slot1, 0, 0), 0.85);                                             // the herald off by hand
+        Assert.Equal([Slot0], session.ActivePersistent);
+
+        double t = 1;
+        for (int round = 0; round < 3; round++)
+        {
+            session.Handle(SetTwo, t);
+            for (int i = 1; i <= 30; i++) session.Tick(t += 0.05);
+            Assert.Empty(session.ActivePersistent);
+            Assert.Empty(session.MinionsOf(Slot0));
+            session.Handle(SetOne, t);
+            for (int i = 1; i <= 30; i++) session.Tick(t += 0.05);
+            Assert.Equal([Slot0], session.ActivePersistent);
+            Assert.Equal(90, session.SpiritReserved);
+            Assert.Single(session.MinionsOf(Slot0));
+        }
+
+        session.Handle(Use(Slot1, 0, 0), t);                                                // and on again by hand
+        Assert.Equal([Slot0, Slot1], session.ActivePersistent);
+        Assert.Equal(120, session.SpiritReserved);
+    }
+
+    [Theory]
+    [InlineData(20, true)]                                                                  // 90 + 30 still fit in 120
+    [InlineData(19, false)]                                                                 // 119: the herald in the later slot goes
+    public void A_gem_level_that_costs_more_Spirit_is_reserved_at_its_new_cost(int own, bool herald)
+    {
+        var combat = Arsonists.Levels[0].Combat!;
+        var gem = Arsonists with { Levels = [new(1, 1, [1], combat with { Spirit = 60 }), new(2, 2, [2], combat)] };
+        var session = Session([gem, HeraldOfAsh], [Monster("Metadata/Monsters/Live", 1735, 300, 30)],
+            items: [WornSceptre, new SavedItem(1, 0, 0, UncutTwo.Hash, 1)]);
+        session.BonusSpirit = own;
+        session.Tick(0.1);
+        session.Tick(0.6);
+        Assert.Equal(90, session.SpiritReserved);
+
+        var uncut = session.MainInventory.Single();
+        Assert.NotEmpty(session.Handle(Convert.FromHexString("006000" + 1.ToString("X8") + uncut.Id.ToString("X8") + 63.ToString("X8")
+            + session.SkillSlots.Single(s => s.X == 0).Id.ToString("X8") + "FF"), 0.7));
+        session.Tick(1.2);
+
+        Assert.Equal(herald ? [Slot0, Slot1] : [Slot0], session.ActivePersistent);
+        Assert.Equal(herald ? 120 : 90, session.SpiritReserved);
+        Assert.Single(session.MinionsOf(Slot0));
     }
 
     [Fact]

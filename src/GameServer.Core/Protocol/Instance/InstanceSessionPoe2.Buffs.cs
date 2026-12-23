@@ -9,8 +9,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// gear) plus spirit (0x3ee1), plus <see cref="BonusSpirit"/>. A persistent skill (its level's GrantedEffectsPerLevel
 /// Reservation: a herald 30, Skeletal Arsonist 90 per minion) is switched on while it fits, in skill slot order, once the
 /// player is in the world and whenever a gem is socketed; a use of a persistent buff toggles it (the client's own switch
-/// is not mapped). The reserved total goes to the client as spirit_reservation (0x3ef3) with the pool as spirit
-/// (0x3ee1): not verified live.</item>
+/// is not mapped). When gear takes Spirit away or a gem's level costs more, the skills are fitted again in slot order:
+/// one that no longer fits goes off with its minions and comes on again once it does (the order is ours). The reserved
+/// total goes to the client as spirit_reservation (0x3ef3) with the pool as spirit (0x3ee1): not verified live.</item>
 /// <item>A persistent minion skill reserves Reservation × (its minions − first_X_minions_have_0_base_spirit_reservation):
 /// Skeletal Warrior's two are free.</item>
 /// <item>Herald of Ash: a kill whose overkill reaches herald_of_ash_overkill_threshold_% (20) of the monster's life
@@ -95,17 +96,28 @@ public sealed partial class InstanceSessionPoe2
         info.Kind is Poe2SkillKinds.Kind.PersistentMinion or Poe2SkillKinds.Kind.Persistent or Poe2SkillKinds.Kind.RagingSpirits;
 
     // The socketed persistent skills against the active ones: a gem gone is switched off, a new one on if it fits.
+    // The pool and the costs move with the gear and the gems' levels, so the active ones are fitted again first, in slot
+    // order: each keeps its place at its cost now while that fits in what the lower slots leave, else it goes off (the
+    // player did not switch it off: it comes on again once it fits).
     private IEnumerable<byte[]> PersistentTick(double now)
     {
         if (now < _nextPersistentCheck) yield break;
         _nextPersistentCheck = now + 0.5;
         bool changed = false;
+        int left = SpiritMaximumUnlocked();
         foreach (var (slot, active) in _activePersistent.ToList())
-            if (SkillKind(active.SkillId) is not { } k || !IsPersistent(k.Info))
-            {
+        {
+            int cost = SkillKind(active.SkillId) is { } k && IsPersistent(k.Info) ? Reservation(k.Info, k.Combat) : int.MaxValue;
+            if (cost > left)
                 foreach (var m in Deactivate(slot, now)) yield return m;
-                changed = true;
+            else
+            {
+                left -= cost;
+                if (cost == active.Reservation) continue;
+                _activePersistent[slot] = active with { Reservation = cost };
             }
+            changed = true;
+        }
         _switchedOff.RemoveWhere(s => !_gems.ContainsKey(s));
         foreach (var slot in _gems.Keys.ToList())
         {
