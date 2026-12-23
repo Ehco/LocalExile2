@@ -36,6 +36,11 @@ The contributor reported the live Ranger and reward results. Integration checks 
 for the reward, shop, held shots, collision and steering, plus a read-only client layout check.
 Run `python -B scripts/re/poe2/test_patch_position.py` to check the helper against synthetic fixtures.
 
+The client exe that ships to an install must carry those patches: run
+`python -B scripts/re/poe2/patch_position.py data/poe2/PathOfExileSteam.patched.exe` (six sites: position, echo,
+action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
+`PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
+
 ## Try Echo of Kalandra
 
 Live checks on Steam build **27491293** covered equipping the sword, casting its level 20 Reflection,
