@@ -34,7 +34,7 @@ public class BenchesPoe2Tests
 
     static readonly Dictionary<string, Poe2Items.ItemType> Types = new()
     {
-        [Body] = Type(Body, 0x5000, ["Base", "Armour", "Quality", "Sockets"]),
+        [Body] = Type(Body, 0x5000, ["Base", "Mods", "Armour", "Quality", "Sockets"]),   // Mods: its sockets are saved
         [Wand] = Type(Wand, 0x5001, ["Base", "Weapon", "Quality", "Sockets"], tags: ["wand", "weapon"]),
         [Sword] = Type(Sword, 0x5002, ["Base", "Weapon", "Quality", "Sockets"]),
         [Flask] = Type(Flask, 0x5003, ["Base", "Flask", "Quality"]),
@@ -180,10 +180,13 @@ public class BenchesPoe2Tests
     static readonly uint Main = InstanceInventoriesPoe2.InventoryId(0);
 
     static InstanceSessionPoe2 Session(IEnumerable<string> flags, IEnumerable<SavedItem>? items = null, bool benches = true,
-        params Poe2ServerObjects.ObjectType[] extra)
+        params Poe2ServerObjects.ObjectType[] extra) => Session(Types, null, flags, items, benches, extra);
+
+    static InstanceSessionPoe2 Session(IReadOnlyDictionary<string, Poe2Items.ItemType> types, Action<IReadOnlyList<SavedItem>>? onItems,
+        IEnumerable<string> flags, IEnumerable<SavedItem>? items = null, bool benches = true, params Poe2ServerObjects.ObjectType[] extra)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
-            levelStarts: [0, 1, 2], itemTypes: Types, items: items,
+            levelStarts: [0, 1, 2], itemTypes: types, items: items, onItems: onItems,
             serverObjects: Poe2Benches.WithTransitions([.. new[] { Poe2Benches.Types[0], Poe2Benches.Types[1] }.Concat(extra)
                 .Select((t, i) => Poe2ServerObjects.Of(t, 210 + i, 200))]),
             questFlags: flags, quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"))
@@ -230,6 +233,73 @@ public class BenchesPoe2Tests
         Assert.Equal(2, session.MainInventory.Single(e => e.Item.TypeHash == Types[Poe2Crafting.ArmourersScrap].Hash).Item.StackSize);
         Assert.Equal(1, session.MainInventory.Single(e => e.Item.TypeHash == Types[Poe2Benches.ArtificersShard].Hash).Item.StackSize);
         Assert.DoesNotContain(session.MainInventory, e => e.Item.TypeHash == Types[Body].Hash);
+    }
+
+    // The item types without these, as an incomplete item_types.json loads.
+    static Dictionary<string, Poe2Items.ItemType> Without(params string[] missing) =>
+        Types.Where(t => !missing.Contains(t.Key)).ToDictionary(t => t.Key, t => t.Value);
+
+    // 10 % quality and one socket: two Scraps and one Shard, with no roll (an exact multiple of 5 %).
+    static readonly SavedItem Quality10Socket1 = new(Main, 3, 1, Types[Body].Hash, 1, Craft: new SavedCraft(Quality: 10, Sockets: [0]));
+
+    static string Json(IEnumerable<SavedItem> items) => System.Text.Json.JsonSerializer.Serialize(items);
+
+    [Fact]
+    public void Quality_and_a_socket_are_both_paid_once_and_saved_together()
+    {
+        var saves = new List<IReadOnlyList<SavedItem>>();
+        var session = Session(Types, saves.Add, [Poe2Benches.ToolsUsed], [Quality10Socket1]);
+        uint id = Assert.Single(session.MainInventory).Id;
+        ClickBench(session);
+        saves.Clear();
+
+        Assert.Equal(3, session.Handle(SalvageMessage(Main, id), 2).Count);
+        Assert.Empty(session.Handle(SalvageMessage(Main, id), 3));      // the click again: the item is gone
+
+        (uint, int)[] paid = [(Types[Poe2Crafting.ArmourersScrap].Hash, 2), (Types[Poe2Benches.ArtificersShard].Hash, 1)];
+        Assert.Equal(paid, session.MainInventory.Select(e => (e.Item.TypeHash, (int)e.Item.StackSize)).Order());
+        Assert.Equal(paid, Assert.Single(saves).Select(i => (i.TypeHash, i.Stack)).Order());
+    }
+
+    [Theory]
+    [InlineData(Poe2Crafting.ArmourersScrap)]
+    [InlineData(Poe2Benches.ArtificersShard)]
+    [InlineData(Poe2Crafting.ArmourersScrap, Poe2Benches.ArtificersShard)]
+    public void An_item_whose_reward_has_no_type_is_kept_whole_and_nothing_is_paid(params string[] missing)
+    {
+        var saves = new List<IReadOnlyList<SavedItem>>();
+        var session = Session(Without(missing), saves.Add, [Poe2Benches.ToolsUsed], [Quality10Socket1]);
+        uint id = Assert.Single(session.MainInventory).Id;
+        string before = Json(session.SavedItems);
+        ClickBench(session);
+        saves.Clear();
+
+        Assert.Empty(session.Handle(SalvageMessage(Main, id), 2));
+
+        Assert.Equal(id, Assert.Single(session.MainInventory).Id);
+        Assert.Equal(before, Json(session.SavedItems));
+        Assert.Empty(saves);
+
+        // The kept item pays in full once every type is loaded.
+        var complete = Session([Poe2Benches.ToolsUsed], session.SavedItems);
+        ClickBench(complete);
+        Assert.Equal(3, complete.Handle(SalvageMessage(Main, Assert.Single(complete.MainInventory).Id), 2).Count);
+    }
+
+    [Theory]
+    [InlineData(10, 0, Poe2Benches.ArtificersShard, Poe2Crafting.ArmourersScrap, 2)]
+    [InlineData(0, 1, Poe2Crafting.ArmourersScrap, Poe2Benches.ArtificersShard, 1)]
+    [InlineData(3, 1, Poe2Crafting.ArmourersScrap, Poe2Benches.ArtificersShard, 1)]   // the roll (4) gives no Scrap for 3 %
+    public void A_missing_type_the_item_does_not_pay_in_holds_nothing_back(byte quality, int sockets, string missing, string paid, int count)
+    {
+        var body = Quality10Socket1 with { Craft = new SavedCraft(Quality: quality, Sockets: new uint[sockets]) };
+        var session = Session(Without(missing), null, [Poe2Benches.ToolsUsed], [body]);
+        ClickBench(session);
+
+        Assert.Equal(2, session.Handle(SalvageMessage(Main, Assert.Single(session.MainInventory).Id), 2).Count);
+
+        var given = Assert.Single(session.MainInventory).Item;
+        Assert.Equal((Types[paid].Hash, count), (given.TypeHash, (int)given.StackSize));
     }
 
     [Fact]
