@@ -313,8 +313,8 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "tests/GameServer.Core.Tests/CraftingPoe2TestsEssences.cs: the special essence rows (a random notable, the Abyssal mark) are refused with the currency and item kept, with or without a modifier in the row; an essence with a choice of modifiers gives an amulet one of them. scripts/re/poe2/test_mods.py: mods.json holds every modifier an essence can choose. Not checked in a live client."
   },
   {
     "id": "ITEM-08",
