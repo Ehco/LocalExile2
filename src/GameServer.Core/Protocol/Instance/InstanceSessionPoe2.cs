@@ -43,6 +43,7 @@ public sealed partial class InstanceSessionPoe2
         [InstanceEquipmentPoe2.SwapWeaponSetId] = InstanceEquipmentPoe2.SwapWeaponSetLength,
         [InstanceFlasksPoe2.UseFlaskId] = InstanceFlasksPoe2.UseFlaskLength,
         [InstanceFlasksPoe2.UseFlaskSlotId] = InstanceFlasksPoe2.UseFlaskSlotLength,
+        [InstanceAtlasPoe2.TraverseId] = InstanceAtlasPoe2.TraverseLength,
         [InstanceItemsPoe2.GridPickUpId] = InstanceItemsPoe2.GridPickUpLength,
         [InstanceItemsPoe2.GridStackPickUpId] = InstanceItemsPoe2.GridStackPickUpLength,
         [InstanceItemsPoe2.GridPlaceId] = InstanceItemsPoe2.GridPlaceLength, [InstanceSkillsPoe2.AimId] = InstanceSkillsPoe2.AimLength,

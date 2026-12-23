@@ -9171,8 +9171,9 @@ the tiers, a layout's first rings). Tests: Core `EndgamePoe2Tests` (7), Data `Po
    (EndgameRegionActionButtons). The client **generates the Atlas itself** (`Endgame::MapCellBlockKey` /
    `MapCellBlock`, `StartProcessingBlock`, `Terrain::Endgame::Generation::BiomeEdgesCache`, EndgameMapConstants:
    CityRadius 4, TowerMinRadius 10, HiddenMapChance 5000, MaxExtraContentPerBlock 2 …), and per-location state lives on
-   `ClientInstanceAccountSession` (handlers such as `EndgameMapBreachCityRevealedHandler(session, Location)`). **The
-   S→C endgame state (nodes revealed and completed) and the "activate the device" message were not found.**
+   `ClientInstanceAccountSession` (handlers such as `EndgameMapBreachCityRevealedHandler(session, Location)`). The
+   S→C endgame state (nodes revealed and completed) and the message that opens a node's map were not found on this
+   build; "The Atlas panel's Locations" below has them for 1.0.
 4. *Waystones.* Maps.datc64 (16 rows): BaseItemType 801–816 → tier 1–16 (`item-types.json` `waystoneTier`); MapTiers:
    tier N → area level 64 + N (65–80). Waystone mods are Mods domain 6 "Map…" rows (spawn tags
    `map_key_low/medium/high/highest`), each with its effect and reward stats
@@ -9213,6 +9214,82 @@ waystone: the map loads at the tier's level, a boss or rare kill completes it, `
 instance, a map that does not generate returns to the hub. Maps have no packs yet (`monster_varieties.py` does not
 write EndgameMaps' MonsterPacks): a map without one gets only its boss (with `Game_POE2_BOSSES=1`) and may have no
 objective.
+
+### The Atlas panel's Locations (WORLD-10)
+
+Static, on Steam build 27491293 (1.0) and its tables; nothing here was seen live. Ids are 1.0's wire ids, the code's in
+brackets. It asks which of the server's nodes a node picked on the client's Atlas is. **The answer is none yet**, so such
+a pick is refused and spends nothing.
+
+**What a Location is.** 1.0 no longer lays the Atlas out itself. It takes the nodes from a passive graph (`0x142b4e560`):
+PassiveSkillTrees row 3 `EndgameMap` (717 nodes) when the character's league number is 0x39, else row 5
+`EndgameMapStandard` (611). A node's Location is the cell its graph position falls in (`0x142b4f9b0`, `0x142b4fad0`):
+
+    X = (x + 10000) / 20000 * 56000 - 19750        cell = floor(floor(X * 0.092) / 46), so 500 units
+    Y = (10000 - y) / 20000 * 56000 - 7500         (0, 0) of a 16 x 16 block is kept empty: that node moves to x + 1
+
+`scripts/re/poe2/atlas_locations.py` computes them from the installed game (`--nodes` lists them; its self-check needs no
+game). Both graphs give every node a Location of its own, and the node at **(8, 7)** is the one whose EndgameMapAtlas row
+has EndgameMaps row 0, the hub. The client compares with the same (8, 7) in its code (`0x140cc4ac4`, `0x140d7f85f`), which
+is the check on the formula. So a Location names exactly one EndgameMapAtlas row (the row whose `Passives` is the node's).
+
+**Why that does not name a node of ours.** `Poe2Atlas` is the server's own hex grid: its cells and ids only look like
+Locations. Going by the map instead does not work either. Only 101 of the 717 nodes (40 of the 611) have their map in the
+table; the client draws the others from seeds the server sends, which this server does not.
+
+**What the panel sends** when a node is picked:
+
+| Player's action | 1.0 wire (code) | Fields after the route byte |
+|---|---|---|
+| Click a node | nothing | it opens the popup (`0x140cf81a0`) |
+| Traverse on the popup (`0x140dc9dc0`) | `0x106` (`0xf8`) | i32 x, i32 y |
+| Traverse, the node's area has a waypoint (the hub) | `0x66` (`0x5b`) | as from the World panel |
+| Use an item on the cursor on a node (`0x140d537d0`) | `0xa0` | u32 inventory, u32 item, u16, u16, u8, i32 x, i32 y |
+| Choose maps for a Ritual, for Delirium, for the Archon of Corruption (`0x140d2f070`) | `0x19f` (`0x18d`), `0x395` (`0x365`), `0x311` (`0x2f0`) | a list of Locations; i32 x, i32 y; the same |
+
+`0x106` carries no waystone: which one is used is up to the server. The last row is wave 105's three modes of
+SelectEndGamePin, `+0x687` to `+0x689` now; none of them runs a map.
+
+**The state behind a pin** is two bits and a flag, and each value has its own picture in EndgameMapPins (`0x1417f7fc0`):
+
+| Value | EndgameMapPins | Traverse (`0x140cc4930`) |
+|---|---|---|
+| 0 | UnavailablePin: a locked node | no |
+| 1 | AvailablePin: a revealed node | yes |
+| 2 | FailedPin | only where the map may be run again (`0x142254150`) |
+| 3 | CompletePin | no |
+| 4 | ActivePin: its map is open | by the value it had |
+
+A few kinds of map (EndgameMaps `+0x7c`) are exceptions. The button is the client's courtesy: the server has to check.
+
+**What the server has to send**, all on the account session's connection (as the Atlas tree's messages). A Location is
+i32 x, i32 y. A block is 16 x 16 of them, named by i16 x, i16 y: the Location over 16, rounded down.
+
+| 1.0 wire (code) | Fields after the route byte | Effect |
+|---|---|---|
+| C→S `0x327` (`0x303`) | u8 n, n × (i16 x, i16 y), little-endian | asks for the blocks in view it does not have |
+| `0x328` (`0x304`) | 3 Locations (the first is the current node), u8, u8 league number, 3 × u32 seed, u8 | the Atlas as a whole |
+| `0x329` (`0x305`) | as `0x328`, then u8 n, n × (u32, i16 x, i16 y, u8, u8, u8 flags and up to three optional parts) | the blocks asked for; without them the panel has no pins |
+| S→C `0x327` (`0x303`) | as C→S | drops these blocks, so that the client asks again |
+| `0x32a` (`0x306`) | u8 n, n × (Location, u8 content or 0xff, u8: bits 0-5 the value above, bit 6 the current node, bit 7), u8 n, n × (Location, u16 stat, i16) | changes single nodes |
+| `0x32c` (`0x308`) | Location, count, that many Locations, its block (as in `0x329`), u8 flags | completes a node (value 3) and reveals the listed ones (value 1) |
+
+So **after a completion** two things are to be refreshed: the node itself, 4 to 3 (or 2 after a failure), and each node
+linked to it that was locked, 0 to 1. `0x32c` does both at once.
+
+**On this server** (`Game_POE2_ENDGAME=1`) the Traverse message is read (`InstanceAtlasPoe2`) and answered with a chat line
+and a log line with the Location. It opens no map and takes no waystone or portal, whatever its numbers are, also when
+they are those of a revealed node of ours. `/atlas run N` stays the way to run a map; it refuses a locked, completed or
+unknown node before it takes the waystone. Tests: `EndgamePoe2TestsAtlasLocations`, with one revealed, one locked and one
+completed node by both ways.
+
+**To connect them**, in this order: lay the server's Atlas out from the client's graph, so that a node has a Location
+(saves keep the seed and ids of today's layout and need a way over); choose the seeds and draw the same maps from them as
+the client; answer `0x327`; then run the node of `0x106` through the same checks as the command and send `0x32c`.
+
+**Unresolved.** How the seeds become maps (`0x14223b2e0`, `0x14223a480` and the block job `0x140d21fd0`), the optional parts
+of a block, the other two Locations of `0x328`, and bit 7 of `0x32a`. What a client shows while no blocks come. `0xa0` has
+another shape than code `0x95`, which the id shifts make of it, so its number in the code is not settled.
 
 ## Wave 86 — the current checkpoint, checkpoint travel, Resurrect at it, and in-area stairs (2026-11-30)
 
