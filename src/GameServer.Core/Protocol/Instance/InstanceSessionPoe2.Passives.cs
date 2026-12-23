@@ -133,7 +133,10 @@ public sealed partial class InstanceSessionPoe2
 
     private byte[] PassivesMessage() =>
         InstancePassivesPoe2.CharacterPassives((byte)Math.Clamp(_level, 1, 255),
-            _ascendancyOn ? InstancePassivesPoe2.ClassByte(_player.ClassRow, _ascendancyClass) : _player.ClassRow, _passives.Keys,
+            _ascendancyOn ? InstancePassivesPoe2.ClassByte(_player.ClassRow, _ascendancyClass) : _player.ClassRow,
+            // The client's tree check expects the allocated list sorted (PORTING-POE2 wave 28); an unsorted or
+            // insertion-ordered list makes it drop the nodes and log in with an empty tree.
+            [.. _passives.Keys.Order()],
             _passives.Select(p => (p.Key, p.Value)), questPoints: (ushort)QuestPoints(),
             weaponSetPoints: (ushort)WeaponSetPoints(), ascendancyPoints: _ascendancyOn ? (ushort)AscendancyPointsTotal() : (ushort)0,
             weaponSets: _passiveRules ? _passiveSets : null);
