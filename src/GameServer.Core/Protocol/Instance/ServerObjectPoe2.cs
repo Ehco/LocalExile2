@@ -120,6 +120,14 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>The checkpoint type (CheckpointBase.ot), which the level places 5 times in Clearfell and 6 in the Grelwood.</summary>
     public const string CheckpointPath = "Metadata/MiscellaneousObjects/Checkpoint";
 
+    /// <summary>The checkpoints the endgame maps place instead (MiscObjects rows EndgameCheckpoint and
+    /// EndgameBossCheckpoint): the same components and states as <see cref="CheckpointPath"/>. No campaign area places
+    /// either (PORTING-POE2.md, "Boss checkpoints").</summary>
+    public const string EndgameCheckpointPath = "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame";
+
+    /// <inheritdoc cref="EndgameCheckpointPath"/>
+    public const string EndgameBossCheckpointPath = "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss";
+
     /// <summary>The types whose ControlZone is written (no data): the checkpoints (seen live in Clearfell) and RenlyIntro,
     /// the blacksmith the camp shows first (left out, the camp had no blacksmith for "talk to the blacksmith", live
     /// 2026-11-29).</summary>
@@ -127,7 +135,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     public static readonly IReadOnlySet<string> ControlZoneTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        CheckpointPath, RenlyIntroPath,
+        CheckpointPath, EndgameCheckpointPath, EndgameBossCheckpointPath, RenlyIntroPath,
         // Wave 102's quest objects (Game_POE2_QUEST_OBJECTS=1): the Red Vale's obelisks and the Grim Tangle's summon point.
         World.Poe2QuestObjects.Obelisk, World.Poe2QuestObjects.SummonAllyGrimTangle,
     };
@@ -176,8 +184,15 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>Whether the type is a healing well (<see cref="HealingWellPath"/>): a click walks up and uses it.</summary>
     public bool IsHealingWell => string.Equals(TypePath, HealingWellPath, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether the type is a checkpoint (<see cref="CheckpointPath"/>).</summary>
-    public bool IsCheckpoint => string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether the type is a checkpoint: <see cref="CheckpointPath"/>, <see cref="EndgameCheckpointPath"/> or a
+    /// boss checkpoint. The campaign's other checkpoint types (CheckpointTutorial, CheckpointBoss ...) are still not
+    /// counted: an area's lit checkpoints are saved by their position among the ones that are.</summary>
+    public bool IsCheckpoint => IsBossCheckpoint || string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(TypePath, EndgameCheckpointPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the type's .ot says <c>set_boss_checkpoint = true</c> (BaseEvents): the area map shows it as a
+    /// boss checkpoint. A type's name does not say it: CheckpointBoss.ot is an ordinary checkpoint.</summary>
+    public bool IsBossCheckpoint { get; init; }
 
     /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
     /// index a component update (S→C 0x2f9) names, the ones the client does not build (Preload on 0.5.5) not counted; -1

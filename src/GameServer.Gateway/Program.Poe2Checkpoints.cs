@@ -1,4 +1,5 @@
-using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Accounts;
+using GameServer.Core.World;
 
 // PoE2 checkpoint travel, the current checkpoint and in-area transitions (PORTING-POE2.md, wave 86).
 partial class Program
@@ -16,6 +17,15 @@ partial class Program
     /// (Game_POE2_CHECKPOINT_BLOCK=0).</summary>
     static readonly bool Poe2CheckpointCurrent = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_CURRENT") == "1";
     static readonly bool Poe2CheckpointTravel = Environment.GetEnvironmentVariable("Game_POE2_CHECKPOINT_TRAVEL") != "0";
+
+    /// <summary>Whether an area's lit checkpoints are saved with the character. An endgame map's are not: each run is a
+    /// new instance, whose checkpoints start unlit; this Gateway's copy keeps them while the run lasts.</summary>
+    internal static bool Poe2CheckpointsSaved(ushort area) => !Poe2Areas.EndgameAreas.Any(a => a.Hash == area);
+
+    /// <summary>The checkpoints lit when a character enters: this Gateway's copy for the instance, else the area's saved
+    /// ones.</summary>
+    internal static IReadOnlyList<int>? Poe2LitCheckpoints(ushort area, IReadOnlyList<int>? instance, IReadOnlyList<SavedCheckpointsPoe2>? saved) =>
+        instance ?? (Poe2CheckpointsSaved(area) ? saved?.FirstOrDefault(c => c.Area == area)?.Lit : null);
 
     // The log line for a change of the character's lit checkpoints: the list's last is its current one (an activation,
     // a walk by a lit one, a travel).

@@ -65,6 +65,32 @@ class NpcRules(unittest.TestCase):
                          ot_components.merge("F", files, {})["base_events"].get("serialisation_start_flag"))
         self.assertIsNone(ot_components.merge("H", files, {})["base_events"].get("serialisation_start_flag"))
 
+    def test_only_a_type_whose_ot_sets_it_is_a_boss_checkpoint(self):
+        # Checkpoint_Endgame_Boss.ot and the ordinary checkpoints of build 27491293, cut down to what is read.
+        import ot_components
+        boss = ot_components.parse('version 3\nextends "nothing"\nBaseEvents\n{\n\tserver_only = true\n'
+                                   '\tset_boss_checkpoint = true\n}\nStateMachine\n{\n'
+                                   '\tdefine_shared_checkpoint_state = "checkpoint_state;"\n\tdefine_shared_state = "reveal_minimap;"\n}\n')
+        base = ot_components.parse('version 3\nextends "nothing"\nBaseEvents\n{\n\tserver_only = true\n}\n')
+        off = ot_components.parse('version 3\nextends "Boss"\nBaseEvents\n{\n\tset_boss_checkpoint = false\n}\n')
+        files = {"Boss": boss, "Base": base, "Off": off,
+                 "Conquerors": ot_components.parse('version 3\nextends "Boss"\n'),
+                 "CheckpointBoss": ot_components.parse('version 3\nextends "Base"\n')}
+        events = {t: so.base_events(ot_components.merge(t, files, {})) for t in files}
+        self.assertEqual({"serialisationStartFlag": None, "bossCheckpoint": True}, events["Boss"])
+        self.assertEqual(events["Boss"], events["Conquerors"])            # inherited
+        for ordinary in ("Base", "Off", "CheckpointBoss"):                # the name says nothing
+            self.assertEqual({"serialisationStartFlag": None}, events[ordinary])
+        self.assertEqual([["checkpoint_state", 0], ["reveal_minimap", 0]], ot_components.merge("Boss", files, {})["shared_states"])
+
+    def test_the_maps_checkpoints_are_the_two_endgame_rows(self):
+        rows = [{"Id": "Checkpoint", "EffectVirtualPath": "Metadata/MiscellaneousObjects/Checkpoint"},
+                {"Id": "EndgameCheckpoint", "EffectVirtualPath": "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame"},
+                {"Id": "EndgameBossCheckpoint", "EffectVirtualPath": "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss"},
+                {"Id": "KalguuranCheckpoint", "EffectVirtualPath": "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Kalguuran"}]
+        self.assertEqual(["Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame",
+                          "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss"], so.map_checkpoints(rows))
+
     def test_an_option_names_its_other_flags_and_whether_it_is_voiced(self):
         # NPCTalk 208 (Finn in the Hunting Grounds, "Ominous Altars"), cut to the columns read; QuestFlags rows renumbered.
         flags = ["NEVER_SET", "CanopyQuestReceived", "FinnHuntingGroundIntroduced"]

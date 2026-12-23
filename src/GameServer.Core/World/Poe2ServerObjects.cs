@@ -48,7 +48,8 @@ public static class Poe2ServerObjects
     /// <summary>A type's BaseEvents <c>serialisation_start_flag</c>, or null: the object is sent only to a character
     /// with that flag (the Grelwood's <c>FarrowTreeOfSoulsSummon</c>: ExpeditionQuestCatacombsUnlocked), as a summoned
     /// ally's <see cref="ServerObjectPoe2.AppearFlag"/>.</summary>
-    public sealed record BaseEventsKeys(string? SerialisationStartFlag = null);
+    /// <param name="BossCheckpoint">Its <c>set_boss_checkpoint</c> (<see cref="ServerObjectPoe2.IsBossCheckpoint"/>).</param>
+    public sealed record BaseEventsKeys(string? SerialisationStartFlag = null, bool BossCheckpoint = false);
 
     /// <summary>A monster-shaped NPC's MonsterVarieties row and LifeMultiplier (percent): its type carries the Monster
     /// component, so the client builds it from a <c>"&lt;Id&gt;@&lt;level&gt;"</c> type S→C 0x21 registers
@@ -162,6 +163,7 @@ public static class Poe2ServerObjects
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
                 Blocking = type.Blocking,
+                IsBossCheckpoint = type.BaseEvents?.BossCheckpoint ?? false,
             };
     }
 
