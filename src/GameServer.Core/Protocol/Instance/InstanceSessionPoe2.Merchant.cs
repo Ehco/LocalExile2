@@ -73,7 +73,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var tab in _stashTabs.Where(IsMerchantTab))
             foreach (var entry in tab.Items.ToList())
             {
-                if (InstanceAsyncTradePoe2.ParseNote(entry.Item.Note) is not { } price || !_itemTypes.TryGetValue(price.TypeId, out var currency)) continue;
+                if (entry.Item.HasUnresolvedSocket || InstanceAsyncTradePoe2.ParseNote(entry.Item.Note) is not { } price || !_itemTypes.TryGetValue(price.TypeId, out var currency)) continue;
                 int per = Math.Max(1, currency.MaxStack);
                 var stacks = Enumerable.Repeat(((byte)currency.Width, (byte)currency.Height), (price.Amount + per - 1) / per).ToArray();
                 if (!_mainInventory.CanHold(null, stacks) || tab.Remove(entry.Id) is not { } removed) continue;

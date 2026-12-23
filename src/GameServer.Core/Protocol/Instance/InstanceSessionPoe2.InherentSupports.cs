@@ -25,7 +25,7 @@ public sealed partial class InstanceSessionPoe2
         byte[] cursor;
         if (click.Place)
         {
-            if (slots[index].Gem is not null || _cursor.Items.FirstOrDefault() is not { } held
+            if (!slots[index].IsEmpty || _cursor.Items.FirstOrDefault() is not { } held
                 || held.Item.StackSize != 1 || !held.Item.Components.Contains("SkillGem")
                 || _gemTable.FindHash(held.Item.TypeHash) is not { Kind: Poe2Gems.SupportKind } support
                 || slots.Any(s => s.Gem?.TypeHash == held.Item.TypeHash)) return [];

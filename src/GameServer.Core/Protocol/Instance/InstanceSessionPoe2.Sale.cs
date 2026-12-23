@@ -79,7 +79,7 @@ public sealed partial class InstanceSessionPoe2
         Poe2Inventory? from = fromInventory == _mainInventory.InventoryId ? _mainInventory : fromInventory == _cursor.InventoryId ? _cursor : null;
         if (from?.Find(itemId) is not { } entry || mine.FreeCell(entry.Width, entry.Height) is null) return [];
         var type = _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash);
-        if (type is null || !CanSell(entry.Item, type)) return [];
+        if (type is null || entry.Item.HasUnresolvedSocket || !CanSell(entry.Item, type)) return [];
         var removed = from.Remove(itemId)!;
         var added = mine.Restore(entry.Item, entry.Width, entry.Height, x, y) ?? mine.Add(entry.Item, entry.Width, entry.Height, 1)!;
         ItemsChanged();
