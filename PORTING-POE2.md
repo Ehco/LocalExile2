@@ -4838,7 +4838,8 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   selector window), sets the ascendancy; a change drops the old ascendancy's nodes; `0x3a` carries the class byte with
   the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
   For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
-- **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports:
+- **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports, and to
+  the attacks outside the skill engine (basic, melee gem, projectile) as taken when the attack starts:
   damage_+%, attack_damage_+% and physical_damage_+% for attacks, spell_damage_+% for spells, melee_, projectile_ and
   area_damage_+% (with attack_area_ / spell_area_) by type; conditional and weapon-kind stats are not counted.
 - The other trees' Choose / Confirm and refused choices are logged ("passives: ..."). `0x41` is framed at 4 bytes (it

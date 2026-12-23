@@ -575,7 +575,8 @@ public sealed partial class InstanceSessionPoe2
             // A bolt at the ground: what it strikes is decided when it leaves, along its flight (ReleaseBolts). Chosen at
             // the click, a monster that walked into its way during the cast was flown through (live 2026-11-29).
             double swing = Math.Max(now, _attackFreeAt), seconds = attack.AttackMs / 1000.0;
-            _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint)));
+            _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint),
+                AttackPassiveIncrease(skillId, attack)));
             _attackFreeAt = swing + seconds;
             NoteActionTiming(skillId, swing, seconds);
         }
@@ -631,7 +632,11 @@ public sealed partial class InstanceSessionPoe2
     // The attack in progress on a monster: the player walks from From (at Start) to Stop (at Arrive), and the hit lands
     // at Hit. A projectile leaves at Released: from then a move no longer takes the hit back.
     private sealed record PendingAttack(int Monster, AttackPoe2 Attack, (int X, int Y) From, (int X, int Y) Stop,
-        double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null);
+        double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null)
+    {
+        // The passives' increased damage at its start (AttackPassiveIncrease).
+        public int Increase { get; init; }
+    }
 
     private PendingAttack? _attack;
     private double _attackFreeAt;
@@ -641,7 +646,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<PendingAttack> _flying = [];
 
     // Bolts cast at the ground, not yet released: the aim (relative to the player) and when they leave the wand.
-    private sealed record GroundBolt(AttackPoe2 Attack, (int X, int Y) Aim, double Release);
+    private sealed record GroundBolt(AttackPoe2 Attack, (int X, int Y) Aim, double Release, int Increase);
 
     private readonly List<GroundBolt> _groundBolts = [];
 
@@ -677,7 +682,7 @@ public sealed partial class InstanceSessionPoe2
                 }
                 if (struck is not int hit) continue;
                 Provoke(hit);
-                _flying.Add(new(hit, bolt.Attack, from, from, bolt.Release, bolt.Release, t, bolt.Release));
+                _flying.Add(new(hit, bolt.Attack, from, from, bolt.Release, bolt.Release, t, bolt.Release) { Increase = bolt.Increase });
                 break;
             }
         }
@@ -720,7 +725,8 @@ public sealed partial class InstanceSessionPoe2
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
         _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,
             measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
-                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true));
+                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true))
+            { Increase = AttackPassiveIncrease(skillId, attack) };
         _attackFreeAt = swing + seconds;
         NoteActionTiming(skillId, swing, seconds);
     }
@@ -777,7 +783,7 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        int damage = _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1);
+        int damage = Increased(_random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1), a.Increase);
         // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour
         // (a gem's attack lands through HitMonster: this one is the weapon's own, all physical).
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
