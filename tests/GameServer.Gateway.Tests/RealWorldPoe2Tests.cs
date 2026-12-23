@@ -17,7 +17,7 @@ using Cell = (int X, int Y);
 namespace GameServer.Gateway.Tests;
 
 [CollectionDefinition("Private campaign", DisableParallelization = true)]
-public sealed class PrivateCampaignCollection { }
+public sealed class PrivateCampaignCollection : ICollectionFixture<LocalStage> { }
 
 /// <summary>The installed bundles, opened on the first use and kept for the class. The Gateway shares its terrain files
 /// between areas and seeds in the same way.</summary>

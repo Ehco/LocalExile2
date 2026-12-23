@@ -1,4 +1,7 @@
 """Staging must not inherit output paths from standalone data generators."""
+import contextlib
+import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -20,6 +23,54 @@ class InstallDataTests(unittest.TestCase):
             install_data.main()
             with self.assertRaisesRegex(SystemExit, "1.0 schema"):
                 install_data.main()
+
+    def verify(self, manifest, steam='"installdir" "poe2" "buildid" "200"', files=("poe2/a.json",)):
+        """Runs --verify on a stage and an installation made of temporary files. Returns what it prints."""
+        with tempfile.TemporaryDirectory() as tmp:
+            stage, bundles = Path(tmp) / "stage", Path(tmp) / "steamapps/common/poe2/Bundles2"
+            bundles.mkdir(parents=True)
+            (bundles / "_.index.bin").touch()
+            if steam is not None:
+                (Path(tmp) / "steamapps/appmanifest_2694490.acf").write_text(steam)
+            for name in files:
+                (stage / "data" / name).parent.mkdir(parents=True, exist_ok=True)
+                (stage / "data" / name).write_text("[1]")
+            if manifest is not None:
+                (stage / "manifest.json").write_text(manifest if isinstance(manifest, str) else json.dumps(manifest))
+            before = sorted(Path(tmp).rglob("*"))
+            out = io.StringIO()
+            with patch.object(sys, "argv", ["install_data.py", "--verify", str(stage), "--bundles", str(bundles)]), \
+                    contextlib.redirect_stdout(out):
+                try:
+                    install_data.main()
+                finally:
+                    self.assertEqual(before, sorted(Path(tmp).rglob("*")))
+            return out.getvalue()
+
+    STAGE = {"profile": "1.0", "steamBuild": "200", "partial": False, "steps": ["passives"], "files": ["poe2/a.json"]}
+
+    def test_verify_accepts_a_whole_stage_of_the_installed_build(self):
+        self.assertIn("both Steam build 200", self.verify(self.STAGE))
+
+    def test_verify_stops_on_a_stage_that_does_not_fit(self):
+        for change, message in (({"steamBuild": "100"}, "Steam build 100, the installation is build 200"),
+                                ({"profile": "0.5.5"}, "profile is 0.5.5"), ({"profile": None}, "profile is None"),
+                                ({"partial": True}, "partial"), ({"partial": None}, "partial"),
+                                ({"files": ["poe2/a.json", "poe2/gone.json"]}, "1 of its 2 files: poe2/gone.json"),
+                                ({"files": []}, "misses"), ({"steps": None}, "no steps")):
+            with self.subTest(change), self.assertRaisesRegex(SystemExit, message):
+                self.verify(self.STAGE | change)
+        for manifest, message in ((None, "No manifest.json"), ("{", "Unreadable"), ("[]", "no steps")):
+            with self.subTest(manifest), self.assertRaisesRegex(SystemExit, message):
+                self.verify(manifest)
+
+    def test_verify_says_when_a_build_cannot_be_compared(self):
+        for steam in (None, '"installdir" "poe2"', '"installdir" "another copy" "buildid" "100"'):
+            with self.subTest(steam):
+                self.assertIn("installation's build is not available", self.verify(self.STAGE, steam))
+        for staged in ("unknown", None):
+            with self.subTest(staged):
+                self.assertIn("does not name its Steam build", self.verify(self.STAGE | {"steamBuild": staged}))
 
     def test_checkout_contains_all_inputs_for_a_full_stage(self):
         # Stub the private bundles and installed prerequisites. All generator

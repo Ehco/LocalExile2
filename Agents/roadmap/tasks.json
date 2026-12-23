@@ -1901,8 +1901,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "The private Gateway tests and install_data.py --verify compare the stage's manifest with the Steam build of the selected installation. An unfinished or partial stage, missing files, another profile or another build stops with the reason; a build that is not known is reported as not compared. Temporary-file tests cover matching, mismatched, partial and missing metadata in C# and Python. The Clearfell route passed with a private stage of build 27491293 and stopped on the same stage labelled 27353744."
   },
   {
     "id": "CLIENT-04",
