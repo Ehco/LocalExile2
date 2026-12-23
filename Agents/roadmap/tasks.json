@@ -766,8 +766,8 @@
     "test": "Act2And3QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act2And3QuestsPoe2TestsDoryani plays the Black Chambers in one session with the registered scripts: his human phase and a mech fight cut short credit nothing, the mech's death sets DoryaniDefeated once, the conversations that follow are had once, and another visit with the saved flags neither repeats nor undoes a step."
   },
   {
     "id": "QUEST-10",
