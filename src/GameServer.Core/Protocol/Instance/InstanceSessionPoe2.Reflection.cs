@@ -72,7 +72,7 @@ public sealed partial class InstanceSessionPoe2
         var at = _walkable is null ? goal : GridPath.Next(_walkable, from, goal, 0, lookAhead: 9, maxNodes: 120);
         if (at == from) at = BesidePlayer(now);
         var copy = _reflection = new Reflection(_nextItemId++, new MonsterWalk(at.Item1, at.Item2, _walkSpeed), now, cast.SkillId);
-        copy.Skills = ReflectionSkills();
+        copy.Skills = ReflectionSkills(now);
         var actor = _player with
         {
             Name = "Reflection", GridX = at.Item1, GridY = at.Item2, Skills = copy.Skills,
@@ -92,11 +92,11 @@ public sealed partial class InstanceSessionPoe2
 
     // Only socketed sword attacks. Use each skill's supported damage, speed, cost and hits.
     // Multi-stage and channelled skills do not yet reproduce every stage.
-    private IReadOnlyList<GrantedSkillPoe2> ReflectionSkills() =>
+    private IReadOnlyList<GrantedSkillPoe2> ReflectionSkills(double now) =>
         [.. (_player.Skills ?? []).Where(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId &&
             GemOf(s.Id)?.Gem is { Weapons: { Count: > 0 } weapons } gem &&
             weapons.All(w => w is 3 or 8) && weapons.Contains(AttackPoe2.WieldableOf(s)) &&
-            gem.Effect.Is("Attack") && gem.Effect.Is("Melee") && AttackPoe2.Of(s) is not null)];
+            gem.Effect.Is("Attack") && gem.Effect.Is("Melee") && AttackPoe2.Of(s) is not null && !GemUnusable(s.Id, now))];
 
     private IEnumerable<byte[]> ReflectionTick(double now)
     {
@@ -118,7 +118,7 @@ public sealed partial class InstanceSessionPoe2
         copy.DecideAt = now + MinionDecisionSeconds;
         var at = walk.Cell(now);
         var player = Walk.Cell(now);
-        var skills = ReflectionSkills();
+        var skills = ReflectionSkills(now);
         if (!skills.SequenceEqual(copy.Skills))
         {
             var removed = copy.Skills.Select(s => s.Id).Except(skills.Select(s => s.Id)).ToList();

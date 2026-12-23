@@ -107,7 +107,9 @@ public sealed partial class InstanceSessionPoe2
         int left = SpiritMaximumUnlocked();
         foreach (var (slot, active) in _activePersistent.ToList())
         {
-            int cost = SkillKind(active.SkillId) is { } k && IsPersistent(k.Info) ? Reservation(k.Info, k.Combat) : int.MaxValue;
+            // Ours: a gem whose requirements are no longer met goes off the same way (InstanceSessionPoe2.GemRequirements.cs).
+            int cost = SkillKind(active.SkillId) is { } k && IsPersistent(k.Info) && !GemUnusable(active.SkillId, now)
+                ? Reservation(k.Info, k.Combat) : int.MaxValue;
             if (cost > left)
                 foreach (var m in Deactivate(slot, now)) yield return m;
             else
@@ -134,11 +136,11 @@ public sealed partial class InstanceSessionPoe2
     private byte[] SpiritMessage() =>
         InstanceCombatPoe2.StatsUpdate(PlayerId, [(SpiritKey, SpiritMaximum), (SpiritReservationKey, SpiritReserved)]);
 
-    // Switches a slot's persistent skill on: null when its Spirit does not fit.
+    // Switches a slot's persistent skill on: null when its Spirit does not fit or its gem cannot be used.
     private List<byte[]>? Activate(byte slot, double now)
     {
         uint skillId = InstanceGemsPoe2.FirstGemSkillId + slot;
-        if (SkillKind(skillId) is not { } k) return null;
+        if (SkillKind(skillId) is not { } k || GemUnusable(skillId, now)) return null;
         int reservation = Reservation(k.Info, k.Combat);
         if (SpiritReserved + reservation > SpiritMaximum) return null;
         _activePersistent[slot] = new(skillId, k.Info, reservation);

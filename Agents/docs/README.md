@@ -7,5 +7,6 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 - [NPCs and dialogue](poe2-npcs.md)
 - [Quest state and rewards](poe2-quests.md) and [Act 1 and 2 steps](poe2-quests-act1-2.md)
 - [Act 1 bosses](poe2-act1-bosses.md) and [monster skills](poe2-monster-skill-delivery.md)
+- [Skill gem requirements](poe2-gem-requirements.md)
 - [Hit timing on build 26744644](poe2-hit-latency.md)
 - [PoE2 implementation history](../../PORTING-POE2.md) and [historical switch reference](../../HANDOFF-POE2.md)

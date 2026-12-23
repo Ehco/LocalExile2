@@ -429,6 +429,8 @@ public sealed partial class InstanceSessionPoe2
             return BeginPickup(item, pick, now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } npc } talk && IsUsable(npc))
             return BeginTalk(npc, talk, now);
+        // A gem whose level or attribute requirement is not met (InstanceSessionPoe2.GemRequirements.cs): no answer, no cost.
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gemUse && GemUnusable(gemUse.SkillId, now)) return [];
         // The wave 64 skills (minions beyond Unearth, curses, marks, offerings, persistent skills, warcries:
         // InstanceSessionPoe2.MinionSkills.cs, .Curses.cs, .Buffs.cs); any other use is noted there (its elements).
         if (InWorld && !_noteDone && HandleSkillKinds(message, now) is { } skillKind) return skillKind;
@@ -524,6 +526,14 @@ public sealed partial class InstanceSessionPoe2
         // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
         if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)) yield break;
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
+        // The attribute the gem needs went while it was held: the hold ends, as with the button let go.
+        if (GemUnusable(held.SkillId, now))
+        {
+            _held = null;
+            if (_heldCast?.SkillId == held.SkillId)
+                foreach (var m in ReleaseRegistered(now)) yield return m;
+            yield break;
+        }
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {
             foreach (var m in next) yield return m;

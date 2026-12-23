@@ -30,7 +30,8 @@ public static class Poe2CharacterStats
     /// the checker 0x141e0b1f0 reads them from the player's Stats and does not compute them. Without them a gem showed
     /// "9 Intelligence required (Current Intelligence: 26)" (the current is stat 0x236, cached by 0x141ddfb10; live
     /// 2026-11-29). The official values are max(attribute, omniscience_for_attribute_requirements), the gem ones the same
-    /// unless gem_requirements_can_be_satisfied_by_highest_attribute: here the attribute.</summary>
+    /// unless gem_requirements_can_be_satisfied_by_highest_attribute: here the attribute, and with that passive the
+    /// highest one for all three gem ones (<see cref="Sheet.ForGems"/>).</summary>
     public static uint StrengthForRequirements => Poe2Build.Is100 ? 0x3782u : 0x3876u;
     public static uint DexterityForRequirements => Poe2Build.Is100 ? 0x3783u : 0x3877u;
     public static uint IntelligenceForRequirements => Poe2Build.Is100 ? 0x3784u : 0x3878u;
@@ -56,9 +57,20 @@ public static class Poe2CharacterStats
     /// key and sent as they are.</param>
     /// <param name="MovementPercent">The walk speed's increase (base_movement_velocity_+% summed), sent as the final
     /// <see cref="MovementVelocityPermyriad"/>; the server's walk estimate goes as much faster.</param>
+    /// <param name="GemsTakeHighest">gem_requirements_can_be_satisfied_by_highest_attribute (Adaptive Capability).</param>
     public sealed record Sheet(int MaximumLife, int MaximumMana, int Strength, int Dexterity, int Intelligence,
-        IReadOnlyList<(uint Key, int Value)>? Extra = null, int MovementPercent = 0, int MaximumEnergyShield = 0)
+        IReadOnlyList<(uint Key, int Value)>? Extra = null, int MovementPercent = 0, int MaximumEnergyShield = 0, bool GemsTakeHighest = false)
     {
+        /// <summary>The attributes a gem's requirements are checked against, here and by the client.</summary>
+        public (int Strength, int Dexterity, int Intelligence) ForGems
+        {
+            get
+            {
+                int highest = Math.Max(Strength, Math.Max(Dexterity, Intelligence));
+                return GemsTakeHighest ? (highest, highest, highest) : (Strength, Dexterity, Intelligence);
+            }
+        }
+
         /// <summary>The (key, value) pairs of the player's Stats component.</summary>
         public IReadOnlyList<(uint Key, int Value)> Stats =>
         [
@@ -67,8 +79,8 @@ public static class Poe2CharacterStats
             (Poe2CharacterStats.Intelligence, Intelligence),
             (StrengthForRequirements, Strength), (DexterityForRequirements, Dexterity),
             (IntelligenceForRequirements, Intelligence),
-            (StrengthForGemRequirements, Strength), (DexterityForGemRequirements, Dexterity),
-            (IntelligenceForGemRequirements, Intelligence),
+            (StrengthForGemRequirements, ForGems.Strength), (DexterityForGemRequirements, ForGems.Dexterity),
+            (IntelligenceForGemRequirements, ForGems.Intelligence),
             .. Extra ?? [],
             .. MovementPercent != 0 ? new[] { (MovementVelocityPermyriad, MovementPercent * 100) } : [],
             // As life: the client shows the maximum sent; base_maximum_energy_shield alone left the HUD at 0/0 (live
@@ -85,7 +97,7 @@ public static class Poe2CharacterStats
         AllAttributes = "additional_all_attributes", BaseLifeStat = "base_maximum_life", LifePercent = "maximum_life_+%",
         BaseManaStat = "base_maximum_mana", ManaPercent = "maximum_mana_+%", AttributeText = "display_passive_attribute_text",
         MovementPercentStat = "base_movement_velocity_+%", BaseEnergyShieldStat = "base_maximum_energy_shield",
-        EnergyShieldPercent = "maximum_energy_shield_+%";
+        EnergyShieldPercent = "maximum_energy_shield_+%", GemsHighest = "gem_requirements_can_be_satisfied_by_highest_attribute";
 
     /// <summary>The class's sheet at a level with <paramref name="modifiers"/> (Stats Id, client key, value) added:
     /// the attribute flats, the flat and percent life and mana (life = (base + per level + 2 × strength + flats) ×
@@ -95,8 +107,10 @@ public static class Poe2CharacterStats
         level = Math.Max(1, level);
         var sums = new Dictionary<string, int>();
         var extra = new Dictionary<uint, int>();
+        bool gemsTakeHighest = false;
         foreach (var (id, key, value) in modifiers ?? [])
         {
+            gemsTakeHighest |= id == GemsHighest && value != 0;   // sent as it is too, as any other
             if (id is BaseStrength or BaseDexterity or BaseIntelligence or AllAttributes or BaseLifeStat or LifePercent or BaseManaStat
                 or ManaPercent or MovementPercentStat or BaseEnergyShieldStat or EnergyShieldPercent)
                 sums[id] = sums.GetValueOrDefault(id) + value;
@@ -112,6 +126,6 @@ public static class Poe2CharacterStats
             * (100 + sums.GetValueOrDefault(ManaPercent)) / 100;
         int energyShield = Math.Max(0, sums.GetValueOrDefault(BaseEnergyShieldStat) * (100 + sums.GetValueOrDefault(EnergyShieldPercent)) / 100);
         return new Sheet(life, mana, strength, dexterity, intelligence, extra.Count == 0 ? null : [.. extra.Select(e => (e.Key, e.Value))],
-            Math.Max(-90, sums.GetValueOrDefault(MovementPercentStat)), energyShield);
+            Math.Max(-90, sums.GetValueOrDefault(MovementPercentStat)), energyShield, gemsTakeHighest);
     }
 }
