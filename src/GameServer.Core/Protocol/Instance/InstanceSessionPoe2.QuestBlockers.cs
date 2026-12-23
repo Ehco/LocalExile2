@@ -34,9 +34,10 @@ public sealed partial class InstanceSessionPoe2
         return false;
     }
 
-    // The caravan's scene, before the player is created (the client reads it when it adds the local player): only the
-    // Hooded One's reveal, for which it lowers the side ramp, and only while the ramp's blockers leave the way open. Any
-    // other scene keeps that ramp up, as no scene at all does. 1.0's message; 0.5.5's was not read.
+    // The caravan's scene for the client's next look at it, when a quest flag changes in the town (live, build 27491293:
+    // this message alone leaves the ramp up on entering). The scene it enters in is 0x1e's, Poe2Travel.EntryScene, by the
+    // same rule: only the Hooded One's reveal, for which it lowers the side ramp, and only while the ramp's blockers leave
+    // the way open. Any other scene keeps that ramp up, as no scene at all does. 1.0's message; 0.5.5's was not read.
     private IEnumerable<byte[]> TownSceneMessages()
     {
         if (Poe2Build.Is100 && LaterActsTravel && _area is { } here && here.Id == Poe2Travel.Current?.Town

@@ -490,7 +490,7 @@
     "suite": "Gateway",
     "needs": [],
     "done": true,
-    "proof": "PoE2 1.0 · LaterActsPoe2TestsCaravan passed in the offline Gateway suite: both ramps walked before and after A2PerennialKingSlain, with CaravanStopping and with Visited-G3_1, the council ramp always leading to the parked stop, the side ramp open only for the Hooded One's reveal, the stop kept on every return, and nothing held with later acts off. RealWorldPoe2TestsCaravan passed on the generated town (build 27491293, seeds 1 and 2). No live client."
+    "proof": "PoE2 1.0 · LaterActsPoe2TestsCaravan passed in the offline Gateway suite: both ramps walked before and after A2PerennialKingSlain, with CaravanStopping and with Visited-G3_1, the council ramp always leading to the parked stop, the side ramp open only for the Hooded One's reveal, the stop kept on every return, and nothing held with later acts off. RealWorldPoe2TestsCaravan passed on the generated town (build 27491293, seeds 1 and 2). Live client on build 27491293, seed 1, later NPCs off: the ramp up and closed before the kill and after Visited-G3_1, lowered and walked down to the shrine at (379, 767) in between."
   },
   {
     "id": "WORLD-07",

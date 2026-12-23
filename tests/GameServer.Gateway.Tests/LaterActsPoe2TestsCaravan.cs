@@ -179,6 +179,22 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         Assert.Equal(open && Poe2Build.Is100, RampLowered(caravan.Entry));   // 0.5.5's message was not read
     }
 
+    // The scene of the 0x1e sent for an area: on 1.0 the client lowers the ramp by it on entering (seen live), and by the
+    // message above only at the next flag change.
+    byte SceneOf(string area, params string[] flags) => Program.Poe2AreaInstance(Hash(area), 1, 5, flags, _types).MiniQuestState;
+
+    [Theory]
+    [MemberData(nameof(Times))]
+    public void The_town_is_entered_in_the_reveals_scene_only_while_the_side_ramp_is_open(string[] flags, bool open)
+    {
+        Assert.Equal(open && Poe2Build.Is100 ? 13 : 0, SceneOf("G2_town", flags));
+        // Any other area, and its own seed, instance and hash, are what they were.
+        Assert.Equal(new AreaInstancePoe2(5, Hash("G2_1"), 1, 0), Program.Poe2AreaInstance(Hash("G2_1"), 1, 5, flags, _types));
+        Assert.Equal(new AreaInstancePoe2(5, Hash("G1_town"), 1, 0), Program.Poe2AreaInstance(Hash("G1_town"), 1, 5, flags, _types));
+        // Both messages name the same scene.
+        Assert.Equal(SceneOf("G2_town", flags) == Poe2Travel.RevealScene, RampLowered(Enter(null, flags).Entry));
+    }
+
     [Fact]
     public void The_scene_comes_before_the_player_and_the_blockers_are_never_sent()
     {
@@ -230,9 +246,11 @@ public class LaterActsPoe2TestsCaravan : IDisposable
         var older = Program.Poe2HeldBlockers("test", Town.Hash, objects, new Dictionary<string, Poe2ServerObjects.ObjectType>());
         Assert.Empty(older);
         Assert.False(Poe2Travel.SideRampOpen(older, new HashSet<string> { Slain }));
+        Assert.Equal(0, Program.Poe2AreaInstance(Town.Hash, 1, 5, [Slain], new Dictionary<string, Poe2ServerObjects.ObjectType>()).MiniQuestState);
 
         Poe2Travel.Enabled = false;
         Assert.Empty(Program.Poe2HeldBlockers("test", Town.Hash, objects, _types));
+        Assert.Equal(0, SceneOf("G2_town", Slain));
         Poe2Travel.Enabled = true;
         // An Act 1 area holds none, whatever its level has.
         Assert.Empty(Program.Poe2HeldBlockers("test", Hash("G1_town"), objects, _types));

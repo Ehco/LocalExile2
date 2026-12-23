@@ -61,6 +61,13 @@ partial class Program
         return [.. exits, exit];
     }
 
+    /// <summary>S→C 0x1e: the area the client generates, in the scene the character's flags call for
+    /// (<see cref="Poe2Travel.EntryScene"/>: the caravan with its side ramp lowered).</summary>
+    internal static AreaInstancePoe2 Poe2AreaInstance(ushort hash, uint seed, ulong instance, IEnumerable<string> flags,
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types) =>
+        new(InstanceId: (uint)instance, AreaHash: hash, Seed: seed, Level: 0,
+            MiniQuestState: Poe2Travel.EntryScene(Poe2Areas.ByHash(hash), types, flags.ToHashSet(StringComparer.Ordinal)));
+
     /// <summary>The quest blockers of an area past Act 1 that the client makes itself (the caravan's side ramp): held by the
     /// session, never sent (<see cref="Poe2QuestBlocking.Held"/>). None without Game_POE2_LATER_ACTS=1 or with
     /// Game_POE2_QUEST_BLOCKERS=0.</summary>

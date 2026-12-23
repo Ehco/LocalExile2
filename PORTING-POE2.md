@@ -9131,20 +9131,27 @@ vendors: each buy window opens on its own shop (the `0xaf` row) and tab kind (Ro
 the council ramp, with the connection's exit index instead of 0; the side ramp as below. The Act 2–4 packs' skills and
 emerges.
 
-**The caravan's side ramp on 1.0 (build 27491293, static, not seen live).** Three blockers of object_size 10 stand at
+**The caravan's side ramp on 1.0 (build 27491293, static, then seen live on 2026-12-24).** Three blockers of object_size 10 stand at
 (386, 351), across the whole 9-cell ramp: CaravanBlocker (`block_quest_flag = CaravanStopping`), CaravanBlocker2
 (`unblock_quest_flag = A2PerennialKingSlain`) and CaravanUnblocker (`block_quest_flag_all = Visited-G3_1`). Their
 BaseEvents is `no_serialise` without `server_only`, so the client makes them itself. The ramp is therefore open only from
 A2PerennialKingSlain until Visited-G3_1, and on the generated floor (seeds 1 and 2) it is the only way from the deck to
 HoodedMentorReveal at (378, 800). MiniQuestStates row 13, "Sin Reveal", starts and ends with the same two flags; its scene
 `2_town/master_Worship.tsi` is what makes the client lower `globals.ramp1` (`0x141817160`: the scene's name contains
-"worship"). The client reads the row from session `+0x2328`, which S→C `0x134` (wire `0x146`) sets.
+"worship"). The client looks at two copies of the row. On entering, the caravan's view (`0x141815240`) reads the area's
+`+0x690`, which is a byte of the area message `0x1e` (message `+0x29`, after the level). When a quest flag changes in the
+town, `0x141815470` reads session `+0x2328`, which S→C `0x134` (wire `0x146`) sets.
 
 Moving the way out to the side ramp was wrong in both states: while the ramp is open, everyone on the way to the Hooded
 One came within the exit's reach and left for the parked stop; once it closed again, nobody could come near the exit. The
 way out now stays at the council ramp. `quest_objects.py` writes the three types with `"clientMade"`; the Gateway holds
-them on its own walk, never sends them, and sends the reveal's scene on entering while they leave the ramp open. An older
-`quest-objects.json` has none of them: the exit is the same, the ramp is not held and no scene is sent.
+them on its own walk, never sends them, and while they leave the ramp open names the reveal's scene in `0x1e` and in
+`0x134`. An older `quest-objects.json` has none of them: the exit is the same, the ramp is not held and no scene is sent.
+
+Live, seed 1, with `Game_POE2_LATER_OBJECTS=0`: with `0x134` alone the ramp stayed up while the player walked through it.
+With the row in `0x1e` it lies down on the sand, with the paved way to the shrine, and the player walked from the deck
+(386, 318) to (379, 767) and was not taken anywhere. Before the king's death and after `Visited-G3_1` it stands up, and
+the client and the server both stop at y 340. On `main` the player on the open ramp was sent to G2_1.
 
 ## Wave 105 — the endgame: the hub, the map device, waystones and an Atlas (2026-11-30)
 

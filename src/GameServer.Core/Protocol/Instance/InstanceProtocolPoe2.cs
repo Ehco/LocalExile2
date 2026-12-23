@@ -84,8 +84,9 @@ public static class InstanceProtocolPoe2
 
     /// <summary>S→C 0x134 (1.0 wire 0x146, class 0x143ac7148, read 0x142545cc0, instance dispatcher case 0x14250bec8): u8
     /// route, u8 bool (+0x2305), u32 (+0x2970, or a callback once in the world), u8 MiniQuestStates row (+0x2328), the scene
-    /// a town stands in. What the first two are was not found: both are sent as the 0 they start at, before the world is
-    /// entered, so only the scene changes.</summary>
+    /// a town stands in from its next change on. What the first two are was not found: both are sent as the 0 they start at,
+    /// before the world is entered, so only the scene changes. The client reads this row when a quest flag changes in the
+    /// town (0x141815470), not on entering: that scene is 0x1e's (<see cref="AreaInstancePoe2"/>), and both must agree.</summary>
     public const ushort TownSceneId = 0x134;
 
     public static byte[] TownScene(byte miniQuestState) =>

@@ -165,8 +165,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
 - Wave 98 (`Game_POE2_MONSTER_MODS=1`): the blue and gold glows, a rare 10 % larger, aura nameplates, fire resistance.
 - Wave 99 (`Game_POE2_LATER_ACTS=1`): the Act 2–4 and interlude towns' NPCs with no crash (then
   `Game_POE2_LATER_OBJECTS=all`, noting any type that crashes); each later vendor's buy window on its own shop; the
-  caravan's door at the council ramp, with the connection's index; the side ramp up and closed before the Perennial
-  King, down and open to the Hooded One after, closed again once G3_1 was visited.
+  caravan's door at the council ramp, with the connection's index; the side ramp (seen live on 1.0: up and closed before
+  the Perennial King, down and open to the Hooded One after, closed again once G3_1 was visited).
 - Wave 100: seed-1 traces of `G2_10_1 1` or `MapSeepage 1` (priorities), `P3_5 1` or `MapAlpineRidge 1` (FileGroups),
   `MapUberBoss_CopperCitadel 1` against `MapCrypt 1` (no shrine draw), `G4_1_1 1` (ShipPlugin's sub-area).
 - Wave 101 (`Game_POE2_PASSIVE_RULES=1`): `0x3c` byte 5 on set I / II nodes, the node kept on its set, "Weapon Set"

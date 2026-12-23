@@ -187,7 +187,7 @@ partial class Program
 
                 // 0x11 goes in plaintext; everything after it is encrypted, the client's bytes after its opening too.
                 await stream.WriteAsync(InstanceProtocolPoe2.StartEncryption(), closed.Token);
-                await Send(new AreaInstancePoe2(InstanceId: (uint)instance, AreaHash: area, Seed: seed, Level: 0).Encode(),
+                await Send(Poe2AreaInstance(area, seed, instance, ticket.QuestFlags, Poe2QuestObjectTypes.Value).Encode(),
                     $"0x1e area 0x{area:x4} seed {seed} instance {instance}");
 
                 var row = Poe2Classes.Of(ticket.Class);

@@ -106,6 +106,22 @@ public static class Poe2Travel
     public static bool SideRampOpen(IReadOnlyList<Poe2QuestBlocking.Held> blockers, IReadOnlySet<string> flags) =>
         blockers.Count > 0 && !blockers.Any(b => Poe2QuestBlocking.Blocks(b.Keys, flags));
 
+    /// <summary>The scene the client enters an area in (S→C 0x1e's <see cref="Protocol.Instance.AreaInstancePoe2.MiniQuestState"/>):
+    /// <see cref="RevealScene"/> in the caravan town while its side ramp is open, else 0. 0x1e goes out before the level is
+    /// generated, so this takes the ramp's blockers from their types (<paramref name="types"/>, quest-objects.json) instead
+    /// of the placed objects; the town has one of each. 1.0 only: 0.5.5's field was not read.</summary>
+    public static byte EntryScene(Poe2Areas.Area? area, IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types,
+        IReadOnlySet<string> flags)
+    {
+        if (!Protocol.Poe2Build.Is100 || !Enabled || !Poe2QuestBlocking.Enabled || area is null || area.Id != Current?.Town) return 0;
+        var ramp = types.Values.Where(t => t is { ClientMade: true, Blocking: not null } && t.Id.StartsWith(TownObjects, StringComparison.OrdinalIgnoreCase))
+            .Select(t => new Poe2QuestBlocking.Held(t.Id, 0, 0, t.Blocking!)).ToList();
+        return SideRampOpen(ramp, flags) ? RevealScene : (byte)0;
+    }
+
+    // The caravan town's own objects.
+    const string TownObjects = "Metadata/Terrain/Gallows/Act2/2_town/Objects/";
+
     /// <summary>One of the caravan's ExitTransition objects: its connection index, the object, and whether it stands at
     /// the side ramp (else the council ramp).</summary>
     public sealed record CaravanDoor(int Index, string Destination, Poe2Areas.PlacedObject Door, bool Side);
