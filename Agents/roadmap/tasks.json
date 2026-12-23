@@ -389,8 +389,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · RealWorldPoe2Tests.Walk_from_camp_through_Clearfell_to_the_Tree_of_Souls_and_back passed for wild seeds 1, 2 and 1234567890 with the private Steam build 27491293 stage."
   },
   {
     "id": "WORLD-02",
