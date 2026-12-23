@@ -258,6 +258,11 @@ These are server checks. Separate live checks on Steam build 27491293 covered lo
 Clearfell Encampment, movement and sword combat.
 The full route and quest progression still need live verification.
 
+Walking into a generated hub exit requires endgame travel to be enabled for the session and the same
+access check as `/atlas hub`. `EndgamePoe2Tests` covers loaded quest flags and the development override.
+QUEST-10 remains open. Verify the earned flag before the first hub entry with the override off, since
+entering the hub can itself add flags that allow return visits. Then check access after reconnecting.
+
 ## Before a playable release
 
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
