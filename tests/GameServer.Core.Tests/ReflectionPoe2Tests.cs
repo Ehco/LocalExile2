@@ -99,7 +99,8 @@ public class ReflectionPoe2Tests : IDisposable
     public void Dispose() => Poe2Uniques.Current = _previous;
 
     static InstanceSessionPoe2 Enter(bool unique = true, bool attack = true, bool cyclone = false, Poe2Gems.Gem? copied = null,
-        int targetX = 214, uint mana = 40, int life = 1000, Poe2Gems? table = null, int[]? gems = null)
+        int targetX = 214, uint mana = 40, int life = 1000, Poe2Gems? table = null, int[]? gems = null,
+        Func<int, int, bool>? walkable = null)
     {
         var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, ItemLevel: 90);
         if (unique) sword = sword with
@@ -114,7 +115,7 @@ public class ReflectionPoe2Tests : IDisposable
         var target = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(targetX, 200, (uint)life, MonsterObjectPoe2.BaseComponents));
         var session = new InstanceSessionPoe2(player, monsters: [target], random: new Random(1), gems: gems, gemTable: table,
-            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant]);
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant], walkable: walkable);
         if (copied is not null) session.PlayerClips = SwordClips;
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
@@ -403,18 +404,22 @@ public class ReflectionPoe2Tests : IDisposable
     [Theory]
     [InlineData("dead", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
     [InlineData("gone", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("out of reach", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("behind the wall", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
     [InlineData("dead", 800, "0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11", "970 finish")]
     [InlineData("gone", 800, "0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11", "970 finish")]
     public void The_copys_Cyclone_ends_with_the_stroke_after_its_target_is_lost_but_not_before_its_minimum(string how, int at, string before, string after)
     {
-        var session = Enter(cyclone: true, life: 100_000);
+        // A wall south of the line between the copy at 209, 200 and its target.
+        var session = Enter(cyclone: true, life: 100_000, walkable: (x, y) => x != 212 || y is < 201 or > 206);
         uint actor = Summon(session);
         Assert.Equal(before, Play(session, actor, 0, at));
         double now = SwingAt + at / 1000.0;
         if (how == "dead") Assert.NotEmpty(session.DamageMonsterQuietly(0, 200_000, now).ToList());
-        else session.MonsterWalkOf(0).Place((260, 200), now);
+        else session.MonsterWalkOf(0).Place(how switch { "gone" => (260, 200), "out of reach" => (235, 200), _ => (214, 204) }, now);
         int life = session.MonsterLife(0);
-        Assert.Equal(after, Play(session, actor, at + 1, 2000));
+        // It walks to a target it still sees and starts again there.
+        Assert.Equal(after, Play(session, actor, at + 1, how is "dead" or "gone" ? 2000 : 760));
         Assert.Equal(life, session.MonsterLife(0));
     }
 
@@ -434,8 +439,8 @@ public class ReflectionPoe2Tests : IDisposable
         var dismissed = how == "swap" ? session.Handle(Swap, now) : session.Tick(now + 0.001);
         AssertSingleFinish(dismissed, actor);
         Assert.NotEqual(actor, session.ReflectionId);
-        // The next copy needs 0.81 s before it acts.
-        Assert.Equal("", Play(session, actor, at + 2, at + 700));
+        // The next copy rises before it acts: 0.81 s with its entrance on 1.0, less on 0.5.5.
+        Assert.Equal("", Play(session, actor, at + 2, at + (int)(1000 * InstanceSessionPoe2.MinionRiseSeconds) - 5));
         Assert.Equal(life, session.MonsterLife(0));
         Assert.True(session.PlayerMana >= mana);
     }
