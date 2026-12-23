@@ -77,6 +77,18 @@ first. When that table lacks the core, the server can use the effects and jewell
 to fill a compatible empty augment socket. Only the full crafting table records whether a core fits unique items,
 so the fallback excludes uniques. Both paths reject Bejewelled bases.
 
+Build 27491293 has 95 essences with 180 class rows. A row with a text of its own is a special effect, not a guaranteed
+modifier, and the server refuses it before anything changes, even when the row names a modifier:
+
+| Essence | Eligible targets | Effect | Server |
+|---|---|---|---|
+| `CurrencyCorruptedEssenceDelirium` | rare body armours | Allocates a random notable passive; its modifier has the value 0 in the data | refused: which passives can come is not known |
+| `CurrencyCorruptedEssenceAbyss` | rare items of its 29 classes | Mark of the Abyssal Lord, a prefix or suffix for desecration to replace | refused: the server has no such desecration step |
+| `CurrencyPerfectEssenceAttribute` (no text) | rare amulets | 7–10% increased strength, dexterity or intelligence | removes a modifier and adds one of the three |
+
+The last one needs a `mods.json` written by the current `mods.py`: earlier ones lack its three modifiers, and the essence
+is refused. Where several modifiers of a row fit an item, each is as likely. That is the server's choice, not a confirmed rule.
+
 A loopback check ran Auth and Gateway as separate processes with a disposable SQLite database and a local password
 account. It verified login, character selection, movement and all 134 inventory grids. The harness moved seven scrolls
 from (0,0) to (3,2) and verified the position by reconnecting. Camp and Clearfell both passed using simulated input.
