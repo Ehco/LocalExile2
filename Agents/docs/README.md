@@ -9,3 +9,4 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 - [Act 1 bosses](poe2-act1-bosses.md) and [monster skills](poe2-monster-skill-delivery.md)
 - [Hit timing on build 26744644](poe2-hit-latency.md)
 - [PoE2 implementation history](../../PORTING-POE2.md) and [historical switch reference](../../HANDOFF-POE2.md)
+- [Dodge roll distance](poe2-dodge-roll-distance.md)

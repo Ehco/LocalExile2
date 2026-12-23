@@ -67,10 +67,10 @@ public sealed partial class InstanceSessionPoe2
 
     // The client's distance (0x141ab6890): the travel distance × √(1 + movement_velocity_+permyriad / 10000), cut to an
     // int (cvttss2si), with the sprint's increase when the server sent it; at least 10 cells (0x141b9ba60).
-    private double RollDistance()
+    private double RollDistance(int travel)
     {
         int permyriad = MovementPermyriad + (_sprinting ? SprintMovementPercent * 100 : 0);
-        int distance = (int)(float)(DodgeRollBaseTravelDistance * Math.Sqrt(Math.Max(0, 1 + permyriad / 10000.0)));
+        int distance = (int)(MathF.Sqrt(Math.Max(0, permyriad / 10000f + 1)) * travel);
         return Math.Max(distance, DodgeRollMinimumDistance);
     }
 
@@ -97,7 +97,8 @@ public sealed partial class InstanceSessionPoe2
             : _actionFacing;
         double length = Math.Sqrt(way.X * way.X + way.Y * way.Y);
         IReadOnlyList<(int X, int Y)> path = [from];
-        double distance = RollDistance();
+        var (baseTravel, travel) = RollTravel(from, now);
+        double distance = RollDistance(travel);
         if (length > 0)
         {
             path = RollPath(from, (way.X / length, way.Y / length), distance);
@@ -107,7 +108,8 @@ public sealed partial class InstanceSessionPoe2
             Walk.Walking && EightWay(walk.X, walk.Y) ? walk : null, path);
         Walk.SetCell(from.X, from.Y, now);
         Walk.PauseUntil(_roll.End);
-        return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags)];
+        _rolledAt = now;
+        return [.. RollRecord(baseTravel, travel), InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, target.X, target.Y, use.SkillId, use.Flags)];
     }
 
     // The way a roll goes: the client's own path search (0x141edeb10) from the player to the cell the distance ends at,

@@ -235,7 +235,8 @@ public sealed partial class InstanceSessionPoe2
             Poe2StartingSkills.WeaponGrantedSkillId };
         return
         [
-            .. starting,
+            // The roll does not depend on the hands: its record stays as it was last sent (InstanceSessionPoe2.DodgeDistance.cs).
+            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : s),
             .. reflection is not null ? new[] { reflection } : [],
             .. (_player.Skills ?? []).Where(s => !startingIds.Contains(s.Id))
                 .Select(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId ? GemSkill(s.Id, hand) ?? s with { Stats = hand.Stats, Source = hand.Source } : s),
