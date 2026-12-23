@@ -129,6 +129,15 @@ public sealed class Poe2Gems
             var thresholds = Experience is { Count: > 0 } own ? own : RegularExperience;
             return thresholds[Math.Clamp(level, 1, thresholds.Count) - 1];
         }
+
+        /// <summary>The level of this gem's item from its SkillGem i32, the inverse of <see cref="ItemExperience"/>: a
+        /// support's own value, else the highest level whose threshold it reaches; at least 1.</summary>
+        public int ItemLevel(int itemValue)
+        {
+            if (GemType == 1 || (GemType < 0 && Kind == SupportKind)) return Math.Max(1, itemValue);
+            var thresholds = Experience is { Count: > 0 } own ? own : RegularExperience;
+            return Math.Max(1, thresholds.Count(t => t <= itemValue));
+        }
     }
 
     /// <summary>ItemExperiencePerLevel Experience for levels 1–20 of ItemExperienceTypes row 0 "PoE2GemProgressionRegular"

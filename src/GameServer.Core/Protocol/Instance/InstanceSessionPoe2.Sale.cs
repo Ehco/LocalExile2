@@ -22,7 +22,7 @@ public sealed partial class InstanceSessionPoe2
     public int SaleGold { get { lock (_lock) return SaleTotal(); } }
 
     private int SaleTotal() => _saleDisenchant ? 0 : _saleMine?.Items.Sum(e =>
-        _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is { } type ? Poe2Shops.SellPrice(e.Item, type, _modTable) : 0) ?? 0;
+        _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash) is { } type ? SellPrice(e.Item, type) : 0) ?? 0;
 
     // Una's "Disenchant Items" (wave 71): the offer is paid in shards (Poe2Shops.Disenchant), not gold.
     private bool _saleDisenchant;
@@ -37,7 +37,7 @@ public sealed partial class InstanceSessionPoe2
 
     private bool CanSell(Item item, Poe2Items.ItemType type) =>
         _saleDisenchant ? Poe2Shops.Disenchant(item) is { ShardId: { } id, Count: > 0 } && _itemTypes.ContainsKey(id)
-            : Poe2Shops.SellPrice(item, type, _modTable) > 0;
+            : SellPrice(item, type) > 0;
 
     // Each sale's offers get new inventory ids (a sale after an accepted one in the same window is a new trade).
     private uint _saleCount;
