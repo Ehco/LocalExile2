@@ -909,6 +909,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
             sent.AddRange(PickupTick(now));
             sent.AddRange(TalkTick(now));
+            sent.AddRange(DelayedFlagTick(now));   // a talk script's Delay: the roots open 8 s into Una's song
             sent.AddRange(WaypointTick(now));
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));

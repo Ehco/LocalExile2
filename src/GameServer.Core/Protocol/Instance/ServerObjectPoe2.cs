@@ -370,7 +370,8 @@ public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
 /// <param name="Category">The NPCTalkCategory Id: Gossip, Quests, QuestReward, BuyItems, SellItems, Music ...</param>
 /// <param name="Start">The flags set when the option is picked (QuestFlags1, PoE1's QuestFlag4).</param>
 /// <param name="Finish">The flag set once its talk has been heard (Continue; QuestFlag2, PoE1's QuestFlag5), or null.</param>
-/// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag (its delay is ignored),
+/// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag, inside a <c>Delay( seconds, { ... } )</c>
+/// that much later (<see cref="DelayedFlags"/>),
 /// <c>triggerer.FinishNPCChat()</c> ends the dialogue: at once, or after the talk when it is voiced
 /// (<see cref="TalksBeforeFinishing"/>).</param>
 /// <param name="Offer">A QuestReward option's QuestRewardOffers Id (NPCTalk QuestRewardOffersKey: Una's "UnaLute", the
@@ -398,9 +399,43 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     public bool Available(IReadOnlySet<string> questFlags) =>
         (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains);
 
-    /// <summary>The flags the Script sets with SetQuestFlag(flag).</summary>
-    public IReadOnlyList<string> ScriptFlags =>
-        [.. Regex.Matches(Script ?? "", @"SetQuestFlag\(\s*([\w\-]+)\s*\)").Select(m => m.Groups[1].Value)];
+    /// <summary>The flags the Script sets with SetQuestFlag(flag) as it runs: not the ones inside a Delay
+    /// (<see cref="DelayedFlags"/>).</summary>
+    public IReadOnlyList<string> ScriptFlags => [.. FlagsOf(Script ?? "").Where(f => f.Seconds is null).Select(f => f.Flag)];
+
+    /// <summary>The flags the Script sets inside a <c>Delay( seconds, { ... } )</c>, and how long after it runs: the Grim
+    /// Tangle Una's "Fey Spirits" (NPCTalk 163 of build 27491293) sets GrimTangleRootsUnblocked 8 seconds into her song.
+    /// 9 rows of the table have one. A Delay inside a Delay counts from the outer one's end.</summary>
+    public IReadOnlyList<(double Seconds, string Flag)> DelayedFlags =>
+        [.. FlagsOf(Script ?? "").Where(f => f.Seconds is not null && f.Flag != NeverSet).Select(f => (f.Seconds!.Value, f.Flag))];
+
+    // The SetQuestFlag calls of a script in order, each with the seconds of the Delay blocks it stands in (null: in none).
+    static IEnumerable<(double? Seconds, string Flag)> FlagsOf(string script, double? after = null)
+    {
+        for (int at = 0; ;)
+        {
+            var call = Regex.Match(script[at..], @"SetQuestFlag\(\s*(?<flag>[\w\-]+)\s*\)|\bDelay\(\s*(?<seconds>\d+(\.\d+)?)\s*,\s*\{");
+            if (!call.Success) yield break;
+            at += call.Index + call.Length;
+            if (call.Groups["flag"].Success)
+            {
+                yield return (after, call.Groups["flag"].Value);
+                continue;
+            }
+            int end = at;
+            for (int depth = 1; end < script.Length; end++)
+                if (script[end] == '{') depth++;
+                else if (script[end] == '}' && --depth == 0) break;
+            double seconds = double.Parse(call.Groups["seconds"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var inner in FlagsOf(script[at..end], (after ?? 0) + seconds)) yield return inner;
+            at = end;
+        }
+    }
+
+    /// <summary>Whether the player has picked the option and is not offered it again: a flag it sets is one that excludes
+    /// it. What its Delay had still to set is then due.</summary>
+    public bool Spent(IReadOnlySet<string> questFlags) =>
+        (Excludes ?? []).Any(f => questFlags.Contains(f) && (StartFlags.Contains(f) || FinishFlags.Contains(f)));
 
     /// <summary>The shared states the Script sets on the NPC itself, in order: <c>SetStateTo( state, value )</c> with no
     /// object or with <c>this.</c> (Finn in the Hunting Grounds: <c>SetStateTo(depart, 1)</c>, whose client

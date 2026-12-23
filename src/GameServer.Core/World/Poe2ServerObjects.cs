@@ -169,7 +169,7 @@ public static class Poe2ServerObjects
     /// (<see cref="Poe2QuestTriggers.DirtyScript"/>): each such option's start, script and finish flags.</summary>
     public static IReadOnlySet<string> DirtyFlagsOf(IEnumerable<NpcTalk>? talk) =>
         (talk ?? []).Where(t => Poe2QuestTriggers.DirtyScript(t.Script))
-            .SelectMany(t => t.StartFlags.Concat(t.FinishFlags)).ToHashSet(StringComparer.Ordinal);
+            .SelectMany(t => t.StartFlags.Concat(t.DelayedFlags.Select(d => d.Flag)).Concat(t.FinishFlags)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
     /// sets them for the player's flags); one note per type left out. A monster-shaped NPC (<see cref="ObjectType.Monster"/>)

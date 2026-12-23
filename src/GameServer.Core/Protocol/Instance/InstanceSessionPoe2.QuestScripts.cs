@@ -46,6 +46,9 @@ public sealed partial class InstanceSessionPoe2
     // AreaTransitionTo(area) sends the player there when QuestTravel is on (0x2f1, arriving by the area's waypoint).
     private IEnumerable<byte[]> RunTalkScript(NpcTalk talk, int npc)
     {
+        // The flags of its Delay blocks wait for the session clock; one already waited for keeps its time.
+        foreach (var (seconds, flag) in talk.DelayedFlags)
+            if (!_questFlags.Contains(flag) && !_delayedFlags.Any(d => d.Flag == flag)) _delayedFlags.Add((observationTime + seconds, flag));
         foreach (var m in SetOwnStates(talk, npc)) yield return m;
         bool changed = false;
         foreach (string area in Poe2QuestTriggers.EnabledWaypoints(talk.Script))
@@ -62,6 +65,28 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceProtocolPoe2.ChangeArea(_quests.Waypoints[bit].Hash);
         }
         foreach (var m in DeliverBenchTools(talk)) yield return m;   // waves 102, 106: Renly takes the smithing tools back
+    }
+
+    // The flags the scripts' Delay blocks have still to set, and when.
+    private readonly List<(double At, string Flag)> _delayedFlags = [];
+
+    private IEnumerable<byte[]> DelayedFlagTick(double now)
+    {
+        var due = _delayedFlags.Where(d => now >= d.At).Select(d => d.Flag).ToList();
+        if (due.Count == 0) return [];
+        _delayedFlags.RemoveAll(d => due.Contains(d.Flag));
+        return SetQuestFlags(due);
+    }
+
+    // On entering: a player that left (or was cut off) during a Delay did not get its flags, and an option that closes
+    // itself cannot be picked again, so the roots would stay shut for good. They are set now.
+    private void SetOverdueFlags(IReadOnlyList<ServerObjectPoe2>? objects)
+    {
+        var due = (objects ?? []).SelectMany(o => o.Talks.Values).Where(t => t.DelayedFlags.Count > 0 && t.Spent(_questFlags))
+            .SelectMany(t => t.DelayedFlags.Select(d => d.Flag)).Where(f => !_questFlags.Contains(f)).ToList();
+        if (due.Count == 0) return;
+        _questFlags.UnionWith(due);
+        _onQuestFlags?.Invoke([.. _questFlags]);
     }
 
     // SetStateTo( state, value ) on the NPC itself (NpcTalk.OwnStates): the state changes on the server's object and
