@@ -376,6 +376,7 @@ public sealed partial class InstanceSessionPoe2
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
         // A sceptre's Spirit moves the pool (wave 70): the pool's total and reservation as the persistent skills send them.
         if (spiritBefore != SpiritMaximumUnlocked()) yield return SpiritMessage();
+        _nextPersistentCheck = 0;   // the active skills against the new pool and costs on the next frame (PersistentTick)
     }
 
     // The Spirit pool as SpiritMaximum computes it, for callers that already hold the lock.
