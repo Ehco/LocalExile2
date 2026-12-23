@@ -1800,8 +1800,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · Gateway EndgamePoe2Tests.A_lost_reply_retries_once_and_reloads_the_same_Atlas passed for failures before and after commit. A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect verified character isolation and recovery on a disposable save."
   },
   {
     "id": "ATLAS-05",
