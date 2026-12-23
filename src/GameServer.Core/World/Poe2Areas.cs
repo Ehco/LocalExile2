@@ -135,8 +135,10 @@ public static class Poe2Areas
     const int ArrivalMarkerReach = 30;
 
     /// <summary>A placed object; <paramref name="Height"/> is its room line's fixed height (world z, negative is up), null
-    /// for none or unknown (a capture does not record it: <see cref="WithHeights"/>).</summary>
-    public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null);
+    /// for none or unknown (a capture does not record it: <see cref="WithHeights"/>); <paramref name="Placement"/> tells
+    /// a boss from the others of its variety in the area (<see cref="Poe2Bosses.Place"/>), null for everything else.</summary>
+    public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null,
+        string? Placement = null);
 
     /// <summary>The objects with the fixed heights of <paramref name="generated"/> (the level generated at the same seed):
     /// each object takes the height of the generated one of its type at its cell. A walk-map capture records no height,

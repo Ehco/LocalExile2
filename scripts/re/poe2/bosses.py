@@ -5,7 +5,7 @@
 - The bosses: the MonsterVarieties rows of WorldAreas Bosses_MonsterVarietiesKeys in every area that is not a map
   (the acts, the interludes, the trials, the pinnacle and league arenas: 69 areas on build 26744644), plus
   EXTRA_VARIETIES (the varieties a fight hands over to: Count Geonor's wolf form, Jamanra's second stage ...).
-- Per boss: Id, row, Name, the areas (WorldAreas Id, AreaLevel), "killFlag" (MonsterVarieties Questflag's QuestFlags
+- Per boss: Id, row, Name, the areas (WorldAreas Id, AreaLevel; repeated as the row repeats the boss), "killFlag" (MonsterVarieties Questflag's QuestFlags
   Id: the flag its death sets), "bar" (MonsterVarieties BossHealthBar), the multipliers, and its skills.
 - Per skill (each GrantedEffects entry): the GrantedEffects row and Id, its ActiveSkills Id ("melee",
   "geometry_attack", "monster_projectile_spell" ...), CastTime, the Animation key, its rows by level as
@@ -58,6 +58,24 @@ EXTRA_VARIETIES = {
     "Metadata/Monsters/VoodooKing/VoodooKingBoss2": "G1_12",
     "Metadata/Monsters/VoodooKing/VoodooKingBoss3": "G1_12",
 }
+
+
+def boss_areas(areas, by_id, with_maps=True):
+    """The areas of each boss (by its MonsterVarieties row), an area as often as its row names the boss: the Red Vale's
+    names the Rust King three times, one for each of its three encounters, and the server places as many."""
+    found = {}
+    for a in areas:
+        if a["IsMapArea"] and not with_maps:
+            continue
+        for b in a["Bosses_MonsterVarietiesKeys"] or []:
+            found.setdefault(b, []).append({"area": a["Id"], "level": a["AreaLevel"]})
+    area_by_id = {a["Id"]: a for a in areas}
+    for vid, area in EXTRA_VARIETIES.items():
+        if vid in by_id and area in area_by_id:
+            entry = {"area": area, "level": area_by_id[area]["AreaLevel"]}
+            if entry not in found.setdefault(by_id[vid], []):
+                found[by_id[vid]].append(entry)
+    return found
 
 
 def ot_text(path):
@@ -166,26 +184,11 @@ def main():
         return out
 
     # Map areas' bosses too (B3's map bosses look their moves up here; wave 78), unless POE2_BOSSES_MAPS=0.
-    with_maps = os.environ.get("POE2_BOSSES_MAPS", "1") != "0"
-    found = {}
-    for a in areas:
-        if a["IsMapArea"] and not with_maps:
-            continue
-        for b in a["Bosses_MonsterVarietiesKeys"] or []:
-            found.setdefault(b, []).append({"area": a["Id"], "level": a["AreaLevel"]})
-    for vid, area in EXTRA_VARIETIES.items():
-        if vid in by_id and area in area_by_id:
-            entry = {"area": area, "level": area_by_id[area]["AreaLevel"]}
-            if entry not in found.setdefault(by_id[vid], []):
-                found[by_id[vid]].append(entry)
+    found = boss_areas(areas, by_id, with_maps=os.environ.get("POE2_BOSSES_MAPS", "1") != "0")
     bosses = []
     for row in sorted(found):
         v = varieties[row]
-        seen = []
-        for a in found[row]:
-            if a not in seen:
-                seen.append(a)
-        bosses.append({"id": v["Id"], "row": row, "name": v["Name"], "areas": seen,
+        bosses.append({"id": v["Id"], "row": row, "name": v["Name"], "areas": found[row],
                        "killFlag": flags[v["Questflag"]]["Id"] if v["Questflag"] is not None else None,
                        "bar": bool(v["BossHealthBar"]), "lifeMultiplier": v["LifeMultiplier"],
                        "damageMultiplier": v["DamageMultiplier"],

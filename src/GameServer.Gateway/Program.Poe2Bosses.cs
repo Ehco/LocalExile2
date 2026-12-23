@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -18,47 +17,27 @@ partial class Program
     });
 
     // The bosses killed per area instance (Poe2ChestKey's key) while the Gateway runs.
-    static readonly ConcurrentDictionary<string, HashSet<string>> Poe2KilledBosses = new();
+    static readonly Poe2BossKills Poe2KilledBosses = new();
 
     /// <summary>The room point an area's boss stands at (PoE1's Gateway uses the same, Agents/docs/protocol/12-quests.md §6).</summary>
     const string MapBossPoint = "mapboss";
 
-    static bool Poe2BossKilled(string key, string variety) =>
-        Poe2KilledBosses.TryGetValue(key, out var set) && set.Contains(variety);
-
-    static void Poe2BossDied(string remote, string key, string variety)
+    static void Poe2BossDied(string remote, string key, string boss)
     {
-        lock (Poe2KilledBosses) Poe2KilledBosses.GetOrAdd(key, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(variety);
-        Console.WriteLine($"[gateway] {remote} boss {variety.Split('/')[^1]} killed ({key})");
+        Poe2KilledBosses.Add(key, boss);
+        Console.WriteLine($"[gateway] {remote} boss {boss.Split('/')[^1]} killed ({key})");
     }
 
     /// <summary>The area's objects with its bosses added where none of them is placed yet (at the "mapboss" points in
-    /// order, else at a BossRoomMinimapIcon object), skipping the ones killed in this instance.</summary>
+    /// order, else at a BossRoomMinimapIcon object), without the ones killed in this instance.</summary>
     static IReadOnlyList<Poe2Areas.PlacedObject> Poe2BossObjects(string remote, string area, string key,
         IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<GameServer.Data.Terrain.Generation.Poe2RoomPoint> points)
     {
         if (!Poe2Bosses.Enabled) return objects;
-        var bosses = Poe2BossTable.Value.InArea(area);
-        if (bosses.Count == 0) return objects;
-        var spots = new Queue<(int X, int Y, float Angle)>(points.Where(p => p.Name == MapBossPoint).Select(p => (p.X, p.Y, p.Angle)));
-        foreach (var icon in objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal)))
-            spots.Enqueue((icon.X, icon.Y, icon.Rotation));
-        var added = new List<Poe2Areas.PlacedObject>();
-        // A boss WorldAreas lists twice (the Red Vale's three Rust Kings) stands at as many points.
-        foreach (var boss in bosses)
-        {
-            if (Poe2BossKilled(key, boss.Id)) { Console.WriteLine($"[gateway] {remote} {area}: {boss.Name} already killed in this instance"); continue; }
-            // Placed by the level already (a room line naming the variety).
-            if (objects.Any(o => string.Equals(o.Type, boss.Id, StringComparison.OrdinalIgnoreCase))) continue;
-            if (!spots.TryDequeue(out var spot))
-            {
-                Console.WriteLine($"[gateway] {remote} {area}: no \"{MapBossPoint}\" point for {boss.Name} ({boss.Id}): not placed");
-                continue;
-            }
-            added.Add(new Poe2Areas.PlacedObject(boss.Id, null, null, spot.X, spot.Y, spot.Angle));
-            Console.WriteLine($"[gateway] {remote} {area}: boss {boss.Name} at ({spot.X}, {spot.Y})");
-        }
-        return added.Count == 0 ? objects : [.. objects, .. added];
+        var spots = points.Where(p => p.Name == MapBossPoint).Select(p => (p.X, p.Y, p.Angle))
+            .Concat(objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal)).Select(o => (o.X, o.Y, o.Rotation)));
+        return Poe2BossTable.Value.Place(area, objects, spots, Poe2KilledBosses.In(key),
+            line => Console.WriteLine($"[gateway] {remote} {area}: {line}"));
     }
 
     /// <summary>The monsters with the bosses' skill records (every skill of bosses.json, ids 0x102 on) and, at the end,

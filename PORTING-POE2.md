@@ -10287,7 +10287,9 @@ which component calls it was not traced.
   timer).
 
 **The server's fight** (`InstanceSessionPoe2.Bosses.cs`; numbers ours unless said):
-1. *Placement* (Gateway): each boss of the area's row not killed in this instance, at the next `mapboss` point; unique
+1. *Placement* (Gateway, `Poe2Bosses.Place`): each boss of the area's row at the next `mapboss` point, one the row names
+   several times (the Red Vale's three Rust Kings) at as many, each with an id of its own; the kill is remembered by it
+   for the instance, and the killed one's point stays empty unless another boss had none (a second form). Unique
    (wave 66); its Actor list holds every skill of bosses.json in order (ids `0x102` + k), the first with the melee's
    numbers, so any action names a skill the client knows. A script's `Adds` and `NextVariety` are created as dormant
    monsters at the boss's cell (their types registered on entering, the objects sent when woken).

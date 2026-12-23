@@ -161,6 +161,94 @@ public class BossesAct1Poe2Tests
 
     static readonly string[] BossBase = ["boss_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"];
 
+    // ---- Kills remembered in an area instance --------------------------------------------------------------------------
+
+    // The Red Vale names the Rust King three times, Freythorn both forms of the King in the Mists, "two" two bosses.
+    static readonly Poe2Bosses Placed = Poe2Bosses.Parse("""
+        {"bosses": [
+         {"id":"Metadata/Monsters/RustKing/TheRustKingBoss","row":1,"name":"The Rust King",
+          "areas":[{"area":"G1_5","level":5},{"area":"G1_5","level":5},{"area":"G1_5","level":5}],"bar":true,"skills":[]},
+         {"id":"Metadata/Monsters/VoodooKing/VoodooKingBoss2","row":2,"name":"The King in the Mists","areas":[{"area":"G1_12","level":12}],"bar":true,"skills":[]},
+         {"id":"Metadata/Monsters/VoodooKing/VoodooKingBoss3","row":3,"name":"The King in the Mists","areas":[{"area":"G1_12","level":12},{"area":"two","level":1}],"bar":true,"skills":[]},
+         {"id":"Metadata/Monsters/Hags/UrchinHagBoss","row":4,"name":"Beira of the Rotten Pack","areas":[{"area":"two","level":1}],"bar":true,"skills":[]}
+        ]}
+        """);
+
+    static readonly (int X, int Y, float Angle)[] Rooms = [(300, 200, 0f), (600, 250, 1f), (900, 300, 2f)];
+
+    [Fact]
+    public void The_Red_Vale_remembers_each_of_its_three_Rust_Kings_by_itself()
+    {
+        var kills = new Poe2BossKills();
+
+        var (session, kings) = Enter("a");
+        Assert.Equal(Rooms, kings);
+        Kill(session, 1);
+
+        // Back twice: the other two, each in its own room, and none in the middle one.
+        for (int visit = 0; visit < 2; visit++)
+        {
+            (session, kings) = Enter("a");
+            Assert.Equal([Rooms[0], Rooms[2]], kings);
+        }
+        Kill(session, 1);
+        Assert.Equal([Rooms[0]], Enter("a").Kings);
+        Kill(session, 0);
+        Assert.Empty(Enter("a").Kings);
+        // Another instance has its own three.
+        Assert.Equal(Rooms, Enter("b").Kings);
+
+        // An entry as the Gateway makes it: the bosses placed, the monsters made of them and a session that reports kills.
+        (InstanceSessionPoe2 Session, IEnumerable<(int, int, float)> Kings) Enter(string instance)
+        {
+            var variety = new Poe2Monsters.Variety(Act1BossScripts.RustKing, 1, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"],
+                SharedStates: [.. BossBase, "pre_emerge_hidden"], AttackSpeed: 1500, MaximumAttackDistance: 6, MaxAgroRange: 60);
+            var monsters = Poe2Monsters.InArea(Placed.Place("G1_5", [], Rooms, kills.In(instance)),
+                new Dictionary<string, Poe2Monsters.Variety> { [variety.Id] = variety }, 15, [], []);
+            var entered = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+                monsters: monsters, random: new Random(1)) { BossTable = Placed, OnBossKilled = boss => kills.Add(instance, boss) };
+            entered.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            return (entered, monsters.Select(m => (m.Object.GridX, m.Object.GridY, m.Object.Rotation)));
+        }
+
+        void Kill(InstanceSessionPoe2 at, int king)
+        {
+            Damage(at, king, 1_000_000, 0.1);
+            Assert.Equal(0, at.MonsterLife(king));
+            Assert.Contains("TreeOfSoulsRedValeBossSlain", at.QuestFlags);
+        }
+    }
+
+    [Fact]
+    public void A_boss_without_a_spot_takes_a_killed_ones_and_the_others_keep_theirs()
+    {
+        const string First = Act1BossScripts.KingInTheMists, Second = Act1BossScripts.KingInTheMistsTreant;
+
+        // One spot: the second form stands there once the first is dead (left before it fell), until it is killed too. It
+        // dies as the monster the first one hands over to, which has no placement: its variety is remembered.
+        Assert.Equal([(First, 300)], In("G1_12", 1));
+        Assert.Equal([(Second, 300)], In("G1_12", 1, First + "#1"));
+        Assert.Empty(In("G1_12", 1, First + "#1", Second));
+        // A spot for each: the second one stays at its own.
+        Assert.Equal([(Second, 300), (Act1BossScripts.Beira, 600)], In("two", 3));
+        Assert.Equal([(Act1BossScripts.Beira, 600)], In("two", 3, Second + "#1"));
+        // No Rust King moves into a dead one's room.
+        Assert.Equal([(Act1BossScripts.RustKing, 600)], In("G1_5", 2, Act1BossScripts.RustKing + "#1"));
+        // A kill named by the variety leaves out every one.
+        Assert.Empty(In("G1_5", 3, Act1BossScripts.RustKing));
+
+        static IEnumerable<(string, int)> In(string area, int spots, params string[] killed) =>
+            Placed.Place(area, [], Rooms.Take(spots), killed.ToHashSet()).Select(o => (o.Type, o.X));
+    }
+
+    [Fact]
+    public void A_boss_the_level_places_is_not_added_and_uses_no_spot()
+    {
+        Poe2Areas.PlacedObject[] level = [new(Act1BossScripts.KingInTheMistsTreant, null, null, 50, 60, 0)];
+        Assert.Equal([(50, null), (300, Act1BossScripts.Beira + "#1")], Placed.Place("two", level, Rooms, new HashSet<string>()).Select(o => (o.X, o.Placement)));
+        Assert.Same(level, Placed.Place("elsewhere", level, Rooms, new HashSet<string>()));
+    }
+
     [Fact]
     public void Count_Geonor_turns_into_the_Putrid_Wolf_at_a_third_of_his_life_and_its_death_ends_the_fight()
     {

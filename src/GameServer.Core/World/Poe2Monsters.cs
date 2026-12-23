@@ -181,7 +181,7 @@ public static class Poe2Monsters
             IReadOnlyList<GrantedSkillPoe2>? skills = attack is null && ranged is null ? null
                 : [.. new[] { attack, ranged }.OfType<Attack>().Select(Skill)];
             monsters.Add(new(v.Id, v.Row, level, new MonsterObjectPoe2(o.X, o.Y, Life(v, stats), v.Components, o.Rotation,
-                o.Model, SharedStates: v.SharedStates, Skills: skills), v, stats, attack, ranged));
+                o.Model, SharedStates: v.SharedStates, Skills: skills), v, stats, attack, ranged) { Placement = o.Placement });
         }
         return monsters;
     }

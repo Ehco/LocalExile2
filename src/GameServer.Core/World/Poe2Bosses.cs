@@ -134,8 +134,55 @@ public sealed class Poe2Bosses
 
     public Boss? Find(string? varietyId) => varietyId is not null && _byId.TryGetValue(varietyId, out var b) ? b : null;
 
-    /// <summary>The bosses WorldAreas names for an area (its Id), in the file's order.</summary>
+    /// <summary>The bosses WorldAreas names for an area (its Id), in the file's order; one it names several times (the Red
+    /// Vale's three Rust Kings) as often.</summary>
     public IReadOnlyList<Boss> InArea(string area) => _byArea.TryGetValue(area, out var list) ? list : [];
+
+    /// <summary>
+    /// An area's objects with its bosses (<see cref="InArea"/>) added at <paramref name="spots"/> in order, except those the
+    /// level places itself. Each gets an id of its own (<see cref="Poe2Areas.PlacedObject.Placement"/>: its variety and
+    /// which of its listings it is). A boss in <paramref name="killed"/> is left out but keeps its spot, so the others
+    /// stand where they stood before. A boss there was no spot for takes that of another killed one: the King in the
+    /// Mists' second form in the arena's one spot.
+    /// </summary>
+    /// <param name="killed">The bosses killed in this instance as <see cref="InstanceSessionPoe2.OnBossKilled"/> named
+    /// them: by placement, or by variety, which leaves out every one of it.</param>
+    public IReadOnlyList<Poe2Areas.PlacedObject> Place(string area, IReadOnlyList<Poe2Areas.PlacedObject> objects,
+        IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlySet<string> killed, Action<string>? log = null)
+    {
+        var free = new Queue<(int X, int Y, float Angle)>(spots);
+        var left = new List<(string Variety, (int X, int Y, float Angle) Spot)>();
+        var waiting = new List<(Boss Boss, string Placement)>();
+        var listed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var added = new List<Poe2Areas.PlacedObject>();
+        void Add(Boss boss, string placement, (int X, int Y, float Angle) spot)
+        {
+            added.Add(new(boss.Id, null, null, spot.X, spot.Y, spot.Angle, Placement: placement));
+            log?.Invoke($"boss {boss.Name} at ({spot.X}, {spot.Y})");
+        }
+        foreach (var boss in InArea(area))
+        {
+            if (objects.Any(o => string.Equals(o.Type, boss.Id, StringComparison.OrdinalIgnoreCase))) continue;
+            int n = listed[boss.Id] = listed.GetValueOrDefault(boss.Id) + 1;
+            string placement = $"{boss.Id}#{n}";
+            bool hasSpot = free.TryDequeue(out var spot);
+            if (killed.Contains(placement) || killed.Contains(boss.Id))
+            {
+                log?.Invoke($"{boss.Name} already killed in this instance");
+                if (hasSpot) left.Add((boss.Id, spot));
+            }
+            else if (hasSpot) Add(boss, placement, spot);
+            else waiting.Add((boss, placement));
+        }
+        foreach (var (boss, placement) in waiting)
+        {
+            int at = left.FindIndex(l => l.Variety != boss.Id);
+            if (at < 0) { log?.Invoke($"no spot for {boss.Name} ({boss.Id}): not placed"); continue; }
+            Add(boss, placement, left[at].Spot);
+            left.RemoveAt(at);
+        }
+        return added.Count == 0 ? objects : [.. objects, .. added];
+    }
 
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
 
@@ -167,5 +214,24 @@ public sealed class Poe2Bosses
                 SkillStats: boss.Skills[k].RecordStats() is { Count: > 0 } own ? own : null));
         }
         return skills;
+    }
+}
+
+/// <summary>The bosses killed in each area instance, as <see cref="InstanceSessionPoe2.OnBossKilled"/> names them, for
+/// <see cref="Poe2Bosses.Place"/> on the next entry. Thread-safe.</summary>
+public sealed class Poe2BossKills
+{
+    private readonly Dictionary<string, HashSet<string>> _killed = new(StringComparer.Ordinal);
+
+    public void Add(string instance, string boss)
+    {
+        lock (_killed)
+            (_killed.TryGetValue(instance, out var set) ? set : _killed[instance] = new(StringComparer.OrdinalIgnoreCase)).Add(boss);
+    }
+
+    /// <summary>The bosses killed in the instance so far (a copy).</summary>
+    public IReadOnlySet<string> In(string instance)
+    {
+        lock (_killed) return new HashSet<string>(_killed.GetValueOrDefault(instance) ?? [], StringComparer.OrdinalIgnoreCase);
     }
 }

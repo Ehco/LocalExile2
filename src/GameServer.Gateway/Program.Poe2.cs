@@ -312,7 +312,7 @@ partial class Program
                     ContagionDebuffVisual = Environment.GetEnvironmentVariable("Game_POE2_CONTAGION_DEBUFF") == "1",
                     // The boss framework (wave 75): only with Game_POE2_BOSSES=1; the kills are kept per area instance.
                     BossTable = Poe2Bosses.Enabled ? Poe2BossTable.Value : Poe2Bosses.Empty,
-                    OnBossKilled = variety => Poe2BossDied(remote, Poe2ChestKey(area, instance), variety),
+                    OnBossKilled = boss => Poe2BossDied(remote, Poe2ChestKey(area, instance), boss),
                     // Wave 97: the Hooded One's "Travel East" (AreaTransitionTo G2_1) sends the player to Act 2.
                     QuestTravel = Environment.GetEnvironmentVariable("Game_POE2_QUEST_TRAVEL") == "1",
                     Benches = Poe2Benches.Enabled,   // wave 106: the Salvage Bench, Game_POE2_BENCHES=1
