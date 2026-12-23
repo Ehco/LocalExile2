@@ -806,8 +806,8 @@
     "test": "ReflectionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · ReflectionPoe2Tests.Each_hit_of_the_copy_lands_at_the_contact_of_the_owners_own_attack_for_one_payment, The_copys_second_contact_checks_the_copy_and_its_target_again and The_copys_damage_is_the_hits_when_the_main_stat_set_deals_none passed in the offline suite."
   },
   {
     "id": "SKILL-02",
