@@ -263,6 +263,9 @@ These are server checks. Separate live checks on Steam build 27491293 covered lo
 Clearfell Encampment, movement and sword combat.
 The full route and quest progression still need live verification.
 
+If a new map replaces a pending transfer, the Gateway releases the discarded destination with its own ticket.
+The test uses the Auth instance registry to verify that the abandoned instance is empty and can expire.
+
 ## Before a playable release
 
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
