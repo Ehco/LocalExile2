@@ -23,6 +23,9 @@ public sealed record Poe2DropContext(int AreaLevel, MonsterRarity Rarity = Monst
 {
     /// <summary>The level the dropped items get (1–100).</summary>
     public int ItemLevel => Math.Clamp(AreaLevel + ItemLevelBonus, 1, 100);
+
+    /// <summary>Increased chance (percent) for each item of a kill to be a waystone (<see cref="Poe2Waystones.MapRun.WaystoneChance"/>).</summary>
+    public int WaystoneChance { get; init; }
 }
 
 /// <summary>The tables a drop is rolled from: the item types (data/poe2/item-types.json), the gems (gems.json; uncut
@@ -242,6 +245,10 @@ public static class Poe2Drops
         int piles = Count(GoldChance, context.ItemQuantity, random);
         for (int i = 0; i < piles; i++)
             if (RollGold(tables.Types, context.AreaLevel, context.ItemRarity, random) is { } gold) drops.Add(gold);
+        // Last, so that every other roll of the kill stays as it is without them.
+        int waystones = ExtraWaystones(kinds, count, context.WaystoneChance, random);
+        for (int i = 0; i < waystones; i++)
+            if (RollKind(tables, Kind.Waystone, context, minimum, random) is { } waystone) drops.Add(waystone);
         return drops;
     }
 
@@ -280,6 +287,19 @@ public static class Poe2Drops
         double expected = chance / 100.0 * Math.Max(0, 1 + quantity / 100.0);
         int whole = (int)Math.Floor(expected);
         return Math.Min(MaxItems, whole + (random.NextDouble() < expected - whole ? 1 : 0));
+    }
+
+    // The waystones a kill of `count` items gives on top for an increased waystone chance: that much more of their share
+    // of the items (never more than every item), the whole part always, the fraction as a chance. Nothing is drawn without
+    // the increase, without items or where no waystone drops.
+    static int ExtraWaystones(List<KeyValuePair<Kind, int>> kinds, int count, int chance, Random random)
+    {
+        int weight = kinds.Where(k => k.Key == Kind.Waystone).Sum(k => k.Value);
+        if (chance <= 0 || count <= 0 || weight == 0) return 0;
+        double share = weight / (double)kinds.Sum(k => k.Value);
+        double expected = count * Math.Min(1 - share, share * chance / 100.0);
+        int whole = (int)Math.Floor(expected);
+        return Math.Min(MaxItems - count, whole + (random.NextDouble() < expected - whole ? 1 : 0));
     }
 
     // A boss drops no normal gear (0.2.0g: "Bosses no longer drop normal items").

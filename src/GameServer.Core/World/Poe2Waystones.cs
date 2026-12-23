@@ -11,7 +11,8 @@ namespace GameServer.Core.World;
 /// <item>map_pack_size_+% (also …_final_from_map): more monsters (the server spreads that many more pack monsters);</item>
 /// <item>map_number_of_magic_packs_+%, map_number_of_rare_packs_+% and map_number_of_magic_and_rare_packs_+%…: each
 /// pack's chance to be magic or rare;</item>
-/// <item>map_map_item_drop_chance_+% (…_final_from_map) and map_monster_potency_+% are kept and shown, not applied.</item>
+/// <item>map_map_item_drop_chance_+% (…_final_from_map): that many more waystones among a kill's items (<see cref="Poe2Drops.Roll"/>);</item>
+/// <item>map_monster_potency_+% is kept and shown, not applied.</item>
 /// </list>
 /// </summary>
 public static class Poe2Waystones
