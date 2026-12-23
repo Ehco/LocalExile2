@@ -270,6 +270,11 @@ If a map boss marker is blocked, preparation can place that boss one cell north,
 ground. The entrance must still reach the resulting position. A valid marker stays in place. This adjustment
 leaves campaign placements and the underlying terrain unchanged.
 
+After preparation, the Gateway waits for Auth to confirm the inventory write before publishing the new map.
+A rejected save leaves the previous run intact. If the reply was lost, reconnect to check the stored inventory.
+The Gateway cannot tell whether Auth committed the debit in that case and does not retry it. Open maps live
+in memory, so the debit and map creation cannot survive every process failure as a single transaction.
+
 ## Before a playable release
 
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
