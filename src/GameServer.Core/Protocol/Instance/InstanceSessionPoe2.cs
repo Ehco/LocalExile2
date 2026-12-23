@@ -143,7 +143,7 @@ public sealed partial class InstanceSessionPoe2
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
         _playerWalkable = WithQuestBlockers(WithCheckpointFootprints(walkable));
         Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, _playerWalkable);
-        _walkSpeed = walkSpeed;
+        _walkSpeed = _ownWalkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
         _random = random ?? Random.Shared;
@@ -166,7 +166,9 @@ public sealed partial class InstanceSessionPoe2
         InitBosses();
     }
 
-    private readonly double _walkSpeed;
+    // The player's walk speed now (without a sprint; a slow makes it less, InstanceSessionPoe2.Hinder.cs), and its own.
+    private double _walkSpeed;
+    private readonly double _ownWalkSpeed;
 
     // The area's walk map (monsters route round its walls), or null.
     private readonly Func<int, int, bool>? _walkable;

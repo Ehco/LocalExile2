@@ -14,7 +14,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// radius (the bearer too); a monster under the physical damage aura hits harder (<see cref="MonsterDamageMore"/>),
 /// under the speed aura acts faster (<see cref="MonsterActionSpeed"/>), under the resistance aura resists more;</item>
 /// <item>the grounds: a monster with a ground-on-death mod lays it where it dies, one with a trail leaves patches
-/// behind it as it walks (through the ground effects, Game_POE2_GROUND_EFFECTS=1).</item>
+/// behind it as it walks (through the ground effects, Game_POE2_GROUND_EFFECTS=1);</item>
+/// <item>the Hinder aura on the player (InstanceSessionPoe2.Hinder.cs).</item>
 /// </list>
 /// With <see cref="MonsterModVisuals"/> (<c>Game_POE2_MONSTER_MODS=1</c>) the client is also sent the rarity's glow,
 /// BuffDefinitions row 82 <c>monster_magic_effect_buff</c> (BuffVisuals 60) / 83 <c>monster_rare_effect_buff</c> (61),
@@ -106,12 +107,13 @@ public sealed partial class InstanceSessionPoe2
         return ApplyBuff(id, glow, double.PositiveInfinity, 0, sourceId: id);
     }
 
-    // The tick: the auras and the trails.
+    // The tick: the Hinder aura on the player every frame (InstanceSessionPoe2.Hinder.cs), the allied auras and the trails.
     private IEnumerable<byte[]> MonsterModsTick(double now)
     {
-        if (now < _modsNextTick) return [];
+        var sent = new List<byte[]>(HinderTick(now));
+        if (now < _modsNextTick) return sent;
         _modsNextTick = now + ModTickSeconds;
-        var sent = new List<byte[]>(AuraTick(now));
+        sent.AddRange(AuraTick(now));
         TrailTick(now);
         return sent;
     }

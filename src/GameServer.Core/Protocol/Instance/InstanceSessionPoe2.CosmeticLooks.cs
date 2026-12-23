@@ -89,7 +89,7 @@ public sealed partial class InstanceSessionPoe2
             _player = _player with { Stats = [.. (_player.Stats ?? []).Where(s => !keys.Contains(s.Key) && !oldKeys.Contains(s.Key)), .. stats] };
             _cosmeticStats = stats;
             CosmeticLog?.Invoke($"stats: {string.Join(", ", stats.Select(s => $"{s.Key}={s.Value}"))}");
-            foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [.. _player.Stats ?? [], .. gone])) yield return m;
+            foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, WithSlow([.. _player.Stats ?? [], .. gone]))) yield return m;
         }
         if (pickedSlot is null or Poe2CosmeticLooks.PetSlot1 or Poe2CosmeticLooks.PetSlot2)
             foreach (var m in RespawnPets(table, worn)) yield return m;

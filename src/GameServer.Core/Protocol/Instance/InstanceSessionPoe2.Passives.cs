@@ -160,7 +160,7 @@ public sealed partial class InstanceSessionPoe2
         if (_passiveRules) stats.AddRange(_sentPassiveKeys.Where(k => !now.Contains(k)).Select(k => (k, 0)));
         _sentPassiveKeys.Clear();
         _sentPassiveKeys.UnionWith(now);
-        foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, stats)) yield return m;
+        foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, WithSlow(stats))) yield return m;
         if (_playerEnergyShield != shield)
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
     }
