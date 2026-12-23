@@ -76,7 +76,17 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The active persistent skills' ids.</summary>
     public IReadOnlyList<uint> ActivePersistent { get { lock (_lock) return [.. _activePersistent.Values.Select(a => a.SkillId)]; } }
 
-    private sealed record Active(uint SkillId, Poe2SkillKinds.Info Info, int Reservation);
+    private sealed record Active(uint SkillId, Poe2SkillKinds.Info Info, int Reservation, Poe2Monster? Summon, int Count);
+
+    // A persistent summon cannot reserve Spirit without the exact monster the gem now calls for.
+    private Active? PersistentSkill(uint skillId)
+    {
+        if (SkillKind(skillId) is not { } k || !IsPersistent(k.Info)) return null;
+        int cost = Reservation(k.Info, k.Combat);
+        if (k.Info.Kind != Poe2SkillKinds.Kind.PersistentMinion) return new(skillId, k.Info, cost, null, 0);
+        if (k.Info.Variety is not { } variety || SkillMinionType(variety, k.Combat) is not { } type) return null;
+        return new(skillId, k.Info, cost, type, MinionCount(k.Combat));
+    }
 
     // By skill slot; the slots the player switched off stay off until the gem leaves.
     private readonly SortedDictionary<byte, Active> _activePersistent = [];
@@ -107,14 +117,19 @@ public sealed partial class InstanceSessionPoe2
         int left = SpiritMaximumUnlocked();
         foreach (var (slot, active) in _activePersistent.ToList())
         {
-            int cost = SkillKind(active.SkillId) is { } k && IsPersistent(k.Info) ? Reservation(k.Info, k.Combat) : int.MaxValue;
-            if (cost > left)
+            if (PersistentSkill(active.SkillId) is not { } current || current.Reservation > left)
                 foreach (var m in Deactivate(slot, now)) yield return m;
             else
             {
-                left -= cost;
-                if (cost == active.Reservation) continue;
-                _activePersistent[slot] = active with { Reservation = cost };
+                left -= current.Reservation;
+                if (current == active) continue;
+                if (current.Summon != active.Summon || current.Count != active.Count)
+                {
+                    // Keep the slot's priority, but discard its old summons and pending resummons.
+                    foreach (var m in Deactivate(slot, now)) yield return m;
+                    foreach (var m in StartPersistent(slot, current, now)) yield return m;
+                }
+                else _activePersistent[slot] = current;
             }
             changed = true;
         }
@@ -122,7 +137,6 @@ public sealed partial class InstanceSessionPoe2
         foreach (var slot in _gems.Keys.ToList())
         {
             if (_activePersistent.ContainsKey(slot) || _switchedOff.Contains(slot)) continue;
-            if (SkillKind(InstanceGemsPoe2.FirstGemSkillId + slot) is not { } k || !IsPersistent(k.Info)) continue;
             var sent = Activate(slot, now);
             if (sent is null) continue;
             changed = true;
@@ -134,19 +148,19 @@ public sealed partial class InstanceSessionPoe2
     private byte[] SpiritMessage() =>
         InstanceCombatPoe2.StatsUpdate(PlayerId, [(SpiritKey, SpiritMaximum), (SpiritReservationKey, SpiritReserved)]);
 
-    // Switches a slot's persistent skill on: null when its Spirit does not fit.
+    // Switches a slot's persistent skill on if available and its Spirit fits.
     private List<byte[]>? Activate(byte slot, double now)
     {
-        uint skillId = InstanceGemsPoe2.FirstGemSkillId + slot;
-        if (SkillKind(skillId) is not { } k) return null;
-        int reservation = Reservation(k.Info, k.Combat);
-        if (SpiritReserved + reservation > SpiritMaximum) return null;
-        _activePersistent[slot] = new(skillId, k.Info, reservation);
-        var sent = new List<byte[]>();
-        if (k.Info.Kind == Poe2SkillKinds.Kind.PersistentMinion)
-            for (int n = 0; n < MinionCount(k.Combat); n++) _resummons.Add((skillId, now + MinionRiseSeconds * n));
-        sent.AddRange(ShowBuff(PlayerId, k.Info.Buff, double.PositiveInfinity, now));
-        return sent;
+        if (PersistentSkill(InstanceGemsPoe2.FirstGemSkillId + slot) is not { } active
+            || SpiritReserved + active.Reservation > SpiritMaximum) return null;
+        return StartPersistent(slot, active, now);
+    }
+
+    private List<byte[]> StartPersistent(byte slot, Active active, double now)
+    {
+        _activePersistent[slot] = active;
+        for (int n = 0; n < active.Count; n++) _resummons.Add((active.SkillId, now + MinionRiseSeconds * n));
+        return [.. ShowBuff(PlayerId, active.Info.Buff, double.PositiveInfinity, now)];
     }
 
     // Switches it off: its minions go (without coming back) and its buff.

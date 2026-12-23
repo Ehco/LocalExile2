@@ -76,7 +76,6 @@ public sealed partial class InstanceSessionPoe2
 
     private Poe2Monster? _minionType;
     private readonly Func<byte, Poe2Monster?>? _minionAt;
-    private readonly Dictionary<int, Poe2Monster> _minionLevels = [];
     private readonly List<Minion> _minions = [];
     private readonly HashSet<int> _usedCorpses = [];
     private readonly List<PendingRaise> _raises = [];
@@ -99,27 +98,22 @@ public sealed partial class InstanceSessionPoe2
 
     private Minion? FindMinion(uint id) => _minions.Find(m => m.Id == id);
 
-    // The minion's types to register on entering: the player's level's and, with minionAt, one per level a socketed minion
-    // gem raises it at (gems.json "minionLevel").
-    private IReadOnlyList<Poe2Monster> MinionTypes()
+    // The player's Bone Crawler and the levels available from gems in this area.
+    private IReadOnlyList<(ushort Row, byte Level)> MinionTypes()
     {
-        if (_minionAt is { } make)
-            foreach (var (gem, level) in _gems.Values)
-                if (gem.Effect.Minion && Poe2SkillKinds.Of(gem.Effect.Id) is null
-                    && gem.At(level)?.Combat is { MinionLevel: > 0 and <= 100 } c && !_minionLevels.ContainsKey(c.MinionLevel)
-                    && make((byte)c.MinionLevel) is { } type)
-                    _minionLevels[c.MinionLevel] = type;
-        return [.. _minionType is { } own ? [own] : Array.Empty<Poe2Monster>(), .. _minionLevels.Values, .. SkillMinionTypes()];
+        var types = new List<(ushort Row, byte Level)>();
+        if (_minionType is { } own) types.Add((own.Row, own.Level));
+        types.AddRange(SkillMinionTypes());
+        return types;
     }
 
-    // A minion skill used at the ground: its action, and the raise once the cast is far enough. The gem's level gives the
-    // minion's level (a level not registered on entering, a gem cut since, raises the player's level's), limit and time.
+    // Only a skill without a minion level uses the player's Bone Crawler.
     private byte[] UseMinionSkill(uint skillId, ushort flags, (int X, int Y) aim, double now)
     {
         CancelAttack(now);
         var (x, y) = Walk.Cell(now);
         var combat = GemCombat(skillId);
-        var type = combat is { MinionLevel: > 0 } c && _minionLevels.TryGetValue(c.MinionLevel, out var leveled) ? leveled : _minionType;
+        var type = combat is { MinionLevel: > 0 } c ? SkillMinionType(Poe2Monsters.UnearthMinion, c) : _minionType;
         if (type is not null)
             _raises.Add(new(now + UnearthDelay, (x, y), aim, type, combat is { MinionLimit: > 0 } ? combat.MinionLimit : MinionLimit,
                 combat is { DurationMs: > 0 } ? combat.DurationMs / 1000.0 : MinionSeconds, skillId));
