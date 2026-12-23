@@ -59,7 +59,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_REWARD_WINDOW` | on | the reward window (`0xa8`) for every offer that is not the direct hand-over of one quest item (2026-12-01; wave 102 had it off and only for several items); `0` gives the first item at once | 102 |
 | `Game_POE2_OPEN_SCREENS` | off | `1` runs an NPC script's SendOpenScreen (`0x98`: the respec tree `0x41`, the currency exchange `0x44`) | 102 |
 | `Game_POE2_QUEST_KILLS` | off | `1` (with `Game_POE2_BOSSES` off) sets an Act 1 boss's seen and kill flags and drops its quest item when the player reaches its spot | 102 |
-| `Game_POE2_QUEST_BLOCKERS` | on | the quest blockers (the Grim Tangle's roots, the memorial gate, the Cemetery arena's exit gate; from `quest-objects.json`, so with `Game_POE2_QUEST_OBJECTS=1`) are sent and stop the walk estimate until their flag; one whose flag this server cannot set is left out; `0` sends none ([poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)) | 2026-12-04 |
+| `Game_POE2_QUEST_BLOCKERS` | on | the quest blockers (the Grim Tangle's roots, the memorial gate, the Cemetery arena's exit gate; from `quest-objects.json`, so with `Game_POE2_QUEST_OBJECTS=1`) are sent and stop the walk estimate until their flag; one whose flag this server cannot set is left out; with `Game_POE2_LATER_ACTS=1` also the Act 2 caravan's side ramp, which the client blocks itself (held, never sent); `0` sends and holds none ([poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)) | 2026-12-04 |
 | `Game_POE2_MENTOR_CONTROLLER` | on | the fallen Hooded One's HoodedMentorController is placed by him and linked (`0x304`, object values); `0` leaves it out | 2026-12-04 |
 | `Game_POE2_INTERACTION_START` | on | a dialogue with Lachlann or Shambrin opens with their `*_interaction_start` client Function (`0x2ba`); `0` does not call it | 2026-12-04 |
 | `Game_POE2_COMBAT_RULES` | off | `1` turns on PoE2's hit and defence rules (accuracy, crits, armour, evasion, block, resistances with act penalties, penetration, regeneration, leech over time) | 104 |
@@ -165,7 +165,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
 - Wave 98 (`Game_POE2_MONSTER_MODS=1`): the blue and gold glows, a rare 10 % larger, aura nameplates, fire resistance.
 - Wave 99 (`Game_POE2_LATER_ACTS=1`): the Act 2–4 and interlude towns' NPCs with no crash (then
   `Game_POE2_LATER_OBJECTS=all`, noting any type that crashes); each later vendor's buy window on its own shop; the
-  caravan's door at the council ramp before the Perennial King and at the side ramp after, with the connection's index.
+  caravan's door at the council ramp, with the connection's index; the side ramp up and closed before the Perennial
+  King, down and open to the Hooded One after, closed again once G3_1 was visited.
 - Wave 100: seed-1 traces of `G2_10_1 1` or `MapSeepage 1` (priorities), `P3_5 1` or `MapAlpineRidge 1` (FileGroups),
   `MapUberBoss_CopperCitadel 1` against `MapCrypt 1` (no shrine draw), `G4_1_1 1` (ShipPlugin's sub-area).
 - Wave 101 (`Game_POE2_PASSIVE_RULES=1`): `0x3c` byte 5 on set I / II nodes, the node kept on its set, "Weapon Set"

@@ -40,8 +40,7 @@ partial class Program
     /// plain exits), so one exit goes to the area the caravan is parked by: the area the player came from when that is a
     /// stop's, else where the character's caravan was last parked, else the first stop.</summary>
     internal static IReadOnlyList<AreaTransitionObjectPoe2> Poe2CaravanExits(string remote, uint ticket, string character, ushort hash,
-        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<AreaTransitionObjectPoe2> exits,
-        IReadOnlyCollection<string>? flags = null)
+        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyList<AreaTransitionObjectPoe2> exits)
     {
         if (!Poe2Travel.Enabled || Poe2Travel.Current is not { } caravan || Poe2Areas.ByHash(hash) is not { } town || town.Id != caravan.Town)
             return exits;
@@ -53,13 +52,30 @@ partial class Program
         Poe2Travel.Parked[character] = stop.Index;
         // Coming back from an area of the stop's other areas, the way out leads back there.
         string? by = cameFrom is not null && (stop.Area == cameFrom || stop.Also?.Contains(cameFrom) == true) ? cameFrom : stop.Area;
-        if (Poe2Travel.CaravanExit(town, objects, by, flags) is not { } exit)
+        if (Poe2Travel.CaravanExit(town, objects, by) is not { } exit)
         {
             Console.WriteLine($"[gateway] {remote} {town.Id}: caravan at stop {stop.Index} ({stop.Area}), but no way out to {by}");
             return exits;
         }
         Console.WriteLine($"[gateway] {remote} {town.Id}: caravan at stop {stop.Index} ({stop.Area}); its way out ({exit.GridX}, {exit.GridY}) → {by}");
         return [.. exits, exit];
+    }
+
+    /// <summary>The quest blockers of an area past Act 1 that the client makes itself (the caravan's side ramp): held by the
+    /// session, never sent (<see cref="Poe2QuestBlocking.Held"/>). None without Game_POE2_LATER_ACTS=1 or with
+    /// Game_POE2_QUEST_BLOCKERS=0.</summary>
+    internal static IReadOnlyList<Poe2QuestBlocking.Held> Poe2HeldBlockers(string remote, ushort hash,
+        IReadOnlyList<Poe2Areas.PlacedObject> objects, IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types)
+    {
+        if (!Poe2Travel.Enabled || !Poe2QuestBlocking.Enabled || Poe2Areas.ByHash(hash) is not { } area || Poe2Areas.Act1.Contains(area)) return [];
+        var held = Poe2QuestBlocking.HeldIn(objects, types);
+        if (held.Count > 0)
+            Console.WriteLine($"[gateway] {remote} {area.Id}: the client's own quest blockers " +
+                string.Join(", ", held.Select(b => $"{b.Type.Split('/')[^1]} ({b.GridX}, {b.GridY})")));
+        else if (area.Id == Poe2Travel.Current?.Town)
+            Console.WriteLine($"[gateway] {remote} {area.Id}: no caravan blockers in {Poe2QuestObjects.DefaultPath}: the side ramp is not held closed " +
+                              "(scripts/re/poe2/quest_objects.py)");
+        return held;
     }
 
     // Wave 99: the later acts' NPCs, vendors and other server objects (data/poe2/server-objects-later.json), their

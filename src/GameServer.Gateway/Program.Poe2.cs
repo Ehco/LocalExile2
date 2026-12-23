@@ -211,7 +211,7 @@ partial class Program
                 layout = await ServerLevelsPoe2.Shared.WithHeights(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
-                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
+                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits);   // wave 90, 99
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable, layout.Points);
                 // Wave 105 (Game_POE2_ENDGAME=1): the character's Atlas, and the waystone run of the map it entered.
                 var mapRun = Poe2EndgameRun(remote, ticket.Character, ticket.Atlas, area, instance);
@@ -291,7 +291,8 @@ partial class Program
                         Console.WriteLine($"[gateway] {remote} area 0x{area:x4}: chests open {string.Join(", ", list)}");
                     },
                     // The stash tab types (data/poe2/stash-layouts.json): the saved bought tabs take their sizes from it.
-                    stashLayouts: Poe2StashLayoutTable.Value)
+                    stashLayouts: Poe2StashLayoutTable.Value,
+                    heldBlockers: Poe2HeldBlockers(remote, area, objects, Poe2QuestObjectTypes.Value))
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
                     OnTrade = inventorySaves.SaveTrade,

@@ -14,7 +14,10 @@ namespace GameServer.Core.World;
 /// no stop, the click sends 0x5b with the area's HASH16 as for a waypoint. The town's 26 ExitTransition objects
 /// (Metadata/Terrain/Gallows/Act2/2_town/Objects/ExitTransition: AreaTransition_Animate with disable_auto and a
 /// Transitionable component that shows them) stand for its 13 connections twice, the k-th in room order the exit to
-/// connection k (wave 99, <see cref="CaravanDoors"/>); the server serves one plain exit at the parked stop's.</item>
+/// connection k (wave 99, <see cref="CaravanDoors"/>); the server serves one plain exit at the parked stop's, at the
+/// council ramp.</item>
+/// <item><b>The caravan's side ramp</b> is the way down to the Hooded One's reveal, not a way out
+/// (<see cref="SideRampOpen"/>).</item>
 /// <item><b>Town travel</b>: from a town, a 0x5b to one of the town's own WorldAreas connections travels there even
 /// without that area's waypoint (Act 1's camp to Act 2's Vastiri Outskirts, the Act 4 port's islands, the caravan's
 /// stops). The real server's rules (quest flags, the boat's sailing) are not decoded.</item>
@@ -88,9 +91,20 @@ public static class Poe2Travel
     public const string SideRampType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/CartRampSide",
         CouncilRampType = "Metadata/Terrain/Gallows/Act2/2_town/Objects/CartRampCouncil";
 
-    /// <summary>The quest flag that opens the side ramp: CaravanBlocker2 (at the side ramp, (386, 351)) blocks it with
-    /// `unblock_quest_flag = "A2PerennialKingSlain"`.</summary>
-    public const string SideRampFlag = "A2PerennialKingSlain";
+    /// <summary>MiniQuestStates row 13, "Sin Reveal" (Act 2, 2_town/master_Worship.tsi): the caravan's scene from
+    /// A2PerennialKingSlain until Visited-G3_1. The client lowers the side ramp for a scene whose .tsi names "worship"
+    /// and raises it for any other (1.0: 0x141817160, state "ramp" of globals.ramp1).</summary>
+    public const byte RevealScene = 13;
+
+    /// <summary>
+    /// Whether the way down the caravan's side ramp is open: none of the three blockers on it closes it. All three stand at
+    /// (386, 351) of town_Worship.arm, object_size 10, across the whole ramp: CaravanBlocker while CaravanStopping is set,
+    /// CaravanBlocker2 until A2PerennialKingSlain, CaravanUnblocker from Visited-G3_1 on. So the ramp is open for
+    /// <see cref="RevealScene"/> alone, and leads to the Hooded One (HoodedMentorReveal, (378, 800)). The walk, the scene
+    /// and so the ramp the client shows all go by this. False without the blockers (an older quest-objects.json).
+    /// </summary>
+    public static bool SideRampOpen(IReadOnlyList<Poe2QuestBlocking.Held> blockers, IReadOnlySet<string> flags) =>
+        blockers.Count > 0 && !blockers.Any(b => Poe2QuestBlocking.Blocks(b.Keys, flags));
 
     /// <summary>One of the caravan's ExitTransition objects: its connection index, the object, and whether it stands at
     /// the side ramp (else the council ramp).</summary>
@@ -123,17 +137,18 @@ public static class Poe2Travel
         (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y);
 
     /// <summary>The caravan's way out on foot to the area it is parked by (<paramref name="parkedBy"/>): the ExitTransition
-    /// object of that connection (<see cref="CaravanDoors"/>) at the side ramp once it is open (<see cref="SideRampFlag"/>
-    /// in <paramref name="flags"/>), else at the council ramp; its index is the connection's. Without decoded doors (no
-    /// connection to the area), the first ExitTransition object with index 0 (wave 90). Null without such an object or a
-    /// served destination. Which ramp the real server shows, and the index the client expects, need the live check.</summary>
-    public static AreaTransitionObjectPoe2? CaravanExit(Poe2Areas.Area town, IReadOnlyList<Poe2Areas.PlacedObject> objects, string? parkedBy,
-        IReadOnlyCollection<string>? flags = null)
+    /// object of that connection (<see cref="CaravanDoors"/>) at the council ramp, which nothing ever closes; its index is
+    /// the connection's. Never the side ramp's: while that ramp is closed the player cannot come within
+    /// <see cref="InstanceSessionPoe2.ExitReach"/> of its doors, and while it is open an exit there would take everyone on
+    /// the way to the Hooded One (<see cref="SideRampOpen"/>). Without decoded doors (no connection to the area), the first
+    /// ExitTransition object with index 0 (wave 90). Null without such an object or a served destination. The real client
+    /// shows a stop's doors at both ramps once CaravanStopping is set (1.0: 0x141815a90), which this server never sets; the
+    /// index the client expects needs the live check.</summary>
+    public static AreaTransitionObjectPoe2? CaravanExit(Poe2Areas.Area town, IReadOnlyList<Poe2Areas.PlacedObject> objects, string? parkedBy)
     {
         if (parkedBy is null || Poe2Areas.ById(parkedBy) is not { } to) return null;
-        bool sideOpen = flags?.Contains(SideRampFlag) == true;
         var doors = CaravanDoors(town, objects).Where(d => d.Destination == parkedBy).ToList();
-        if ((doors.FirstOrDefault(d => d.Side == sideOpen) ?? doors.FirstOrDefault()) is { } door)
+        if ((doors.FirstOrDefault(d => !d.Side) ?? doors.FirstOrDefault()) is { } door)
             return new AreaTransitionObjectPoe2(door.Door.X, door.Door.Y, to.Hash, Index: town.Town ? door.Index : null,
                 Rotation: door.Door.Rotation, Model: door.Door.Model);
         if (objects.FirstOrDefault(o => o.Type == CaravanExitType) is not { } first) return null;

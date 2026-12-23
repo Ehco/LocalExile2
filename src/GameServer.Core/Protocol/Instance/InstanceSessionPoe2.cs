@@ -125,7 +125,7 @@ public sealed partial class InstanceSessionPoe2
         IEnumerable<SavedStashFolder>? stashFolders = null, Action<IReadOnlyList<SavedStashFolder>>? onStashFolders = null,
         IEnumerable<SavedStashTab>? stashTabs = null, Action<IReadOnlyList<SavedStashTab>, uint?>? onStashTabs = null,
         IReadOnlyList<ChestObjectPoe2>? chests = null, IEnumerable<int>? openedChests = null, Action<IReadOnlyList<int>>? onChests = null,
-        Poe2StashLayouts? stashLayouts = null)
+        Poe2StashLayouts? stashLayouts = null, IReadOnlyList<Poe2QuestBlocking.Held>? heldBlockers = null)
     {
         _minionType = minion;
         _minionAt = minionAt;
@@ -141,6 +141,7 @@ public sealed partial class InstanceSessionPoe2
         InitQuests(serverObjects, questFlags, waypoints, quests, area, onQuestFlags, onWaypoints);
         InitCheckpoints(checkpoints, onCheckpoints);
         InitPassives(passives, questPassivePoints, passiveNodes, onPassives, gold);
+        _heldBlockers = heldBlockers ?? [];
         _playerWalkable = WithQuestBlockers(WithCheckpointFootprints(walkable));
         Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, _playerWalkable);
         _walkSpeed = walkSpeed;
@@ -976,6 +977,7 @@ public sealed partial class InstanceSessionPoe2
     /// server objects, and the character's quest flags (0x2f9) and waypoints (0x5a).</summary>
     public IReadOnlyList<byte[]> EnterWorld() =>
     [
+        .. TownSceneMessages(),
         InstanceProtocolPoe2.SetLocalPlayer(PlayerId),
         InstanceProtocolPoe2.CreateObject(PlayerId, InstanceEntities.ObjectTypeHash(_objectType), PlayerBlob()),
         [.. InstanceInventoriesPoe2.PlayerDefaults.SelectMany(slot =>
