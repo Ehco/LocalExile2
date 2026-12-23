@@ -4872,7 +4872,7 @@ before) picks the message by it:
 | Kind | Graph (`PassiveSkillTrees`) | Allocate, code → 1.0 wire | Refund | Reset | Sent to |
 |---|---|---|---|---|---|
 | 0 | Default, Royale: the character's tree | `0x3c` → `0x41` | `0x3e` → `0x43` | `0x3f` → `0x44` | the character's connection `[+0x1a8]`, route `+0x181` |
-| 1 | Atlas, EndgameMap, EndgameMapStandard | `0x46` → `0x4b` | `0x47` → `0x4c` | `0x48` → `0x4d` | the connection of the object at `[+0x1b0]`, route its `+0x3c5c` |
+| 1 | Atlas, EndgameMap, EndgameMapStandard | `0x46` → `0x4b` | `0x47` → `0x4c` | `0x48` → `0x4d` | the account session's connection (the object at `[+0x1b0]`), route its `+0x3c5c` |
 | 2 | BrequelTree: the Genesis Tree | `0x361` → `0x391` | `0x362` → `0x392` | none found | the character's connection |
 
 - Allocate is u8 route, u16 BE node, u16 BE option or 0; refund is u8 route, u16 BE node; reset is u8 route.
@@ -4904,6 +4904,10 @@ character's reset is granted, Ctrl + click waits for Apply too.
 | Atlas | `0x48` | u32 points of the main tree, 6 × u32 points by `AtlasPassiveSkillSubtrees` row, a set of ids (u16 n × (u8 block, u64)), u8 flags (bit 0 the reset, bit 1 no lists follow), u16 n × raw u16 nodes, u8 n × raw u32 | `[[+0x1b0]+0x3ca8]` |
 | Genesis | `0x390` | 5 × u32 points by `BrequelPassiveSubtrees` row (Currency, Rings, Amulets, Belts, Breachstones), 5 × u32 unlock progress by the same row, u8 no lists follow, u8 n × raw u16 nodes, u8 n × raw u32 | `[[+0x1b0]+0x3cb8]` |
 
+- **Both belong to the account, not to the character.** The object at `[+0x1b0]` is the client's
+  `ClientInstanceAccountSession`, which also has the guild: a handler that takes one by that type (`0x140d1e2b0`,
+  `EndgameMapRitualLineUpdatedHandler`) reads the same `+0x3cd0` that the Atlas page reads through `[+0x1b0]`
+  (`0x140d198fa`). So a save of these trees goes with the account's state, beside the characters.
 - To save, for each tree: the allocated nodes (graph ids of that tree's own graph, so apart from the character's), the
   points earned (the main and the six of the Atlas, the five of the Genesis Tree), the Genesis Tree's five unlock
   numbers (a node with a threshold opens once its branch's number reaches it, `0x1422b0950`) and the Atlas's id set. The
@@ -4918,7 +4922,7 @@ the same as the character's, so they must never reach its handlers. Tests: `Pass
 
 **Unresolved.**
 - An option other than 0 on either tree. The log marks it.
-- Whom the object at `[+0x1b0]` belongs to: the character, or the account's league. That decides where a save goes.
+- Whether an account has one Atlas and one Genesis Tree, or one for each league. The object's type does not say.
 - What raises the Genesis Tree's unlock numbers, what the Atlas's ids (1 to 5,028) stand for, and what `0x4a` carries.
 - What the server answers to a request, and whether the reset costs anything. The character's still costs the price of
   every node here, which is our choice from wave 28; the client's text calls it a one-time grant.
