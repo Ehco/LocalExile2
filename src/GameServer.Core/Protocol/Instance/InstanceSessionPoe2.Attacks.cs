@@ -393,7 +393,6 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_monsterLife[i] <= 0) yield break;
         uint skill = use?.SkillId ?? _attackSkillInFlight;
-        NoteHitSkill(i, skill);   // wave 95
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
@@ -401,6 +400,7 @@ public sealed partial class InstanceSessionPoe2
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
         AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage) : null;
         if (CombatRules && roll is null) yield break;
+        NoteHitSkill(i, skill);   // wave 95: only a hit that lands earns the kill's and stun's charges
         damage = roll?.Damage ?? damage;
         yield return TrackHit(melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
