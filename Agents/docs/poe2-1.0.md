@@ -102,7 +102,7 @@ one reward, a scroll stays on the ground until picked up, and a stash deposit su
 [JewelSocketsPoe2Tests](../../tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs) exercises jewel insertion and
 removal on a Primordial Blade in the main hand and backpack. It also checks rejected clicks and reloads a rolled jewel.
 [ReflectionPoe2Tests](../../tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs) checks the innate skill, its supports,
-the double's attacks, Cyclone release, weapon changes and the two animation requests using synthetic data.
+the double's attacks and their contact times, Cyclone release, weapon changes and the two animation requests using synthetic data.
 
 The Bejewelled base implicit selects jewel sockets. A new Primordial Blade has two. To exercise the server path,
 pick up a jewel, place it in an empty socket, and remove it with the cursor empty. On build 27491293, the socket

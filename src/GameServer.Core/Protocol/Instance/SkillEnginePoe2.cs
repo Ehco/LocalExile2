@@ -73,10 +73,17 @@ public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Sk
 
     /// <summary>The weapon hit scaled by the i-th set's BaseMultiplier (1/10000) and <see cref="DamageMore"/>; with no
     /// level set, by the gem's first hit's multiplier (<see cref="Poe2Gems.Combat.Hits"/>, supports applied).</summary>
-    public (int Min, int Max) AttackDamage(int set = 0)
+    public (int Min, int Max) AttackDamage(int set = 0) =>
+        WeaponDamage(LevelSet(set)?.Multiplier ?? (Combat?.Hits is { Count: > 0 } h ? h[Math.Min(set, h.Count - 1)].Multiplier : 0));
+
+    /// <summary>The weapon hit scaled by the i-th of the gem's hits (<see cref="Poe2Gems.Combat.Hits"/>) and
+    /// <see cref="DamageMore"/>. The hits are not the stat sets: Sandblast's first set deals no damage.</summary>
+    public (int Min, int Max) AttackHit(int hit) =>
+        WeaponDamage(Combat?.Hits is { } h && hit < h.Count ? h[hit].Multiplier : 0);
+
+    private (int Min, int Max) WeaponDamage(int multiplier)
     {
         if (Weapon is not { } w) return (0, 0);
-        int multiplier = LevelSet(set)?.Multiplier ?? (Combat?.Hits is { Count: > 0 } h ? h[Math.Min(set, h.Count - 1)].Multiplier : 0);
         double scale = (10_000 + multiplier) / 10_000.0 * DamageMore;
         return ((int)Math.Round(w.MinimumDamage * scale, MidpointRounding.AwayFromZero),
             (int)Math.Round(Math.Max(w.MinimumDamage, w.MaximumDamage) * scale, MidpointRounding.AwayFromZero));

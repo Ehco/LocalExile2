@@ -47,6 +47,46 @@ public class ReflectionPoe2Tests : IDisposable
          new(19, 20745, [26480], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], Mana: 5, AttackSpeed: 230))],
         SkillTypes: CycloneTypes, Weapons: [3, 8]);
 
+    // A strike and a two-hit attack with the clips of Engage (one contact) and Bloodied Blade (two), and Cyclone's: the
+    // lengths, bands and contacts of player-clips.json (build 27491293). No released sword attack has two hits in gems.json: that gem is ours.
+    static readonly string[] StrikeTypes = ["Attack", "Melee", "MeleeSingleTarget", "Area", "Strike"];
+    static Poe2Gems.Gem SwordAttack(string effect, int attackSpeed, Poe2Gems.Hit[] hits, Poe2Gems.StatSet[]? sets = null) => Perforate with
+    {
+        Effect = Perforate.Effect with { Id = effect, Types = StrikeTypes, Sets = sets }, SkillTypes = StrikeTypes,
+        Levels = [.. Perforate.Levels.Select(l => l with
+        {
+            Combat = l.Combat! with
+            {
+                Hits = hits, AttackSpeed = attackSpeed,
+                Sets = sets is null ? null : [new(0, new Dictionary<string, int>(), new Dictionary<string, (int, int)>(), new Dictionary<string, int>())],
+            },
+        })],
+    };
+
+    static readonly Poe2Gems.Gem OneHit = SwordAttack("EngagePlayer", 10, [new(0, 0)]);
+    static readonly Poe2Gems.Gem TwoHits = SwordAttack("TwoHitPlayer", -10, [new(0, 0), new(-5000, 0)]);
+
+    static readonly Poe2PlayerClips SwordClips = Poe2PlayerClips.Parse("""
+        {
+          "animations": {"SwordEngage": [1071, false], "BloodiedBlade": [1063, false], "Cyclone": [1029, false]},
+          "effects": {"EngagePlayer": "SwordEngage", "TwoHitPlayer": "BloodiedBlade", "CyclonePlayer": "Cyclone"},
+          "stances": [["Claw",false,null],["Dagger",false,null],["Wand",false,null],["OneHandSword",false,null],["Bow",false,null],
+                      ["Staff",false,null],["TwoHandSword",false,3]],
+          "classes": {"Metadata/Characters/Int/IntFour": "IntFour.act"},
+          "characters": {"IntFour.act": {"TwoHandSword": {"SwordEngage": 0, "BloodiedBlade": 1, "Cyclone": 2} } },
+          "chains": [
+            [[{"clip": "engage_01", "min_duration": 0.84}, {"clip": "engage_02", "max_duration": 0.84, "min_duration": 0.65}]],
+            [[{"clip": "blood_01", "min_duration": 1.0}, {"clip": "blood_02", "max_duration": 1.0, "min_duration": 0.85}]],
+            [[{"clip": "cyclone_01", "min_duration": 0.17}]]
+          ],
+          "clips": {
+            "engage_01": {"length": 1000, "contact": [578]}, "engage_02": {"length": 750, "contact": [578]},
+            "blood_01": {"length": 1250, "contact": [335, 898]}, "blood_02": {"length": 1000, "contact": [335, 898]},
+            "cyclone_01": {"length": 766, "contact": [239]}
+          }
+        }
+        """);
+
     const uint AttackId = InstanceGemsPoe2.FirstGemSkillId;
     static readonly byte[] UseAttack = Convert.FromHexString($"01A500{AttackId:X8}0400FF000000000E00000000");
     static readonly byte[] ButtonUp = Convert.FromHexString("01AC00");
@@ -56,7 +96,8 @@ public class ReflectionPoe2Tests : IDisposable
     public ReflectionPoe2Tests() => Poe2Uniques.Current = new([Echo]);
     public void Dispose() => Poe2Uniques.Current = _previous;
 
-    static InstanceSessionPoe2 Enter(bool unique = true, bool attack = true, bool cyclone = false)
+    static InstanceSessionPoe2 Enter(bool unique = true, bool attack = true, bool cyclone = false, Poe2Gems.Gem? copied = null,
+        int targetX = 214, uint mana = 40)
     {
         var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, ItemLevel: 90);
         if (unique) sword = sword with
@@ -64,14 +105,15 @@ public class ReflectionPoe2Tests : IDisposable
             Rarity = (byte)ItemRarity.Unique, Name = [2584912558u], Implicits = [new(28411, [1]), new(61743, [1])],
             Mods = [new(50460, [5]), new(8337, [150])],
         };
-        var gem = cyclone ? Cyclone : Perforate;
+        var gem = copied ?? (cyclone ? Cyclone : Perforate);
         var table = new Poe2Gems([Reflection, gem], []);
         int[] gems = attack ? [Poe2Gems.Encode(gem.Row, 14, 0)] : [];
-        var player = new PlayerObjectPoe2(200, 200, 58, Mana: 40, ClassRow: 1, Skills: InstanceGemsPoe2.Skills(table, gems));
+        var player = new PlayerObjectPoe2(200, 200, 58, Mana: mana, ClassRow: 1, Skills: InstanceGemsPoe2.Skills(table, gems));
         var target = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
-            new MonsterObjectPoe2(214, 200, 1000, MonsterObjectPoe2.BaseComponents));
+            new MonsterObjectPoe2(targetX, 200, 1000, MonsterObjectPoe2.BaseComponents));
         var session = new InstanceSessionPoe2(player, monsters: [target], random: new Random(1), gems: gems, gemTable: table,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant]);
+        if (copied is not null) session.PlayerClips = SwordClips;
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }
@@ -195,6 +237,94 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.Contains(session.Tick(2.35), m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
         // Perforate level 14 + 5 from Echo, 134% of the weapon's 160–298 at first contact.
         Assert.InRange(1000 - session.MonsterLife(0), 214, 399);
+    }
+
+    // Ticks every millisecond and gives when each of the actor's hits went out (ms after the start) and the damage it did.
+    // Nothing is paid meanwhile: the mana only regenerates.
+    static List<(int At, int Damage)> Contacts(InstanceSessionPoe2 session, uint actor, double start, int milliseconds, int from = 1)
+    {
+        var contacts = new List<(int, int)>();
+        for (int ms = from; ms <= milliseconds; ms++)
+        {
+            int before = session.MonsterLife(0), mana = session.PlayerMana;
+            var sent = session.Tick(start + ms / 1000.0);
+            Assert.True(session.PlayerMana >= mana, $"{mana - session.PlayerMana} mana paid at {ms} ms");
+            Assert.DoesNotContain(sent, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+            int hits = sent.Count(m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
+            Assert.InRange(hits, 0, 1);
+            if (hits == 1) contacts.Add((ms, before - session.MonsterLife(0)));
+        }
+        return contacts;
+    }
+
+    // The copy's first swing: it starts with the tick at 1.85 and pays then.
+    const double SwingAt = 1.85;
+    static uint Swing(InstanceSessionPoe2 session, double? recastAt = null, int cost = 27)
+    {
+        uint actor = Summon(session);
+        if (recastAt is { } recast) session.Handle(Cast, recast);
+        int mana = session.PlayerMana;
+        Assert.Single(session.Tick(SwingAt), m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+        Assert.Equal(mana - cost, session.PlayerMana);
+        return actor;
+    }
+
+    // The 800 ms sword at +10% takes 727.3 ms: Engage's 750 ms clip has its contact at 578, so 560.5 ms. At -10% it takes
+    // 888.9 ms: Bloodied Blade's 1000 ms clip has them at 335 and 898, so 297.8 and 798.2 ms. The owner's Cyclone strikes
+    // at the middle of its 242.4 ms stroke, not at its clip's contact (75.6 ms), and so does the copy's.
+    [Theory]
+    [InlineData("strike", 27, 720, new[] { 561 })]
+    [InlineData("two hits", 27, 880, new[] { 298, 799 })]
+    [InlineData("cyclone", 5, 240, new[] { 122 })]
+    public void Each_hit_of_the_copy_lands_at_the_contact_of_the_owners_own_attack_for_one_payment(string attack, int cost, int swing, int[] at)
+    {
+        var gem = attack switch { "strike" => OneHit, "two hits" => TwoHits, _ => Cyclone };
+        var session = Enter(copied: gem, mana: 100);
+        var copy = Contacts(session, Swing(session, cost: cost), SwingAt, swing);
+        Assert.Equal(at, copy.Select(c => c.At));
+
+        // The second hit does half of the first one's 160-298.
+        Assert.InRange(copy[0].Damage, 160, 298);
+        if (copy.Count == 2) Assert.InRange(copy[1].Damage, 80, 149);
+
+        var own = Enter(copied: gem, targetX: 203, mana: 100);
+        own.Handle(Convert.FromHexString($"01A500{AttackId:X8}0400FF08{own.MonsterId(0):X8}000000CB000000C8"), 0);
+        own.Handle(ButtonUp, 0);
+        Assert.Equal(at, Contacts(own, own.PlayerId, 0, swing).Select(c => c.At));
+    }
+
+    [Theory]
+    [InlineData("dismissed")]
+    [InlineData("replaced")]
+    [InlineData("target dead")]
+    [InlineData("target out of range")]
+    public void The_copys_second_contact_checks_the_copy_and_its_target_again(string change)
+    {
+        var session = Enter(copied: TwoHits, mana: 100);
+        // A second cast takes a second: this one's copy replaces the first 700 ms into its swing.
+        uint actor = Swing(session, change == "replaced" ? SwingAt - 0.3 : null);
+        Assert.Equal([298], Contacts(session, actor, SwingAt, 700).Select(c => c.At));
+
+        double now = SwingAt + 0.7;
+        if (change == "dismissed") session.Handle(Swap, now);
+        else if (change == "replaced") Assert.NotEqual(actor, Assert.IsType<uint>(session.ReflectionId));
+        else if (change == "target dead") Assert.NotEmpty(session.DamageMonsterQuietly(0, 10_000, now).ToList());
+        else session.MonsterWalkOf(0).Place((260, 200), now);
+
+        int life = session.MonsterLife(0);
+        Assert.Empty(Contacts(session, actor, SwingAt, 880, from: 701));
+        Assert.Equal(life, session.MonsterLife(0));
+    }
+
+    [Fact]
+    public void The_copys_damage_is_the_hits_when_the_main_stat_set_deals_none()
+    {
+        // Sandblast: its first stat set deals no damage and its hit has the multiplier (-7500 at level 14).
+        var sandblast = SwordAttack("EngagePlayer", 10, [new(-7500, 0)],
+            [new("SandblastPlayer", ["base_deal_no_damage"], new Dictionary<string, int>())]);
+        var session = Enter(copied: sandblast, mana: 100);
+        var hit = Assert.Single(Contacts(session, Swing(session), SwingAt, 720));
+        Assert.InRange(hit.Damage, 40, 75);
     }
 
     static void AssertSingleFinish(IEnumerable<byte[]> messages, uint actor)

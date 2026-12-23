@@ -90,8 +90,8 @@ public sealed partial class InstanceSessionPoe2
             ? [StunPoe2.ActorAnimation(copy.Id, (float)ReflectionTransition, MirroredBladeEmerge)] : []);
     }
 
-    // Only socketed sword attacks. Use each skill's supported damage, speed, cost and first
-    // melee contact. Multi-stage and channelled skills do not yet reproduce every stage.
+    // Only socketed sword attacks. Use each skill's supported damage, speed, cost and hits.
+    // Multi-stage and channelled skills do not yet reproduce every stage.
     private IReadOnlyList<GrantedSkillPoe2> ReflectionSkills() =>
         [.. (_player.Skills ?? []).Where(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId &&
             GemOf(s.Id)?.Gem is { Weapons: { Count: > 0 } weapons } gem &&
@@ -154,7 +154,12 @@ public sealed partial class InstanceSessionPoe2
                 copy.DecideAt = now + Math.Max(0.1, cast.Seconds);
                 yield return InstanceSkillsPoe2.ActionStarted(copy.Id, at.X, at.Y, goal.X, goal.Y, skill.Id, 0x400, MonsterId(best));
                 foreach (var msg in spent) yield return msg;
-                Schedule(now + cast.Seconds * 0.5, t => ReflectionHit(copy, best, cast, t));
+                var contacts = ReflectionContacts(cast, now);
+                for (int k = 0; k < contacts.Length; k++)
+                {
+                    int hit = k;
+                    Schedule(contacts[k], t => ReflectionHit(copy, best, cast, hit, t));
+                }
                 yield break;
             }
         }
@@ -167,7 +172,20 @@ public sealed partial class InstanceSessionPoe2
         if (walk.Go(next, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(copy.Id, walk, order, now);
     }
 
-    private IEnumerable<byte[]> ReflectionHit(Reflection copy, int monster, SkillCastPoe2 cast, double now)
+    // When each hit of the copied attack lands: as the owner's own strike or slam (BeginSkillAttack), at the
+    // contacts of the clip the client plays, else at even shares of the swing. A channelled charge (the Cyclones)
+    // has none of its own: its stroke lands at its middle, as the owner's Cyclone does (Spin).
+    private double[] ReflectionContacts(SkillCastPoe2 cast, double start)
+    {
+        string? effect = cast.Effect?.Id;
+        var contacts = cast.Gem is { } gem && AttacksPoe2.ShapeOf(gem, cast.Combat) == AttackShapePoe2.Charge ? null
+            : PlayerContacts(effect, cast.SkillId, cast.Seconds, PlayerAttackClock(cast.SkillId, cast.Weapon!, cast.Combat).ByHand);
+        int hits = Math.Max(1, cast.Combat?.Hits.Count ?? 0);
+        return [.. Enumerable.Range(0, hits).Select(k => HitTime(contacts, k, hits, start, cast.Seconds, effect))];
+    }
+
+    // One contact. The copy, its target, the range and the line between them are checked at each.
+    private IEnumerable<byte[]> ReflectionHit(Reflection copy, int monster, SkillCastPoe2 cast, int hit, double now)
     {
         if (_reflection != copy || !CanReflect(copy.Source) || _monsterLife[monster] <= 0) yield break;
         var at = copy.Walk.Cell(now);
@@ -176,6 +194,6 @@ public sealed partial class InstanceSessionPoe2
             || _walkable is not null && !GridPath.Clear(_walkable, at, cell)) yield break;
         yield return TrackHit(InstanceSkillsPoe2.ActionHit(copy.Id, MonsterId(monster), InstanceSkillsPoe2.MeleeHitFlags,
             InstanceSkillsPoe2.HitAngle(cell.X - at.X, cell.Y - at.Y)), monster, now);
-        foreach (var msg in DamageMonster(monster, Math.Max(1, Roll(cast.AttackDamage())), now)) yield return msg;
+        foreach (var msg in DamageMonster(monster, Math.Max(1, Roll(cast.AttackHit(hit))), now)) yield return msg;
     }
 }
