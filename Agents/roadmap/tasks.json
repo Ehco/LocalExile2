@@ -1140,8 +1140,8 @@
     "test": "HeldSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "HeldSkillsPoe2TestsInterrupted: a punch, a gem's strike and an arrow, on a monster and at the ground, frozen in the wind-up and heavy-stunned past the thaw. Nothing lands, starts or is paid for until both are over, then one restart while the button is held and none after its release; an arrow already in the air still hits."
   },
   {
     "id": "COMBAT-06",
