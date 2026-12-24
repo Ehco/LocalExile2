@@ -100,7 +100,7 @@ public class ReflectionPoe2Tests : IDisposable
 
     static InstanceSessionPoe2 Enter(bool unique = true, bool attack = true, bool cyclone = false, Poe2Gems.Gem? copied = null,
         int targetX = 214, uint mana = 40, int life = 1000, Poe2Gems? table = null, int[]? gems = null,
-        Func<int, int, bool>? walkable = null)
+        Func<int, int, bool>? walkable = null, bool boss = false)
     {
         var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, ItemLevel: 90);
         if (unique) sword = sword with
@@ -117,6 +117,7 @@ public class ReflectionPoe2Tests : IDisposable
         var session = new InstanceSessionPoe2(player, monsters: [target], random: new Random(1), gems: gems, gemTable: table,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant], walkable: walkable);
         if (copied is not null) session.PlayerClips = SwordClips;
+        if (boss) session.OverrideBoss(target.VarietyId, new BossScriptPoe2 { Phases = [new BossPhasePoe2("arena")] });
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }
@@ -388,6 +389,26 @@ public class ReflectionPoe2Tests : IDisposable
             if (session.PlayerMana < mana) log.Add($"{ms} pay {mana - session.PlayerMana}");
         }
         return string.Join(", ", log);
+    }
+
+    [Fact]
+    public void The_copy_does_not_start_a_channel_on_an_absent_boss_and_resumes_when_it_returns()
+    {
+        var session = Enter(cyclone: true, boss: true);
+        uint actor = Summon(session);
+        session.MakeUntargetable(0, 1, SwingAt);
+        Assert.Empty(Play(session, actor, 0, 999));
+        Assert.Contains("start", Play(session, actor, 1000, 1500));
+    }
+
+    [Fact]
+    public void An_intermission_during_the_copys_swing_cancels_contact_and_ends_the_channel_after_its_minimum()
+    {
+        var session = Enter(cyclone: true, boss: true);
+        uint actor = Summon(session);
+        Assert.Equal("0 start, 0 pay 11", Play(session, actor, 0, 50));
+        session.MakeUntargetable(0, 3, SwingAt + .05);
+        Assert.Equal("243 pay 11, 485 pay 11, 728 finish", Play(session, actor, 51, 1300));
     }
 
     // The 800 ms sword at +230% makes a stroke of 242.4 ms, which costs 2737 / 60 * 0.2424 = 11.06 mana and strikes at its

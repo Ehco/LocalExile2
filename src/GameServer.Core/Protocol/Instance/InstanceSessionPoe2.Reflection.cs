@@ -131,7 +131,7 @@ public sealed partial class InstanceSessionPoe2
         if (skills.Count != 0)
             for (int i = 0; i < _monsters.Count; i++)
             {
-                if (_monsterLife[i] <= 0) continue;
+                if (!MonsterAliveInWorld(i) || BossUntargetable(i, now)) continue;
                 var cell = MonsterCell(i, now);
                 double distance = Distance(at, cell);
                 if (distance <= nearest && Distance(player, cell) <= MinionChase) (best, nearest) = (i, distance);
@@ -233,7 +233,7 @@ public sealed partial class InstanceSessionPoe2
     // One contact. The copy, its target, the range and the line between them are checked at each.
     private IEnumerable<byte[]> ReflectionHit(Reflection copy, int monster, SkillCastPoe2 cast, int hit, double now)
     {
-        if (_reflection != copy || !CanReflect(copy.Source) || _monsterLife[monster] <= 0) yield break;
+        if (_reflection != copy || !CanReflect(copy.Source) || !MonsterAliveInWorld(monster) || BossUntargetable(monster, now)) yield break;
         var at = copy.Walk.Cell(now);
         var cell = MonsterCell(monster, now);
         if (Distance(at, cell) > cast.Weapon!.Range + MinionHitLeeway
