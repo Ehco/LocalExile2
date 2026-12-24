@@ -1,4 +1,6 @@
 """Echo catalogue regression checks, without a client, generated files or network access."""
+from contextlib import redirect_stderr
+import io
 import json
 from pathlib import Path
 import sys
@@ -35,6 +37,22 @@ class EchoCatalogTests(unittest.TestCase):
             "UniqueStashTypes": [{"Id": "Sword"}], "ItemVisualIdentity": [{"HASH16": 54589}],
             "UniqueGoldPrices": [], "SkillGems": [{"BaseItemType": 1}], "ModGrantedSkills": [{"Mod": 2, "Skill": 0}],
         }
+
+    def test_a_new_catalogue_keeps_the_hand_entered_sources(self):
+        source = {"area": "G1_4"}
+        old = [{"name": "Echo of Kalandra", "source": source}, {"name": "Gone", "source": {"monster": "X"}}, {"name": "Plain"}]
+        self.output.write_text(json.dumps(old), encoding="utf-8")
+        blank = {"baseType": None, "mods": [], "implicit": [], "level": 1, "attributes": {}, "release": None}
+        errors = io.StringIO()
+        for listed in ([("Echo of Kalandra", "/x", "Primordial Blade", "weapon"), ("Plain", "/y", "Primordial Blade", "weapon")],) * 2:
+            with patch.object(uniques.dat, "table", self.tables.__getitem__), patch.object(uniques, "OUT", str(self.output)), \
+                    patch.object(uniques, "page", return_value=""), patch.object(uniques, "parse", return_value=blank), \
+                    patch.object(uniques, "unique_list", return_value=listed), redirect_stderr(errors):
+                uniques.main()
+            echo, plain = json.loads(self.output.read_text(encoding="utf-8"))
+            self.assertEqual(source, echo["source"])
+            self.assertNotIn("source", plain)
+        self.assertEqual(1, errors.getvalue().count("dropped: Gone"))
 
     def test_local_echo_preserves_both_implicits_without_web_pages(self):
         with patch.object(uniques.dat, "table", self.tables.__getitem__), patch.object(uniques, "page", side_effect=AssertionError):

@@ -255,8 +255,8 @@
     "test": "DropsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "An entry of data/poe2/uniques.json may carry a hand-entered source, a monster or an area, which Poe2Uniques passes to the drop filter; a kill now also brings its area. Entries without one stay global, a source that cannot be read drops nowhere, and uniques.py keeps sources when it rewrites the file. DropsPoe2Tests covers the pool at each source and level, real kills and the gamble. No unique has been given a source yet."
   },
   {
     "id": "ITEM-05",

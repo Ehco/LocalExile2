@@ -23,9 +23,11 @@ public sealed class Poe2Uniques
     /// (null: the base's), UniqueStashTypes Id, the level and attributes the game requires, poe2db's section and release,
     /// <paramref name="Legacy"/> when this client's UniqueStashLayout has no row for it (not in the unique collection: an
     /// older or removed unique), its mods, and <paramref name="Gold"/>: UniqueGoldPrices' Price for its name word, the gold
-    /// the client adds to the base's value (0x1426fb140; 0 without a row; uniques.py writes it).</summary>
+    /// the client adds to the base's value (0x1426fb140; 0 without a row; uniques.py writes it). <paramref name="Source"/>:
+    /// the only monster or area it drops from, confirmed and entered by hand; null: the global pool.</summary>
     public sealed record Unique(string Name, uint? Word, string Base, ushort? VisualIdentity, string? Stash, int Level,
-        Poe2Items.AttributeValues? Attributes, string? Section, string? Release, bool Legacy, UniqueMod[] Mods, int Gold = 0);
+        Poe2Items.AttributeValues? Attributes, string? Section, string? Release, bool Legacy, UniqueMod[] Mods, int Gold = 0,
+        Poe2UniqueSource? Source = null);
 
     public static readonly Poe2Uniques Empty = new([]);
 
@@ -132,9 +134,10 @@ public sealed class Poe2Uniques
         bool identified = true) => ByName(name) is { } u ? Create(u, types, random, itemLevel, identified) : null;
 
     /// <summary>The drops' unique pool (wave 71's <see cref="Poe2UniquePool"/>): every unique <see cref="Droppable"/> at
-    /// any level, each as likely (no public weights), gated by its base's DropLevel; dropped unidentified.</summary>
+    /// any level, each as likely (no public weights), gated by its base's DropLevel and its source; dropped unidentified.</summary>
     public Poe2UniquePool DropPool(IReadOnlyDictionary<string, Poe2Items.ItemType> types) => new(
-        [.. Droppable(100, types).Select(u => new Poe2UniqueDrop(u.Name, u.Base, Weight: 1, DropLevel: types[u.Base].DropLevel))],
+        [.. Droppable(100, types).Select(u => new Poe2UniqueDrop(u.Name, u.Base, Weight: 1, DropLevel: types[u.Base].DropLevel,
+            OnlyFrom: u.Source?.Id, OnlyFromKind: u.Source?.Kind ?? Poe2UniqueSourceKind.Monster))],
         (drop, itemLevel, random) => Create(drop.Name, types, random, itemLevel, identified: false));
 
     /// <summary>The Orb of Chance's unique for a base (wave 72's <c>UniqueRoller</c>): one of the base's uniques that the
@@ -183,9 +186,23 @@ public sealed class Poe2Uniques
                     [.. m.GetProperty("stats").EnumerateArray().Select(s => new Poe2Items.ModRange(s.GetProperty("id").GetString()!,
                         s.GetProperty("min").GetInt32(), s.GetProperty("max").GetInt32()))],
                     m.TryGetProperty("implicit", out var i) && i.GetBoolean(), Str(m, "text")))],
-                Int(u, "gold")));
+                Int(u, "gold"), Source(u)));
         }
         return new(list);
+    }
+
+    // "source": {"monster": MonsterVarieties Id} or {"area": WorldAreas Id}. One that cannot be read drops nowhere: a
+    // restricted unique must not become a global drop.
+    static Poe2UniqueSource? Source(JsonElement unique)
+    {
+        if (!unique.TryGetProperty("source", out var s) || s.ValueKind == JsonValueKind.Null) return null;
+        var (monster, area) = s.ValueKind == JsonValueKind.Object ? (Str(s, "monster"), Str(s, "area")) : (null, null);
+        return (monster, area) switch
+        {
+            (string id, null) => new(Poe2UniqueSourceKind.Monster, id),
+            (null, string id) => new(Poe2UniqueSourceKind.Area, id),
+            _ => new(Poe2UniqueSourceKind.Monster, ""),
+        };
     }
 
     static int Int(JsonElement e, string name) => e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : 0;

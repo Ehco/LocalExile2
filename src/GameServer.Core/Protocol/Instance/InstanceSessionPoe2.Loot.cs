@@ -59,7 +59,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> DropLoot(int monster, double now)
     {
         var m = _monsters[monster];
-        var context = Poe2Drops.ForMonster(m.Level, m.Rolled?.Rarity ?? m.Object.Rarity, m.Rolled, varietyId: m.VarietyId);
+        var context = Poe2Drops.ForMonster(m.Level, m.Rolled?.Rarity ?? m.Object.Rarity, m.Rolled, varietyId: m.VarietyId) with { AreaId = _area?.Id };
         // A waystone's map (wave 105): its mods' item quantity and rarity on every drop.
         if (MapRun is { } run) context = context with { ItemQuantity = context.ItemQuantity + run.ItemQuantity, ItemRarity = context.ItemRarity + run.ItemRarity };
         var drops = Poe2Drops.Roll(new Poe2DropTables(_itemTypes, _gemTable, _modTable, Uniques), context, _random).ToList();
