@@ -104,7 +104,7 @@ def main():
         f"{'internal' if is100 else 'public'} static class {class_name}",
         "{",
         "    public static readonly IReadOnlyDictionary<string, uint> ByName = "
-        + ("" if is100 else "Protocol.Poe2Build.Is100\n        ? Poe2SkillStatKeys100.ByName : ")
+        + ("" if is100 else "Protocol.Poe2Build.Is100\n        ? Poe2SkillStatKeys100.ByName.ToDictionary(e => e.Key, e => Protocol.Poe2Build.Stat(e.Value), StringComparer.Ordinal)\n        : ")
         + "new Dictionary<string, uint>(StringComparer.Ordinal)",
         "    {",
     ]

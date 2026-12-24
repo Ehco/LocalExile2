@@ -49,9 +49,10 @@ public sealed partial class InstanceSessionPoe2
     public static uint PadActionId(PadAction action) => 0x80080000u | (uint)action << 8;
 
     // UseBoundSkill (1) is a slot with a skill, and Interact has its own field.
-    private static readonly uint[] PadActionIds = Poe2Build.Is101
-        ? [.. Enumerable.Range(2, (int)PadAction.Last - 1).Where(a => a != (int)PadAction.Interact).Select(a => PadActionId((PadAction)a))]
-        : [];
+    // A keyboard edit on an older profile must preserve any controller bindings in the save.
+    private static readonly uint[] SavedPadActionIds =
+        [.. Enumerable.Range(2, (int)PadAction.Last - 1).Where(a => a != (int)PadAction.Interact).Select(a => PadActionId((PadAction)a))];
+    private static readonly uint[] PadActionIds = Poe2Build.Is101 ? SavedPadActionIds : [];
 
     // Saved like the other slots (slot << 24 | 24 bits): an action under a code of its own, the interact button in a slot
     // the bar does not have.
@@ -61,7 +62,7 @@ public sealed partial class InstanceSessionPoe2
     private byte? _interactButton;
 
     private static uint SavedSkill(uint id) =>
-        id == ClickMoveSkill ? SavedMove : PadActionIds.Contains(id) ? SavedPadAction | id >> 8 & 0xff : id;
+        id == ClickMoveSkill ? SavedMove : SavedPadActionIds.Contains(id) ? SavedPadAction | id >> 8 & 0xff : id;
 
     private static uint RestoredSkill(uint saved) =>
         saved == SavedMove ? ClickMoveSkill : (saved & 0xffff00) == SavedPadAction ? PadActionId((PadAction)(saved & 0xff)) : saved;
@@ -74,15 +75,20 @@ public sealed partial class InstanceSessionPoe2
     // Ours: a character without a saved bar gets its attack, first gem skill, dodge roll and flasks on buttons.
     private void DefaultSkillBar()
     {
-        if (!Poe2Build.Is101 || _slots.Count > 0 || _interactButton is not null) return;
+        if (!Poe2Build.Is101 || _interactButton is not null) return;
+        _interactButton = (byte)PadButton.A;
+        if (_slots.Keys.Any(slot => slot >= FirstPadSlot)) return;
         var skills = (_player.Skills ?? []).Select(s => s.Id).ToHashSet();
         uint attack = skills.Contains(Poe2StartingSkills.WeaponAttackId) ? Poe2StartingSkills.WeaponAttackId : Poe2StartingSkills.PunchId;
         uint gem = skills.Where(id => id >= InstanceGemsPoe2.FirstGemSkillId).Order().FirstOrDefault();
         void Bind(byte slot, uint id) { if (id != 0) _slots[slot] = id; }
         // Left mouse button, right mouse button and Q.
-        Bind(0, ClickMoveSkill);
-        Bind(2, attack);
-        Bind(3, gem);
+        if (_slots.Count == 0)
+        {
+            Bind(0, ClickMoveSkill);
+            Bind(2, attack);
+            Bind(3, gem);
+        }
         Bind(PadSlot(PadButton.X), attack);
         Bind(PadSlot(PadButton.RT), attack);
         Bind(PadSlot(PadButton.Y), gem);
@@ -91,7 +97,6 @@ public sealed partial class InstanceSessionPoe2
         Bind(PadSlot(PadButton.Right), PadActionId(PadAction.ManaFlask));
         Bind(PadSlot(PadButton.Up), PadActionId(PadAction.ToggleMap));
         Bind(PadSlot(PadButton.Down), PadActionId(PadAction.TownPortal));
-        _interactButton = (byte)PadButton.A;
     }
 
     // The whole bar, on entering.

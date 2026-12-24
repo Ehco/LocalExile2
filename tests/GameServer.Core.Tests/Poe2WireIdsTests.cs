@@ -27,6 +27,22 @@ public class Poe2WireIdsTests
         Assert.Equal(id, decoded);
     }
 
+    [Theory]
+    [InlineData(0x5d, 0x68)]
+    [InlineData(0x6a, 0x75)]
+    [InlineData(InstanceNpcsPoe2.RewardPickId, 0xb6)]
+    [InlineData(0x2fa, 0x31e)]
+    [InlineData(0x324, 0x352)]
+    [InlineData(0x351, 0x381)]
+    [InlineData(0x357, 0x387)]
+    public void One_point_zero_one_maps_gamepad_and_late_messages_both_ways(ushort id, ushort wire)
+    {
+        Assert.Equal(wire, Poe2WireIds.Client101.ToWire(id));
+        Assert.True(Poe2WireIds.Client101.TryFromWire(wire, out ushort decoded));
+        Assert.Equal(id, decoded);
+        Assert.False(Poe2WireIds.Client101.TryFromWire(0x351, out _));
+    }
+
     // Both sides of each shift next to 0x10b, 0x230, 0x2bb and 0x340, paired by their layouts in the 1.0 client
     // (Agents/docs/poe2-client-messages.md, "The 1.0 boundaries").
     [Theory]

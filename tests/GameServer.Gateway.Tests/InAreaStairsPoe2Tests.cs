@@ -32,6 +32,7 @@ public class InAreaStairsPoe2Tests : IDisposable
     [InlineData("chest")]
     [InlineData("object")]
     [InlineData("object-blocked")]
+    [InlineData("object-near")]
     [InlineData("object-chest")]
     public void Each_manor_stair_lands_once_and_rearms_after_walking_away(string scenario)
     {
@@ -57,7 +58,9 @@ public class InAreaStairsPoe2Tests : IDisposable
             var chest = new Poe2Chests.ChestType("Metadata/Chests/MossyChest11",
                 ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction"],
                 "Metadata/Chests/MossyChests/MossyChest11.ao", "Chest", 25, Drops: 1);
-            var session = new InstanceSessionPoe2(new(start.X - 14, start.Y, 100), area: manor, exits: exits,
+            // Eight cells is outside a stair's trigger but inside the guard for new area arrivals.
+            int approachDistance = scenario == "object-near" ? 8 : 14;
+            var session = new InstanceSessionPoe2(new(start.X - approachDistance, start.Y, 100), area: manor, exits: exits,
                 walkable: Walkable, chests: [Poe2Chests.Of(chest, start.X + 46, start.Y)])
             {
                 WalkArea = new Poe2Pathfinder.Area(512, 512, (x, y) => Walkable(x, y) ? 255 : 0),
@@ -115,7 +118,7 @@ public class InAreaStairsPoe2Tests : IDisposable
                 Assert.Equal(1, Math.Max(Math.Abs(target.X - landing.X), Math.Abs(target.Y - landing.Y)));
             else Assert.Equal(target, landing);
 
-            Go(landing.X - 14, landing.Y, approach: false);
+            Go(landing.X - approachDistance, landing.Y, approach: false);
             Assert.Single(session.InAreaTaken);
             Go(target.X, target.Y);
             Assert.Equal(2, session.InAreaTaken.Count);

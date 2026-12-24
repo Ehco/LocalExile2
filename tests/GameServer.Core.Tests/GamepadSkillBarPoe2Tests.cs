@@ -65,6 +65,50 @@ public class GamepadSkillBarPoe2Tests
     }
 
     [Fact]
+    public void Existing_keyboard_bindings_survive_the_first_gamepad_login()
+    {
+        var saved = new List<int>();
+        var session = Session(saved, [0x05000104]);
+        var (slots, button) = Bar(session.Handle([0x00, 0x9a, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0));
+        Assert.Equal(0x104u, slots[5]);
+        Assert.DoesNotContain(2, slots.Keys);
+        Assert.Empty(saved);
+        if (Poe2Build.Is101)
+        {
+            Assert.Equal((byte)7, button);
+            Assert.Equal(0x104u, slots[14]);
+            Assert.Empty(session.Handle([0x00, 0x5d, 0, 24], 1));
+            Assert.Empty(session.Handle([0x00, 0x5c, 0, 37, 0, 0, 1, 4], 2));
+            Assert.Empty(saved);
+            Assert.Single(session.Handle([0x00, 0x5d, 0, 6], 3));
+            var restored = Bar(Session([], saved).EnterWorld());
+            Assert.Equal((byte)6, restored.Interact);
+            Assert.Equal(slots, restored.Slots);
+        }
+        else
+        {
+            Assert.Null(button);
+            Assert.Single(slots);
+            Assert.Empty(session.Handle([0x00, 0x5d, 0, 6], 1));
+            Assert.Empty(saved);
+        }
+    }
+
+    [Fact]
+    public void A_keyboard_edit_preserves_the_saved_pad_action_across_profiles()
+    {
+        var saved = new List<int>();
+        var session = Session(saved, [0x13fd0004, 0x3f000007]);
+        session.Handle([0x00, 0x9a, 0, 0, 0, 0, 0, 0, 0, 0, 0], 0);
+        Assert.Single(session.Handle([0x00, 0x5c, 0, 5, 0, 0, 1, 4], 1));
+        Assert.Equal([0x05000104, 0x13fd0004, 0x3f000007], saved);
+        var (slots, interact) = Bar(Session([], saved).EnterWorld());
+        Assert.Equal(0x104u, slots[5]);
+        Assert.Equal(Poe2Build.Is101, slots.ContainsKey(19));
+        Assert.Equal(Poe2Build.Is101 ? (byte)7 : (byte?)null, interact);
+    }
+
+    [Fact]
     public void A_changed_bar_is_saved_and_comes_back()
     {
         if (!Poe2Build.Is101) return;

@@ -395,7 +395,7 @@ public sealed partial class InstanceSessionPoe2
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];
         }
         if (InWorld && InstanceProtocolPoe2.ReadSetSkillSlot(message) is { } bind) return BindSlot(bind.Slot, bind.SkillId);
-        if (InWorld && ReadBindInteract(message) is { } interact) return BindInteract(interact);
+        if (InWorld && Poe2Build.Is101 && ReadBindInteract(message) is { } interact) return BindInteract(interact);
         if (InWorld && InstanceNpcsPoe2.ReadChooseTalk(message) is byte option) return ChooseTalk(option);
         if (InWorld && InstanceNpcsPoe2.IsCloseTalk(message)) return CloseTalk();
         if (InWorld && InstanceNpcsPoe2.ReadBuy(message) is { } buy) return ClaimReward(buy.ItemId, buy.InventoryId, buy.X, buy.Y) ?? BuyFromShop(buy.ItemId, buy.InventoryId, buy.X, buy.Y);
@@ -917,7 +917,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<byte[]> BindSlot(byte slot, uint skillId)
     {
-        if (slot >= InstanceProtocolPoe2.SkillBarSlots) return [];
+        if (slot >= (Poe2Build.Is101 ? FirstPadSlot + PadSlotCount : InstanceProtocolPoe2.SkillBarSlots)) return [];
         var changed = new List<uint>();
         if (_slots.TryGetValue(slot, out uint old)) { _slots.Remove(slot); changed.Add(old); }
         if (skillId != 0 && SkillIds.Contains(skillId)) { _slots[slot] = skillId; changed.Add(skillId); }
@@ -1052,10 +1052,15 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _exits.Count; i++)
         {
             int distance = Math.Max(Math.Abs(_exitTriggers[i].X - x), Math.Abs(_exitTriggers[i].Y - y));
-            if (distance > ExitRearm) _exitsOpen[i] = true;
-            if (nearest < 0 && distance <= ExitReach && _exits[i].Lift is null) nearest = i;
+            // The extra arrival guard belongs to area changes. Stairs rearm once the player
+            // walks off the landing, including an interaction just outside the six-cell trigger.
+            bool stair = _exits[i].InAreaTarget is not null;
+            if (distance > (stair ? ExitReach : ExitRearm)) _exitsOpen[i] = true;
+            if (distance > ExitReach || _exits[i].Lift is not null) continue;
+            if (!_exitsOpen[i] && (stair || !_stoodHere || !WalksOut(_exitTriggers[i]))) continue;
+            if (nearest < 0) nearest = i;
         }
-        if (nearest < 0 || !_exitsOpen[nearest] && !(_stoodHere && WalksOut(_exitTriggers[nearest]))) return [];
+        if (nearest < 0) return [];
         var near = _exits[nearest];
         if (near.InAreaTarget is { } inArea)
         {
