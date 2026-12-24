@@ -1461,8 +1461,8 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct2And3Poe2TestsKetzuli runs Ketzuli's own script through both intermissions with a punch, a melee skill, an arrow and a spell: a hit on its way does nothing, no attack, hold, mark or poison takes him until he returns, the next hit lands once, and a reset in an intermission starts a whole fight that the old return time does not touch."
   },
   {
     "id": "BOSS-06",

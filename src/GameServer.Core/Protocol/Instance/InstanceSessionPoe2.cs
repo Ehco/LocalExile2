@@ -331,6 +331,9 @@ public sealed partial class InstanceSessionPoe2
             && (early.TargetId is not uint aimedAt || MonsterIndex(aimedAt) is not null)) return UseDuringStun(early, now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: ClickMoveSkill, TargetId: null } clickMove)
             return ClickMove(clickMove.X, clickMove.Y, now);
+        // A boss away for an intermission is no target: the use goes at the ground where it is (InstanceSessionPoe2.Bosses.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: uint away } atAway && MonsterIndex(away) is int gone
+            && BossUntargetable(gone, now)) message = AtTheGround(atAway, now);
         // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rollUse && UseDodgeRoll(rollUse, now) is { } rolled) return rolled;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
@@ -550,6 +553,13 @@ public sealed partial class InstanceSessionPoe2
                 (int X, int Y) fell = i >= 0 && i < _monsters.Count ? MonsterCell((int)i, now) : (player.X + held.Aim.X, player.Y + held.Aim.Y);
                 _held = held with { Target = null, Aim = (fell.X - player.X, fell.Y - player.Y) };
                 yield return UseAtGround(held.SkillId, held.Flags, attack, _held.Aim, now);
+                yield break;
+            }
+            // Away for an intermission: at the ground where it is, and at the boss again once it is back.
+            if (BossUntargetable(monster, now))
+            {
+                var (from, at) = (Walk.Cell(now), MonsterCell(monster, now));
+                yield return UseAtGround(held.SkillId, held.Flags, attack, (at.X - from.X, at.Y - from.Y), now);
                 yield break;
             }
             yield return UseOnObject(skill, held.Flags, target, MonsterCell(monster, now), now);

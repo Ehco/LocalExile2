@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
@@ -587,6 +588,17 @@ public sealed partial class InstanceSessionPoe2
     internal void MakeUntargetable(int i, double seconds, double now)
     {
         if (_bosses.TryGetValue(i, out var b)) b.UntargetableUntil = Math.Max(b.UntargetableUntil, now + seconds);
+    }
+
+    // Whether the i-th monster is a boss that takes no damage and is no target now (an intermission, a flight).
+    private bool BossUntargetable(int i, double now) => _bosses.TryGetValue(i, out var b) && now < b.UntargetableUntil;
+
+    // A use on an object as the same use at the ground of the object's cell.
+    private byte[] AtTheGround(UseSkillPoe2 use, double now)
+    {
+        var from = Walk.Cell(now);
+        return new LoginWriter().U16(InstanceSkillsPoe2.UseSkillId).U8(0).U32(use.SkillId).U16(use.Flags).U8(use.Sequence)
+            .U8((byte)(use.Options & ~InstanceSkillsPoe2.TargetOption)).U32((uint)(use.X - from.X)).U32((uint)(use.Y - from.Y)).ToArray();
     }
 
     internal IEnumerable<byte[]> BossQuestFlags(IEnumerable<string> flags) => SetQuestFlags(flags);
