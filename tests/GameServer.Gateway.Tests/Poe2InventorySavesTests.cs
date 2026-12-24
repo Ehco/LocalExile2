@@ -5,6 +5,27 @@ namespace GameServer.Gateway.Tests;
 
 public class Poe2InventorySavesTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Exit_waits_for_the_last_frames_inventory_acknowledgement(bool saved)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var write = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errors = new List<string>();
+        var inventory = new Poe2InventorySaves(7, (_, _) => write.Task, errors.Add);
+        var exit = Program.FinishPoe2Writes(frame.Task, inventory, null);
+        Assert.False(exit.IsCompleted);
+        // A currency use at the end of the last frame enqueues its final inventory snapshot.
+        inventory.Save([new SavedItem(1, 0, 0, 123, 5)]);
+        frame.SetResult();
+        Assert.False(exit.IsCompleted);
+        write.SetResult(new() { Ok = saved, Error = saved ? null : "rejected" });
+        Assert.Equal(saved ? null : "inventory save failed", await exit.WaitAsync(timeout.Token));
+        Assert.Equal(saved ? 0 : 1, errors.Count);
+    }
+
     [Fact]
     public async Task A_waystone_waits_for_the_older_save_and_its_own_acknowledgement_only()
     {

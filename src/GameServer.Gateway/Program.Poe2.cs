@@ -119,14 +119,16 @@ partial class Program
         Task frameLoop = Task.CompletedTask;
         Action? leaveInstance = null;   // wave 107
         using var closed = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        try
+        // Closing the TCP connection answers Exit to Character Selection. Keep it open until Auth
+        // has finished the pending writes. A new session invalidates the old session's save generation.
+        using (client)
         {
-            using (client)
+            try
             {
                 remote = client.Client.RemoteEndPoint?.ToString() ?? "?";
                 client.NoDelay = true;
                 Console.WriteLine($"[gateway] CONNECT {remote} (PoE2)");
-                using var stream = client.GetStream();
+                var stream = client.GetStream();   // owned and disposed by client after the finally block
                 var buffer = new byte[8192];
                 var pending = new List<byte>();
                 InstanceOpeningPoe2? opening = null;
@@ -515,25 +517,32 @@ partial class Program
                     if (unread.Length > Poe2UnreadCap) { reason = $"{unread.Length} B of client data not framed"; break; }
                 }
             }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or SocketException)
+            {
+                reason = e is OperationCanceledException && !stop.IsCancellationRequested ? "no opening in time" : e.GetType().Name;
+            }
+            catch (Exception e)
+            {
+                // A bad opening (InvalidDataException) or a bug: logged here, as nothing awaits this task.
+                reason = $"{e.GetType().Name}: {e.Message}";
+            }
+            finally
+            {
+                closed.Cancel();
+                reason = await FinishPoe2Writes(frameLoop, inventorySaves, atlasSaves) ?? reason;
+                leaveInstance?.Invoke();
+                Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
+            }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or SocketException)
-        {
-            reason = e is OperationCanceledException && !stop.IsCancellationRequested ? "no opening in time" : e.GetType().Name;
-        }
-        catch (Exception e)
-        {
-            // A bad opening (InvalidDataException) or a bug: logged here, as nothing awaits this task.
-            reason = $"{e.GetType().Name}: {e.Message}";
-        }
-        finally
-        {
-            closed.Cancel();
-            await frameLoop;
-            if (inventorySaves is not null && !await inventorySaves.Drain()) reason = "inventory save failed";
-            if (atlasSaves is not null && !await atlasSaves.Drain()) reason = "Atlas save failed";
-            leaveInstance?.Invoke();
-            Console.WriteLine($"[gateway] DISCONNECT {remote} (PoE2): {reason}");
-        }
+    }
+
+    // A final frame can still enqueue a save. Observe both queues only after it has stopped.
+    internal static async Task<string?> FinishPoe2Writes(Task frameLoop, Poe2InventorySaves? inventory, Poe2AtlasSaves? atlas)
+    {
+        await frameLoop;
+        bool itemsOk = inventory is null || await inventory.Drain();
+        bool atlasOk = atlas is null || await atlas.Drain();
+        return !atlasOk ? "Atlas save failed" : !itemsOk ? "inventory save failed" : null;
     }
 
     // Auth's area, seed, instance and character for the ticket, or a level 1 Witch named Exile in Clearfell
