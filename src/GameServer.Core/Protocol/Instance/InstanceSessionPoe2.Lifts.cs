@@ -45,6 +45,7 @@ public sealed partial class InstanceSessionPoe2
         CancelPickup(now);
         CancelTalk(now);
         CancelChestAction(now);
+        CancelPortalWalk(now);
         _held = null;
         var from = Walk.Cell(now);
         Walk.Place(from.X, from.Y, now);   // a direction still held walks no further

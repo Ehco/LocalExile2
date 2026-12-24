@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
@@ -135,6 +136,32 @@ public class InAreaLiftPoe2Tests
 
         Assert.Equal((205, 200), session.Walk.Cell(3));
         Assert.Contains(Ticks(session, 0.6, 7), m => m.SequenceEqual(InstanceMovementPoe2.Teleport(Player, 600, 600)));
+    }
+
+    [Fact]
+    public void Choosing_the_lift_midway_to_a_portal_keeps_the_player_in_the_manor()
+    {
+        string who = "Lift" + Guid.NewGuid();
+        ushort camp = Poe2Areas.ById("G1_town")!.Hash;
+        Poe2TownPortals.Set(who, new(Manor, 7, 222, 200, camp));
+        try
+        {
+            var session = new InstanceSessionPoe2(new(200, 200, 58), walkSpeed: 10, area: Poe2Areas.ById("G1_15"),
+                exits: [Lift()]) { TownPortalOn = true, PortalCharacter = who, PortalInstance = 7 };
+            session.Handle(AreaGenerated, 0);
+            Ticks(session, 0, 1);
+            Assert.Single(session.Handle(Click(session.TownPortal!.Value.Id), 1));   // portal due at 3 s
+            Ticks(session, 1.1, 1.9);
+            Assert.Single(session.Handle(Click(session.ExitId(0)), 2));             // now within reach of the lift
+
+            Assert.Empty(Ticks(session, 2.1, 7.4));
+            Assert.Equal([InstanceMovementPoe2.Teleport(Player, 600, 600)], Ticks(session, 7.5, 10));
+            Assert.Equal([((210, 200), (600, 600))], session.InAreaTaken);
+            Assert.Null(session.LeavingTo);
+            Assert.Null(session.LeavingByPortal);
+            Assert.Equal(camp, session.TownPortal!.Value.LeadsTo);
+        }
+        finally { Poe2TownPortals.Close(who); }
     }
 
     [Fact]
