@@ -208,6 +208,32 @@ public class CurrencyPoe2Tests
         Assert.All(session.MainInventory, e => Assert.Equal((ItemRarity.Normal, 0), (e.Item.Rarity, e.Item.Mods.Count)));
     }
 
+    [Theory]
+    [InlineData(ItemRarity.Magic)]
+    [InlineData(ItemRarity.Rare)]
+    public void An_item_that_lost_its_last_mod_to_an_orb_of_annulment_keeps_its_rarity_when_the_player_returns(ItemRarity rarity)
+    {
+        var annul = new Poe2Items.ItemType(Poe2Crafting.OrbOfAnnulment, 5, "Orb of Annulment", 0x11223366, 1, 1, 1, 2086, ["Base", "Usable", "Stack"], 20);
+        List<uint>? name = rarity == ItemRarity.Rare ? [101, 202] : null;
+        InstanceSessionPoe2 World(IEnumerable<SavedItem> items)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58), weapon: Wand, items: items,
+                itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wand.Id] = Wand, [annul.Id] = annul }, mods: Table, random: new Random(1));
+            session.Handle(AreaGenerated, 0);
+            return session;
+        }
+        var session = World([new SavedItem(Main, 0, 0, annul.Hash, 1),
+            new SavedItem(Weapon1, 0, 0, Wand.Hash, 1, Rarity: (byte)rarity, Mods: [new(SpellDamage.Hash, [31])], Name: name)]);
+        Assert.NotEmpty(session.Handle(UseOn(Main, session.MainInventory.Single().Id, Weapon1, session.Weapon1.Single().Id), 0));
+        var left = session.Weapon1.Single().Item;
+        Assert.Equal((rarity, 0), (left.Rarity, left.Mods.Count));
+
+        var back = World(session.SavedItems).Weapon1.Single().Item;
+        Assert.Equal((rarity, 0), (back.Rarity, back.Mods.Count));
+        Assert.Equal(name ?? [], back.NameWords);
+        Assert.Equal(left.Payload(), back.Payload());
+    }
+
     [Fact]
     public void Plain_items_save_as_before()
     {
