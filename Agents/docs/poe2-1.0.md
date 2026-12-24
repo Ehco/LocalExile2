@@ -41,6 +41,28 @@ The client exe that ships to an install must carry those patches: run
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
 
+## Equipment quality (ITEM-05)
+
+These are measurements of the 1.0 server. The client tooltip and inventory display still need a live check.
+
+| Rarity | Server rule | Armourer's Scrap on a level 30 cuirass | Blacksmith's Whetstone on a level 90 two-handed sword |
+| --- | --- | --- | --- |
+| Normal | +5 | 0 to 5 | 0 to 5 |
+| Magic | +2 | 0 to 2 | 0 to 2 |
+| Rare | +1 | 1 to 2 | 0 to 1 |
+| Unique | +1 | 1 to 2 | 0 to 1 |
+
+`CraftingPoe2Tests.Armour_quality_spends_one_scrap_per_change_and_survives_a_reload`
+uses a synthetic unique and runs each armour case up to 20. Each accepted use spends one Scrap.
+The test checks the saved quality and restores a fresh session after every use.
+At 19 even a +5 or +2 gain stops at 20. At 20 or on a wand, a Scrap produces no change or save.
+
+The sword column is a separate one-use replay with local 1.0 data, a Corroded Longsword
+at the first three rarities and Echo of Kalandra (Primordial Blade) for unique.
+Each sword rejected a Scrap, spent one Whetstone and retained its quality after a JSON save and reload.
+Neither run establishes the official gains. Keep the constants provisional until a live comparison records
+the stated gain, the displayed result and the result after logging back in.
+
 ## Reproduce the offline tests
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
