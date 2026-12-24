@@ -746,8 +746,8 @@
     "test": "Act2And3QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-halani-gates.md: the order and condition of the three gate states on build 27491293, a repeated and an out-of-order case, and what stays uncertain. RealWorldPoe2TestsGates: the placement and what each closed bridge door leaves within reach, in four generated levels. Act2And3QuestsPoe2TestsGates: Jamanra's flags with none, one, an out-of-order one and all gate flags. Not checked in a live client."
   },
   {
     "id": "QUEST-09",

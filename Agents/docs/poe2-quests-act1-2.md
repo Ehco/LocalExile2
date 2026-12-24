@@ -161,7 +161,7 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 154, 153 | Rudja seen / defeated | RudjaFoundrySeen, RudjaFoundryDefeated | his fight and death, B + L | works (tests: quest bosses set seen and kill flags) |
 | 152, 151 | Question the defector | DefectorTalkedToAtGates | Risu option 0 script | works (data) |
 | 149–147 | Traitor's Passage | RisuRevealedTraitorsPassage, AsalaResponseAboutBurialSpiresSeen, Visited-G2_2 | Risu option 2; MatriarchCouncil option 8; entering | works (data) |
-| 146–143 | The Halani Gates' mechanisms | Visited-G2_3; G2_3FirstGateOpened, …SecondGateOpened, …ThirdGateBrokenSeen | entering; – | open: the gate mechanisms (`QuestObjects/Four_Act2/Gates/Gate1–3`, `Switch`, the moving caravan) are not served and no client file names those flags |
+| 146–143 | The Halani Gates' mechanisms | Visited-G2_3; G2_3FirstGateOpened, …SecondGateOpened, …ThirdGateBrokenSeen | entering; – | open: the gate mechanisms (`QuestObjects/Four_Act2/Gates/Gate1–3`, `Switch`, the moving caravan) are not served and no client file names those flags; their order and conditions: [poe2-halani-gates.md](poe2-halani-gates.md) |
 | 142, 141 | Jamanra; the sandstorm | OpenTheDesertGatesSeenBoss, DesertSandstormSeen | his first fight (`Poe2LaterQuests`), B + L | works (tests) |
 | 140, 139 | Recreate the Horn | ZarkaHornQuestGiven, AsalaA2HornOfVastiriQuestGiveSeen | granted entering Keth / the Badlands / the Valley; MatriarchCouncil option 11 | works (data) |
 | 138 | Everything provided | EyeOfTheTitanUsed, EssenceOfTheWaterGodUsed, MastodonTusksUnavailable | Zarka's QuestReward options 19–21 (the items handed over) | works (tests: giving Zarka the flame ruby) |
@@ -225,7 +225,7 @@ room line of `2_4_2/Rooms/Unique/boss_01.arm`.
 |---|---|---|
 | The caravan's stops | WorldAreas RequiredFlags (RisuRevealedTraitorsPassage, ZarkaHornQuestGiven, SandstormHornUsed, GiantSkeletonSnakeBossDefeated …); the caravan travels by its stops (S→C `0x143`, `Poe2Travel`) | works (data) |
 | The caravan's ramps | `2_town/Objects/CaravanBlocker` (block CaravanStopping), `CaravanBlocker2` (unblock A2PerennialKingSlain), `CaravanUnblocker` (block_all Visited-G3_1): the side ramp's exit follows A2PerennialKingSlain (`Poe2Travel.SideRampFlag`) | partial: the exits follow the flag; the blockers themselves are not sent yet (Poe2QuestBlocking takes them once quest_objects.py lists them; their setters are the caravan's, CaravanStopping has none in the files) |
-| The Halani Gates (G2_3) | the gate mechanisms and their blocker doors (`Gates/BlockerDoor`) | open (not served) |
+| The Halani Gates (G2_3) | two blocker doors on the bridges ([poe2-halani-gates.md](poe2-halani-gates.md)) | open (not served) |
 | The Titan Grotto (G2_7) | RequiredFlags TitanGrottoEntranceOpen (the seals) | open: granted on entering |
 
 ## Regenerating
