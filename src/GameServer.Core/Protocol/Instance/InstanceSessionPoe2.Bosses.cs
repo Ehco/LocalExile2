@@ -392,6 +392,7 @@ public sealed partial class InstanceSessionPoe2
                 // A body move's line is its course, from where it left to the cell it dashed at (it lands short of it,
                 // its cut reaching on: Draven's dash_cleave after hit_ground).
                 ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
+                    && (!move.ChargeLine || b.Current == cast && ShotLineClear(cast.From, Walk.Cell(t)))
                     ? cast.Body is { Landing: { } landing } course
                         ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
                         : ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t)

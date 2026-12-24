@@ -136,7 +136,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
     static ushort ActionFlags(byte[] m) => BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(2 + 4 + 4 + 1 + 2));
 
     // Follow one charge from its action start. The line fallback has a hit time but no landing event.
-    // Keep wall and stun results observable without requiring damage through either of them.
+    // A wall before the player or an interrupted wind-up cancels damage. A wall behind the player does not.
     [Theory]
     [InlineData("SwollenMillerChargeNear", 8209, "shield_charge", 18, 800)]
     [InlineData("SwollenMillerChargeFar", 8211, "shield_charge", 40, 800)]
@@ -149,11 +149,12 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             {"effect":{{{row}}},"id":"{{{effect}}}","active":"{{{active}}}","castMs":1000,"levels":[[1,500,600]]}
             """;
         var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(id, 1, skill) + "]}");
-        foreach (string scenario in new[] { "clear", "wall", "stun", "death" })
+        foreach (string scenario in new[] { "clear", "wall", "last-cell", "behind", "stun", "death" })
         {
+            int wall = scenario switch { "wall" => 209, "last-cell" => 199 + distance, "behind" => 201 + distance, _ => -1 };
             var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200 + distance, 200, Life: 50000, Skills: WarriorSkills),
                 monsters: [Monster(table, id, 1, 200, 10000)], random: new Random(2),
-                walkable: (x, _) => scenario != "wall" || x != 209)
+                walkable: (x, _) => x != wall)
             {
                 BossTable = table, StunBar = true,
                 HitTypes = new Poe2HitTypes([.. Enumerable.Repeat((100, 50), 20)],
@@ -189,13 +190,18 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
                     Assert.True(start >= 0);
                     contact = ms - start;
                     hitCell = session.MonsterCell(0, now);
-                    if (scenario == "stun") Assert.True(session.MonsterHeavyStunned(0, now));
                 }
+                if (scenario == "stun" && start >= 0 && ms == start + delayMs)
+                    Assert.True(session.MonsterHeavyStunned(0, now));
                 if (start >= 0 && ms == start + 1100) break;
             }
             Assert.InRange(start, 0, 900);
-            if (scenario == "clear") Assert.Equal(delayMs, contact);
-            if (scenario == "death") Assert.Null(contact);
+            if (scenario is "clear" or "behind")
+            {
+                Assert.Equal(delayMs, contact);
+                Assert.Equal((200, 200), hitCell);
+            }
+            else Assert.Null(contact);
             var result = contact is int hit ? $"first life loss at +{hit} ms, boss at {hitCell}" : "no life loss";
             output.WriteLine($"{effect} {scenario}: start {start} ms (200,200), target ({200 + distance},200), " +
                 $"{result}, loss {life - session.PlayerLife}, boss at +1100 ms {session.MonsterCell(0, (start + 1100) / 1000.0)}");

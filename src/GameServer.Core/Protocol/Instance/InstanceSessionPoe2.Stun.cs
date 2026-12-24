@@ -116,6 +116,9 @@ public sealed partial class InstanceSessionPoe2
             canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
             buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1);
         if (outcome == StunPoe2.Outcome.None) yield break;
+        // Unlike a regular swing, a scripted charge has its contact queued in the boss scheduler.
+        if (outcome == StunPoe2.Outcome.Heavy && _bosses.TryGetValue(i, out var boss) && boss.Current?.Move.ChargeLine == true)
+            boss.Current = null;
         double until = poise.StunnedUntil;
         if (i < _monsterStates.Length)
         {
