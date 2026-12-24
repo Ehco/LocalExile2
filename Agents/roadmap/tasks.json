@@ -1882,8 +1882,8 @@
     "test": "BuffMessagesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Measured in the code of Steam build 27491293, static: Contagion's debuff needs 8 values, Lunar Blessing's skill buff 3, chilled none because its object checks the length. The empty buff-lists.json came from a tool that looked at an older build's address and reported nothing, so a fresh buffs.json sent Contagion with an empty list. The file now names all 462 implementations; one it does not name, or a table made from the empty file, is unknown and not sent. Synthetic records cover the exact length, one value too few, the removal and the next message. No live client was run, so the lengths were not compared with a local observation."
   },
   {
     "id": "CLIENT-03",

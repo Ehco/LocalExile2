@@ -55,7 +55,8 @@ public static class InstanceBuffsPoe2
     /// in the registry 0x141d7f070), whose constructor may index the list without a bound check. ContagionDebuff's
     /// (0x14166be30) reads elements 2 and 4 at once, so an empty list is a null read (0x14166beb0) and the client
     /// dies: the Contagion crash (PORTING-POE2.md "Contagion crash"). A row's needed length is
-    /// <see cref="World.Poe2Buffs.Buff.List"/> (scripts/re/poe2/buff_impls.py).</para>
+    /// <see cref="World.Poe2Buffs.Buff.List"/> (scripts/re/poe2/buff_impls.py). Build 27491293 does the same: add
+    /// 0x1420cc920, registry 0x1420b7f20, ContagionDebuff 0x1418aba70 with elements 2 and 4 of the buff's +0xa0.</para>
     /// </summary>
     public static byte[] AddBuff(uint objectId, ushort instance, ushort row, uint sourceId = 0, ushort sourceSkill = 0,
         float? seconds = null, ushort? stacks = null, uint? skillId = null, ushort? visual = null, float? rate = null,

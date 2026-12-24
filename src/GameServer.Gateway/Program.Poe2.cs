@@ -575,12 +575,13 @@ partial class Program
     static readonly Lazy<Poe2Gems> Poe2GemTable = new(() => Poe2Gems.Load());
 
     // Without data/poe2/buffs.json (scripts/re/poe2/buffs.py) the skill engine keeps buffs on the server but sends none.
-    // A file older than the "list" field sends none either (each row's implementation data need is unknown).
+    // A row whose client object may need data nobody measured is not sent either (the client would crash on it).
     static readonly Lazy<Poe2Buffs> Poe2BuffTable = new(() =>
     {
         var table = Poe2Buffs.Load();
-        if (table.Count > 0 && table.FindRow(0) is { List: null })
-            Console.WriteLine("[gateway] data/poe2/buffs.json has no \"list\" field: no buff is sent; run scripts/re/poe2/buffs.py");
+        if (table.Unmeasured is > 0 and int unmeasured)
+            Console.WriteLine($"[gateway] data/poe2/buffs.json: {unmeasured} of {table.Count} buffs are not sent, the data their client object "
+                + "needs is unknown; generate the data again (scripts/re/poe2/install_data.py)");
         return table;
     });
 

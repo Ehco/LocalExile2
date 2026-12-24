@@ -7777,6 +7777,57 @@ Rotting Guards, Unearth) and are not repeated per row.
 Not covered: the attacks (`Attacks.cs`, `HeldSkills.cs`; another agent's), whose `0x1eb` uses go through the same
 `ApplyBuff` gate.
 
+## Buff list lengths on 1.0 (CLIENT-02, 2026-12-23)
+
+Static work on Steam build 27491293; no client was run and no capture used. It repeats "Every implementation" of
+"Contagion crash" above for 1.0.
+
+**What was wrong.** `buff_impls.py` had the registration function's address of build 26744644. On a 1.0 client it found no
+registration, took every implementation for one the client does not know, and `buffs.py --lists` wrote `{}` to
+`buff-lists.json`. From that file `buffs.py` gave every row `"list": 0`, "the list may be empty". So a freshly staged
+`buffs.json` switched the crash guard off: `ApplyBuff` sent Contagion's debuff with an empty list by default.
+
+**In the client.** Same steps, new addresses. The Buffs component's add `0x1420cc920` hashes the row's Implementation,
+looks it up in the registry `0x1420b7f20` and calls the entry's `+0x30` factory with the buff in `rdx`. The list is at the
+buff's `+0xa0`, its end at `+0xa8`. A registration is `0x1420bd900`. ContagionDebuff (factory `0x1418a68b0`, object
+`0x1418aba70`) still reads elements 0, 2, 4, 5 and 7.
+
+**The measurement.** `buff_impls.py` now stops when it finds next to no registrations. It also counts what it missed before:
+- a float's `movd`, a `cmp` and a sign extension, not only `mov` (AlternatingShrineBuff, MidnightStarReservation ...);
+- the later fragments of a long function (`.pdata` splits it; IgneousShieldBuff);
+- jumps out of a function, and up to 80 slots of a vtable instead of 40.
+
+It leaves out a read that a check of the length skips when the list is empty. Chill does that (`0x141b26fd0`: fewer than 2
+elements, no read), so `chilled` goes out with an empty list as before.
+
+| | Count |
+|---|---|
+| Rows of BuffDefinitions | 3665, 835 with an Implementation |
+| Implementations in them | 462, 223 of them registered in the client |
+| Need a list | 61, used by 108 rows |
+| Read it only after a check | 17 |
+
+| Implementation | u32s | Rows, for example |
+|---|---|---|
+| ContagionDebuff | 8 | `contagion`, a debuff |
+| LunarBlessingBuff | 3 | `wolf_lunar_blessing`, an active skill's buff: `0x14245e1f0` reads elements 2 and 1, no check |
+| LocustDashImpl | 3 | `queens_procession_reservation` |
+| StealthReservationBuff | 1 | `stealth_reservation` |
+| Chill | 0 | `chilled`, checks the length |
+
+A second script that follows the buff's pointer itself, from the factory through registers, stack and vtables, found no
+read that `buff_impls.py` had missed. Both are lower bounds: a read deeper than three calls, or through a pointer kept
+elsewhere, is not seen. The other way round an object's own field at `+0xa0` can be taken for the list; a buff is then
+withheld that need not be.
+
+**Unknown stays unknown.** `buff-lists.json` now names every implementation of the build, the zeros too. One it does not name
+gets `"list": null` and is never sent; `buffs.py` prints it. A `buffs.json` in which no row needs a list was made from the
+empty file, so `Poe2Buffs.Load` takes its zeros for unknown and the Gateway asks for new data at start.
+
+**Open.** What the elements mean is known for Contagion only, so the other 107 rows are withheld. The message's reader was not
+traced again on this build. To check live: Contagion on a pack with fresh data (the client keeps running), and a chilled
+monster (the icon still shows).
+
 ## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
 
 Static, on build 26744644 (the generated levels are not played live yet). Code: `ServerLevelsPoe2` (Gateway: policy,
