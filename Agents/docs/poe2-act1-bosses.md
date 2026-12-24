@@ -51,27 +51,34 @@ clip plays; what the skill triggers is not delivered), **gap**.
 
 ### Charge measurements (BOSS-03)
 
-`BossBodyMovesPoe2Tests.Sample_Miller_charge_windup_and_contact` isolates each scripted move in
-a 1.0 server session. The first action starts at 250 ms at (200,200). The player stands still.
-The table gives elapsed time from action start to the first loss of player life, sampled every
-millisecond. A wall blocks the entire x = 209 column. The other two controls apply a nonlethal
-hit that causes heavy stun or a lethal hit 200 ms after the charge starts.
+On 24 December 2026, the [server test](../../tests/GameServer.Core.Tests/BossBodyMovesPoe2Tests.cs)
+isolated each scripted move with a stationary player and one sample per millisecond. A second
+run substituted the private PoE2 1.0 **Steam build 27643583** boss table for the synthetic one.
+The arena, monster stats, forced stun and input remained controlled. Both runs started each
+action at 250 ms with the Miller at (200,200). Contact means the first loss of player life
+relative to that action. The actor IDs below come from the staged table.
 
-| Effect | Row | Player cell | Clear | Wall | Heavy stun | Killed |
-|---|---:|---|---:|---:|---:|---|
-| SwollenMillerChargeNear | 8209 | (218,200) | 800 ms | 800 ms | 800 ms | No hit |
-| SwollenMillerChargeFar | 8211 | (240,200) | 800 ms | 800 ms | 800 ms | No hit |
-| TCSwollenMillerChargeEnraged | 3280 | (232,200) | 1000 ms | 1000 ms | 1000 ms | No hit |
+| Effect | Fixture row | 27643583 row / actor skill ID | Player cell | Clear | Wall behind player | Wall before player | Heavy stun or death |
+|---|---:|---|---|---:|---:|---|---|
+| SwollenMillerChargeNear | 8209 | 8220 / 259 | (218,200) | 800 ms | 800 ms | No hit | No hit |
+| SwollenMillerChargeFar | 8211 | 8222 / 268 | (240,200) | 800 ms | 800 ms | No hit | No hit |
+| TCSwollenMillerChargeEnraged | 3280 | 3285 / 276 | (232,200) | 1000 ms | 1000 ms | No hit | No hit |
 
-The boss was at (200,200) at every damaging contact, still heavy-stunned in the stun runs.
-At +1100 ms the synthetic boss was at (203,200) on the clear and blocked routes, and at
-(200,200) in the stun and death controls. The current line hit checks whether the boss is alive and fighting. Without a body move,
-it uses the aim and scripted length. The blocked cell and the stun did not prevent damage.
-The fixture reports these two outcomes so a later correction need not retain them.
+Previously all three scripted charges dealt damage through the solid column at x = 209
+and while the Miller was heavy-stunned. The server now checks the straight route to the
+player at contact and cancels the queued charge on heavy stun. A wall at x = 209 or one
+cell before the player stops damage. A wall one cell behind the player allows the original
+hit. Separate heavy stun and death controls interrupt the wind-up at +200 ms.
 
-A separate run using local 1.0 data and a forced stun gave the same delays. The server has no
-charge landing event here. Live contact times, landing cells, collision stops and cancellation
-rules remain unknown. The last sample only describes server position.
+The boss remained at (200,200) at each damaging contact. At +1100 ms it was at (203,200)
+on clear and blocked routes and (200,200) for both interruptions. The line fallback has no
+landing event. These last positions reflect subsequent movement. **Still unmeasured** are
+live contact times, landing cells, collision stops and the client response to interruption.
+
+Run `dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~Sample_Miller --logger "console;verbosity=detailed"`
+for the synthetic cases. To repeat the comparison in a disposable checkout, replace the
+fixture's `Poe2Bosses.Parse` call with `Poe2Bosses.Load` of the private stage's
+`data/poe2/bosses.json`. Match each skill by effect name because the row numbers differ.
 
 ## Beira of the Rotten Pack (G1_2, level 2)
 

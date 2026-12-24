@@ -63,6 +63,8 @@ public sealed record BossMovePoe2(string Name)
     /// DashToTarget leap, a Teleport): the server's estimate follows, and a circle or line hit lands where the boss lands
     /// (a leap's at its <c>hit_ground</c>). Ignored for a skill of no such class or with Game_POE2_BOSS_BODY_MOVES=0.</summary>
     public bool BodyMove { get; init; }
+    /// <summary>A charge simulated by a line hit. It needs an uninterrupted wind-up and a clear route to the player.</summary>
+    public bool ChargeLine { get; init; }
     /// <summary>A body move's target cell (the 0x1c8's; a Teleport ends on it) as the server's AI picks it, from the boss's
     /// and the player's cells; null: the player's cell.</summary>
     public Func<BossContextPoe2, (int X, int Y), (int X, int Y), (int X, int Y)>? Destination { get; init; }
