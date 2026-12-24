@@ -62,7 +62,7 @@ public sealed partial class InstanceSessionPoe2
         if (_lift is not { } p || now < p.At) yield break;
         _lift = null;
         Walk.Place(p.Stop.X, p.Stop.Y, now);
-        yield return TakeInAreaTransition(_exits[p.Exit].InAreaTarget!.Value, now);
+        foreach (var message in TakeInAreaTransition(_exits[p.Exit].InAreaTarget!.Value, now)) yield return message;
         if (!_liftExitIds.TryGetValue(p.Exit, out uint exitId)) yield break;
         var exit = _exits[p.Exit].Lift!.Exit!;
         var (x, y) = Walk.Cell(now);

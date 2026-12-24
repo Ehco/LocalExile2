@@ -210,6 +210,23 @@ public class CheckpointTravelPoe2Tests
     }
 
     [Fact]
+    public void A_pick_while_walking_stops_the_walk_before_the_travel()
+    {
+        var session = Session(new Saved(), activated: [1, 0], objects: [Checkpoint(200, 206), Checkpoint(600, 600)]);
+        session.Handle(WalkEast, 0.5);
+        Assert.True(session.Walk.Walking);
+        var from = session.Walk.Cell(0.8);
+
+        var sent = session.Handle(Pick(2), 0.8);
+
+        var to = session.Walk.Cell(0.8);
+        Assert.Equal([InstanceMovementPoe2.DirectionMoveEcho(InstanceSessionPoe2.DefaultPlayerId, 0, 0, from.X, from.Y),
+            InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, to.X, to.Y),
+            InstanceCheckpointsPoe2.CurrentCheckpoint(0x1002)], sent);
+        Assert.False(session.Walk.Walking);
+    }
+
+    [Fact]
     public void A_pick_of_number_0_travels_to_the_activated_waypoint()
     {
         var session = Session(new Saved(), activated: [0], waypoints: ["G1_2"],
@@ -540,7 +557,10 @@ public class CheckpointTravelPoe2Tests
         var sent = session.Tick(1.5);                          // at 205: 15 cells off; 214 at 2.4 s
         for (int i = 16; i <= 24 && sent.Count == 0; i++) sent = session.Tick(i * 0.1);
 
-        Assert.Equal([InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)], sent);
+        // The walk stopped where it was (0x64), then the new cell: the client keeps a stored direction through 0x1dd.
+        var from = Assert.Single(session.InAreaTaken).From;
+        Assert.Equal([InstanceMovementPoe2.DirectionMoveEcho(InstanceSessionPoe2.DefaultPlayerId, 0, 0, from.X, from.Y),
+            InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)], sent);
         Assert.Null(session.LeavingTo);
         Assert.Equal((400, 400), session.Walk.Cell(2.5));
         session.Handle(Convert.FromHexString("0063000000000000"), 2.5);   // stop on the far stairs
