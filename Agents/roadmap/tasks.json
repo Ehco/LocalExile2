@@ -1939,8 +1939,8 @@
     "test": "GuildPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on PoE2 1.0.0c (build 27491293), 2026-12-24, client in standalone mode on a closed loopback network with two disposable local accounts. With Game_POE2_GUILDS=1: create, rename and status message from the panel, a stack and a wand moved into the guild stash, the wand taken back; after rejoining the panel and the tab are the same. The second account sees no guild and cannot open the stash; its own guild has an empty tab. In a separate session with the option off the panel offers to create a guild, creating and the guild stash do nothing, and the first account's guild and tab are back when it is on again. The panel first listed no member and offered no rename; GuildPoe2Tests covers the player-info message and the leader type that fix it."
   },
   {
     "id": "CLIENT-06",

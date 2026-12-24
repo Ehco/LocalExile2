@@ -5775,11 +5775,11 @@ SelectCharacterState::RenameCharacterResult (`0x140f13710`) and a `RenameCharact
 
 ## Wave 60 — guilds: the guild, its stash, guild points (2026-11-29)
 
-Static, on build 26744644 (none of it seen live), and **off unless the Gateway runs with `Game_POE2_GUILDS=1`**: the
-guild message sent on entering (`0x168`) has not been seen by a client. Code: `InstanceGuildPoe2` (the messages,
+Static, on build 26744644, then live on 1.0 (build 27491293, 2026-12-24: "CLIENT-05" below), and **off unless the
+Gateway runs with `Game_POE2_GUILDS=1`**. Code: `InstanceGuildPoe2` (the messages,
 `IGuildPoints`), `InstanceSessionPoe2.Guild.cs` (the session), `Account.Poe2Guild` / `Poe2GuildStash` (Auth's
-"set_guild"; the guild stash with the inventory in "set_items"), tests in `GuildPoe2Tests`. No log had a guild message:
-the panel was never used on our server.
+"set_guild"; the guild stash with the inventory in "set_items"), tests in `GuildPoe2Tests`. No log had a guild message
+before CLIENT-05.
 
 **Where the guild lives.** The log strings "Joined guild named", "Left guild", "Guild member added / updated / removed",
 "Guild details changed" and "Guild invite added / removed with index" are all in the local player dispatcher's
@@ -5813,8 +5813,17 @@ account name `0x1420fce30` gives (the character's account); `0x140b071d0` return
 
 *The member type.* The member frame (`0x140b05e70`) maps the type to a badge tier: 1 → 2 and 4 → 1 (both
 `GuildSilverStar`), 2 → 3 (`GuildGoldStar`), 3 → 4, 0 → none; the member list (`0x140abfa60`) keeps 0–4 in five
-categories, and `0x140ac3800` skips 5. The gold star is taken to be the leader's: **type 2 = leader** (medium; the
-enum's names are not in the client). `Game_POE2_GUILD_LEADER_TYPE` overrides it.
+categories, and `0x140ac3800` skips 5. **Type 3 = leader** (high, live): in build 27491293 the type getter `0x1424d8b60`
+(5: the account is not in the list) is compared with 3 by every leader's control, such as the name box `0x140c37ac0`, and
+the panel puts type 3 under "Leader". Type 2, taken from the gold star before, gets none of those controls.
+`Game_POE2_GUILD_LEADER_TYPE` overrides it.
+
+*The client's own account name.* The client finds its own member entry by account name, and takes that name from the
+area's player list: `0x1424d05f0` looks its character's name up at instance session `+0x2998`, which only S→C `0xc6`
+(`0xd3` on 1.0; `0xd4` removes) fills. Layout (class vtable `0x143ac6268`, read `0x14253fc50`, record `0x14215c0f0`,
+dispatcher case `0x14250b6e6`): u8, wstr account, wstr, raw u64, u8 flags (4: online, the next fields follow), wstr
+character, u8 level, u8 class, u16 BE area, u16 BE, wstr league, wstr, u8, u8 0. With guilds on the server sends the
+player's own entry on entering, guild or not, before `0x168`. Fields whose meaning is not known are 0 or empty.
 
 **The session.** One guild per account, whose only member and leader is the account (`ticket.Account`). Created from the
 Guild panel (`0x160`: the name, trimmed, letters, digits and spaces, at most 30; the tag defaults to the name's first
@@ -5850,12 +5859,27 @@ copies that have none, the personal item's (`GuildKaruiWellDecoration` → `Karu
 (the other guild tabs, member slots, bundles) is refused (MicrotransactionDoesNotExist). The account's points are not
 touched.
 
+**CLIENT-05, live** (build 27491293, 2026-12-24; the client in standalone mode in a closed loopback network, two disposable
+local accounts). Before the change the panel created a guild, but showed no member, no name box and no status box. After it:
+
+| Step (code ids) | Seen |
+|---|---|
+| Guilds on, no guild | the panel offers "Create guild"; the guild stash answers "needs a guild" and stays shut |
+| Create | `0x160` → `0x168`; the player under "Leader" with a Leave button; name, status and tag shown |
+| Rename, status message | `0x16e` / `0x16d` → `0x16c`; the panel shows both |
+| Guild stash | opens on one tab "Guild 1"; a stack dragged in stays in cell (2,2); a wand goes in and back with Ctrl + click |
+| Rejoin | the same name, status, tag, member and tab contents; the client logs one member |
+| Second account | no guild and no stash; its own new guild has an empty tab, and the first account's is unchanged |
+| Separate session, guilds off | the panel offers "Create guild", creating and the guild stash do nothing; the personal stash works |
+| Guilds on again | the first account's guild and tab contents are as they were |
+
+Not checked live: leaving, `/myguild tag`, guild points and a second tab (points 4, 6 and 7 below).
+
 **To check live** (Gateway with `Game_POE2_GUILDS=1` and `Game_POE2_TRACE=1`):
 1. Log in without a guild: nothing changes. Open the Guild panel (the social menu), note any C→S chunk.
 2. Create a guild in the panel: `0160 00 <wstr name>`, the log `guild: created … <TAG>`, `0x168` back; the panel shows
-   the guild with the player as its one member. Look at the badge: gold star = leader. If the player shows as an
-   ordinary member, relog with `Game_POE2_GUILD_LEADER_TYPE=0` (then 1, 3, 4). If the client stops on `0x168`, start
-   without `Game_POE2_GUILDS` (nothing is sent) and bisect: the details' u16 or u64, or the member's last byte.
+   the guild with the player as its one member, under "Leader". If the client stops on `0x168`, start without
+   `Game_POE2_GUILDS` (nothing is sent) and bisect: the details' u16 or u64, or the member's last byte.
 3. Change area / relog: `0x168` is sent last on entering; the panel still shows the guild. Note whether the tag shows
    over the character or in chat lines (the tag's source on the character is not known).
 4. Change the status message and the name in the panel: `016D` / `016E`, `0x16c` back. `/myguild tag ABC`.
