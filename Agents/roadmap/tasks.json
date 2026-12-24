@@ -1410,7 +1410,7 @@
     "title": "Measure the Miller’s charge contact and landing",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "BossBodyMovesPoe2.KindOf classifies dashes and teleports. Charge timing remains unresolved for ShieldCharge and TableCharge.",
+    "evidence": "BossBodyMovesPoe2Tests.Sample_Miller_charge_windup_and_contact measures three 1.0 server line hits with wall, heavy stun and death controls. See Agents/docs/poe2-act1-bosses.md for timings. Live contacts and landing cells remain unknown.",
     "task": "Record the start, contact and landing cells and times for short and long charges in a supported 1.0 session. Include a blocked route and an interrupted wind-up. Compare them with server movement and hit timing.",
     "verify": "Publish the measured cases with build and skill IDs and encode any confirmed endpoint and contact rules as test cases. Label missing samples explicitly.",
     "files": [
