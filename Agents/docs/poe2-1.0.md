@@ -249,6 +249,22 @@ walked to Clearfell, defeated a level-two monster in five attacks, collected fou
 to camp with 18 XP. The simulated character finished the fight with 86 of 100 life. The default monster filter
 skipped the Rotten Wolf variant with a Preload component. This run produced 99 monsters from 133 pack members.
 
+`RealWorldPoe2TestsPacks` makes monsters of the same pack members with the scripted bosses off and on (build 27491293,
+area seed 1, pack seed 100). `Game_POE2_BOSSES=1` also lets a monster have a Preload component. Without it, every such
+member is skipped. Nothing else is, and with it no member is.
+
+| Area | Members | Off | On | Packs short / empty | Skipped varieties (index of Preload, StateMachine, Transitionable) |
+|---|---|---|---|---|---|
+| G1_2 | 134 | 100 | 134 | 12 / 12 of 40 | RottenWolf1_ (12, none, none) |
+| G1_6 | 181 | 168 | 181 | 3 / 0 of 26 | FungalWolf1_ (12, none, none) |
+| G1_12 | 224 | 192 | 224 | 12 / 0 of 29 | PictMaleAxe (14, 12, 13), PictMaleAxeShield and PictMaleAxeAxe (13, none, 12), PictMaleAxeDagger (12, none, 13) |
+| G1_13_1 | 278 | 202 | 278 | 17 / 0 of 40 | InfectedMercenaryCrossbow (14, 12, 13) |
+| G1_13_2 | 154 | 142 | 154 | 10 / 1 of 40 | InfectedMercenaryCrossbowIncin (14, 12, 13) |
+| G1_14 | 184 | 171 | 184 | 5 / 0 of 40 | InfectedMercenaryCrossbow (14, 12, 13) |
+
+The other Act 1 areas with packs have no such variety. The index was read in the live 1.0 client from a boss (the
+Devourer), not from a pack monster. Check one of these live before accepting Preload without the switch.
+
 A second route in the same file goes from camp through Clearfell to the Grelwood (G1_4) and back, with wild areas from seeds
 1, 2 and 1234567890. It checks the exits against the level graph, the way to every NPC and waypoint except wall notices, the talk with Una at
 the Tree of Souls, and the layout, items, gold and experience on the way back after another seed was generated. Only one

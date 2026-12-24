@@ -1500,8 +1500,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Pack members with a Preload component are skipped unless Game_POE2_BOSSES=1, which leaves 12 of 40 Clearfell packs empty at seed 1. Agents/docs/poe2-1.0.md has the counts, varieties and component positions for the six Act 1 areas concerned. RealWorldPoe2TestsPacks reproduces the skip on made-up varieties, keeps unknown layouts out and repeats the measurement with a private stage. A live check of such a monster is still needed before changing the default."
   },
   {
     "id": "BOSS-08",
