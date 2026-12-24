@@ -172,7 +172,7 @@ public static class AreaObjects
         Place(files, result, QuestTypes.Contains, _ => false);
 
     // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect. The model is
-    // the record's virtual .ao unless model says otherwise.
+    // the record's own .ao, else its virtual one, unless model says otherwise.
     static List<PlacedTileObject> Place(TerrainCache files, GenerationResult result, Func<string, bool> keep, Func<TileDef, bool> has,
         Func<TileObject, string, string>? model = null)
     {
@@ -195,7 +195,7 @@ public static class AreaObjects
                     if (!keep(o.Type)) return;
                     var (cx, cy) = Orientation.Map(e.Orientation, cellX, cellY, tile.Width * 23, tile.Height * 23);
                     string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own
-                        : model is not null ? model(o, tile.Path) : o.VirtualModel(tile.Path);
+                        : model is not null ? model(o, tile.Path) : o.OwnModel(tile.Path);
                     placed.Add(new PlacedTileObject(o.Type, ao, x * 23 + cx, y * 23 + cy,
                         TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
                 }
