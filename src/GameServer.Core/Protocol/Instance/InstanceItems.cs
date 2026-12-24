@@ -6,7 +6,17 @@ namespace GameServer.Core.Protocol.Instance;
 public enum SocketColour : byte { Red = 1, Green = 2, Blue = 3, White = 4, Abyss = 5, Delve = 6 }
 
 /// <summary>A socket of an item, with the gem in it (if any).</summary>
-public sealed record ItemSocket(SocketColour Colour, Item? Gem = null);
+public sealed record ItemSocket(SocketColour Colour, Item? Gem = null)
+{
+    /// <summary>What the save has in the socket when the loaded data cannot make it. The client sees an empty socket and
+    /// nothing counts it, but the socket is taken and the next save has it again.</summary>
+    public UnresolvedSocket? Unresolved { get; init; }
+
+    public bool IsEmpty => Gem is null && Unresolved is null;
+}
+
+/// <summary>A saved nested item that could not be restored: its type's HASH32 and, when the save has one, its record.</summary>
+public sealed record UnresolvedSocket(uint TypeHash, Accounts.SavedItem? Saved);
 
 /// <summary>An item's rarity: bits 0-2 of the ObjectMagicProperties flags (0x142201d70 → +0x7c).</summary>
 public enum ItemRarity : byte { Normal = 0, Magic = 1, Rare = 2, Unique = 3 }
@@ -53,6 +63,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public IReadOnlyList<byte>? Links { get; init; }
     public int GemExperience { get; init; }
     public Item? InherentSkill { get; init; }
+
+    /// <summary>A socket of the item or of its inherent skill holds an <see cref="UnresolvedSocket"/>. It may be moved,
+    /// but not crafted on, copied, sold or salvaged: that would lose or double what the player cannot see.</summary>
+    public bool HasUnresolvedSocket => Sockets.Any(s => s.Unresolved is not null) || InherentSkill is { HasUnresolvedSocket: true };
 
     /// <summary>The GemEffects index of the SkillGem component.</summary>
     public int GemVariant { get; init; }

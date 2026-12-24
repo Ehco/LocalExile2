@@ -19,7 +19,7 @@ public sealed partial class InstanceSessionPoe2
         byte[] cursor;
         if (click.Place)
         {
-            if (sockets[index].Gem is not null || _cursor.Items.FirstOrDefault() is not { } held
+            if (!sockets[index].IsEmpty || _cursor.Items.FirstOrDefault() is not { } held
                 || held.Item.StackSize != 1 || !_itemTypesByHash.TryGetValue(held.Item.TypeHash, out var jewel)
                 || !Poe2Items.IsJewel(jewel) || _cursor.Remove(held.Id) is not { } gone) return [];
             sockets[index] = sockets[index] with { Gem = held.Item };

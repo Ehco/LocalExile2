@@ -99,8 +99,8 @@
     "needs": [
       "SAVE-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "A socketed jewel, rune or inherent support the loaded data does not know stays in its socket as saved: it counts for nothing, shows as an empty socket, moves with its host and is written again by every save. Its socket cannot be filled, and its host cannot be crafted on, copied, sold or salvaged until the data is back. JewelSocketsPoe2TestsUnresolved reloads without the type, saves unrelated changes and gets the same item back at its index with its rolls and quality."
   },
   {
     "id": "SAVE-06",

@@ -412,7 +412,7 @@ public static class Poe2Crafting
         if (!jewellery && (HasTag(type, "ring", "amulet", "belt")
             || Poe2Equipment.KindOf(type) is Poe2Equipment.Kind.Ring or Poe2Equipment.Kind.Amulet or Poe2Equipment.Kind.Belt)) return null;
         var sockets = item.Sockets.ToList();
-        int free = sockets.FindIndex(s => s.Gem is null);
+        int free = sockets.FindIndex(s => s.IsEmpty);
         if (free < 0) return null;
         sockets[free] = sockets[free] with { Gem = Poe2Items.Create(coreType) };
         return item with { Sockets = sockets };
