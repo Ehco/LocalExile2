@@ -141,6 +141,34 @@ public class AreaTransitionPoe2Tests
 
     static readonly byte[] WalkWest = Convert.FromHexString("006300" + "BF4C" + "00000000");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_deliberate_first_walk_after_waiting_can_use_the_nearby_return_exit(bool waitForClient)
+    {
+        var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
+        session.WaitForClient = waitForClient;
+        session.Handle(AreaGenerated, 10);
+        if (waitForClient) session.Handle(Convert.FromHexString("022100"), 12);
+        Assert.Empty(session.Tick(13));
+        session.Handle(WalkEast, 13);
+        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Town)], session.Tick(13.3));
+    }
+
+    [Fact]
+    public void Loading_time_and_a_brief_input_gap_do_not_rearm_a_return_exit()
+    {
+        var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
+        session.WaitForClient = true;
+        session.Handle(AreaGenerated, 0);
+        Assert.Empty(session.Tick(10));
+        session.Handle(Convert.FromHexString("022100"), 10);
+        Assert.Empty(session.Tick(10.1));
+        session.Handle(WalkEast, 10.1);
+        Assert.Empty(session.Tick(10.8));
+        Assert.Null(session.LeavingTo);
+    }
+
     /// <summary>The stick is still held from the way in: the exit back, 8 cells away, does not take the player.</summary>
     [Fact]
     public void A_walk_held_from_the_arrival_does_not_take_the_exit_beside_it()

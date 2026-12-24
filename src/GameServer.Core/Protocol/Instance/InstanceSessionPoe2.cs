@@ -81,6 +81,8 @@ public sealed partial class InstanceSessionPoe2
     /// three changes of area in a second (live 2026-12-24). Who has let go of the stick and walks back out is taken as
     /// well.</summary>
     public const int ExitRearm = 2 * ExitReach;
+    // Allow a deliberate first walk back after standing still. Ignore brief gaps before held input resumes.
+    private const double ExitIdleSeconds = 0.5;
 
     private PlayerObjectPoe2 _player;
     private readonly string _objectType;
@@ -311,6 +313,7 @@ public sealed partial class InstanceSessionPoe2
         {
             InWorld = true;
             ClientAreaHashes = generated;
+            if (!WaitForClient) NoteClientReady(now);
             ArriveMonsters(now);
             return EnterWorld();
         }
@@ -1047,7 +1050,7 @@ public sealed partial class InstanceSessionPoe2
         _exitsOpen ??= new bool[_exits.Count];
         _arrivedAt ??= (x, y);
         if (Walk.Walking) _walkedHere = true;
-        else if (_walkedHere) _stoodHere = true;
+        else if (_walkedHere || (_pausedAt is null && now - _clientReadyAt >= ExitIdleSeconds)) _stoodHere = true;
         int nearest = -1;
         for (int i = 0; i < _exits.Count; i++)
         {
