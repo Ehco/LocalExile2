@@ -426,6 +426,63 @@ public class CraftingPoe2Tests
     }
 
     [Fact]
+    public void Currency_omens_use_the_1_0_path_and_toggle_component()
+    {
+        var current = GreaterExaltationOmen with
+        {
+            Id = Cur + Poe2Crafting.OmenGreaterExaltation,
+            Components = ["Base", "Stack", "Toggleable", "Usable"]
+        };
+        Assert.True(InstanceSessionPoe2.IsOmen(current));
+        Assert.False(InstanceSessionPoe2.IsOmen(current with { Components = ExaltType.Components }));
+        Assert.False(InstanceSessionPoe2.IsOmen(ExaltType with { Components = current.Components }));
+        Assert.True(InstanceSessionPoe2.IsOmen(GreaterExaltationOmen));
+
+        var result = Use(Poe2Crafting.ExaltedOrb, Rare4(), Wand, 2, current.Id)!;
+        Assert.Equal(6, Explicits(result.Item).Count);
+        Assert.Equal([Poe2Crafting.OmenGreaterExaltation], result.OmensUsed);
+    }
+
+    // Use the existing serializable fixture here. The 1.0 Toggleable component has no item writer yet.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Refused_and_unrelated_crafts_preserve_an_omen_until_use_or_cancellation(bool cancel)
+    {
+        var session = InWorld([new(Main, 0, 0, ExaltType.Hash, 2), new(Main, 1, 0, GreaterExaltationOmen.Hash, 1),
+            new(Main, 2, 0, Wand.Hash, 1, ItemLevel: 10, Rarity: 2, Mods: [new(Spell.Hash, [30]), new(Cast.Hash, [10])]),
+            new(Main, 3, 0, ScrapType.Hash, 2), new(Main, 4, 0, Cuirass.Hash, 1)]);
+        uint omen = IdOf(session, GreaterExaltationOmen);
+        int Count(Poe2Items.ItemType type) => session.SavedItems.Where(i => i.TypeHash == type.Hash).Sum(i => i.Stack);
+        IReadOnlyList<byte[]> Apply(Poe2Items.ItemType currency, Poe2Items.ItemType target) =>
+            session.Handle(UseOn(Main, IdOf(session, currency), Main, IdOf(session, target)), 0);
+
+        Assert.Empty(session.Handle(RightClick(omen), 0));
+        Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
+        Assert.Empty(Apply(ExaltType, Cuirass));
+        Assert.Equal(2, Count(ExaltType));
+        Assert.Equal(1, Count(GreaterExaltationOmen));
+        Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
+
+        Assert.Equal(["00DE", "00DE"], Ids(Apply(ScrapType, Cuirass)));
+        Assert.Equal(1, Count(ScrapType));
+        Assert.Equal(1, Count(GreaterExaltationOmen));
+        Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
+        if (cancel)
+        {
+            Assert.Empty(session.Handle(RightClick(omen), 0));
+            Assert.Empty(session.ActiveOmens);
+        }
+
+        var reply = Apply(ExaltType, Wand);
+        Assert.Equal(cancel ? 2 : 3, reply.Count);
+        Assert.Equal(cancel ? 3 : 4, Explicits(session.MainInventory.Single(e => e.Item.TypeHash == Wand.Hash).Item).Count);
+        Assert.Equal(1, Count(ExaltType));
+        Assert.Equal(cancel ? 1 : 0, Count(GreaterExaltationOmen));
+        Assert.Empty(session.ActiveOmens);
+    }
+
+    [Fact]
     public void A_right_click_on_an_active_omen_turns_it_off()
     {
         var session = InWorld([new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 1)]);

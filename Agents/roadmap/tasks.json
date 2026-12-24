@@ -340,7 +340,7 @@
     "title": "Verify active omen feedback in the inventory",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "ToggleOmen tracks active inventory IDs and UseItemOn consumes matching omens. The session comments describe no client notification of the toggle.",
+    "evidence": "IsOmen recognizes 1.0 Currency/Omen types with Toggleable. CraftingPoe2Tests covers refusal, unrelated crafting, cancellation and consumption with a serializable fixture. Item.Payload cannot write Toggleable, and the client indicator remains unverified.",
     "task": "Check the local 1.0 client for visible activation, cancellation and consumption state. Compare the indicator to ActiveOmens across one matching and one unrelated craft. Document any discrepancy with a minimal test.",
     "verify": "A matching craft uses one active omen. A refused operation and an unrelated currency leave it available. Toggling off removes the indicator and prevents use.",
     "files": [

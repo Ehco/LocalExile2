@@ -37,8 +37,10 @@ public sealed partial class InstanceSessionPoe2
         _mainInventory.Items.Where(e => _activeOmens.Contains(e.Id))
             .Select(e => (e, _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash))).Where(p => p.Item2 is not null).Select(p => (p.e, p.Item2!));
 
-    /// <summary>Whether an item type is an omen (Metadata/Items/Omens/, CurrencyItems toggle_item).</summary>
-    public static bool IsOmen(Poe2Items.ItemType type) => type.Id.Contains("/Omens/", StringComparison.Ordinal);
+    /// <summary>1.0 stores toggleable omens under Currency. Also accept the older Omens path.</summary>
+    public static bool IsOmen(Poe2Items.ItemType type) =>
+        type.Id.Contains("/Omens/", StringComparison.Ordinal) ||
+        (type.Id.StartsWith("Metadata/Items/Currency/Omen", StringComparison.Ordinal) && type.Components.Contains("Toggleable"));
 
     // C→S 0x70 on an omen: it becomes active, or inactive again. Nothing is sent (see _activeOmens).
     private IReadOnlyList<byte[]> ToggleOmen(uint itemId)

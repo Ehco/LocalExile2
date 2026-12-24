@@ -27,8 +27,7 @@ public static class Poe2Crafting
         LesserJewellersOrb = C + "CurrencyAddSkillGemSocket3", GreaterJewellersOrb = C + "CurrencyAddSkillGemSocket4",
         PerfectJewellersOrb = C + "CurrencyAddSkillGemSocket5";
 
-    /// <summary>The omens (Metadata/Items/Omens/, CurrencyItems action toggle_item) the crafting rules read, by the last
-    /// part of their Id.</summary>
+    /// <summary>Omen rules match the last part of the Id for both Currency/Omen... and Omens/... paths.</summary>
     public const string OmenWhittling = "OmenOnChaosLowestLevelMod", OmenSinistralErasure = "OmenOnChaosPrefix", OmenDextralErasure = "OmenOnChaosSuffix",
         OmenSinistralAlchemy = "OmenOnAlchemyMaximumPrefixes", OmenDextralAlchemy = "OmenOnAlchemyMaximumSuffixes",
         OmenSinistralCoronation = "OmenOnRegalPrefix", OmenDextralCoronation = "OmenOnRegalSuffix", OmenHomogenisingCoronation = "OmenOnRegalAddExistingModType",
