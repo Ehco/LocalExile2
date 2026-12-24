@@ -116,7 +116,8 @@ public class InstanceSkillsPoe2Tests
         ActorSkillsPoe2.WriteRecord(w, Poe2StartingSkills.For(Accounts.Poe2Classes.Of(Accounts.CharacterClass.Warrior))[1]);
         // dodge_roll_base_travel_distance (0x457d) and dodge_roll_travel_distance (0x57fa), 46 cells: without them the
         // client's roll does not move (0x141b9abc4).
-        string stats = Convert.ToHexString(new BlobWriter().Stats(Poe2Build.Is100 ? [(0x444b, 46), (0x56ff, 46)] : [(0x457d, 46), (0x57fa, 46)]).ToArray());
+        string stats = Convert.ToHexString(new BlobWriter().Stats(
+            Poe2Build.Is101 ? [(0x444c, 46), (0x5700, 46)] : Poe2Build.Is100 ? [(0x444b, 46), (0x56ff, 46)] : [(0x457d, 46), (0x57fa, 46)]).ToArray());
 
         Assert.Equal("03010000" + "00" + "00" + (Poe2Build.Is100 ? "AB0300000001040000" : "830300000089030000") + "00" + "00" + new string('0', 24) + "00"
             + stats + "00", Convert.ToHexString(w.ToArray()));

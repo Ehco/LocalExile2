@@ -77,7 +77,7 @@ public class InstanceCombatPoe2Tests
         Assert.Equal([InstanceSkillsPoe2.ActionHit(0x1000, 0x1001, InstanceSkillsPoe2.MeleeHitFlags, 64),
             InstanceCombatPoe2.StatsUpdate(0x1001, [(InstanceCombatPoe2.HideMiniLifeBar, 1)]),
             InstanceCombatPoe2.LifeUpdate(0x1001, 0)], kill);
-        Assert.Equal("01D3" + "00001001" + "00000000" + "00" + "0000" + "00" + "01" + (Poe2Build.Is100 ? "A674" : "A733") + "01", Convert.ToHexString(kill[1]));
+        Assert.Equal("01D3" + "00001001" + "00000000" + "00" + "0000" + "00" + "01" + (Poe2Build.Is101 ? "A675" : Poe2Build.Is100 ? "A674" : "A733") + "01", Convert.ToHexString(kill[1]));
         Assert.Equal(InstanceSkillsPoe2.ActionStartedId, (ushort)(echo.Single()[0] << 8 | echo.Single()[1]));
         Assert.Empty(session.Tick(5));
     }

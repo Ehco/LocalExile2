@@ -91,7 +91,7 @@ public class StunPoe2Tests
     [Fact]
     public void The_actor_animation_message_is_header_float_and_row()
     {
-        Assert.Equal(Convert.FromHexString("01FC" + "00000042" + "00000000" + "00" + "0000" + "40000000" + (Poe2Build.Is100 ? "00FA00" : "00E7")),
+        Assert.Equal(Convert.FromHexString("01FC" + "00000042" + "00000000" + "00" + "0000" + "40000000" + (Poe2Build.Is101 ? "00FB00" : Poe2Build.Is100 ? "00FA00" : "00E7")),
             StunPoe2.ActorAnimation(0x42, 2f, StunPoe2.HeavyStunAnimation));
     }
 
