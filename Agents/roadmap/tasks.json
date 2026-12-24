@@ -1430,7 +1430,7 @@
     "title": "Verify Geonor’s transformation and final kill credit",
     "priority": "P0",
     "kind": "Live check",
-    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf. This leaves the visibility and timing of the actual encounter on 1.0 to check.",
+    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf, through a death in the wolf phase and to a single kill credit. RealWorldPoe2Tests places him and Candlemass in their own rooms. This leaves the visibility and timing of the actual encounter on 1.0 to check.",
     "task": "Run the Ogham Manor fight with scripted bosses enabled and quest kill shortcuts disabled. Record the transition, active target, boss bar, kill flags and reward events. Repeat with a death during the wolf phase.",
     "verify": "Only one form is attackable at a time, the transition grants no final credit, the retry restores a playable encounter and the wolf’s death grants completion once. Record any divergence with a short reproduction.",
     "files": [

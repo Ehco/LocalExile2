@@ -459,8 +459,25 @@ public sealed partial class InstanceSessionPoe2
         flags.AddRange(LaterBossKillFlags(i));   // wave 103: the Act 2/3 quests' kill flags
         if (flags.Count > 0) foreach (var m in SetQuestFlags(flags)) yield return m;
         OnBossKilled?.Invoke(_monsters[i].Placement ?? _monsters[i].VarietyId);
+        FinishFirstForm(i);
         if (b.Script.OnDeath is { } onDeath) foreach (var m in onDeath(ctx, now)) yield return m;
         if (b.Script.NextVariety is { } nextVariety) foreach (var m in ctx.HandOver(now, nextVariety)) yield return m;
+    }
+
+    // A boss that turned into the one just killed while it was alive (Count Geonor, the King in the Mists) goes with it:
+    // it is only hidden, so a later Resurrect at Checkpoint would start its fight again and the next entry place it again.
+    // It leaves no corpse; the credit is the next form's.
+    private void FinishFirstForm(int next)
+    {
+        foreach (var (k, first) in _bosses)
+        {
+            if (first.Dead || !first.Woken.Contains(next)
+                || !string.Equals(first.Script.NextVariety, _monsters[next].VarietyId, StringComparison.OrdinalIgnoreCase)) continue;
+            (first.Dead, first.Current) = (true, null);
+            _monsterLife[k] = 0;
+            _usedCorpses.Add(k);
+            OnBossKilled?.Invoke(_monsters[k].Placement ?? _monsters[k].VarietyId);
+        }
     }
 
     // The fight starts again: back to the spawn, full life, phase 1, the bar and the start states as at the creation.

@@ -420,6 +420,31 @@ public sealed class RealWorldPoe2Tests(ITestOutputHelper output, LocalBundles bu
         Assert.Fail("Did not re-enter camp.");
     }
 
+    [LocalWorldTheory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Ogham_Manors_bosses_stand_in_their_own_rooms(uint seed)
+    {
+        using var manifest = OpenStage(out var stage);
+        var manor = Poe2Areas.ById("G1_15")!;
+        var layout = await Levels(stage).Load(manor.Id, seed);
+        var (_, objects) = Program.Poe2Layout("local-test", manor.Hash, seed, layout);
+
+        Assert.DoesNotContain(layout.Points, p => p.Name == "mapboss");
+
+        var placed = Poe2Bosses.Load(Path.Combine(stage, Poe2Bosses.DefaultPath)).Place(manor.Id, objects,
+            objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon")).Select(o => (o.X, o.Y, o.Rotation)), new HashSet<string>(), output.WriteLine);
+
+        Assert.Equal([Act1BossScripts.Geonor, Act1BossScripts.Candlemass], placed.Skip(objects.Count).Select(o => o.Type));
+        foreach (var (boss, folder) in new[] { (Act1BossScripts.Geonor, "Baron"), (Act1BossScripts.Candlemass, "Gargoyle") })
+        {
+            var icon = Assert.Single(objects, o => o.Type.StartsWith($"Metadata/Monsters/{folder}/") && o.Type.EndsWith("BossRoomMinimapIcon"));
+            var stands = Assert.Single(placed, o => o.Type == boss);
+            Assert.Equal((icon.X, icon.Y), (stands.X, stands.Y));
+        }
+    }
+
     // The camp has seed 1 and the wilds take any (InstanceRegistry). Another seed's wilds are generated at the far
     // end of the trip, so the way back shows whether each area is still the one its own seed made.
     [LocalWorldTheory]

@@ -194,6 +194,18 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 
 ## Count Geonor and Geonor, the Putrid Wolf (G1_15, level 15)
 
+**Rooms.** Ogham Manor has no `mapboss` point, only the two rooms' minimap icons, each in the folder of its boss
+(`Metadata/Monsters/Gargoyle/GargoyleBoss/Objects/BossRoomMinimapIcon`, `Metadata/Monsters/Baron/Objects/BossRoomMinimapIcon`;
+Steam build 27491293, seeds 1-3). The level lists Candlemass's first, `bosses.json` Geonor first and the wolf second.
+Handed out in order, Geonor stood in Candlemass's room, the wolf awake in his and Candlemass nowhere. `Poe2Bosses.Assign`
+keeps a boss out of another's room: each has its own, and the wolf only comes from Geonor. The `Game_POE2_QUEST_KILLS`
+shortcuts follow the same rule (his room gives the wolf's flags).
+
+**The end of the fight.** Geonor is alive, only hidden, while the wolf fights. A death in the wolf phase puts the wolf
+back and starts again with him. The wolf's death finishes him too (`FinishFirstForm`, the King in the Mists as well):
+otherwise a later Resurrect at Checkpoint brought him back at full life, and the next entry to the instance placed him
+again. Checked with a simulated session (`BossesAct1Poe2Tests`), not live.
+
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | CTS1BossFightStart | BossBase.ot starting effect | intro action | at aggro (his `.ot` plays "No noose this time") | built (his GEAL pre-fight sequence: another agent) |
