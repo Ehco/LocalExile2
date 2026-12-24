@@ -8,4 +8,5 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 - [Quest state and rewards](poe2-quests.md) and [Act 1 and 2 steps](poe2-quests-act1-2.md)
 - [Act 1 bosses](poe2-act1-bosses.md) and [monster skills](poe2-monster-skill-delivery.md)
 - [Hit timing on build 26744644](poe2-hit-latency.md)
+- Skill gems without a path of their own: `dotnet run --project scripts/dev/skill-routes` lists every skill of the local `data/poe2/gems.json` by the code its use reaches (`SkillDispatchPoe2`). Keep its output out of the repository.
 - [PoE2 implementation history](../../PORTING-POE2.md) and [historical switch reference](../../HANDOFF-POE2.md)

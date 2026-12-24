@@ -903,8 +903,8 @@
     "test": "SkillEnginePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SkillDispatchPoe2 names the path a use of each skill gem takes, from the same checks the session makes, and scripts/dev/skill-routes lists the local extract by it: each skill once, fallbacks, skills the player does not use, placeholders and unsupported skills apart. SkillEnginePoe2TestsRoutes checks a made-up catalog and uses the same gems in a session. The counts and the first unsupported skills are in the pull request."
   },
   {
     "id": "SKILL-07",

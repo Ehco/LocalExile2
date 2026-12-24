@@ -55,8 +55,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (GemOf(skillId) is { } g)
         {
-            if (g.Gem.Effect.ActiveSkill is { } active) yield return active;
-            yield return g.Gem.Effect.Id;
+            foreach (var key in SkillDispatchPoe2.KeysOf(g.Gem)) yield return key;
         }
         else if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && MainHand?.Grants is { } grants)
         {
@@ -84,26 +83,20 @@ public sealed partial class InstanceSessionPoe2
             if (Skills.Find(key) is { } found) return (key, found);
         }
         // Any other spell gem whose damage the spells' model can place, so a gem not named in Poe2SpellKeys plays too.
-        return GemOf(skillId) is { } g && PlaysAsSpell(g.Gem, g.Level) ? (g.Gem.Effect.Id, g.Gem.Is("Channel") ? GeneralChannel : GeneralSpell) : null;
+        return GemOf(skillId) is { } g && GeneralRoute(g.Gem, g.Level) is { } general
+            ? (g.Gem.Effect.Id, general == SkillRoutePoe2.GeneralChannel ? GeneralChannel : GeneralSpell) : null;
     }
 
     private static readonly SkillBehaviourPoe2 GeneralSpell = new((s, cast) => s.SpellUse(cast));
     private static readonly SkillBehaviourPoe2 GeneralChannel =
         new((s, cast) => s.SpellUse(cast)) { Echo = false, WhileMoving = true, Release = (s, cast) => s.SpellChannelEnd(cast) };
 
-    private readonly Dictionary<(string Effect, int Level), bool> _playsAsSpell = [];
+    private readonly Dictionary<(string Effect, int Level), SkillRoutePoe2?> _generalRoutes = [];
 
-    // The skill types of what the player does not cast itself: a triggered skill, an aura, a totem's or a minion's.
-    private static readonly string[] NotCastTypes = ["Persistent", "Triggered", "InbuiltTrigger", "Minion", "SummonsTotem", "SummonsAttackTotem", "UsedByTotem", "Aura", "HasReservation"];
-
-    // Not a kind another system plays (Poe2SkillKinds: minions, curses, buffs, warcries).
-    private bool PlaysAsSpell(Poe2Gems.Gem gem, int level)
-    {
-        if (_playsAsSpell.TryGetValue((gem.Effect.Id, level), out bool known)) return known;
-        return _playsAsSpell[(gem.Effect.Id, level)] = gem.Kind == Poe2Gems.SkillKind && gem.Is("Spell") && !gem.Is("Attack")
-            && !NotCastTypes.Any(gem.Is) && Poe2SkillKinds.Of(gem.Effect.Id) is null
-            && Poe2Spells.Resolve(gem, level) is { Kind: not SpellKind.None };
-    }
+    // SkillDispatchPoe2.GeneralOf, once per effect and level.
+    private SkillRoutePoe2? GeneralRoute(Poe2Gems.Gem gem, int level) =>
+        _generalRoutes.TryGetValue((gem.Effect.Id, level), out var known) ? known
+            : _generalRoutes[(gem.Effect.Id, level)] = SkillDispatchPoe2.GeneralOf(gem, level);
 
     private SupportBehaviourPoe2? SupportBehaviourOf(string effectId) =>
         _supportOverrides.TryGetValue(effectId, out var own) ? own : Skills.FindSupport(effectId);
