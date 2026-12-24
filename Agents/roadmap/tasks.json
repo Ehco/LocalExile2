@@ -465,7 +465,7 @@
     "title": "Check both directions of the Ogham Manor stairs",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "The server routes an interaction targeted by stair entity ID through the walk trigger. All eight seed-1 round trips on generated manor stairs passed with two arrivals apiece in the same session. Offline tests cover chest cancellation, a blocked target and an unreachable landing. A graphical 1.0 click still needs to confirm the input and arrival.",
+    "evidence": "The server routes an interaction targeted by stair entity ID through the walk trigger and stops the client's walk (0x64) before the position set (0x1dd). Offline tests cover both directions, chest cancellation, a blocked target and an unreachable landing, and all eight seed-1 round trips on generated manor stairs pass.",
     "task": "Compare walking onto each staircase with clicking it on the same generated 1.0 floor. Include a landing with a blocked target cell and a player already moving toward a different interaction.",
     "verify": "Each action results in one arrival on the matching walkable landing within the same instance. Record any automatic return or abandoned interaction that still executes. Check both directions after walking away.",
     "files": [
@@ -479,8 +479,8 @@
     "test": "InAreaStairsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "On client 1.0.0c (build 27491293) in the seed-1 manor, all four stairs were taken by click and by the held move key, there and back after walking away. Each action gave one arrival on the matching landing in the same instance, with no automatic return. A blocked landing cell led to the walkable cell beside it, and a stair click during a walk to a checkpoint took the stair without opening the checkpoint map. The first click showed the character walking on after the arrival; the server now sends a stop first, also for checkpoint travel, and InAreaStairsPoe2Tests and CheckpointTravelPoe2Tests fail without it."
   },
   {
     "id": "WORLD-06",

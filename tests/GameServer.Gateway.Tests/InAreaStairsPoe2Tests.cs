@@ -91,7 +91,18 @@ public class InAreaStairsPoe2Tests : IDisposable
                     session.Handle(Convert.FromHexString("01AD002000290900"), now + 0.001);
                 }
                 else session.Walk.WalkTo(x, y, now);
-                for (int tick = 0; tick < 125; tick++) session.Tick(now += 0.02);
+                int taken = session.InAreaTaken.Count;
+                var sent = new List<byte[]>();
+                for (int tick = 0; tick < 125; tick++) sent.AddRange(session.Tick(now += 0.02));
+                // A stair taken stops the client's walk on the old floor (0x64) and then sets the cell (0x1dd), once.
+                foreach (var (from, to) in session.InAreaTaken.Skip(taken))
+                {
+                    var teleport = InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, to.X, to.Y);
+                    int at = sent.FindIndex(m => m.SequenceEqual(teleport));
+                    Assert.True(at > 0);
+                    Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(InstanceSessionPoe2.DefaultPlayerId, 0, 0, from.X, from.Y), sent[at - 1]);
+                    Assert.Single(sent, m => m.SequenceEqual(teleport));
+                }
                 Assert.Null(session.LeavingTo);
                 Assert.Empty(session.OpenedChests);
             }

@@ -495,9 +495,27 @@ the original stair. Server-side object clicks now path to the exit trigger by en
 The offline tests also cover stale cursor coordinates, a cancelled chest interaction and a landing
 with no walkable cell within the search radius. In that last case the player stays on the source floor.
 
-Direct clicks on the stair object remain unverified in the graphical client. On a live 1.0 client, compare walking
-onto the trigger with clicking the object from outside its reach. Record build, seed, direction,
-landing and return after leaving the trigger. Repeat with a blocked landing and a pending interaction.
+The graphical client was then checked on the same seed-1 floor (client 1.0.0c, build 27491293, closed
+network, disposable account). A click on a stair's label is an ordinary interaction: C→S `01B7` with
+skill `0x2000C266`, the stair's entity ID and its cell. The client does not move itself and waits for
+the server's walk and position set.
+
+- Each of the four stairs was taken by click and by the held move key. Every action gave one `0x1dd`
+  to the normal landing above, without an area change or an automatic return. After walking away the
+  partner led back in the same session.
+- With (551,2553) made unwalkable in a test-only server build, the click landed on (551,2552).
+- A click on a checkpoint, followed by a click on the stair during that walk, took the stair once.
+  Passing the checkpoint lit it, but its map did not open.
+- While the move key stays down through a stair, the client sends new move orders from the landing and
+  the player walks on. That is new input, not a second arrival.
+
+The first live click exposed a fault: the server ended its own walk but never told the client. The client
+keeps its stored direction through `0x1dd`, so the character walked off the landing into the stairwell
+while the server had it standing still. `EndActionsForTeleport` now returns a `0x64` stop at the old cell,
+which stairs and checkpoint travel send before the `0x1dd` when the player is walking. A lift ride arrives
+standing and needs none. With the stop, the picture and the server's cell agreed after every arrival.
+Checkpoint travel was seen live only from a standstill; travel during a walk is covered by
+`CheckpointTravelPoe2Tests`.
 
 ## Waystone recovery
 

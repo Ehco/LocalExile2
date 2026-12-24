@@ -302,12 +302,12 @@ public sealed partial class InstanceSessionPoe2
     // The player's actions end and it is put beside the i-th server object (S→C 0x1dd), on the side it came from.
     private IReadOnlyList<byte[]> TravelBeside(int i, double now)
     {
-        EndActionsForTeleport(now);
+        var stop = EndActionsForTeleport(now);
         _talk = null;
         var (x, y) = Beside(_objects[i], Walk.Cell(now));
         Walk.Place(x, y, now);
         _lift = null;   // a ride leads nowhere from here
-        return [InstanceMovementPoe2.Teleport(PlayerId, x, y)];
+        return [.. stop, InstanceMovementPoe2.Teleport(PlayerId, x, y)];
     }
 
     // Where Resurrect at Checkpoint revives: beside the current checkpoint (BesideCheckpoint), else where the player is

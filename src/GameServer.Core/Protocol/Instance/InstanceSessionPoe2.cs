@@ -975,7 +975,7 @@ public sealed partial class InstanceSessionPoe2
         sent.AddRange(MonsterModsTick(now));
             sent.AddRange(FlaskTick(now));
             sent.AddRange(SprintTick(now));
-            if (ExitTick(now) is { } change) sent.Add(change);
+            sent.AddRange(ExitTick(now));
             NotePlayerActions(sent, now);
             if (measure is not null) MeasurePackets(sent, now);
             return sent;
@@ -1008,24 +1008,24 @@ public sealed partial class InstanceSessionPoe2
         return (exit.GridX, exit.GridY);
     }
 
-    private byte[]? ExitTick(double now)
+    private IReadOnlyList<byte[]> ExitTick(double now)
     {
-        if (_exits.Count == 0) return null;
+        if (_exits.Count == 0) return [];
         var (x, y) = Walk.Cell(now);
         _exitTriggers ??= [.. _exits.Select(ExitTrigger)];
         var near = _exits.Where((e, i) => e.Lift is null && Math.Abs(_exitTriggers[i].X - x) <= ExitReach && Math.Abs(_exitTriggers[i].Y - y) <= ExitReach).FirstOrDefault();
-        if (near is null) { _awayFromExits = true; return null; }
-        if (!_awayFromExits) return null;
+        if (near is null) { _awayFromExits = true; return []; }
+        if (!_awayFromExits) return [];
         if (near.InAreaTarget is { } inArea)
         {
             var landing = LandingCell(inArea);
-            if (_walkable is not null && !_walkable(landing.X, landing.Y)) return null;
+            if (_walkable is not null && !_walkable(landing.X, landing.Y)) return [];
             return TakeInAreaTransition(inArea, now);
         }
-        if (CampLocked && near.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash) return null;
-        if (HubLocked(near.DestinationHash16)) return null;
+        if (CampLocked && near.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash) return [];
+        if (HubLocked(near.DestinationHash16)) return [];
         (LeavingBy, LeavingTo) = (near, near.DestinationHash16);
-        return InstanceProtocolPoe2.ChangeArea(near.DestinationHash16);
+        return [InstanceProtocolPoe2.ChangeArea(near.DestinationHash16)];
     }
 
     /// <summary>The local player (0x24), the player object (0x2f7), its inventories (0xdf), the starting weapon in
