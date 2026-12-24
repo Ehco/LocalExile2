@@ -1080,8 +1080,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatRulesPoe2TestsAccuracy compares 40-shot hit sequences from a fixed random source with and without the support at two distances, restores the original sequence when the support is removed, and leaves an unrelated skill and the base rating unchanged. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "COMBAT-03",
