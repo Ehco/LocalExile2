@@ -80,6 +80,29 @@ for the synthetic cases. To repeat the comparison in a disposable checkout, repl
 fixture's `Poe2Bosses.Parse` call with `Poe2Bosses.Load` of the private stage's
 `data/poe2/bosses.json`. Match each skill by effect name because the row numbers differ.
 
+#### Riverbank seed 1
+
+On 24 December 2026, the [Gateway regression](../../tests/GameServer.Gateway.Tests/RealWorldPoe2TestsMiller.cs)
+generated the Riverbank from Steam build 27643583 (tile hash 3935790039). The server placed
+the Miller at the map boss point (1247,1204) with the level 1 monster, skill, hit and animation
+records. It isolated one charge per run. Each stationary player position was reachable from
+the entrance. In the blocked cases an obstacle in the generated terrain interrupted the
+direct route. The test added no walls.
+
+| Charge | Clear target | Hit message and life loss after start | Blocked target | Blocked result |
+|---|---|---:|---|---|
+| Near | (1240,1187) | 800 ms | (1243,1186) | No hit or life loss |
+| Far | (1231,1167) | 800 ms | (1287,1208) | No hit or life loss |
+| Enraged | (1238,1173) | 1000 ms | (1241,1173) | No hit or life loss |
+
+All six actions began at 250 ms. The boss stayed at the starting cell through each damaging
+contact. The server recorded no landing. At +1100 ms the boss was at (1246,1203) except in
+the blocked Far case, where it was at (1249,1204). These were simulated sessions with
+direct player placement. The graphical client and its animation remain unverified.
+
+With [private data](poe2-1.0.md#generate-a-private-trial-dataset) and `LE2_STAGE` set, run
+`dotnet test tests/GameServer.Gateway.Tests -c Release --filter FullyQualifiedName~Miller_charges_on_the_generated --logger "console;verbosity=detailed"`.
+
 ## Beira of the Rotten Pack (G1_2, level 2)
 
 Her skills are bosses.json's UrchinHagBoss row (Actor ids `0x102` + the skill's place); her clips are
