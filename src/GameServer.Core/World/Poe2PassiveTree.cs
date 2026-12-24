@@ -57,11 +57,39 @@ public sealed class Poe2PassiveTree
     public Ascendancy? AscendancyOf(int characterRow, int classNo) =>
         classNo == 0 ? null : _ascendancies.FirstOrDefault(a => a.Character == characterRow && a.ClassNo == classNo);
 
-    /// <summary>An Ascendancy row by its index (C→S 0x41 sends it).</summary>
+    /// <summary>An Ascendancy row by its index (C→S 0x40 and 0x41 send it).</summary>
     public Ascendancy? AscendancyAt(int row) => _ascendancies.FirstOrDefault(a => a.Row == row);
 
     /// <summary>The ascendancy points the quest flags grant (QuestStaticRewards _5: AscendancyPoints1..4, 2 each).</summary>
     public int AscendancyPoints(IEnumerable<string> flags) => flags.Distinct().Sum(f => _pointFlags.GetValueOrDefault(f));
+
+    /// <summary>Set with the first ascendancy: the trials' altars then offer points instead (AscendancyDevice.ot), and
+    /// Ascent to Power's quest log says so (QuestStates 214 and 215).</summary>
+    public const string HaveAscendancyFlag = "HaveAscendancy";
+
+    /// <summary>What Balbala's and the Trialmaster's "Change Ascendancy" needs beside <see cref="HaveAscendancyFlag"/>
+    /// (NPCTalk 491 and 27).</summary>
+    public const string CanRespecFlag = "CanRespecAscendancy";
+
+    /// <summary>Rattlecage killed, the end of the first Trial of the Sekhemas: from here until
+    /// <see cref="HaveAscendancyFlag"/> the quest log says to choose an ascendancy at the altar (QuestStates 215).</summary>
+    public const string FirstTrialFlag = "G2_2SaltGolemBossKilled";
+
+    /// <summary>Whether a character with these quest flags has earned its first ascendancy: the first trial done, or the
+    /// points of any trial.</summary>
+    public bool EarnedAscendancy(IReadOnlyCollection<string> flags) => flags.Contains(FirstTrialFlag) || AscendancyPoints(flags) > 0;
+
+    /// <summary>AscendancyRespecCost (GameConstants): the refund of an ascendancy node costs this many times another's.</summary>
+    public const int AscendancyRefundFactor = 5;
+
+    /// <summary>How many times the level's price a node's refund costs, as the client counts it (1.0, 0x1422cb420): nothing
+    /// for a free node or one that only offers options, <see cref="AscendancyRefundFactor"/> for an ascendancy's.</summary>
+    public int RefundFactor(ushort graphId) => Find(graphId) switch
+    {
+        { Free: true } or { MultipleChoice: true } => 0,
+        { Ascendancy: not null } => AscendancyRefundFactor,
+        _ => 1,
+    };
 
     /// <summary>The client's counts for these allocations (node → weapon set byte, 0 for the main tree).</summary>
     public Spent Spend(IReadOnlyDictionary<ushort, byte> allocations)

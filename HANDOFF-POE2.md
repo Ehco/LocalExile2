@@ -53,7 +53,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_MONSTER_MODS` | off | `1` rolls the allied auras, grounds on death and trails, and sends the magic / rare glow and a rare's size | 98 |
 | `Game_POE2_LATER_OBJECTS` | `live` | which later object types are sent (with `Game_POE2_LATER_ACTS=1`): `live` only the 71 of 161 whose blob layout an Act 1 type showed live, `all` every type that can be written, `0` none | 99 |
 | `Game_POE2_PASSIVE_RULES` | off | `1` allocates weapon set nodes and checks the client's point counts and connections on allocation and refund; stats of a set not in use go out as 0 | 101 |
-| `Game_POE2_ASCENDANCY` | off | `1` handles the ascendancy choice (`0x41`, `/ascendancy`), the class byte's ascendancy bits, the ascendancy points in `0x3a` and ascendancy nodes | 101 |
+| `Game_POE2_ASCENDANCY` | off | `1` handles the ascendancy choice once it is earned (`0x40`, a change `0x41`) and `/ascendancy`, the class byte's ascendancy bits, the ascendancy points in `0x3a` and ascendancy nodes | 101 |
 | `Game_POE2_PASSIVE_DAMAGE` | off | `1` adds the passives' increased damage to the player's hits | 101 |
 | `Game_POE2_QUEST_OBJECTS` | off | `1` serves Act 1's quest objects (the obelisks, the rune stakes, the summon point and Una, Leitis; `quest-objects.json`), the Lute Box and the Blacksmith's Chest (even without `Game_POE2_CHESTS`), the memorial gate's trigger, and Renly's tools hand-in; the camp's bench stays `Game_POE2_BENCHES`'; with `Game_POE2_LATER_ACTS=1` also Act 2's "Ignite the Goddess" | 102 |
 | `Game_POE2_REWARD_WINDOW` | on | the reward window (`0xa8`) for every offer that is not the direct hand-over of one quest item (2026-12-01; wave 102 had it off and only for several items); `0` gives the first item at once | 102 |
@@ -101,8 +101,9 @@ objects`).
 
 **Chat commands for testing** (type them in the chat box, Enter):
 - `/ascendancy [name | 1-3]` (wave 101, `Game_POE2_ASCENDANCY=1`): lists the class's ascendancies and the points, or
-  sets one (no server message opens the trials' selector window). Ascendancy points come from
-  `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
+  sets one, without the trial, the flag and the gold the window's own choice needs (no server message opens that
+  window). Ascendancy points come from `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`; `CanRespecAscendancy`
+  there allows a change.
 - `/atlas` (wave 105, `Game_POE2_ENDGAME=1`): shows the Atlas; `/atlas hub` travels to The Ziggurat Refuge once unlocked
   (or with `Game_POE2_ENDGAME_OPEN=1`); `/atlas run N` (in the hub) spends the first waystone of the main inventory on
   node N's map; `/atlas enter` goes back into the open map while it has portals.

@@ -158,8 +158,17 @@ public static class InstancePassivesPoe2
 
     /// <summary>C→S 0x41 (4 bytes; sender 0x140d0bfd0, next to the "AscendancyChoiceResponse" string; class 0x14339fd58,
     /// as 0x356): u8 route, u8 the Ascendancy row picked in the AscendancySelectorWindow (0x140d068b0; the row index from
-    /// the row pointer, 165-byte rows). A row with a BaseAscendancy (the Abyssal Lich) is sent another way (0x1421221a0).
-    /// Null for any other message.</summary>
+    /// the row pointer, 165-byte rows). On 1.0 (wire 0x46) the window sends it only to change an ascendancy the character
+    /// has (0x140ea8200, the mode byte +0x781); see <see cref="ReadFirstAscendancyChoice"/>. Null for any other
+    /// message.</summary>
     public static byte? ReadAscendancyChoice(ReadOnlySpan<byte> m) =>
         m.Length == AscendancyChoiceLength && m[0] == 0 && m[1] == AscendancyChoiceId ? m[3] : null;
+
+    public const ushort FirstAscendancyChoiceId = 0x40;
+
+    /// <summary>C→S 0x40 (wire 0x45 on 1.0, sender 0x1424f7f80; the class and the fields of 0x41): the row picked by a
+    /// character without an ascendancy, and any row with a BaseAscendancy (the Abyssal Lich). Null for any other
+    /// message.</summary>
+    public static byte? ReadFirstAscendancyChoice(ReadOnlySpan<byte> m) =>
+        m.Length == AscendancyChoiceLength && m[0] == 0 && m[1] == FirstAscendancyChoiceId ? m[3] : null;
 }
