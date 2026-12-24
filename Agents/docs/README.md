@@ -4,6 +4,7 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 
 - [Instance messages](poe2-client-messages.md)
 - [Map generation and seed checks](re/011-level-generation.md)
+- [Monster effectiveness in maps](poe2-monster-effectiveness.md)
 - [NPCs and dialogue](poe2-npcs.md)
 - [Quest state and rewards](poe2-quests.md) and [Act 1 and 2 steps](poe2-quests-act1-2.md)
 - [Act 1 bosses](poe2-act1-bosses.md) and [monster skills](poe2-monster-skill-delivery.md)

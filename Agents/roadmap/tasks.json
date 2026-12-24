@@ -1761,8 +1761,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-monster-effectiveness.md traces the waystone mods' effectiveness through the client's keyword text and stat functions: less damage taken through Toughness, more experience and items, for every monster of the map, each result a whole percent; no damage bonus. The server applies it. EndgamePoe2TestsEffectiveness has made-up mods and a worked example beside a map without them. Windows and Linux suites; the experience factor and summoned monsters follow the text; not tried in a live client."
   },
   {
     "id": "ATLAS-03",

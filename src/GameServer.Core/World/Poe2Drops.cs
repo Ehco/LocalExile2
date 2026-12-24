@@ -22,6 +22,9 @@ public sealed record Poe2DropContext(int AreaLevel, MonsterRarity Rarity = Monst
     int ItemRarity = 0, Poe2DropSource Source = Poe2DropSource.Monster, int ItemLevelBonus = 0, string? SourceId = null,
     string? AreaId = null)
 {
+    /// <summary>The killed monster's effectiveness (percent): more quantity of items, on top of <see cref="ItemQuantity"/>.</summary>
+    public int Effectiveness { get; init; }
+
     /// <summary>The level the dropped items get (1–100).</summary>
     public int ItemLevel => Math.Clamp(AreaLevel + ItemLevelBonus, 1, 100);
 
@@ -245,14 +248,15 @@ public static class Poe2Drops
         if (tables.Types.Count == 0) return drops;
         int level = context.ItemLevel;
         var minimum = MinimumGearRarity(context);
-        int count = Count(Poe2Items.DropChance, context.ItemQuantity, random);
+        int quantity = Poe2MonsterEffectiveness.ItemQuantity(context.ItemQuantity, context.Effectiveness);
+        int count = Count(Poe2Items.DropChance, quantity, random);
         var kinds = KindWeights.Where(k => Available(tables, k.Key, level)).ToList();
         for (int i = 0; i < count && kinds.Count > 0; i++)
             if (RollKind(tables, Pick(kinds, random), context, minimum, random) is { } item) drops.Add(item);
         if (Guarantee(context) is { } guaranteed && !drops.Any(d => d.Rarity >= guaranteed)
             && RollGear(tables.Types, level, context.ItemRarity, random, tables.Mods, guaranteed) is { } extra && extra.Rarity >= guaranteed)
             drops.Add(extra);
-        int piles = Count(GoldChance, context.ItemQuantity, random);
+        int piles = Count(GoldChance, quantity, random);
         for (int i = 0; i < piles; i++)
             if (RollGold(tables.Types, context.AreaLevel, context.ItemRarity, random) is { } gold) drops.Add(gold);
         // Last, so that every other roll of the kill stays as it is without them.
