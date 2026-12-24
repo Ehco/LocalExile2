@@ -63,7 +63,7 @@ action-lockstep, action-distance, action-never, stance) before copying it into t
 
 See the [weapon and listed-item checks](poe2-weapon-quality.md) for build 27643583.
 
-These are measurements of the 1.0 server. The client tooltip and inventory display still need a live check.
+These are measurements of the 1.0 server. The [graphical client check](poe2-weapon-quality.md#graphical-client-check) shows the same sword values.
 
 | Rarity | Server rule | Armourer's Scrap on a level 30 cuirass | Blacksmith's Whetstone on a level 90 two-handed sword |
 | --- | --- | --- | --- |
@@ -80,8 +80,8 @@ At 19 even a +5 or +2 gain stops at 20. At 20 or on a wand, a Scrap produces no 
 The sword column is a separate one-use replay with local 1.0 data, a Corroded Longsword
 at the first three rarities and Echo of Kalandra (Primordial Blade) for unique.
 Each sword rejected a Scrap, spent one Whetstone and retained its quality after a JSON save and reload.
-Neither run establishes the official gains. Keep the constants provisional until a live comparison records
-the stated gain, the displayed result and the result after logging back in.
+Neither run establishes the official gains. The client states the 20% maximum but no gain per use, so the
+constants stay provisional.
 
 ## Summons after a gem change
 

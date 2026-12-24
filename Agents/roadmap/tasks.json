@@ -263,7 +263,7 @@
     "title": "Validate quality gains by rarity and gear type",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "Build 27643583 data covered 504 weapon rows and 4,016 payloads. Separate Auth and Gateway processes saved quality 5, 2, 1, 1 and 20 on five level 90 swords through delayed writes and reconnect. The client tooltip and displayed gains still need verification.",
+    "evidence": "Build 27643583 data covered 504 weapon rows and 4,016 payloads. Separate Auth and Gateway processes saved quality 5, 2, 1, 1 and 20 on five level 90 swords through delayed writes and reconnect. A 1.0.0c client on build 27491293 showed the same gains. No gain per use is stated by the client.",
     "task": "Compare a legal quality currency on a normal, magic, rare and unique target from the same category. Record build, stated gain, applied gain, cap and item level. Keep provisional values documented where evidence is absent.",
     "verify": "Verify the displayed and saved quality after each use, including a near-cap item. A capped target and an incompatible currency should preserve the stack.",
     "files": [
@@ -278,8 +278,8 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on PoE2 1.0.0c (build 27491293), 2026-12-24, client in standalone mode on a closed loopback network with a disposable save. One Whetstone each on item level 90 two-handed swords: normal 0 to 5, magic 0 to 2, rare 0 to 1, unique 0 to 1, normal 19 to 20. The tooltip and the save agreed after each use and after restarting servers and client. At 20 the client says the item is at max quality, and an Armourer's Scrap changes nothing; both stacks kept. The client states the 20% maximum but no gain per use, so 5/2/1/1 stay provisional. See Agents/docs/poe2-weapon-quality.md."
   },
   {
     "id": "ITEM-06",
