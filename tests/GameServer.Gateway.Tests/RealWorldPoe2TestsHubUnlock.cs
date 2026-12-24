@@ -10,7 +10,7 @@ namespace GameServer.Gateway.Tests;
 /// area gives an unlock flag by itself, Doryani in the Nexus of Nightmare does, and it lasts. Named after
 /// <see cref="RealWorldPoe2Tests"/> so its filter runs both.</summary>
 [Collection("Private campaign")]
-public sealed class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output, LocalBundles bundles) : IClassFixture<LocalBundles>, IDisposable
+public sealed partial class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output, LocalBundles bundles) : IClassFixture<LocalBundles>, IDisposable
 {
     // The stage needs the later NPCs, which install_data.py writes only when asked (server_objects_later).
     sealed class LaterStageFactAttribute : FactAttribute
@@ -102,5 +102,7 @@ public sealed class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output, LocalB
 
         // Another connection, from the save alone.
         Assert.True(Travels(Enter(Poe2Areas.ById("G6_town")!, saved[^1], [])));
+        if (File.Exists(Path.Combine(stage, Poe2Monsters.EndgamePath))) FirstWaystone(stage, saved[^1]);
+        else output.WriteLine("ATLAS-06 skipped. Include --endgame to exercise the waystone route.");
     }
 }
