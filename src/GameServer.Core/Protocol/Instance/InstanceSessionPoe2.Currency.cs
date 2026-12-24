@@ -233,7 +233,10 @@ public sealed partial class InstanceSessionPoe2
             return WithCraft(WithInherentSkill(Poe2Uniques.Current.Restore(item, word, (saved.Implicits ?? []).Concat(saved.Mods ?? [])
                 .Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])), !saved.Unidentified) ?? item), saved.Craft);
         var mods = (saved.Mods ?? []).Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])).Where(_modTable.Fits).ToList();
-        if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || mods.Count == 0) return WithCraft(item, saved.Craft);
+        // An item whose saved mods no longer fit comes back normal; one saved without any (an Orb of Annulment took the
+        // last) keeps its rarity and name.
+        if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || mods.Count == 0 && saved.Mods is { Count: > 0 })
+            return WithCraft(item, saved.Craft);
         return WithCraft(item with
         {
             Rarity = (ItemRarity)saved.Rarity, Identified = !saved.Unidentified, Mods = [.. item.Mods, .. mods],
