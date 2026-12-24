@@ -509,8 +509,8 @@
     "test": "LaterActsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-island-travel.md has the three-state access table for the Isle of Kin on build 27491293, its route, conditions and return. LaterActsPoe2TestsIslands (Core and Gateway) and RealWorldPoe2TestsIslands (private stage) cover the round trip in each state, refused pins, the landing at the row boat on reachable ground and the unsupported Return to Ship. Not checked in a live client."
   },
   {
     "id": "WORLD-08",
