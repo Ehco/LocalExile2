@@ -17,7 +17,7 @@ partial class Program
     // What the Gateway enters a PoE2 client with: Auth's area and character for the ticket, with the character's quest
     // flags (QuestFlags Ids) and activated waypoints (WorldAreas Ids).
     sealed record Poe2Ticket(ushort Area, uint Seed, ulong Instance, string Character, CharacterClass Class, int Level,
-        IReadOnlyList<string> QuestFlags, IReadOnlyList<string> Waypoints, IReadOnlyList<int> Passives, uint Experience = 0, uint Gold = 0,
+        Poe2VendorStocks VendorStocks, IReadOnlyList<string> QuestFlags, IReadOnlyList<string> Waypoints, IReadOnlyList<int> Passives, uint Experience = 0, uint Gold = 0,
         IReadOnlyList<int>? Gems = null, IReadOnlyList<SavedItem>? Items = null,
         IReadOnlyList<int>? SkillSlots = null, byte WeaponSet = 0, IReadOnlyList<SavedItem>? Stash = null,
         IReadOnlyList<SavedStashFolder>? StashFolders = null, uint ShopPoints = 0, IReadOnlyList<uint>? Microtransactions = null,
@@ -344,7 +344,7 @@ partial class Program
                     TownPortalCostsScroll = Poe2TownPortalCost, PortalCharacter = ticket.Character, PortalInstance = instance,
                     TownPortalSpot = Poe2TownPortals.Spot(objects),
                     // The character's vendor stocks, kept across its area visits (a level up's refresh is seen on return).
-                    VendorStocks = Poe2VendorStockStore.GetOrAdd(ticket.Character, _ => new Poe2VendorStocks()),
+                    VendorStocks = ticket.VendorStocks,
                     // Wave 109: the Merchant's tabs' local buyer (on unless Game_POE2_MERCHANT_SALES=0) and the Sales History,
                     // kept for the character across its area visits.
                     MerchantSales = Environment.GetEnvironmentVariable("Game_POE2_MERCHANT_SALES") != "0",
@@ -543,7 +543,9 @@ partial class Program
             return new(resolved.Area, resolved.Seed == 0 ? 1 : resolved.Seed, resolved.Instance,
                 string.IsNullOrEmpty(resolved.Character) ? "Exile" : resolved.Character,
                 Enum.IsDefined((CharacterClass)resolved.Class) ? (CharacterClass)resolved.Class : CharacterClass.Witch,
-                Math.Clamp(resolved.Level, 1, 100), resolved.QuestFlags ?? [], resolved.Waypoints ?? [], resolved.Passives ?? [],
+                Math.Clamp(resolved.Level, 1, 100),
+                Poe2VendorStocksKept.Of(resolved.CharacterId, resolved.Character ?? "Exile", resolved.Account, resolved.AccountCharacters),
+                resolved.QuestFlags ?? [], resolved.Waypoints ?? [], resolved.Passives ?? [],
                 resolved.Experience, resolved.Gold, resolved.Gems ?? [], resolved.Items ?? [], resolved.SkillSlots ?? [],
                 (byte)Math.Clamp(resolved.WeaponSet, 0, 1), resolved.Stash ?? [], resolved.StashFolders ?? [],
                 resolved.ShopPoints, resolved.Microtransactions ?? [], resolved.Cosmetics ?? [], resolved.StashTabs ?? [],
@@ -552,7 +554,7 @@ partial class Program
                 CharacterId = resolved.CharacterId, Session = resolved.Session };
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}); " +
                           "Clearfell Encampment, seed 1, instance 1");
-        return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, [], [], []);
+        return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, Poe2VendorStocksKept.Of(null, "Exile"), [], [], []);
     }
 
     // The character's whole quest flag list ("set_quest_flags") or waypoint list ("set_waypoints") goes to Auth's account
@@ -632,7 +634,7 @@ partial class Program
     // Each character's vendor stocks (NPCShop row → the lines rolled for it, at which level), kept while the Gateway runs:
     // the stock outlives the area visit, so a vendor shows the same lines on a return to town, part of them rerolled per
     // level gained (Poe2Shops.RefreshTo). Not saved with the character: a Gateway restart rolls them anew.
-    static readonly ConcurrentDictionary<string, Poe2VendorStocks> Poe2VendorStockStore = new(StringComparer.Ordinal);
+    static readonly Poe2VendorStockStore Poe2VendorStocksKept = new();
     static readonly ConcurrentDictionary<string, Poe2MerchantLedger> Poe2MerchantLedgerStore = new(StringComparer.Ordinal);
 
     // The whole skill bar goes to Auth ("set_skill_slots") after each change: the next area's session starts from it.

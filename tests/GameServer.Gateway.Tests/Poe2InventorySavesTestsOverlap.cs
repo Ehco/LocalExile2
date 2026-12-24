@@ -202,12 +202,10 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
         Stored("Second", [], [], []);
     }
 
-    // Over the localhost control channel: without the number every save of an entered character would be refused.
-    [Fact]
-    public async Task The_gateway_takes_the_sessions_number_from_the_ticket_it_resolves()
+    // Runs the check with Auth's directory on the localhost control channel the Gateway calls.
+    async Task WithControl(Func<Task> check)
     {
         const string PortVariable = "Game_AUTH_CONTROL_PORT";
-        uint ticket = await Login("Shared", 0);
         var probe = new TcpListener(IPAddress.Loopback, 0);
         probe.Start();
         int port = ((IPEndPoint)probe.LocalEndpoint).Port;
@@ -217,12 +215,30 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
         try
         {
             _ = _directory.ServeControlAsync(port);
-            var resolve = typeof(Poe2InventorySaves).Assembly.GetType("Program")!
-                .GetMethod("ResolvePoe2Ticket", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var resolving = (Task)resolve.Invoke(null, ["test", ticket])!;
-            await resolving;
-            object loaded = resolving.GetType().GetProperty("Result")!.GetValue(resolving)!;
-            ulong session = (ulong)loaded.GetType().GetProperty("Session")!.GetValue(loaded)!;
+            await check();
+        }
+        finally { Environment.SetEnvironmentVariable(PortVariable, before); }
+    }
+
+    // A property of the ticket as the Gateway's own ResolvePoe2Ticket has it.
+    static async Task<T> Resolved<T>(uint ticket, string property)
+    {
+        var resolve = typeof(Poe2InventorySaves).Assembly.GetType("Program")!
+            .GetMethod("ResolvePoe2Ticket", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var resolving = (Task)resolve.Invoke(null, ["test", ticket])!;
+        await resolving;
+        object loaded = resolving.GetType().GetProperty("Result")!.GetValue(resolving)!;
+        return (T)loaded.GetType().GetProperty(property)!.GetValue(loaded)!;
+    }
+
+    // Over the localhost control channel: without the number every save of an entered character would be refused.
+    [Fact]
+    public async Task The_gateway_takes_the_sessions_number_from_the_ticket_it_resolves()
+    {
+        uint ticket = await Login("Shared", 0);
+        await WithControl(async () =>
+        {
+            ulong session = await Resolved<ulong>(ticket, "Session");
             var errors = new List<string>();
             var saves = new Poe2InventorySaves(ticket,
                 Poe2InventorySaves.InSession(session, (request, token) => InstanceControl.CallAsync(request, ct: token)), errors.Add);
@@ -231,8 +247,28 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
             Assert.True(await saves.Drain(), string.Join(", ", errors));
             Assert.NotEqual(0ul, session);
             Stored("First", [Gem], [Coin], []);
-        }
-        finally { Environment.SetEnvironmentVariable(PortVariable, before); }
+        });
+    }
+
+    // The stocks the Gateway keeps while it runs are the character's own, not the next one's with its name.
+    [Fact]
+    public async Task The_gateway_gives_a_new_character_with_a_deleted_ones_name_its_own_vendor_stock()
+    {
+        await WithControl(async () =>
+        {
+            async Task<Poe2VendorStocks> Enter(string account) => await Resolved<Poe2VendorStocks>(await Login(account, 0), "VendorStocks");
+            var old = await Enter("Other");
+            Assert.Same(old, await Enter("Other"));
+            Assert.NotSame(old, await Enter("Shared"));
+
+            var gone = _accounts.FindCharacter("Stranger")!;
+            Assert.True(_accounts.DeleteCharacter(gone.AccountId, gone.Id).Ok);
+            Assert.True(_accounts.CreateCharacter(gone.AccountId, "Stranger", CharacterClass.Witch).Ok);
+
+            var fresh = await Enter("Other");
+            Assert.NotSame(old, fresh);
+            Assert.Same(fresh, await Enter("Other"));
+        });
     }
 
     [Fact]

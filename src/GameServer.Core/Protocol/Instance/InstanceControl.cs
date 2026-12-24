@@ -144,6 +144,8 @@ public sealed record ControlResponse
     public Guid? CharacterId { get; init; }
     /// <summary>"resolve": the name of the account the character belongs to (its stash is the account's).</summary>
     public string? Account { get; init; }
+    /// <summary>"resolve": the ids of all the account's characters, so what the Gateway keeps for a deleted one can go.</summary>
+    public List<Guid>? AccountCharacters { get; init; }
     /// <summary>The canonical full league name; selected modes are explicit flags, not inferred from this display name.</summary>
     public string? League { get; init; }
     public bool Hardcore { get; init; }

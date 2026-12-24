@@ -11,7 +11,7 @@ public class ShopPoe2Tests
     static readonly byte[] Goodbye = Convert.FromHexString("00A400");
     static byte[] Option(int index) => Convert.FromHexString("00A100" + index.ToString("X2"));
     static byte[] Click(uint id) => Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + id.ToString("X8") + "000000D2" + "000000C8");
-    static byte[] Buy(uint item, byte x, byte y, uint inventory = 1) =>
+    internal static byte[] Buy(uint item, byte x, byte y, uint inventory = 1) =>
         Convert.FromHexString("00A9" + "00" + item.ToString("X8") + inventory.ToString("X8") + x.ToString("X2") + y.ToString("X2") + "00" + "00" + "00");
     static byte[] CtrlBuy(uint item) => Convert.FromHexString("00AD" + "00" + item.ToString("X8") + "00");
 
@@ -41,7 +41,7 @@ public class ShopPoe2Tests
     };
 
     // In the camp before Una with her buy window open, with 100 gold.
-    static InstanceSessionPoe2 AtVendor(string type, out IReadOnlyList<byte[]> opened, uint gold = 100, Action<IReadOnlyList<SavedItem>>? onItems = null,
+    internal static InstanceSessionPoe2 AtVendor(string type, out IReadOnlyList<byte[]> opened, uint gold = 100, Action<IReadOnlyList<SavedItem>>? onItems = null,
         Action<uint, uint>? onProgress = null, Poe2VendorStocks? stocks = null, uint experience = 0, int seed = 0, bool barks = false)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, Experience: experience), walkSpeed: 10,
