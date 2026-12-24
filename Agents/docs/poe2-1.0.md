@@ -52,6 +52,10 @@ login codec, character listing, Play, area entry, movement, inventory changes an
 messages, an in-memory account store and a deterministic area assignment.
 [CombatRoutePoe2Tests](../../tests/GameServer.Core.Tests/CombatRoutePoe2Tests.cs) checks that a kill only gives
 one reward, a scroll stays on the ground until picked up, and a stash deposit survives rejoining.
+[EndgamePoe2Tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) uses synthetic monsters and instance memory
+to check a town portal out of a map and an Atlas portal back into it. The last target grants completion once across
+overlapping visits. A named boss takes priority over other rare targets. The Gateway uses this instance memory
+when `Game_POE2_PROGRESSION_RULES=1`.
 [AttackEffectsPoe2Tests](../../tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs) compares mana leech with
 0%, 80% and 100% physical damage conversion. It also checks that supports can prevent guaranteed bleeding and ignite.
 [JewelSocketsPoe2Tests](../../tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs) exercises jewel insertion and
