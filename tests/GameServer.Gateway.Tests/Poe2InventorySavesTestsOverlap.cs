@@ -135,6 +135,101 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
     }
 
     [Fact]
+    public void A_superseded_visit_cannot_append_a_late_receipt_twice()
+    {
+        var ledger = new Poe2MerchantLedger();
+        var reply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var record = ledger.OpenVisit([], [Gem], () => reply.Task);
+        var sale = new InstanceAsyncTradePoe2.Sale(100, Coin.TypeHash, 4, new(Gem.TypeHash, ["Base"], 1));
+        record([sale], [Coin], []);
+        Assert.Empty(ledger.Sales);
+        ledger.OpenVisit([Coin], [], () => Task.FromResult(true));
+        Assert.Equal(sale, Assert.Single(ledger.Sales));
+        reply.SetResult(true);
+        record([sale], [Coin], []);
+        Assert.Equal(sale, Assert.Single(ledger.Sales));
+    }
+
+    [Fact]
+    public void Matching_currency_alone_does_not_confirm_an_unpaid_listing()
+    {
+        var ledger = new Poe2MerchantLedger();
+        var listing = Gem with { InventoryId = 0x804, Note = "~b/o 4 wisdom" };
+        var record = ledger.OpenVisit([], [listing], () => Task.FromResult(false));
+        record([new(100, Coin.TypeHash, 4, new(Gem.TypeHash, ["Base"], 1))], [Coin], []);
+        ledger.OpenVisit([Coin], [listing], () => Task.FromResult(true));
+        Assert.Empty(ledger.Sales);
+    }
+
+    [Theory]
+    [InlineData("saved")]
+    [InlineData("rejected")]
+    [InlineData("lost before commit")]
+    [InlineData("lost reply")]
+    public async Task The_merchant_panel_shows_only_the_sale_that_paid_the_backpack(string outcome)
+    {
+        var wisdom = new Poe2Items.ItemType("Metadata/Items/Currency/CurrencyIdentification", 1, "Scroll", 123,
+            1, 1, 1, 1, ["Base", "Stack"], MaxStack: 40);
+        var types = new Dictionary<string, Poe2Items.ItemType> { [wisdom.Id] = wisdom };
+        var listing = new SavedItem(0x804, 0, 0, wisdom.Hash, 1, Note: "~b/o 3 wisdom");
+        Assert.True(_accounts.SetStashTabs("First", [new(InstanceStashPoe2.TradeStash, "Shop")], null).Ok);
+        Assert.True(_accounts.SetItems("First", [Coin], [listing]).Ok);
+        var stocks = new Poe2VendorStockStore();
+
+        InstanceSessionPoe2 Visit(Client c, ulong time)
+        {
+            var r = c.Loaded;
+            var stock = stocks.Of(r.CharacterId, r.Character!);
+            var visit = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58),
+                itemTypes: types, items: r.Items, stash: r.Stash, stashTabs: r.StashTabs,
+                onStashMove: (items, stash) => c.Saves.Save(items, stash))
+            {
+                MerchantClock = () => time, VendorStocks = stock,
+                RecordMerchantSales = stock.MerchantLedger.OpenVisit(r.Items, r.Stash, c.Saves.Drain),
+            };
+            visit.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+            return visit;
+        }
+
+        var entered = await Enter("Shared", 0, "First");
+        var first = new Client(entered.Loaded, request =>
+        {
+            if (outcome == "lost before commit") throw new IOException("offline");
+            var response = Ask(request);
+            if (outcome == "lost reply") throw new IOException("lost reply");
+            return Task.FromResult(response);
+        });
+        var old = Visit(first, 100);
+        var hold = first.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        old.Tick(0);
+        Assert.False(first.Saves.Drain().IsCompleted);
+        Assert.Empty(old.MerchantLedger.Sales);
+        if (outcome == "rejected") await Enter("Shared", 1, "Second"); // invalidates the old account stash
+        hold.SetResult();
+        Assert.Equal(outcome == "saved", await first.Saves.Drain());
+
+        bool paid = outcome is "saved" or "lost reply";
+        var payment = Coin with { Stack = 7 };
+        Stored("First", [paid ? payment : Coin], paid ? [] : [listing], []);
+        var next = await Enter("Shared", 0, "First");
+        var current = Visit(next, 200);
+        Assert.Equal(paid ? 1 : 0, current.MerchantLedger.Sales.Count);
+        current.Tick(0);
+        Assert.True(await next.Saves.Drain());
+        Stored("First", [payment], [], []);
+        var again = Visit(await Enter("Shared", 0, "First"), 300);
+        again.Tick(0);
+        var sale = Assert.Single(again.MerchantLedger.Sales);
+        Assert.Equal((paid ? 100ul : 200ul, wisdom.Hash, 3u), (sale.When, sale.CurrencyHash, sale.Amount));
+        Assert.Equal(listing.Note, sale.Item.Note);
+        var command = new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr("/merchant").U8(0).ToArray();
+        Assert.Equal([InstanceAsyncTradePoe2.SoldItems([sale], false), InstanceWaypointsPoe2.OpenUi(0x49)],
+            again.Handle(command, 1));
+        Assert.Equal(7, Assert.Single(again.SavedItems).Stack);
+        Assert.Empty(again.SavedStash);
+    }
+
+    [Fact]
     public async Task Only_the_session_that_last_loaded_the_character_can_commit_a_waystone()
     {
         var earlier = await Enter("Shared", 0, "First");
