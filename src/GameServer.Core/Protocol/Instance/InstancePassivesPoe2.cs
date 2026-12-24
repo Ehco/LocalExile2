@@ -5,7 +5,8 @@ namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// PoE2's passive skill tree (PORTING-POE2.md, wave 28): the character's tree (S→C 0x3a, PoE1's 0x33) and the tree
-/// screen's requests (C→S 0x3c allocate, 0x3e refund, 0x48 refund all; 0x46 / 0x361 and 0x47 / 0x362 framed, not mapped).
+/// screen's requests (C→S 0x3c allocate, 0x3e refund, 0x3f refund all). The Atlas and Genesis trees' requests are only read
+/// (<see cref="ReadOtherTree"/>).
 /// </summary>
 public static class InstancePassivesPoe2
 {
@@ -69,14 +70,15 @@ public static class InstancePassivesPoe2
 
     public static byte[] Gold(uint amount) => new LoginWriter().U16(GoldId).U8(0).U32(amount).ToArray();
 
-    public const ushort AllocateId = 0x3c, RefundId = 0x3e, RefundAllId = 0x48;
-    /// <summary>The other tree screens' choose and confirm (read and logged, <see cref="ReadChoose"/>). The apply loop 0x1409a5390 sends them in
-    /// one of three modes: 0x3c / 0x3e, 0x46 / 0x47 (to another connection, route byte +0x3a54), or, to the instance
-    /// with the route +0x181, wire 0x364 (class 0x1434fc540, as 0x46: u8 route, u16, u16; 7 bytes) and wire 0x365
-    /// (class 0x1434fb5e8, as 0x47: u8 route, u16; 5 bytes). Those are code 0x361 / 0x362 (<see cref="Poe2WireIds"/>,
-    /// +3 from 0x2f1 up); wave 87's 0x360 / 0x361 framed wire 0x364 as 5 bytes and left 0x365 unframed (wave 93).</summary>
-    public const ushort ChooseId = 0x46, ChooseAltId = 0x361, ConfirmId = 0x47, ConfirmAltId = 0x362;
-    public const int AllocateLength = 9, RefundLength = 6, RefundAllLength = 3, ChooseLength = 7, ConfirmLength = 5;
+    /// <summary>The character tree's requests. <see cref="RefundAllId"/> was 0x48 until the 1.0 client showed that one to
+    /// be the Atlas tree's (<see cref="AtlasRefundAllId"/>).</summary>
+    public const ushort AllocateId = 0x3c, RefundId = 0x3e, RefundAllId = 0x3f;
+    /// <summary>The Atlas tree's requests (wire 0x4b, 0x4c and 0x4d on 1.0), see <see cref="ReadOtherTree"/>.</summary>
+    public const ushort AtlasAllocateId = 0x46, AtlasRefundId = 0x47, AtlasRefundAllId = 0x48;
+    /// <summary>The Genesis Tree's requests (wire 0x364 and 0x365 on 0.5.5f, wave 93; 0x391 and 0x392 on 1.0), see
+    /// <see cref="ReadOtherTree"/>.</summary>
+    public const ushort GenesisAllocateId = 0x361, GenesisRefundId = 0x362;
+    public const int AllocateLength = 9, RefundLength = 6, RefundAllLength = 3, OtherAllocateLength = 7, OtherRefundLength = 5;
 
     /// <summary>C→S 0x3c: the tree screen asks for a node; for an attribute node (or a multiple choice node),
     /// <paramref name="Choice"/> is the option picked (generic_attribute_strength ...), else 0. <paramref name="Flag"/> is
@@ -104,25 +106,52 @@ public static class InstancePassivesPoe2
     public static (ushort Node, byte Flag)? ReadRefund(ReadOnlySpan<byte> m) =>
         m.Length == RefundLength && m[0] == 0 && m[1] == RefundId ? (BinaryPrimitives.ReadUInt16BigEndian(m[3..]), m[5]) : null;
 
-    /// <summary>C→S 0x48 (3 bytes; sender 0x1409a0510, vtable 0x1434e5158): u8 route. PoE1's 0x37, refund all.</summary>
+    /// <summary>C→S 0x3f (3 bytes): u8 route. PoE1's 0x37, refund all. On 1.0 the reset button of the tree screen sends wire
+    /// 0x44 from the character's tab (0x1424f7f10) and wire 0x4d from the Atlas's (0x140b58400), each only after the server
+    /// granted the reset: bit 0 of the flags in 0x3a, or in the Atlas's own tree message. This server grants neither.</summary>
     public static bool IsRefundAll(ReadOnlySpan<byte> m) => m.Length == RefundAllLength && m[0] == 0 && m[1] == RefundAllId;
 
-    /// <summary>
-    /// The other trees' choose (wave 101, from the apply loop 0x1409a5390, which switches on the screen's mode [+0x2f0]:
-    /// 0 sends 0x3c / 0x3e, 1 sends 0x46 / 0x47 to the [+0x1b0] connection, 2 sends wire 0x364 / 0x365 to the instance):
-    /// u8 route, u16 BE node, u16 BE the chosen option's node or 0 (0x3c's fields without the weapon set and override
-    /// bytes). Code 0x46 or 0x361 (wire 0x364); <c>Alternative</c> for the latter. The character tree is mode 0, so these
-    /// come from another tree screen; the server reads and logs them. Null for any other message.
-    /// </summary>
-    public static (ushort Node, ushort Choice, bool Alternative)? ReadChoose(ReadOnlySpan<byte> m) =>
-        m.Length == ChooseLength && BinaryPrimitives.ReadUInt16BigEndian(m) is ChooseId or ChooseAltId
-            ? (BinaryPrimitives.ReadUInt16BigEndian(m[3..]), BinaryPrimitives.ReadUInt16BigEndian(m[5..]), m[0] != 0 || m[1] != ChooseId) : null;
+    /// <summary>The trees the passive tree screen shows beside the character's, by the kind byte of their graph (the .psg
+    /// file's second byte: 0 for the character's), which picks the ids the screen sends.</summary>
+    public enum OtherTree : byte { Atlas = 1, Genesis = 2 }
 
-    /// <summary>The other trees' confirm (see <see cref="ReadChoose"/>): u8 route, u16 BE node (0x3e without its override
-    /// byte). Code 0x47 or 0x362 (wire 0x365). Null for any other message.</summary>
-    public static (ushort Node, bool Alternative)? ReadConfirm(ReadOnlySpan<byte> m) =>
-        m.Length == ConfirmLength && BinaryPrimitives.ReadUInt16BigEndian(m) is ConfirmId or ConfirmAltId
-            ? (BinaryPrimitives.ReadUInt16BigEndian(m[3..]), m[0] != 0 || m[1] != ConfirmId) : null;
+    public enum OtherTreeAction : byte { Allocate, Refund, RefundAll }
+
+    /// <summary>One change the player confirmed on the Atlas or the Genesis tree.</summary>
+    /// <param name="Node">The node's PassiveSkillGraphId in that tree's graph, not in the character's; 0 for a reset.</param>
+    /// <param name="Option">The option picked on a multiple choice node, else 0.</param>
+    public sealed record OtherTreeRequest(OtherTree Tree, OtherTreeAction Action, ushort Node = 0, ushort Option = 0)
+    {
+        /// <summary>False for an option: neither tree's graph has a node that offers one (1.0), so what it would pick is
+        /// not known.</summary>
+        public bool Resolved => Option == 0;
+    }
+
+    /// <summary>
+    /// The requests of the Atlas and Genesis trees (PORTING-POE2.md, "The Atlas and Genesis trees' requests"). The screen
+    /// keeps what the player clicks in a list of its own and sends nothing until Apply; the apply loop (0x1409a5390, on 1.0
+    /// 0x140afc2b0) then sends one request for each entry left in it: an allocate (u8 route, u16 BE node, u16 BE option or
+    /// 0) or a refund (u8 route, u16 BE node). So each is a confirmed change; a cancelled or replaced click never arrives.
+    /// Wave 101 took the refund for a confirmation. Null for any other message.
+    /// </summary>
+    public static OtherTreeRequest? ReadOtherTree(ReadOnlySpan<byte> m)
+    {
+        if (m.Length < RefundAllLength) return null;
+        return (BinaryPrimitives.ReadUInt16BigEndian(m), m.Length) switch
+        {
+            (AtlasAllocateId, OtherAllocateLength) => Allocated(OtherTree.Atlas, m),
+            (AtlasRefundId, OtherRefundLength) => Refunded(OtherTree.Atlas, m),
+            (AtlasRefundAllId, RefundAllLength) => new(OtherTree.Atlas, OtherTreeAction.RefundAll),
+            (GenesisAllocateId, OtherAllocateLength) => Allocated(OtherTree.Genesis, m),
+            (GenesisRefundId, OtherRefundLength) => Refunded(OtherTree.Genesis, m),
+            _ => null,
+        };
+
+        static OtherTreeRequest Allocated(OtherTree tree, ReadOnlySpan<byte> m) => new(tree, OtherTreeAction.Allocate,
+            BinaryPrimitives.ReadUInt16BigEndian(m[3..]), BinaryPrimitives.ReadUInt16BigEndian(m[5..]));
+        static OtherTreeRequest Refunded(OtherTree tree, ReadOnlySpan<byte> m) =>
+            new(tree, OtherTreeAction.Refund, BinaryPrimitives.ReadUInt16BigEndian(m[3..]));
+    }
 
     public const ushort AscendancyChoiceId = 0x41;
     public const int AscendancyChoiceLength = 4;

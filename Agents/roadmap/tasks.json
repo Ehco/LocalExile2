@@ -1362,8 +1362,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PassiveRulesPoe2TestsOtherTrees sends the 1.0 bytes of select, replace, cancel, apply, refund and Ctrl + click on the Atlas and Genesis trees and the character's nodes, points, gold and save stay as they were; PORTING-POE2.md has the map, the state to save and what is unresolved. It all comes from the code and data of the 1.0 client (Steam build 27491293): no live client was run and no capture has these messages."
   },
   {
     "id": "BOSS-01",
