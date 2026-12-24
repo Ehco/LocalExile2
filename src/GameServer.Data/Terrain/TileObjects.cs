@@ -28,6 +28,12 @@ public sealed record TileObject(float X, float Y, float Z, uint Flags, float Ang
         return (slash < 0 ? "" : tdtPath[..(slash + 1)]) + Name + ".ao";
     }
 
+    /// <summary>The model of a waypoint or a transition the record places: the record's own .ao when it names one, else
+    /// <see cref="VirtualModel"/>. A record can have a name, a mesh and its own .ao: Ogham Manor's waypoint
+    /// (Manor_Entrance_01.tmd), Manor_Waypoint_01.ao. The client registers neither the virtual .ao nor "&lt;mesh&gt;;&lt;.ao&gt;"
+    /// for it, and a name it does not know stops it on the loading screen (build 27491293, tried live).</summary>
+    public string OwnModel(string tdtPath) => Animation is { Length: > 0 } own ? own : VirtualModel(tdtPath);
+
     /// <summary>The name of the model the PoE2 client builds for the record when it loads the tile's .tmd: for a record
     /// with a mesh, <c>"&lt;mesh&gt;;&lt;.ao&gt;"</c> (<see cref="VirtualModel"/> as the .ao), else the .ao itself.
     /// <para>The .tmd record callback <c>0x141d0ec60</c> keeps every record's model handle in its 0x58-byte entry

@@ -36,6 +36,25 @@ dotnet scripts/re/levelgen/bin/Release/net10.0/LevelGen.dll poe2 level 252594745
 
 Without a capture the Gateway then serves the area with no collision, objects or exits. `Poe2LaterRescue` sends players back to town only from later acts. The cause is open. No client trace of these seeds exists, so it is unknown whether the client can build them.
 
+## The model of a waypoint a tile places
+
+A tile's `.tmd` record can hold a name, a mesh and an `.ao` of its own. The server sends a waypoint or a transition with
+the record's `.ao` when there is one, else with the virtual `<.tdt folder>/<name>.ao`
+(`TileObject.OwnModel`, `LevelGenerationTests.A_waypoint_a_tile_places_has_its_records_own_model`).
+
+Ogham Manor's waypoint (`Manor_Entrance_01.tmd`) has all three. With any other name the 1.0 client logs
+"… is non-virtual and does not have a physical file" and stays on the loading screen. Tried on build 27491293, seed 1:
+
+| Model sent | Client |
+|---|---|
+| `…/Features/Manor_Entrance_01_exact_Waypoint.ao`, the virtual name | Stays on the loading screen |
+| the mesh, `;` and that name | Stays on the loading screen |
+| the mesh, `;` and `…/Waypoints/Manor_Waypoint_01.ao` | Stays on the loading screen |
+| `Metadata/Terrain/Doodads/Waypoints/Manor_Waypoint_01.ao`, the record's own | Loads. The waypoint is drawn and opens its panel |
+
+Of the 13,476 `.tmd` files in that build, two more have a waypoint of this form, `waypoint_machinarium.tmd` and
+`waypoint_doryani.tmd`. They were not tried.
+
 ## Comparing local traces
 
 - **PoE2 trace diff:** `lg.ps1 poe2 diff <area> <seed> [trace]` (`Poe2Diff.cs`, `Poe2Trace.cs`) runs the port on PoE2's
