@@ -457,7 +457,7 @@
     "title": "Check both directions of the Ogham Manor stairs",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "TakeInAreaTransition teleports to the partner trigger and waits for the player to walk away before rearming. The client response to directly clicking the stairs is still unverified.",
+    "evidence": "InAreaStairsPoe2Tests covers walking, ground moves, blocked landings and abandoned chest interactions in both directions. Agents/docs/poe2-1.0.md records 16 server round trips on the seed 1 layout. Direct clicks on stair objects still need a live 1.0 client.",
     "task": "Compare walking onto each staircase with clicking it on the same generated 1.0 floor. Include a landing with a blocked target cell and a player already moving toward a different interaction.",
     "verify": "Each action results in one arrival on the matching walkable landing within the same instance. Record any automatic return or abandoned interaction that still executes. Check both directions after walking away.",
     "files": [

@@ -314,6 +314,30 @@ four seconds, twice out of two. The generated buff table has no list lengths on 
 With the measured lengths of [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02) it is not sent, and the same cast
 killed its targets while the client kept running. The route above used Chaos Bolt.
 
+### Ogham Manor stairs (WORLD-05)
+
+`InAreaStairsPoe2Tests.Each_manor_stair_lands_once_and_rearms_after_walking_away` drives two
+synthetic stair pairs in both directions. Each run walks onto the trigger, sends a ground move,
+blocks the destination cell, or redirects a pending chest interaction with a ground move.
+The test ticks for 2.5 seconds per leg, checks the arrival and stays in the same session.
+It then moves 14 cells away and approaches the landing again to take the stairs back.
+
+A separate 1.0 server run replayed the seed 1 G1_15 layout with local terrain. The upstream
+layout yielded the two pairs below. Each row passed all four scenarios. The blocked case
+removes just the destination cell from the walkable grid.
+
+| From | Normal landing | Landing with the destination blocked |
+|---|---|---|
+| (551,2553) | (390,1305) | (390,1304) |
+| (390,1305) | (551,2553) | (551,2552) |
+| (1664,494) | (572,343) | (572,342) |
+| (572,343) | (1664,494) | (1664,493) |
+
+All 16 runs produced one arrival on each leg, no immediate return and no abandoned chest open.
+Direct clicks on the stair object remain unverified. On a live 1.0 client, compare walking
+onto the trigger with clicking the object from outside its reach. Record build, seed, direction,
+landing and return after leaving the trigger. Repeat with a blocked landing and a pending interaction.
+
 ## Before a playable release
 
 1. Repeat the [live Clearfell route](#live-clearfell-route) on the target build if it is not 27491293.
