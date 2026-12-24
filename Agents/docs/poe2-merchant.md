@@ -24,4 +24,6 @@ The server sends a sale notification immediately. Gateway keeps the batch pendin
 
 The [Gateway reconnect tests](../../tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs) use local logins, Auth's control handler and disposable SQLite saves. An automatic sale adds three scrolls to a stack of four. A second character loading the shared stash can make Auth reject the first write. A disconnect can also lose the write before commit or its reply after commit. In all four cases, after allowing the normal buyer to collect any still-listed item, the next login finds seven scrolls, no listing and exactly one sale in the history message returned by `/merchant`.
 
+An earlier connection can finish preparing its area after a newer login. Gateway compares the Auth load generations while visits overlap so the earlier one cannot replace the current receipt queue. The tests cover an earlier area finishing before and after payment is queued, including a disconnect while the write is still pending. Once the previous visit closes and its writes finish, a restarted Auth can begin at generation one again.
+
 These tests inspect server state and outgoing messages. They cannot establish the appearance or controls of the client's Earnings panel.
