@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -152,7 +153,7 @@ public class LootPoe2Tests
         var blob = new WorldItemObjectPoe2(210, 200, Poe2Items.Create(Wisdom)).Blob();
 
         Assert.Equal("02" + "00" + "D2000000" + "C8000000" + "00000000" + "0000" + "000000" + "00" + "00000000" + "00" + "00000000"
-            + "AF0B8850" + "0000" + "2308" + "00000000" + "00" + "0100" + "00" + "00", Convert.ToHexString(blob));
+            + "AF0B8850" + "0000" + "2308" + "00000000" + "00" + "0100" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(blob));
     }
 
     [Fact]
@@ -171,7 +172,7 @@ public class LootPoe2Tests
         Assert.Equal("619F4802" + "0000" + "B1ED" + "00" + "00" + "0000" + "00" + "0100", Convert.ToHexString(head.Payload()));
         var blob = new WorldItemObjectPoe2(1142, 1037, head).Blob();
         Assert.Equal(46, blob.Length);                                       // as every currency drop's (64-byte 0x2f7)
-        Assert.Equal("0100" + "00" + "00", Convert.ToHexString(blob[^4..])); // the stack, then InteractionAction and the tasks
+        Assert.Equal(Poe2Build.Is101 ? "01000100" : "01000000", Convert.ToHexString(blob[^4..])); // the stack, then InteractionAction and the tasks
     }
 
     [Fact]

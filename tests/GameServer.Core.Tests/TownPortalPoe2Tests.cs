@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using System.Buffers.Binary;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
@@ -115,7 +116,7 @@ public class TownPortalPoe2Tests
                 ? "00" + "0600" + Convert.ToHexString([.. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2, .. Compact(1), 2, .. Compact(2), 2,
                     .. Compact(0), 2])
                 : "0400" + Convert.ToHexString([.. Compact(1), 2, .. Compact(1), 2, .. Compact(-1), 2, .. Compact(0), 2]) + "00")
-            + "01" + "01" + "02" + "00" + "00", Convert.ToHexString(blob));   // Portal, Transitionable, MinimapIcon, InteractionAction, tasks
+            + "01" + "01" + "02" + (Poe2Build.Is101 ? "01" : "00") + "00", Convert.ToHexString(blob));   // Portal, Transitionable, MinimapIcon, InteractionAction, tasks
     }
 
     static byte[] Compact(int v)

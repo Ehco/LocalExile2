@@ -127,7 +127,9 @@ public class StartingWeaponPoe2Tests
         var enter = armed.EnterWorld().ToList();
 
         int skills = enter.FindIndex(m => m[0] == 0 && m[1] == InstanceProtocolPoe2.SkillListId);
-        Assert.Equal(InstanceSkillsPoe2.WeaponRecords(armed.PlayerId, 13), enter[skills + 1]);
+        Assert.True(skills >= 0);
+        if (Poe2Build.Is101) Assert.Equal([0x00, 0x6a, 0, 7], enter[skills + 1]);
+        Assert.Equal(InstanceSkillsPoe2.WeaponRecords(armed.PlayerId, 13), enter[skills + (Poe2Build.Is101 ? 2 : 1)]);
         Assert.DoesNotContain(bare.EnterWorld(), m => m[0] == 0x03 && m[1] == 0x24);
     }
 }

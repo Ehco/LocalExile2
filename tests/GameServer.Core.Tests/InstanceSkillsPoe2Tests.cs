@@ -68,8 +68,11 @@ public class InstanceSkillsPoe2Tests
         var bound = session.Handle(Convert.FromHexString("005C000000000102"), 1);
         var moved = session.Handle(Convert.FromHexString("005C000000000103"), 2);
 
-        Assert.Equal(InstanceProtocolPoe2.SkillList([(0x102, 1)], merge: true), bound.Single());
-        Assert.Equal(InstanceProtocolPoe2.SkillList([(0x102, 0), (0x103, 1)], merge: true), moved.Single());
+        ulong otherSlots = Poe2Build.Is101 ? GamepadSkillBarPoe2Tests.PunchSlots : 0;
+        Assert.Equal(Poe2Build.Is101
+            ? InstanceProtocolPoe2.SkillList([(0x20002909, 0), (0x102, otherSlots | 1)], merge: true)
+            : InstanceProtocolPoe2.SkillList([(0x102, 1)], merge: true), bound.Single());
+        Assert.Equal(InstanceProtocolPoe2.SkillList([(0x102, otherSlots), (0x103, 1)], merge: true), moved.Single());
         Assert.Empty(session.Handle(Convert.FromHexString("005C000500000999"), 3));
     }
 

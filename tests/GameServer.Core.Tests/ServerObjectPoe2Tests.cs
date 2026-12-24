@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using System.Text;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -26,9 +27,9 @@ public class ServerObjectPoe2Tests
         Assert.Equal((uint)model.Length, BitConverter.ToUInt32(b, at + 1));
         Assert.Equal(Encoding.Unicode.GetBytes(model), b[(at + 5)..(at + 5 + 2 * model.Length)]);
         at += 5 + 2 * model.Length;
-        // BaseEvents nothing; InteractionAction 0; NPC 01 FF; MinimapIcon 02; Transitionable 1; StateMachine: 2 states, 0
+        // BaseEvents nothing; InteractionAction flag; NPC 01 FF; MinimapIcon 02; Transitionable 1; StateMachine: 2 states, 0
         // timers, compact 1 + 02, compact 0 + 02; tasks 0.
-        Assert.Equal("00" + "01FF" + "02" + "01" + "0200" + "0102" + "0002" + "00", Convert.ToHexString(b[at..]));
+        Assert.Equal((Poe2Build.Is101 ? "01" : "00") + "01FF" + "02" + "01" + "0200" + "0102" + "0002" + "00", Convert.ToHexString(b[at..]));
     }
 
     [Fact]
@@ -37,9 +38,9 @@ public class ServerObjectPoe2Tests
         byte[] b = new ServerObjectPoe2("Metadata/MiscellaneousObjects/Waypoint", 10, 20,
             ["Positioned", "BaseEvents", "Animated", "HideoutDoodad", "MinimapIcon", "InteractionAction"], Model: "w.ao").Blob();
 
-        // Positioned, Animated (1 + 4 + 2 × 4), MinimapIcon 02, InteractionAction 0, tasks 0.
+        // Positioned, Animated (1 + 4 + 2 × 4), MinimapIcon 02, InteractionAction flag, tasks 0.
         Assert.Equal(2 + 17 + 13 + 3, b.Length);
-        Assert.Equal("02" + "00" + "00", Convert.ToHexString(b[^3..]));
+        Assert.Equal(Poe2Build.Is101 ? "020100" : "020000", Convert.ToHexString(b[^3..]));
     }
 
     [Fact]

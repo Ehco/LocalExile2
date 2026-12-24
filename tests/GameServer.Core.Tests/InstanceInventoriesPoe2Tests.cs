@@ -30,7 +30,13 @@ public class InstanceInventoriesPoe2Tests
     {
         var rows = InstanceInventoriesPoe2.PlayerDefaults;
 
-        Assert.Equal(Poe2Build.Is100 ? 134 : 121, rows.Length);
+        Assert.Equal(Poe2Build.Is101 ? 138 : Poe2Build.Is100 ? 134 : 121, rows.Length);
+        if (Poe2Build.Is101)
+        {
+            Assert.Equal(new InstanceInventoriesPoe2.Slot(134, 15, 6, 4, false, false), rows[134]);
+            for (byte i = 135; i <= 137; i++)
+                Assert.Equal(new InstanceInventoriesPoe2.Slot(i, 15, 2, 4, true, false), rows[i]);
+        }
         Assert.All(rows.Select((s, i) => (s, i)), x => Assert.Equal(x.i, x.s.Row));
         Assert.Equal(new InstanceInventoriesPoe2.Slot(12, 11, 4, 4, true, false), rows[InstanceInventoriesPoe2.CursorRow]);
         Assert.Equal(new InstanceInventoriesPoe2.Slot(11, 10, Poe2Build.Is100 ? (byte)8 : (byte)5, 2, false, true), rows[11]);

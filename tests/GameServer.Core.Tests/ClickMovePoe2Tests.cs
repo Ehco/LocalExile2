@@ -56,12 +56,12 @@ public class ClickMovePoe2Tests
         IReadOnlyList<int>? saved = null;
         var ready = Convert.FromHexString("009A003533F5D53A64F181");
         var s = new InstanceSessionPoe2(new(200, 200, 100), onSkillSlots: slots => saved = slots);
-        Assert.Contains(s.Handle(ready, 0), m => m.SequenceEqual(InstanceProtocolPoe2.SkillList([(0x20002909, 0)])));
+        Assert.Contains(s.Handle(ready, 0), m => m.SequenceEqual(GamepadSkillBarPoe2Tests.UnarmedList([])));
         var bind = s.Handle(Convert.FromHexString("005C000020002909"), .1);
         Assert.Equal(InstanceProtocolPoe2.SkillList([(0x20002909, 1)], merge: true), Assert.Single(bind));
         Assert.NotNull(saved);
         var joined = new InstanceSessionPoe2(new(200, 200, 100), skillSlots: saved);
-        Assert.Contains(joined.Handle(ready, 0), m => m.SequenceEqual(InstanceProtocolPoe2.SkillList([(0x20002909, 1)])));
+        Assert.Contains(joined.Handle(ready, 0), m => m.SequenceEqual(GamepadSkillBarPoe2Tests.UnarmedList([], moveBound: true)));
         Assert.Equal(InstanceProtocolPoe2.SkillList([(0x20002909, 0)], merge: true),
             Assert.Single(joined.Handle(Convert.FromHexString("005C000000000000"), 1)));
     }

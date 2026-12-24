@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -79,9 +80,9 @@ public class AreaTransitionPoe2Tests
 
         var sent = session.Handle(AreaGenerated, 0);
 
-        Assert.Equal(10, sent.Count);
+        Assert.Equal(Poe2Build.Is101 ? 11 : 10, sent.Count);
         Assert.Equal(InstanceProtocolPoe2.CreateObject(session.ExitId(0),
-            InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), new AreaTransitionObjectPoe2(220, 200, Clearfell).Blob()), sent[8]);
+            InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), new AreaTransitionObjectPoe2(220, 200, Clearfell).Blob()), sent[^2]);
         Assert.Equal(session.PlayerId + 2, session.ExitId(1));
     }
 

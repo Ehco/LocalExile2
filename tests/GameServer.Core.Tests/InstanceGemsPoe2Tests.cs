@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -109,10 +110,15 @@ public class InstanceGemsPoe2Tests
 
         var echo = first.Handle(Convert.FromHexString("005C0002" + skill.ToString("X8")), 1);
 
-        Assert.Equal([2 << 24 | (int)skill], saved);
+        int[] expected = Poe2Build.Is101
+            ? [0x00ff2909, 0x02000102, 0x0e000102, 0x11000102, 0x13fd0004, 0x15fd0002, 0x16fd0005,
+                0x17fd0003, 0x18fd0006, 0x3f000007]
+            : [2 << 24 | (int)skill];
+        Assert.Equal(expected, saved);
         var second = new InstanceSessionPoe2(player, skillSlots: saved);
-        Assert.Contains(second.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(
-            InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL << 2 : 0UL)), (0x20002909, 0UL)])));
+        var restored = Poe2Build.Is101 ? GamepadSkillBarPoe2Tests.UnarmedList(WarriorSkills.Select(s => s.Id))
+            : InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => (s.Id, s.Id == skill ? 1UL << 2 : 0UL)), (0x20002909, 0UL)]);
+        Assert.Contains(second.Handle(AreaGenerated, 0), m => m.AsSpan().SequenceEqual(restored));
         Assert.Single(echo);
     }
 
@@ -178,8 +184,8 @@ public class InstanceGemsPoe2Tests
     }
 
     // The skill list the client holds after the gem's skill joined it: the starting skills and the gem's, in full.
-    static byte[] FullListWithGem() => InstanceProtocolPoe2.SkillList(
-        [.. WarriorSkills.Select(s => s.Id).Append(InstanceGemsPoe2.FirstGemSkillId).Append(0x20002909u).Order().Select(id => (id, 0UL))]);
+    static byte[] FullListWithGem() => GamepadSkillBarPoe2Tests.UnarmedList(
+        WarriorSkills.Select(s => s.Id).Append(InstanceGemsPoe2.FirstGemSkillId));
 
     // A 0x66 merge only updates entries the client's list has (0x142148430 on build 26744644): a learned skill needs the
     // full list, or it stays off the skill bar and the picker until the next area (live 2026-11-30). Once listed, its
@@ -189,7 +195,7 @@ public class InstanceGemsPoe2Tests
     {
         var session = InWorld();
         var entering = session.EnterWorld();
-        Assert.Equal(InstanceProtocolPoe2.SkillList([.. WarriorSkills.Select(s => s.Id).Append(0x20002909u).Order().Select(id => (id, 0UL))]),
+        Assert.Equal(GamepadSkillBarPoe2Tests.UnarmedList(WarriorSkills.Select(s => s.Id)),
             entering.Single(m => Convert.ToHexString(m, 0, 2) == "0066"));
 
         var cut = session.Handle(Cut((uint)RollingSlam.Row, MainInventory, session.MainInventory.Single().Id), 0);

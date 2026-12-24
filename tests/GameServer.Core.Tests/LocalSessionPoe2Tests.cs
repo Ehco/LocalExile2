@@ -23,7 +23,7 @@ public class LocalSessionPoe2Tests
     {
         bool current = Poe2Build.Is100;
         var dialect = Poe2Build.Login;
-        var ids = current ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
+        var ids = Poe2Build.Is101 ? Poe2WireIds.Client101 : current ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
         var accounts = new AccountService(new JsonAccountStore());
         var scroll = new Poe2Items.ItemType("Metadata/Items/Currency/CurrencyIdentification", 2, "Scroll of Wisdom",
             1351093167, 1, 1, 1, 2083, ["Base", "Usable", "Stack"], 40);
@@ -83,13 +83,15 @@ public class LocalSessionPoe2Tests
         {
             var entry = Send(session, (current ? "00A6" : "009A") + "003533F5D53A64F181", 0);
             Assert.True(session.InWorld);
-            int[] expected = current
+            int[] expected = Poe2Build.Is101
+                ? [0x29, 0x31b, 0xec, 0xeb, 0x28, 0x319, 0x71, 0x75, 0x3f, 0x2fc]
+                : current
                 ? [0x29, 0x31b, 0xec, 0xeb, 0x28, 0x319, 0x71, 0x3f, 0x2fc]
                 : [0x24, 0x2fa, 0xdf, 0xde, 0x23, 0x2f8, 0x66, 0x3a, 0x2db];
             Assert.Equal(expected, entry.Select(m => (int)Id(ids.ToWire(m))));
             const int width = InstanceInventoriesPoe2.AddInventoryLength;
             var grids = ids.ToWire(entry[2], width);
-            Assert.Equal(((current ? 134 : 121) + 4) * width, grids.Length);
+            Assert.Equal(((Poe2Build.Is101 ? 138 : current ? 134 : 121) + 4) * width, grids.Length);
             for (int i = 0; i < grids.Length; i += width)
                 Assert.Equal(expected[2], (int)BinaryPrimitives.ReadUInt16BigEndian(grids.AsSpan(i)));
             Assert.Equal(33, entry[5][2]);

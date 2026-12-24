@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Tests;
@@ -10,14 +11,13 @@ public class ItemDefenceBaseRollTests
     [InlineData(16)]
     [InlineData(31)]
     [InlineData(32)]
-    public void Armour_component_writes_the_exact_raw_roll_in_one_byte(byte roll)
+    public void Armour_preserves_the_roll_and_writes_it_only_on_profiles_that_read_it(byte roll)
     {
         var item = new Item(1, ["Armour"], 0) { DefenceBaseRoll = roll };
-        Assert.Equal(7, item.Payload().Length);
-        Assert.Equal(roll, item.Payload()[6]);
-        Assert.Equal(9, item.Wire().Length);
-        Assert.Equal(7, item.Wire()[1]);
-        Assert.Equal(roll, item.Wire()[8]);
+        Assert.Equal(roll, item.DefenceBaseRoll);
+        byte[] expected = Poe2Build.Is101 ? [1, 0, 0, 0, 0, 0] : [1, 0, 0, 0, 0, 0, roll];
+        Assert.Equal(expected, item.Payload());
+        Assert.Equal([0, (byte)expected.Length, .. expected], item.Wire());
     }
 
     [Theory]
@@ -29,9 +29,11 @@ public class ItemDefenceBaseRollTests
     }
 
     [Fact]
-    public void An_item_without_a_defence_roll_sends_the_minimum()
+    public void An_item_without_a_defence_roll_defaults_to_the_minimum()
     {
-        Assert.Equal(0, new Item(1, ["Armour"], 0).Payload()[6]);
+        var item = new Item(1, ["Armour"], 0);
+        Assert.Equal(0, item.DefenceBaseRoll);
+        Assert.Equal(Poe2Build.Is101 ? Array.Empty<byte>() : [0], item.Payload()[6..]);
     }
 
     [Fact]
@@ -40,7 +42,7 @@ public class ItemDefenceBaseRollTests
         var before = new Item(1, ["Armour", "Quality"], 0) { DefenceBaseRoll = 16 };
         var after = before with { Quality = 20, Rarity = ItemRarity.Rare };
         Assert.Equal(16, after.DefenceBaseRoll);
-        Assert.Equal(16, after.Payload()[6]);
-        Assert.Equal(20, after.Payload()[7]);
+        byte[] expected = Poe2Build.Is101 ? [20] : [16, 20];
+        Assert.Equal(expected, after.Payload()[6..]);
     }
 }

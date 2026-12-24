@@ -31,6 +31,28 @@ public class GamepadSkillBarPoe2Tests
         return (slots, interact);
     }
 
+    // Expected 1.0.1 defaults for a bare-handed player. Check the entire list including
+    // unbound pad actions. Learning a gem later must leave existing bindings alone.
+    internal const ulong PunchSlots = (1UL << 2) | (1UL << 14) | (1UL << 17);
+    internal static byte[] UnarmedList(IEnumerable<uint> skills, bool moveBound = false)
+    {
+        var rows = skills.Select(id => (id, Poe2Build.Is101 && id == 0x102 ? PunchSlots : 0UL)).ToList();
+        rows.Add((0x20002909u, moveBound || Poe2Build.Is101 ? 1UL : 0UL));
+        if (Poe2Build.Is101)
+        {
+            for (uint row = 2; row <= 27; row++)
+            {
+                if (row == 12) continue; // Interact has its own message.
+                ulong mask = row switch
+                {
+                    2 => 1UL << 21, 3 => 1UL << 23, 4 => 1UL << 19, 5 => 1UL << 22, 6 => 1UL << 24, _ => 0
+                };
+                rows.Add((0x80080000u | row << 8, mask));
+            }
+        }
+        return InstanceProtocolPoe2.SkillList([.. rows.OrderBy(row => row.Item1)]);
+    }
+
     [Fact]
     public void A_new_character_can_attack_dodge_and_interact_with_a_gamepad()
     {
