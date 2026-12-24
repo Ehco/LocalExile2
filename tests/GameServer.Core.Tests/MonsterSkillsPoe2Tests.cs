@@ -6,7 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>Regular monsters with their whole skill set and AI hints (PORTING-POE2.md, wave 96): data/poe2/monster-skills.json
 /// entries (excerpts of scripts/re/poe2/monster_skills.py's output), the kits built from them, and the session's AI.</summary>
-public class MonsterSkillsPoe2Tests
+public partial class MonsterSkillsPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));

@@ -120,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
         if (i < _monsterStates.Length)
         {
             var s = _monsterStates[i];
-            s.Hit = null;
+            (s.Hit, s.Curse) = (null, null);
             s.FreeAt = Math.Max(s.FreeAt, until);
             s.NextDecision = Math.Max(s.NextDecision, until);
             if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);

@@ -84,10 +84,10 @@ public sealed partial class InstanceSessionPoe2
         if (now < _playerShockUntil) damage = (int)Math.Round(damage * (1 + _playerShock), MidpointRounding.AwayFromZero);
         var raw = _playerHitKind.Split(damage);
         // Wave 104 (Game_POE2_COMBAT_RULES): armour on the physical part, the resistances (a charm's among them) on the
-        // others; without the rules only an active resistance charm.
+        // others; without the rules only an active resistance charm and a monster's curse.
         var parts = raw
             .Select(p => (p.Type, Amount: CombatRules ? MitigatePart(p.Type, p.Amount, now)
-                : (int)Math.Round(p.Amount * (1 - CharmResistance(p.Type, now) / 100.0), MidpointRounding.AwayFromZero)))
+                : (int)Math.Round(p.Amount * (1 - (CharmResistance(p.Type, now) + CurseResistance(p.Type, now)) / 100.0), MidpointRounding.AwayFromZero)))
             .Where(p => p.Amount > 0).ToList();
         (_playerHitParts, _playerHitRaw) = (parts, raw);
         return parts.Sum(p => p.Amount);

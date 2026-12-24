@@ -131,7 +131,7 @@ public sealed partial class InstanceSessionPoe2
         var a = SpellAilmentOf(i);
         a.FrozenUntil = Math.Max(a.FrozenUntil, until);
         var s = _monsterStates[i];
-        s.Hit = null;
+        (s.Hit, s.Curse) = (null, null);
         s.FreeAt = Math.Max(s.FreeAt, a.FrozenUntil);
         s.NextDecision = Math.Max(s.NextDecision, a.FrozenUntil);
     }
