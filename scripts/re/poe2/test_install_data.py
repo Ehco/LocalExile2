@@ -15,6 +15,16 @@ import install_data  # noqa: E402
 
 
 class InstallDataTests(unittest.TestCase):
+    def test_unreadable_object_identifies_the_asset_and_stops_staging(self):
+        import monster_varieties
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(monster_varieties, "CACHE", folder), \
+                patch.object(monster_varieties, "fetch") as fetch:
+            Path(folder, "Metadata_Chests_Sample.ot").write_bytes(b"bad" + b"\xff\xfe")
+            with self.assertRaisesRegex(ValueError, "Metadata/Chests/Sample.ot as utf-8 at byte 3"):
+                monster_varieties.load(["Metadata/Chests/Sample"])
+            fetch.assert_called_once_with(["Metadata/Chests/Sample.ot"])
+
     def test_verified_build_needs_no_profile_override_and_unknown_build_stops(self):
         with patch.dict(os.environ, Game_POE2_BUILD=""), \
                 patch.object(sys, "argv", ["install_data.py", "--check"]), \

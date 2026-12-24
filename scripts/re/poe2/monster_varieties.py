@@ -122,8 +122,16 @@ def load(types):
             f = cached(p + ".ot")
             if not os.path.exists(f):
                 continue
-            b = open(f, "rb").read()
-            files[p] = ot_components.parse(b.decode("utf-16") if b[:2] in (b"\xff\xfe", b"\xfe\xff") else b.decode("utf-8"))
+            with open(f, "rb") as source:
+                b = source.read()
+            try:
+                text = b.decode("utf-16") if b[:2] in (b"\xff\xfe", b"\xfe\xff") else b.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(
+                    f"Cannot read {p}.ot as {exc.encoding} at byte {exc.start}. "
+                    "Check that the bundle index and data files match, then use a fresh cache."
+                ) from exc
+            files[p] = ot_components.parse(text)
             nxt += [e for e in files[p]["extends"] if e != "nothing" and e not in files]
         frontier = sorted(set(nxt))
     return files

@@ -61,6 +61,8 @@ action-lockstep, action-distance, action-never, stance) before copying it into t
 
 ## Equipment quality (ITEM-05)
 
+See the [weapon and listed-item checks](poe2-weapon-quality.md) for build 27643583.
+
 These are measurements of the 1.0 server. The client tooltip and inventory display still need a live check.
 
 | Rarity | Server rule | Armourer's Scrap on a level 30 cuirass | Blacksmith's Whetstone on a level 90 two-handed sword |
@@ -96,6 +98,7 @@ These are server tests. The client's handling of the expanded area-entry list st
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
 
+The [build compatibility matrix](poe2-compatibility.md) lists dated results and untested cases for each Steam build.
 The [v1.0.5 test report](../releases/v1.0.5.md#verification) separates offline tests,
 private map tests and contributor playtests. Rerun the checks for each change.
 
@@ -484,11 +487,20 @@ removes just the destination cell from the walkable grid.
 | (572,343) | (1664,494) | (1664,493) |
 
 All 16 runs produced one arrival on each leg, no immediate return and no abandoned chest open.
-Direct clicks on the stair object remain unverified. On a live 1.0 client, compare walking
+The [seed-1 replay](../../tests/GameServer.Gateway.Tests/RealWorldPoe2TestsStairs.cs) on Steam build
+27643583 compares walking with a simulated object interaction on every generated stair. Both
+reached each partner once. Server-side object clicks now path to the exit trigger by entity ID.
+The offline tests also cover stale cursor coordinates, a cancelled chest interaction and a landing
+with no walkable cell within the search radius. In that last case the player stays on the source floor.
+
+Direct clicks on the stair object remain unverified in the graphical client. On a live 1.0 client, compare walking
 onto the trigger with clicking the object from outside its reach. Record build, seed, direction,
 landing and return after leaving the trigger. Repeat with a blocked landing and a pending interaction.
 
 ## Waystone recovery
+
+The [first waystone replay](poe2-first-waystone.md) checks the hub unlock, Crypt objective,
+portal count and SQLite reload with a staged character.
 
 With the optional endgame enabled, `/atlas run <node>` prepares the layout and monsters before spending the waystone.
 If generation fails or the entrance cannot reach every required target, the player stays in the hub with the waystone
