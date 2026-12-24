@@ -1160,8 +1160,8 @@
     "test": "AttackSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "AttackSkillsPoe2TestsCrossbow: uses just before, at and after the load's end, with the load playing or cut by another swing, and with the club in hand. A refused use starts nothing, costs nothing and keeps the bolt; held, it fires once when the load is done. The club never fires the bolt, and the crossbow fires it once for one payment."
   },
   {
     "id": "COMBAT-07",

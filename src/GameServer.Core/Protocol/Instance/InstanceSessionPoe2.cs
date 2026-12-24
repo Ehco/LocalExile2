@@ -326,6 +326,9 @@ public sealed partial class InstanceSessionPoe2
         // (Once per use: a noted use handled again, MergeAnswer, has passed it.)
         if (InWorld && _playerLife > 0 && !_noteDone && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gated && GateUse(message, gated, now) is { } waiting)
             return waiting;
+        // A crossbow skill whose load is not done starts nothing and costs nothing; held, it fires when the load is done.
+        if (InWorld && _playerLife > 0 && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } early && LoadingAmmo(early.SkillId, now)
+            && (early.TargetId is not uint aimedAt || MonsterIndex(aimedAt) is not null)) return UseDuringStun(early, now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: ClickMoveSkill, TargetId: null } clickMove)
             return ClickMove(clickMove.X, clickMove.Y, now);
         // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
@@ -522,7 +525,9 @@ public sealed partial class InstanceSessionPoe2
     {
         // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
         // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
-        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)) yield break;
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)
+            || LoadingAmmo(held.SkillId, now)) yield break;
+        if (_reloadedAt.TryGetValue(held.SkillId, out double loaded)) _attackFreeAt = Math.Max(_attackFreeAt, loaded);
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {
