@@ -263,7 +263,7 @@
     "title": "Validate quality gains by rarity and gear type",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "On Steam 27643583 the server checked 504 weapon rows and 4,016 quality payloads across four rarity states. CraftingPoe2Tests covers reload, the cap and refusing changes to merchant listings. The stated and displayed client gains remain unverified.",
+    "evidence": "Build 27643583 data covered 504 weapon rows and 4,016 payloads. Separate Auth and Gateway processes saved quality 5, 2, 1, 1 and 20 on five level 90 swords through delayed writes and reconnect. The client tooltip and displayed gains still need verification.",
     "task": "Compare a legal quality currency on a normal, magic, rare and unique target from the same category. Record build, stated gain, applied gain, cap and item level. Keep provisional values documented where evidence is absent.",
     "verify": "Verify the displayed and saved quality after each use, including a near-cap item. A capped target and an incompatible currency should preserve the stack.",
     "files": [
@@ -271,7 +271,9 @@
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
       "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs",
       "Agents/docs/poe2-weapon-quality.md",
-      "tests/GameServer.Core.Tests/CraftingPoe2TestsQuality.cs"
+      "tests/GameServer.Core.Tests/CraftingPoe2TestsQuality.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs",
+      "tests/GameServer.Gateway.Tests/Poe2GatewaySessionsTests.cs"
     ],
     "test": "CraftingPoe2Tests",
     "suite": "Core",
@@ -342,7 +344,7 @@
     "title": "Verify active omen feedback in the inventory",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "Restoring a 1.0 Toggleable omen previously threw before login. CraftingPoe2Tests now verifies that the backpack, personal stash and guild stash preserve the unavailable stacks across a reload. The writer and the visible indicator for a genuine Toggleable item remain unverified.",
+    "evidence": "A saved Toggleable omen no longer aborts login. A build 27643583 loopback test kept three omens in the save across five sword upgrades and two logins. These items remain hidden. Serialization of a genuine Toggleable item and the client indicator still need verification.",
     "task": "Check the local 1.0 client for visible activation, cancellation and consumption state. Compare the indicator to ActiveOmens across one matching and one unrelated craft. Document any discrepancy with a minimal test.",
     "verify": "A matching craft uses one active omen. A refused operation and an unrelated currency leave it available. Toggling off removes the indicator and prevents use.",
     "files": [
@@ -351,7 +353,8 @@
       "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs",
       "Agents/docs/poe2-client-messages.md",
       "src/GameServer.Core/Protocol/Instance/InstanceItems.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs"
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "Agents/docs/poe2-weapon-quality.md"
     ],
     "test": "CraftingPoe2Tests",
     "suite": "Core",
@@ -1446,7 +1449,7 @@
     "title": "Measure the Miller’s charge contact and landing",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "The build 27643583 replay covered all three Miller charge lines. BossBodyMovesPoe2Tests verifies clear paths, intervening walls, a wall behind the player, death and heavy stun. Heavy stun and intervening walls now stop the hit. Client contact times and landing cells are still needed.",
+    "evidence": "Six server cases on the generated build 27643583 Riverbank produced hits at 800, 800 and 1000 ms on clear paths and no damage across obstacles. The Gateway recorder distinguishes blocked and interrupted checks. The line model has no landing event. Client contact and landing samples remain outstanding.",
     "task": "Record the start, contact and landing cells and times for short and long charges in a supported 1.0 session. Include a blocked route and an interrupted wind-up. Compare them with server movement and hit timing.",
     "verify": "Publish the measured cases with build and skill IDs and encode any confirmed endpoint and contact rules as test cases. Label missing samples explicitly.",
     "files": [
@@ -1456,7 +1459,8 @@
       "tests/GameServer.Core.Tests/BossBodyMovesPoe2Tests.cs",
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stun.cs",
-      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs"
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct1.cs",
+      "tests/GameServer.Gateway.Tests/RealWorldPoe2TestsMiller.cs"
     ],
     "test": "BossBodyMovesPoe2Tests",
     "suite": "Core",
@@ -1751,7 +1755,7 @@
     "title": "Define where local merchant proceeds should appear",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Local sales pay only the backpack. StashTabsPoe2Tests verifies one history entry and one payout after a full bag, a delayed sale, disabled buyer, rename and rejoin. Steam 27643583 labels an Earnings panel, but its backing inventory and withdrawal controls still need a live check.",
+    "evidence": "Local sales pay the backpack. History now waits for the saved payout. Tests cover a full bag, a disabled buyer, a rename, stale writes and lost replies across reconnects. Build 27643583 labels an Earnings panel. Its backing inventory and withdrawal controls still need a live check.",
     "task": "Check whether the current local client exposes a distinct earnings inventory. Document its capacity and withdrawal behavior if present, and retain one clear destination for every completed local sale.",
     "verify": "A sale shows one matching history entry and one payout. Verify a full destination, relog and a delayed sale. A disabled local buyer must leave listings intact during area entry.",
     "files": [
@@ -1759,7 +1763,9 @@
       "src/GameServer.Core/Protocol/Instance/InstanceAsyncTradePoe2.cs",
       "tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs",
       "Agents/docs/poe2-merchant.md",
-      "src/GameServer.Core/World/Poe2VendorStocks.cs"
+      "src/GameServer.Core/World/Poe2VendorStocks.cs",
+      "src/GameServer.Core/World/Poe2MerchantLedger.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
     ],
     "test": "StashTabsPoe2Tests",
     "suite": "Core",
@@ -1872,7 +1878,7 @@
     "title": "Verify the first waystone run in a local session",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "The private 27643583 session earned Doryani's unlock and used /atlas commands. One waystone was spent. Portals went from 6 to 5 to 4. Node 5 and newly revealed nodes 13–15 survived SQLite reload. The replay reduced the boss to one life. Full live combat and native UI travel remain unverified.",
+    "evidence": "The build 27643583 server replay earned Doryani's unlock and used /atlas commands. A level 65 Ranger defeated the full 16,388-life Crypt objective with bow attacks against regular melee AI. One waystone was spent. Portals went from 6 to 5 to 4. Node 5 and revealed nodes 13–15 survived SQLite reload. A graphical run remains outstanding.",
     "task": "Use a disposable character with a legitimately unlocked hub. Record the build and local options, open a supported node, complete the objective and re-enter the hub.",
     "verify": "Compare the waystone count, remaining portals, newly revealed nodes and completion after reconnect. Distinguish command-driven travel from native UI input.",
     "files": [
