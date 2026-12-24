@@ -163,7 +163,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (hash == 0) return new(colour);
         var jewel = craft.Jewels?.GetValueOrDefault(index) is { } record && record.TypeHash == hash ? record : null;
-        if (!_itemTypesByHash.TryGetValue(hash, out var type) || jewel is not null && IsUnresolvedUnique(jewel))
+        if (RestorableType(hash) is not { } type || jewel is not null && IsUnresolvedUnique(jewel))
             return new(colour) { Unresolved = new(hash, jewel) };
         if (Poe2Items.IsJewel(type) && jewel is not null)
         {
@@ -186,7 +186,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var (index, saved) in supports)
             {
                 if ((uint)index >= slots.Length) continue;
-                if (!_itemTypesByHash.TryGetValue(saved.TypeHash, out var type)
+                if (RestorableType(saved.TypeHash) is not { } type
                     || !type.Components.Contains("SkillGem") || _gemTable.FindHash(saved.TypeHash)?.Kind != Poe2Gems.SupportKind)
                 {
                     slots[index] = slots[index] with { Unresolved = new(saved.TypeHash, saved) };
@@ -214,6 +214,11 @@ public sealed partial class InstanceSessionPoe2
     /// rare's name.</summary>
     private Item Restored(Poe2Items.ItemType type, SavedItem saved) =>
         RestoredItem(type, saved) is var item && !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item;
+
+    // A known hash may still need a component the writer cannot encode (for example, Toggleable).
+    // Keep the original record in overflow or in its unresolved socket until it can be sent intact.
+    private Poe2Items.ItemType? RestorableType(uint hash) =>
+        _itemTypesByHash.TryGetValue(hash, out var type) && Item.CanSerialize(type.Components) ? type : null;
 
     // A saved unique whose name word is not in the loaded table (data/poe2/uniques.json missing or older than the save).
     // Restored knows only its base, and the next save would then lose the unique for good. The inventory, the stash and the

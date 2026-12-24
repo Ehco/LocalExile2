@@ -429,6 +429,46 @@ public partial class CraftingPoe2Tests
     }
 
     [Fact]
+    public void Unsupported_omen_components_survive_entry_stash_and_recovery_without_an_active_effect()
+    {
+        var type = GreaterExaltationOmen with
+        {
+            Id = Cur + Poe2Crafting.OmenGreaterExaltation, MaxStack = 10,
+            Components = ["Base", "Stack", "Toggleable", "Usable"]
+        };
+        var bag = new SavedItem(Main, 1, 0, type.Hash, 3);
+        var stash = new SavedItem(InstanceStashPoe2.TabInventoryId(0), 2, 1, type.Hash, 5);
+        var guild = new SavedItem(InstanceGuildPoe2.TabInventoryId(0), 3, 2, type.Hash, 7);
+
+        InstanceSessionPoe2 Join(Poe2Items.ItemType known, SavedItem a, SavedItem b, SavedItem c)
+        {
+            var session = new InstanceSessionPoe2(new(200, 200, 58),
+                itemTypes: new Dictionary<string, Poe2Items.ItemType> { [known.Id] = known },
+                items: [a], stash: [b]);
+            session.SetUpGuild(true, "test", null, [c], null, null);
+            session.Handle(AreaGenerated, 0);
+            Assert.True(session.InWorld);
+            return session;
+        }
+
+        var first = Join(type, bag, stash, guild);
+        Assert.Empty(first.MainInventory);
+        Assert.Empty(first.StashTab(0));
+        Assert.Empty(first.ActiveOmens);
+        Assert.Equal(bag, Assert.Single(first.SavedItems));
+        Assert.Equal(stash, Assert.Single(first.SavedStash));
+        Assert.Equal(guild, Assert.Single(first.SavedGuildStash));
+
+        // A later session with a supported test catalogue can restore each original record once.
+        var next = Join(GreaterExaltationOmen with { MaxStack = 10 }, first.SavedItems.Single(),
+            first.SavedStash.Single(), first.SavedGuildStash.Single());
+        Assert.Equal(3, Assert.Single(next.MainInventory).Item.StackSize);
+        Assert.Equal(5, Assert.Single(next.StashTab(0)).Item.StackSize);
+        Assert.Equal(7, Assert.Single(next.SavedGuildStash).Stack);
+        Assert.Empty(next.ActiveOmens);
+    }
+
+    [Fact]
     public void Currency_omens_use_the_1_0_path_and_toggle_component()
     {
         var current = GreaterExaltationOmen with

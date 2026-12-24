@@ -42,7 +42,7 @@ public sealed partial class InstanceSessionPoe2
         {
             savedTypes.Add(saved.TypeHash);
             savedEquipment |= EquipmentRowOf(saved.InventoryId) is not null;
-            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type || saved.Stack > Math.Max(1, type.MaxStack)
+            if (RestorableType(saved.TypeHash) is not { } type || saved.Stack > Math.Max(1, type.MaxStack)
                 || IsUnresolvedUnique(saved))
             {
                 _itemOverflow.Add(saved);

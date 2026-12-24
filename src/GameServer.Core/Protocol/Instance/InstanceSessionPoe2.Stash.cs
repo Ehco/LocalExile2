@@ -39,7 +39,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var saved in stash ?? [])
         {
             var tab = StashTabOf(saved.InventoryId) ?? _stashTabs[0];
-            if (_itemTypesByHash.GetValueOrDefault(saved.TypeHash) is not { } type
+            if (RestorableType(saved.TypeHash) is not { } type
                 || saved.Stack > Math.Min(ushort.MaxValue, StackLimit(tab, type)) || IsUnresolvedUnique(saved))
             {
                 _stashOverflow.Add(saved);

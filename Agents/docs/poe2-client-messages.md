@@ -653,8 +653,11 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
 - **Inventory omen feedback (ITEM-09).** In a local 1.0 item catalogue, all 45 toggleable types
   used `Metadata/Items/Currency/Omen...`. The old `/Omens/` check matched none. The new check
   recognizes all 45. This identifies the item type only.
-  - `Item.CanSerialize` rejects `Toggleable`. Restoring an Omen of Greater Exaltation with its original
-    components fails in `Item.Payload` before the first right-click. The component layout is unknown.
+  - On build 27643583, restoring an Omen of Greater Exaltation with `Toggleable` used to throw in
+    `Item.Payload` before the first right-click. The server now preserves the original stack off the
+    inventory grid until it has a compatible writer. It remains unavailable and inactive. The
+    [recovery test](../../tests/GameServer.Core.Tests/CraftingPoe2Tests.cs) checks the backpack,
+    personal stash and guild stash across a catalogue change. The component layout is unknown.
   - With the existing serializable test fixture, a right-click toggles `ActiveOmens` without a reply.
     A refused Exalt and a successful Armourer's Scrap preserve the active omen. An Exalt on a rare
     wand spends the omen and adds two modifiers. Cancelling first leaves the omen and adds one modifier.
