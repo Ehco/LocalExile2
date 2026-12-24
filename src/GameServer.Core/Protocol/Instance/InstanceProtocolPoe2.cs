@@ -82,6 +82,16 @@ public static class InstanceProtocolPoe2
         return w.ToArray();
     }
 
+    /// <summary>S→C 0x134 (1.0 wire 0x146, class 0x143ac7148, read 0x142545cc0, instance dispatcher case 0x14250bec8): u8
+    /// route, u8 bool (+0x2305), u32 (+0x2970, or a callback once in the world), u8 MiniQuestStates row (+0x2328), the scene
+    /// a town stands in from its next change on. What the first two are was not found: both are sent as the 0 they start at,
+    /// before the world is entered, so only the scene changes. The client reads this row when a quest flag changes in the
+    /// town (0x141815470), not on entering: that scene is 0x1e's (<see cref="AreaInstancePoe2"/>), and both must agree.</summary>
+    public const ushort TownSceneId = 0x134;
+
+    public static byte[] TownScene(byte miniQuestState) =>
+        new LoginWriter().U16(TownSceneId).U8(0).U8(0).U32(0).U8(miniQuestState).ToArray();
+
     /// <summary>
     /// S→C 0x2f1 (instance dispatcher, third switch case 2 at 0x1421250c0): PoE1's change area 0x2b2. u8 route, u16
     /// destination WorldAreas HASH16 (+0x18, looked up by 0x1423e3f10), u8 (+0x1a; PoE1 had a u16 loading screen

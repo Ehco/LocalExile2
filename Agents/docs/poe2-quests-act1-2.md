@@ -62,10 +62,10 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 24 | Take the spikes from Renly | TreeOfSoulsRedValeRunesForged | Renly option 19 (the runes leave the inventory) | works (tests: `Act1QuestObjectsPoe2Tests`); needs all three, and a right-click on one does not forge them (its QuestItems row has no Script) |
 | 23, 22 | Return to the Grelwood | TreeOfSoulsRunesTakenFromRenly | Renly option 20 (offer TreeOfSouls, direct: the Spikes, held flag) | works (tests: `QuestRewardWindowPoe2Tests` direct offer) |
 | 21–16 | Stab the rune stakes | TreeOfSoulsRuneOne/Two/ThreeSpiked | each stake's click with the spikes (1_4 TreeOfSoulsNailStake1–3), O | works (tests: the three rune stakes) |
-| 15 | Released; speak to Una | TreeOfSoulsMentorReleased | the third stake (Spikes used) | works (tests: release in place, `TreeOfSoulsReleasePoe2Tests`) |
-| – | The fallen Hooded One | – | placed (row 301), descends in place; created transitioned on a later visit; controller linked | **fixed** (controller link, `QuestWalkthroughPoe2Tests`); not seen live. Open: the controller's transition flag (questcomplete) |
-| 14 | Return to Una in Clearfell | TreeOfSoulsReturnToUnaInClearfell | the kneeling Una's "The Wound" (option 4) or UnaHoodedOneInjured option 0 | works (data); `Act1QuestObjectsPoe2Tests` covers the kneeling Una's lines |
-| 13 | Complete | UnaHoodedOneInjuredGoToGrimTangle | UnaHoodedOneInjured option 0 (camp) | works (data) |
+| 15 | Released; speak to Una | TreeOfSoulsMentorReleased | the third stake (Spikes used) | works (tests: release in place, `TreeOfSoulsReleasePoe2Tests`); live 2026-12-24 |
+| – | The fallen Hooded One | – | placed (row 301), descends in place; created transitioned on a later visit; controller linked | **live** 2026-12-24 on 27491293, [without the controller link](poe2-npcs.md#the-release-on-the-10-client). Open: the controller's transition flag (questcomplete) |
+| 14 | Return to Una in Clearfell | TreeOfSoulsReturnToUnaInClearfell | the kneeling Una's "The Wound" (option 4) or UnaHoodedOneInjured option 0 | works (data); `Act1QuestObjectsPoe2Tests` covers the kneeling Una's lines; "The Wound" live 2026-12-24 |
+| 13 | Complete | UnaHoodedOneInjuredGoToGrimTangle | UnaHoodedOneInjured option 0 (camp) | works (data); live 2026-12-24 |
 
 ### The Mysterious Shade (Quest 4, ReviveHoodedMentor)
 
@@ -75,7 +75,7 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 54–52 | Through the Grim Tangle | UnaHoodedOneInjuredGoToGrimTangle (+ Visited-G1_6 / GrimTangleEntranceSeen) | Una; entering G1_6 | works (data). GrimTangleEntranceSeen: open (the Grelwood's server-only `1_4/Objects/GrimTangleSeen` marker has no flag or radius in the files) |
 | – | **The roots block the path** | until GrimTangleRootsUnblocked | 4 roots blockers (G1_6), O | **fixed** (were not sent; `QuestWalkthroughPoe2Tests`) |
 | 50 | Speak to Una about the roots | UnaGrimTangleSummonAllySummoned | the 1_6 SummonAlly click, O | works (tests: the grim tangle summon point brings Una) |
-| 49 | Roots cleared | UnaGrimTangleOpenRoots | the Grim Tangle Una's option 0 "Fey Spirits" (her song in place); its script also sets GrimTangleRootsUnblocked (the 8 s Delay is not kept) | works (tests: sings in place); the visual roots (`QuestObjects/Four_Act1/GrimTangleRoots`, open with UnaGrimTangleOpenRoots) are open: no room line of 1_6 or Grim Tangle tile places them |
+| 49 | Roots cleared | UnaGrimTangleOpenRoots | the Grim Tangle Una's option 0 "Fey Spirits" (her song in place); its script also sets GrimTangleRootsUnblocked, 8 s after the song starts (NPCTalk 163 of 1.0: `Delay( 8.0, …SetQuestFlag )`). A player who left before that gets it on the next entry, as her option is not offered again (ours) | works (tests: sings in place, `QuestWalkthroughPoe2TestsSong`); the visual roots (`QuestObjects/Four_Act1/GrimTangleRoots`, open with UnaGrimTangleOpenRoots) are open: no room line of 1_6 or Grim Tangle tile places them |
 | 48 | Find Lachlann's grave | Visited-G1_7 | entering G1_7 | works (data) |
 | 47 | Bring the ring | RingOfTheCountHeld | the ring's held flag (Lachlann's boss drop), B | works (data; boss drops: `BossesAct1Poe2Tests`) |
 | 46 | Una revives him | RingOfTheCountUsed | UnaHoodedOneInjured option 1 "Use Ring" (DirtyStateMachine: the convulse in place) | works (tests: use ring convulses in place) |
@@ -161,7 +161,7 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 154, 153 | Rudja seen / defeated | RudjaFoundrySeen, RudjaFoundryDefeated | his fight and death, B + L | works (tests: quest bosses set seen and kill flags) |
 | 152, 151 | Question the defector | DefectorTalkedToAtGates | Risu option 0 script | works (data) |
 | 149–147 | Traitor's Passage | RisuRevealedTraitorsPassage, AsalaResponseAboutBurialSpiresSeen, Visited-G2_2 | Risu option 2; MatriarchCouncil option 8; entering | works (data) |
-| 146–143 | The Halani Gates' mechanisms | Visited-G2_3; G2_3FirstGateOpened, …SecondGateOpened, …ThirdGateBrokenSeen | entering; – | open: the gate mechanisms (`QuestObjects/Four_Act2/Gates/Gate1–3`, `Switch`, the moving caravan) are not served and no client file names those flags |
+| 146–143 | The Halani Gates' mechanisms | Visited-G2_3; G2_3FirstGateOpened, …SecondGateOpened, …ThirdGateBrokenSeen | entering; – | open: the gate mechanisms (`QuestObjects/Four_Act2/Gates/Gate1–3`, `Switch`, the moving caravan) are not served and no client file names those flags; their order and conditions: [poe2-halani-gates.md](poe2-halani-gates.md) |
 | 142, 141 | Jamanra; the sandstorm | OpenTheDesertGatesSeenBoss, DesertSandstormSeen | his first fight (`Poe2LaterQuests`), B + L | works (tests) |
 | 140, 139 | Recreate the Horn | ZarkaHornQuestGiven, AsalaA2HornOfVastiriQuestGiveSeen | granted entering Keth / the Badlands / the Valley; MatriarchCouncil option 11 | works (data) |
 | 138 | Everything provided | EyeOfTheTitanUsed, EssenceOfTheWaterGodUsed, MastodonTusksUnavailable | Zarka's QuestReward options 19–21 (the items handed over) | works (tests: giving Zarka the flame ruby) |
@@ -183,9 +183,23 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 185–182 | Keth, the Lost City, the Shrines | AsalaA2HornOfVastiriQuestGiveSeen, Visited-G2_4_1/2/3 | MatriarchCouncil option 11; entering | works (data) |
 | 181, 180 | Azarian seen / killed | ForsakenSonSeen, ForsakenSonKilled | his fight and death, B + L | works (tests: quest bosses' flags) |
 | 179 | Her plea | WaterGoddessPleaMade | the Water Goddess' options 2 / 3 | works (data) |
-| 178, 177 | Burn her; the Essence | WaterGoddessBurned, WaterGoddessEssenceDropped | – | open: the Everburning Cinders (`QuestObjects/Four_Act2/WaterGoddess_Fire`, targetable with WaterGoddessPleaMade, Transitionable) are not served, and no client file names the flags they set |
-| 176 | Return to the caravan | EssenceOfTheWaterGodHeld | the Essence's held flag | open in practice: nothing drops the Essence (the step above) |
+| 178, 177 | Burn her; the Essence | WaterGoddessBurned, WaterGoddessEssenceDropped | "Ignite the Goddess" (below) | works (tests), with `Game_POE2_QUEST_OBJECTS=1` and `Game_POE2_LATER_ACTS=1`; not seen live |
+| 176 | Return to the caravan | EssenceOfTheWaterGodHeld | the Essence's held flag | works (tests) |
 | 175, 174 | Reward | EssenceOfTheWaterGodRewardSeen / …Taken | Zarka option 20; the offer | works (data) |
+
+**The burning** (build 27491293; `Poe2LaterQuests.GoddessBurn`). The tracker and her options' script speak of the
+Everburning Cinders (`QuestObjects/Four_Act2/WaterGoddess_Fire`), but none of 24 generated Buried Shrines levels places
+them. Each places one `QuestObjects/Four_Act2/WaterGoddess_BurnInteract` ("Ignite the Goddess") on the goddess instead, a
+room line of `2_4_2/Rooms/Unique/boss_01.arm`.
+
+- From the files: the object is not targetable until it transitions, and its interaction distance is 32. The goddess'
+  `burned` state plays `burn_01` (10 s) and leaves her charred; she stands on an altar, 25 cells from walkable ground.
+- Ours: her plea transitions the object; the click sets WaterGoddessBurned and removes it; the Essence falls when `burn_01`
+  ends, on the first walkable cell from her towards the player, once they are within 50 cells, and sets
+  WaterGoddessEssenceDropped. An Essence never picked up falls again on a later visit; one the character has had does not.
+- Open: `drop_item` and `late` of her states and the `WaterGoddessFailed` object beside her are not used. The level's tiles
+  place her twice on one cell (WaterGoddessUnnamed, WaterGoddessNamed) and both are served; no file says when one replaces
+  the other.
 
 ### A Theft of Ivory (Quest 19, StealTheMastodonTusks)
 
@@ -210,8 +224,8 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | Gate | Rule (data) | Status |
 |---|---|---|
 | The caravan's stops | WorldAreas RequiredFlags (RisuRevealedTraitorsPassage, ZarkaHornQuestGiven, SandstormHornUsed, GiantSkeletonSnakeBossDefeated …); the caravan travels by its stops (S→C `0x143`, `Poe2Travel`) | works (data) |
-| The caravan's ramps | `2_town/Objects/CaravanBlocker` (block CaravanStopping), `CaravanBlocker2` (unblock A2PerennialKingSlain), `CaravanUnblocker` (block_all Visited-G3_1): the side ramp's exit follows A2PerennialKingSlain (`Poe2Travel.SideRampFlag`) | partial: the exits follow the flag; the blockers themselves are not sent yet (Poe2QuestBlocking takes them once quest_objects.py lists them; their setters are the caravan's, CaravanStopping has none in the files) |
-| The Halani Gates (G2_3) | the gate mechanisms and their blocker doors (`Gates/BlockerDoor`) | open (not served) |
+| The caravan's ramps | `2_town/Objects/CaravanBlocker` (block CaravanStopping), `CaravanBlocker2` (unblock A2PerennialKingSlain) and `CaravanUnblocker` (block_all Visited-G3_1), object_size 10, all at (386, 351) of `town_Worship.arm`, across the whole side ramp. They are `no_serialise` without `server_only`: the client makes them itself and the server must not send them. The side ramp is open from A2PerennialKingSlain until Visited-G3_1 and leads down to the Hooded One's reveal ((378, 800)). MiniQuestStates row 13 ("Sin Reveal") has the same two flags, and the client lowers the ramp for its scene | works with `Game_POE2_LATER_ACTS=1` (tests; seen live on 1.0): the server's walk holds the blockers (`Poe2QuestBlocking.Held`), the town is entered in the reveal's scene (S→C `0x1e`, and `0x134` for later changes, 1.0 only) while they leave the ramp open (`Poe2Travel.SideRampOpen`), and the way out to the parked stop is always the council ramp's. CaravanStopping is never set ([poe2-client-messages.md](poe2-client-messages.md), the caravan's stop travel) |
+| The Halani Gates (G2_3) | two blocker doors on the bridges ([poe2-halani-gates.md](poe2-halani-gates.md)) | open (not served) |
 | The Titan Grotto (G2_7) | RequiredFlags TitanGrottoEntranceOpen (the seals) | open: granted on entering |
 
 ## Regenerating

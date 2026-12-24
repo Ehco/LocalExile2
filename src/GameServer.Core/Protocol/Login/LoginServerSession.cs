@@ -68,6 +68,19 @@ public sealed class LoginServerSession(AccountService accounts)
     // The record id of the last 0x18, which every PoE2 0x15 must carry.
     private uint _poe2RecordId = Poe2LoginRecordId;
 
+    // The characters of the last 0x15 in its order, which the client's indices count in; null before the first one.
+    private Guid[]? _listed;
+
+    // The character at an index of the list the client has, as it is now; null if there is none or it is gone. The index
+    // does not count in the characters of now: with one of them deleted meanwhile it would name another.
+    private Character? Listed(uint index)
+    {
+        if (Session is null) return null;
+        var characters = accounts.Characters(Session.AccountId);
+        var ids = _listed ?? [.. characters.Select(c => c.Id)];
+        return index < ids.Length ? characters.FirstOrDefault(c => c.Id == ids[index]) : null;
+    }
+
     private ILoginMessage[] SteamLogin()
     {
         var r = SteamAccount is null ? Result<Session>.Fail(AuthError.NotFound) : accounts.LoginTrusted(SteamAccount);
@@ -117,6 +130,7 @@ public sealed class LoginServerSession(AccountService accounts)
     private CharacterListPoe2 CharacterListPoe2(uint recordId)
     {
         var characters = Session is null ? [] : accounts.Characters(Session.AccountId);
+        _listed = [.. characters.Select(c => c.Id)];
         byte selected = LastPlayedIndex();
         return new(recordId,
             [.. characters.Select(c => new CharacterEntryPoe2(c.Name, c.League,
@@ -126,13 +140,13 @@ public sealed class LoginServerSession(AccountService accounts)
     }
 
     /// <summary>The PoE2 0x11 for a character the screen selects: its preview, as 0x15 sends for its B28. The screen
-    /// caches the entry and stops asking. Nothing for another record or a missing index, which the client would drop.</summary>
+    /// caches the entry and stops asking. Nothing for another record or a missing index, which the client would drop, or a
+    /// character deleted since.</summary>
     private ILoginMessage[] CharacterDetail(CharacterDetailRequestPoe2 m)
     {
         if (Session is null || m.RecordId != _poe2RecordId) return [];
-        var characters = accounts.Characters(Session.AccountId);
-        if (m.Index >= characters.Count) return [];
-        return [new CharacterDetailPoe2(m.RecordId, m.Index, 0, 0, Preview(characters[m.Index]), [], 0, 0)];
+        if (Listed(m.Index) is not { } character) return [];
+        return [new CharacterDetailPoe2(m.RecordId, m.Index, 0, 0, Preview(character), [], 0, 0)];
     }
 
     private byte[] Preview(Character c) => Poe2Preview is null ? [] : CharacterPreviewPoe2.Blob(Poe2Preview(c));
@@ -148,14 +162,13 @@ public sealed class LoginServerSession(AccountService accounts)
     /// <summary>Derives the 0x14 instance key from the ticket; GameServer.Gateway must use the same secret.</summary>
     public InstanceKeyring Keyring { get; init; } = InstanceKeyring.Random();
 
-    /// <summary>Choose a character from the PoE2 list and send its instance assignment.</summary>
+    /// <summary>Choose a character from the PoE2 list and send its instance assignment. An index that names none, or one
+    /// deleted since the list was sent, enters nobody: the client gets the list as it is now and the refusal.</summary>
     private ILoginMessage[] EnterGame(uint index)
     {
         if (Session is null) return [];
-        var characters = accounts.Characters(Session.AccountId);
-        if (characters.Count == 0) return [];
-        // The u32 is probably the character's index on the character screen (0 for the first, the only one tested).
-        var chosen = characters[(int)Math.Min(index, (uint)characters.Count - 1)];
+        if (Listed(index) is not { } chosen)
+            return [CharacterListPoe2(_poe2RecordId), new ResultPoe2(0x0f, ResultCharacterDoesNotExist, _poe2RecordId)];
         if (!HardcoreDeathRules.CanEnter(chosen))
             return [CharacterListPoe2(_poe2RecordId), new ResultPoe2(0x0f, ResultLeagueDoesNotExist, _poe2RecordId)];
         // Last played now: the character screen selects it next time (CharacterList's B28).

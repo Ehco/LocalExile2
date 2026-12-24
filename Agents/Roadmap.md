@@ -69,6 +69,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [WORLD-09](https://ehco.github.io/LocalExile2/#WORLD-09) | P1 | Implementation | Recover a waystone run with no reachable objective | — |
 | [WORLD-10](https://ehco.github.io/LocalExile2/#WORLD-10) | P2 | Investigation | Connect a native Atlas selection to the server layout | — |
 | [WORLD-11](https://ehco.github.io/LocalExile2/#WORLD-11) | P0 | Regression | Complete the seed-1 Clearfell round trip in simulation | — |
+| [WORLD-12](https://ehco.github.io/LocalExile2/#WORLD-12) | P1 | Implementation | Ride the Ogham Manor lift to Count Geonor's arena | — |
 
 ### [Campaign & quests](https://ehco.github.io/LocalExile2/#QUEST)
 

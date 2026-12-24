@@ -55,14 +55,31 @@ public class LaterActsPopulatePoe2Tests : IDisposable
     }
 
     [Fact]
-    public void The_caravans_way_out_is_the_parked_stops_door_at_the_council_ramp_then_the_side_ramp_once_it_opens()
+    public void The_caravans_way_out_is_the_parked_stops_door_at_the_council_ramp()
     {
         var council = Poe2Travel.CaravanExit(G2Town, Worship(), "G2_2")!;
         Assert.Equal((563, 297, G2_2.Hash, 1), (council.GridX, council.GridY, council.DestinationHash16, council.Index));
-
-        var side = Poe2Travel.CaravanExit(G2Town, Worship(), "G2_2", [Poe2Travel.SideRampFlag])!;
-        Assert.Equal((386, 349, G2_2.Hash, 14), (side.GridX, side.GridY, side.DestinationHash16, side.Index));
     }
+
+    [Fact]
+    public void The_side_ramp_is_open_from_the_kings_death_until_act_three_while_the_caravan_stops_nowhere()
+    {
+        // CaravanBlocker, CaravanBlocker2 and CaravanUnblocker.ot (build 27491293).
+        Poe2QuestBlocking.Held[] blockers = [.. new Poe2QuestBlocking.Keys[]
+        {
+            new(10, Block: "CaravanStopping"), new(10, Unblock: "A2PerennialKingSlain"), new(10, BlockAll: "Visited-G3_1"),
+        }.Select(k => new Poe2QuestBlocking.Held("", 386, 351, k))];
+        for (int i = 0; i < 8; i++)
+        {
+            string[] flags = [.. new[] { "A2PerennialKingSlain", "CaravanStopping", "Visited-G3_1" }.Where((_, bit) => (i >> bit & 1) != 0)];
+            Assert.Equal(i == 1, Poe2Travel.SideRampOpen(blockers, flags.ToHashSet()));
+        }
+        Assert.False(Poe2Travel.SideRampOpen([], new HashSet<string> { "A2PerennialKingSlain" }));
+    }
+
+    [Fact]
+    public void The_town_scene_is_wire_0x146_on_1_0() =>
+        Assert.Equal("0146000000000000" + "0D", Convert.ToHexString(Poe2WireIds.Client100.ToWire(InstanceProtocolPoe2.TownScene(Poe2Travel.RevealScene))));
 
     static NpcTalk Buy => new(7, "BuyItems");
 

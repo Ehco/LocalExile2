@@ -153,10 +153,11 @@ public sealed record RoomSlot(int Column, int Row, TileKey Key);
 /// index: 0 = spawn locations, room +0x188).</summary>
 public sealed record NamedPoint(float X, float Y, float Angle, string Name, int Section = 0);
 /// <summary>A doodad or server object of a room: cell, model, object type, angle (radians, as the client's placed doodads
-/// report it), scale (The Twilight Strand's force wall has 2.7), the flip flag (runtime +0x1c) and the fixed height
-/// (+0x10, null without one).</summary>
+/// report it), scale (The Twilight Strand's force wall has 2.7), the flip flag (runtime +0x1c), the fixed height
+/// (+0x10, null without one) and the value of the line's <c>transition="…"</c> (an area transition's destination,
+/// <see cref="Generation.Poe2Teleports"/>; null without one).</summary>
 public sealed record RoomDoodad(float X, float Y, string Model, string Type, float Angle = 0, float Scale = 1, bool Flip = false,
-    float? FixedHeight = null);
+    float? FixedHeight = null, string? Transition = null);
 
 /// <summary>A room (.arm): string dictionary, tag, size (from its own key line), named points (room cells), the tile
 /// slot grid (one row per line; k = tile key at its top-left slot, n = covered/none, s, f N) and doodads.</summary>
@@ -256,10 +257,14 @@ public sealed record RoomFile(int Version, IReadOnlyList<string> Dictionary, str
                 problem ??= $"doodad line {k + 1}: {q} fields before the model, expected {i}";
                 continue;
             }
-            doodads.Add(new RoomDoodad(t[0].Float, t[1].Float, t[q].Text, t[q + 1].Text, angle, scale, flip, height));
+            string? transition = t.Skip(q + 2).Where(x => !x.Quoted && x.Text.StartsWith(TransitionKey, StringComparison.Ordinal))
+                .Select(x => x.Text[TransitionKey.Length..].TrimEnd('"')).FirstOrDefault();
+            doodads.Add(new RoomDoodad(t[0].Float, t[1].Float, t[q].Text, t[q + 1].Text, angle, scale, flip, height, transition));
         }
         return new RoomFile(version, dict, tag, roomKey, points, slots ?? [], doodads, problem);
     }
+
+    private const string TransitionKey = "transition=\"";
 
     private static bool IsSlotToken(string s) => s is "k" or "n" or "s" or "f" or "o";
 

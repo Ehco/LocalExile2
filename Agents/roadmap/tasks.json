@@ -16,8 +16,8 @@
     "test": "ItemSafetyPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27491293 with main d48fa20f: 7 orbs taken from a stash tab stay on the cursor with 60 full cells and land in the one free cell otherwise. Put back and reconnected, the stash shows them once and the bag is unchanged. Totals per step: 'A held stack across a reconnect' in Agents/docs/poe2-1.0.md. ItemSafetyPoe2Tests passes."
   },
   {
     "id": "SAVE-02",
@@ -409,8 +409,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27491293 with main d48fa20f, seed 1: Renly, Clearfell, kills, gold and the way back, then reconnects with a held stack, bag empty and full. Items, gold and experience stay, both exits lead to their gate. Results and one client crash (Contagion, see CLIENT-02): 'Live Clearfell route' in Agents/docs/poe2-1.0.md. RealWorldPoe2Tests passes on the private stage."
   },
   {
     "id": "WORLD-03",
@@ -449,15 +449,15 @@
     "test": "CheckpointTravelPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Checkpoint_Endgame_Boss.ot of Steam build 27491293 has set_boss_checkpoint; 134 of the 183 endgame maps that generate at seed 1 place it, and the list matches the placed checkpoints in all 183. Tests cover a mixed area, the unlit case, map reopen, travel and Resurrect. Windows and Linux suites run; no live client."
   },
   {
     "id": "WORLD-05",
     "title": "Check both directions of the Ogham Manor stairs",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "TakeInAreaTransition teleports to the partner trigger and waits for the player to walk away before rearming. The client response to directly clicking the stairs is still unverified.",
+    "evidence": "InAreaStairsPoe2Tests covers walking, ground moves, blocked landings and abandoned chest interactions in both directions. Agents/docs/poe2-1.0.md records 16 server round trips on the seed 1 layout. Direct clicks on stair objects still need a live 1.0 client.",
     "task": "Compare walking onto each staircase with clicking it on the same generated 1.0 floor. Include a landing with a blocked target cell and a player already moving toward a different interaction.",
     "verify": "Each action results in one arrival on the matching walkable landing within the same instance. Record any automatic return or abandoned interaction that still executes. Check both directions after walking away.",
     "files": [
@@ -489,8 +489,8 @@
     "test": "LaterActsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · LaterActsPoe2TestsCaravan passed in the offline Gateway suite: both ramps walked before and after A2PerennialKingSlain, with CaravanStopping and with Visited-G3_1, the council ramp always leading to the parked stop, the side ramp open only for the Hooded One's reveal, the stop kept on every return, and nothing held with later acts off. RealWorldPoe2TestsCaravan passed on the generated town (build 27491293, seeds 1 and 2). Live client on build 27491293, seed 1, later NPCs off: the ramp up and closed before the kill and after Visited-G3_1, lowered and walked down to the shrine at (379, 767) in between."
   },
   {
     "id": "WORLD-07",
@@ -509,8 +509,8 @@
     "test": "LaterActsPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-island-travel.md has the three-state access table for the Isle of Kin on build 27491293, its route, conditions and return. LaterActsPoe2TestsIslands (Core and Gateway) and RealWorldPoe2TestsIslands (private stage) cover the round trip in each state, refused pins, the landing at the row boat on reachable ground and the unsupported Return to Ship. Not checked in a live client."
   },
   {
     "id": "WORLD-08",
@@ -569,8 +569,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 (Steam build 27491293, client code and data, no live client) · Unresolved mapping documented: a Location of the Atlas panel is a fixed node of the client's own Atlas (scripts/re/poe2/atlas_locations.py: 717 of 717 and 611 of 611 distinct, hub at (8, 7)), while the server draws its own hex Atlas. EndgamePoe2TestsAtlasLocations sends the client's Traverse at revealed, locked, completed and unknown places: no map opens and no waystone or portal is spent. /atlas stays the comparison path. Passed in the offline suite."
   },
   {
     "id": "WORLD-11",
@@ -589,6 +589,26 @@
     "needs": [],
     "done": true,
     "proof": "PoE2 1.0 · RealWorldPoe2Tests.Walk_from_camp_to_Clearfell_and_back_against_local_bundles passed with the private Steam build 27491293 stage."
+  },
+  {
+    "id": "WORLD-12",
+    "title": "Ride the Ogham Manor lift to Count Geonor's arena",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The generated manor places the lift (BossElevatorTransitionDown and Up) but the server leaves it out, so the arena cannot be reached on foot.",
+    "task": "Pair the lift's rooms from their teleport and telepad names, create both ends and answer a click with the client's own ride and an in-area teleport.",
+    "verify": "A click from any distance ends once on the arena's telepad in the same instance, also when the player clicks or moves during the ride. Standing in the lift does not start it, and the stairs keep working. Record what a lone player sees of the way back.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Lifts.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2Teleports.cs",
+      "src/GameServer.Gateway/Program.Poe2Lifts.cs",
+      "tests/GameServer.Core.Tests/InAreaLiftPoe2Tests.cs"
+    ],
+    "test": "InAreaLiftPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · InAreaLiftPoe2Tests passed, and the ride down was played on client build 27491293 (seed 1), also with clicks on the way and in the lift. The client hides the way back from a lone player in the arena (PORTING-POE2.md, wave 86)."
   },
   {
     "id": "QUEST-01",
@@ -666,8 +686,8 @@
     "test": "TreeOfSoulsReleasePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27491293 with main d48fa20f and Game_POE2_QUEST_OBJECTS=1: the last stake releases one Hooded One, who descends once and lies beside Una. After an exit and return and after a reconnect he lies there without a second descent, and the Spikes were used once. The Wound, the camp and Quest Complete follow. Steps: 'The release on the 1.0 client' in Agents/docs/poe2-npcs.md. TreeOfSoulsReleasePoe2Tests passes."
   },
   {
     "id": "QUEST-05",
@@ -686,8 +706,8 @@
     "test": "QuestWalkthroughPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Una's option Fey Spirits (NPCTalk row 163) of Steam build 27491293 sets GrimTangleRootsUnblocked in Delay( 8.0 ); the session clock now sets it. Tests walk to the exit before and after the cue, repeat the dialogue requests, and leave mid-song and come back. Windows and Linux suites run; no live client."
   },
   {
     "id": "QUEST-06",
@@ -706,8 +726,8 @@
     "test": "Act1QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1QuestsPoe2TestsFinale carries one character's saves through Ogham Manor, the camp and the Vastiri Outskirts, with QuestTravel off and on: a lost wolf fight and an unfinished character open nothing, the hand-in pays once, Travel East needs the heard conversation and activates the waypoint once, and a reload or a second kill repeats nothing. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "QUEST-07",
@@ -726,8 +746,8 @@
     "test": "Act2And3QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act2And3QuestsPoe2TestsGoddess: nothing drops before the plea; after it one Essence falls, is picked up and goes to Zarka; repeated clicks, leaving before the pickup and returning with or after the item give no duplicate; off without Game_POE2_LATER_ACTS=1. RealWorldPoe2TestsGoddess: four generated Buried Shrines levels on build 27491293. Not checked in a live client."
   },
   {
     "id": "QUEST-08",
@@ -746,8 +766,8 @@
     "test": "Act2And3QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-halani-gates.md: the order and condition of the three gate states on build 27491293, a repeated and an out-of-order case, and what stays uncertain. RealWorldPoe2TestsGates: the placement and what each closed bridge door leaves within reach, in four generated levels. Act2And3QuestsPoe2TestsGates: Jamanra's flags with none, one, an out-of-order one and all gate flags. Not checked in a live client."
   },
   {
     "id": "QUEST-09",
@@ -766,8 +786,8 @@
     "test": "Act2And3QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act2And3QuestsPoe2TestsDoryani plays the Black Chambers in one session with the registered scripts: his human phase and a mech fight cut short credit nothing, the mech's death sets DoryaniDefeated once, the conversations that follow are had once, and another visit with the saved flags neither repeats nor undoes a step."
   },
   {
     "id": "QUEST-10",
@@ -786,8 +806,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-endgame-unlock.md: what gives each accepted flag on build 27491293; Doryani's A Chance to Rebuild in G6_6_2 is the only campaign source. EndgamePoe2TestsUnlock and, with a private stage, RealWorldPoe2TestsHubUnlock: locked for earlier characters and after every campaign area, open once he is heard and after a reconnect, override off. Missing exits still keep a character from walking to him. Not checked in a live client."
   },
   {
     "id": "SKILL-01",
@@ -1278,8 +1298,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "RefundPassives compares the passive and weapon set points left before and after a refund and refuses one that newly overdraws a pool or overdraws it further, with the tree, gold and save unchanged. PassiveRulesPoe2TestsRefundBudget refunds point-granting nodes before and after their points are free, refunds every node and moves an overdrawn save back towards its points."
   },
   {
     "id": "BUILD-04",
@@ -1298,8 +1318,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "The ascendancy window of Steam build 27491293 sends 0x40 for a first choice and 0x41 for a change, which it prices at the refund of the old nodes; its NPC options need CanRespecAscendancy. Tests send both and check class, nodes, points, gold and flags after an unearned, first, repeated, forbidden and allowed choice, then again after a reload. Windows and Linux suites run; no live client."
   },
   {
     "id": "BUILD-05",
@@ -1362,8 +1382,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PassiveRulesPoe2TestsOtherTrees sends the 1.0 bytes of select, replace, cancel, apply, refund and Ctrl + click on the Atlas and Genesis trees and the character's nodes, points, gold and save stay as they were; PORTING-POE2.md has the map, the state to save and what is unresolved. It all comes from the code and data of the 1.0 client (Steam build 27491293): no live client was run and no capture has these messages."
   },
   {
     "id": "BOSS-01",
@@ -1500,8 +1520,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Pack members with a Preload component are skipped unless Game_POE2_BOSSES=1, which leaves 12 of 40 Clearfell packs empty at seed 1. Agents/docs/poe2-1.0.md has the counts, varieties and component positions for the six Act 1 areas concerned. RealWorldPoe2TestsPacks reproduces the skip on made-up varieties, keeps unknown layouts out and repeats the measurement with a private stage. A live check of such a monster is still needed before changing the default."
   },
   {
     "id": "BOSS-08",
@@ -1560,8 +1580,8 @@
     "test": "BossesLateScriptsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-late-bosses.md: build, area, boss, script, usable move and placement for two Act 4 bosses, an interlude, a trial and a pinnacle boss, with missing records, fallback and missing room points apart. BossesLateScriptsPoe2TestsUnusable: a record without a usable move beside a valid one, whose registration survives. RealWorldPoe2TestsLateBosses repeats the samples on a private stage. Not checked in a live client."
   },
   {
     "id": "TRADE-01",
@@ -1882,8 +1902,8 @@
     "test": "BuffMessagesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Measured in the code of Steam build 27491293, static: Contagion's debuff needs 8 values, Lunar Blessing's skill buff 3, chilled none because its object checks the length. The empty buff-lists.json came from a tool that looked at an older build's address and reported nothing, so a fresh buffs.json sent Contagion with an empty list. The file now names all 462 implementations; one it does not name, or a table made from the empty file, is unknown and not sent. Synthetic records cover the exact length, one value too few, the removal and the next message. No live client was run, so the lengths were not compared with a local observation."
   },
   {
     "id": "CLIENT-03",
@@ -1920,8 +1940,8 @@
     "test": "LocalSessionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "LocalSessionPoe2TestsSelection drives two characters through both login codecs and Auth's instance directory: after a deletion on this or another connection a stale index enters nobody and gets the current list, a kept character keeps its place, and a fresh selection shows and loads that character's own items, also after a save and a rejoin."
   },
   {
     "id": "CLIENT-05",
@@ -1939,8 +1959,8 @@
     "test": "GuildPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on PoE2 1.0.0c (build 27491293), 2026-12-24, client in standalone mode on a closed loopback network with two disposable local accounts. With Game_POE2_GUILDS=1: create, rename and status message from the panel, a stack and a wand moved into the guild stash, the wand taken back; after rejoining the panel and the tab are the same. The second account sees no guild and cannot open the stash; its own guild has an empty tab. In a separate session with the option off the panel offers to create a guild, creating and the guild stash do nothing, and the first account's guild and tab are back when it is on again. The panel first listed no member and offered no rename; GuildPoe2Tests covers the player-info message and the leader type that fix it."
   },
   {
     "id": "CLIENT-06",

@@ -76,8 +76,8 @@ public static class Poe2LaterQuests
     /// Temple Door Idol", "Pick up Ignagduk's Ghastly Spear", "Pick up The Hammer of Kamasa", Ekbab: "Retrieve the
     /// Mastodon Tusks"); Balbala's Barya is Balbala's (AscentToPower2 gives a replacement); the Books of Specialisation
     /// by their QuestItems names (SerpentClanCasterBossDrop: Kabala, Constrictor Queen; QuadrillaSkillBook: Mighty
-    /// Silverfist). The Essence of Water drops from the Water Goddess' burning, not a boss, and the two Clan Relics'
-    /// sources are not known: not here.
+    /// Silverfist). The Essence of Water drops from the Water Goddess' burning, not a boss (<see cref="GoddessBurn"/>),
+    /// and the two Clan Relics' sources are not known: not here.
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> BossQuestItems = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -98,6 +98,42 @@ public static class Poe2LaterQuests
         [M + "Quadrilla/QuadrillaBoss"] = Q3 + "QuadrillaSkillBook",
         [M + "Quadrilla/QuadrillaBossCampaignSTANDALONE"] = Q3 + "QuadrillaSkillBook",
     };
+
+    /// <summary>
+    /// "Ignite the Goddess" (ClientStrings G2WaterGoddessBurn): the object the shrine's room places on the Water Goddess
+    /// (2_4_2/Rooms/Unique/boss_01.arm, build 27491293; every generated Buried Shrines level has one). Its .ot is not
+    /// targetable until it transitions, which her plea does here. The Everburning Cinders (WaterGoddess_Fire), which her
+    /// plea's script still names, are placed by none of those levels.
+    /// <para>From the files: the goddess' <c>burned</c> state plays her burn_01 and leaves her charred and not targetable
+    /// (a later entry creates her so), and the tracker goes from <see cref="GoddessBurned"/> ("Witness the Water Goddess
+    /// being put to rest") to <see cref="EssenceDropped"/> ("Pick up the Essence of Water"). Ours, as no file says it:
+    /// that the click sets the first flag, that the Essence falls when burn_01 ends, and where it falls.</para>
+    /// </summary>
+    public const string GoddessBurn = "Metadata/QuestObjects/Four_Act2/WaterGoddess_BurnInteract";
+
+    public const string GoddessPlea = "WaterGoddessPleaMade", GoddessBurned = "WaterGoddessBurned", EssenceDropped = "WaterGoddessEssenceDropped";
+
+    /// <summary>The Essence of Water, which Zarka's option 6 takes.</summary>
+    public const string Essence = Q2 + "EssenceOfTheWaterGod";
+
+    /// <summary>The goddess' NPC types: the level's tiles place the last two, on the same cell.</summary>
+    public static readonly IReadOnlyList<string> Goddesses =
+        ["Metadata/NPC/Four_Act2/WaterGoddess", "Metadata/NPC/Four_Act2/WaterGoddessUnnamed", "Metadata/NPC/Four_Act2/WaterGoddessNamed"];
+
+    /// <summary>burn_01 of Art/Models/NPC/WaterGoddess/rig.amd ("once", 10000 ms).</summary>
+    public const int GoddessBurnMs = 10000;
+
+    /// <summary>How near (cells) the player must be for the Essence to fall. Ours: it then falls where they can walk.</summary>
+    public const int EssenceRadius = 50;
+
+    /// <summary>interaction_distance_override of <see cref="GoddessBurn"/> and of the two placed goddesses: they stand on
+    /// an altar whose nearest walkable cell in front is 25 cells away.</summary>
+    public const int GoddessReach = 32;
+
+    /// <summary>How near a click brings the player to an object of this type, or null for the usual reach.</summary>
+    public static int? Reach(string type) =>
+        string.Equals(type, GoddessBurn, StringComparison.OrdinalIgnoreCase)
+        || Goddesses.Skip(1).Contains(type, StringComparer.OrdinalIgnoreCase) ? GoddessReach : null;
 
     /// <summary>
     /// Flags another flag brings with it. A quest item handed to an NPC whose dialogue flag is not the item's QuestItems
@@ -143,15 +179,15 @@ public static class Poe2LaterQuests
     /// <summary>
     /// The flags entering an area grants (<see cref="Poe2Quests.GrantedFlags"/>) as the later acts need them. NEVER_SET
     /// is never granted: G2_11 and G3_15 (RequiredFlags NEVER_SET) granted it, and with it options meant never to show
-    /// ("Asala" gossip, the endgame rewards' NEVER_SET rows) would. An Act 2/3 town does not grant the visit flag of a
-    /// connection that needs flags of its own: quests.py's "first area" rule (Act 1's camp grants Visited-G1_1) made the
+    /// ("Asala" gossip, the endgame rewards' NEVER_SET rows) would. An Act 2, 3 or 4 town does not grant the visit flag of
+    /// a connection that needs flags of its own: quests.py's "first area" rule (Act 1's camp grants Visited-G1_1) made the
     /// caravan grant Visited-G2_13, which put Ascent to Power's "Find a Relic Altar" in the tracker on boarding, and
-    /// Visited-G2_11 (a NEVER_SET area).
+    /// Visited-G2_11 (a NEVER_SET area). It made Kingsmarch grant the visits of six islands, Plunder's Point included.
     /// </summary>
     public static IReadOnlyList<string> Granted(Poe2Quests quests, Poe2Areas.Area area)
     {
         var granted = quests.GrantedFlags(area.Id).Where(f => f != NeverSet);
-        if (area.Town && area.Act is 2 or 3)
+        if (area.Town && area.Act is >= 2 and <= 4)
         {
             var needy = area.Connections.Where(c => c != area.Id && quests.GrantedFlags(c).Count > 0)
                 .SelectMany(quests.EnteredFlags).ToHashSet(StringComparer.Ordinal);

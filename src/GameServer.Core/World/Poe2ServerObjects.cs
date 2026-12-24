@@ -30,10 +30,12 @@ public static class Poe2ServerObjects
     /// 2026-12-01; null in an older file).</param>
     /// <param name="Blocking">Positioned's quest-flag blocking (quest_objects.py's "blocking", since 2026-12-04), or
     /// null for a type that does not block by quest flags.</param>
+    /// <param name="ClientMade">BaseEvents <c>no_serialise</c> without <c>server_only</c> (quest_objects.py's "clientMade"):
+    /// the client makes the object itself, so it is never sent (<see cref="Poe2QuestBlocking.Held"/>).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
         int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0, MonsterVariety? Monster = null,
-        BaseEventsKeys? BaseEvents = null, Poe2QuestBlocking.Keys? Blocking = null)
+        BaseEventsKeys? BaseEvents = null, Poe2QuestBlocking.Keys? Blocking = null, bool ClientMade = false)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
@@ -48,7 +50,8 @@ public static class Poe2ServerObjects
     /// <summary>A type's BaseEvents <c>serialisation_start_flag</c>, or null: the object is sent only to a character
     /// with that flag (the Grelwood's <c>FarrowTreeOfSoulsSummon</c>: ExpeditionQuestCatacombsUnlocked), as a summoned
     /// ally's <see cref="ServerObjectPoe2.AppearFlag"/>.</summary>
-    public sealed record BaseEventsKeys(string? SerialisationStartFlag = null);
+    /// <param name="BossCheckpoint">Its <c>set_boss_checkpoint</c> (<see cref="ServerObjectPoe2.IsBossCheckpoint"/>).</param>
+    public sealed record BaseEventsKeys(string? SerialisationStartFlag = null, bool BossCheckpoint = false);
 
     /// <summary>A monster-shaped NPC's MonsterVarieties row and LifeMultiplier (percent): its type carries the Monster
     /// component, so the client builds it from a <c>"&lt;Id&gt;@&lt;level&gt;"</c> type S→C 0x21 registers
@@ -162,6 +165,7 @@ public static class Poe2ServerObjects
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
                 TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
                 Blocking = type.Blocking,
+                IsBossCheckpoint = type.BaseEvents?.BossCheckpoint ?? false,
             };
     }
 
@@ -169,7 +173,7 @@ public static class Poe2ServerObjects
     /// (<see cref="Poe2QuestTriggers.DirtyScript"/>): each such option's start, script and finish flags.</summary>
     public static IReadOnlySet<string> DirtyFlagsOf(IEnumerable<NpcTalk>? talk) =>
         (talk ?? []).Where(t => Poe2QuestTriggers.DirtyScript(t.Script))
-            .SelectMany(t => t.StartFlags.Concat(t.FinishFlags)).ToHashSet(StringComparer.Ordinal);
+            .SelectMany(t => t.StartFlags.Concat(t.DelayedFlags.Select(d => d.Flag)).Concat(t.FinishFlags)).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>The captured objects of the types the server can write, their states at the .ot defaults (the session
     /// sets them for the player's flags); one note per type left out. A monster-shaped NPC (<see cref="ObjectType.Monster"/>)

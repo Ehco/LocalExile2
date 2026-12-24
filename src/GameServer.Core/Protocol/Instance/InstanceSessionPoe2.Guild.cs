@@ -6,8 +6,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// Guilds for a single-player server (PORTING-POE2.md, wave 60; <see cref="InstanceGuildPoe2"/> has the messages). The
 /// account has at most one guild, whose only member and leader is the account. Off unless <see cref="SetUpGuild"/> turns
-/// it on (the Gateway's <c>Game_POE2_GUILDS=1</c>): none of the guild's S→C messages has been seen live, and the one
-/// sent on entering (0x168) could stop the client.
+/// it on (the Gateway's <c>Game_POE2_GUILDS=1</c>). Creating, renaming, the status message, rejoining and the guild
+/// stash were seen live on 1.0; leaving and guild points were not.
 /// <list type="bullet">
 /// <item>The guild: created from the Guild panel (C→S 0x160, the name; the tag defaults to the name's first letters) or
 /// with <c>/myguild create</c>; renamed (0x16e), its status message set (0x16d); left (0x165 with the player's own
@@ -107,10 +107,13 @@ public sealed partial class InstanceSessionPoe2 : IGuildPoints
 
     private IReadOnlyList<InstanceGuildPoe2.Member> GuildMembers() => [new(_guildAccount, _leaderType)];
 
-    /// <summary>On entering: the guild (S→C 0x168) when guilds are on and the account has one.</summary>
+    /// <summary>On entering with guilds on: the player's own entry in the area's player list (S→C 0xc6: the client takes
+    /// its account name from there), then the guild (0x168) when the account has one.</summary>
     private IEnumerable<byte[]> GuildEnterMessages()
     {
-        if (_guildsOn && _guild is { } g) yield return InstanceGuildPoe2.Joined(GuildDetails(g), GuildMembers());
+        if (!_guildsOn) yield break;
+        yield return InstanceGuildPoe2.PlayerInfo(_guildAccount, _player.Name, (byte)Math.Clamp(_level, 1, 100), (byte)_player.ClassRow);
+        if (_guild is { } g) yield return InstanceGuildPoe2.Joined(GuildDetails(g), GuildMembers());
     }
 
     private void GuildChanged(SavedGuild? g)

@@ -63,8 +63,12 @@ public class Poe2WireIdsTests
     [InlineData(0x357, 0x386)]
     [InlineData(0x359, 0x389)]
     [InlineData(Poe2ClientMessages.ShopEventsId, 0x38f)]
-    [InlineData(InstancePassivesPoe2.ChooseAltId, 0x391)]
-    [InlineData(InstancePassivesPoe2.ConfirmAltId, 0x392)]
+    [InlineData(InstancePassivesPoe2.GenesisAllocateId, 0x391)]
+    [InlineData(InstancePassivesPoe2.GenesisRefundId, 0x392)]
+    [InlineData(InstancePassivesPoe2.RefundAllId, 0x44)]
+    [InlineData(InstancePassivesPoe2.AtlasAllocateId, 0x4b)]
+    [InlineData(InstancePassivesPoe2.AtlasRefundId, 0x4c)]
+    [InlineData(InstancePassivesPoe2.AtlasRefundAllId, 0x4d)]
     [InlineData(0x36a, 0x39a)]
     [InlineData(InstanceBenchesPoe2.CloseUiId, 0x39f)]
     public void One_point_zero_boundaries_map_both_ways(ushort id, ushort wire) =>
@@ -92,7 +96,7 @@ public class Poe2WireIdsTests
     }
 
     [Fact]
-    public void One_point_zero_choose_confirm_shop_log_and_close_are_split_as_themselves()
+    public void One_point_zero_tree_requests_shop_log_and_close_are_split_as_themselves()
     {
         byte[] wire = [.. Convert.FromHexString("0391000F6066B9"), .. Convert.FromHexString("0392000F60"),
             .. Convert.FromHexString("038F0000021028"), .. Convert.FromHexString("039F0047"), .. Convert.FromHexString("038000")];
@@ -101,9 +105,11 @@ public class Poe2WireIdsTests
 
         Assert.Equal(wire.Length, rest);
         Assert.Equal(5, messages.Count);
-        Assert.Equal(((ushort)0x0f60, (ushort)0x66b9, true), InstancePassivesPoe2.ReadChoose(messages[0]));
-        Assert.Null(InstancePassivesPoe2.ReadConfirm(messages[0]));   // a choice was once taken for a confirm
-        Assert.Equal(((ushort)0x0f60, true), InstancePassivesPoe2.ReadConfirm(messages[1]));
+        // The allocate was once split as the shorter refund.
+        Assert.Equal(new(InstancePassivesPoe2.OtherTree.Genesis, InstancePassivesPoe2.OtherTreeAction.Allocate, 0x0f60, 0x66b9),
+            InstancePassivesPoe2.ReadOtherTree(messages[0]));
+        Assert.Equal(new(InstancePassivesPoe2.OtherTree.Genesis, InstancePassivesPoe2.OtherTreeAction.Refund, 0x0f60),
+            InstancePassivesPoe2.ReadOtherTree(messages[1]));
         Assert.Equal([0x03, 0x5f, 0, 0, 2, 0x10, 0x28], messages[2]);
         Assert.Equal((byte)0x47, InstanceBenchesPoe2.ReadCloseUi(messages[3]));
         Assert.Equal([0x03, 0x51, 0], messages[4]);

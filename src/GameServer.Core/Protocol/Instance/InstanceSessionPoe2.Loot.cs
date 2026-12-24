@@ -82,6 +82,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> BeginPickup(uint id, UseSkillPoe2 use, double now)
     {
         CancelAttack(now);
+        CancelPortalWalk(now);
         var ground = _groundItems[id];
         var from = Walk.Cell(now);
         double dx = ground.GridX - from.X, dy = ground.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);

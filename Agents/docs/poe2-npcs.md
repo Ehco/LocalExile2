@@ -14,6 +14,10 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
   2026-12-01 (`ot_of`; the row's `"ot"`): before, an Id without an `.ot` of its own was dropped, which left out the
   Grelwood's kneeling Una (`Metadata/NPC/Four_Act1/UnaTreeSummonKneeling` → `Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot`)
   and Clearfell's notice (`ClearfellPosting3` → `Metadata/NPC/Info/StoryGlyphBase.ot`).
+  - **An own `.ot` comes first** (2026-12-24, build 27491293). 135 NPCs rows name another `.ot` although the game has one
+    under their Id. The caravan's `MarakethMatriarchWalk` names the Council's; the client reads her own (with `Stats` and
+    `Pathfinding`), failed with "Buffer Underflow" and stayed on the town's loading screen. With her own components it
+    enters. Rerun `server_objects.py` for both files (`--later-acts` in `install_data.py`).
 - **The options.** The client builds the option list itself (`0xa3` mode `0xff`) from the NPCTalk rows of the NPC's
   NPCs row; a row with none takes its **base** row's (NPCs column `_10`, a row pointer at `+0x66`: RenlyIntro → Renly,
   RisuCaravan → RisuCouncil), and a row with neither has no option. An option shows when the player has every flag of
@@ -163,6 +167,29 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
     `visible` 0, his `on_or_create_state_visible_0` hides him) and the boss is created; `boss_dead` / `pathed` are
     his checkpoint states for after the fight.
 
+### The release on the 1.0 client
+
+Checked live on 2026-12-24: the Steam client, build 27491293, against `main` at `d48fa20f`, seed 1. The disposable save
+stood at the last stake: two stakes spiked, the Runed Spikes in the bag, Una summoned. Settings:
+`Game_POE2_QUEST_OBJECTS=1`, `Game_POE2_PACKS=0`, `Game_POE2_START_AREA` and `Game_POE2_ARRIVE` for the Grelwood's
+waypoint, the rest at their defaults. `Game_POE2_MENTOR_CONTROLLER` was on, but the 1.0 profile sends no `0x304`, so the
+two objects were not linked.
+
+| Step | Hooded One | Una and the quest |
+|---|---|---|
+| Before | one, up the trunk, "The Hooded One" | "Stab the last Rune Spike into the Tree of Souls" |
+| Click on the last Runic Seal | descends once, lies on the ground about 5 s later | kneels beside him, "Speak to Una about what you have just witnessed"; the Spikes leave the bag |
+| To Clearfell and back by the exits | one, lying there on the first frame, no descent | the same step, the same bag |
+| Reconnect | the same | the same; her menu offers "The Wound" |
+| "The Wound" | gone at once | "Return to Clearfell Encampment and speak to Una" |
+| Reconnect | gone | gone from the tree, the same step |
+| To the camp by the waypoint | one, lying in the shelter | "The Count's Binding", Accept Quest: Quest Complete, then "The Mysterious Shade" |
+| Back to the tree | gone | gone |
+
+The save gained TreeOfSoulsRuneThreeSpiked, TreeOfSoulsMentorReleased, TreeOfSoulsReturnToUnaInClearfell and
+UnaHoodedOneInjuredGoToGrimTangle, each once. Not looked at: the bark on the approach, the summoned Una's walk and the
+first two stakes.
+
 ## Tile NPCs and the story glyphs
 
 The story glyphs (NPCs rows with Metadata `Metadata/NPC/Info/StoryGlyphBase`: NPC `marker_enabled = false`, MinimapIcon
@@ -300,17 +327,17 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | RenlyAfterIronCount, RenlyVisitedAct2 | camp | 276, 278 | Renly (`_10`) | as Renly | IronCountKilled; Visited-G2_1 | not seen live |
 | Una | camp | 283 | own | Gossip 16, Quests 4, Music 3, QuestReward 1, BuyItems 1, SellItems 1 | until TreeOfSoulsMentorReleased | live: talks, the lute, the shop, Disenchant |
 | UnaAfterHealHoodedMentor, UnaAfterIronCount, UnaVisitedAct2 | camp | 284, 285, 290 | Una (`_10`) | as Una | UnaFindTheSeedSeen; IronCountKilled; Visited-G2_1 | not seen live |
-| UnaHoodedOneInjured | camp | 289 | own | Gossip 12, Quests 7, QuestReward 1, BuyItems 1, SellItems 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live ("Use Ring" hands over to the Hooded One, `ForceInteractWithNPC`) |
+| UnaHoodedOneInjured | camp | 289 | own | Gossip 12, Quests 7, QuestReward 1, BuyItems 1, SellItems 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | live 2026-12-24: stands by him, "The Count's Binding" ends the quest; "Use Ring" not seen live (it hands over to the Hooded One, `ForceInteractWithNPC`) |
 | Finn | camp | 291 | own | Gossip 16, Quests 2, QuestReward 1, BuyItems 1, CurrencyExchange 1 | until TreeOfSoulsMentorReleased | live: talks, the gamble shop (its HiddenItem lines are Base alone: name, art and price, no stats; PORTING-POE2.md wave 71); Currency Exchange ends the chat (screen behind the switch) |
 | FinnHoodedMentorInjured | camp | 294 | own | Gossip 14, Quests 2, QuestReward 1, BuyItems 1, CurrencyExchange 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
 | HoodedMentor | camp | 279 | own | Gossip 7, Quests 3, IdentifyItems 1, RespecPassivePoints 1 | UnaFindTheSeedSeen until IronCountKilled | Identify Items fixed 2026-12-01 (it played an empty talk); Refund Passives behind the switch; "Follow the Beast's trail" travels with `Game_POE2_QUEST_TRAVEL=1` |
 | HoodedMentorAfterIronCount, HoodedMentorVisitedAct2 | camp | 280, 282 | HoodedMentor (`_10`) | as HoodedMentor | IronCountKilled; Visited-G2_1 | not seen live |
 | HoodedMentorInjured | camp | 281 | own | Quests 2, Gossip 1, IdentifyItems 1, RespecPassivePoints 1 | TreeOfSoulsMentorReleased until UnaFindTheSeedSeen | not seen live |
 | ExecutionerFemaleNPCTown (Leitis) | camp | 317 | own | Gossip 7, Quests 1, QuestReward 1 | ExecutionerFemaleNPCReturnToClearfell | not seen live |
-| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's); bark 7704–7706 on the approach (S→C `0x1f2`, "Barks") | until TreeOfSoulsMentorReleased (transition, sent in place: the descent and the ReleaseSin interlude) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's. He stood on the ground: fixed 2026-12-01 with his line's fixed height (z −192, "Bound in the tree"), not seen live. The bark is not seen live |
+| HoodedMentorOldForestInTree | Grelwood, Tree of Souls | 300 | none | none (the data's); bark 7704–7706 on the approach (S→C `0x1f2`, "Barks") | until TreeOfSoulsMentorReleased (transition, sent in place: the descent and the ReleaseSin interlude) | live 2026-12-01: no option, as the data says; the tree's talk is the summoned Una's. He stood on the ground: fixed 2026-12-01 with his line's fixed height (z −192, "Bound in the tree"), live 2026-12-24 up the trunk; the descent too. The bark is not seen live |
 | UnaTreeSummon (summoned) | Grelwood, Tree of Souls | 286 | own | Gossip 7, Quests 4 | summoned by the "Summon Una" point (1_4 SummonAlly; UnaSummonAllySummoned keeps her there on a later entry): out of the portal (spawned 0), then spawned 1 after 2666 ms; hidden from TreeOfSoulsMentorReleased (walk 1, in place: she walks to the kneeling Una) | served since 2026-12-01 with the quest objects (regenerate `quest-objects.json`); portal exit and in-place lines since 2026-12-03; not seen live |
-| HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 and transitioned with TreeOfSoulsMentorReleased (sent in place: he descends and lies down); never targetable (its `.ot`) | placed since 2026-12-01 (the Preload carries nothing; regenerate `server-objects.json` for its `"baseEvents"`); not seen live; invisible on a visit after the release: fixed 2026-12-03, created transitioned ("A later visit"); his HoodedMentorController placed and linked since 2026-12-04 (S→C `0x304`, regenerate `quest-objects.json`) |
-| UnaTreeSummonKneeling | Grelwood, Tree of Souls | 287 | own | Gossip 6, Quests 4 | TreeOfSoulsMentorReleased until TreeOfSoulsReturnToUnaInClearfell | placed since 2026-12-01 (regenerate `server-objects.json`); not seen live |
+| HoodedMentorOldForest (fallen) | Grelwood | 301 | none | none | released 1 and transitioned with TreeOfSoulsMentorReleased (sent in place: he descends and lies down); never targetable (its `.ot`) | placed since 2026-12-01 (the Preload carries nothing; regenerate `server-objects.json` for its `"baseEvents"`); not seen live; invisible on a visit after the release: fixed 2026-12-03, created transitioned ("A later visit"); his HoodedMentorController placed and linked since 2026-12-04 (S→C `0x304`, regenerate `quest-objects.json`; not linked on 1.0). Live 2026-12-24 on 27491293 ("The release on the 1.0 client") |
+| UnaTreeSummonKneeling | Grelwood, Tree of Souls | 287 | own | Gossip 6, Quests 4 | TreeOfSoulsMentorReleased until TreeOfSoulsReturnToUnaInClearfell | placed since 2026-12-01 (regenerate `server-objects.json`); live 2026-12-24 ("The release on the 1.0 client") |
 | ClearfellPosting3 ("Notice of Criminality") | Clearfell | 306 | own | Gossip 1 (its text, NPCTextAudio 7619) | always | placed since 2026-12-01; not seen live |
 | Story glyphs: HusbandEntranceGlyph "Draven's Dictum", WifeEntranceGlyph "Asinia's Proclamation", LostSonGlyph "Sorrowful Memoriam", LostDaughterGlyph "Grieving Epitaph" | Cemetery (G1_7, generated) | 671, 672, 673, 674 | own | Gossip 1 each | always | placed since 2026-12-01 (regenerate `server-objects.json`): before, no generated area's NPC had a row; not seen live |
 | CanopyGlyph1 "Notice of Amnesty", HuntingGroundsSignpostGlyph "Ogham Village" | Hunting Grounds (G1_11) | 313, 964 | own | Gossip 1 each | always | as the Cemetery's glyphs |

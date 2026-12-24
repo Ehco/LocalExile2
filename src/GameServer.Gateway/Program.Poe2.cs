@@ -187,7 +187,7 @@ partial class Program
 
                 // 0x11 goes in plaintext; everything after it is encrypted, the client's bytes after its opening too.
                 await stream.WriteAsync(InstanceProtocolPoe2.StartEncryption(), closed.Token);
-                await Send(new AreaInstancePoe2(InstanceId: (uint)instance, AreaHash: area, Seed: seed, Level: 0).Encode(),
+                await Send(Poe2AreaInstance(area, seed, instance, ticket.QuestFlags, Poe2QuestObjectTypes.Value).Encode(),
                     $"0x1e area 0x{area:x4} seed {seed} instance {instance}");
 
                 var row = Poe2Classes.Of(ticket.Class);
@@ -211,7 +211,7 @@ partial class Program
                 layout = await ServerLevelsPoe2.Shared.WithHeights(layout, Poe2AreaId(area), seed);
                 var walkable = Poe2Walkability(remote, area, seed, layout);
                 var (exits, objects) = Poe2Layout(remote, area, seed, layout);
-                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits, ticket.QuestFlags);   // wave 90, 99
+                exits = Poe2CaravanExits(remote, opening.Ticket, ticket.Character, area, objects, exits);   // wave 90, 99
                 var spawn = Poe2Spawn(remote, opening.Ticket, area, exits, objects, walkable, layout.Points);
                 // Wave 105 (Game_POE2_ENDGAME=1): the character's Atlas, and the waystone run of the map it entered.
                 var mapRun = Poe2EndgameRun(remote, ticket.Character, ticket.Atlas, area, instance);
@@ -273,13 +273,12 @@ partial class Program
                         Console.WriteLine($"[gateway] {remote} weapon set not saved: {error}")),
                     mods: Poe2ModTable.Value,
                     // Lit checkpoints are the character's: this Gateway's copy, else the saved ones (set_checkpoints).
-                    checkpoints: Poe2Checkpoints.GetValueOrDefault(Poe2CheckpointKey(ticket.Character, area, instance))
-                        ?? ticket.Checkpoints?.FirstOrDefault(c => c.Area == area)?.Lit,
+                    checkpoints: Poe2LitCheckpoints(area, Poe2Checkpoints.GetValueOrDefault(Poe2CheckpointKey(ticket.Character, area, instance)), ticket.Checkpoints),
                     onCheckpoints: list =>
                     {
                         Poe2Checkpoints[Poe2CheckpointKey(ticket.Character, area, instance)] = [.. list];
                         Console.WriteLine(Poe2CheckpointLine(remote, area, list));
-                        _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
+                        if (Poe2CheckpointsSaved(area)) _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
                     },
                     stash: ticket.Stash, onStashMove: (items, stash) => inventorySaves.Save(items, stash),
                     stashFolders: ticket.StashFolders, onStashFolders: folders => _ = SavePoe2StashFolders(remote, opening.Ticket, folders),
@@ -291,7 +290,8 @@ partial class Program
                         Console.WriteLine($"[gateway] {remote} area 0x{area:x4}: chests open {string.Join(", ", list)}");
                     },
                     // The stash tab types (data/poe2/stash-layouts.json): the saved bought tabs take their sizes from it.
-                    stashLayouts: Poe2StashLayoutTable.Value)
+                    stashLayouts: Poe2StashLayoutTable.Value,
+                    heldBlockers: Poe2HeldBlockers(remote, area, objects, Poe2QuestObjectTypes.Value))
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
                     OnTrade = inventorySaves.SaveTrade,
@@ -575,12 +575,13 @@ partial class Program
     static readonly Lazy<Poe2Gems> Poe2GemTable = new(() => Poe2Gems.Load());
 
     // Without data/poe2/buffs.json (scripts/re/poe2/buffs.py) the skill engine keeps buffs on the server but sends none.
-    // A file older than the "list" field sends none either (each row's implementation data need is unknown).
+    // A row whose client object may need data nobody measured is not sent either (the client would crash on it).
     static readonly Lazy<Poe2Buffs> Poe2BuffTable = new(() =>
     {
         var table = Poe2Buffs.Load();
-        if (table.Count > 0 && table.FindRow(0) is { List: null })
-            Console.WriteLine("[gateway] data/poe2/buffs.json has no \"list\" field: no buff is sent; run scripts/re/poe2/buffs.py");
+        if (table.Unmeasured is > 0 and int unmeasured)
+            Console.WriteLine($"[gateway] data/poe2/buffs.json: {unmeasured} of {table.Count} buffs are not sent, the data their client object "
+                + "needs is unknown; generate the data again (scripts/re/poe2/install_data.py)");
         return table;
     });
 
@@ -662,7 +663,7 @@ partial class Program
         return layouts;
     });
 
-    // Guilds (wave 60): Game_POE2_GUILDS=1 turns them on (S→C 0x168 on entering is not verified live yet);
+    // Guilds (wave 60): Game_POE2_GUILDS=1 turns them on (live on 1.0: the panel, the guild stash and rejoining);
     // Game_POE2_GUILD_LEADER_TYPE overrides the member type sent for the leader (InstanceGuildPoe2.LeaderType).
     static readonly bool Poe2GuildsOn = Environment.GetEnvironmentVariable("Game_POE2_GUILDS") == "1";
     static readonly byte Poe2GuildLeaderType =
@@ -855,6 +856,7 @@ partial class Program
         var notes = new List<string>();
         var exits = Poe2Areas.Exits(area, objects, notes, layout.Entrances, Poe2InAreaTags(layout), layout.RoomDestinations,
             Poe2LaterEntrancePoints(area, layout));
+        exits = [.. exits, .. Poe2Lifts(area, layout, notes)];
         foreach (var note in notes) Console.WriteLine($"[gateway] {remote} {id}: {note}");
         Console.WriteLine($"[gateway] {remote} {id}_seed{seed}: {objects.Count} objects ({layout.Source}), exits " +
             string.Join(", ", exits.Select(e => $"({e.GridX}, {e.GridY}) → " +
@@ -1192,6 +1194,7 @@ partial class Program
         InstanceShopPoe2.HideoutUnlocksId => "0x229 hideout unlocks (none)",
         InstanceShopPoe2.WornId => $"0x226 worn cosmetics: {message[3]} records",
         InstanceShopPoe2.ChatLineId => "0x18 chat line",
+        InstanceGuildPoe2.PlayerInfoId => "0xc6 the player's own entry in the area's player list",
         InstanceGuildPoe2.JoinedId => $"0x168 guild ({message.Length} B)",
         InstanceGuildPoe2.LeftId => "0x169 left the guild",
         InstanceGuildPoe2.DetailsId => $"0x16c guild details ({message.Length} B)",

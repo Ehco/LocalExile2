@@ -6,12 +6,10 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// The endgame (PORTING-POE2.md wave 105, <see cref="Poe2Endgame"/>; only with Game_POE2_ENDGAME=1): the way to the hub,
 /// a waystone run into a node's map, and the map's objective completing the node.
-/// <para>The client's own Atlas panel is not driven: its S→C state (the node list with revealed and completed states)
-/// is not decoded, and the client lays its Atlas out itself. The panel's C→S messages found statically
-/// (WorldMapEndgamePage::SelectEndGamePin 0x140b96790: code 0x365 / wire 0x368 and 0x2f0 {u8 route, i32 x, i32 y}, the
-/// pin's Location, and 0x18d with a list of Locations; WorldScreen::RequestMapDeviceTalk's lambda 0x140bf7310: 0xa0
-/// {u8 route, u8, u32 device object}) name the client's Locations, which the server's layout does not share. So the
-/// server's side is driven by chat commands until the panel is mapped live:</para>
+/// <para>The client's own Atlas panel is not driven. Its nodes are named by Locations (PORTING-POE2.md, "The Atlas panel's
+/// Locations"), which the server's layout does not share, and most of them get their map from seeds the server would have
+/// to send. So a node picked on the panel (<see cref="InstanceAtlasPoe2.TraverseId"/>) names no server node: it is
+/// answered with a chat line and never opens a map or takes a waystone. The server's side is driven by chat commands:</para>
 /// <list type="bullet">
 /// <item><c>/atlas</c>: the Atlas's state, the nodes a waystone can run, the open map;</item>
 /// <item><c>/atlas hub</c>: to The Ziggurat Refuge (once the campaign opened it, <see cref="Poe2Endgame.UnlockFlags"/>);</item>
@@ -51,6 +49,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<byte[]>? HandleEndgame(ReadOnlySpan<byte> message)
     {
+        if (EndgameOn && InstanceAtlasPoe2.ReadTraverse(message) is { } location) return RefuseAtlasPin(location);
         if (!EndgameOn || InstanceShopPoe2.ReadChat(message) is not { } text) return null;
         string t = text.Trim();
         if (!t.StartsWith("/atlas", StringComparison.OrdinalIgnoreCase) || (t.Length > 6 && !char.IsWhiteSpace(t[6]))) return null;
@@ -63,6 +62,14 @@ public sealed partial class InstanceSessionPoe2
             "enter" => EnterOpenMap(),
             _ => [Say("/atlas: show the Atlas; /atlas hub; /atlas run <node> (a waystone in the inventory); /atlas enter")],
         };
+    }
+
+    // The Traverse button of the client's own Atlas. Nothing tells which of the server's nodes is meant, whatever numbers
+    // the Location has, so it must not reach RunNode: a guess would spend the waystone on another map.
+    private IReadOnlyList<byte[]> RefuseAtlasPin(InstanceAtlasPoe2.Location location)
+    {
+        EndgameLog?.Invoke($"Atlas panel: Location ({location.X}, {location.Y}) picked, not linked to a node of the server's Atlas");
+        return [Say("This Atlas node is not linked to the server's Atlas: no map was opened and no waystone used. See /atlas.")];
     }
 
     private static byte[] Say(string line) => InstanceShopPoe2.ChatLine(line);

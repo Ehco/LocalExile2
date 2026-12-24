@@ -120,6 +120,14 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>The checkpoint type (CheckpointBase.ot), which the level places 5 times in Clearfell and 6 in the Grelwood.</summary>
     public const string CheckpointPath = "Metadata/MiscellaneousObjects/Checkpoint";
 
+    /// <summary>The checkpoints the endgame maps place instead (MiscObjects rows EndgameCheckpoint and
+    /// EndgameBossCheckpoint): the same components and states as <see cref="CheckpointPath"/>. No campaign area places
+    /// either (PORTING-POE2.md, "Boss checkpoints").</summary>
+    public const string EndgameCheckpointPath = "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame";
+
+    /// <inheritdoc cref="EndgameCheckpointPath"/>
+    public const string EndgameBossCheckpointPath = "Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss";
+
     /// <summary>The types whose ControlZone is written (no data): the checkpoints (seen live in Clearfell) and RenlyIntro,
     /// the blacksmith the camp shows first (left out, the camp had no blacksmith for "talk to the blacksmith", live
     /// 2026-11-29).</summary>
@@ -127,7 +135,7 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
 
     public static readonly IReadOnlySet<string> ControlZoneTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        CheckpointPath, RenlyIntroPath,
+        CheckpointPath, EndgameCheckpointPath, EndgameBossCheckpointPath, RenlyIntroPath,
         // Wave 102's quest objects (Game_POE2_QUEST_OBJECTS=1): the Red Vale's obelisks and the Grim Tangle's summon point.
         World.Poe2QuestObjects.Obelisk, World.Poe2QuestObjects.SummonAllyGrimTangle,
     };
@@ -176,8 +184,15 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
     /// <summary>Whether the type is a healing well (<see cref="HealingWellPath"/>): a click walks up and uses it.</summary>
     public bool IsHealingWell => string.Equals(TypePath, HealingWellPath, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Whether the type is a checkpoint (<see cref="CheckpointPath"/>).</summary>
-    public bool IsCheckpoint => string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether the type is a checkpoint: <see cref="CheckpointPath"/>, <see cref="EndgameCheckpointPath"/> or a
+    /// boss checkpoint. The campaign's other checkpoint types (CheckpointTutorial, CheckpointBoss ...) are still not
+    /// counted: an area's lit checkpoints are saved by their position among the ones that are.</summary>
+    public bool IsCheckpoint => IsBossCheckpoint || string.Equals(TypePath, CheckpointPath, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(TypePath, EndgameCheckpointPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the type's .ot says <c>set_boss_checkpoint = true</c> (BaseEvents): the area map shows it as a
+    /// boss checkpoint. A type's name does not say it: CheckpointBoss.ot is an ordinary checkpoint.</summary>
+    public bool IsBossCheckpoint { get; init; }
 
     /// <summary>The index of a component in the object's component list (the .ot order the blob is written in), the
     /// index a component update (S→C 0x2f9) names, the ones the client does not build (Preload on 0.5.5) not counted; -1
@@ -370,7 +385,8 @@ public sealed record NpcMonsterPoe2(ushort Row, byte Level, uint Life);
 /// <param name="Category">The NPCTalkCategory Id: Gossip, Quests, QuestReward, BuyItems, SellItems, Music ...</param>
 /// <param name="Start">The flags set when the option is picked (QuestFlags1, PoE1's QuestFlag4).</param>
 /// <param name="Finish">The flag set once its talk has been heard (Continue; QuestFlag2, PoE1's QuestFlag5), or null.</param>
-/// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag (its delay is ignored),
+/// <param name="Script">The row's Script: <c>SetQuestFlag(...)</c> sets a flag, inside a <c>Delay( seconds, { ... } )</c>
+/// that much later (<see cref="DelayedFlags"/>),
 /// <c>triggerer.FinishNPCChat()</c> ends the dialogue: at once, or after the talk when it is voiced
 /// (<see cref="TalksBeforeFinishing"/>).</param>
 /// <param name="Offer">A QuestReward option's QuestRewardOffers Id (NPCTalk QuestRewardOffersKey: Una's "UnaLute", the
@@ -398,9 +414,43 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     public bool Available(IReadOnlySet<string> questFlags) =>
         (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains);
 
-    /// <summary>The flags the Script sets with SetQuestFlag(flag).</summary>
-    public IReadOnlyList<string> ScriptFlags =>
-        [.. Regex.Matches(Script ?? "", @"SetQuestFlag\(\s*([\w\-]+)\s*\)").Select(m => m.Groups[1].Value)];
+    /// <summary>The flags the Script sets with SetQuestFlag(flag) as it runs: not the ones inside a Delay
+    /// (<see cref="DelayedFlags"/>).</summary>
+    public IReadOnlyList<string> ScriptFlags => [.. FlagsOf(Script ?? "").Where(f => f.Seconds is null).Select(f => f.Flag)];
+
+    /// <summary>The flags the Script sets inside a <c>Delay( seconds, { ... } )</c>, and how long after it runs: the Grim
+    /// Tangle Una's "Fey Spirits" (NPCTalk 163 of build 27491293) sets GrimTangleRootsUnblocked 8 seconds into her song.
+    /// 9 rows of the table have one. A Delay inside a Delay counts from the outer one's end.</summary>
+    public IReadOnlyList<(double Seconds, string Flag)> DelayedFlags =>
+        [.. FlagsOf(Script ?? "").Where(f => f.Seconds is not null && f.Flag != NeverSet).Select(f => (f.Seconds!.Value, f.Flag))];
+
+    // The SetQuestFlag calls of a script in order, each with the seconds of the Delay blocks it stands in (null: in none).
+    static IEnumerable<(double? Seconds, string Flag)> FlagsOf(string script, double? after = null)
+    {
+        for (int at = 0; ;)
+        {
+            var call = Regex.Match(script[at..], @"SetQuestFlag\(\s*(?<flag>[\w\-]+)\s*\)|\bDelay\(\s*(?<seconds>\d+(\.\d+)?)\s*,\s*\{");
+            if (!call.Success) yield break;
+            at += call.Index + call.Length;
+            if (call.Groups["flag"].Success)
+            {
+                yield return (after, call.Groups["flag"].Value);
+                continue;
+            }
+            int end = at;
+            for (int depth = 1; end < script.Length; end++)
+                if (script[end] == '{') depth++;
+                else if (script[end] == '}' && --depth == 0) break;
+            double seconds = double.Parse(call.Groups["seconds"].Value, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var inner in FlagsOf(script[at..end], (after ?? 0) + seconds)) yield return inner;
+            at = end;
+        }
+    }
+
+    /// <summary>Whether the player has picked the option and is not offered it again: a flag it sets is one that excludes
+    /// it. What its Delay had still to set is then due.</summary>
+    public bool Spent(IReadOnlySet<string> questFlags) =>
+        (Excludes ?? []).Any(f => questFlags.Contains(f) && (StartFlags.Contains(f) || FinishFlags.Contains(f)));
 
     /// <summary>The shared states the Script sets on the NPC itself, in order: <c>SetStateTo( state, value )</c> with no
     /// object or with <c>this.</c> (Finn in the Hunting Grounds: <c>SetStateTo(depart, 1)</c>, whose client

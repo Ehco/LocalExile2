@@ -88,7 +88,7 @@ book, AscentToPower2's key, HornOfTheVastiri's key); CleanseTheSnakePit's three 
 |---|---|---|
 | Earning Passage (16, CaravanRescue) | works | none |
 | The Trail of Corruption (17, OpenTheDesertGates) | partial | the three Halani gates' opened / broken flags, LockedGateSeen, A2FoundryEntranceSeen, InSandstormTown, EndOfA2GoingWrongWay (the gate mechanisms are not served) |
-| The City of Seven Waters (18, BurnTheWaterGoddess) | partial | WaterGoddessPleaMade, WaterGoddessBurned, WaterGoddessEssenceDropped (the fires and the Essence drop are not served) |
+| The City of Seven Waters (18, BurnTheWaterGoddess) | works | none ("Ignite the Goddess" needs `Game_POE2_QUEST_OBJECTS=1` too) |
 | A Theft of Ivory (19, StealTheMastodonTusks) | works | none |
 | A Crown of Stone (20, PryTheFlameRuby) | partial | TitanValleySealActivated (the Titan seals are not served) |
 | Tradition's Toll (23, FindTheSuicideNote) | works | none (the corpse object is not served: the note's source) |

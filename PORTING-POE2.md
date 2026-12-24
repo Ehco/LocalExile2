@@ -1921,9 +1921,9 @@ stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
 - **C→S** (sender `0x1409ac830`): `0x3c` allocate, 9 bytes: u8 route, u16 BE
   node, u8, u16 BE chosen node or 0, u8 (`003C 00 0F60 00 0000 00`, `003C 00
   3455 00 66B9 00`), one per node of the path, sent on Apply; `0x3e` refund,
-  6 bytes: u8 route, u16 BE node, u8; `0x48` refund all, 3 bytes. `0x46` /
-  `0x47` (`0x360` / `0x361`, 7 and 5 bytes) are built by the same screen and
-  not mapped. The client checks the connection itself; the server checks the
+  6 bytes: u8 route, u16 BE node, u8; `0x3f` refund all, 3 bytes. `0x46` /
+  `0x47` / `0x48` and `0x361` / `0x362` are the Atlas and Genesis trees'
+  (BUILD-07, below wave 101). The client checks the connection itself; the server checks the
   points, keeps the node with its choice and sends the whole tree again (the
   client undoes a click the tree comes back without). A node the server
   already has costs no point when asked for again (the client re-sends what it
@@ -1950,7 +1950,7 @@ stats), `Poe2CharacterStats.For(row, level, modifiers)`, the Auth op
   `0x1409e3500(out, state, node, panel, flag)` (u32 cost, u8 affordable)
   queues a refund only while the gold covers it. The Gateway sends `0x2db`
   after the tree on entering (`Game_POE2_GOLD`, the same at each entry, not
-  saved) and again after each refund; a refund (`0x3e`) or refund all (`0x48`)
+  saved) and again after each refund; a refund (`0x3e`) or refund all (`0x3f`)
   costs the level's price per node and is refused whole (tree and gold sent
   back unchanged) when the gold is short.
 
@@ -4785,8 +4785,8 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
 2. *`0x46` / `0x47` and wire `0x364` / `0x365`* (code `0x361` / `0x362`). The same loop switches on the screen's mode
    `[+0x2f0]`: mode 1 sends `0x46` / `0x47` to the `[+0x1b0]` connection (route `+0x3a54`), mode 2 sends wire `0x364` /
    `0x365` to the instance (route `+0x181`). Choose = u8 route, u16 BE node, u16 BE chosen option or 0; Confirm = u8
-   route, u16 BE node. The character tree is mode 0, so both come from another tree screen; which one is mode 1 or 2
-   (the Atlas, a league tree) is open (callers `0x14099a820` ← `0x1404c4390`, `0x1409967f0`, `0x140996dc0` ←
+   route, u16 BE node. The character tree is mode 0; mode 1 is the Atlas and mode 2 the Genesis Tree, and "Confirm" is
+   a refund ("The Atlas and Genesis trees' requests", below) (callers `0x14099a820` ← `0x1404c4390`, `0x1409967f0`, `0x140996dc0` ←
    `0x140d068b0`, the AscendancySelectorWindow, not followed to the end).
 3. *`0x3a` +0xaa is the ascendancy points*, not refund points: `0x141eac700` compares the ascendancy nodes (`+0x2dc` −
    `+0x2e8` − `+0x2e4`) with `+0x2d8`, which `0x3a`'s second u16 fills. PoE2 has no refund points.
@@ -4804,7 +4804,7 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
    (Witchhunter, graph 8272) grants 100 weapon set points.
 6. *C→S `0x41` = the ascendancy choice* (4 bytes; sender `0x140d0bfd0`, by the string "AscendancyChoiceResponse"; class
    `0x14339fd58`): u8 route, u8 the Ascendancy row (row pointer / 165). A row with a BaseAscendancy (the Abyssal Lich)
-   goes another way (`0x1421221a0`, not followed).
+   goes another way (`0x1421221a0`): it is `0x40`, which on 1.0 is also the first choice (below).
 7. *Ascendancy points come from quest flags:* QuestStaticRewards column `_5` = 2 for `AscendancyPoints1..4` (8 in
    all). Related flags: `CanRespecAscendancy`, `ChangedAscendancy`, `AscendancyDevice2Used..4Used`,
    `AscendancyDevices1And2Used`, `SekhemaPillarUsed`, `TrialmasterDefeatedInCombat`, `UtlimatumTrialComplete`.
@@ -4829,13 +4829,13 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   choice the node does not offer are refused (the choices are point 10's; the 435 graph nodes without a row are all
   dead ends on 1.0); a node the connection check would drop is refused (main nodes connect through main nodes, set
   nodes through main nodes and their own set's, ascendancy nodes from their start and only for the character's
-  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`); one that would cut other nodes off is
+  ascendancy). A refund still costs GoldRespecPrices gold per node (`0x2db`, times the node's factor below); one that would cut other nodes off is
   refused with the tree and the gold unchanged; Refund all clears everything, records included. A set node's stats
   count only while its set is in use, on the sheet, in the combat rules' stats (wave 104) and in the charge and flask
   stats (wave 95) alike: a weapon swap sends the passive stats again, a stat that went away as 0, and renews the
   combat stats at once. Charges above a maximum that went down stay until the next gain of their type.
-- **`Game_POE2_ASCENDANCY=1`.** `0x41`, or the chat test aid **`/ascendancy [name | 1-3]`** (no server message opens the
-  selector window), sets the ascendancy; a change drops the old ascendancy's nodes; `0x3a` carries the class byte with
+- **`Game_POE2_ASCENDANCY=1`.** An earned `0x40` or `0x41` (below), or the chat test aid **`/ascendancy [name | 1-3]`** (no
+  server message opens the window), sets the ascendancy; a change drops the old one's nodes; `0x3a` carries the class byte with
   the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
   For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
 - **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports:
@@ -4851,6 +4851,28 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   allocates like any node); keystones (they send their raw stats; the stat engine implements none). Attributes, life,
   mana and ES were already in the sheet (wave 28).
 
+**Earning and changing an ascendancy (BUILD-04, 2026-12-24).** Static, on Steam build 27491293; the addresses are its own.
+- *Two messages.* The ascendancy window (`0x140ea7510`) gets the character's class byte. Without an ascendancy in it the
+  choice goes out as `0x40` (wire `0x45`). With one the window is in change mode (`+0x781`) and sends `0x41` (wire `0x46`).
+  A row with a BaseAscendancy goes out as `0x40` in both.
+- *A change costs gold* (CalculateAscendancyGraphRefundCost): the refund of the ascendancy's nodes. A node costs
+  (`0x1422cb420`) the level's GoldRespecPrices, times 0 when it is IsFree or IsMultipleChoice, times AscendancyRespecCost
+  (GameConstants, 5) when it is an ascendancy's. An ordinary refund is checked and charged by the same function. The
+  window's button is off when the gold does not cover it, for the character's own ascendancy, and for a row with a
+  BaseAscendancy.
+- *What earns the first.* Ascent to Power (QuestStates 215) says to choose at the altar with G2_2SaltGolemBossKilled
+  (Rattlecage) and without HaveAscendancy. With HaveAscendancy (214) it says to fetch the points, as the altar's own
+  label does (`AscendancyDevice.ot`).
+- *What allows a change.* "Change Ascendancy" of the Trialmaster and of Balbala (NPCTalk 27 and 491) needs HaveAscendancy
+  and CanRespecAscendancy.
+- *The server.* A first choice needs G2_2SaltGolemBossKilled or a trial's points and sets HaveAscendancy. A change needs
+  `0x41`, CanRespecAscendancy and the gold. Anything else is refused and logged, with the nodes, the class and the gold as
+  they were. `/ascendancy` asks for none of it and sets no flag.
+- *Open.* What sets CanRespecAscendancy and whether a change uses it up. ChangedAscendancy is only among the flags of some
+  premade characters (CharacterStartQuestState), beside HaveAscendancy; the server does not set it. The Trial of Chaos marks
+  its end with UtlimatumTrialComplete, a flag of the session (SessionQuestFlags), so it earns nothing here. The altar
+  itself, its points and the AscendancyDevice flags are not served.
+
 **To check live.** With `Game_POE2_PASSIVE_RULES=1` and a Book of Specialisation used (or `Game_POE2_QUEST_FLAGS` with
 a skill book flag and `Game_POE2_PASSIVE_POINTS`): a node on set I and set II (`0x3c` byte 5 = 1 / 2 in
 `Game_POE2_TRACE`), still on its set after Apply and after re-entering; "Weapon Set" points drop by the larger set's
@@ -4858,8 +4880,74 @@ count; the sheet follows a weapon swap. A path of several nodes in one Apply log
 order is assumed to be path order). Refund, once the click goes through (wave 28): a leaf against a middle node. With
 `Game_POE2_ASCENDANCY=1` and `AscendancyPoints1`: `/ascendancy Titan` shows Titan's subtree with 2 points, an
 ascendancy node allocates, and whether the character panel or portrait needs the Player component's class byte (still
-the plain row). Whether anything sends `0x41` or wire `0x364` / `0x365` ("passives: other tree" in the log), and from
-which screen.
+the plain row). Whether anything sends `0x41`, and from which screen.
+
+### The Atlas and Genesis trees' requests (BUILD-07)
+
+Static, on Steam build 27491293 (1.0); nothing here was seen live. It names what wave 101 left open as "the other trees'
+Choose / Confirm". The second one is a refund: the confirmation is the Apply button, which sends both kinds.
+
+**Which tree.** The passive tree screen shows three trees and takes the kind from the second byte of the tree's graph file
+(`.psg`), which it keeps as the first int of the loaded graph (`[screen+0x2f8]`). The apply loop `0x140afc2b0` (`0x1409a5390`
+before) picks the message by it:
+
+| Kind | Graph (`PassiveSkillTrees`) | Allocate, code → 1.0 wire | Refund | Reset | Sent to |
+|---|---|---|---|---|---|
+| 0 | Default, Royale: the character's tree | `0x3c` → `0x41` | `0x3e` → `0x43` | `0x3f` → `0x44` | the character's connection `[+0x1a8]`, route `+0x181` |
+| 1 | Atlas, EndgameMap, EndgameMapStandard | `0x46` → `0x4b` | `0x47` → `0x4c` | `0x48` → `0x4d` | the account session's connection (the object at `[+0x1b0]`), route its `+0x3c5c` |
+| 2 | BrequelTree: the Genesis Tree | `0x361` → `0x391` | `0x362` → `0x392` | none found | the character's connection |
+
+- Allocate is u8 route, u16 BE node, u16 BE option or 0; refund is u8 route, u16 BE node; reset is u8 route.
+- The two EndgameMap graphs have kind 1 but no root node. The loop does not tell them from the Atlas tree.
+- **The reset** is the screen's "reset all" button. Its two callers (`0x140bbf6a0`, `0x140bbf770`) switch on the open tab:
+  the character's sends `0x44` (`0x1424f7f10`), the Atlas's `0x4d` (`0x140b58400`), any other nothing. Each goes out only
+  after the server granted the reset: bit 0 of the flags in `0x3a` (`+0xb0`), or in the Atlas's `0x48` (`+0x7c`). This server
+  grants neither. It read code `0x48` as the character's until now, so an Atlas reset would have cleared the character's
+  tree and charged its gold.
+
+**Pending and confirmed.** What the player clicks is the client's alone until it is applied: a list at `[screen+0x3f8]`
+(32 bytes an entry: node, option, weapon set `+0x18`, allocate or refund `+0x19`).
+
+| Player's action | Client | Sent |
+|---|---|---|
+| Select: click a node (`0x140b05c40`) | adds an entry, after checking the points and the path | nothing |
+| Replace: click a pending node again, or pick another option | takes the entry out; adds the new one unless it is what the server confirmed already | nothing |
+| Cancel (`0x140afcc90`) | restores the nodes and clears the list | nothing |
+| Confirm: Apply | puts the entries in an order that keeps each allocation connected (`0x140b0b3f0`), sends them, clears the list | one allocate or refund for each entry |
+| Ctrl + click with nothing pending | adds the entry and applies it at once | one request |
+
+So every request that arrives is confirmed, and a node that was cancelled or replaced never arrives. While the
+character's reset is granted, Ctrl + click waits for Apply too.
+
+**What must survive a reload.** On entering, the client knows of these trees what the server's messages say:
+
+| Tree | 1.0 wire | Fields after the route byte | Kept at |
+|---|---|---|---|
+| Atlas | `0x48` | u32 points of the main tree, 6 × u32 points by `AtlasPassiveSkillSubtrees` row, a set of ids (u16 n × (u8 block, u64)), u8 flags (bit 0 the reset, bit 1 no lists follow), u16 n × raw u16 nodes, u8 n × raw u32 | `[[+0x1b0]+0x3ca8]` |
+| Genesis | `0x390` | 5 × u32 points by `BrequelPassiveSubtrees` row (Currency, Rings, Amulets, Belts, Breachstones), 5 × u32 unlock progress by the same row, u8 no lists follow, u8 n × raw u16 nodes, u8 n × raw u32 | `[[+0x1b0]+0x3cb8]` |
+
+- **Both belong to the account, not to the character.** The object at `[+0x1b0]` is the client's
+  `ClientInstanceAccountSession`, which also has the guild: a handler that takes one by that type (`0x140d1e2b0`,
+  `EndgameMapRitualLineUpdatedHandler`) reads the same `+0x3cd0` that the Atlas page reads through `[+0x1b0]`
+  (`0x140d198fa`). So a save of these trees goes with the account's state, beside the characters.
+- To save, for each tree: the allocated nodes (graph ids of that tree's own graph, so apart from the character's), the
+  points earned (the main and the six of the Atlas, the five of the Genesis Tree), the Genesis Tree's five unlock
+  numbers (a node with a threshold opens once its branch's number reaches it, `0x1422b0950`) and the Atlas's id set. The
+  client counts the points spent from the nodes. The u32 list has the shape of the character's choices (node, option `<< 16`);
+  with 1.0's graphs, where neither tree has a multiple choice node, it stays empty.
+- Nothing pending is to be saved.
+- `0x49` adds or removes one id of the Atlas's set (u32 id, a flag); `0x4a` resets other fields of the same object.
+
+**On this server** both trees' requests are read (`ReadOtherTree`), logged as "Atlas tree: allocate node 100 (not kept)" and
+dropped. No answer goes back, and the character's nodes, points, gold and save stay as they were. The nodes' numbers may be
+the same as the character's, so they must never reach its handlers. Tests: `PassiveRulesPoe2TestsOtherTrees`.
+
+**Unresolved.**
+- An option other than 0 on either tree. The log marks it.
+- Whether an account has one Atlas and one Genesis Tree, or one for each league. The object's type does not say.
+- What raises the Genesis Tree's unlock numbers, what the Atlas's ids (1 to 5,028) stand for, and what `0x4a` carries.
+- What the server answers to a request, and whether the reset costs anything. The character's still costs the price of
+  every node here, which is our choice from wave 28; the client's text calls it a one-time grant.
 
 ## Wave 47 — the camp stash (2026-11-29)
 
@@ -5687,11 +5775,11 @@ SelectCharacterState::RenameCharacterResult (`0x140f13710`) and a `RenameCharact
 
 ## Wave 60 — guilds: the guild, its stash, guild points (2026-11-29)
 
-Static, on build 26744644 (none of it seen live), and **off unless the Gateway runs with `Game_POE2_GUILDS=1`**: the
-guild message sent on entering (`0x168`) has not been seen by a client. Code: `InstanceGuildPoe2` (the messages,
+Static, on build 26744644, then live on 1.0 (build 27491293, 2026-12-24: "CLIENT-05" below), and **off unless the
+Gateway runs with `Game_POE2_GUILDS=1`**. Code: `InstanceGuildPoe2` (the messages,
 `IGuildPoints`), `InstanceSessionPoe2.Guild.cs` (the session), `Account.Poe2Guild` / `Poe2GuildStash` (Auth's
-"set_guild"; the guild stash with the inventory in "set_items"), tests in `GuildPoe2Tests`. No log had a guild message:
-the panel was never used on our server.
+"set_guild"; the guild stash with the inventory in "set_items"), tests in `GuildPoe2Tests`. No log had a guild message
+before CLIENT-05.
 
 **Where the guild lives.** The log strings "Joined guild named", "Left guild", "Guild member added / updated / removed",
 "Guild details changed" and "Guild invite added / removed with index" are all in the local player dispatcher's
@@ -5725,8 +5813,17 @@ account name `0x1420fce30` gives (the character's account); `0x140b071d0` return
 
 *The member type.* The member frame (`0x140b05e70`) maps the type to a badge tier: 1 → 2 and 4 → 1 (both
 `GuildSilverStar`), 2 → 3 (`GuildGoldStar`), 3 → 4, 0 → none; the member list (`0x140abfa60`) keeps 0–4 in five
-categories, and `0x140ac3800` skips 5. The gold star is taken to be the leader's: **type 2 = leader** (medium; the
-enum's names are not in the client). `Game_POE2_GUILD_LEADER_TYPE` overrides it.
+categories, and `0x140ac3800` skips 5. **Type 3 = leader** (high, live): in build 27491293 the type getter `0x1424d8b60`
+(5: the account is not in the list) is compared with 3 by every leader's control, such as the name box `0x140c37ac0`, and
+the panel puts type 3 under "Leader". Type 2, taken from the gold star before, gets none of those controls.
+`Game_POE2_GUILD_LEADER_TYPE` overrides it.
+
+*The client's own account name.* The client finds its own member entry by account name, and takes that name from the
+area's player list: `0x1424d05f0` looks its character's name up at instance session `+0x2998`, which only S→C `0xc6`
+(`0xd3` on 1.0; `0xd4` removes) fills. Layout (class vtable `0x143ac6268`, read `0x14253fc50`, record `0x14215c0f0`,
+dispatcher case `0x14250b6e6`): u8, wstr account, wstr, raw u64, u8 flags (4: online, the next fields follow), wstr
+character, u8 level, u8 class, u16 BE area, u16 BE, wstr league, wstr, u8, u8 0. With guilds on the server sends the
+player's own entry on entering, guild or not, before `0x168`. Fields whose meaning is not known are 0 or empty.
 
 **The session.** One guild per account, whose only member and leader is the account (`ticket.Account`). Created from the
 Guild panel (`0x160`: the name, trimmed, letters, digits and spaces, at most 30; the tag defaults to the name's first
@@ -5762,12 +5859,27 @@ copies that have none, the personal item's (`GuildKaruiWellDecoration` → `Karu
 (the other guild tabs, member slots, bundles) is refused (MicrotransactionDoesNotExist). The account's points are not
 touched.
 
+**CLIENT-05, live** (build 27491293, 2026-12-24; the client in standalone mode in a closed loopback network, two disposable
+local accounts). Before the change the panel created a guild, but showed no member, no name box and no status box. After it:
+
+| Step (code ids) | Seen |
+|---|---|
+| Guilds on, no guild | the panel offers "Create guild"; the guild stash answers "needs a guild" and stays shut |
+| Create | `0x160` → `0x168`; the player under "Leader" with a Leave button; name, status and tag shown |
+| Rename, status message | `0x16e` / `0x16d` → `0x16c`; the panel shows both |
+| Guild stash | opens on one tab "Guild 1"; a stack dragged in stays in cell (2,2); a wand goes in and back with Ctrl + click |
+| Rejoin | the same name, status, tag, member and tab contents; the client logs one member |
+| Second account | no guild and no stash; its own new guild has an empty tab, and the first account's is unchanged |
+| Separate session, guilds off | the panel offers "Create guild", creating and the guild stash do nothing; the personal stash works |
+| Guilds on again | the first account's guild and tab contents are as they were |
+
+Not checked live: leaving, `/myguild tag`, guild points and a second tab (points 4, 6 and 7 below).
+
 **To check live** (Gateway with `Game_POE2_GUILDS=1` and `Game_POE2_TRACE=1`):
 1. Log in without a guild: nothing changes. Open the Guild panel (the social menu), note any C→S chunk.
 2. Create a guild in the panel: `0160 00 <wstr name>`, the log `guild: created … <TAG>`, `0x168` back; the panel shows
-   the guild with the player as its one member. Look at the badge: gold star = leader. If the player shows as an
-   ordinary member, relog with `Game_POE2_GUILD_LEADER_TYPE=0` (then 1, 3, 4). If the client stops on `0x168`, start
-   without `Game_POE2_GUILDS` (nothing is sent) and bisect: the details' u16 or u64, or the member's last byte.
+   the guild with the player as its one member, under "Leader". If the client stops on `0x168`, start without
+   `Game_POE2_GUILDS` (nothing is sent) and bisect: the details' u16 or u64, or the member's last byte.
 3. Change area / relog: `0x168` is sent last on entering; the panel still shows the guild. Note whether the tag shows
    over the character or in chat lines (the tag's source on the character is not known).
 4. Change the status message and the name in the panel: `016D` / `016E`, `0x16c` back. `/myguild tag ABC`.
@@ -7777,6 +7889,57 @@ Rotting Guards, Unearth) and are not repeated per row.
 Not covered: the attacks (`Attacks.cs`, `HeldSkills.cs`; another agent's), whose `0x1eb` uses go through the same
 `ApplyBuff` gate.
 
+## Buff list lengths on 1.0 (CLIENT-02, 2026-12-23)
+
+Static work on Steam build 27491293; no client was run and no capture used. It repeats "Every implementation" of
+"Contagion crash" above for 1.0.
+
+**What was wrong.** `buff_impls.py` had the registration function's address of build 26744644. On a 1.0 client it found no
+registration, took every implementation for one the client does not know, and `buffs.py --lists` wrote `{}` to
+`buff-lists.json`. From that file `buffs.py` gave every row `"list": 0`, "the list may be empty". So a freshly staged
+`buffs.json` switched the crash guard off: `ApplyBuff` sent Contagion's debuff with an empty list by default.
+
+**In the client.** Same steps, new addresses. The Buffs component's add `0x1420cc920` hashes the row's Implementation,
+looks it up in the registry `0x1420b7f20` and calls the entry's `+0x30` factory with the buff in `rdx`. The list is at the
+buff's `+0xa0`, its end at `+0xa8`. A registration is `0x1420bd900`. ContagionDebuff (factory `0x1418a68b0`, object
+`0x1418aba70`) still reads elements 0, 2, 4, 5 and 7.
+
+**The measurement.** `buff_impls.py` now stops when it finds next to no registrations. It also counts what it missed before:
+- a float's `movd`, a `cmp` and a sign extension, not only `mov` (AlternatingShrineBuff, MidnightStarReservation ...);
+- the later fragments of a long function (`.pdata` splits it; IgneousShieldBuff);
+- jumps out of a function, and up to 80 slots of a vtable instead of 40.
+
+It leaves out a read that a check of the length skips when the list is empty. Chill does that (`0x141b26fd0`: fewer than 2
+elements, no read), so `chilled` goes out with an empty list as before.
+
+| | Count |
+|---|---|
+| Rows of BuffDefinitions | 3665, 835 with an Implementation |
+| Implementations in them | 462, 223 of them registered in the client |
+| Need a list | 61, used by 108 rows |
+| Read it only after a check | 17 |
+
+| Implementation | u32s | Rows, for example |
+|---|---|---|
+| ContagionDebuff | 8 | `contagion`, a debuff |
+| LunarBlessingBuff | 3 | `wolf_lunar_blessing`, an active skill's buff: `0x14245e1f0` reads elements 2 and 1, no check |
+| LocustDashImpl | 3 | `queens_procession_reservation` |
+| StealthReservationBuff | 1 | `stealth_reservation` |
+| Chill | 0 | `chilled`, checks the length |
+
+A second script that follows the buff's pointer itself, from the factory through registers, stack and vtables, found no
+read that `buff_impls.py` had missed. Both are lower bounds: a read deeper than three calls, or through a pointer kept
+elsewhere, is not seen. The other way round an object's own field at `+0xa0` can be taken for the list; a buff is then
+withheld that need not be.
+
+**Unknown stays unknown.** `buff-lists.json` now names every implementation of the build, the zeros too. One it does not name
+gets `"list": null` and is never sent; `buffs.py` prints it. A `buffs.json` in which no row needs a list was made from the
+empty file, so `Poe2Buffs.Load` takes its zeros for unknown and the Gateway asks for new data at start.
+
+**Open.** What the elements mean is known for Contagion only, so the other 107 rows are withheld. The message's reader was not
+traced again on this build. To check live: Contagion on a pack with fresh data (the client keeps running), and a chilled
+monster (the icon still shows).
+
 ## Wave 65 — the Gateway generates the Act 1 levels itself (2026-11-29)
 
 Static, on build 26744644 (the generated levels are not played live yet). Code: `ServerLevelsPoe2` (Gateway: policy,
@@ -9113,13 +9276,13 @@ and endgame tests (wave 105) were put in one xUnit collection, since both change
    room's points agree (entrance1 (236, 237) is the way in from G2_1, entrance2–26 at (386, 328) by the side ramp).
    The ramps are client-only doodads (`globals.ramp1` the side ramp, `ramp2` the council ramp). CaravanBlocker2 at the
    side ramp has `unblock_quest_flag = "A2PerennialKingSlain"`, so the side ramp opens after that quest. The other
-   2_town rooms are backdrops with no exits.
+   2_town rooms are backdrops with no exits. (Corrected on 1.0, below: the side ramp is the way to the Hooded One.)
 
 **Built.** With `Game_POE2_LATER_ACTS=1` the Gateway loads the three `*-later.json` files: the later towns' NPCs,
 vendors, stashes and other objects, the later varieties and packs (new varieties take the default skill and emerge
 tables, which cover Act 1 only). Each later vendor sells from its own NPCShop row. The caravan's way out is the
-ExitTransition of the connection back, at the side ramp once `A2PerennialKingSlain` is set and at the council ramp
-before, with the connection's index. **`Game_POE2_LATER_OBJECTS`** picks the later types: `live` (the default since the
+ExitTransition of the connection back at the council ramp (until the 1.0 correction below, at the side ramp once
+`A2PerennialKingSlain` was set), with the connection's index. **`Game_POE2_LATER_OBJECTS`** picks the later types: `live` (the default since the
 integration, `398e7ed`) keeps only the 71 of 161 whose blob layout an Act 1 type showed live (most vendors fall
 outside it); `all` sends every type that can be written; `0` none. The wave itself defaulted to `all`.
 
@@ -9128,8 +9291,30 @@ outside it); `all` sends every type that can be written; `0` none. The wave itse
 **To check live** (`Game_POE2_LATER_ACTS=1`). Enter G2_town, G3_town, G4_town and the P1–P3 towns: the NPCs appear with
 no crash (then `Game_POE2_LATER_OBJECTS=all`, and note any type that crashes). Talk to the Act 2–4 and interlude
 vendors: each buy window opens on its own shop (the `0xaf` row) and tab kind (Rog is G4_Magic). The caravan: the door at
-the council ramp before the Perennial King is slain and at the side ramp after (both inferences), with the
-connection's exit index instead of 0. The Act 2–4 packs' skills and emerges.
+the council ramp, with the connection's exit index instead of 0; the side ramp as below. The Act 2–4 packs' skills and
+emerges.
+
+**The caravan's side ramp on 1.0 (build 27491293, static, then seen live on 2026-12-24).** Three blockers of object_size 10 stand at
+(386, 351), across the whole 9-cell ramp: CaravanBlocker (`block_quest_flag = CaravanStopping`), CaravanBlocker2
+(`unblock_quest_flag = A2PerennialKingSlain`) and CaravanUnblocker (`block_quest_flag_all = Visited-G3_1`). Their
+BaseEvents is `no_serialise` without `server_only`, so the client makes them itself. The ramp is therefore open only from
+A2PerennialKingSlain until Visited-G3_1, and on the generated floor (seeds 1 and 2) it is the only way from the deck to
+HoodedMentorReveal at (378, 800). MiniQuestStates row 13, "Sin Reveal", starts and ends with the same two flags; its scene
+`2_town/master_Worship.tsi` is what makes the client lower `globals.ramp1` (`0x141817160`: the scene's name contains
+"worship"). The client looks at two copies of the row. On entering, the caravan's view (`0x141815240`) reads the area's
+`+0x690`, which is a byte of the area message `0x1e` (message `+0x29`, after the level). When a quest flag changes in the
+town, `0x141815470` reads session `+0x2328`, which S→C `0x134` (wire `0x146`) sets.
+
+Moving the way out to the side ramp was wrong in both states: while the ramp is open, everyone on the way to the Hooded
+One came within the exit's reach and left for the parked stop; once it closed again, nobody could come near the exit. The
+way out now stays at the council ramp. `quest_objects.py` writes the three types with `"clientMade"`; the Gateway holds
+them on its own walk, never sends them, and while they leave the ramp open names the reveal's scene in `0x1e` and in
+`0x134`. An older `quest-objects.json` has none of them: the exit is the same, the ramp is not held and no scene is sent.
+
+Live, seed 1, with `Game_POE2_LATER_OBJECTS=0`: with `0x134` alone the ramp stayed up while the player walked through it.
+With the row in `0x1e` it lies down on the sand, with the paved way to the shrine, and the player walked from the deck
+(386, 318) to (379, 767) and was not taken anywhere. Before the king's death and after `Visited-G3_1` it stands up, and
+the client and the server both stop at y 340. On `main` the player on the open ramp was sent to G2_1.
 
 ## Wave 105 — the endgame: the hub, the map device, waystones and an Atlas (2026-11-30)
 
@@ -9171,8 +9356,9 @@ the tiers, a layout's first rings). Tests: Core `EndgamePoe2Tests` (7), Data `Po
    (EndgameRegionActionButtons). The client **generates the Atlas itself** (`Endgame::MapCellBlockKey` /
    `MapCellBlock`, `StartProcessingBlock`, `Terrain::Endgame::Generation::BiomeEdgesCache`, EndgameMapConstants:
    CityRadius 4, TowerMinRadius 10, HiddenMapChance 5000, MaxExtraContentPerBlock 2 …), and per-location state lives on
-   `ClientInstanceAccountSession` (handlers such as `EndgameMapBreachCityRevealedHandler(session, Location)`). **The
-   S→C endgame state (nodes revealed and completed) and the "activate the device" message were not found.**
+   `ClientInstanceAccountSession` (handlers such as `EndgameMapBreachCityRevealedHandler(session, Location)`). The
+   S→C endgame state (nodes revealed and completed) and the message that opens a node's map were not found on this
+   build; "The Atlas panel's Locations" below has them for 1.0.
 4. *Waystones.* Maps.datc64 (16 rows): BaseItemType 801–816 → tier 1–16 (`item-types.json` `waystoneTier`); MapTiers:
    tier N → area level 64 + N (65–80). Waystone mods are Mods domain 6 "Map…" rows (spawn tags
    `map_key_low/medium/high/highest`), each with its effect and reward stats
@@ -9213,6 +9399,82 @@ waystone: the map loads at the tier's level, a boss or rare kill completes it, `
 instance, a map that does not generate returns to the hub. Maps have no packs yet (`monster_varieties.py` does not
 write EndgameMaps' MonsterPacks): a map without one gets only its boss (with `Game_POE2_BOSSES=1`) and may have no
 objective.
+
+### The Atlas panel's Locations (WORLD-10)
+
+Static, on Steam build 27491293 (1.0) and its tables; nothing here was seen live. Ids are 1.0's wire ids, the code's in
+brackets. It asks which of the server's nodes a node picked on the client's Atlas is. **The answer is none yet**, so such
+a pick is refused and spends nothing.
+
+**What a Location is.** 1.0 no longer lays the Atlas out itself. It takes the nodes from a passive graph (`0x142b4e560`):
+PassiveSkillTrees row 3 `EndgameMap` (717 nodes) when the character's league number is 0x39, else row 5
+`EndgameMapStandard` (611). A node's Location is the cell its graph position falls in (`0x142b4f9b0`, `0x142b4fad0`):
+
+    X = (x + 10000) / 20000 * 56000 - 19750        cell = floor(floor(X * 0.092) / 46), so 500 units
+    Y = (10000 - y) / 20000 * 56000 - 7500         (0, 0) of a 16 x 16 block is kept empty: that node moves to x + 1
+
+`scripts/re/poe2/atlas_locations.py` computes them from the installed game (`--nodes` lists them; its self-check needs no
+game). Both graphs give every node a Location of its own, and the node at **(8, 7)** is the one whose EndgameMapAtlas row
+has EndgameMaps row 0, the hub. The client compares with the same (8, 7) in its code (`0x140cc4ac4`, `0x140d7f85f`), which
+is the check on the formula. So a Location names exactly one EndgameMapAtlas row (the row whose `Passives` is the node's).
+
+**Why that does not name a node of ours.** `Poe2Atlas` is the server's own hex grid: its cells and ids only look like
+Locations. Going by the map instead does not work either. Only 101 of the 717 nodes (40 of the 611) have their map in the
+table; the client draws the others from seeds the server sends, which this server does not.
+
+**What the panel sends** when a node is picked:
+
+| Player's action | 1.0 wire (code) | Fields after the route byte |
+|---|---|---|
+| Click a node | nothing | it opens the popup (`0x140cf81a0`) |
+| Traverse on the popup (`0x140dc9dc0`) | `0x106` (`0xf8`) | i32 x, i32 y |
+| Traverse, the node's area has a waypoint (the hub) | `0x66` (`0x5b`) | as from the World panel |
+| Use an item on the cursor on a node (`0x140d537d0`) | `0xa0` | u32 inventory, u32 item, u16, u16, u8, i32 x, i32 y |
+| Choose maps for a Ritual, for Delirium, for the Archon of Corruption (`0x140d2f070`) | `0x19f` (`0x18d`), `0x395` (`0x365`), `0x311` (`0x2f0`) | a list of Locations; i32 x, i32 y; the same |
+
+`0x106` carries no waystone: which one is used is up to the server. The last row is wave 105's three modes of
+SelectEndGamePin, `+0x687` to `+0x689` now; none of them runs a map.
+
+**The state behind a pin** is two bits and a flag, and each value has its own picture in EndgameMapPins (`0x1417f7fc0`):
+
+| Value | EndgameMapPins | Traverse (`0x140cc4930`) |
+|---|---|---|
+| 0 | UnavailablePin: a locked node | no |
+| 1 | AvailablePin: a revealed node | yes |
+| 2 | FailedPin | only where the map may be run again (`0x142254150`) |
+| 3 | CompletePin | no |
+| 4 | ActivePin: its map is open | by the value it had |
+
+A few kinds of map (EndgameMaps `+0x7c`) are exceptions. The button is the client's courtesy: the server has to check.
+
+**What the server has to send**, all on the account session's connection (as the Atlas tree's messages). A Location is
+i32 x, i32 y. A block is 16 x 16 of them, named by i16 x, i16 y: the Location over 16, rounded down.
+
+| 1.0 wire (code) | Fields after the route byte | Effect |
+|---|---|---|
+| C→S `0x327` (`0x303`) | u8 n, n × (i16 x, i16 y), little-endian | asks for the blocks in view it does not have |
+| `0x328` (`0x304`) | 3 Locations (the first is the current node), u8, u8 league number, 3 × u32 seed, u8 | the Atlas as a whole |
+| `0x329` (`0x305`) | as `0x328`, then u8 n, n × (u32, i16 x, i16 y, u8, u8, u8 flags and up to three optional parts) | the blocks asked for; without them the panel has no pins |
+| S→C `0x327` (`0x303`) | as C→S | drops these blocks, so that the client asks again |
+| `0x32a` (`0x306`) | u8 n, n × (Location, u8 content or 0xff, u8: bits 0-5 the value above, bit 6 the current node, bit 7), u8 n, n × (Location, u16 stat, i16) | changes single nodes |
+| `0x32c` (`0x308`) | Location, count, that many Locations, its block (as in `0x329`), u8 flags | completes a node (value 3) and reveals the listed ones (value 1) |
+
+So **after a completion** two things are to be refreshed: the node itself, 4 to 3 (or 2 after a failure), and each node
+linked to it that was locked, 0 to 1. `0x32c` does both at once.
+
+**On this server** (`Game_POE2_ENDGAME=1`) the Traverse message is read (`InstanceAtlasPoe2`) and answered with a chat line
+and a log line with the Location. It opens no map and takes no waystone or portal, whatever its numbers are, also when
+they are those of a revealed node of ours. `/atlas run N` stays the way to run a map; it refuses a locked, completed or
+unknown node before it takes the waystone. Tests: `EndgamePoe2TestsAtlasLocations`, with one revealed, one locked and one
+completed node by both ways.
+
+**To connect them**, in this order: lay the server's Atlas out from the client's graph, so that a node has a Location
+(saves keep the seed and ids of today's layout and need a way over); choose the seeds and draw the same maps from them as
+the client; answer `0x327`; then run the node of `0x106` through the same checks as the command and send `0x32c`.
+
+**Unresolved.** How the seeds become maps (`0x14223b2e0`, `0x14223a480` and the block job `0x140d21fd0`), the optional parts
+of a block, the other two Locations of `0x328`, and bit 7 of `0x32a`. What a client shows while no blocks come. `0xa0` has
+another shape than code `0x95`, which the id shifts make of it, so its number in the code is not settled.
 
 ## Wave 86 — the current checkpoint, checkpoint travel, Resurrect at it, and in-area stairs (2026-11-30)
 
@@ -9273,7 +9535,7 @@ in `scripts/re/poe2` still carry the older addresses.
 - **Ogham Manor's stairs.** `lg.ps1 poe2 rooms G1_15 1`: `stairs_down_1.arm` and `stairs_up_1.arm` are both
   `uniqueA1`, `stairs_up_2.arm` and `stairs_down_2.arm` both `uniqueB0`. Their AreaTransition_Animate objects: A (551,
   2553) ↔ (390, 1305), B (1664, 494) ↔ (572, 343). The rule taken: rooms sharing a letter are the two ends of one
-  in-area way. The boss elevator runs client scripts and is left out.
+  in-area way. The boss elevator is clicked, not walked into: "The manor's lift" below.
 - **The checkpoint's footprint.** `CheckpointBase.ot`: `object_size = 2`, `blocking = true`. The server sends the
   checkpoint at the client's own cell; what was wrong is that the server's walk estimate ignored it.
 
@@ -9295,12 +9557,33 @@ in `scripts/re/poe2` still carry the older addresses.
   `Game_POE2_CHECKPOINT_TRAVEL=0` turns the list, the map and the pick off. The Gateway logs
   `0x352 checkpoint list (wire 0x355)` and `0x98 open ui kind 42 (area map, checkpoint travel)`.
   Guesses: standing at a lit checkpoint as the condition (the client has none); the waypoint as destination 0 once
-  activated; the map opened on every click on a checkpoint; boss checkpoints (the flag) are not placed.
+  activated; the map opened on every click on a checkpoint. The boss flag: "Boss checkpoints" below.
 - **Footprint:** the walk estimate treats the cells within 2 of a checkpoint as blocked. On by default;
   `Game_POE2_CHECKPOINT_BLOCK=0` turns it off.
 - **In-area transitions:** the generated level keeps its rooms' unique tags; each paired transition becomes an exit of
   the area itself with `InAreaTarget` = the partner's cell. Walking into one teleports the player to the partner
   (`0x1dd`); it must walk off before any transition is taken again. On by default; `Game_POE2_IN_AREA=0` turns it off.
+- **The manor's lift** (WORLD-12, build 27491293; `Poe2Teleports`, `Program.Poe2Lifts.cs`, `InstanceSessionPoe2.Lifts.cs`).
+  - *The pair.* A room's transition line ends with `transition="teleportN[disabled][-label]"` and leads to the point
+    named `telepadN` in whichever placed room has it. `boss_entry.arm` has "teleport5-Arena" and `telepad6`, `boss.arm`
+    "teleport6-%areaname%" and `telepad5`. The rule also pairs the stairs and the arena ways of G1_6, G1_7 and G1_11;
+    only the lift is served from it.
+  - *The object* is created under its own type (`1_15/Objects/BossElevatorTransitionDown`, `…Up`): AreaTransition kind 1
+    (within the area) with the name shown as variant 0 + u32 ClientStrings row + 1 ("Arena"), or variant 2 + HASH16 for
+    the area's own name; after InteractionAction a StateMachine with no states and no timers.
+  - *InteractionAction's byte must be 1.* Bit 0 lands at the component's `+0x50` (reader `0x1421e18e0`) and the check
+    `0x1421e1be0` refuses the interaction when it is 0: the player is teleported, but does not walk in, the lift stays
+    and the label stays up (live). Everything else is still sent 0.
+  - *The ride.* The click is echoed (`0x1c8`), the player walks to `interaction_distance_override` (5 cells), then
+    `interaction_duration` (4 s) and `teleport_delay` (1.5 s) pass before `0x1dd` to the telepad. A second `0x1c8` on the
+    `…End` object there plays the walk out. The client moves the lift itself.
+  - *Moves and uses during the ride are not answered.* The client asks for them but plays its action on. Answering them
+    left the player below the floor, or in the lift with the server's estimate elsewhere (live).
+  - *The way back is hidden from a lone player, by the client.* `0x141909a20` checks whether every player of the area
+    stands in a sector named `hide_teleports` (name hash `0xb149`); if so, `0x14190a180` hides all its area transitions.
+    `boss.arm` lays that sector over the arena. The same objects are drawn at the top and not in the arena (live). The
+    server creates the lift up all the same; the town portal leads out of the arena. No message that lifts the rule, for
+    example after the fight, was found.
 
 **To check live.**
 1. `Game_POE2_CHECKPOINT_CURRENT=1`, Clearfell: activate two checkpoints; the log shows `0x2f9`, then `0x6b`; the
@@ -9319,6 +9602,44 @@ in `scripts/re/poe2` still carry the older addresses.
 5. Walking past Clearfell's first checkpoint (1037, 534) no longer puts the estimate inside it.
 6. Ogham Manor (G1_15, generated): the four stairs drawn; walking into one puts the player at its partner, and the
    client does not try an area change.
+   Seen on build 27491293 for one staircase, by walking onto it. A direct click on it is not answered (WORLD-05).
+
+### Boss checkpoints (WORLD-04)
+
+Static, on Steam build 27491293 (1.0) and its files; nothing here was seen live.
+
+**Which type it is.** `Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss` (MiscObjects row
+`EndgameBossCheckpoint`). Its `.ot` says so: `BaseEvents { server_only = true  set_boss_checkpoint = true }`, and once lit
+its minimap icon is `BossCheckpointActive`. The client's `BossCheckPointTutorial` waits for an object of that type
+(`0x1410c8d00`). Of the 29 `.ot` files named after checkpoints only `CheckpointEndgameBoss_Conquerors` has the key too, by
+extending it.
+The names do not tell: `CheckpointBoss`, `CheckpointBoss_Rustking` and the like extend the ordinary checkpoint, with its
+icon and without the key.
+
+**Where it stands.** In the endgame maps only, whose other checkpoints are `Checkpoint_Endgame` (row `EndgameCheckpoint`).
+183 of the 189 `Map…` areas generate with seed 1: 134 of them place it, 7 of those more than once, 121 of the 145 in a room
+named for the boss. No campaign area does, so the campaign has no boss checkpoint to show. Neither map type was in
+`server-objects.json`, so the maps had no checkpoints at all.
+
+**Built.**
+- `server_objects.py` writes both types (from the two MiscObjects rows) and `"baseEvents": {"bossCheckpoint": true}` for a
+  type whose `.ot` chain has the key. **Run `install_data.py` again to get them**; with an older file the maps stay without
+  checkpoints.
+- `ServerObjectPoe2.IsBossCheckpoint` carries it to the area map's entry (bit 7 of the number's byte in `0x352`, wire
+  `0x355`). Numbers, lighting, travel and Resurrect are the ordinary checkpoints'. Both types have the live-tested
+  checkpoint's components and states, so their creation data has the same layout.
+- A map's lit checkpoints belong to its instance: a return through a portal finds them lit, a new run starts unlit. They are
+  not saved with the character, so a Gateway restart puts them out. Ours; the campaign's are saved as before.
+- Some checkpoints stand on a wide pedestal that is not walkable (`MapSanctuary`'s boss, all of `MapOrnateChambers`: the
+  nearest ground is 10 cells off). Travel and Resurrect looked no further than 8 cells and then took a cell on the pedestal;
+  they now look as far as the activation reach (12).
+
+**Left as they were.** `CheckpointTutorial` (G1_1), `CheckpointBoss_Rustking` (G1_5) and Acts 4 and 5's `CheckpointBoss` are
+still not checkpoints to the server, though their `.ot` extends `Checkpoint`: they do not light. Counting them would move the
+numbers, and an area's lit checkpoints are saved by number.
+
+**To check live** (`Game_POE2_ENDGAME=1`, a map with a boss): both kinds are drawn; walking up lights them, the boss's with
+its own minimap icon; on the area map its node says "Travel to Boss Checkpoint" and the others do not.
 
 ## Wave 107 — the progression rules checked 1:1: experience, death, resurrect, instance memory (2026-11-30)
 

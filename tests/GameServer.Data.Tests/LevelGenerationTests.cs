@@ -122,6 +122,30 @@ public class LevelGenerationTests
         Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, map.Projectile[(row + 23)..(row + 28)]);
     }
 
+    [Theory]
+    [InlineData("Metadata/Terrain/Doodads/Waypoints/Manor_Waypoint_01.ao", "Metadata/Terrain/Doodads/Waypoints/Manor_Waypoint_01.ao")]
+    [InlineData("", "Metadata/Terrain/Woods/Manor/Interior/Features/Manor_Entrance_01_exact_Waypoint.ao")]
+    public void A_waypoint_a_tile_places_has_its_records_own_model(string ao, string model)
+    {
+        // Ogham Manor's Manor_Entrance_01.tmd (build 27491293): a name, a mesh and an .ao of its own. A record without one
+        // (mudburrow_waypoint_v01_01.tmd) has the virtual .ao of its name.
+        const string tgt = "Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01.tgt";
+        string tmd = $"version 8\r\n57 42 1 625 464.833 9.97616 1.5708 -0 0 0.707107 0.707107 0 1 \"{ao}\" \"Manor_Entrance_01_exact_Waypoint\" " +
+            "\"Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01_exact_Waypoint.fmt\" \"Metadata/MiscellaneousObjects/Waypoint\"\r\n";
+        var files = new TerrainCache(path => path switch
+        {
+            "Art/Models/Terrain/Woods/Tiles/Manor/Feature/Manor_Entrance_01.tmd" => [0xff, 0xfe, .. Encoding.Unicode.GetBytes(tmd)],
+            "Metadata/MiscellaneousObjects/Waypoint.ot" => Encoding.UTF8.GetBytes("version 2\nextends \"nothing\"\nInteractionAction\n{\n\taction_name = \"waypoint\"\n}\n"),
+            _ => null,
+        });
+        var grid = new TileGrid(3, 2);
+        grid.Place(new TileDef("Metadata/Terrain/Woods/Manor/Interior/Features/Manor_Entrance_01.tdt", "", new TileKey { Width = 3, Height = 2 }) { Mesh = tgt }, 0, 0, 0, 0);
+
+        var waypoint = Assert.Single(AreaObjects.Transitions(files, new GenerationResult(grid, new LevelRandom(1), new TopologyInfo("", [], 0), [], [])));
+
+        Assert.Equal(("Metadata/MiscellaneousObjects/Waypoint", model, 57, 42), (waypoint.Type, waypoint.Model, waypoint.X, waypoint.Y));
+    }
+
     [Fact]
     public void WalkHullBlocksBothPoe2Layers()
     {

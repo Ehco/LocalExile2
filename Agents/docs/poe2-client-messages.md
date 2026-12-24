@@ -42,7 +42,7 @@ sizes paired in order with this page's. "Supported" are the ids the server sends
 
 - The passive tree's apply loop on 1.0 (`0x140afc2b0`) sends wire `0x4b` / `0x4c` and `0x391` / `0x392`, the same two modes
   as `0x46` / `0x47` and `0x361` / `0x362` before.
-- The old map read `0x391` (choose, 7 bytes) as `0x362` (confirm, 5 bytes), did not frame `0x38f`, `0x392` and `0x39f`, and
+- The old map read `0x391` (allocate, 7 bytes) as `0x362` (refund, 5 bytes), did not frame `0x38f`, `0x392` and `0x39f`, and
   sent the mystery box's prize as `0x25e`, which the client only sends.
 - An uncertain id keeps the shift of the range below it. Pin it before using it.
 
@@ -146,11 +146,12 @@ code ID because its wire ID already means something else on the older client.
 | `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32 socket, u8 inherent skill, u16 | `0x1421230c0` (+1) |  | 18 bytes. On 1.0 (wire `0x3e`), put a held jewel or support into an empty socket. Legacy socket clicks and the grid fallback use pickup. In both layouts, the third byte from the end selects the host's own sockets (`0xff`) or an inherent skill (Echo's Reflection is `0`). |
 | `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2; byte 5 the weapon set (0 the main tree, 1 / 2 set I / II), byte 8 an override node (wave 101) | `0x1409a5390` | 2 | Handled (wave 28; the weapon set with `Game_POE2_PASSIVE_RULES=1`, wave 101) |
 | `0x3e` | `0x3e` | RefundPassive | see InstancePassivesPoe2; the last byte is the override flag, no weapon set byte (wave 101) | `0x1409a5390` |  | Handled (wave 28) |
-| `0x40` | `0x40` | - | writer: `2 1 1` | `0x1421221a0` |  | Not handled (catalogued, not seen live) |
-| `0x41` | `0x41` | AscendancyChoice | u8 route, u8 the Ascendancy row (row pointer / 165; by the string "AscendancyChoiceResponse", class `0x14339fd58`); a row with a BaseAscendancy goes another way (`0x1421221a0`) | `0x140d0bfd0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` (wave 101, not seen live) |
-| `0x46` | `0x46` | ChoosePassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, sent to the `[+0x1b0]` connection (route `+0x3a54`), not the character tree (wave 101) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
-| `0x47` | `0x47` | ConfirmPassive | u8 route, u16 BE node; mode 1 as `0x46` (wave 101) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
-| `0x48` | `0x48` | RefundAllPassives | u8 route | `0x1409d3ac0` |  | Handled (wave 28) |
+| `0x3f` | `0x3f` | RefundAllPassives | u8 route; the character's reset, found on 1.0 only (wire `0x44`, `0x1424f7f10`; class `0x143a866b0`, as `0x48`), its code id from the shift (BUILD-07) | - |  | Handled (wave 28, as `0x48`) |
+| `0x40` | `0x40` | FirstAscendancyChoice | `0x41`'s fields and class. On 1.0 (wire `0x45`, `0x1424f7f80`) the choice of a character without an ascendancy, and of any row with a BaseAscendancy | `0x1421221a0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` once a trial has earned it (not seen live) |
+| `0x41` | `0x41` | AscendancyChoice | u8 route, u8 the Ascendancy row (row pointer / 165; by the string "AscendancyChoiceResponse", class `0x14339fd58`); on 1.0 (wire `0x46`, `0x140ea8200`) only to change an ascendancy, the first choice and a row with a BaseAscendancy being `0x40` | `0x140d0bfd0` |  | Framed at 4 bytes; handled with `Game_POE2_ASCENDANCY=1` when a change is allowed and paid for (wave 101, not seen live) |
+| `0x46` | `0x46` | AllocateAtlasPassive | u8 route, u16 BE node, u16 BE chosen option or 0; the apply loop's mode 1, the Atlas tree, sent to the `[+0x1b0]` connection (route `+0x3a54`) (BUILD-07) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
+| `0x47` | `0x47` | RefundAtlasPassive | u8 route, u16 BE node; mode 1 as `0x46`, a refund (BUILD-07) | `0x1409a5390` (+1) |  | Read and logged (wave 101) |
+| `0x48` | `0x48` | ResetAtlasPassives | u8 route; on 1.0 (wire `0x4d`, `0x140b58400`) sent to the `[+0x1b0]` connection from the Atlas tab. Until BUILD-07 taken for the character's, `0x3f` | `0x1409d3ac0` |  | Read and logged (BUILD-07) |
 | `0x4b` | `0x4b` | - | writer: `2 1 2` | `0x140c4a350` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x4c` | `0x4c` | - | writer: `2 1 1` | `0x140c16150` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x55` | `0x55` | - | writer (slot 1 `0x141f57aa0`): `2 1 c142cc9f00 4 4 c142cc9f00 1 1 1` | `0x14211ec70` |  | Not handled (catalogued, not seen live) |
@@ -241,7 +242,7 @@ code ID because its wire ID already means something else on the older client.
 | `0xf2` | `0xf2` | - | writer: `2 1 1 2` | `0x1402ac600` |  | Not handled (catalogued, not seen live) |
 | `0xf3` | `0xf3` | - | writer: `2 1 1 c141d08330` | `0x142103110` |  | Not handled (catalogued, not seen live) |
 | `0xf4` | `0xf4` | - | writer: `2 1 1 2 1 1 1 c140140ee0 c140152c00 c141046060 c140152c00 c140191210 c141046060 c140152c00 c140140ec0 c14010c060 c142c26cc0` | `0x1402a0750` (+1) |  | Not handled (catalogued, not seen live) |
-| `0xf8` | `0xf8` | - | writer: `2 1 4 4` | `0x140c07300` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xf8` | `0xf8` | AtlasTraverse | u8 route, i32 x, i32 y: a node's Location (the Traverse button of the Atlas panel's popup; 1.0 wire `0x106`) | `0x140c07300` (+1) |  | Refused (WORLD-10: read with Game_POE2_ENDGAME=1, a chat line, nothing opened or spent) |
 | `0xf9` | `0xf9` | - | writer: `2 1 1` | `0x1404ef5b0` |  | Not handled (catalogued, not seen live) |
 | `0xfa` | `0xfa` | - | writer: `2 1 4 4` | `0x140642760` |  | Not handled (catalogued, not seen live) |
 | `0xfb` | `0xfb` | - | writer: `2 1 1` | `0x140628170` (+2) |  | Not handled (catalogued, not seen live) |
@@ -299,7 +300,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x17e` | `0x17e` | - | writer: `2 1` | `0x1404fc3d0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x188` | `0x188` | - | writer: `2 1` | `0x14051d590` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x18a` | `0x18a` | - | writer: `2 1` | `0x14051e130` |  | Not handled (catalogued, not seen live) |
-| `0x18d` | `0x18d` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`) | `0x140b96790` |  | Not handled (wave 105) |
+| `0x18d` | `0x18d` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`: the maps of a Ritual) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x190` | `0x190` | - | writer: `2 1` | `0x140e6a520` |  | Not handled (catalogued, not seen live) |
 | `0x194` | `0x194` | - | writer: `2 1` | `0x14062dd25` |  | Not handled (catalogued, not seen live) |
 | `0x198` | `0x198` | - | writer: `2 1 c141d08330 4 1` | `0x142125070` |  | Not handled (catalogued, not seen live) |
@@ -385,10 +386,10 @@ code ID because its wire ID already means something else on the older client.
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2`: a string, a u32 and two u16 row indices (75- and 31-byte rows), to the `[+0x1b0]` connection; likely the build planner (wave 101) | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
-| `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`, sent on another connection) | `0x140b96790` |  | Not handled (wave 105) |
+| `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`: the Archon of Corruption's map, sent on the account session's connection) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x2f1` | `0x2f1` | - | writer: `2 1 4` | `0x140d02b20` |  | Not handled (catalogued, not seen live) |
 | `0x2fe` | `0x301` | - | writer: `2 1 c141d08330 1 1` | `0x14211cc30` |  | Not handled (catalogued, not seen live) |
-| `0x303` | `0x306` | - | writer (slot 1 `0x141f55b40`): u8 route, u8, then a u16-counted blob | `0x142108110` |  | Not handled (catalogued, not seen live) |
+| `0x303` | `0x306` | AtlasBlocksRequest | writer (slot 1 `0x141f55b40`): u8 route, u8, then a u16-counted blob. On 1.0 (wire `0x327`, writer `0x14216df70`) u8 route, u8 n, n × (i16 x, i16 y, raw): the Atlas blocks to send, on the account session's connection | `0x142108110` |  | Not handled (WORLD-10: decoded statically, not framed) |
 | `0x310` | `0x313` | - | writer (slot 1 `0x141f58320`): `2 1 2 2 ?` | `0x14215c790` |  | Not handled (catalogued, not seen live) |
 | `0x31a` | `0x31d` | - | writer: `2 1 4 1` | `0x140a6f0c0` |  | Not handled (catalogued, not seen live) |
 | `0x31c` | `0x31f` | CrossplaySetting | u8 route, u8 allowed (option "crossplay_disabled", negated) | `0x14101c320` |  | Ignored (wave 87) |
@@ -411,10 +412,10 @@ code ID because its wire ID already means something else on the older client.
 | `0x35b` | `0x35e` | EndgameBlockAction | u8 route, u64 0, u8 index (WorldMapEndgamePage::CreateBlockUIElements lambda_10 `0x140bf9340`; 0x10 without a choice) | `0x140bf9362` (+3) |  | Not handled (wave 105) |
 | `0x35f` | `0x362` | ShopEventLog | u8 route, u16 BE n, n event bytes (the shop's buttons append one byte each; event `0x28` sends; writer slot 1 `0x141f56bd0`) | `0x1406f57b0` | 3 | Ignored (wave 108: framed; the builder waits for nothing) |
 | `0x360` | `0x363` | - | no C→S builder on this build (wave 93) | - |  | Not framed |
-| `0x361` | `0x364` | ChoosePassiveAlt | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
-| `0x362` | `0x365` | ConfirmPassiveAlt | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x361` | `0x364` | AllocateGenesisPassive | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, the Genesis Tree, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
+| `0x362` | `0x365` | RefundGenesisPassive | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2, a refund) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
+| `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`: Delirium's map) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench; writer `0x1415ecae0`) | `0x140de114b` |  | Framed at 4 bytes; handled with `Game_POE2_BENCHES=1` (wave 106; `CloseUiId` is code `0x36e`) |
 | `0xfe01` | `0xb6` | RewardPick (1.0 only) | Buy placement layout with a compact final field | Renly, PR #8 | 16 bytes | Claim an open quest reward only. Ignore stale picks. |
@@ -434,7 +435,8 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x24`, `0x5a`, `0x6b`, `0x6d`, `0x98`, `0xff`, `0x141`, `0x14a`, `0x229`, `0x239`, `0x242`, `0x2db`, `0x2f4` | same, `0x2f1` | fixed shapes | reads match |
 | `0xe8` | same | `0x141f4ea90` → `0x141f5be10`: u8 route, u8 kind, u16 BE tab, u32 BE inventory (stash manager pre-filter `0x1420fd9b0` case `0x1420fda20`: PoE1's tab loaded `0xc8`) | match; sent for a sub-stash record's request ("Special stash tabs") |
 | `0xdf` | same | `0x140ca8880` → `0x1425bb0f0`: flags bit 3 adds a raw u64 (the sub-stash key, inventory +0x158), bit 4 four u32 | match (key sent for sub-stash inventories) |
-| `0x166`–`0x16c` | same | details `0x141f44b60` (3 wstr, u64, u16), member (wstr, u64, u8, u8) | match (never live) |
+| `0x166`–`0x16c` | same | details `0x141f44b60` (3 wstr, u64, u16), member (wstr, u64, u8, u8) | match; `0x168` and `0x16c` live on 1.0 (PORTING-POE2.md, wave 60) |
+| `0xd3` (1.0) | `0xc6` | `0x14253fc50` in build 27491293: the area's player list, where the client finds its own account name (layout: PORTING-POE2.md, wave 60) | match; live on 1.0, sent with guilds on |
 | `0x64`, `0x1c8`, `0x1cd`, `0x1cf`, `0x1d3`, `0x1d5`, `0x1dd`, `0x1e0`, `0x1fc`, `0x1fe`, `0xa3` | same | world readers | match |
 | `0x1eb` / `0x1ec` | same | `0x141f7a960` / `0x141f7af10` | flag order 0, 1, 7, 2, 3, 4, 5 matches; the trailing u32 list is the row's Implementation data, which the client indexes without a bound check (ContagionDebuff reads 8: an empty list crashed the client). `0x1ec` is the Buffs component's removal (`0x141dc2990` case `0x141dc2a8e`), an unknown instance is ignored. PORTING-POE2.md "Contagion crash" |
 | `0x327` | `0x324` | `0x141f79f90`: u8, 3 × (u8, u8, wstr) | match |
@@ -445,6 +447,7 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x2ba` | same | `0x141f5a780` (world, class 0x68, vtable `0x143522a78`; handler `0x142143b00` case `0x1421444fb` → `0x141d885f0`): object header (unused by the case), u8 target kind (1: compact unsigned entity id; 3, 4, 8, 9 other forms), u32 BE Function name hash (`0x14010bf70`: MurmurHash2 over UTF-16LE), u8 argument mask (arg1…arg8), per set bit u8 count, u8 type (1: count × u32 BE entity ids; 0xb: count × i32 BE; other types by `0x1434fc7a0`) | added: a client Function's call, the server's `CallOnClient` (poe2-npcs.md, "The server's call of a client Function"); not seen live |
 | `0x304` | `0x301` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; 1 (read by `0x141e8d110` itself) is count × u32 LE entity ids, an id the client does not have yet resolved when its object arrives (`0x141e81850`); count 0 removes the variable) | added: an object's GEAL variables (`this.x`, and an unprefixed name: lookup `0x142202c80`); integers for Count Geonor's rolls, an object for the fallen Hooded One's `controller` (2026-12-04); not seen live |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
+| `0x146` (1.0) | `0x134` | `0x142545cc0` (1.0, class `0x143ac7148`, writer `0x14216ac20`, dispatcher case `0x14250bec8`): u8 route, u8 (session `+0x2305`), u32 (`+0x2970`; a callback instead once in the world), u8 MiniQuestStates row (`+0x2328`), the scene a town takes at its next quest flag change; the one it is entered in is `0x1e`'s byte after the level (`+0x29`) | added with the caravan's side ramp (PORTING-POE2.md wave 99): sent before the local player, with the first two fields at their initial 0 because their meaning was not found; accepted live, where it does not lower the ramp on entering |
 
 `0x2f4` / `0x2f5` (wire `0x2f7` / `0x2f8`, the lockstep frames): `0x2f5` sets world `+0x124` when it is read (intake
 `0x1421439a0` → world vtable `+0x178` = `0x140b2afc0`); each `0x2f4` queues a frame with the `+0x124` of that moment, so
@@ -642,27 +645,24 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
 
 ## Open points
 
-- **The passive tree's second Choose and Confirm** (settled statically in wave 93).
-  - The tree screen's apply loop `0x1409a5390` sends wire `0x364` with the class of `0x46` (vtable `0x1434fc540`,
-    7 bytes) and wire `0x365` with the class of `0x47` (vtable `0x1434fb5e8`, 5 bytes), to the instance with the route
-    byte `+0x181`.
-  - They are code `0x361` / `0x362` (`InstancePassivesPoe2.ChooseAltId` / `ConfirmAltId`), now framed at 7 and 5
-    bytes. Wire `0x363` has no C→S builder.
-  - Wave 101: the two u16 are the node and its chosen option (or 0), as in `0x46`. Still to see live: which tree
-    screen is mode 2, and mode 1 (`0x46` / `0x47` on the `[+0x1b0]` connection); the ascendancy selector's opening
-    message for `0x41`.
+- **The Atlas and Genesis trees' requests** (`0x46`–`0x48`, `0x361` / `0x362`; mapped statically in BUILD-07,
+  PORTING-POE2.md). Still to see live: any of them, and what the server answers. The ascendancy selector's opening
+  message for `0x41` is open too.
 - **The leave report (`0x355`).** Framed whole since wave 108 (u16 n, then u16 6 and 0x360 bytes); its contents are
   not read. Read struct `0x1411ece60` to learn what it carries; its size suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind
   `Game_POE2_LATER_ACTS=1` and never seen live. The server answers with `0x2f1` at once; the client may expect its
   caravan's 5 s travel to play first. Whether the client has the CaravanTravel plugin (and sends `0x143`) or sends a
-  plain `0x5b` from the pin is also to see.
+  plain `0x5b` from the pin is also to see. On 1.0 (StopCaravanTown `0x141815a90`) the client reads the stop from the
+  quest flags `Act2CaravanLocation0`–`3` while `CaravanStopping` is set, and shows that stop's doors at both ramps. Its
+  listener for these flags (`0x1418158e0`) may answer with `0x143` (wire `0x155`), which this server takes as a travel:
+  the server sets none of them until that was seen live.
 - **The quest reward window's pick (wave 102).** On 1.0, Renly's window opens with server wire `0xb5`
   (code `0xa8`). The client returns wire `0xb6` for placement. The server measures the same body as a buy
   (`0xb8`), checks the open offer and ignores a stale pick. See [PR #8](https://github.com/Ehco/LocalExile2/pull/8).
   Confirm the older `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
-- **The Atlas panel (wave 105).** `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded statically and not
-  framed; which UI action sets each of SelectEndGamePin's modes, the S→C endgame state and the device's activation
-  message are not found.
+- **The Atlas panel (wave 105, WORLD-10).** `0xa0`, `0x18d`, `0x2f0`, `0x303`, `0x35b` and `0x365` are decoded statically
+  and not framed. `0xf8` runs a node's map and is refused: the Location it names is no node of the server's Atlas. The
+  Locations, the S→C state and what is missing are in PORTING-POE2.md, "The Atlas panel's Locations".
 - **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping
   the order needs a field in the account's stash save.

@@ -126,13 +126,14 @@ public static class Poe2QuestObjects
 
     /// <summary>The server objects' types with the quest objects' added (the server-objects table wins on a clash). The
     /// camp's bench, which quest-objects.json also holds, is left out: <see cref="Poe2Benches"/> serves it with its
-    /// helpers, its transition and its window, only with Game_POE2_BENCHES=1, so one switch decides it.</summary>
+    /// helpers, its transition and its window, only with Game_POE2_BENCHES=1, so one switch decides it. So are the types the
+    /// client makes itself (<see cref="Poe2ServerObjects.ObjectType.ClientMade"/>), which must never be sent.</summary>
     public static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Merge(IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types,
         IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> quest)
     {
         var merged = new Dictionary<string, Poe2ServerObjects.ObjectType>(StringComparer.OrdinalIgnoreCase);
         foreach (var (k, v) in quest)
-            if (!Poe2Benches.Types.Any(b => string.Equals(b.Id, k, StringComparison.OrdinalIgnoreCase))) merged[k] = v;
+            if (!v.ClientMade && !Poe2Benches.Types.Any(b => string.Equals(b.Id, k, StringComparison.OrdinalIgnoreCase))) merged[k] = v;
         foreach (var (k, v) in types) merged[k] = v;
         return merged;
     }
@@ -154,6 +155,9 @@ public static class Poe2QuestObjects
             [SummonFinnHuntingGrounds] = [("activated", 1, FinnHuntingGroundsSummoned)],
             // The boss altar is cleansed with the King's death (QuestStates 93/94): the point by it shows then.
             [SummonFinnBoss] = [("visible", 1, FreythornBossDefeated)],
+            [Poe2LaterQuests.Goddesses[0]] = [("burned", 1, Poe2LaterQuests.GoddessBurned)],
+            [Poe2LaterQuests.Goddesses[1]] = [("burned", 1, Poe2LaterQuests.GoddessBurned)],
+            [Poe2LaterQuests.Goddesses[2]] = [("burned", 1, Poe2LaterQuests.GoddessBurned)],
         };
 
     /// <summary>A summon point's ally: the NPC type the point brings (its .ot's Preload preload_object), the state that
@@ -234,6 +238,8 @@ public static class Poe2QuestObjects
     public static readonly IReadOnlyDictionary<string, string[]> GoneFlags = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
         [FinnHuntingGrounds] = ["FinnHuntingGroundIntroduced", "FinnHuntingGroundsQuestSummonIfHaveQuestSeen"],
+        // Used once: its .ot has no event that would hide it, so the click removes it.
+        [Poe2LaterQuests.GoddessBurn] = [Poe2LaterQuests.GoddessBurned],
     };
 
     /// <summary>The allies of the area's summon points, each at its point's cell and angle (Finn and Una step out of the
@@ -266,6 +272,8 @@ public static class Poe2QuestObjects
         [SummonAllyGrimTangle] = new(["UnaHoodedOneInjuredGoToGrimTangle"], ["UnaGrimTangleSummonAllySummoned"], ["UnaGrimTangleSummonAllySummoned"]),
         // No required flag: the point shows (visible 1) until TreeOfSoulsMentorReleased.
         [SummonAllyTree] = new([], [UnaTreeSummoned, "TreeOfSoulsMentorReleased"], [UnaTreeSummoned]),
+        // Only with the later acts (InstanceSessionPoe2.LaterQuests.cs IgniteGoddess).
+        [Poe2LaterQuests.GoddessBurn] = new([Poe2LaterQuests.GoddessPlea], [Poe2LaterQuests.GoddessBurned], [Poe2LaterQuests.GoddessBurned]),
     };
 
     /// <summary>The objects the server creates only once the character has a flag (an ally summoned by a click), by type:

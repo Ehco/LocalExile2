@@ -188,6 +188,23 @@ cell. Switching to direction input keeps the position reached during the click.
 The existing direction controls remain available. The packed slot value uses 0xff2909
 for Move so its wire id 0x20002909 fits the existing 24-bit skill field.
 
+## A held stack across a reconnect
+
+Checked live on 2026-12-24: the Steam client, build 27491293, against `main` at `d48fa20f`, a disposable character whose
+save held 7 Orbs of Transmutation in the first stash tab and full stacks of 40 Scrolls of Wisdom in the bag. Each reconnect
+is "Exit to character selection" and Play. The numbers are the same on the client and in the save.
+
+| Step | 60 cells full | One cell free |
+|---|---|---|
+| Before | stash 7, bag 2400 | stash 7, bag 2360 |
+| Orbs picked up from the stash | cursor 7, bag 2400 | cursor 7, bag 2360 |
+| First reconnect | cursor 7, bag 2400 | the 7 orbs in the free cell, bag 2360 |
+| Put back into the stash | stash 7 | stash 7 |
+| Second reconnect | stash 7, once; bag 2400 | stash 7, once; bag 2360, the cell free again |
+
+A click on the ground with the stack held does not drop it in the camp. The client asks whether to keep or destroy it.
+The save lists an orb stack that came back into the bag as held until the next move of an item.
+
 ## Start at the Riverbank
 
 Use the generated 1.0 data, a matching Bundles2 directory and the Node decoder. Set
@@ -249,21 +266,84 @@ walked to Clearfell, defeated a level-two monster in five attacks, collected fou
 to camp with 18 XP. The simulated character finished the fight with 86 of 100 life. The default monster filter
 skipped the Rotten Wolf variant with a Preload component. This run produced 99 monsters from 133 pack members.
 
+`RealWorldPoe2TestsPacks` makes monsters of the same pack members with the scripted bosses off and on (build 27491293,
+area seed 1, pack seed 100). `Game_POE2_BOSSES=1` also lets a monster have a Preload component. Without it, every such
+member is skipped. Nothing else is, and with it no member is.
+
+| Area | Members | Off | On | Packs short / empty | Skipped varieties (index of Preload, StateMachine, Transitionable) |
+|---|---|---|---|---|---|
+| G1_2 | 134 | 100 | 134 | 12 / 12 of 40 | RottenWolf1_ (12, none, none) |
+| G1_6 | 181 | 168 | 181 | 3 / 0 of 26 | FungalWolf1_ (12, none, none) |
+| G1_12 | 224 | 192 | 224 | 12 / 0 of 29 | PictMaleAxe (14, 12, 13), PictMaleAxeShield and PictMaleAxeAxe (13, none, 12), PictMaleAxeDagger (12, none, 13) |
+| G1_13_1 | 278 | 202 | 278 | 17 / 0 of 40 | InfectedMercenaryCrossbow (14, 12, 13) |
+| G1_13_2 | 154 | 142 | 154 | 10 / 1 of 40 | InfectedMercenaryCrossbowIncin (14, 12, 13) |
+| G1_14 | 184 | 171 | 184 | 5 / 0 of 40 | InfectedMercenaryCrossbow (14, 12, 13) |
+
+The other Act 1 areas with packs have no such variety. The index was read in the live 1.0 client from a boss (the
+Devourer), not from a pack monster. Check one of these live before accepting Preload without the switch.
+
 A second route in the same file goes from camp through Clearfell to the Grelwood (G1_4) and back, with wild areas from seeds
 1, 2 and 1234567890. It checks the exits against the level graph, the way to every NPC and waypoint except wall notices, the talk with Una at
 the Tree of Souls, and the layout, items, gold and experience on the way back after another seed was generated. Only one
 Clearfell monster is placed. A failure names the area and seed. [Some other seeds](re/011-level-generation.md#seeds-that-stop-the-generator) cannot be generated yet.
 
 These are server checks. Separate live checks on Steam build 27491293 covered login, the character list,
-Clearfell Encampment, movement and sword combat.
-The full route and quest progression still need live verification.
+Clearfell Encampment, movement and sword combat. Quest progression past Renly still needs live verification.
+
+### Live Clearfell route
+
+Played on 2026-12-24 with the Steam client, build 27491293, against `main` at `d48fa20f`: seed 1, default switches,
+loopback, a disposable Witch. She was level 1 for Renly and the first fight. After that her save was set to level 6, then 12.
+
+| Step | Client | Save |
+|---|---|---|
+| Renly | dialogue, reward taken, quest complete | flags and reward kept after a server restart |
+| Camp to Clearfell | arrives at (993, 482) every time | unchanged |
+| Two Drowned at level 1 | both die, the bar moves | 0 to 36 experience, written at once |
+| Two gold drops picked up | 3 and 4 gold | 0, 3, 7 gold, each at its click |
+| Clearfell to camp | arrives at (445, 276) every time | 7 gold, 117515 experience, same items |
+| Exit to character selection holding 7 orbs, bag empty | the 7 orbs are in the bag | 7, once |
+| The same with 60 full cells, orbs from the stash | the 7 orbs stay on the cursor | 7 held, 2400 scrolls, 7 gold |
+| Both exits with the orbs held and the bag full | still held | the same |
+
+The tile hashes of client and server agree in both areas (892597717 and 13315637). Dying in Clearfell offers the
+checkpoint and puts her there. Nothing was lost, doubled or blocked.
+
+**Contagion closes this client on `main`.** The uncut gem from Renly can become it. Cast it on a pack in Clearfell: the server sends the debuff (`0x1eb`, row 497) with an empty implementation list and the client is gone within
+four seconds, twice out of two. The generated buff table has no list lengths on 1.0, so nothing holds the debuff back.
+With the measured lengths of [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02) it is not sent, and the same cast
+killed its targets while the client kept running. The route above used Chaos Bolt.
+
+### Ogham Manor stairs (WORLD-05)
+
+`InAreaStairsPoe2Tests.Each_manor_stair_lands_once_and_rearms_after_walking_away` drives two
+synthetic stair pairs in both directions. Each run walks onto the trigger, sends a ground move,
+blocks the destination cell, or redirects a pending chest interaction with a ground move.
+The test ticks for 2.5 seconds per leg, checks the arrival and stays in the same session.
+It then moves 14 cells away and approaches the landing again to take the stairs back.
+
+A separate 1.0 server run replayed the seed 1 G1_15 layout with local terrain. The upstream
+layout yielded the two pairs below. Each row passed all four scenarios. The blocked case
+removes just the destination cell from the walkable grid.
+
+| From | Normal landing | Landing with the destination blocked |
+|---|---|---|
+| (551,2553) | (390,1305) | (390,1304) |
+| (390,1305) | (551,2553) | (551,2552) |
+| (1664,494) | (572,343) | (572,342) |
+| (572,343) | (1664,494) | (1664,493) |
+
+All 16 runs produced one arrival on each leg, no immediate return and no abandoned chest open.
+Direct clicks on the stair object remain unverified. On a live 1.0 client, compare walking
+onto the trigger with clicking the object from outside its reach. Record build, seed, direction,
+landing and return after leaving the trigger. Repeat with a blocked landing and a pending interaction.
 
 ## Before a playable release
 
-1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
-   Test a full backpack and a held stack across reconnects.
+1. Repeat the [live Clearfell route](#live-clearfell-route) on the target build if it is not 27491293.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The 1.0 profile suppresses the old variable
-   message for scripted events and links between quest objects. The Fallen Hooded One sequence needs a live check.
+   message for scripted events and links between quest objects. The Fallen Hooded One sequence works
+   [without that link](poe2-npcs.md#the-release-on-the-10-client).
    The buff implementation list is empty upstream, so implementation-specific counts still need confirmation.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.

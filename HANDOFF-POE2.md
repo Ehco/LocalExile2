@@ -44,7 +44,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_CHARMS` | off | `1` lets charms trigger (kill charges for charms come either way) | 95 |
 | `Game_POE2_FLASK_BUFF` | off | `1` also sends the `flask_effect_life` / `flask_effect_mana` buff on a flask use | 95 |
 | `Game_POE2_TOWN_REFILL` | off | `1` keeps life, mana, energy shield and the flasks full in a town every tick (the behaviour before the healing well); off, the well does it (ClientStrings 7528, 888, 889) | healing well |
-| `Game_POE2_CONTAGION_DEBUFF` | off | `1` sends Contagion's debuff (`0x1eb` row 499) with the 8 implementation values its client object reads; off, no buff whose implementation reads that list is sent (the empty list crashed the client) | Contagion crash |
+| `Game_POE2_CONTAGION_DEBUFF` | off | `1` sends Contagion's debuff (`0x1eb` row 499) with the 8 implementation values its client object reads; off, no buff whose implementation reads that list is sent (the empty list crashed the client) | Contagion crash, Buff list lengths on 1.0 |
 | `Game_POE2_MONSTER_SKILLS` | off | `1` gives regular monsters their whole skill set and the skill AI | 96 |
 | `Game_POE2_MONSTER_DEATH_ACTIONS` | off | `1` also sends a dead monster's `0x1c8` with its death skill | 96 |
 | `Game_POE2_QUEST_TRAVEL` | off | `1` lets the Hooded One's "Travel East" travel to G2_1 (served only with `Game_POE2_LATER_ACTS=1`) | 97 |
@@ -53,13 +53,13 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_MONSTER_MODS` | off | `1` rolls the allied auras, grounds on death and trails, and sends the magic / rare glow and a rare's size | 98 |
 | `Game_POE2_LATER_OBJECTS` | `live` | which later object types are sent (with `Game_POE2_LATER_ACTS=1`): `live` only the 71 of 161 whose blob layout an Act 1 type showed live, `all` every type that can be written, `0` none | 99 |
 | `Game_POE2_PASSIVE_RULES` | off | `1` allocates weapon set nodes and checks the client's point counts and connections on allocation and refund; stats of a set not in use go out as 0 | 101 |
-| `Game_POE2_ASCENDANCY` | off | `1` handles the ascendancy choice (`0x41`, `/ascendancy`), the class byte's ascendancy bits, the ascendancy points in `0x3a` and ascendancy nodes | 101 |
+| `Game_POE2_ASCENDANCY` | off | `1` handles the ascendancy choice once it is earned (`0x40`, a change `0x41`) and `/ascendancy`, the class byte's ascendancy bits, the ascendancy points in `0x3a` and ascendancy nodes | 101 |
 | `Game_POE2_PASSIVE_DAMAGE` | off | `1` adds the passives' increased damage to the player's hits | 101 |
-| `Game_POE2_QUEST_OBJECTS` | off | `1` serves Act 1's quest objects (the obelisks, the rune stakes, the summon point and Una, Leitis; `quest-objects.json`), the Lute Box and the Blacksmith's Chest (even without `Game_POE2_CHESTS`), the memorial gate's trigger, and Renly's tools hand-in; the camp's bench stays `Game_POE2_BENCHES`' | 102 |
+| `Game_POE2_QUEST_OBJECTS` | off | `1` serves Act 1's quest objects (the obelisks, the rune stakes, the summon point and Una, Leitis; `quest-objects.json`), the Lute Box and the Blacksmith's Chest (even without `Game_POE2_CHESTS`), the memorial gate's trigger, and Renly's tools hand-in; the camp's bench stays `Game_POE2_BENCHES`'; with `Game_POE2_LATER_ACTS=1` also Act 2's "Ignite the Goddess" | 102 |
 | `Game_POE2_REWARD_WINDOW` | on | the reward window (`0xa8`) for every offer that is not the direct hand-over of one quest item (2026-12-01; wave 102 had it off and only for several items); `0` gives the first item at once | 102 |
 | `Game_POE2_OPEN_SCREENS` | off | `1` runs an NPC script's SendOpenScreen (`0x98`: the respec tree `0x41`, the currency exchange `0x44`) | 102 |
 | `Game_POE2_QUEST_KILLS` | off | `1` (with `Game_POE2_BOSSES` off) sets an Act 1 boss's seen and kill flags and drops its quest item when the player reaches its spot | 102 |
-| `Game_POE2_QUEST_BLOCKERS` | on | the quest blockers (the Grim Tangle's roots, the memorial gate, the Cemetery arena's exit gate; from `quest-objects.json`, so with `Game_POE2_QUEST_OBJECTS=1`) are sent and stop the walk estimate until their flag; one whose flag this server cannot set is left out; `0` sends none ([poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)) | 2026-12-04 |
+| `Game_POE2_QUEST_BLOCKERS` | on | the quest blockers (the Grim Tangle's roots, the memorial gate, the Cemetery arena's exit gate; from `quest-objects.json`, so with `Game_POE2_QUEST_OBJECTS=1`) are sent and stop the walk estimate until their flag; one whose flag this server cannot set is left out; with `Game_POE2_LATER_ACTS=1` also the Act 2 caravan's side ramp, which the client blocks itself (held, never sent); `0` sends and holds none ([poe2-quests-act1-2.md](Agents/docs/poe2-quests-act1-2.md)) | 2026-12-04 |
 | `Game_POE2_MENTOR_CONTROLLER` | on | the fallen Hooded One's HoodedMentorController is placed by him and linked (`0x304`, object values); `0` leaves it out | 2026-12-04 |
 | `Game_POE2_INTERACTION_START` | on | a dialogue with Lachlann or Shambrin opens with their `*_interaction_start` client Function (`0x2ba`); `0` does not call it | 2026-12-04 |
 | `Game_POE2_COMBAT_RULES` | off | `1` turns on PoE2's hit and defence rules (accuracy, crits, armour, evasion, block, resistances with act penalties, penetration, regeneration, leech over time) | 104 |
@@ -101,8 +101,9 @@ objects`).
 
 **Chat commands for testing** (type them in the chat box, Enter):
 - `/ascendancy [name | 1-3]` (wave 101, `Game_POE2_ASCENDANCY=1`): lists the class's ascendancies and the points, or
-  sets one (no server message opens the trials' selector window). Ascendancy points come from
-  `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
+  sets one, without the trial, the flag and the gold the window's own choice needs (no server message opens that
+  window). Ascendancy points come from `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`; `CanRespecAscendancy`
+  there allows a change.
 - `/atlas` (wave 105, `Game_POE2_ENDGAME=1`): shows the Atlas; `/atlas hub` travels to The Ziggurat Refuge once unlocked
   (or with `Game_POE2_ENDGAME_OPEN=1`); `/atlas run N` (in the hub) spends the first waystone of the main inventory on
   node N's map; `/atlas enter` goes back into the open map while it has portals.
@@ -130,7 +131,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   skips them although Monster.ot sets `blocking` (`poe2-move-path.js` logs each re-path; the leads are in the section);
   the Gateway's CPU with 20+ chasing monsters.
 - Wave 86: the lit current checkpoint (`Game_POE2_CHECKPOINT_CURRENT=1`); travel on the area map (a click on a lit
-  checkpoint opens it, a node picked sends wire `0x356`); Resurrect after a travel; Ogham Manor's stairs.
+  checkpoint opens it, a node picked sends wire `0x356`); Resurrect after a travel; Ogham Manor's stairs. In an endgame
+  map, the boss's checkpoint: its minimap icon and "Travel to Boss Checkpoint" on the area map.
 - Wave 87: Exit to Character Selection; no "not framed" lines on entering; the sprint option; flasks in town; any
   "client error report"; the passive tree's alternative Choose / Confirm ids.
 - Wave 88: seed-1 traces of the later acts against the generator (`Game_POE2_TOUR`, `lg.ps1 poe2 diff`).
@@ -152,7 +154,7 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   the client's primed thresholds (10/30/40/50 %) are what the code's 40/50/60/70 % should be. With
   `Game_POE2_PLAYER_AILMENTS=1`: the ailment buffs on the HUD from Grave Skeleton casters and Rusted Soldier archers; a
   charm moved into the flask bar.
-- Wave 93: which tree action sends wire `0x364` / `0x365`; no "not framed" line after it.
+- Wave 93: a node applied on the Genesis Tree logs "passives: Genesis tree: ..."; no "not framed" line after it.
 - Wave 94 (`Game_POE2_MTX_DRAW=1` for the Gateway and Auth): a body armour skin, a weapon effect, attachments, a pet
   that follows, footprints, the character screen.
 - Wave 95: flask charges per kill (half a charge per normal kill, 2 magic, 10 rare); Seething at low life; with
@@ -165,13 +167,13 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
 - Wave 98 (`Game_POE2_MONSTER_MODS=1`): the blue and gold glows, a rare 10 % larger, aura nameplates, fire resistance.
 - Wave 99 (`Game_POE2_LATER_ACTS=1`): the Act 2–4 and interlude towns' NPCs with no crash (then
   `Game_POE2_LATER_OBJECTS=all`, noting any type that crashes); each later vendor's buy window on its own shop; the
-  caravan's door at the council ramp before the Perennial King and at the side ramp after, with the connection's index.
+  caravan's door at the council ramp, with the connection's index; the side ramp (seen live on 1.0: up and closed before
+  the Perennial King, down and open to the Hooded One after, closed again once G3_1 was visited).
 - Wave 100: seed-1 traces of `G2_10_1 1` or `MapSeepage 1` (priorities), `P3_5 1` or `MapAlpineRidge 1` (FileGroups),
   `MapUberBoss_CopperCitadel 1` against `MapCrypt 1` (no shrine draw), `G4_1_1 1` (ShipPlugin's sub-area).
 - Wave 101 (`Game_POE2_PASSIVE_RULES=1`): `0x3c` byte 5 on set I / II nodes, the node kept on its set, "Weapon Set"
   points, the sheet following a swap, a multi-node Apply not refused; with `Game_POE2_ASCENDANCY=1` and
-  `AscendancyPoints1`, `/ascendancy Titan` and an ascendancy node; whether anything sends `0x41` or wire `0x364` /
-  `0x365`.
+  `AscendancyPoints1`, `/ascendancy Titan` and an ascendancy node; whether anything sends `0x41`.
 - Wave 102: Renly's TheMiller (option 1, one Uncut Skill Gem) and TheOutcast's charms (Finn, option 17) open `0xa8` on
   the `0x600` grid; whether the pick is `0xa9` (dragging the choice into the inventory) or `0xad` and whether the
   emptied grid closes the window. With
@@ -187,7 +189,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
 - Wave 104 (`Game_POE2_COMBAT_RULES=1`): what a missed attack and an evaded hit should send; the panel's resistances
   with the act penalty; ES recharging 4 s after damage; monster ailment durations; Dexterity's +8 accuracy.
 - Wave 105 (`Game_POE2_ENDGAME=1`): `/atlas hub` loads the hub; what the hub's device or waypoint and the World panel's
-  endgame town button send; capture the S→C Atlas state and the activate message; `/atlas run N` with a waystone,
+  endgame town button send; what the Atlas panel shows without the server's blocks, and whether a node's Traverse
+  arrives (the log's "Atlas panel: Location"); `/atlas run N` with a waystone,
   completion by a boss or the rares, `/atlas enter`, the rescue to the hub.
 - Wave 106 (`Game_POE2_BENCHES=1`): the bench and its helpers with no error; with `CraftingBenchToolsUsed` the tools
   drawn and the bench targetable (else the league set or bit); `0098 00 47`, the window and the hammer cursor; `007A`
