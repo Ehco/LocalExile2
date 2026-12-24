@@ -569,8 +569,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 (Steam build 27491293, client code and data, no live client) · Unresolved mapping documented: a Location of the Atlas panel is a fixed node of the client's own Atlas (scripts/re/poe2/atlas_locations.py: 717 of 717 and 611 of 611 distinct, hub at (8, 7)), while the server draws its own hex Atlas. EndgamePoe2TestsAtlasLocations sends the client's Traverse at revealed, locked, completed and unknown places: no map opens and no waystone or portal is spent. /atlas stays the comparison path. Passed in the offline suite."
   },
   {
     "id": "WORLD-11",

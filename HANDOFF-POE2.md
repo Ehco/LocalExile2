@@ -186,7 +186,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
 - Wave 104 (`Game_POE2_COMBAT_RULES=1`): what a missed attack and an evaded hit should send; the panel's resistances
   with the act penalty; ES recharging 4 s after damage; monster ailment durations; Dexterity's +8 accuracy.
 - Wave 105 (`Game_POE2_ENDGAME=1`): `/atlas hub` loads the hub; what the hub's device or waypoint and the World panel's
-  endgame town button send; capture the S→C Atlas state and the activate message; `/atlas run N` with a waystone,
+  endgame town button send; what the Atlas panel shows without the server's blocks, and whether a node's Traverse
+  arrives (the log's "Atlas panel: Location"); `/atlas run N` with a waystone,
   completion by a boss or the rares, `/atlas enter`, the rescue to the hub.
 - Wave 106 (`Game_POE2_BENCHES=1`): the bench and its helpers with no error; with `CraftingBenchToolsUsed` the tools
   drawn and the bench targetable (else the league set or bit); `0098 00 47`, the window and the hammer cursor; `007A`

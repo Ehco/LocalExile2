@@ -242,7 +242,7 @@ code ID because its wire ID already means something else on the older client.
 | `0xf2` | `0xf2` | - | writer: `2 1 1 2` | `0x1402ac600` |  | Not handled (catalogued, not seen live) |
 | `0xf3` | `0xf3` | - | writer: `2 1 1 c141d08330` | `0x142103110` |  | Not handled (catalogued, not seen live) |
 | `0xf4` | `0xf4` | - | writer: `2 1 1 2 1 1 1 c140140ee0 c140152c00 c141046060 c140152c00 c140191210 c141046060 c140152c00 c140140ec0 c14010c060 c142c26cc0` | `0x1402a0750` (+1) |  | Not handled (catalogued, not seen live) |
-| `0xf8` | `0xf8` | - | writer: `2 1 4 4` | `0x140c07300` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xf8` | `0xf8` | AtlasTraverse | u8 route, i32 x, i32 y: a node's Location (the Traverse button of the Atlas panel's popup; 1.0 wire `0x106`) | `0x140c07300` (+1) |  | Refused (WORLD-10: read with Game_POE2_ENDGAME=1, a chat line, nothing opened or spent) |
 | `0xf9` | `0xf9` | - | writer: `2 1 1` | `0x1404ef5b0` |  | Not handled (catalogued, not seen live) |
 | `0xfa` | `0xfa` | - | writer: `2 1 4 4` | `0x140642760` |  | Not handled (catalogued, not seen live) |
 | `0xfb` | `0xfb` | - | writer: `2 1 1` | `0x140628170` (+2) |  | Not handled (catalogued, not seen live) |
@@ -300,7 +300,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x17e` | `0x17e` | - | writer: `2 1` | `0x1404fc3d0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x188` | `0x188` | - | writer: `2 1` | `0x14051d590` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x18a` | `0x18a` | - | writer: `2 1` | `0x14051e130` |  | Not handled (catalogued, not seen live) |
-| `0x18d` | `0x18d` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`) | `0x140b96790` |  | Not handled (wave 105) |
+| `0x18d` | `0x18d` | EndgamePinPath | u8 route, a list of Atlas Locations (WorldMapEndgamePage::SelectEndGamePin, its multi-pin mode `+0x61f`: the maps of a Ritual) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x190` | `0x190` | - | writer: `2 1` | `0x140e6a520` |  | Not handled (catalogued, not seen live) |
 | `0x194` | `0x194` | - | writer: `2 1` | `0x14062dd25` |  | Not handled (catalogued, not seen live) |
 | `0x198` | `0x198` | - | writer: `2 1 c141d08330 4 1` | `0x142125070` |  | Not handled (catalogued, not seen live) |
@@ -386,10 +386,10 @@ code ID because its wire ID already means something else on the older client.
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x2ef` | `0x2ef` | - | writer: `2 1 4 c141d08330 2 2`: a string, a u32 and two u16 row indices (75- and 31-byte rows), to the `[+0x1b0]` connection; likely the build planner (wave 101) | `0x140d02e90` |  | Not handled (catalogued, not seen live) |
-| `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`, sent on another connection) | `0x140b96790` |  | Not handled (wave 105) |
+| `0x2f0` | `0x2f0` | EndgamePinSelectOther | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x621`: the Archon of Corruption's map, sent on the account session's connection) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x2f1` | `0x2f1` | - | writer: `2 1 4` | `0x140d02b20` |  | Not handled (catalogued, not seen live) |
 | `0x2fe` | `0x301` | - | writer: `2 1 c141d08330 1 1` | `0x14211cc30` |  | Not handled (catalogued, not seen live) |
-| `0x303` | `0x306` | - | writer (slot 1 `0x141f55b40`): u8 route, u8, then a u16-counted blob | `0x142108110` |  | Not handled (catalogued, not seen live) |
+| `0x303` | `0x306` | AtlasBlocksRequest | writer (slot 1 `0x141f55b40`): u8 route, u8, then a u16-counted blob. On 1.0 (wire `0x327`, writer `0x14216df70`) u8 route, u8 n, n × (i16 x, i16 y, raw): the Atlas blocks to send, on the account session's connection | `0x142108110` |  | Not handled (WORLD-10: decoded statically, not framed) |
 | `0x310` | `0x313` | - | writer (slot 1 `0x141f58320`): `2 1 2 2 ?` | `0x14215c790` |  | Not handled (catalogued, not seen live) |
 | `0x31a` | `0x31d` | - | writer: `2 1 4 1` | `0x140a6f0c0` |  | Not handled (catalogued, not seen live) |
 | `0x31c` | `0x31f` | CrossplaySetting | u8 route, u8 allowed (option "crossplay_disabled", negated) | `0x14101c320` |  | Ignored (wave 87) |
@@ -415,7 +415,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x361` | `0x364` | AllocateGenesisPassive | u8 route, u16 BE node, u16 BE chosen option or 0 (class `0x1434fc540`, as `0x46`; the apply loop's mode 2, the Genesis Tree, route `+0x181`) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
 | `0x362` | `0x365` | RefundGenesisPassive | u8 route, u16 BE node (class `0x1434fb5e8`, as `0x47`; mode 2, a refund) | `0x1409a5390` |  | Framed (wave 93), read and logged (wave 101) |
 | `0x364` | `0x367` | - | writer: `2 1 4 4` | `0x14043cc80` (+1) |  | Not handled (catalogued, not seen live) |
-| `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`) | `0x140b96790` |  | Not handled (wave 105) |
+| `0x365` | `0x368` | EndgamePinSelect | u8 route, i32 x, i32 y (an Atlas pin's Location; SelectEndGamePin mode `+0x620`: Delirium's map) | `0x140b96790` |  | Not handled (wave 105) |
 | `0x36a` | `0x36d` | - | writer: `2 1 4 1` | `0x140fce010` (+1) |  | Not handled (catalogued, not seen live) |
 | `0x36e` | `0x371` | CloseUi | u8 route, u8 the `0x98` kind of the window closed (`0x47` the Salvage Bench; writer `0x1415ecae0`) | `0x140de114b` |  | Framed at 4 bytes; handled with `Game_POE2_BENCHES=1` (wave 106; `CloseUiId` is code `0x36e`) |
 | `0xfe01` | `0xb6` | RewardPick (1.0 only) | Buy placement layout with a compact final field | Renly, PR #8 | 16 bytes | Claim an open quest reward only. Ignore stale picks. |
@@ -656,8 +656,8 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
   (code `0xa8`). The client returns wire `0xb6` for placement. The server measures the same body as a buy
   (`0xb8`), checks the open offer and ignores a stale pick. See [PR #8](https://github.com/Ehco/LocalExile2/pull/8).
   Confirm the older `0xa9` and Ctrl-click `0xad` paths on 0.5.5 separately.
-- **The Atlas panel (wave 105).** `0xa0`, `0x18d`, `0x2f0`, `0x35b` and `0x365` are decoded statically and not
-  framed; which UI action sets each of SelectEndGamePin's modes, the S→C endgame state and the device's activation
-  message are not found.
+- **The Atlas panel (wave 105, WORLD-10).** `0xa0`, `0x18d`, `0x2f0`, `0x303`, `0x35b` and `0x365` are decoded statically
+  and not framed. `0xf8` runs a node's map and is refused: the Location it names is no node of the server's Atlas. The
+  Locations, the S→C state and what is missing are in PORTING-POE2.md, "The Atlas panel's Locations".
 - **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping
   the order needs a field in the account's stash save.
