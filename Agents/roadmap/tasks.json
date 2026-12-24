@@ -263,7 +263,7 @@
     "title": "Validate quality gains by rarity and gear type",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "Poe2Crafting marks its normal, magic and rare quality increments as unconfirmed. Existing tests enforce those constants and a cap of 20.",
+    "evidence": "CraftingPoe2Tests covers all four armour rarities through save and reload, including refusals and the cap. The 1.0 notes record a separate sword replay. The gains are provisional pending a client tooltip and display comparison.",
     "task": "Compare a legal quality currency on a normal, magic, rare and unique target from the same category. Record build, stated gain, applied gain, cap and item level. Keep provisional values documented where evidence is absent.",
     "verify": "Verify the displayed and saved quality after each use, including a near-cap item. A capped target and an incompatible currency should preserve the stack.",
     "files": [

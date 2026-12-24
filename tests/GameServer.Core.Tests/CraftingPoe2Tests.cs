@@ -6,6 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 crafting (PORTING-POE2.md, wave 72; written without a live test): every currency of
 /// <see cref="Poe2Crafting"/>, the omens, essences and runes, and the session's use of them.</summary>
+[Collection(nameof(Poe2Uniques))]
 public partial class CraftingPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
@@ -433,6 +434,61 @@ public partial class CraftingPoe2Tests
         session.Handle(RightClick(omen), 0);
         session.Handle(RightClick(omen), 0);
         Assert.Empty(session.ActiveOmens);
+    }
+
+    // The numbers are the server's provisional values. Check what the session actually sends and persists.
+    [Theory]
+    [InlineData(ItemRarity.Normal, 5, 0)]
+    [InlineData(ItemRarity.Magic, 2, 0)]
+    [InlineData(ItemRarity.Normal, 5, 19)]
+    [InlineData(ItemRarity.Magic, 2, 19)]
+    [InlineData(ItemRarity.Rare, 1, 1)]
+    [InlineData(ItemRarity.Unique, 1, 1)]
+    public void Armour_quality_spends_one_scrap_per_change_and_survives_a_reload(ItemRarity rarity, int gain, byte initial)
+    {
+        const uint word = 4567;
+        var previous = Poe2Uniques.Current;
+        try
+        {
+            Poe2Uniques.Current = new([new Poe2Uniques.Unique("Test Cuirass", word, Cuirass.Id, null, null, 1,
+                null, "armour", null, false, [])]);
+            var saved = new List<IReadOnlyList<SavedItem>>();
+            // Leave a scrap for the refused use at the cap, even with one-point increments.
+            var armour = new SavedItem(Main, 2, 0, Cuirass.Hash, 1, ItemLevel: 30, Rarity: (byte)rarity,
+                Mods: rarity is ItemRarity.Magic or ItemRarity.Rare ? [new(Life.Hash, [30])] : null,
+                Name: rarity == ItemRarity.Unique ? [word] : null, Craft: new(Quality: initial));
+            var session = InWorld([new(Main, 0, 0, ScrapType.Hash, 20), armour, new(Main, 5, 0, Wand.Hash, 1)], saved);
+            void Check(int quality, int remaining)
+            {
+                var item = Assert.Single(session.MainInventory, e => e.Item.TypeHash == Cuirass.Hash).Item;
+                Assert.Equal(rarity, item.Rarity);
+                Assert.Equal(30, item.ItemLevel);
+                Assert.Equal(quality, item.Quality);
+                Assert.Equal(remaining, Assert.Single(session.SavedItems, s => s.TypeHash == ScrapType.Hash).Stack);
+            }
+            IReadOnlyList<byte[]> ApplyTo(Poe2Items.ItemType target) =>
+                session.Handle(UseOn(Main, IdOf(session, ScrapType), Main, IdOf(session, target)), 0);
+
+            Check(initial, 20);
+            Assert.Empty(ApplyTo(Wand));
+            Check(initial, 20);
+            int left = 20;
+            for (int quality = initial; quality < 20;)
+            {
+                Assert.Equal(["00DE", "00DE"], Ids(ApplyTo(Cuirass)));
+                quality = Math.Min(20, quality + gain);
+                Check(quality, --left);
+                var snapshot = Assert.Single(saved);
+                Assert.Equal(quality, Assert.Single(snapshot, s => s.TypeHash == Cuirass.Hash).Craft!.Quality);
+                session = InWorld(snapshot, saved);
+                saved.Clear();
+                Check(quality, left);
+            }
+            Assert.Empty(ApplyTo(Cuirass));
+            Assert.Empty(saved);
+            Check(20, left);
+        }
+        finally { Poe2Uniques.Current = previous; }
     }
 
     [Fact]
