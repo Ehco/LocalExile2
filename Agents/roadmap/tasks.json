@@ -686,8 +686,8 @@
     "test": "QuestWalkthroughPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Una's option Fey Spirits (NPCTalk row 163) of Steam build 27491293 sets GrimTangleRootsUnblocked in Delay( 8.0 ); the session clock now sets it. Tests walk to the exit before and after the cue, repeat the dialogue requests, and leave mid-song and come back. Windows and Linux suites run; no live client."
   },
   {
     "id": "QUEST-06",

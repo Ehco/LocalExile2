@@ -13,7 +13,8 @@ namespace GameServer.Core.World;
 /// <item>The Grim Tangle's roots (<c>Metadata/QuestObjects/Four_Act1/GrimTangleRootsBlocking</c>, object_size 6,
 /// unblock_quest_flag GrimTangleRootsUnblocked): four room lines of <c>1_6/Rooms/entrance_1.arm</c> ((171|180|189|198,
 /// 129)), by the waypoint and the "Summon Una" point. The Grim Tangle Una's "Fey Spirits" (NPCTalk 162) script sets the
-/// flag: <c>triggerer.Delay( 8.0, {SetQuestFlag(GrimTangleRootsUnblocked);})</c>. QuestStates 55 "You have found roots
+/// flag: <c>triggerer.Delay( 8.0, {SetQuestFlag(GrimTangleRootsUnblocked);})</c>, 8 seconds into her song
+/// (<see cref="Protocol.Instance.NpcTalk.DelayedFlags"/>). QuestStates 55 "You have found roots
 /// blocking the path forward through the Grim Tangle. They are impassable for now."</item>
 /// <item>The memorial gate's blockers (<c>1_7/Objects/GraveyardArenaDoorBlocker</c>, object_size 6,
 /// unblock_quest_flag_all GraveyardKeysUsed): three lines of <c>1_7/Rooms/unique/arena_gate.arm</c> ((141|150|158,

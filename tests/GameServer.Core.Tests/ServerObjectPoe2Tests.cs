@@ -88,8 +88,10 @@ public class ServerObjectPoe2Tests
             "Delay( 2.0, {ForEachOfType( \"Metadata/QuestObjects/Four_Act1/GrimTangleRoots\", (){ DirtyStateMachine(); } );});\r\n" +
             "DirtyStateMachine();\r\ntriggerer.FinishNPCChat();\r\ntriggerer.Delay( 8.0, {SetQuestFlag(GrimTangleRootsUnblocked);});");
 
-        Assert.Equal(["GrimTangleRootsUnblocked"], roots.ScriptFlags);
-        Assert.Equal(["UnaGrimTangleOpenRoots", "GrimTangleRootsUnblocked"], roots.StartFlags);
+        // A flag inside a Delay is not set as the script runs (QuestWalkthroughPoe2TestsSong has when).
+        Assert.Empty(roots.ScriptFlags);
+        Assert.Equal(["UnaGrimTangleOpenRoots"], roots.StartFlags);
+        Assert.Equal(["A", "B"], new NpcTalk(2, "Quests", Script: "SetQuestFlag(A); Delay( 1, { SetQuestFlag(C); } ); triggerer.SetQuestFlag( B );").ScriptFlags);
         Assert.True(roots.FinishesChat);
         Assert.False(new NpcTalk(16, "Quests", Script: "DirtyTransition();").FinishesChat);
         Assert.Empty(new NpcTalk(1, "Gossip").ScriptFlags);
