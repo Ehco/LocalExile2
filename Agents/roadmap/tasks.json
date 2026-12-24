@@ -844,8 +844,8 @@
     "test": "ReflectionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Build 27491293 (client 1.0.0c, standalone mode, local account, loopback only, scripted mouse input), Echo with two Rubies in the main hand. The client first refused every support in every skill: it takes them only in sockets of code 1 and the server sent 4. With code 1, Rapid Casting I went into Reflection, a second one was refused with \"You already have 1 support of this category socketed in this skill\" and Feeding Frenzy I as incompatible, both without a request or a lost item. Efficiency I went in beside it, and a support came out to the cursor and back into another socket. After a save, a server restart and a new login both supports were in their sockets, one came out again, and the Rubies stayed in the sword. GemSupportsPoe2Tests.Support_sockets_are_sent_with_the_code_the_client_puts_support_gems_in covers the code."
   },
   {
     "id": "SKILL-04",

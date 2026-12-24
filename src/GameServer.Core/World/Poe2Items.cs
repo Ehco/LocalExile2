@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 
@@ -59,6 +60,11 @@ public static class Poe2Items
     // In the 1.0 equipment socket panel code 2 accepts jewels of every colour. Code 4 displays
     // augment rings and the client suppresses jewel insertion before sending a request.
     public const SocketColour JewelSocketColour = (SocketColour)2;
+
+    /// <summary>A skill's support gem sockets. The 1.0 client (build 27491293, 0x14290f9b0) puts a support gem only in a
+    /// socket of code 1. In one of any other code it says "This support can't be socketed into this skill" and sends
+    /// nothing.</summary>
+    public static SocketColour SupportSocketColour => Poe2Build.Is100 ? (SocketColour)1 : SocketColour.White;
 
     /// <summary>The type's implicit mods with each value rolled (none for a type without Implicit_Mods; nothing is drawn
     /// from <paramref name="random"/> then).</summary>

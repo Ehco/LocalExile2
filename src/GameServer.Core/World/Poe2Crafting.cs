@@ -390,7 +390,7 @@ public static class Poe2Crafting
     public static Item? Jeweller(Item item, int sockets)
     {
         if (!item.Components.Contains("SkillGem") || !item.Components.Contains("Sockets") || item.Corrupted || item.Sockets.Count >= sockets) return null;
-        return item with { Sockets = [.. item.Sockets, .. Enumerable.Repeat(new ItemSocket(SocketColour.White), sockets - item.Sockets.Count)] };
+        return item with { Sockets = [.. item.Sockets, .. Enumerable.Repeat(new ItemSocket(Poe2Items.SupportSocketColour), sockets - item.Sockets.Count)] };
     }
 
     /// <summary>A rune, soul core or idol into the item's first empty augment socket (SoulCores' description: "Place into

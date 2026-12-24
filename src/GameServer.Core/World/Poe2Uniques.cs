@@ -121,7 +121,7 @@ public sealed class Poe2Uniques
             type?.VisualIdentity ?? 0)
         {
             GemExperience = gem?.ItemExperience(ReflectionLevel) ?? Poe2Gems.RegularExperience[ReflectionLevel - 1],
-            Sockets = [.. Enumerable.Repeat(new ItemSocket(SocketColour.White), 5)],
+            Sockets = [.. Enumerable.Repeat(new ItemSocket(Poe2Items.SupportSocketColour), 5)],
         };
         return item with { InherentSkill = nested };
     }
