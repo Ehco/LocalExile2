@@ -357,13 +357,13 @@ public sealed partial class InstanceSessionPoe2
     {
         bool moving = Walk.Walking, step = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y) > weapon.Range;
         var motion = new SlamMotion(aim, swing, swing + seconds, share => travel.At(share, moving, step) / UnitsPerCell,
-            FreeWay(from, aim, swing), use.SkillId);
+            FreeWay(from, aim, swing), use, contact);
         _slamTravel = new(from, from, swing + contacts[^1], swing + seconds, Motion: motion);
         for (int k = 0; k < hits.Count; k++)
         {
             var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
-            var at = SlamCell(_slamTravel, motion, swing + contacts[k]);
-            _skillHits.Add(new(swing + contacts[k], Toward(at, ((int)Math.Round(UnitOf(aim).X), (int)Math.Round(UnitOf(aim).Y)), contact), null,
+            double at = swing + contacts[k];
+            _skillHits.Add(new(at, SlamCentre(_slamTravel, motion, at), null,
                 (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack, false, min, max, hits[k].Stun, null, 0,
                 Use: use, Set: use.SetOfHit(k)));
         }

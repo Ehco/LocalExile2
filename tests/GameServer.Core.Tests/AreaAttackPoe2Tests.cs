@@ -258,6 +258,22 @@ public class AreaAttackPoe2Tests
         Assert.Equal((228, 203), session.Walk.Cell(1.2));
     }
 
+    [Theory]
+    [InlineData(207, 225, 237)] // The corrected path meets the blocker.
+    [InlineData(200, 241, 246)] // The corrected path clears it and reaches the far zombie.
+    public void A_corrected_slam_rechecks_the_path_and_remaining_contact(int blockerY, int endX, int targetX)
+    {
+        var session = WithClip((230, blockerY), (targetX, 207));
+        session.Handle(UseAt(SlamId, 60, 0), 0);
+        session.Tick(SlamSeconds / 2);
+        var move = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        foreach (int v in new[] { 180, 0, 223, 207 }) InstanceProtocol.CompactInt(move, v);
+        session.Handle(move.U8(0).ToArray(), SlamSeconds / 2);
+        session.Tick(SlamSeconds + 0.01);
+        Assert.Equal((endX, 207), session.Walk.Cell(SlamSeconds + 0.01));
+        Assert.InRange(session.MonsterLife(1), 80, 97);
+    }
+
     // The same with a gamepad button (0 to 23) where a mouse sends 0xff.
     static byte[] PadUseAt(uint skill, int x, int y, byte button = 5) =>
         Convert.FromHexString("01A500" + skill.ToString("X8") + "0400" + button.ToString("X2") + "00" + x.ToString("X8") + y.ToString("X8"));

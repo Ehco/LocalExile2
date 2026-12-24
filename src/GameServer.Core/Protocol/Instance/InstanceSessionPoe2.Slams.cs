@@ -36,10 +36,20 @@ public sealed partial class InstanceSessionPoe2
         SlamMotion? Motion = null);
 
     // The slam's way as its clip carries the player: Cells(t) along Aim from the start, at most Limit (a monster in the way).
-    private sealed record SlamMotion((int X, int Y) Aim, double Start, double End, Func<double, double> Cells, double Limit, uint SkillId);
+    private sealed record SlamMotion((int X, int Y) Aim, double Start, double End, Func<double, double> Cells, double Limit,
+        AttackUse Use, double ContactReach, double Consumed = 0)
+    {
+        public double ClipDistance(double now) => Cells((now - Start) / (End - Start));
+    }
 
     private (int X, int Y) SlamCell(SlamTravel travel, SlamMotion motion, double now) => AttacksPoe2.MoveEnd(travel.From, UnitOf(motion.Aim),
-        Math.Min(motion.Limit, motion.Cells((now - motion.Start) / (motion.End - motion.Start))), _playerWalkable);
+        Math.Min(motion.Limit, motion.ClipDistance(now) - motion.Consumed), _playerWalkable);
+
+    private (int X, int Y) SlamCentre(SlamTravel travel, SlamMotion motion, double at)
+    {
+        var direction = UnitOf(motion.Aim);
+        return Toward(SlamCell(travel, motion, at), ((int)Math.Round(direction.X), (int)Math.Round(direction.Y)), motion.ContactReach);
+    }
 
     // A direction long enough for MoveEnd, which takes its length as the wanted distance.
     private static (double X, double Y) UnitOf((int X, int Y) aim)
@@ -67,13 +77,13 @@ public sealed partial class InstanceSessionPoe2
     private void AnchorSlam((int X, int Y) cell, double now)
     {
         if (_slamTravel is not { Motion: { } motion } travel) return;
-        var here = SlamCell(travel, motion, now);
-        (int X, int Y) off = (cell.X - here.X, cell.Y - here.Y);
-        if (off == (0, 0)) return;
-        _slamTravel = travel with { From = (travel.From.X + off.X, travel.From.Y + off.Y) };
+        if (cell == SlamCell(travel, motion, now)) return;
+        // Keep the original clock, but only apply the part of the clip after this correction.
+        motion = motion with { Consumed = motion.ClipDistance(now), Limit = FreeWay(cell, motion.Aim, now) };
+        _slamTravel = travel with { From = cell, Motion = motion };
         for (int i = 0; i < _skillHits.Count; i++)
-            if (_skillHits[i] is var hit && hit.At > now && hit.Use?.SkillId == motion.SkillId)
-                _skillHits[i] = hit with { Centre = (hit.Centre.X + off.X, hit.Centre.Y + off.Y) };
+            if (_skillHits[i] is var hit && hit.At > now && ReferenceEquals(hit.Use, motion.Use))
+                _skillHits[i] = hit with { Centre = SlamCentre(_slamTravel, motion, hit.At) };
     }
     private SlamTravel? _slamTravel;
 
