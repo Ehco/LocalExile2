@@ -159,7 +159,7 @@ public class BossesAct1Poe2Tests
         ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("DamageMonsterQuietly",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(s, [monster, amount, now])!).ToList();
 
-    static readonly string[] BossBase = ["boss_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"];
+    static readonly string[] BossBase = ["boss_life_bar", "disable_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"];
 
     // ---- Kills remembered in an area instance --------------------------------------------------------------------------
 
@@ -484,7 +484,9 @@ public class BossesAct1Poe2Tests
         Assert.Equal(1, session.BossPhase(0));
         Assert.Equal(1, session.BossStateValue(0, "removed"));
         Assert.Equal(0, session.BossStateValue(0, "boss_life_bar"));
+        Assert.Equal(1, session.BossStateValue(0, "disable_life_bar"));    // what hides it; only the wolf's bar is left
         Assert.False(session.IsDormant(1));
+        Assert.Equal((1, 0), (session.BossStateValue(1, "boss_life_bar"), session.BossStateValue(1, "disable_life_bar")));
         Assert.Equal(12000, session.MonsterLife(1));
         Damage(session, 0, 1000, 4.1);
         Assert.Equal(2970, session.MonsterLife(0));                        // the hidden Count takes nothing

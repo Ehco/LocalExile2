@@ -1040,7 +1040,9 @@ public static class Act1BossScripts
     public static IEnumerable<byte[]> Transform(BossContextPoe2 b, double now, string next, string? effect,
         (string State, int Value)[] atStart, (string State, int Value)[] atRemove)
     {
-        var sent = new List<byte[]>(b.SetState("boss_life_bar", 0));
+        // BossBase.ot hides the bar on disable_life_bar 1 and has no handler for boss_life_bar 0: with 0 alone the client
+        // showed Geonor's bar beside the wolf's (live, build 27491293).
+        var sent = new List<byte[]>([.. b.SetState("boss_life_bar", 0), .. b.SetState("disable_life_bar", 1)]);
         foreach (var (state, value) in atStart) sent.AddRange(b.SetState(state, value));
         if (effect is not null && b.SkillData(effect) is not null) sent.AddRange(b.Action(effect, b.Cell(now), now, TransformedSeconds));
         b.Untargetable(TransformedSeconds, now);
