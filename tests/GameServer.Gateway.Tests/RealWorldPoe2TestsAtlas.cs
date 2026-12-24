@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
@@ -23,7 +24,20 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
         Assert.NotNull(waypoint);
         Assert.True(refuge.Walkable!(waypoint.Value.X, waypoint.Value.Y));
         output.WriteLine($"{hub.Id} seed 1, waypoint arrival {waypoint}");
-        var warrior = Poe2Classes.Of(CharacterClass.Warrior);
+        var ranger = Poe2Classes.Of(CharacterClass.Ranger);
+        var bow = types["Metadata/Items/Weapons/TwoHandWeapons/Bows/FourBowVerisium5"];
+        var tree = Poe2PassiveTree.Load(Data(Poe2PassiveTree.DefaultPath));
+        var passives = Poe2Passives.Load(Data(Poe2Passives.DefaultPath), Data(Poe2Passives.DefaultPricesPath));
+        // Allocate a connected path from the Ranger's evasion start through the nearby Dexterity nodes.
+        ushort[] pathToDex = [13828, 1140, 15507, 48401, 10909, 61312, 21280, 28050, 30047, 60505, 63888,
+            35901, 27500, 11825, 26432, 12890, 42658, 63566];
+        const ushort dex = 14927;
+        Assert.Empty(tree.Unconnected(pathToDex.ToDictionary(n => n, _ => (byte)0), ranger.Index, 0));
+        Assert.All(pathToDex.Skip(1), n => Assert.Contains(dex, passives.Find(n)!.Choices!));
+        var allocations = pathToDex.Select(n => Poe2Passives.Encode(n, n == pathToDex[0] ? (ushort)0 : dex)).ToArray();
+        var sheet = Poe2CharacterStats.For(ranger, 65, passives.Modifiers(allocations.Select(Poe2Passives.Decode)));
+        Assert.True(sheet.Dexterity >= bow.Requirements!.Dexterity);
+        var thresholds = Poe2Experience.LoadExperience(Data("data"));
         var folder = Directory.CreateTempSubdirectory("le2-waystone-");
         string path = Path.Combine(folder.FullName, "character.db");
         static byte[] Chat(string command) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(command).U8(0).ToArray();
@@ -48,7 +62,12 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
             var boss = Assert.Single(Poe2Monsters.InArea(placed, varieties, (byte)map.Run.AreaLevel, levels, []),
                 m => named.Contains(m.VarietyId, StringComparer.OrdinalIgnoreCase));
             output.WriteLine($"{map.Area} seed {map.Seed}, entry {spawn}, {boss.VarietyId.Split('/')[^1]} at ({boss.Object.GridX}, {boss.Object.GridY})");
-            return new(layout, spawn.Value, [boss with { Attack = null, Ranged = null, Object = boss.Object with { Life = 1 } }]);
+            Assert.NotNull(boss.Attack);
+            Assert.NotNull(boss.Variety);
+            Assert.NotNull(boss.LevelStats);
+            Assert.Equal(Poe2Monsters.Life(boss.Variety, boss.LevelStats), boss.Object.Life);
+            output.WriteLine($"HP {boss.Object.Life}, attack {boss.Attack.AttackMs} ms, reach {boss.Attack.Reach}, contact {boss.Attack.ContactMs} ms");
+            return new(layout, spawn.Value, [boss]);
         }
 
         InstanceSessionPoe2 Join(AccountService service, Program.PreparedMap? map = null, Poe2Waystones.MapRun? run = null)
@@ -56,8 +75,10 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
             var character = service.FindCharacter(name)!;
             Assert.True(Poe2Endgame.Unlocked(character.QuestFlags!));
             var spawn = map?.Entry ?? waypoint.Value;
-            var session = new InstanceSessionPoe2(new(spawn.X, spawn.Y, 100, Name: name, ClassRow: warrior.Index,
-                Skills: Poe2StartingSkills.For(warrior)), random: new Random(1), walkable: (map?.Layout ?? refuge).Walkable,
+            var session = new InstanceSessionPoe2(new(spawn.X, spawn.Y, (uint)sheet.MaximumLife, Name: name, ClassRow: ranger.Index,
+                Experience: character.Experience, Stats: sheet.Stats, Skills: Poe2StartingSkills.For(ranger, bow)),
+                objectType: ranger.ObjectType, weapon: bow, levelStarts: thresholds, random: new Random(1), walkable: (map?.Layout ?? refuge).Walkable,
+                passives: character.Passives, passiveNodes: passives,
                 area: map is null ? hub : Poe2Areas.ById(Poe2Endgame.OpenOf(name)!.Area), monsters: map?.Monsters,
                 itemTypes: types, items: character.Items, questFlags: character.QuestFlags)
             {
@@ -66,6 +87,7 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
                 OnAtlas = atlas => Assert.True(service.SetAtlas(name, character.Id, atlas).Ok),
                 EndgameLog = output.WriteLine
             };
+            session.SetUpPassiveRules(tree, rules: true);
             session.Handle(Convert.FromHexString("009A000000000000000000"), 0);
             Assert.True(session.InWorld);
             return session;
@@ -89,9 +111,13 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
                 var account = new Account(Guid.NewGuid(), "AtlasProbe", "hash", "salt", DateTimeOffset.UtcNow);
                 store.AddAccount(account);
                 var service = new AccountService(store);
-                Assert.True(service.CreateCharacter(account.Id, name, CharacterClass.Warrior).Ok);
+                Assert.True(service.CreateCharacter(account.Id, name, CharacterClass.Ranger).Ok);
+                Assert.True(service.SetLevel(name, 65).Ok);
+                Assert.True(service.SetProgress(name, thresholds[64], 0).Ok);
+                Assert.True(service.SetPassives(name, allocations).Ok);
                 Assert.True(service.SetQuestFlags(name, flags).Ok);
-                Assert.True(service.SetItems(name, [new SavedItem(1, 0, 0, stone.Hash, 1)]).Ok);
+                Assert.True(service.SetItems(name, [new SavedItem(1, 0, 0, stone.Hash, 1),
+                    new SavedItem(InstanceInventoriesPoe2.InventoryId(Poe2Equipment.Weapon1Row), 0, 0, bow.Hash, 1, ItemLevel: 65)]).Ok);
                 var town = Join(service);
                 Assert.Single(town.MainInventory, e => e.Item.TypeHash == stone.Hash);
                 town.Handle(Chat($"/atlas run {node.Id}"), 1);
@@ -109,7 +135,7 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
                 var session = Join(service, map, run);
                 Assert.Equal(InstanceSessionPoe2.MapObjective.MapBoss, session.Objective);
                 Assert.False(state.IsCompleted(node.Id));
-                double now = RealWorldPoe2Tests.WalkToBossAndFight(map, session);
+                double now = RealWorldPoe2Tests.WalkToBossAndFight(map, session, output.WriteLine);
                 Assert.True(state.IsCompleted(node.Id));
                 Assert.Equal(expected, state.Revealed.Select(n => n.Id).Except(initial).Order());
                 session.Handle(Chat("/atlas hub"), now + 1);
@@ -150,13 +176,43 @@ public sealed partial class RealWorldPoe2TestsHubUnlock
 
 public sealed partial class RealWorldPoe2Tests
 {
-    internal static double WalkToBossAndFight(Program.PreparedMap map, InstanceSessionPoe2 session)
+    internal static double WalkToBossAndFight(Program.PreparedMap map, InstanceSessionPoe2 session, Action<string> log)
     {
         double now = 0;
         var boss = Assert.Single(map.Monsters).Object;
         var route = new Routes(map.Layout, map.Entry, [], []).To((boss.GridX, boss.GridY), 0);
-        Walk(session, route, ref now);
-        Assert.True(Fight(session, 0, ref now) > 0);
+        int stop = route.FindLastIndex(p => Distance(p, (boss.GridX, boss.GridY)) > 60 * 60);
+        Walk(session, route.GetRange(0, stop + 1), ref now);
+        Assert.Equal(65, session.Level);
+        Assert.Equal((int)boss.Life, session.MonsterLife(0));
+        Assert.Contains(session.PlayerSkills, s => s.Id == Poe2StartingSkills.WeaponAttackId);
+        int swings = 0;
+        double deadline = now + 600;
+        while (session.MonsterLife(0) > 0 && now < deadline && session.PlayerLife > 0)
+        {
+            var messages = session.Tick(now += .033);
+            if (!messages.Any(m => Code(m) == InstanceSkillsPoe2.ActionStartedId &&
+                BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(2)) == session.MonsterId(0))) continue;
+            var pos = session.MonsterCell(0, now);
+            var start = session.Walk.Cell(now);
+            // Retreat during the windup, shoot after clearing melee range and step back before the next swing.
+            swings++;
+            var retreat = new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }
+                .Select(d => Enumerable.Range(0, 16).Select(i => (X: start.X + i * d.Item1, Y: start.Y + i * d.Item2)).ToList())
+                .Where(line => line.All(p => map.Layout.Walkable!(p.X, p.Y)))
+                .MaxBy(line => Distance(line[^1], pos));
+            Assert.NotNull(retreat);
+            Walk(session, retreat, ref now);
+            session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.WeaponAttackId:X8}0400FF08{session.MonsterId(0):X8}{pos.X:X8}{pos.Y:X8}"), now);
+            session.Handle(Convert.FromHexString("01AC00"), now);
+            // 627 ms covers the 833 ms bow's release point and leaves time to walk back.
+            for (int tick = 0; tick < 19; tick++) session.Tick(now += .033);
+            retreat.Reverse();
+            Walk(session, retreat, ref now);
+        }
+        log($"Swings {swings}, boss {session.MonsterLife(0)}, player {session.PlayerLife}, t={now}");
+        Assert.True(swings > 1);
+        Assert.True(session.PlayerLife > 0);
         Assert.Equal(0, session.MonsterLife(0));
         return now;
     }
