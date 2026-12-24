@@ -47,7 +47,7 @@ public static class Poe2MonsterRarity
 
     /// <summary>
     /// <c>Game_POE2_MONSTER_MODS=1</c> (wave 98; off by default until seen live): the mods the server now plays beyond
-    /// their stats roll too (<see cref="Poe2MonsterModEffects.Supported"/>: the allied auras, the grounds on death and
+    /// their stats roll too (<see cref="Poe2MonsterModEffects.Supported"/>: the allied auras, Hinder, the grounds on death and
     /// the trails), and what the client is sent changes: a rare's <c>actor_scale_+%</c> in its Stats, the rarity's glow
     /// buff and the auras' buffs (S→C 0x1eb, InstanceSessionPoe2.MonsterMods.cs).
     /// </summary>

@@ -1520,8 +1520,8 @@
     "test": "MonsterModsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-hinder-aura.md takes the radius (36 units, 3.6 metres) and the slow (30 %) from the aura's template and the client's text, and the order of the slow, the potency and the increases from the client's own movement speed function. With Game_POE2_MONSTER_MODS=1 a rare can roll it. The player gets the debuff and the slower speed while a living bearer is within reach, and its own speed back after. MonsterModsPoe2TestsHinder covers the radius, two bearers, deaths, the next area, sprints, rolls and the player's stats; the other enemy auras still cannot be rolled. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "BOSS-09",

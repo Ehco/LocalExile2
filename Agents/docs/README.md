@@ -2,6 +2,7 @@
 
 Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile and the [feature roadmap](../Roadmap.md) to choose work. Historical observations from other PoE2 builds can help identify where to start. Verify them on the target build before relying on specific values.
 
+- [A rare monster's Hinder aura](poe2-hinder-aura.md)
 - [Instance messages](poe2-client-messages.md)
 - [Map generation and seed checks](re/011-level-generation.md)
 - [NPCs and dialogue](poe2-npcs.md)

@@ -116,19 +116,22 @@ public sealed partial class InstanceSessionPoe2
         return [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(false))];
     }
 
-    // The final movement_velocity_+permyriad the player has without the sprint (its stat list's, as last sent).
-    private int MovementPermyriad =>
+    // The player's own movement_velocity_+permyriad (its stat list's): no sprint, no slow.
+    private int OwnMovementPermyriad =>
         (_player.Stats ?? []).Where(s => s.Key == Poe2CharacterStats.MovementVelocityPermyriad).Select(s => s.Value).FirstOrDefault();
 
+    // The final movement_velocity_+permyriad the player has now, less the sprint's increase: the dodge roll adds that back.
+    // A slow multiplies the sum of the two, so it cannot be worked out from the player's own increase alone.
+    private int MovementPermyriad => PlayerMovement(OwnMovementPermyriad, _sprinting) - (_sprinting ? SprintMovementPercent * 100 : 0);
+
     // The walk speed while sprinting: the sprint's increase added to the player's own (movement speed increases add up).
-    private double SprintSpeed() =>
-        _walkSpeed * (10000 + MovementPermyriad + SprintMovementPercent * 100) / Math.Max(1000, 10000 + MovementPermyriad);
+    private double SprintSpeed() => WalkSpeedAt(PlayerMovement(OwnMovementPermyriad, sprint: true));
 
     // The player's whole stat list (the update replaces the list, as for the equipment) with the sprint's stats on or off:
-    // the final movement_velocity_+permyriad with or without the sprint's increase.
+    // the final movement_velocity_+permyriad with or without the sprint's increase, and with what slows the player.
     private IReadOnlyList<(uint Key, int Value)> SprintStats(bool on)
     {
-        int permyriad = MovementPermyriad + (on ? SprintMovementPercent * 100 : 0);
+        int permyriad = PlayerMovement(OwnMovementPermyriad, on);
         uint[] keys = [IsSprintingStat, MoveSpeedFromSprintStat, Poe2CharacterStats.MovementVelocityPermyriad];
         return
         [
