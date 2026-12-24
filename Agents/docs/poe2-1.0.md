@@ -271,13 +271,35 @@ the Tree of Souls, and the layout, items, gold and experience on the way back af
 Clearfell monster is placed. A failure names the area and seed. [Some other seeds](re/011-level-generation.md#seeds-that-stop-the-generator) cannot be generated yet.
 
 These are server checks. Separate live checks on Steam build 27491293 covered login, the character list,
-Clearfell Encampment, movement and sword combat.
-The full route and quest progression still need live verification.
+Clearfell Encampment, movement and sword combat. Quest progression past Renly still needs live verification.
+
+### Live Clearfell route
+
+Played on 2026-12-24 with the Steam client, build 27491293, against `main` at `d48fa20f`: seed 1, default switches,
+loopback, a disposable Witch. She was level 1 for Renly and the first fight. After that her save was set to level 6, then 12.
+
+| Step | Client | Save |
+|---|---|---|
+| Renly | dialogue, reward taken, quest complete | flags and reward kept after a server restart |
+| Camp to Clearfell | arrives at (993, 482) every time | unchanged |
+| Two Drowned at level 1 | both die, the bar moves | 0 to 36 experience, written at once |
+| Two gold drops picked up | 3 and 4 gold | 0, 3, 7 gold, each at its click |
+| Clearfell to camp | arrives at (445, 276) every time | 7 gold, 117515 experience, same items |
+| Exit to character selection holding 7 orbs, bag empty | the 7 orbs are in the bag | 7, once |
+| The same with 60 full cells, orbs from the stash | the 7 orbs stay on the cursor | 7 held, 2400 scrolls, 7 gold |
+| Both exits with the orbs held and the bag full | still held | the same |
+
+The tile hashes of client and server agree in both areas (892597717 and 13315637). Dying in Clearfell offers the
+checkpoint and puts her there. Nothing was lost, doubled or blocked.
+
+**Contagion closes this client on `main`.** The uncut gem from Renly can become it. Cast it on a pack in Clearfell: the server sends the debuff (`0x1eb`, row 497) with an empty implementation list and the client is gone within
+four seconds, twice out of two. The generated buff table has no list lengths on 1.0, so nothing holds the debuff back.
+With the measured lengths of [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02) it is not sent, and the same cast
+killed its targets while the client kept running. The route above used Chaos Bolt.
 
 ## Before a playable release
 
-1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
-   Test a full backpack and a held stack across reconnects.
+1. Repeat the [live Clearfell route](#live-clearfell-route) on the target build if it is not 27491293.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The 1.0 profile suppresses the old variable
    message for scripted events and links between quest objects. The Fallen Hooded One sequence needs a live check.
    The buff implementation list is empty upstream, so implementation-specific counts still need confirmation.
