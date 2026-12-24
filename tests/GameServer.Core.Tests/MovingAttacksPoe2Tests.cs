@@ -103,6 +103,69 @@ public class MovingAttacksPoe2Tests
         Assert.Equal(end, session.Walk.Cell(1.25));
         Assert.Equal((end.X, end.Y + 37), session.Walk.Cell(2.25));
     }
+    // One press, no position corrections. The synthetic bow takes 800 ms, with contact halfway through.
+    [Theory]
+    [InlineData("straight", 215, 200, 218, 200, 237, 200)]
+    [InlineData("turn", 204, 211, 206, 209, 204, 233)]
+    [InlineData("wall", 210, 200, 210, 200, 210, 200)]
+    [InlineData("roll", 216, 200, null, null, 244, 200)]
+    public void Lightning_Arrow_tracks_the_same_cells_as_walking_through_release_and_recovery(
+        string route, int contactX, int contactY, int? spawnX, int? spawnY, int xAtOne, int yAtOne)
+    {
+        bool Walkable(int x, int y) => route != "wall" || x < 211;
+        var walking = Ranger(walkable: Walkable);
+        var firing = Ranger(walkable: Walkable);
+        firing.ProjectileGeometry = true;
+        Assert.Single(firing.Handle(Press(Arrow), 0), Starts);
+        if (!Poe2Build.Is100)
+        {
+            // The older profile holds the archer still.
+            firing.Handle(Release, 0.06);
+            firing.Tick(0.4);
+            Assert.Equal((200, 200), firing.Walk.Cell(0.4));
+            return;
+        }
+
+        void Steer(InstanceSessionPoe2 session, int ms, double time)
+        {
+            if (route == "turn" && ms == 100) session.Handle(North, time);
+            if (route == "roll" && ms == 200)
+            {
+                Assert.Single(session.Handle(Press(Poe2StartingSkills.DodgeRollId), time), Starts);
+                session.Handle(Release, time);
+            }
+            if (route == "roll" && ms == 270) session.Handle(Convert.FromHexString("02E60000"), time);
+            session.Tick(time);
+        }
+
+        int xAfterRoll = 0;
+        for (int ms = 0; ms <= 2500; ms++)
+        {
+            double time = ms / 1000.0;
+            if (ms == 60) firing.Handle(Release, time);
+            Steer(walking, ms, time);
+            Steer(firing, ms, time);
+            var cell = firing.Walk.Cell(time);
+            Assert.Equal(walking.Walk.Cell(time), cell);
+            if (route == "wall") Assert.True(cell.X < 211);
+            if (ms < 400 || route == "roll") Assert.Null(firing.LastRelease);
+            if (ms == 400)
+            {
+                Assert.Equal((contactX, contactY), cell);
+                if (route != "roll")
+                {
+                    Assert.NotNull(firing.LastRelease);
+                    var shot = firing.LastRelease.Value.Release;
+                    Assert.Equal(cell, Poe2Projectiles.CellOf(shot.Origin));
+                    Assert.Equal((spawnX!.Value, spawnY!.Value), shot.SpawnCell);
+                }
+            }
+            if (ms == 1000) Assert.Equal((xAtOne, yAtOne), cell);
+            if (ms == 1500) xAfterRoll = cell.X;
+            if (ms == 2500 && route == "roll") Assert.Equal(xAfterRoll + 37, cell.X);
+        }
+    }
+
     // The bow is equipped, and its weapon skill is supplied as the Gateway would supply it.
     // Keep the skill record's Stats and SkillStats distinct so the tests exercise their wire merge.
     static InstanceSessionPoe2 Archer(
