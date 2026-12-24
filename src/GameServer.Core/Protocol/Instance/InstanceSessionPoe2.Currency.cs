@@ -65,7 +65,10 @@ public sealed partial class InstanceSessionPoe2
     {
         if (CraftingInventoryOf(use.InventoryId) is not { } from || from.Find(use.ItemId) is not { } orb) return [];
         if (CraftingInventoryOf(use.TargetInventoryId) is not { } into || into.Find(use.TargetId) is not { } target) return [];
-        if (ReferenceEquals(orb, target)) return [];
+        // ClientStrings.ItemErrorInAsyncTrade: a listed item cannot be modified. This includes
+        // spending from a priced stack. An ordinary stash item or a withdrawn listing remains usable.
+        if (ReferenceEquals(orb, target) || (orb.Item.Note is not null && IsMerchantTab(from))
+            || (target.Item.Note is not null && IsMerchantTab(into))) return [];
         if (_itemTypesByHash.GetValueOrDefault(orb.Item.TypeHash) is not { } orbType
             || _itemTypesByHash.GetValueOrDefault(target.Item.TypeHash) is not { } targetType || target.Item.HasUnresolvedSocket) return [];
         var omens = ActiveOmenEntries().ToList();
