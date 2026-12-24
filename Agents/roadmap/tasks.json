@@ -923,8 +923,8 @@
     "test": "AttackSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Attack projectiles take their supports' chance to pierce, rolled at each monster struck after the gem's own pierces, and their chains on top of the gem's own; a skill flagged as never piercing or chaining stays so. AttackSkillsPoe2TestsPierceChain covers none, 0, 50 and 100 % on aligned monsters, chains to new ones once each, and the support taken out and put back. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "SKILL-08",

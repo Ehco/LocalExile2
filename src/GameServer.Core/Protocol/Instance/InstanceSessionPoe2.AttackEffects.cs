@@ -40,6 +40,10 @@ public sealed partial class InstanceSessionPoe2
 
         public bool Has(int set, string flag) => OwnFlag(0, flag) || OwnFlag(set, flag);
 
+        // What the supports give its projectiles, unless the skill's never pierce or chain.
+        public int SupportPierceChance => OwnFlag(0, "cannot_pierce") ? 0 : Modifiers.PierceChance;
+        public int SupportChains => OwnFlag(0, "base_projectiles_cannot_chain") ? 0 : Modifiers.Chains;
+
         // The set's share of the weapon's damage: its own BaseMultiplier, else the main set's.
         private int Multiplier(int set)
         {

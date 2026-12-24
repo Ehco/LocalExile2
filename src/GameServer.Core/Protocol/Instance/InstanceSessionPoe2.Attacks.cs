@@ -72,6 +72,9 @@ public sealed partial class InstanceSessionPoe2
         public AttackUse? Use;
         public int Set;
         public bool Follows, Lands;
+        // The supports' chance (percent) to pierce a monster struck once PierceLeft is used up; what it has done so far.
+        public int PierceChance;
+        public bool Pierced, Chained, Burst;
         public bool FromPlayer = true;
         // The monster the use named, and this arrow's place in its volley: at the release the volley turns to where
         // the monster is then (ReleaseAim, InstanceSessionPoe2.Spells.cs).
@@ -274,7 +277,8 @@ public sealed partial class InstanceSessionPoe2
                         {
                             Ux = volley[k].X, Uy = volley[k].Y, Release = contact, Length = length, Lands = lands,
                             Use = use, Set = use.SetOfHit(0), Follows = true,
-                            Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains,
+                            Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains + use.SupportChains,
+                            PierceChance = use.SupportPierceChance,
                             Minimum = min, Maximum = max, Stun = hit.Stun,
                             Target = monster, VolleyIndex = k, VolleyCount = volley.Count,
                             AimCell = (from.X + aim.X, from.Y + aim.Y), UseFrom = from, Geometry = geometry,
@@ -398,7 +402,7 @@ public sealed partial class InstanceSessionPoe2
     // One hit of an attack skill on the i-th monster: it turns on the player, the action hit (0x1cd; a melee one with the
     // action's sequence, a projectile's applied at once) and the damage with its stun.
     private IEnumerable<byte[]> HitMonster(int i, int minimum, int maximum, int stun, (int X, int Y) from, bool melee, double now,
-        AttackUse? use = null, int set = 0)
+        AttackUse? use = null, int set = 0, SkillProjectile? shot = null)
     {
         if (_monsterLife[i] <= 0) yield break;
         uint skill = use?.SkillId ?? _attackSkillInFlight;
@@ -416,7 +420,7 @@ public sealed partial class InstanceSessionPoe2
             : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)
                 ? PlayerProjectileHit(skill, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
-        if (use is { Modifiers.IsEmpty: false }) damage = ConditionalDamage(use.Modifiers, DamageType.Physical, i, damage);
+        if (use is { Modifiers.IsEmpty: false }) damage = ConditionalDamage(use.Modifiers, DamageType.Physical, i, damage, shot);
         var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage) : AttackDamageTypes(use, set, damage);
         double whole = damage;
         // Under the rules each part then meets its own defence, and what follows the hit gets the parts that are left.
@@ -464,7 +468,7 @@ public sealed partial class InstanceSessionPoe2
                 }
             }
             double reach = Math.Min(p.Length, (now - p.Release) * p.CellsPerSecond);
-            bool done = reach >= p.Length, burst = false;
+            bool done = reach >= p.Length;
             double? wall = null;
             for (double along = p.Flown; along <= reach; along = along >= reach ? double.PositiveInfinity : Math.Min(reach, along + FlightStep))
             {
@@ -490,25 +494,31 @@ public sealed partial class InstanceSessionPoe2
                 var point = MonsterCell(hit, now);
                 p.Struck.Add(hit);
                 var source = ((int)Math.Round(p.X), (int)Math.Round(p.Y));
-                foreach (var msg in HitMonster(hit, p.Minimum, p.Maximum, p.Stun, source, melee: false, now, p.Use, p.Set)) yield return msg;
+                foreach (var msg in HitMonster(hit, p.Minimum, p.Maximum, p.Stun, source, melee: false, now, p.Use, p.Set, p)) yield return msg;
                 if (p.Radius > 0)
                     foreach (int i in ProjectileArea(p, point, now).Take(p.Use?.ExtraTargets() ?? int.MaxValue).ToList())
                     {
                         p.Struck.Add(i);
-                        foreach (var msg in HitMonster(i, p.Minimum, p.Maximum, p.Stun, point, melee: false, now, p.Use, p.Set)) yield return msg;
+                        foreach (var msg in HitMonster(i, p.Minimum, p.Maximum, p.Stun, point, melee: false, now, p.Use, p.Set, p)) yield return msg;
                     }
                 if (p is { Follows: true, Lands: false, Use: { } use })
                 {
-                    burst = true;
+                    p.Burst = true;
                     foreach (var msg in AttackFollowUps(use, point, hit, (p.Ux, p.Uy), now)) yield return msg;
                 }
-                if (p.PierceLeft > 0) { p.PierceLeft--; continue; }
+                if (p.PierceLeft > 0 || Rolled(p.PierceChance / 100.0))
+                {
+                    if (p.PierceLeft > 0) p.PierceLeft--;
+                    p.Pierced = true;
+                    continue;
+                }
                 if (p.ChainsLeft > 0 && ChainTarget(p, point, now) is int next)
                 {
                     var to = MonsterCell(next, now);
                     double dx = to.X - point.Item1, dy = to.Y - point.Item2, d = Math.Max(1e-9, Math.Sqrt(dx * dx + dy * dy));
                     (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.Item1, point.Item2, dx / d, dy / d, now, 0, AttacksPoe2.ChainCells);
                     p.ChainsLeft--;
+                    p.Chained = true;
                     reach = -1;
                     break;
                 }
@@ -518,13 +528,13 @@ public sealed partial class InstanceSessionPoe2
             if (reach >= 0) p.Flown = reach;
             if (!done) continue;
             // It struck nothing that set its further sets off: they follow at the wall, or where it lands.
-            if (p is { Follows: true, Use: { } landed } && !burst && (wall is not null || p.Lands))
+            if (p is { Follows: true, Use: { } landed } && !p.Burst && (wall is not null || p.Lands))
             {
                 double at = wall ?? p.Flown;
                 var cell = ((int)Math.Round(p.X + p.Ux * at), (int)Math.Round(p.Y + p.Uy * at));
                 if (p.Radius > 0 && p.Lands)
                     foreach (int i in ProjectileArea(p, cell, now).ToList())
-                        foreach (var msg in HitMonster(i, p.Minimum, p.Maximum, p.Stun, cell, melee: false, now, p.Use, p.Set)) yield return msg;
+                        foreach (var msg in HitMonster(i, p.Minimum, p.Maximum, p.Stun, cell, melee: false, now, p.Use, p.Set, p)) yield return msg;
                 foreach (var msg in AttackFollowUps(landed, cell, null, (p.Ux, p.Uy), now)) yield return msg;
             }
             _skillProjectiles.RemoveAt(k--);
