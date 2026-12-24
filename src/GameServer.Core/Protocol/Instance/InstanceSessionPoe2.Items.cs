@@ -98,7 +98,7 @@ public sealed partial class InstanceSessionPoe2
         if (PartOfStack(entry, pick.Count) is int part && part < entry.Item.StackSize)
         {
             if (from.Take(pick.ItemId, part) is not { } smaller) return [];
-            if (_cursor.Add(entry.Item with { StackSize = (ushort)part }, entry.Width, entry.Height, 1) is not { } taken)
+            if (_cursor.Add(Unlisted(from, entry.Item) with { StackSize = (ushort)part }, entry.Width, entry.Height, 1) is not { } taken)
             {
                 // unreachable after the FreeCell check; the stack goes back whole
                 var left = from.Items.FirstOrDefault(e => e.X == entry.X && e.Y == entry.Y && e.Item.TypeHash == entry.Item.TypeHash);
@@ -201,7 +201,7 @@ public sealed partial class InstanceSessionPoe2
             return _cursor.Add(held.Item, held.Width, held.Height, 1) is { } undone ? [gone, undone] : [gone];
 
         var messages = new List<byte[]> { done.Change, gone };
-        if (done.Displaced is { } displaced && _cursor.Add(displaced.Item, displaced.Width, displaced.Height, 1) is { } swapped)
+        if (done.Displaced is { } displaced && _cursor.Add(Unlisted(into, displaced.Item), displaced.Width, displaced.Height, 1) is { } swapped)
             messages.Add(swapped);
         int left = (place.One && held.Item.StackSize > 1 ? held.Item.StackSize - 1 : 0) + (done.Rest?.StackSize ?? 0);
         if (left > 0 && _cursor.Add(held.Item with { StackSize = (ushort)left }, held.Width, held.Height, 1) is { } rest)

@@ -4,6 +4,8 @@
 
 The automatic buyer tries once on the first tick of each area. If the backpack is full, free space and enter an area again or use `/merchant sell`. Setting `Game_POE2_MERCHANT_SALES=0` disables the automatic buyer. The explicit command still works.
 
+Withdrawing an item removes its price, including bulk withdrawals and swaps. Splitting a priced stack leaves the price on the remaining stack. Returning the withdrawn portion to a separate cell creates no second listing unless the player prices it again.
+
 ## What the installation shows
 
 On 24 December 2026, a read-only check of the 1.0 data tables on Steam build 27643583 found the following.

@@ -206,10 +206,11 @@ public sealed partial class InstanceSessionPoe2
         int size = ItemStack(entry), moved = 0;
         amount = Math.Min(amount, entry.Item.StackSize);
         var added = new List<byte[]>();
+        var withdrawn = Unlisted(from, entry.Item);
         while (moved < amount)
         {
             int chunk = Math.Min(size, amount - moved);
-            if (into.Add(entry.Item with { StackSize = (ushort)chunk }, entry.Width, entry.Height, size) is not { } change) break;
+            if (into.Add(withdrawn with { StackSize = (ushort)chunk }, entry.Width, entry.Height, size) is not { } change) break;
             added.Add(change);
             moved += chunk;
         }

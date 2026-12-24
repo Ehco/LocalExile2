@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -145,6 +146,7 @@ public class EquipmentPoe2Tests
         // A two-handed weapon takes both hands, but a bow takes a quiver.
         Assert.False(Poe2Equipment.Together(Bow, Shield));
         Assert.True(Poe2Equipment.Together(Bow, Quiver));
+        Assert.False(Poe2Equipment.Together(WoodenClub, Quiver));
         Assert.True(Poe2Equipment.Together(WoodenClub, Shield));
     }
 
@@ -311,12 +313,27 @@ public class EquipmentPoe2Tests
     static byte[] QuickEquip(uint inventory, uint item, uint target) =>
         Convert.FromHexString("00350000" + inventory.ToString("X8") + item.ToString("X8") + target.ToString("X8"));
 
+    // The archived 0.5.5 writer includes an additional word. Neither form may move an
+    // item on that profile while the meaning of its longer request is unknown.
+    static bool QuickEquipSupported(InstanceSessionPoe2 session, byte[] request)
+    {
+        if (Poe2Build.Is100) return true;
+        var before = session.SavedItems;
+        Assert.Equal(20, InstanceItemsPoe2.QuickEquipLength);
+        Assert.Empty(session.Handle(request, 1));
+        Assert.Empty(session.Handle([.. request, 0, 0, 0, 0], 1));
+        Assert.Equal(before, session.SavedItems);
+        return false;
+    }
+
     [Fact]
     public void A_gamepad_wears_an_item_and_takes_it_off_without_the_cursor()
     {
         var session = InWorld([Saved(Main, Cuirass, 3, 1)]);
 
-        var reply = session.Handle(QuickEquip(Main, IdOf(session, Cuirass), BodyArmour), 1);
+        var equip = QuickEquip(Main, IdOf(session, Cuirass), BodyArmour);
+        if (!QuickEquipSupported(session, equip)) return;
+        var reply = session.Handle(equip, 1);
         Assert.Equal(["00DE", "00DE"], Ids(reply).Take(2));
         Assert.Contains(reply, IsWorn);
         Assert.Empty(session.MainInventory);
@@ -334,7 +351,9 @@ public class EquipmentPoe2Tests
         var session = InWorld([Saved(Main, Hammer, 5, 0), Saved(Main, Circlet, 0, 0)]);
         uint hammer = IdOf(session, Hammer), circlet = IdOf(session, Circlet);
 
-        session.Handle(QuickEquip(Main, hammer, Weapon1), 1);
+        var equip = QuickEquip(Main, hammer, Weapon1);
+        if (!QuickEquipSupported(session, equip)) return;
+        session.Handle(equip, 1);
         Assert.Equal(Hammer.Hash, Assert.Single(session.Worn[Poe2Equipment.Weapon1Row]).Item.TypeHash);
         var club = session.MainInventory.Single(e => e.Item.TypeHash == WoodenClub.Hash);
         Assert.Equal((5, 0), (club.X, club.Y));
@@ -346,6 +365,31 @@ public class EquipmentPoe2Tests
         Assert.Equal(2, session.MainInventory.Count);
     }
 
+    [Theory]
+    [InlineData(Weapon1, Offhand1)]
+    [InlineData(15u, 16u)] // the inactive weapon set
+    public void Gamepad_swaps_cannot_pair_a_quiver_with_a_mace(uint weapon, uint offhand)
+    {
+        var writes = new List<IReadOnlyList<SavedItem>>();
+        var session = InWorld([Saved(weapon, WoodenClub), Saved(Main, Quiver), Saved(Main, Bow, 2)], writes);
+        var before = session.SavedItems;
+        Assert.Empty(session.Handle(QuickEquip(Main, IdOf(session, Quiver), offhand), 1));
+        Assert.Equal(before, session.SavedItems);
+        Assert.Empty(writes);
+
+        var equip = QuickEquip(Main, IdOf(session, Bow), weapon);
+        if (!QuickEquipSupported(session, equip)) return;
+        Assert.NotEmpty(session.Handle(equip, 2));
+        Assert.NotEmpty(session.Handle(QuickEquip(Main, IdOf(session, Quiver), offhand), 3));
+        Assert.Equal(2, writes.Count);
+        Assert.Empty(session.Handle(QuickEquip(Main, IdOf(session, WoodenClub), weapon), 4));
+        Assert.Equal(2, writes.Count);
+        Assert.Equal(writes[^1], session.SavedItems);
+        Assert.Equal(Bow.Hash, Assert.Single(session.SavedItems, i => i.InventoryId == weapon).TypeHash);
+        Assert.Equal(Quiver.Hash, Assert.Single(session.SavedItems, i => i.InventoryId == offhand).TypeHash);
+        Assert.Equal(WoodenClub.Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+    }
+
     [Fact]
     public void A_gamepad_equip_is_refused_when_the_worn_item_has_no_room()
     {
@@ -355,7 +399,9 @@ public class EquipmentPoe2Tests
         int count = session.MainInventory.Count;
         uint ring = session.MainInventory[0].Id;
 
-        Assert.NotEmpty(session.Handle(QuickEquip(Main, ring, 7), 1));    // the ring's place is free
+        var equip = QuickEquip(Main, ring, 7);
+        if (!QuickEquipSupported(session, equip)) return;
+        Assert.NotEmpty(session.Handle(equip, 1));    // the ring's place is free
         var bow = Assert.Single(session.Worn[Poe2Equipment.Weapon1Row]);
         Assert.Empty(session.Handle(QuickEquip(Weapon1, bow.Id, Main), 2));   // no 2 × 4 cells
         Assert.Equal(bow, Assert.Single(session.Worn[Poe2Equipment.Weapon1Row]));

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -479,6 +480,54 @@ public class StashTabsPoe2Tests
         var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")], stash: [new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom")]);
         session.Handle(GridPickUp(Tab4, session.StashTab(4).Single().Id), 1);
         Assert.Null(session.Held!.Item.Note);
+    }
+
+    [Fact]
+    public void Splitting_a_merchant_stack_does_not_copy_its_price_onto_a_second_listing()
+    {
+        var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")],
+            stash: [new(Tab4, 0, 0, Transmute.Hash, 3, Note: "~b/o 2 wisdom")]);
+        var listed = Assert.Single(session.StashTab(4));
+        var split = new LoginWriter().U16(InstanceItemsPoe2.GridStackPickUpId).U8(0).U32(Tab4)
+            .U32(listed.Id).U32(1).U8(0).U16(0).ToArray();
+        Assert.NotEmpty(session.Handle(split, 1));
+        Assert.NotEmpty(session.Handle(GridPlace(Tab4, 1, 0), 2));
+        session.Handle(Chat("/merchant sell"), 3);
+        Assert.Single(session.MerchantLedger.Sales);
+        var paid = Assert.Single(session.SavedItems);
+        Assert.Equal((Wisdom.Hash, 2), (paid.TypeHash, paid.Stack));
+        var withdrawn = Assert.Single(session.SavedStash);
+        Assert.Equal((Transmute.Hash, 1), (withdrawn.TypeHash, withdrawn.Stack));
+        Assert.Null(withdrawn.Note);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_merchant_item_withdrawn_by_swap_or_bulk_has_no_price_when_quick_equipped(bool bulk)
+    {
+        var session = InWorld(0, bought: [new(InstanceStashPoe2.TradeStash, "M")],
+            stash: [new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom")], items: [new(Main, 0, 0, Wisdom.Hash, 1)]);
+        if (bulk)
+        {
+            var listed = Assert.Single(session.StashTab(4));
+            Assert.NotEmpty(session.Handle(QuickWithdraw(0, listed.Id, InstanceStashPoe2.TradeKind | 0x80), 1));
+        }
+        else
+        {
+            Assert.NotEmpty(session.Handle(GridPickUp(Main, session.MainInventory.Single().Id), 1));
+            Assert.NotEmpty(session.Handle(GridPlace(Tab4, 0, 0), 2));
+            Assert.NotEmpty(session.Handle(GridPlace(Main, 0, 0), 3));
+        }
+        var sword = Assert.Single(session.MainInventory, e => e.Item.TypeHash == Sword.Hash);
+        var equip = new LoginWriter().U16(InstanceItemsPoe2.QuickEquipId).U8(0).U8(0).U32(Main)
+            .U32(sword.Id).U32(Poe2Equipment.Weapon1Row + 1).ToArray();
+        Assert.Equal(Poe2Build.Is100, session.Handle(equip, 4).Count > 0);
+        Assert.Empty(session.Handle(equip, 5));
+        var worn = Assert.Single(session.SavedItems, e => e.TypeHash == Sword.Hash);
+        Assert.Equal(Poe2Build.Is100 ? Poe2Equipment.Weapon1Row + 1u : Main, worn.InventoryId);
+        Assert.Null(worn.Note);
+        Assert.DoesNotContain(session.SavedStash, e => e.TypeHash == Sword.Hash);
     }
 
     [Fact]
