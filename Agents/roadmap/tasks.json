@@ -1580,8 +1580,8 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2TestsGems sells skill, spirit and support gems at several levels and qualities, a gem without a table row and ordinary equipment: the sell window's offer, the gold paid there, on a Ctrl + click and from the cursor, and the buyback price agree, and the gem comes back with its level and quality."
   },
   {
     "id": "TRADE-02",
