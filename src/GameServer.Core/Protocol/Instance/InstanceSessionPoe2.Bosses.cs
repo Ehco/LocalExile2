@@ -71,7 +71,7 @@ public sealed partial class InstanceSessionPoe2
         public BossMoveCastPoe2? Current;
         // Bumped by a reset: a hit or a script step scheduled in an earlier attempt finds it changed and does nothing.
         public int Attempt;
-        // The monsters this fight woke (summons, a hand-over): a reset puts the living ones back (dormant, removed).
+        // The monsters this fight woke (summons, a hand-over): a reset puts them back (dormant, removed), killed ones too.
         public readonly List<int> Woken = [];
         // The fight left the stance the variety is created in (its intro stance change was sent).
         public bool LeftCreationStance;
@@ -506,14 +506,16 @@ public sealed partial class InstanceSessionPoe2
         yield return InstanceProgressionPoe2.ComponentUpdate(MonsterId(i), (byte)component, restored.StateMachineData());
     }
 
-    // A reset's woken monsters: the living ones are removed (0x2fa) and kept back again; a woken boss's own fight is
-    // cleared with them (Count Geonor's wolf form goes back, and Geonor fights again).
+    // A reset's woken monsters are removed (0x2fa) and kept back again, the killed ones too: left as corpses, the next
+    // attempt had that many fewer to wake. A woken boss's own fight is cleared with them (Count Geonor's wolf form goes
+    // back, and Geonor fights again); one defeated stays so.
     private IEnumerable<byte[]> PutBackWoken(BossState b, double now)
     {
         foreach (int k in b.Woken)
         {
-            if (_dormant[k] || _monsterLife[k] <= 0) continue;
-            if (_bosses.TryGetValue(k, out var own))
+            if (_dormant[k]) continue;
+            if (_bosses.TryGetValue(k, out var own) && _monsterLife[k] <= 0) continue;
+            if (own is not null)
             {
                 foreach (var m in PutBackWoken(own, now)) yield return m;
                 (own.Fighting, own.Phase, own.PendingPhase, own.Current, own.LeftCreationStance) = (false, 0, null, null, false);
@@ -529,7 +531,7 @@ public sealed partial class InstanceSessionPoe2
             (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
             if (_daemons.Remove(k)) (s.NextDecision, s.FreeAt) = (now, now);
             s.Walk.Stop(now);
-            yield return InstanceProtocolPoe2.RemoveObject(MonsterId(k));
+            if (!_removedCorpses.Remove(k)) yield return InstanceProtocolPoe2.RemoveObject(MonsterId(k));
         }
         b.Woken.Clear();
     }

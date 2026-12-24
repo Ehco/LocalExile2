@@ -78,6 +78,9 @@ public sealed partial class InstanceSessionPoe2
     private readonly Func<byte, Poe2Monster?>? _minionAt;
     private readonly List<Minion> _minions = [];
     private readonly HashSet<int> _usedCorpses = [];
+
+    // The used corpses whose objects a raise or an explosion has removed (0x2fa).
+    private readonly HashSet<int> _removedCorpses = [];
     private readonly List<PendingRaise> _raises = [];
     private readonly List<(double At, uint Id)> _removals = [];
 
@@ -357,7 +360,7 @@ public sealed partial class InstanceSessionPoe2
             .ToList();
         foreach (var (index, corpseId, cell) in corpses)
         {
-            if (index >= 0) _usedCorpses.Add(index);
+            if (index >= 0) { _usedCorpses.Add(index); _removedCorpses.Add(index); }
             else _minionCorpses.RemoveAll(c => c.Id == corpseId);
             yield return RemoveWorldObject(corpseId);
             foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now)) yield return msg;

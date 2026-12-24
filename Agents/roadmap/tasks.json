@@ -1402,8 +1402,8 @@
     "test": "BossResetPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossResetPoe2TestsMiller: the roar cut halfway by the player's death (three times in a row) and by the arena's timeout, with none, some or all of the risen Drowned killed. The waves still due raise nothing, no Drowned or swing of theirs is left, and the next roar raises all ten at full life."
   },
   {
     "id": "BOSS-03",

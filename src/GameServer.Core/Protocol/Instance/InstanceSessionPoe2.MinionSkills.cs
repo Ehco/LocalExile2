@@ -209,7 +209,7 @@ public sealed partial class InstanceSessionPoe2
     // Takes a corpse away (used by a raise or an explosion): the object goes.
     private byte[] UseCorpse(Corpse c)
     {
-        if (c.Index >= 0) _usedCorpses.Add(c.Index);
+        if (c.Index >= 0) { _usedCorpses.Add(c.Index); _removedCorpses.Add(c.Index); }
         else _minionCorpses.RemoveAll(m => m.Id == c.Id);
         return RemoveWorldObject(c.Id);
     }
