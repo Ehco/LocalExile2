@@ -15,10 +15,23 @@ public static class Poe2Build
 
     internal static bool SelectProfile(string? value) => value?.Trim() switch
     {
-        null or "" or "1.0" or "1.0.0" => true,
+        null or "" or "1.0" or "1.0.0" or "1.0.1" => true,
         "0.5.5" => false,
-        _ => throw new ArgumentException("Unknown Game_POE2_BUILD. Use 1.0 or 0.5.5.")
+        _ => throw new ArgumentException("Unknown Game_POE2_BUILD. Use 1.0, 1.0.1 or 0.5.5.")
     };
+
+    /// <summary>1.0.1 has 1.0.0's layouts, with one more instance message id (Poe2WireIds.Client101).</summary>
+    public static readonly bool Is101 = Environment.GetEnvironmentVariable("Game_POE2_BUILD")?.Trim() == "1.0.1";
+
+    // Where 1.0.1's Stats rows move, from 1.0.0's keys. Each start is the first known stat with that shift (the 373 of
+    // Poe2SkillStatKeys100 against the 1.0.1 table), but 0x56ff, dodge_roll_travel_distance, which that table does not
+    // hold. All 60 stats named in this code were compared by name with the 1.0.1 table.
+    private static readonly (uint From, uint Shift)[] Stats101 =
+        [(0x444, 1), (0x4bf6, 2), (0x529a, 3), (0x56ff, 1), (0x60cc, 3), (0x657d, 4), (0x7155, 5), (0x749d, 9)];
+
+    /// <summary>The client's key of a stat given by its 1.0.0 key. Only for the stats named in this code: the others
+    /// between two starts are not checked.</summary>
+    public static uint Stat(uint key100) => Is101 ? key100 + Stats101.LastOrDefault(s => s.From <= key100).Shift : key100;
 
     /// <summary>Selected once per PoE2 connection.</summary>
     public static LoginDialect Login => Is100 ? LoginDialect.Poe2V100 : LoginDialect.Poe2;
@@ -30,6 +43,13 @@ public static class Poe2Build
     /// <summary>1.0.0's Life component (reader 0x1421e4dd0) has a seventh pool, a short one (14 bytes) at +0x2e0, after
     /// rage; the two long ones after it moved to +0x330 and +0x380. Every object sends it empty.</summary>
     public static int LifeExtra => Is100 ? 14 : 0;
+
+    /// <summary>InteractionAction's creation byte of an object the player can use. On 1.0.1 (reader 0x1421ee190) bit 0 is the
+    /// component's +0x50, without which its check (0x1421ee490) refuses the player, bit 1 +0x51 and bit 2 +0x52 (not
+    /// targetable). With a gamepad the client forgot its target on the next frame (0x1401b42e0): no NPC, stash or item
+    /// could be used. A type with no_dynamic_serialisation (the checkpoints) reads no byte and starts usable. Earlier
+    /// builds were sent 0 and are kept so.</summary>
+    public static byte CanInteract => Is101 ? (byte)1 : (byte)0;
 
     /// <summary>1.0.0's shift of the plaintext opening (0x0e, 0x0f) and its answer 0x11, seen live: 5.</summary>
     public static ushort Opening(ushort id) => Is100 ? (ushort)(id + 5) : id;

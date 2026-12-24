@@ -182,6 +182,11 @@ public static class InstanceSkillsPoe2
             ? (BinaryPrimitives.ReadUInt32BigEndian(m[11..]), BinaryPrimitives.ReadInt32BigEndian(m[3..]), BinaryPrimitives.ReadInt32BigEndian(m[7..]))
             : null;
 
+    /// <summary>The S→C 0x1c8 flag of an action that starts where the player stands. On 1.0.1 the client copies the
+    /// message's flags to the action (+0x158, 0x142546cf0) and asks it whether it may start there (vtable +0x48,
+    /// 0x141c20110): yes with bit 0 or 6. Without it, it first walks until the target is in range.</summary>
+    public const ushort InPlaceFlag = 0x0001;
+
     /// <summary>The C→S 0x1a5 option bit for a target object id.</summary>
     public const byte TargetOption = 0x08;
 

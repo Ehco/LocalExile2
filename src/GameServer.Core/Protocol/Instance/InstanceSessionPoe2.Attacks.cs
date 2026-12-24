@@ -12,13 +12,15 @@ public sealed partial class InstanceSessionPoe2
 {
     // The gem behind a skill id (FirstGemSkillId + slot), its level's combat values with its supports applied and the
     // supports' values; null for the other skills.
-    private (Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, IReadOnlyList<Poe2Gems.Support> Supports)? GemAttackOf(uint skillId)
+    private (Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> Supports)? GemAttackOf(uint skillId)
     {
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g))
             return null;
-        var supports = InstanceGemsPoe2.SupportValues(SupportsOf((byte)slot)).ToList();
-        return (g.Gem, InstanceGemsPoe2.Supported(g.Gem.At(EquippedLevel(g.Gem, g.Level))?.Combat, supports), supports);
+        // The supports that fit, with their speed, as the skill's record has them (InstanceGemsPoe2.Skill): the client swings
+        // by the record, and the hits have to land with its swing.
+        var supports = SupportsOf((byte)slot);
+        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports), supports);
     }
 
     /// <summary>
@@ -171,7 +173,7 @@ public sealed partial class InstanceSessionPoe2
     /// skill this model does not take (not a gem attack, or a gem without the attack data): the caller's older path goes
     /// on. A refused weapon is handled (true) and does nothing.
     /// </summary>
-    private bool BeginSkillAttack(uint skillId, AttackPoe2 weapon, int? monster, (int X, int Y) aim, double now)
+    private bool BeginSkillAttack(uint skillId, AttackPoe2 weapon, int? monster, (int X, int Y) aim, double now, bool inPlace = false)
     {
         if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is not { } shape) return false;
         if (AttackRefused(skillId)) return true;
@@ -208,7 +210,7 @@ public sealed partial class InstanceSessionPoe2
                 return true;
             }
             _bolts[skillId]--;
-            combat = InstanceGemsPoe2.Supported(shot.Combat, g.Supports);
+            combat = InstanceGemsPoe2.Supported(shot.Combat, SupportsPoe2.Modifiers(g.Gem, g.Supports));
             shape = AttackShapePoe2.Projectile;
         }
         var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo) { PassiveIncrease = AttackPassiveIncrease(skillId, weapon) };
@@ -223,7 +225,7 @@ public sealed partial class InstanceSessionPoe2
         double swing = Math.Max(now, _attackFreeAt);
         // A strike out of reach of its monster or aimed cell, or a slam at a monster: the client walks into reach first,
         // the swing starts on arrival, from there.
-        if (!weapon.Projectile && (shape == AttackShapePoe2.Strike || shape == AttackShapePoe2.Slam && monster is not null))
+        if (!inPlace && !weapon.Projectile && (shape == AttackShapePoe2.Strike || shape == AttackShapePoe2.Slam && monster is not null))
         {
             var target = (from.X + aim.X, from.Y + aim.Y);
             (int X, int Y) stop;
@@ -257,6 +259,11 @@ public sealed partial class InstanceSessionPoe2
             {
                 // As wave 30's: the first area at the weapon's reach, the later ones at the reach plus the gem's action
                 // distance plus a roll, where the player ends.
+                if (monster is null && aim != (0, 0) && contacts?.Length == hits.Count && PlayerTravel(effectId, seconds) is { } way)
+                {
+                    BeginSlam(use, hits, weapon, way.Travel, way.Contact, from, aim, contacts, swing, seconds);
+                    break;
+                }
                 double weaponReach = weapon.Range / UnitsPerCell;
                 double far = (weapon.Range + (combat?.AddedReach ?? 0)) / UnitsPerCell + (hits.Count > 1 ? RollCells : 0);
                 for (int k = 0; k < hits.Count; k++)
@@ -340,6 +347,26 @@ public sealed partial class InstanceSessionPoe2
         _attackFreeAt = swing + seconds;
         NoteActionTiming(skillId, swing, seconds);
         return true;
+    }
+
+    // A slam at the ground where its clip takes it: the player goes along the aim as the clip's root motion does, up to a
+    // wall or a monster, and each contact is an area in front of the cell it has reached. The aim's distance counts only for
+    // the variant. (Without InPlaceFlag the client first walks until the aim is in range, which this does not follow.)
+    private void BeginSlam(AttackUse use, IReadOnlyList<Poe2Gems.Hit> hits, AttackPoe2 weapon, Poe2PlayerClips.Travel travel, double contact,
+        (int X, int Y) from, (int X, int Y) aim, double[] contacts, double swing, double seconds)
+    {
+        bool moving = Walk.Walking, step = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y) > weapon.Range;
+        var motion = new SlamMotion(aim, swing, swing + seconds, share => travel.At(share, moving, step) / UnitsPerCell,
+            FreeWay(from, aim, swing), use.SkillId);
+        _slamTravel = new(from, from, swing + contacts[^1], swing + seconds, Motion: motion);
+        for (int k = 0; k < hits.Count; k++)
+        {
+            var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
+            var at = SlamCell(_slamTravel, motion, swing + contacts[k]);
+            _skillHits.Add(new(swing + contacts[k], Toward(at, ((int)Math.Round(UnitOf(aim).X), (int)Math.Round(UnitOf(aim).Y)), contact), null,
+                (hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius) + AreaSlack, false, min, max, hits[k].Stun, null, 0,
+                Use: use, Set: use.SetOfHit(k)));
+        }
     }
 
     /// <summary>How long a rain's arrows take to fall after the contact (seconds, ours).</summary>

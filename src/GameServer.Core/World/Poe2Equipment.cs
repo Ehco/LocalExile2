@@ -58,6 +58,8 @@ public static class Poe2Equipment
         ["Bow"] = Kind.TwoHandWeapon, ["Staff"] = Kind.TwoHandWeapon, ["Two Hand Sword"] = Kind.TwoHandWeapon,
         ["Two Hand Axe"] = Kind.TwoHandWeapon, ["Two Hand Mace"] = Kind.TwoHandWeapon, ["Warstaff"] = Kind.TwoHandWeapon,
         ["Crossbow"] = Kind.TwoHandWeapon, ["Talisman"] = Kind.TwoHandWeapon,
+        // 1.0.1's ItemClasses have TowerShield, CrestShield and Targe for the shields.
+        ["TowerShield"] = Kind.Offhand, ["CrestShield"] = Kind.Offhand, ["Targe"] = Kind.Offhand,
         ["Shield"] = Kind.Offhand, ["Buckler"] = Kind.Offhand, ["Focus"] = Kind.Offhand, ["Quiver"] = Kind.Quiver,
         ["Body Armour"] = Kind.BodyArmour, ["Helmet"] = Kind.Helmet, ["Gloves"] = Kind.Gloves, ["Boots"] = Kind.Boots,
         ["Ring"] = Kind.Ring, ["Amulet"] = Kind.Amulet, ["Belt"] = Kind.Belt,

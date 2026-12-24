@@ -89,6 +89,10 @@ def attack_skill(effect, skill, gepl, skill_types, requirements):
     hand's row must be one: Rolling Slam [5, 10] any mace) and the ActiveSkillTypes ids ("skillTypes": Attack, Melee,
     Slam, Projectile ...), from which the server picks the attack's shape."""
     level = {"speed": gepl["AttackSpeedMultiplier"]} if gepl["AttackSpeedMultiplier"] else {}
+    # 1.0.1 has no stat set with total_attack_time_+_ms: the added attack time is a GEPL column the schema does not name
+    # yet, its last one (Rolling Slam 1000, Sunder 700, Leap Slam 650, Boneshatter 450).
+    if gepl.get("_23"):
+        level["attackMs"] = gepl["_23"]
     gem = {}
     if skill is not None:
         gem["skillTypes"] = [skill_types[t] for t in skill["ActiveSkillTypes"] or []]

@@ -81,6 +81,28 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
 
     static int Lost(InstanceSessionPoe2 session, int i, int life) => life - session.MonsterLife(i);
 
+    /// <summary>The client swings by the record, which has the supports' attack speed: the server's hit has to come with it.</summary>
+    [Fact]
+    public void A_supports_attack_speed_brings_the_hit_sooner()
+    {
+        var gem = Gem("Strike", ["Attack", "Melee", "MeleeSingleTarget"], new(0, 0), Set("Strike", []));
+        double Contact(Dictionary<string, int>? support)
+        {
+            var session = InWorld(Club, gem, support, 5000, (201, 200));
+            session.Handle(UseAt(1, 0), 0);
+            for (double t = 0; t < 2; t += 0.01)
+            {
+                session.Tick(t);
+                if (session.MonsterLife(0) < 5000) return t;
+            }
+            return double.NaN;
+        }
+
+        double usual = Contact(null), faster = Contact(new() { ["support_test_attack_speed_+%_final"] = 100 });
+
+        Assert.InRange(faster / usual, 0.45, 0.55);
+    }
+
     static readonly string[] BowTypes = ["Attack", "Projectile", "RangedAttack"];
     static readonly Poe2Gems.Hit Arrow = new(0, 0, Projectiles: 1, Flags: Poe2Gems.HitFlags.Projectile);
 

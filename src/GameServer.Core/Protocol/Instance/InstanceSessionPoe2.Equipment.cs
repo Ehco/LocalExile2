@@ -115,6 +115,9 @@ public sealed partial class InstanceSessionPoe2
     // equipment and no item of the weapon's type (a new character, or a save from before equipment was kept); then, when
     // the equipment is not what the Gateway built the player for (its class's weapon in the main hand and nothing else),
     // the player's look, skills, stats and energy shield are made again for what is worn.
+    // The skills were made again for the worn hands before the saved gems were there (InitGems makes theirs again).
+    private bool _skillsRemade;
+
     private void InitEquipment(bool savedEquipment, IReadOnlySet<uint> savedTypes, byte weaponSet, Action<byte>? onWeaponSet)
     {
         _weaponSet = weaponSet < Poe2Equipment.WeaponSets ? weaponSet : (byte)0;
@@ -131,6 +134,7 @@ public sealed partial class InstanceSessionPoe2
             && _handsWorn.Main == _startingWeapon?.Hash && _handsWorn.Weapon == _startingWeapon?.Weapon
             && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
+        _skillsRemade = true;
         var sheet = CurrentSheet();
         var hand = Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon);
         var replaced = new HashSet<uint>([.. sheet.Stats.Select(s => s.Key), .. HandKeys, .. DefenceKeys]);

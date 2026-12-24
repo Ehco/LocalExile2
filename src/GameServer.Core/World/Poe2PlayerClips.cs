@@ -21,7 +21,24 @@ public sealed class Poe2PlayerClips
     /// <summary>A clip: its length, its contact events and its lock_cancelling windows (ms from its start; null when the
     /// file predates them), and where its first contact is (the event's model-space "position", world units; null when
     /// the event has none or the file predates it).</summary>
-    public sealed record Clip(int Length, int[] Contacts, (int From, int To)[]? Locks = null, (float X, float Y, float Z)? ContactAt = null);
+    public sealed record Clip(int Length, int[] Contacts, (int From, int To)[]? Locks = null, (float X, float Y, float Z)? ContactAt = null,
+        Travel? Travel = null);
+
+    /// <summary>How far a clip carries the player (its rig's root motion, world units, evenly spaced from its start to its
+    /// end), and its "_step" and "_moving" variants. Measured live on 1.0.1 (2026-12-24) for Rolling Slam: 33.1 cells
+    /// after 1.33 s of 1.83 s and 25.8 after 1.30 s of 1.69 s, against 32.6 and 27.2 for "_step".</summary>
+    public sealed record Travel(double[] Still, double[]? Step = null, double[]? Moving = null)
+    {
+        /// <summary>The distance at a share (0..1) of the clip. Which variant plays is not decoded: here "_moving" while the
+        /// player walks, "_step" for an aim out of the weapon's reach.</summary>
+        public double At(double share, bool moving, bool step)
+        {
+            var frames = (moving ? Moving : step ? Step : null) ?? Still;
+            double x = Math.Clamp(share, 0, 1) * (frames.Length - 1);
+            int i = Math.Min((int)x, frames.Length - 2);
+            return frames[i] + (frames[i + 1] - frames[i]) * (x - i);
+        }
+    }
 
     readonly Dictionary<string, (int Row, bool Additive)> _animations;
     readonly Dictionary<string, string> _effects, _classes;
@@ -90,9 +107,14 @@ public sealed class Poe2PlayerClips
                 c.Value.TryGetProperty("lock", out var l) ? [.. l.EnumerateArray().Select(w => (w[0].GetInt32(), w[1].GetInt32()))]
                 : hasLocks ? [] : null,
                 c.Value.TryGetProperty("contactAt", out var p) && p.ValueKind == JsonValueKind.Array && p.GetArrayLength() == 3
-                    ? (p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle()) : null);
+                    ? (p[0].GetSingle(), p[1].GetSingle(), p[2].GetSingle()) : null,
+                c.Value.TryGetProperty("travel", out var way) && Frames(way, "still") is { } still
+                    ? new(still, Frames(way, "step"), Frames(way, "moving")) : null);
         return new(animations, effects, classes, stances, characters, chains, clips);
     }
+
+    static double[]? Frames(JsonElement travel, string variant) =>
+        travel.TryGetProperty(variant, out var f) && f.GetArrayLength() > 1 ? [.. f.EnumerateArray().Select(x => x.GetDouble())] : null;
 
     // Whether the file was written with the lock windows (player_clips.py since 2026-12-01): any clip has one.
     static bool HasLocks(JsonElement root) =>
@@ -144,7 +166,7 @@ public sealed class Poe2PlayerClips
     /// and the requested duration; and where the first contact is (model space), null when the data has none or the
     /// clips that may play put it in different places.</summary>
     public sealed record ActionTiming(string Clip, int LengthMs, double[] Contacts, double DurationSeconds,
-        (float X, float Y, float Z)? ContactAt = null);
+        (float X, float Y, float Z)? ContactAt = null, Travel? Travel = null);
 
     /// <summary>
     /// When the client's animation of a player action reaches its contacts. <paramref name="classId"/> is the Characters
@@ -178,7 +200,7 @@ public sealed class Poe2PlayerClips
             if (first is null) first = t;
             else if (!first.Contacts.SequenceEqual(t.Contacts, Close))
                 return (null, $"{where}: its 'then' parts time differently (their order is not known)");
-            else if (first.ContactAt != t.ContactAt) first = first with { ContactAt = null };
+            else first = Agreed(first, t);
         }
         return (first, null);
     }
@@ -263,15 +285,18 @@ public sealed class Poe2PlayerClips
         if (timings.Skip(1).Any(t => !t!.Contacts.SequenceEqual(timings[0]!.Contacts, Close)))
             return (null, "several pool entries pass and time differently (the choice needs the client's use counter)");
         // Where the contact is must not depend on the choice either (Spark's four clips all put it at (0, -65, 0)).
-        if (timings.Skip(1).Any(t => t!.ContactAt != timings[0]!.ContactAt)) return (timings[0]! with { ContactAt = null }, null);
-        return (timings[0], null);
+        return (timings.Skip(1).Aggregate(timings[0]!, (all, t) => Agreed(all, t!)), null);
     }
+
+    // What two clips that may play both say beyond their contacts' times.
+    static ActionTiming Agreed(ActionTiming a, ActionTiming b) =>
+        a with { ContactAt = a.ContactAt == b.ContactAt ? a.ContactAt : null, Travel = a.Clip == b.Clip ? a.Travel : null };
 
     static ActionTiming? Timing(Entry e, Clip clip, double duration)
     {
         if (clip.Contacts.Length == 0) return null;
         var contacts = clip.Contacts.Select(c => Poe2AnimationClock.EventSeconds(clip.Length, c, duration, clamped: false)).ToArray();
         if (contacts.Any(c => c is null)) return null;
-        return new(e.Clip, clip.Length, [.. contacts.Select(c => c!.Value)], duration, clip.ContactAt);
+        return new(e.Clip, clip.Length, [.. contacts.Select(c => c!.Value)], duration, clip.ContactAt, clip.Travel);
     }
 }

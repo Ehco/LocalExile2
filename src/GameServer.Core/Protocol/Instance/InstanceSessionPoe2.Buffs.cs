@@ -31,9 +31,9 @@ public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): base_spirit, spirit (virtual) and spirit_reservation
     /// (virtual).</summary>
-    public static uint BaseSpiritKey => Poe2Build.Is100 ? 0x3de9u : 0x3edfu;
-    public static uint SpiritKey => Poe2Build.Is100 ? 0x3debu : 0x3ee1u;
-    public static uint SpiritReservationKey => Poe2Build.Is100 ? 0x3dfdu : 0x3ef3u;
+    public static uint BaseSpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3de9u) : 0x3edfu;
+    public static uint SpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3debu) : 0x3ee1u;
+    public static uint SpiritReservationKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3dfdu) : 0x3ef3u;
 
     /// <summary>Spirit added to the player's pool (a test aid: Game_POE2_SPIRIT).</summary>
     public int BonusSpirit { get; set; }

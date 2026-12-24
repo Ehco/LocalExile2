@@ -345,4 +345,18 @@ public class CurrencyPoe2Tests
         }
         finally { File.Delete(path); }
     }
+
+    // C→S 0x90 (live 2026-12-24 on 1.0.1: wire 0x9b): a gamepad names the currency by its type.
+    [Fact]
+    public void A_gamepad_uses_the_first_orb_of_a_type_on_an_item()
+    {
+        var session = InWorld([new(Main, 0, 0, Transmute.Hash, 2)]);
+        uint wand = session.Weapon1.Single().Id;
+        byte[] Use(uint type) => Convert.FromHexString("009000" + type.ToString("X8") + Weapon1.ToString("X8") + wand.ToString("X8") + "000000000100010000");
+
+        Assert.Empty(session.Handle(Use(Augment.Hash), 0));   // none in the inventory
+        Assert.Equal(["00DE", "00DE"], Ids(session.Handle(Use(Transmute.Hash), 0)).Take(2));
+        Assert.Equal(ItemRarity.Magic, session.Weapon1.Single().Item.Rarity);
+        Assert.Equal(1, session.MainInventory.Single().Item.StackSize);
+    }
 }

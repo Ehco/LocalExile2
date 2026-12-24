@@ -190,4 +190,20 @@ public class SprintPoe2Tests
         Assert.Equal((30, 0), walk.Cell(2));
         Assert.Throws<ArgumentOutOfRangeException>(() => walk.SetSpeed(0, 2));
     }
+
+    // Live 2026-12-24 on 1.0.1: a gamepad's client with the button still held asks for the roll again, without the press flag.
+    [Fact]
+    public void Only_a_new_press_rolls_during_a_sprint()
+    {
+        var session = InWorld();
+        session.Handle(East, 0);
+        session.Handle(DodgeUse, 0);
+        session.Tick(0.5);
+        Assert.True(session.Sprinting);
+
+        Assert.Empty(session.Handle(Convert.FromHexString("01A500000001030000FF100000003DFFFFFFFE"), 2.2));
+        Assert.Null(session.RollEnd);
+        Assert.True(session.Sprinting);
+        Assert.Equal("01C8", Convert.ToHexString(session.Handle(DodgeUse, 2.3).Single(), 0, 2));
+    }
 }

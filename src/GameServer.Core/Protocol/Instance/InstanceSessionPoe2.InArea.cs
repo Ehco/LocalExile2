@@ -45,7 +45,7 @@ public sealed partial class InstanceSessionPoe2
         EndActionsForTeleport(now);
         var (x, y) = LandingCell(target);
         Walk.Place(x, y, now);
-        _awayFromExits = false;
+        (_exitsOpen, _arrivedAt, _walkedHere, _stoodHere) = (null, null, false, false);
         _inAreaTaken.Add((from, (x, y)));
         return InstanceMovementPoe2.Teleport(PlayerId, x, y);
     }

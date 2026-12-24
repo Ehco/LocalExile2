@@ -64,7 +64,7 @@ public static class InstanceCombatPoe2
     public const ushort StatsUpdateId = 0x1d3;
 
     /// <summary>Stats keys (Stats.datc64 row + 1): hide_mini_life_bar.</summary>
-    public static uint HideMiniLifeBar => Poe2Build.Is100 ? 0x2674u : 0x2733u;
+    public static uint HideMiniLifeBar => Poe2Build.Is100 ? Poe2Build.Stat(0x2674u) : 0x2733u;
 
     /// <summary>
     /// S→C 0x1d3 (world group, read 0x141f6de60; the world handler routes 0x1d3–0x1d7 to the Stats component's

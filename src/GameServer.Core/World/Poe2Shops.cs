@@ -94,7 +94,7 @@ public static class Poe2Shops
         { "One Hand Mace", "Two Hand Mace", "Warstaff", "Spear", "Bow", "Crossbow", "Quiver" };
 
     public static readonly IReadOnlySet<string> RenlyArmour = new HashSet<string>
-        { "Body Armour", "Helmet", "Gloves", "Boots", "Shield", "Buckler", "Belt" };
+        { "Body Armour", "Helmet", "Gloves", "Boots", "Shield", "TowerShield", "CrestShield", "Targe", "Buckler", "Belt" };
 
     public static IEnumerable<string> RenlyClasses => RenlyWeapons.Concat(RenlyArmour);
 

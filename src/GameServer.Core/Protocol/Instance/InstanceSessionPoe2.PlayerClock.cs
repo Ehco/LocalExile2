@@ -48,6 +48,15 @@ public sealed partial class InstanceSessionPoe2
         return t?.ContactAt is { } p ? (p.X, p.Y) : null;
     }
 
+    /// <summary>How the clip of a slam carries the player and how far in front of it the contact is (cells), or null when
+    /// the data has no such clip.</summary>
+    private (Poe2PlayerClips.Travel Travel, double Contact)? PlayerTravel(string effectId, double seconds)
+    {
+        if (!Poe2AnimationClips.Enabled) return null;
+        var (t, _) = PlayerClips.Contact(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, seconds);
+        return t is { Travel: { } travel, ContactAt: { } at } ? (travel, Math.Max(0, -at.Y) / UnitsPerCell) : null;
+    }
+
     // The first contact, or the share of the action time the earlier rule used.
     private double PlayerContact(string? effectId, uint skillId, double seconds, double share,
         Func<Poe2AttackTime.HandTag, double>? durationOfHand = null) =>

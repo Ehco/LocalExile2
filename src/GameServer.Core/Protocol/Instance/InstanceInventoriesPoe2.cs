@@ -88,9 +88,18 @@ public static class InstanceInventoriesPoe2
         new(133, 15, 1, 1, true, false)
     ];
 
+    /// <summary>1.0.1's rows that 1.0.0 does not have (UniqueExchange6 and 7, 138 rows).</summary>
+    private static readonly Slot[] Added101 =
+    [
+        new(134, 15, 6, 4, false, false),
+        new(135, 15, 2, 4, true, false),
+        new(136, 15, 2, 4, true, false),
+        new(137, 15, 2, 4, true, false)
+    ];
+
     /// <summary>The rows of the client being served.</summary>
     public static readonly Slot[] PlayerDefaults = Poe2Build.Is100
-        ? [.. Rows055.Where(s => Added100.All(a => a.Row != s.Row)).Concat(Added100).OrderBy(s => s.Row)] : Rows055;
+        ? [.. Rows055.Where(s => Added100.All(a => a.Row != s.Row)).Concat(Added100).OrderBy(s => s.Row), .. Poe2Build.Is101 ? Added101 : []] : Rows055;
 
     /// <summary>
     /// S→C 0xdf (class 0x1431064e0, read 0x140ca2c20; local player dispatcher 0x142106bb0): PoE1's add inventory 0xc0,

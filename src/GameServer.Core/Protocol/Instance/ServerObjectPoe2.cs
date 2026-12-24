@@ -328,7 +328,10 @@ public sealed record ServerObjectPoe2(string TypePath, int GridX, int GridY, IRe
                     if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
                     break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
-                case "InteractionAction": w.U8(0); break;
+                // The checkpoints' type reads no byte (no_dynamic_serialisation): it stands for the tasks' then.
+                case "InteractionAction":
+                    w.U8(TypePath.StartsWith(CheckpointPath, StringComparison.OrdinalIgnoreCase) ? (byte)0 : Poe2Build.CanInteract);
+                    break;
                 case "NPC": w.U8(1).U8(0xff); break;
                 case "MinimapIcon": w.U8(0x02); break;
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;

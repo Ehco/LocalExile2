@@ -33,10 +33,10 @@ public sealed partial class InstanceSessionPoe2
     public Poe2HitTypes HitTypes { get; set; } = Poe2HitTypes.Shared;
 
     /// <summary>Animation.datc64 row ElectrocuteForward (1.0.0, build 27347227).</summary>
-    public static ushort ElectrocuteAnimation => Poe2Build.Is100 ? (ushort)284 : (ushort)262;
+    public static ushort ElectrocuteAnimation => Poe2Build.Is101 ? (ushort)285 : Poe2Build.Is100 ? (ushort)284 : (ushort)262;
 
     /// <summary>Client stat key is_electrocuted (Stats row 18052 + 1).</summary>
-    public static uint IsElectrocutedKey => Poe2Build.Is100 ? 0x4553u : 0x4685u;
+    public static uint IsElectrocutedKey => Poe2Build.Is100 ? Poe2Build.Stat(0x4553u) : 0x4685u;
 
     /// <summary>One build-up bar (freeze, electrocute) that decays as the client's: from <see
     /// cref="StunPoe2.DecayDelaySeconds"/> after the last hit, <see cref="StunPoe2.DecaySharePerSecond"/> of the threshold a
