@@ -465,7 +465,7 @@
     "title": "Check both directions of the Ogham Manor stairs",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "The server routes an interaction targeted by stair entity ID through the walk trigger. The seed-1 private replay compared both approaches on every generated manor stair. Offline tests cover chest cancellation, a blocked target and an unreachable landing. A graphical 1.0 click still needs to confirm the input and arrival.",
+    "evidence": "The server routes an interaction targeted by stair entity ID through the walk trigger. All eight seed-1 round trips on generated manor stairs passed with two arrivals apiece in the same session. Offline tests cover chest cancellation, a blocked target and an unreachable landing. A graphical 1.0 click still needs to confirm the input and arrival.",
     "task": "Compare walking onto each staircase with clicking it on the same generated 1.0 floor. Include a landing with a blocked target cell and a player already moving toward a different interaction.",
     "verify": "Each action results in one arrival on the matching walkable landing within the same instance. Record any automatic return or abandoned interaction that still executes. Check both directions after walking away.",
     "files": [

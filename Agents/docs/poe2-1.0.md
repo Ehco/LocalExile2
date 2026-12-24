@@ -488,8 +488,10 @@ removes just the destination cell from the walkable grid.
 
 All 16 runs produced one arrival on each leg, no immediate return and no abandoned chest open.
 The [seed-1 replay](../../tests/GameServer.Gateway.Tests/RealWorldPoe2TestsStairs.cs) on Steam build
-27643583 compares walking with a simulated object interaction on every generated stair. Both
-reached each partner once. Server-side object clicks now path to the exit trigger by entity ID.
+27643583 compares walking with a simulated object interaction on every generated stair.
+After each arrival the character walked 14 cells away and used the partner to return in
+the same session. All eight round trips produced exactly two transitions and ended at
+the original stair. Server-side object clicks now path to the exit trigger by entity ID.
 The offline tests also cover stale cursor coordinates, a cancelled chest interaction and a landing
 with no walkable cell within the search radius. In that last case the player stays on the source floor.
 
