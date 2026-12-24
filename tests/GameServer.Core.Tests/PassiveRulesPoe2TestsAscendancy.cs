@@ -242,6 +242,23 @@ public class PassiveRulesPoe2TestsAscendancy
     }
 
     [Fact]
+    public void A_saved_test_class_does_not_unlock_a_paid_change_without_the_earned_flag()
+    {
+        var c = new Character([Points, Respec]);
+        var command = new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr("/ascendancy Infernalist").U8(0).ToArray();
+        c.Session.Handle(command, 0);
+        c.With(Main, Node);
+        c.Reload();
+
+        var reply = c.Change(Lich);
+
+        Assert.Equal(Witch | InfernalistClass << 5, ClassByteOf(reply));
+        Assert.EndsWith("refused: no change without HaveAscendancy", Assert.Single(c.Log));
+        Assert.Equal(0, c.Saves);
+        c.Expect(InfernalistClass, pointsLeft: 1, Gold, have: false, Main, Node);
+    }
+
+    [Fact]
     public void The_test_command_asks_for_nothing_and_says_so()
     {
         static byte[] Chat(string text) => new LoginWriter().U16(InstanceShopPoe2.ChatId).U8(0).WStr(text).U8(0).ToArray();

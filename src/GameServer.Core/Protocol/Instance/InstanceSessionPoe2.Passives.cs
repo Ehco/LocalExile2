@@ -357,6 +357,7 @@ public sealed partial class InstanceSessionPoe2
         string? why = pick.Base is not null ? "no trial gives it"
             : first ? (_passiveTree.EarnedAscendancy(_questFlags) ? null : "no trial done")
             : !change ? "the character has one"
+            : !_questFlags.Contains(Poe2PassiveTree.HaveAscendancyFlag) ? $"no change without {Poe2PassiveTree.HaveAscendancyFlag}"
             : !_questFlags.Contains(Poe2PassiveTree.CanRespecFlag) ? $"no change without {Poe2PassiveTree.CanRespecFlag}"
             : cost > _gold ? $"the change costs {cost} gold"
             : null;
