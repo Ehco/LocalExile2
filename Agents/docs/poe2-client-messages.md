@@ -644,6 +644,16 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
 
 ## Open points
 
+- **Inventory omen feedback (ITEM-09).** In a local 1.0 item catalogue, all 45 toggleable types
+  used `Metadata/Items/Currency/Omen...`. The old `/Omens/` check matched none. The new check
+  recognizes all 45. This identifies the item type only.
+  - `Item.CanSerialize` rejects `Toggleable`. Restoring an Omen of Greater Exaltation with its original
+    components fails in `Item.Payload` before the first right-click. The component layout is unknown.
+  - With the existing serializable test fixture, a right-click toggles `ActiveOmens` without a reply.
+    A refused Exalt and a successful Armourer's Scrap preserve the active omen. An Exalt on a rare
+    wand spends the omen and adds two modifiers. Cancelling first leaves the omen and adds one modifier.
+  - A live check still needs the original component, the inventory indicator after both clicks
+    and a comparison with the server state after each craft.
 - **The passive tree's second Choose and Confirm** (settled statically in wave 93).
   - The tree screen's apply loop `0x1409a5390` sends wire `0x364` with the class of `0x46` (vtable `0x1434fc540`,
     7 bytes) and wire `0x365` with the class of `0x47` (vtable `0x1434fb5e8`, 5 bytes), to the instance with the route
