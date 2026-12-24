@@ -105,8 +105,8 @@ messages, an in-memory account store and a deterministic area assignment.
 one reward, a scroll stays on the ground until picked up, and a stash deposit survives rejoining.
 [EndgamePoe2Tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) uses synthetic monsters and instance memory
 to check a town portal out of a map and an Atlas portal back into it. The last target grants completion once across
-overlapping visits. A named boss takes priority over other rare targets. The Gateway uses this instance memory
-when `Game_POE2_PROGRESSION_RULES=1`.
+overlapping visits. A named boss takes priority over other rare targets. Prepared waystone encounters
+retain their kills across portals even with `Game_POE2_PROGRESSION_RULES` off.
 [AttackEffectsPoe2Tests](../../tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs) compares mana leech with
 0%, 80% and 100% physical damage conversion. It also checks that supports can prevent guaranteed bleeding and ignite.
 [JewelSocketsPoe2Tests](../../tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs) exercises jewel insertion and
@@ -489,8 +489,8 @@ and use the same access check as `/atlas hub`. A saved waypoint alone cannot unl
 `EndgamePoe2Tests` covers loaded quest flags, stale waypoints and the development override.
 It also closes and reopens a temporary SQLite database after a synthetic dialogue. Fresh sessions
 can use both routes only if the dialogue finished and its quest flag was saved.
-QUEST-10 remains open. Verify the earned flag before the first hub entry with the override off, since
-entering the hub can itself add flags that allow return visits. Then check access after reconnecting.
+When testing hub access, check the earned flag before the first hub entry with the override off.
+Entering the hub can itself add flags that allow return visits. Check access again after reconnecting.
 
 ## Before a playable release
 
