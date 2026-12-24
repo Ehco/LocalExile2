@@ -18,17 +18,28 @@ NPCS = [
      "Metadata": "Metadata/NPC/Four_Act1/HoodedMentorOldForestInTree", "_10": None},
     {"Id": "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling",                                             # 287
      "Metadata": "Metadata/Monsters/NPC/UnaTreeSummonKneeling", "_10": None},
+    {"Id": "Metadata/NPC/Four_Act2/MarakethMatriarchWalk",                                             # build 27491293: 335
+     "Metadata": "Metadata/NPC/Four_Act2/MarakethMatriarchCouncil", "_10": None},
 ]
 ROWS = {r["Id"]: i for i, r in enumerate(NPCS)}
 TALK = {0: [{"index": 0, "category": "Gossip"}], 3: [{"index": 4, "category": "Quests"}]}
 
 
 class NpcRules(unittest.TestCase):
-    def test_an_npcs_id_is_built_from_its_metadata_ot(self):
-        self.assertEqual("Metadata/Monsters/NPC/UnaTreeSummonKneeling",
-                         so.ot_of(NPCS, ROWS, "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling"))
-        self.assertEqual("Metadata/NPC/Four_Act1/HoodedMentor", so.ot_of(NPCS, ROWS, "Metadata/NPC/Four_Act1/HoodedMentor"))
-        self.assertEqual("Metadata/MiscellaneousObjects/Stash", so.ot_of(NPCS, ROWS, "Metadata/MiscellaneousObjects/Stash"))
+    def test_an_npcs_id_is_built_from_its_own_ot_else_from_its_metadatas(self):
+        una, una_ot = "Metadata/NPC/Four_Act1/UnaTreeSummonKneeling", "Metadata/Monsters/NPC/UnaTreeSummonKneeling"
+        walk, council = "Metadata/NPC/Four_Act2/MarakethMatriarchWalk", "Metadata/NPC/Four_Act2/MarakethMatriarchCouncil"
+        hooded, stash = "Metadata/NPC/Four_Act1/HoodedMentor", "Metadata/MiscellaneousObjects/Stash"
+        self.assertEqual(sorted([una, una_ot, walk, council, hooded, stash]),
+                         so.ot_candidates(NPCS, ROWS, [una, walk, hooded, stash]))
+        files = dict.fromkeys([una_ot, walk, council, hooded, stash], {})   # the game has no .ot under Una's Id
+        self.assertEqual(una_ot, so.ot_of(NPCS, ROWS, una, files))
+        self.assertEqual(walk, so.ot_of(NPCS, ROWS, walk, files))
+        self.assertEqual(hooded, so.ot_of(NPCS, ROWS, hooded, files))
+        self.assertEqual(stash, so.ot_of(NPCS, ROWS, stash, files))
+        # Neither file: the row's name (then reported as missing), never a type the row does not name.
+        self.assertEqual(council, so.ot_of(NPCS, ROWS, walk, {}))
+        self.assertEqual(hooded, so.ot_of(NPCS, ROWS, hooded, {}))
 
     def test_options_are_the_rows_own_else_its_base_columns_else_none(self):
         self.assertEqual({"talkFrom": "Metadata/NPC/Four_Act1/HoodedMentor"}, so.talk_fields(NPCS, 0, TALK))

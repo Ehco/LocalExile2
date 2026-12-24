@@ -20,7 +20,7 @@ that drive their shared states (PORTING-POE2.md, wave 27).
 - The checkpoints the endgame maps place (map_checkpoints), whose areas are not generated here: MiscObjects rows
   EndgameCheckpoint and EndgameBossCheckpoint. "baseEvents" has "bossCheckpoint" for a type whose .ot has
   set_boss_checkpoint (PORTING-POE2.md, "Boss checkpoints").
-- An NPCs row's Id is built from the .ot its Metadata column names (ot_of: the client's object-type register), and
+- An NPCs row's Id is built from its own .ot, else from the one its Metadata column names (ot_of), and
   "ot" says which when it is not the Id's own (the Grelwood's kneeling Una).
 - A type's define_shared_timer count ("sharedTimers"), and for a monster-shaped NPC (a Monster component: Lachlann,
   Delwyn) its MonsterVarieties row and LifeMultiplier ("monster"; since 2026-12-01, poe2-npcs.md).
@@ -98,7 +98,7 @@ def main():
             with open(source, encoding="utf-8") as extra:
                 words = {w for line in extra for w in line.split()}
         placed = sorted(set(placed) | {w for w in words if server_type(w)})
-    files = monster_varieties.load(sorted(set(placed) | {ot_of(npcs, npc_rows, t) for t in placed}))
+    files = monster_varieties.load(ot_candidates(npcs, npc_rows, placed))
     categories = [r["Id"] for r in dat.table("NPCTalkCategory")]
     flag_ids = [r["Id"] for r in dat.table("QuestFlags")]
     offer_ids = [r["Id"] for r in dat.table("QuestRewardOffers")]
@@ -110,7 +110,7 @@ def main():
             talk.setdefault(r["NPCKey"], []).append(talk_option(r, categories, flag_ids, offer_ids))
     rows = []
     for t in placed:
-        ot = ot_of(npcs, npc_rows, t)
+        ot = ot_of(npcs, npc_rows, t, files)
         m = ot_components.merge(ot, files, {})
         if m["missing"]:
             print(f"{t}: .ot missing for {', '.join(m['missing'])}", file=sys.stderr)
@@ -265,15 +265,24 @@ def npc_shops():
     return [(r["Id"], r["Shop"]) for r in dat.table("NPCShops")]
 
 
-def ot_of(npcs, npc_rows, type_id):
-    """The .ot an NPCs row's Id is created from: the row's Metadata column when set, else the Id itself. The client's
-    object-type register files every NPCs row under its Id on the .ot its Metadata names (row +0x10; PoE1's
-    Agents/docs/protocol/17-npcs.md "Types without an .ot", PoE2's GameObjectRegister 0x141e83130, PORTING-POE2.md wave
-    68), so a room may place an Id with no .ot of its own: the Grelwood's Metadata/NPC/Four_Act1/UnaTreeSummonKneeling
-    is Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot, G1_2's ClearfellPosting3 Metadata/NPC/Info/StoryGlyphBase.ot.
-    The object keeps the Id (its 0x2f7 type, the row the client takes the dialogue from)."""
+def ot_candidates(npcs, npc_rows, types):
+    """The types whose .ot ot_of may choose, to load first: each type's own and the one its NPCs row names."""
+    return sorted(set(types) | {npcs[npc_rows[t]]["Metadata"] for t in types if t in npc_rows and npcs[npc_rows[t]]["Metadata"]})
+
+
+def ot_of(npcs, npc_rows, type_id, files):
+    """The .ot a type is created from: its own when the game has one (files: monster_varieties.load of ot_candidates),
+    else the one its NPCs row's Metadata column names. The client's object-type register files every NPCs row under its
+    Id on that .ot (row +0x10; PoE1's Agents/docs/protocol/17-npcs.md "Types without an .ot", PoE2's GameObjectRegister
+    0x141e83130, PORTING-POE2.md wave 68), so a room may place an Id with no .ot of its own: the Grelwood's
+    Metadata/NPC/Four_Act1/UnaTreeSummonKneeling is Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot, G1_2's
+    ClearfellPosting3 Metadata/NPC/Info/StoryGlyphBase.ot. The object keeps the Id (its 0x2f7 type, the row the client
+    takes the dialogue from).
+    An own .ot comes first: the caravan's MarakethMatriarchWalk names MarakethMatriarchCouncil, but the client reads her
+    own .ot's Stats and Pathfinding. With the Council's components it failed on her ("Buffer Underflow") and never left
+    the loading screen (live 2026-12-24, build 27491293; with her own it enters the town)."""
     row = npc_rows.get(type_id)
-    return (npcs[row]["Metadata"] or type_id) if row is not None else type_id
+    return type_id if type_id in files or row is None else npcs[row]["Metadata"] or type_id
 
 
 def talk_fields(npcs, row, talk):
