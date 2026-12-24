@@ -90,6 +90,7 @@ public static class InstanceGemsPoe2
         return combat with
         {
             Mana = m.Cost(combat.Mana),
+            ManaPerMinute = m.Cost(combat.ManaPerMinute),
             Hits = [.. (combat.Hits.Count > 0 ? combat.Hits : [new Poe2Gems.Hit(0, 0)]).Select(h => h with
             {
                 Radius = (int)Math.Round(h.Radius * radius, MidpointRounding.AwayFromZero),

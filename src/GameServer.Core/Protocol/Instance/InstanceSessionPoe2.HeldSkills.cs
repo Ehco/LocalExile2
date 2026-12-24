@@ -236,6 +236,7 @@ public sealed partial class InstanceSessionPoe2
     // and the next ones while the button stays held. Sent at once, the 0x1c8 would wait in the Actor's queued slot
     // (+0x248, StartAction 0x141e4db61-0x141e4dc00) behind the stun, where a queued action older than
     // action_allowed_queue_time_override_ms (0x448f, 400 ms when 0, 0x141e4efc5-0x141e4f02a) is dropped.
+    // A crossbow skill used before its load is done waits in the same way (LoadingAmmo).
     private IReadOnlyList<byte[]> UseDuringStun(UseSkillPoe2 use, double now)
     {
         if (HeldContinuation(use, now) is { } continued) return continued;

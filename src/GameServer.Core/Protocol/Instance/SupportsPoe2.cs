@@ -120,6 +120,8 @@ public sealed class SkillModifiers
     public int CriticalChanceIncrease { get; set; }
     public bool CannotCrit { get; set; }
     public double AccuracyMore { get; set; } = 1;
+    /// <summary>The accuracy multiplier against monsters within two metres of the player (Overreach: 80 % less).</summary>
+    public double CloseAccuracyMore { get; set; } = 1;
 
     // Culling, recovery and leech.
     /// <summary>Culling Strike: against rare and unique enemies only (Culling Strike I), or all (Murderous Intent's empowered).</summary>
@@ -381,6 +383,7 @@ public static class SupportsPoe2
         ("against_full_life", Conditions.TargetFullLife), ("vs_enemies_on_full_life", Conditions.TargetFullLife),
         ("vs_frozen", Conditions.TargetFrozen), ("vs_bleeding", Conditions.TargetBleeding), ("vs_poisoned", Conditions.TargetPoisoned),
         ("vs_blinded", Conditions.TargetBlinded), ("vs_ignited", Conditions.TargetIgnited), ("if_pierced_enemy", Conditions.PiercedEnemy),
+        ("after_chaining", Conditions.ChainedHit),
     ];
 
     // Words that make a "damage_+%_final" stat conditional (the server applies it only when the hit says so).
@@ -483,6 +486,7 @@ public static class SupportsPoe2
             case var s when s.StartsWith("support_") && s.EndsWith("critical_strike_chance_+%_final") && !Conditional(s):
                 m.CriticalChanceMore *= more; return;
             case "critical_strike_chance_+%" or "base_critical_strike_chance_+%": m.CriticalChanceIncrease += value; return;
+            case "support_reach_accuracy_within_2m_+%_final": m.CloseAccuracyMore *= more; return;
             case var s when s.StartsWith("support_") && s.Contains("accura") && s.EndsWith("_+%_final") && !Conditional(s):
                 m.AccuracyMore *= more; return;
             // Culling, recovery, leech.

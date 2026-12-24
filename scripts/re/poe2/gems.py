@@ -5,7 +5,8 @@
 "skills": one entry per SkillGems row whose base item is under Metadata/Items/Gems/ or Metadata/Items/Gem/ and has a
 granted effect: the base item (id, BaseItemTypes row, name, HASH32), the gem's colour (GemColour: 1 red, 2 green,
 3 blue, 4 white), its kind ("skill", "support" or "spirit" from the effect's IsSupport and the GemType), MinLevelReq, the
-attribute requirement percents, the SkillGems and GemEffects rows (what the gem window may send), the GemEffects tags, the granted effect (GrantedEffects row and Id, its ActiveSkills Id
+attribute requirement percents, "requiredLevels" (the character level it needs at each gem level: required_levels()),
+the SkillGems and GemEffects rows (what the gem window may send), the GemEffects tags, the granted effect (GrantedEffects row and Id, its ActiveSkills Id
 and name, the effect HASH32) and, per gem level, the GrantedEffectsPerLevel row and the GrantedEffectStatSetsPerLevel
 rows the Actor's skill record refers to (the effect's StatSet first, then its AdditionalStatSets). Only the first of a
 gem's GemEffects is taken (the regular gem; the others are variants). "effect" has
@@ -122,6 +123,16 @@ CONDITIONAL = ("while", "per_", "from", "_vs_", "minion", "enraged", "over_time"
                "randomise", "poise", "combo", "command", "fortress", "detonation", "ignite")
 
 
+COST_KEYS = {"Mana": "mana", "ManaPerMinute": "manaPerMinute"}
+
+
+def costs(cost_types, wanted, amounts):
+    """A level's mana costs: "mana" for each use, "manaPerMinute" for a channel's time (Cyclone 438 at level 1, 7.3 a
+    second). <cost_types>: the CostTypes Ids by row. The other resources are not exported."""
+    return {COST_KEYS[cost_types[t]]: amount for t, amount in zip(wanted or [], amounts or [])
+            if t is not None and cost_types[t] in COST_KEYS}
+
+
 def support(stat_sets, stat_ids, stat_set, gepl):
     """A support gem level's values the server applies (InstanceGemsPoe2.Supported): GrantedEffectsPerLevel
     CostMultiplier (percent; Magnified Area 130), the combined "more damage" percent of its unconditional
@@ -219,6 +230,13 @@ def gem_sets(stat_sets, stat_ids, set_ids):
     return out
 
 
+def required_levels(progression, actor_levels):
+    """The character level a gem needs at each level its item may have, [[gem level, character level], ...]: the
+    ItemExperiencePerLevel Level of its ItemExperienceType, or where that is 0 the granted effect's ActorLevel at that
+    level, cut to a whole number (the client's 0x14290a450 on build 27491293)."""
+    return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
+
+
 def main():
     bases, gems, effects = dat.table("BaseItemTypes"), dat.table("SkillGems"), dat.table("GrantedEffects")
     skill_types = [t["Id"] for t in dat.table("ActiveSkillType")]
@@ -259,6 +277,9 @@ def main():
     by_set = {}
     for (stat_set, level), index in stat_rows.items():
         by_set.setdefault(stat_set, []).append(index)
+    progressions = {}
+    for r in dat.table("ItemExperiencePerLevel"):
+        progressions.setdefault(r["ItemExperienceType"], {})[r["ItemCurrentLevel"]] = r["Level"]
     skills = []
     for g in gems:
         base = bases[g["BaseItemType"]]
@@ -290,9 +311,7 @@ def main():
             # The mana a use costs: GrantedEffectsPerLevel CostAmounts for the effect's CostTypes "Mana" (Unearth 7 at
             # level 1); the server spends it on each use.
             # (Its own name: this loop once reused `kind` and wrote a cost type's index as the gem's kind.)
-            for cost_type, amount in zip(e["CostTypes"] or [], gepl_rows[gepl]["CostAmounts"] or []):
-                if cost_type is not None and cost_types[cost_type] == "Mana":
-                    values["mana"] = amount
+            values.update(costs(cost_types, e["CostTypes"], gepl_rows[gepl]["CostAmounts"]))
             if e["IsSupport"]:
                 values["support"] = support(stat_sets, stat_ids, e["StatSet"], gepl_rows[gepl])
             # The skill engine's values (K0): cooldown, stored uses, spirit, attack speed and each stat set's level part.
@@ -318,6 +337,9 @@ def main():
                        "colour": g["GemColour"], "kind": kind, "gemType": g["GemType"], "minLevel": g["MinLevelReq"],
                        "strength": g["StrengthRequirementPercent"], "dexterity": g["DexterityRequirementPercent"],
                        "intelligence": g["IntelligenceRequirementPercent"], "tags": fx["GemTags"] or [],
+                       "requiredLevels": required_levels(
+                           progressions.get(g["ItemExperienceType"], {}),
+                           {level: gepl_rows[row]["ActorLevel"] for level, row in per_level.get(e["_row"], {}).items()}),
                        "effect": {"row": e["_row"], "id": e["Id"], "hash": e["HASH32"],
                                   "activeSkill": skill and skill["Id"], "skillName": skill and skill["DisplayedName"],
                                   # The Actor's skill record of such an effect has a minion list.

@@ -150,7 +150,7 @@ public sealed partial class InstanceSessionPoe2
         _heldBlockers = heldBlockers ?? [];
         _playerWalkable = WithQuestBlockers(WithCheckpointFootprints(walkable));
         Walk = new DirectionWalk(player.GridX, player.GridY, walkSpeed, _playerWalkable);
-        _walkSpeed = walkSpeed;
+        _walkSpeed = _ownWalkSpeed = walkSpeed;
         _walkable = walkable;
         _monsterLife = [.. _monsters.Select(m => (int)m.Object.Life)];
         _random = random ?? Random.Shared;
@@ -174,7 +174,9 @@ public sealed partial class InstanceSessionPoe2
         InitBosses();
     }
 
-    private readonly double _walkSpeed;
+    // The player's walk speed now (without a sprint; a slow makes it less, InstanceSessionPoe2.Hinder.cs), and its own.
+    private double _walkSpeed;
+    private readonly double _ownWalkSpeed;
 
     // The area's walk map (monsters route round its walls), or null.
     private readonly Func<int, int, bool>? _walkable;
@@ -338,8 +340,14 @@ public sealed partial class InstanceSessionPoe2
         // (Once per use: a noted use handled again, MergeAnswer, has passed it.)
         if (InWorld && _playerLife > 0 && !_noteDone && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gated && GateUse(message, gated, now) is { } waiting)
             return waiting;
+        // A crossbow skill whose load is not done starts nothing and costs nothing; held, it fires when the load is done.
+        if (InWorld && _playerLife > 0 && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } early && LoadingAmmo(early.SkillId, now)
+            && (early.TargetId is not uint aimedAt || MonsterIndex(aimedAt) is not null)) return UseDuringStun(early, now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: ClickMoveSkill, TargetId: null } clickMove)
             return ClickMove(clickMove.X, clickMove.Y, now);
+        // A boss away for an intermission is no target: the use goes at the ground where it is (InstanceSessionPoe2.Bosses.cs).
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: uint away } atAway && MonsterIndex(away) is int gone
+            && BossUntargetable(gone, now)) message = AtTheGround(atAway, now);
         // The dodge roll: in lockstep the client rolls only from the server's 0x1c8 (InstanceSessionPoe2.Dodge.cs).
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } rollUse && UseDodgeRoll(rollUse, now) is { } rolled) return rolled;
         // The messages wave 87 decoded (InstanceSessionPoe2.ClientMessages.cs): error reports, exit, settings. The held
@@ -444,6 +452,8 @@ public sealed partial class InstanceSessionPoe2
             return BeginPickup(item, pick, now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } npc } talk && IsUsable(npc))
             return BeginTalk(npc, talk, now);
+        // A gem whose level or attribute requirement is not met (InstanceSessionPoe2.GemRequirements.cs): no answer, no cost.
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } gemUse && GemUnusable(gemUse.SkillId, now)) return [];
         // The wave 64 skills (minions beyond Unearth, curses, marks, offerings, persistent skills, warcries:
         // InstanceSessionPoe2.MinionSkills.cs, .Curses.cs, .Buffs.cs); any other use is noted there (its elements).
         if (InWorld && !_noteDone && HandleSkillKinds(message, now) is { } skillKind) return skillKind;
@@ -537,8 +547,18 @@ public sealed partial class InstanceSessionPoe2
     {
         // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
         // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
-        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)) yield break;
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)
+            || LoadingAmmo(held.SkillId, now)) yield break;
+        if (_reloadedAt.TryGetValue(held.SkillId, out double loaded)) _attackFreeAt = Math.Max(_attackFreeAt, loaded);
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
+        // The attribute the gem needs went while it was held: the hold ends, as with the button let go.
+        if (GemUnusable(held.SkillId, now))
+        {
+            _held = null;
+            if (_heldCast?.SkillId == held.SkillId)
+                foreach (var m in ReleaseRegistered(now)) yield return m;
+            yield break;
+        }
         if (_playerLife > 0 && HeldRegistered(held, now) is { } next)
         {
             foreach (var m in next) yield return m;
@@ -560,6 +580,13 @@ public sealed partial class InstanceSessionPoe2
                 (int X, int Y) fell = i >= 0 && i < _monsters.Count ? MonsterCell((int)i, now) : (player.X + held.Aim.X, player.Y + held.Aim.Y);
                 _held = held with { Target = null, Aim = (fell.X - player.X, fell.Y - player.Y) };
                 yield return UseAtGround(held.SkillId, held.Flags, attack, _held.Aim, now);
+                yield break;
+            }
+            // Away for an intermission: at the ground where it is, and at the boss again once it is back.
+            if (BossUntargetable(monster, now))
+            {
+                var (from, at) = (Walk.Cell(now), MonsterCell(monster, now));
+                yield return UseAtGround(held.SkillId, held.Flags, attack, (at.X - from.X, at.Y - from.Y), now);
                 yield break;
             }
             yield return UseOnObject(skill, held.Flags, target, MonsterCell(monster, now), now);
@@ -590,7 +617,8 @@ public sealed partial class InstanceSessionPoe2
             // A bolt at the ground: what it strikes is decided when it leaves, along its flight (ReleaseBolts). Chosen at
             // the click, a monster that walked into its way during the cast was flown through (live 2026-11-29).
             double swing = Math.Max(now, _attackFreeAt), seconds = attack.AttackMs / 1000.0;
-            _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint)));
+            _groundBolts.Add(new(attack, aim, swing + PlayerContact(PlayerEffectId(skillId), skillId, seconds, SpellReleasePoint),
+                AttackPassiveIncrease(skillId, attack)));
             _attackFreeAt = swing + seconds;
             NoteActionTiming(skillId, swing, seconds);
         }
@@ -646,7 +674,11 @@ public sealed partial class InstanceSessionPoe2
     // The attack in progress on a monster: the player walks from From (at Start) to Stop (at Arrive), and the hit lands
     // at Hit. A projectile leaves at Released: from then a move no longer takes the hit back.
     private sealed record PendingAttack(int Monster, AttackPoe2 Attack, (int X, int Y) From, (int X, int Y) Stop,
-        double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null);
+        double Start, double Arrive, double Hit, double Released, uint SkillId = 0, CombatMeasurementPoe2.Link? Trace = null)
+    {
+        // The passives' increased damage at its start (AttackPassiveIncrease).
+        public int Increase { get; init; }
+    }
 
     private PendingAttack? _attack;
     private double _attackFreeAt;
@@ -656,7 +688,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<PendingAttack> _flying = [];
 
     // Bolts cast at the ground, not yet released: the aim (relative to the player) and when they leave the wand.
-    private sealed record GroundBolt(AttackPoe2 Attack, (int X, int Y) Aim, double Release);
+    private sealed record GroundBolt(AttackPoe2 Attack, (int X, int Y) Aim, double Release, int Increase);
 
     private readonly List<GroundBolt> _groundBolts = [];
 
@@ -692,7 +724,7 @@ public sealed partial class InstanceSessionPoe2
                 }
                 if (struck is not int hit) continue;
                 Provoke(hit);
-                _flying.Add(new(hit, bolt.Attack, from, from, bolt.Release, bolt.Release, t, bolt.Release));
+                _flying.Add(new(hit, bolt.Attack, from, from, bolt.Release, bolt.Release, t, bolt.Release) { Increase = bolt.Increase });
                 break;
             }
         }
@@ -735,7 +767,8 @@ public sealed partial class InstanceSessionPoe2
         double flight = attack.Projectile ? Math.Max(0, Math.Min(distance, attack.Range)) / ProjectileCellsPerSecond : 0;
         _attack = new(monster, attack, from, stop, now, arrive, released + flight, released, skillId,
             measure?.Emit("attack", now, PlayerId, MonsterId(monster), new { swing, release_due = released, impact_due = released + flight,
-                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true));
+                weapon = MainHand?.Id, attack.MinimumDamage, attack.MaximumDamage }, skillId, action: true))
+            { Increase = AttackPassiveIncrease(skillId, attack) };
         _attackFreeAt = swing + seconds;
         NoteActionTiming(skillId, swing, seconds);
     }
@@ -792,7 +825,7 @@ public sealed partial class InstanceSessionPoe2
         var from = Walk.Cell(now);
         var to = MonsterCell(a.Monster, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        int damage = _random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1);
+        int damage = Increased(_random.Next(a.Attack.MinimumDamage, a.Attack.MaximumDamage + 1), a.Increase);
         // Wave 104 (Game_POE2_COMBAT_RULES): an attack (not a spell's bolt) may miss, crit, and meets the monster's armour
         // (a gem's attack lands through HitMonster: this one is the weapon's own, all physical).
         bool attack = !a.Attack.Projectile || a.Attack.Ranged;
@@ -1036,10 +1069,9 @@ public sealed partial class InstanceSessionPoe2
         // The monster-shaped NPCs' types (Lachlann, Delwyn: ServerObjectPoe2.Monster), created after the monsters.
         var npcMonsters = _objects.Select(o => o.Monster).OfType<NpcMonsterPoe2>().Select(m => (m.Row, m.Level)).ToList();
         if (_monsters.Count == 0 && minions.Count == 0 && npcMonsters.Count == 0) yield break;
-        // The minion's types too (one per level the socketed gems raise it at): a type registered later is not known to
-        // work, so they go with the area's.
+        // Register minions with the area's monsters, including the levels a gem can reach here.
         yield return InstanceProtocolPoe2.MonsterTypes([.. _monsters.Select(m => (m.Row, m.Level))
-            .Concat(minions.Select(m => (m.Row, m.Level))).Concat(npcMonsters).Distinct()]);
+            .Concat(minions).Concat(npcMonsters).Distinct()]);
         for (int i = 0; i < _monsters.Count; i++)
         {
             // A boss's add or second stage kept back (wave 75): its type is registered above, the object comes when woken.

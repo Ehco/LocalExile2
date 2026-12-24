@@ -159,7 +159,7 @@ public class BossesAct1Poe2Tests
         ((IEnumerable<byte[]>)typeof(InstanceSessionPoe2).GetMethod("DamageMonsterQuietly",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(s, [monster, amount, now])!).ToList();
 
-    static readonly string[] BossBase = ["boss_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"];
+    static readonly string[] BossBase = ["boss_life_bar", "disable_life_bar", "first_aggro", "dead", "bb_visible", "bb_collidable"];
 
     // ---- Kills remembered in an area instance --------------------------------------------------------------------------
 
@@ -249,16 +249,256 @@ public class BossesAct1Poe2Tests
         Assert.Same(level, Placed.Place("elsewhere", level, Rooms, new HashSet<string>()));
     }
 
+    // Ogham Manor as bosses.py writes it (by variety row: both forms of Geonor before Candlemass) and as the level places
+    // its two boss rooms' minimap icons: Candlemass's first.
+    static readonly Poe2Bosses Manor = Poe2Bosses.Parse("""
+        {"bosses": [
+         {"id":"Metadata/Monsters/Baron/BaronBossHumanForm","row":1,"name":"Count Geonor","areas":[{"area":"G1_15","level":15}],"bar":true,"skills":[]},
+         {"id":"Metadata/Monsters/Baron/BaronBossCorruptedWolfForm","row":2,"name":"Geonor, the Putrid Wolf","areas":[{"area":"G1_15","level":15}],
+          "killFlag":"G1_15BaronBossKilled","bar":true,"skills":[]},
+         {"id":"Metadata/Monsters/Gargoyle/GargoyleBoss/ManorGargoyleBoss","row":3,"name":"Candlemass, the Living Rite","areas":[{"area":"G1_15","level":15}],
+          "killFlag":"G1_15ManorGargoyleBossKilled","bar":true,"skills":[]}
+        ]}
+        """);
+
+    static readonly Poe2Areas.PlacedObject[] ManorIcons =
+    [
+        new("Metadata/Monsters/Gargoyle/GargoyleBoss/Objects/BossRoomMinimapIcon", null, null, 800, 2000, 0),
+        new("Metadata/Chests/Chest1", null, null, 10, 10, 0),
+        new("Metadata/Monsters/Baron/Objects/BossRoomMinimapIcon", null, null, 2500, 300, 0),
+    ];
+
+    static readonly (int X, int Y, float Angle)[] ManorRooms = [(800, 2000, 0), (2500, 300, 0)];
+
     [Fact]
-    public void Count_Geonor_turns_into_the_Putrid_Wolf_at_a_third_of_his_life_and_its_death_ends_the_fight()
+    public void Each_Ogham_Manor_boss_stands_in_its_own_room_and_the_wolf_only_comes_from_Geonor()
+    {
+        const string Geonor = Act1BossScripts.Geonor, Wolf = Act1BossScripts.PutridWolf, Candlemass = Act1BossScripts.Candlemass;
+        (string, int)[] both = [(Geonor, 2500), (Candlemass, 800)];
+
+        Assert.Equal(both, In());
+        // Candlemass dead: the wolf does not move into its room.
+        Assert.Equal([(Geonor, 2500)], In(Candlemass + "#1"));
+        // Geonor and the wolf dead: Candlemass stays where it was.
+        Assert.Equal([(Candlemass, 800)], In(Geonor + "#1", Wolf));
+        Assert.Empty(In(Geonor + "#1", Wolf, Candlemass + "#1"));
+
+        static IEnumerable<(string, int)> In(params string[] killed) =>
+            Manor.Place("G1_15", ManorIcons, ManorRooms, killed.ToHashSet()).Skip(ManorIcons.Length).Select(o => (o.Type, o.X));
+    }
+
+    [Fact]
+    public void A_room_no_boss_of_the_area_belongs_to_is_anyones()
+    {
+        // Doryani's room names another Doryani, the Karui captains' an area folder, and a folder is not the start of
+        // another's name: the first boss listed takes it, as it does a room's own point, which has no icon.
+        foreach (string icon in new[] { "Doryani/TrueDoryani/objects", "Gargoyle/Gargoyle/Objects" })
+        {
+            Poe2Areas.PlacedObject[] level = [new($"Metadata/Monsters/{icon}/BossRoomMinimapIcon", null, null, 70, 80, 0)];
+            Assert.Equal([(Act1BossScripts.Geonor, 70)], In(level, (70, 80, 0)));
+        }
+        Assert.Equal([(Act1BossScripts.Geonor, 5)], In([], (5, 6, 0)));
+
+        static IEnumerable<(string, int)> In(Poe2Areas.PlacedObject[] level, params (int X, int Y, float Angle)[] spots) =>
+            Manor.Place("G1_15", level, spots, new HashSet<string>()).Skip(level.Length).Select(o => (o.Type, o.X));
+    }
+
+    [Fact]
+    public void Without_the_fights_each_Ogham_Manor_rooms_shortcut_gives_its_own_bosss_flags()
+    {
+        // Game_POE2_QUEST_KILLS: Geonor's own form sets no flag, so his room gives the wolf's, never Candlemass's.
+        var flagged = Manor.InArea("G1_15").Where(b => b.KillFlag is not null).ToList();
+        Assert.Equal([(Act1BossScripts.PutridWolf, 2500), (Act1BossScripts.Candlemass, 800)],
+            Poe2Bosses.Assign(flagged, ManorRooms, ManorIcons).Select(a => (a.Boss.Id, a.Spot!.Value.X)));
+    }
+
+    [Fact]
+    public void The_wolfs_death_finishes_Geonor_too_and_he_is_not_there_again()
+    {
+        var kills = new Poe2BossKills();
+        var session = GeonorAndWolf(boss => kills.Add("a", boss));
+        Run(session, 0, 0.3);
+        Damage(session, 0, 8000, 0.4);
+        Run(session, 0.45, 4);
+        Assert.False(session.IsDormant(1));
+        // The transformation is no kill: leaving now, the fight starts again with him.
+        Assert.Empty(kills.In("a"));
+        Assert.DoesNotContain(session.QuestFlags, f => f.Contains("Killed"));
+
+        Damage(session, 1, 9000, 4.2);
+        Run(session, 4.25, 9);
+        Damage(session, 1, 20000, 9.1);
+        Assert.Equal(0, session.MonsterLife(1));
+
+        Assert.True(kills.In("a").SetEquals([Act1BossScripts.Geonor + "#1", Act1BossScripts.PutridWolf]));
+        Assert.Equal([Act1BossScripts.Candlemass],
+            Manor.Place("G1_15", ManorIcons, ManorRooms, kills.In("a")).Skip(ManorIcons.Length).Select(o => o.Type));
+
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void After_the_wolfs_death_nothing_brings_Geonor_back(bool dies)
+    {
+        var reported = new List<string>();
+        var session = GeonorAndWolf(reported.Add);
+        Run(session, 0, 0.3);
+        Damage(session, 0, 8000, 0.4);
+        Run(session, 0.45, 4);
+        Damage(session, 1, 9000, 4.2);
+        Run(session, 4.25, 9);
+        Damage(session, 1, 20000, 9.1);
+
+        // A later death in the instance (to Candlemass), or the way out of his arena for longer than its reset takes.
+        if (dies) DieAndResurrect(session, 20);
+        else
+        {
+            session.Walk.Place(400, 200, 20);
+            Run(session, 20, 20 + Act1BossScripts.GeonorScript.Arena!.ResetAfterSeconds + 1);
+        }
+        session.Walk.Place(200, 200, 30);
+        Run(session, 30, 35);
+
+        Assert.Equal((0, 0), (session.MonsterLife(0), session.MonsterLife(1)));
+        Assert.Equal(1, session.BossStateValue(0, "removed"));
+        Assert.Equal(0, session.BossStateValue(0, "boss_life_bar"));
+        Damage(session, 0, 1_000_000, 35.1);
+        Assert.Equal(2, reported.Count);
+    }
+
+    [Fact]
+    public void Dying_to_the_wolf_starts_the_fight_again_with_Geonor_and_the_second_win_counts_once()
+    {
+        var reported = new List<string>();
+        var session = GeonorAndWolf(reported.Add);
+        Run(session, 0, 0.3);
+        Damage(session, 0, 8000, 0.4);
+        Run(session, 0.45, 8);
+        Damage(session, 1, 1000, 8.1);
+        Assert.Equal(11000, session.MonsterLife(1));
+
+        var back = DieAndResurrect(session, 9);
+        Assert.Single(back, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1002)));
+        Assert.Single(back, m => Creates(m, 0x1001));                      // his object again, where he started
+        Assert.Equal((205, 200), session.MonsterCell(0, 9.01));
+        Assert.False(session.IsDormant(0));
+        Assert.False(session.BossFighting(0));
+        Assert.True(session.IsDormant(1));
+        Assert.Equal(9000, session.MonsterLife(0));
+        Assert.Equal(0, session.BossStateValue(0, "removed"));
+        Assert.Empty(reported);
+
+        // The second attempt: Geonor alone, then the wolf at full life.
+        Run(session, 9.05, 12);
+        Assert.True(session.BossFighting(0));
+        Assert.True(session.IsDormant(1));
+        Damage(session, 0, 8000, 12.1);
+        Assert.Equal(2970, session.MonsterLife(0));
+        Run(session, 12.15, 16);
+        Assert.Equal(1, session.BossStateValue(0, "removed"));
+        Assert.False(session.IsDormant(1));
+        Assert.Equal(12000, session.MonsterLife(1));
+        Assert.DoesNotContain("IronCountKilled", session.QuestFlags);
+        Damage(session, 1, 9000, 16.1);
+        Run(session, 16.15, 21);
+        Damage(session, 1, 20000, 21.1);
+
+        Assert.Equal(0, session.MonsterLife(1));
+        Assert.Contains("G1_15BaronBossKilled", session.QuestFlags);
+        Assert.Contains("IronCountKilled", session.QuestFlags);
+        Assert.Equal(2, reported.Distinct().Count());
+        Assert.Equal(2, reported.Count);
+    }
+
+    // The player killed outright, then Resurrect at Checkpoint.
+    static bool Creates(byte[] m, uint id) => m.Length > 6 && m[..6].SequenceEqual(InstanceProtocolPoe2.CreateObject(id, 0, [])[..6]);
+
+    static List<byte[]> DieAndResurrect(InstanceSessionPoe2 session, double now)
+    {
+        typeof(InstanceSessionPoe2).GetField("_playerLife", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(session, 0);
+        var sent = session.Handle(Convert.FromHexString("006C0000"), now).ToList();
+        Assert.True(session.PlayerLife > 0);
+        return sent;
+    }
+
+    [Fact]
+    public void The_King_in_the_Mists_is_finished_with_his_treant_and_not_there_again()
+    {
+        const string King = Act1BossScripts.KingInTheMists, Treant = Act1BossScripts.KingInTheMistsTreant;
+        var kills = new Poe2BossKills();
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Form(King, false) with { Placement = King + "#1" }, Form(Treant, true)], random: new Random(1))
+            { BossTable = Placed, OnBossKilled = boss => kills.Add("a", boss) };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        for (double t = 0; t < 60 && session.IsDormant(1); t += 2)
+        {
+            Run(session, t, t + 1.9);
+            Damage(session, 0, 9000, t + 1.95);
+        }
+        Assert.False(session.IsDormant(1));
+        Assert.True(session.MonsterLife(0) > 0);
+        Assert.Empty(kills.In("a"));
+
+        for (double t = 60; t < 120 && session.MonsterLife(1) > 0; t += 2)
+        {
+            Run(session, t, t + 1.9);
+            Damage(session, 1, 50000, t + 1.95);
+        }
+
+        Assert.Equal((0, 0), (session.MonsterLife(0), session.MonsterLife(1)));
+        Assert.True(kills.In("a").SetEquals([King + "#1", Treant]));
+        Assert.Empty(Placed.Place("G1_12", [], Rooms.Take(1), kills.In("a")));
+
+        static Poe2Monster Form(string id, bool dormant)
+        {
+            var v = new Poe2Monsters.Variety(id, 1, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: BossBase,
+                AttackSpeed: 1500, MaximumAttackDistance: 6, MovementSpeed: 30, ObjectSize: 4, MaxAgroRange: 60, AttackEffect: 1, AttackLevels: [[1, 500, 600]]);
+            return new Poe2Monster(id, 1, 12, new MonsterObjectPoe2(205, 200, 9000, v.Components, SharedStates: BossBase), v, Level15,
+                Poe2Monsters.AttackOf(v, Level15)) { Dormant = dormant };
+        }
+    }
+
+    [Fact]
+    public void Leaving_the_arena_for_long_while_the_wolf_lives_puts_Geonor_back()
+    {
+        var reported = new List<string>();
+        var session = GeonorAndWolf(reported.Add);
+        Run(session, 0, 0.3);
+        Damage(session, 0, 8000, 0.4);
+        Run(session, 0.45, 8);
+        Assert.Equal((true, false), (session.IsDormant(0), session.IsDormant(1)));
+
+        session.Walk.Place(400, 200, 8);
+        var back = Run(session, 8.05, 8 + Act1BossScripts.PutridWolfScript.Arena!.ResetAfterSeconds + 2);
+
+        Assert.Single(back, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1002)));
+        Assert.Single(back, m => Creates(m, 0x1001));
+        Assert.Equal((false, true), (session.IsDormant(0), session.IsDormant(1)));
+        Assert.Equal(9000, session.MonsterLife(0));
+        Assert.False(session.BossFighting(0));
+        Assert.Equal((0, 0), (session.BossStateValue(0, "removed"), session.BossStateValue(0, "boss_life_bar")));
+        Assert.Empty(reported);
+    }
+
+    // Count Geonor as Place names him, with his wolf kept back.
+    static InstanceSessionPoe2 GeonorAndWolf(Action<string>? killed = null)
     {
         string[] human = [.. BossBase, "sitting", "big_wolf_time", "seen_intro", "seen_phase_change", "removed"];
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 50000, Skills: WarriorSkills),
-            monsters: [Monster(Act1BossScripts.Geonor, 1542, human, 205, 9000), Monster(Act1BossScripts.PutridWolf, 1546, [.. BossBase], 205, 12000, dormant: true)],
-            random: new Random(1)) { BossTable = Table };
+            monsters: [Monster(Act1BossScripts.Geonor, 1542, human, 205, 9000) with { Placement = Act1BossScripts.Geonor + "#1" },
+                Monster(Act1BossScripts.PutridWolf, 1546, [.. BossBase], 205, 12000, dormant: true)],
+            random: new Random(1)) { BossTable = Table, OnBossKilled = killed };
         session.OverrideBoss(Act1BossScripts.Geonor, Act1BossScripts.GeonorScript);
         session.OverrideBoss(Act1BossScripts.PutridWolf, Act1BossScripts.PutridWolfScript);
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        return session;
+    }
+
+    [Fact]
+    public void Count_Geonor_turns_into_the_Putrid_Wolf_at_a_third_of_his_life_and_its_death_ends_the_fight()
+    {
+        var session = GeonorAndWolf();
         Assert.Equal(1, session.BossStateValue(0, "sitting"));
 
         Run(session, 0, 0.3);
@@ -269,14 +509,19 @@ public class BossesAct1Poe2Tests
         // A huge hit stops at 33 % (2970); at his next decision he transforms.
         Damage(session, 0, 8000, 0.4);
         Assert.Equal(2970, session.MonsterLife(0));
-        Run(session, 0.45, 4);
+        var turned = Run(session, 0.45, 4);
+        // His object goes (0x2fa, once), so the client has only the wolf to aim at.
+        Assert.Single(turned, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)));
+        Assert.True(session.IsDormant(0));
         Assert.Equal(1, session.BossPhase(0));
         Assert.Equal(1, session.BossStateValue(0, "removed"));
         Assert.Equal(0, session.BossStateValue(0, "boss_life_bar"));
+        Assert.Equal(1, session.BossStateValue(0, "disable_life_bar"));    // what hides it; only the wolf's bar is left
         Assert.False(session.IsDormant(1));
+        Assert.Equal((1, 0), (session.BossStateValue(1, "boss_life_bar"), session.BossStateValue(1, "disable_life_bar")));
         Assert.Equal(12000, session.MonsterLife(1));
-        Damage(session, 0, 1000, 4.1);
-        Assert.Equal(2970, session.MonsterLife(0));                        // the hidden Count takes nothing
+        Assert.Empty(Damage(session, 0, 1000, 4.1));                       // the Count is gone: nothing to hit
+        Assert.False(session.BossStateValue(0, "dead") == 1);              // and he did not die
 
         // The wolf's death: its MonsterVarieties kill flag and the quest's.
         // The wolf's Blood Moon at half life (entered once its move in progress is over), then the kill.

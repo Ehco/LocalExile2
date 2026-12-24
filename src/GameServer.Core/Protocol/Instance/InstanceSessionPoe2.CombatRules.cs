@@ -141,7 +141,7 @@ public sealed partial class InstanceSessionPoe2
         if (name is null) return 0;
         var s = CombatStatsLocked(now);
         bool elemental = type != Poe2DamageType.Chaos;
-        int value = S(s, $"base_{name}_damage_resistance_%") + CharmResistance(type, now)
+        int value = S(s, $"base_{name}_damage_resistance_%") + CharmResistance(type, now) + CurseResistance(type, now)
             + (elemental ? S(s, "base_resist_all_elements_%") + Poe2CombatRules.ResistancePenalty(AreaLevel) : 0);
         int maximum = Poe2CombatRules.BaseMaxResistance + S(s, $"base_maximum_{name}_damage_resistance_%")
             + S(s, "additional_maximum_all_resistances_%") + (elemental ? S(s, "additional_maximum_all_elemental_resistances_%") : 0);
@@ -210,6 +210,22 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    /// <summary>The player's accuracy with a skill's supports (<see cref="PlayerAccuracy"/> for one without any) against a
+    /// monster this many cells from the player, before the distance falloff.</summary>
+    public double PlayerAttackAccuracy(uint skillId, double cells, double now)
+    {
+        lock (_lock)
+        {
+            double accuracy = PlayerAccuracy(now);
+            if (skillId == 0) return accuracy;
+            var m = GemModifiers(skillId);
+            return accuracy * m.AccuracyMore * (cells <= CloseAccuracyCells ? m.CloseAccuracyMore : 1);
+        }
+    }
+
+    // Two metres: a radius of 20 (AreaCells).
+    private static readonly double CloseAccuracyCells = AreaCells(20);
+
     // A local stat of the main hand (its own mods).
     private int MainHandLocal(string id)
     {
@@ -254,7 +270,8 @@ public sealed partial class InstanceSessionPoe2
         if (evasion > 0)
         {
             double units = Distance(from, MonsterCell(i, now)) * UnitsPerCell;
-            double accuracy = Poe2CombatRules.AccuracyAtDistance(PlayerAccuracy(now), units);
+            double accuracy = Poe2CombatRules.AccuracyAtDistance(
+                PlayerAttackAccuracy(skillId, Distance(Walk.Cell(now), MonsterCell(i, now)), now), units);
             var entropy = _monsterEvasion.TryGetValue(i, out var e) ? e : _monsterEvasion[i] = new EvasionEntropy();
             if (!entropy.Hits(Poe2CombatRules.HitChance(accuracy, evasion), now, CombatRandom))
             {
@@ -370,6 +387,8 @@ public sealed partial class InstanceSessionPoe2
     {
         public required byte Pool;
         public double Left;
+        /// <summary>When its hit landed, which may be between two frames (<see cref="DueTick"/>).</summary>
+        public double Start;
         public CombatMeasurementPoe2.Link? Trace;
     }
 
@@ -392,7 +411,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (amount <= 0) return [];
         if (!CombatRules) return RecoverPlayer(pool, amount);
-        _leech.Add(new LeechInstance { Pool = pool, Left = amount,
+        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime,
             Trace = measure?.Emit("leech_start", observationTime, null, PlayerId, new { pool_id = pool, amount }) });
         return [];
     }
@@ -405,21 +424,22 @@ public sealed partial class InstanceSessionPoe2
         _leechFrom = now;
         if (_leech.Count == 0) yield break;
         if (_playerLife <= 0) { _leech.Clear(); yield break; }
-        double dt = Math.Max(0, now - from);
         double life = 0, mana = 0;
         foreach (var l in _leech)
         {
             bool isLife = l.Pool == InstanceCombatPoe2.LifePool;
+            double dt = Math.Max(0, now - Math.Max(from, l.Start));
             double give = Math.Min(l.Left, Poe2CombatRules.LeechRatePerSecond * (isLife ? _maximumLife : _maximumMana) * dt);
             l.Left -= give;
             if (give > 0) measure?.Emit("leech_contribution", now, null, PlayerId, new { pool_id = l.Pool, give, remaining = l.Left, dt }, parent: l.Trace);
             if (isLife) life += give; else mana += give;
         }
+        byte[][] recovered = [.. RecoverPlayer(InstanceCombatPoe2.LifePool, life), .. RecoverPlayer(InstanceCombatPoe2.ManaPool, mana)];
+        // After the recovery: the step that fills a pool ends its leech, however long the step was.
         if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool);
         if (_playerMana >= _maximumMana) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.ManaPool);
         _leech.RemoveAll(l => l.Left <= 1e-9);
-        foreach (var m in RecoverPlayer(InstanceCombatPoe2.LifePool, life)) yield return m;
-        foreach (var m in RecoverPlayer(InstanceCombatPoe2.ManaPool, mana)) yield return m;
+        foreach (var m in recovered) yield return m;
     }
 
     // The rules' per-frame work: life regeneration and leech.

@@ -43,6 +43,9 @@ public sealed partial class InstanceSessionPoe2
         public CombatMeasurementPoe2.Link? Trace;
         // The swing's hit on the player goes queued, two frames before its contact (MonsterHitSync).
         public bool HitQueued;
+        // The curse it is casting, until the cast's contact (InstanceSessionPoe2.MonsterCurses.cs); a stun or a
+        // freeze drops it with the swing.
+        public World.MonsterCurse? Curse;
     }
 
     /// <summary>A factor on every monster's and minion's MovementSpeed (cells/s) for the server's estimate, to match the
@@ -391,6 +394,7 @@ public sealed partial class InstanceSessionPoe2
         // Wave 107: the mana refilled above reaches the client too (it was set on the server only).
         if (_playerMana != manaBefore) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
         ClearPlayerAilments();
+        sent.AddRange(LiftPlayerCurse());
         _monsterShots.Clear();
         // A few seconds of peace, as on entering an area: the pack that killed the player is still round the checkpoint.
         if (WaitForClient) _clientReadyAt = now + 1;

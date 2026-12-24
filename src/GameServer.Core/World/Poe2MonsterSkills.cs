@@ -220,7 +220,20 @@ public sealed class Poe2MonsterSkills
         "revive_minion", "transform",
     };
 
-    static readonly HashSet<string> Curses = new(StringComparer.Ordinal) { "despair", "temporal_chains", "enfeeble", "vulnerability" };
+    static readonly HashSet<string> Curses = new(StringComparer.Ordinal) { "despair", "temporal_chains", "enfeeble", "vulnerability", "elemental_weakness" };
+
+    /// <summary>
+    /// The timed curse a monster's skill lays on the player, or null for one that is only played. Elemental Weakness alone
+    /// (the Gemling Mage's VoidMageElementalWeakness, build 27491293), whose stat set names every number once: its delay,
+    /// radius, duration and what it takes off the elemental resistances. The others' data leaves one of them open:
+    /// Ribrattle's three are auras without an end or a radius (infinite_skill_effect_duration, curse_apply_as_aura), the
+    /// Serpent Shaman's Vulnerability has no radius and two durations.
+    /// </summary>
+    public static MonsterCurse? CurseOf(Skill s) =>
+        s.Active == "elemental_weakness" && s.Stat("base_skill_buff_all_elements_resistance_%_to_apply") is var resistance and not 0
+        && s.Stat("base_skill_effect_duration") is var ms and > 0 && s.Stat("active_skill_base_area_of_effect_radius") > 0
+            ? new("curse_elemental_weakness", s.Stat("curse_delay_duration_ms") / 1000.0, RadiusOf(s, null), ms / 1000.0, resistance)
+            : null;
 
     // The kinds that hit at the target cell from range (an arrow rain, an incendiary bolt, a delayed blast).
     static readonly HashSet<string> RangedAreas = new(StringComparer.Ordinal)
@@ -250,7 +263,8 @@ public sealed class Poe2MonsterSkills
             || source.Active == "monster_projectile_weapon");
         (int Min, int Max) damage = spell ? SpellHit(source.Spell!, source.Multiplier, level, rarity)
             : attackKind && hit is not null ? Scaled(hit, 1 + source.Multiplier / 10_000.0) : (0, 0);
-        double seconds = (s.CastMs != 1000 || spell ? s.CastMs : attackMs) / 1000.0;
+        var curse = CurseOf(s);
+        double seconds = (s.CastMs != 1000 || spell || curse is not null ? s.CastMs : attackMs) / 1000.0;
         double cooldown = s.CooldownMs / 1000.0;
         double spellRange = Poe2Monsters.BaseShotCells * (100 + s.Stat("spell_maximum_action_distance_+%")) / 100.0;
         double reachExtra = s.Stat("attack_maximum_action_distance_+");
@@ -274,7 +288,7 @@ public sealed class Poe2MonsterSkills
         bool fromReach = false;
         if (Curses.Contains(a))
         {
-            (kind, max) = (MonsterMoveKind.Curse, AreaSpellCells);
+            (kind, max) = (MonsterMoveKind.Curse, AreaSpellCells * (100 + s.Stat("spell_maximum_action_distance_+%")) / 100.0);
             cooldown = Math.Max(cooldown, ActionCooldownSeconds);
         }
         else if (a.StartsWith("summon_specific_monsters", StringComparison.Ordinal))
@@ -326,6 +340,7 @@ public sealed class Poe2MonsterSkills
             SummonCount = s.Summon?.Count ?? 0,
             TeleportExtraCells = s.Stat("teleport_additional_distance_between_self_and_target"),
             Released = released,
+            Curse = curse,
             Geometry = geometry,
             ActorScale = v.ModelSizeMultiplier > 0 ? v.ModelSizeMultiplier / 100.0 : 1,
             Spawns = SpawnsOf(s, parts),
@@ -412,6 +427,9 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     /// <summary>The effect the move releases at its contact and that detonates later (a delayed blast), or null: its hit
     /// lands at the contact + <see cref="Poe2MonsterSkills.ReleasedData.ContactMs"/>, not at the cast's contact.</summary>
     public Poe2MonsterSkills.ReleasedData? Released { get; init; }
+    /// <summary>The timed curse it lays on the player (<see cref="Poe2MonsterSkills.CurseOf"/>), or null (a curse that is
+    /// only played, or no curse).</summary>
+    public MonsterCurse? Curse { get; init; }
     /// <summary>The objects the server creates for it (<see cref="Poe2MonsterSkills.SpawnsOf"/>), or null.</summary>
     public MonsterSpawns? Spawns { get; init; }
     /// <summary>The GeometryAttack shape its hit is collected in (the client's, <see cref="Poe2GeometryAttack"/>), or null
@@ -423,6 +441,11 @@ public sealed record MonsterMove(string Effect, uint SkillId, MonsterMoveKind Ki
     /// <summary>Seconds from the cast's contact (the release) to the hit: the released effect's detonation, else 0.</summary>
     public double LandsAfterSeconds => Released is { } r ? r.ContactMs / 1000.0 : 0;
 }
+
+/// <summary>A monster's timed curse on the player: its BuffDefinitions Id, how long after the cast's contact it lands, on
+/// whom (the radius in cells round the cast's target), for how long, and what it adds to the fire, cold and lightning
+/// resistances (percent, negative).</summary>
+public sealed record MonsterCurse(string Buff, double DelaySeconds, double RadiusCells, double Seconds, int ElementalResistance);
 
 /// <summary>A move's server-spawned objects: the SpawnObject row of its part, placed at a GeometryTrigger's points
 /// (<paramref name="Trigger"/>) or at the end of a TriggerBeam (<paramref name="Beam"/>: the action's target location,

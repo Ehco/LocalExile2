@@ -847,8 +847,8 @@
     "test": "ReflectionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "The 1.0 client's own data (Steam build 27491293) gives Cyclone a minimum channel time of 230% of the attack time, 2.3 strokes, and a mana cost by the minute that keeps a stroke's cost the same at any attack speed. The copy now keeps one channel while a target is in reach, ends it with the first stroke after the minimum once the target is lost, and at once when it is dismissed. ReflectionPoe2Tests plays it millisecond by millisecond and compares every start, payment, hit and finish for a target that stays, dies, leaves, goes out of reach or behind a wall, a weapon swap, a recast, a second attack and an owner out of mana. gems.py exports the cost, which was missing, so the player's own Cyclone is charged too. How long the game's own Reflection channels on a target that stays is not known and needs a capture; PORTING-POE2.md says which. No live client was run."
   },
   {
     "id": "SKILL-03",
@@ -905,8 +905,8 @@
     "test": "InstanceGemsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-gem-requirements.md traces the level and attribute checks of build 27491293, the formula and which actions are refused. InstanceGemsPoe2TestsRequirements and InstanceGemsPoe2TestsSword compare just below, at and above each threshold and take off and restore the item that gives the attribute. Not checked in a live client."
   },
   {
     "id": "SKILL-06",
@@ -925,8 +925,8 @@
     "test": "SkillEnginePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SkillDispatchPoe2 names the path a use of each skill gem takes, from the same checks the session makes, and scripts/dev/skill-routes lists the local extract by it: each skill once, fallbacks, skills the player does not use, placeholders and unsupported skills apart. SkillEnginePoe2TestsRoutes checks a made-up catalog and uses the same gems in a session. The counts and the first unsupported skills are in the pull request."
   },
   {
     "id": "SKILL-07",
@@ -945,8 +945,8 @@
     "test": "AttackSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Attack projectiles take their supports' chance to pierce, rolled at each monster struck after the gem's own pierces, and their chains on top of the gem's own; a skill flagged as never piercing or chaining stays so. AttackSkillsPoe2TestsPierceChain covers none, 0, 50 and 100 % on aligned monsters, chains to new ones once each, and the support taken out and put back. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "SKILL-08",
@@ -985,8 +985,8 @@
     "test": "AttackSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "AttackSkillsPoe2TestsProjectileSpeed times an attack's flight with a faster, a slower, both and no support, before, during and after one is taken out: arrows, chains, shards and shots that land at the ground take the support's speed, while the attack rate, the number of projectiles, their damage and walls stay as they were."
   },
   {
     "id": "SKILL-10",
@@ -1005,8 +1005,8 @@
     "test": "MinionsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · MinionsPoe2TestsSupports passed in the offline Core suite: the same species from a supported and an unsupported skill, summoned three times, differ only by their own supports in life, damage dealt and damage taken (Feeding Frenzy, Meat Shield, Loyalty), with no compounding and the shared definition unchanged; offerings count once, a refused support does nothing, and a persistent minion that comes back has the same values."
   },
   {
     "id": "SKILL-11",
@@ -1024,8 +1024,8 @@
     "test": "SkillKindsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SkillKindsPoe2Tests.A_mid_area_summon_cut_or_upgrade_matches_fresh_entry verifies the new level, unavailable definitions and unaffected warriors. Unearth and a second slot with a pending warrior are covered too. All 31 SkillKindsPoe2Tests cases passed offline, including 8 that failed on the original implementation. No live client check."
   },
   {
     "id": "SKILL-12",
@@ -1102,8 +1102,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatRulesPoe2TestsAccuracy compares 40-shot hit sequences from a fixed random source with and without the support at two distances, restores the original sequence when the support is removed, and leaves an unrelated skill and the base rating unchanged. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "COMBAT-03",
@@ -1122,8 +1122,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatRulesPoe2TestsShield runs one encounter with every roll given: evaded, blocked and landed swings in turn, the shield taken off or the other weapon set used midway, and the shield back. Each swing's LastDefence and life change is asserted, avoided hits add no chill, freeze, bleed or poison, and the old shield rolls no block after the swap. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "COMBAT-04",
@@ -1142,8 +1142,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "CombatRulesPoe2TestsLeech compares overlapping life and mana leech over 199 small steps and one step of the same length, with depleted, nearly full and full pools. Leech counts from its hit and ends in the step that fills its pool, a lethal hit clears it, and without the rules it is paid once. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "COMBAT-05",
@@ -1162,8 +1162,8 @@
     "test": "HeldSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "HeldSkillsPoe2TestsInterrupted: a punch, a gem's strike and an arrow, on a monster and at the ground, frozen in the wind-up and heavy-stunned past the thaw. Nothing lands, starts or is paid for until both are over, then one restart while the button is held and none after its release; an arrow already in the air still hits."
   },
   {
     "id": "COMBAT-06",
@@ -1182,15 +1182,15 @@
     "test": "AttackSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "AttackSkillsPoe2TestsCrossbow: uses just before, at and after the load's end, with the load playing or cut by another swing, and with the club in hand. A refused use starts nothing, costs nothing and keeps the bolt; held, it fires once when the load is done. The club never fires the bolt, and the crossbow fires it once for one payment."
   },
   {
     "id": "COMBAT-07",
     "title": "Measure walking speed during mobile attacks",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "The 1.0 notes document full walking speed between position reports during a mobile attack. MovingAttacksPoe2Tests exercises turning, wall stops and release position.",
+    "evidence": "The 1.0 server kept full walk speed during a single Lightning Arrow. See the paired cell samples in Agents/docs/poe2-1.0.md and MovingAttacksPoe2Tests.",
     "task": "Compare local movement samples for ordinary walking and a supported mobile attack during wind-up, release and recovery. Identify any skill-specific speed effect and capture the expected path in a timed fixture.",
     "verify": "Report positions and elapsed times for both sequences. Verify the shot leaves from the expected cell, steering respects walls and ordinary speed resumes after release or interruption.",
     "files": [
@@ -1202,8 +1202,8 @@
     "test": "MovingAttacksPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MovingAttacksPoe2Tests.Lightning_Arrow_tracks_the_same_cells_as_walking_through_release_and_recovery passed all four routes. All 10004 paired positions matched, including a turn, a wall stop and a cancelled shot."
   },
   {
     "id": "COMBAT-08",
@@ -1221,8 +1221,8 @@
     "test": "DodgeRollPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-dodge-roll-distance.md traces the roll's distance through the client's stat functions: a base, a part for a roll in the past 4 seconds or for none, and a part while 5 enemies are within 3 metres. The server works it out as each roll starts, sends the record when it changed and moves its own estimate as far. DodgeRollPoe2TestsDistance covers the unmodified roll, repeats around the 4 seconds, items, enemies, walls, turns and a weapon swap. Windows and Linux suites; the 4 seconds counted from the roll's start is our choice; not tried in a live client."
   },
   {
     "id": "COMBAT-09",
@@ -1241,8 +1241,8 @@
     "test": "CombatRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "HitMonster records the attack skill only after its hit roll succeeds, so a miss leaves the credit with the last skill that landed. CombatRulesPoe2TestsHitCredit covers a later poison kill, a stun seen after a miss, armour break credit, a later hit that lands and two monsters."
   },
   {
     "id": "BUILD-01",
@@ -1364,8 +1364,8 @@
     "needs": [
       "BUILD-01"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Behind Game_POE2_PASSIVE_DAMAGE, basic attacks, attack gems and their projectiles, explosions and poison clouds take the passives' increased damage by the skill's types, once, with the weapon set in use as the attack starts and before the monster's armour. PassiveRulesPoe2TestsAttackDamage compares nine kinds of hit with a fixed roll, matching and other nodes, both weapon sets and the switch off. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "BUILD-07",
@@ -1424,15 +1424,15 @@
     "test": "BossResetPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossResetPoe2TestsMiller: the roar cut halfway by the player's death (three times in a row) and by the arena's timeout, with none, some or all of the risen Drowned killed. The waves still due raise nothing, no Drowned or swing of theirs is left, and the next roar raises all ten at full life."
   },
   {
     "id": "BOSS-03",
     "title": "Measure the Miller’s charge contact and landing",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "BossBodyMovesPoe2.KindOf classifies dashes and teleports. Charge timing remains unresolved for ShieldCharge and TableCharge.",
+    "evidence": "BossBodyMovesPoe2Tests.Sample_Miller_charge_windup_and_contact measures three 1.0 server line hits with wall, heavy stun and death controls. See Agents/docs/poe2-act1-bosses.md for timings. Live contacts and landing cells remain unknown.",
     "task": "Record the start, contact and landing cells and times for short and long charges in a supported 1.0 session. Include a blocked route and an interrupted wind-up. Compare them with server movement and hit timing.",
     "verify": "Publish the measured cases with build and skill IDs and encode any confirmed endpoint and contact rules as test cases. Label missing samples explicitly.",
     "files": [
@@ -1452,7 +1452,7 @@
     "title": "Verify Geonor’s transformation and final kill credit",
     "priority": "P0",
     "kind": "Live check",
-    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf. This leaves the visibility and timing of the actual encounter on 1.0 to check.",
+    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf, through a death in the wolf phase and to a single kill credit. RealWorldPoe2Tests places him and Candlemass in their own rooms. The encounter has been run on 1.0.",
     "task": "Run the Ogham Manor fight with scripted bosses enabled and quest kill shortcuts disabled. Record the transition, active target, boss bar, kill flags and reward events. Repeat with a death during the wolf phase.",
     "verify": "Only one form is attackable at a time, the transition grants no final credit, the retry restores a playable encounter and the wolf’s death grants completion once. Record any divergence with a short reproduction.",
     "files": [
@@ -1464,8 +1464,8 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live client, Steam build 27491293, scripted bosses on, kill shortcuts and packs off, boss life lowered in a private copy of the data, the player placed in the arena (the boss elevator is not served). Geonor turned at a third of his life; his object left 3.4 s later and all later attacks named the wolf. One boss bar at a time. The change set no kill flag. After a death in the wolf phase Geonor was back at full life; the second fight was won. The wolf's death set G1_15BaronBossKilled and IronCountKilled once, dropped loot and moved the quest on, and entering the instance again placed neither form. Found and fixed on the way: wrong rooms, Geonor coming back after the win, a second bar, and the client aiming at the hidden Geonor. Regressions in BossesAct1Poe2Tests and BossBodyMovesPoe2Tests."
   },
   {
     "id": "BOSS-05",
@@ -1483,8 +1483,8 @@
     "test": "BossesAct2And3Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "BossesAct2And3Poe2TestsKetzuli runs Ketzuli's own script through both intermissions with a punch, a melee skill, an arrow and a spell: a hit on its way does nothing, no attack, hold, mark or poison takes him until he returns, the next hit lands once, and a reset in an intermission starts a whole fight that the old return time does not touch."
   },
   {
     "id": "BOSS-06",
@@ -1502,8 +1502,8 @@
     "test": "MonsterSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "VoidMageElementalWeakness (GrantedEffects 1981, the Gemling Mage; build 27491293) lands 1.5 s after its cast's contact within 26 units and takes 30 % off the player's elemental resistances for 8 s, only with a monster kit (Game_POE2_MONSTER_SKILLS=1). MonsterSkillsPoe2Tests covers the landing, the last cell inside and the first outside, a cast cut off by death, stun and freeze, the repeat, expiry, resurrection, a pause, the damage taken with and without the combat rules, and the option off. Not tried live; no served area places a Gemling Mage yet (its G5_11 packs are patrols with a count of 0)."
   },
   {
     "id": "BOSS-07",
@@ -1542,8 +1542,8 @@
     "test": "MonsterModsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-hinder-aura.md takes the radius (36 units, 3.6 metres) and the slow (30 %) from the aura's template and the client's text, and the order of the slow, the potency and the increases from the client's own movement speed function. With Game_POE2_MONSTER_MODS=1 a rare can roll it. The player gets the debuff and the slower speed while a living bearer is within reach, and its own speed back after. MonsterModsPoe2TestsHinder covers the radius, two bearers, deaths, the next area, sprints, rolls and the player's stats; the other enemy auras still cannot be rolled. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "BOSS-09",

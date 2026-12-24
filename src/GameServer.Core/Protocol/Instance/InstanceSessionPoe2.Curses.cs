@@ -61,7 +61,7 @@ public sealed partial class InstanceSessionPoe2
         }
         // A mark: the clicked monster, else the nearest live one to the aim within CorpsePickCells.
         int marked = target is uint id && MonsterIndex(id) is int clicked ? clicked
-            : Enumerable.Range(0, _monsters.Count).Where(i => _monsterLife[i] > 0 && Distance(MonsterCell(i, now), at) <= CorpsePickCells)
+            : Enumerable.Range(0, _monsters.Count).Where(i => _monsterLife[i] > 0 && !BossUntargetable(i, now) && Distance(MonsterCell(i, now), at) <= CorpsePickCells)
                 .OrderBy(i => Distance(MonsterCell(i, now), at)).DefaultIfEmpty(-1).First();
         if (marked < 0) return [];
         var sent = new List<byte[]>();

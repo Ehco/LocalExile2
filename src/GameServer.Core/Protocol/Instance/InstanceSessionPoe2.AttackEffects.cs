@@ -17,6 +17,9 @@ public sealed partial class InstanceSessionPoe2
     // One use of an attack gem, kept with its hits and projectiles: a hit that lands later still has its own skill's data.
     private sealed record AttackUse(uint SkillId, Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, AttackPoe2 Weapon, SkillModifiers Modifiers, bool Ammo)
     {
+        // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
+        public int PassiveIncrease { get; init; }
+
         // An ammo gem's sets are the loading action's, not its bolt's.
         private IReadOnlyList<Poe2Gems.StatSet> Sets => Ammo ? [] : Gem.Effect.Sets ?? [];
 
@@ -39,6 +42,10 @@ public sealed partial class InstanceSessionPoe2
         public bool OwnFlag(int set, string flag) => set < Sets.Count && Sets[set].Flags.Contains(flag);
 
         public bool Has(int set, string flag) => OwnFlag(0, flag) || OwnFlag(set, flag);
+
+        // What the supports give its projectiles, unless the skill's never pierce or chain.
+        public int SupportPierceChance => OwnFlag(0, "cannot_pierce") ? 0 : Modifiers.PierceChance;
+        public int SupportChains => OwnFlag(0, "base_projectiles_cannot_chain") ? 0 : Modifiers.Chains;
 
         // The set's share of the weapon's damage: its own BaseMultiplier, else the main set's.
         private int Multiplier(int set)
@@ -236,7 +243,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 X = point.X, Y = point.Y, Ux = x, Uy = y, Release = now, Length = length, Radius = radius, FromPlayer = false,
                 Minimum = min, Maximum = max, Use = use, Set = set,
-                CellsPerSecond = ProjectileGeometry ? AttackProjectileSpeed(use.Gem.Effect.Id) : ProjectileCellsPerSecond,
+                CellsPerSecond = ShotSpeed(use),
             };
             if (struck is int s) shard.Struck.Add(s);
             _skillProjectiles.Add(shard);
@@ -268,7 +275,7 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || Distance(MonsterCell(i, now), centre) > radius + AreaSlack) continue;
             Provoke(i);
             NoteHitSkill(i, use.SkillId);
-            var types = AttackDamageTypes(use, set, AilmentRandom.Next(min, Math.Max(min, max) + 1));
+            var types = AttackDamageTypes(use, set, Increased(AilmentRandom.Next(min, Math.Max(min, max) + 1), use.PassiveIncrease));
             sent.AddRange(AddPoison(s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, types.Physical + types.Chaos, seconds, now));
         }
         return sent;

@@ -156,6 +156,7 @@ public sealed partial class InstanceSessionPoe2
         var messages = new List<byte[]>();
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);
+        _nextPersistentCheck = 0;
         _supports.Remove(slot);
         if (SocketItem(slot) is { } socketed) messages.Add(socketed);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
@@ -181,6 +182,7 @@ public sealed partial class InstanceSessionPoe2
         if (from.Take(uncutEntry.Id, 1) is not { } taken) return [];
         messages.Add(taken);
         _gems[slot] = (socketed.Gem, level);
+        _nextPersistentCheck = 0;  // reconcile this slot before an old resummon can fire
         if (_skillSlots.Replace(target.Id, SlotItem(slot)) is { } renewed) messages.Add(renewed);
         if (GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
         {

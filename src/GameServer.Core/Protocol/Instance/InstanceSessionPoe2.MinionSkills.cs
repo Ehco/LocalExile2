@@ -8,8 +8,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// the Spirit they reserve): their minions stay, come back after minion_base_resummon_time_ms when they die, and a use of
 /// the skill commands them at the monster nearest the aim; Raging Spirits summons short-lived spirits when the player
 /// casts a fire spell; the offerings impale a skeleton for a buff; Detonate Dead explodes a corpse. A minion's level is
-/// its gem's (MinionGemLevelScaling), its life, damage and attack its variety's, as Unearth's. The minion fights with
-/// the monster combat of InstanceSessionPoe2.Minions.cs (a ranged one from its MaximumAttackDistance).
+/// its gem's (MinionGemLevelScaling), its life, damage and attack its variety's, as Unearth's, with its own skill's
+/// supports. The minion fights with the monster combat of InstanceSessionPoe2.Minions.cs (a ranged one from its
+/// MaximumAttackDistance).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -31,7 +32,7 @@ public sealed partial class InstanceSessionPoe2
     /// skill_desired_initial_amount says more).</summary>
     public const int PersistentMinionLimit = 1;
 
-    private readonly Dictionary<(string Variety, int Level), Poe2Monster> _skillTypes = [];
+    private readonly Dictionary<(string Variety, int Level), (ushort Row, Poe2Monster? Type)> _skillTypes = [];
 
     // A gem skill's gem, level, combat values (supports applied) and kind; null for any other skill.
     private (Poe2Gems.Gem Gem, int Level, Poe2Gems.Combat Combat, Poe2SkillKinds.Info Info)? SkillKind(uint skillId)
@@ -45,23 +46,65 @@ public sealed partial class InstanceSessionPoe2
     // The minion level of a gem's level (gems.json "minionLevel"), the player's without one.
     private int MinionLevelOf(Poe2Gems.Combat combat) => combat.MinionLevel is > 0 and <= 100 ? combat.MinionLevel : Math.Clamp(_level, 1, 100);
 
-    // The types the socketed minion skills summon, at their gems' minion levels: registered on entering with the area's
-    // (a type registered later is not known to work, wave 51).
-    private IEnumerable<Poe2Monster> SkillMinionTypes()
+    private static string? SummonedVariety(Poe2Gems.Gem gem) => Poe2SkillKinds.Of(gem.Effect.Id) is { } info
+        ? info.Variety : gem.Effect.Minion ? Poe2Monsters.UnearthMinion : null;
+
+    private Poe2Monster? MakeSkillMinion(string variety, byte level) =>
+        variety != Poe2Monsters.UnearthMinion ? MinionOf?.Invoke(variety, level)
+        : _minionType?.Level == level ? _minionType : _minionAt?.Invoke(level);
+
+    // Register levels a cut or upgrade can reach too: late registration is not known to work (wave 51).
+    private IEnumerable<(string Variety, int Level)> SkillMinionLevels()
     {
-        if (MinionOf is not { } make) yield break;
-        foreach (var (slot, (gem, level)) in _gems)
+        foreach (var (gem, level) in _gems.Values)
+            if (SummonedVariety(gem) is { } variety)
+                yield return (variety, MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, [])));
+
+        if (_gemTable.UncutGems.Count == 0) yield break;
+        foreach (var gem in _gemTable.Gems)
         {
-            if (Poe2SkillKinds.Of(gem.Effect.Id) is not { Variety: { } variety }) continue;
-            int at = MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, []));
-            if (!_skillTypes.ContainsKey((variety, at)) && make(variety, (byte)at) is { } type) _skillTypes[(variety, at)] = type;
-            if (_skillTypes.TryGetValue((variety, at), out var t)) yield return t;
+            if (gem.Kind is not (Poe2Gems.SkillKind or Poe2Gems.SpiritKind)
+                || SummonedVariety(gem) is not { } variety) continue;
+            foreach (var uncut in _gemTable.UncutGems)
+                if ((uncut.Kind == gem.Kind || uncut.Kind == Poe2Gems.SkillKind)
+                    && gem.At(Math.Max(1, uncut.Tier))?.Combat is { } combat)
+                    yield return (variety, MinionLevelOf(combat));
         }
     }
 
-    // The type to summon for a skill: its gem level's, else any level of that variety registered on entering.
-    private Poe2Monster? SkillMinionType(string variety, Poe2Gems.Combat combat) =>
-        _skillTypes.GetValueOrDefault((variety, MinionLevelOf(combat))) ?? _skillTypes.FirstOrDefault(t => t.Key.Variety == variety).Value;
+    // One sample gives the variety's row. Build the other levels only if a gem actually needs them.
+    private IEnumerable<(ushort Row, byte Level)> SkillMinionTypes()
+    {
+        if (MinionOf is null && _minionAt is null && _minionType is null) yield break;
+        var rows = new Dictionary<string, ushort>();
+        foreach (var (variety, level) in SkillMinionLevels().Distinct())
+        {
+            Poe2Monster? sample = null;
+            if (!rows.TryGetValue(variety, out var row))
+            {
+                sample = MakeSkillMinion(variety, (byte)level);
+                if (sample is null || sample.VarietyId != variety || sample.Level != level) continue;
+                rows[variety] = row = sample.Row;
+            }
+            _skillTypes[(variety, level)] = (row, sample);
+            yield return (row, (byte)level);
+        }
+    }
+
+    private Poe2Monster? SkillMinionType(string variety, Poe2Gems.Combat combat)
+    {
+        int level = MinionLevelOf(combat);
+        if (!_skillTypes.TryGetValue((variety, level), out var entry)) return null;
+        if (entry.Type is not null) return entry.Type;
+        var type = MakeSkillMinion(variety, (byte)level);
+        if (type is null || type.Row != entry.Row || type.VarietyId != variety || type.Level != level)
+        {
+            _skillTypes.Remove((variety, level));  // unavailable this area; never substitute another level
+            return null;
+        }
+        _skillTypes[(variety, level)] = (entry.Row, type);
+        return type;
+    }
 
     /// <summary>The player's live minions of a skill (its id).</summary>
     public IReadOnlyList<uint> MinionsOf(uint skillId) { lock (_lock) return [.. _minions.Where(m => m.SkillId == skillId).Select(m => m.Id)]; }
@@ -167,7 +210,7 @@ public sealed partial class InstanceSessionPoe2
     // Takes a corpse away (used by a raise or an explosion): the object goes.
     private byte[] UseCorpse(Corpse c)
     {
-        if (c.Index >= 0) _usedCorpses.Add(c.Index);
+        if (c.Index >= 0) { _usedCorpses.Add(c.Index); _removedCorpses.Add(c.Index); }
         else _minionCorpses.RemoveAll(m => m.Id == c.Id);
         return RemoveWorldObject(c.Id);
     }
@@ -284,7 +327,8 @@ public sealed partial class InstanceSessionPoe2
         return p;
     }
 
-    // A minion's hit on a monster: its elements, its offering's damage and the monster's curses (InstanceSessionPoe2.Curses.cs).
+    // A minion's hit on a monster: its elements, its supports' and offering's damage and the monster's curses
+    // (InstanceSessionPoe2.Curses.cs).
     private IEnumerable<byte[]> MinionDamagesMonster(Minion m, int i, int damage, double now) =>
         HitWith(m.Elements, m, () => DamageMonster(i, Math.Max(1, (int)Math.Round(damage * MinionDamageMore(m, now), MidpointRounding.AwayFromZero)), now));
 
@@ -355,7 +399,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The Infernal Hound burns the monsters near it: infernal_familiar_minion_burns_for_%_max_life (20) of its maximum
-    // life per second, within infernal_familiar_minion_burn_radius (25 units), in HoundBurnSeconds ticks.
+    // life per second, within infernal_familiar_minion_burn_radius (25 units), in HoundBurnSeconds ticks; its supports'
+    // damage counts for the burn too ("Minions from Supported Skills deal X% more Damage", of any kind).
     private IEnumerable<byte[]> HoundTick(double now)
     {
         if (now < _nextHoundBurn) yield break;
@@ -364,7 +409,8 @@ public sealed partial class InstanceSessionPoe2
         {
             if (SkillKind(hound.SkillId) is not { Gem.Effect.Id: "SummonInfernalHoundPlayer" } kind) continue;
             double radius = AreaCells(kind.Combat.Stat("infernal_familiar_minion_burn_radius", 25)) + AreaSlack;
-            int damage = (int)Math.Max(1, Math.Round(hound.MaximumLife * kind.Combat.Stat("infernal_familiar_minion_burns_for_%_max_life", 20) / 100.0 * HoundBurnSeconds));
+            int damage = (int)Math.Max(1, Math.Round(hound.MaximumLife * kind.Combat.Stat("infernal_familiar_minion_burns_for_%_max_life", 20) / 100.0
+                * HoundBurnSeconds * hound.DamageMore));
             var at = MinionCell(hound, now);
             for (int i = 0; i < _monsters.Count; i++)
             {
@@ -432,9 +478,10 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<Offering> OfferingsOn(Minion m, double now) =>
         _offerings.Where(o => now < o.Until && (double.IsPositiveInfinity(o.Radius) || Distance(MinionCell(m, now), o.Centre) <= o.Radius));
 
-    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.DamageMore);
+    // Its skill's supports and the offerings on it, each once.
+    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore);
     private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore);
-    private double MinionTakenMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.TakenMore);
+    private double MinionTakenMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageTakenMore, (a, o) => a * o.TakenMore);
 
     /// <summary>Soul Offering's more spell damage for the player's spells while it lasts (1 without it).</summary>
     public double PlayerSpellDamageMore(double now) { lock (_lock) return _offerings.Where(o => now < o.Until).Aggregate(1.0, (a, o) => a * o.SpellMore); }

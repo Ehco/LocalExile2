@@ -10,7 +10,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// follows the player, and dies after the skill's duration or when the monsters' hits take its life. Its level, and so
 /// its life and damage, come from the gem's level (MinionGemLevelScaling), as do the limit (the MinionType's LimitStat)
 /// and the duration (base_skill_effect_duration); the cone and the follow distances are ours. The monsters go for the
-/// nearest of the player and its minions, or for whoever hit them last.
+/// nearest of the player and its minions, or for whoever hit them last. A minion carries what its own skill's supports
+/// give it from the moment it is summoned (<see cref="SkillModifiers.MinionLifeMore"/>, <see
+/// cref="SkillModifiers.MinionDamageMore"/>, <see cref="SkillModifiers.MinionDamageTakenMore"/>).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -64,21 +66,26 @@ public sealed partial class InstanceSessionPoe2
         public uint SkillId;
         public bool Persistent, Ranged, Untargetable, Healer;
         public Poe2SkillKinds.Element Elements = Poe2SkillKinds.Element.Physical;
+        // Its skill's supports ("Minions from Supported Skills deal / take X% more Damage"), as they were when it was
+        // summoned; their life is in Monster, which is then this minion's own copy.
+        public double DamageMore = 1, DamageTakenMore = 1;
         // Commanded at a monster until FocusUntil (a use of its persistent skill).
         public int Focus = -1;
         public double FocusUntil;
         public int MaximumLife => (int)Math.Max(1, Monster.Object.Life);
     }
 
-    // A raise once the cast is far enough: the minion type, limit and duration of the gem's level.
+    // A raise once the cast is far enough: the minion type, limit and duration of the gem's level, and its supports.
     private sealed record PendingRaise(double At, (int X, int Y) From, (int X, int Y) Aim, Poe2Monster Type, int Limit, double Seconds,
-        uint SkillId = 0);
+        uint SkillId, SkillModifiers Supports);
 
     private Poe2Monster? _minionType;
     private readonly Func<byte, Poe2Monster?>? _minionAt;
-    private readonly Dictionary<int, Poe2Monster> _minionLevels = [];
     private readonly List<Minion> _minions = [];
     private readonly HashSet<int> _usedCorpses = [];
+
+    // The used corpses whose objects a raise or an explosion has removed (0x2fa).
+    private readonly HashSet<int> _removedCorpses = [];
     private readonly List<PendingRaise> _raises = [];
     private readonly List<(double At, uint Id)> _removals = [];
 
@@ -99,30 +106,25 @@ public sealed partial class InstanceSessionPoe2
 
     private Minion? FindMinion(uint id) => _minions.Find(m => m.Id == id);
 
-    // The minion's types to register on entering: the player's level's and, with minionAt, one per level a socketed minion
-    // gem raises it at (gems.json "minionLevel").
-    private IReadOnlyList<Poe2Monster> MinionTypes()
+    // The player's Bone Crawler and the levels available from gems in this area.
+    private IReadOnlyList<(ushort Row, byte Level)> MinionTypes()
     {
-        if (_minionAt is { } make)
-            foreach (var (gem, level) in _gems.Values)
-                if (gem.Effect.Minion && Poe2SkillKinds.Of(gem.Effect.Id) is null
-                    && gem.At(level)?.Combat is { MinionLevel: > 0 and <= 100 } c && !_minionLevels.ContainsKey(c.MinionLevel)
-                    && make((byte)c.MinionLevel) is { } type)
-                    _minionLevels[c.MinionLevel] = type;
-        return [.. _minionType is { } own ? [own] : Array.Empty<Poe2Monster>(), .. _minionLevels.Values, .. SkillMinionTypes()];
+        var types = new List<(ushort Row, byte Level)>();
+        if (_minionType is { } own) types.Add((own.Row, own.Level));
+        types.AddRange(SkillMinionTypes());
+        return types;
     }
 
-    // A minion skill used at the ground: its action, and the raise once the cast is far enough. The gem's level gives the
-    // minion's level (a level not registered on entering, a gem cut since, raises the player's level's), limit and time.
+    // Only a skill without a minion level uses the player's Bone Crawler.
     private byte[] UseMinionSkill(uint skillId, ushort flags, (int X, int Y) aim, double now)
     {
         CancelAttack(now);
         var (x, y) = Walk.Cell(now);
         var combat = GemCombat(skillId);
-        var type = combat is { MinionLevel: > 0 } c && _minionLevels.TryGetValue(c.MinionLevel, out var leveled) ? leveled : _minionType;
+        var type = combat is { MinionLevel: > 0 } c ? SkillMinionType(Poe2Monsters.UnearthMinion, c) : _minionType;
         if (type is not null)
             _raises.Add(new(now + UnearthDelay, (x, y), aim, type, combat is { MinionLimit: > 0 } ? combat.MinionLimit : MinionLimit,
-                combat is { DurationMs: > 0 } ? combat.DurationMs / 1000.0 : MinionSeconds, skillId));
+                combat is { DurationMs: > 0 } ? combat.DurationMs / 1000.0 : MinionSeconds, skillId, GemModifiers(skillId)));
         return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
     }
 
@@ -315,7 +317,8 @@ public sealed partial class InstanceSessionPoe2
         int k = _minions.FindIndex(m => m.Id == id);
         if (k < 0 || Distance(_monsterStates[i].SwingFrom, MinionCell(_minions[k], now)) > MonsterReach(i) + DodgeSlack) yield break;
         var m = _minions[k];
-        // Enfeeble on the monster, Bone Offering on the minion (InstanceSessionPoe2.Curses.cs / .MinionSkills.cs).
+        // Enfeeble on the monster, Bone Offering and its skill's supports on the minion (InstanceSessionPoe2.Curses.cs /
+        // .MinionSkills.cs).
         int damage = (int)Math.Round(_random.Next(attack.MinimumDamage, attack.MaximumDamage + 1) * MonsterDamageMore(i, now)
             * MinionTakenMore(m, now), MidpointRounding.AwayFromZero);
         int before = m.Life;
@@ -363,18 +366,23 @@ public sealed partial class InstanceSessionPoe2
             .ToList();
         foreach (var (index, corpseId, cell) in corpses)
         {
-            if (index >= 0) _usedCorpses.Add(index);
+            if (index >= 0) { _usedCorpses.Add(index); _removedCorpses.Add(index); }
             else _minionCorpses.RemoveAll(c => c.Id == corpseId);
             yield return RemoveWorldObject(corpseId);
-            foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now)) yield return msg;
+            foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now, supports: raise.Supports)) yield return msg;
         }
     }
 
     // A new minion of `type` at `cell` for `seconds` (infinity: persistent), summoned by skillId; past `limit` minions of
-    // that skill the oldest dies first. The creation (0x2f7) and the Actor's hands (0x324), as a monster's.
+    // that skill the oldest dies first. The creation (0x2f7) and the Actor's hands (0x324), as a monster's. The skill's
+    // supports now, unless the use has kept its own; `type` is shared by every minion of its variety and level, so more or
+    // less life goes on a copy.
     private IEnumerable<byte[]> SpawnMinion(Poe2Monster type, (int X, int Y) cell, double seconds, uint skillId, int limit,
-        double now, Action<Minion>? setup = null)
+        double now, Action<Minion>? setup = null, SkillModifiers? supports = null)
     {
+        supports ??= GemModifiers(skillId);
+        if (supports.MinionLifeMore != 1)
+            type = type with { Object = type.Object with { Life = (uint)Math.Max(1, Math.Round(type.Object.Life * supports.MinionLifeMore, MidpointRounding.AwayFromZero)) } };
         var sent = new List<byte[]>();
         while (limit > 0 && _minions.Count(m => m.SkillId == skillId) >= limit)
             sent.AddRange(Unsummon(_minions.FindIndex(m => m.SkillId == skillId), now));
@@ -384,6 +392,7 @@ public sealed partial class InstanceSessionPoe2
             Expires = now + seconds, FreeAt = now + MinionRiseSeconds, Life = (int)Math.Max(1, type.Object.Life), SkillId = skillId,
             Ranged = (type.Variety?.MaximumAttackDistance ?? 0) >= RangedMinionDistance,
             Healer = Poe2SkillKinds.IsHealer(type.VarietyId),
+            DamageMore = supports.MinionDamageMore, DamageTakenMore = supports.MinionDamageTakenMore,
         };
         setup?.Invoke(minion);
         _minions.Add(minion);

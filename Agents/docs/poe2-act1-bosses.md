@@ -49,6 +49,30 @@ clip plays; what the skill triggers is not delivered), **gap**.
 | GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry) | built (10 adds) |
 | Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours |
 
+### Charge measurements (BOSS-03)
+
+`BossBodyMovesPoe2Tests.Sample_Miller_charge_windup_and_contact` isolates each scripted move in
+a 1.0 server session. The first action starts at 250 ms at (200,200). The player stands still.
+The table gives elapsed time from action start to the first loss of player life, sampled every
+millisecond. A wall blocks the entire x = 209 column. The other two controls apply a nonlethal
+hit that causes heavy stun or a lethal hit 200 ms after the charge starts.
+
+| Effect | Row | Player cell | Clear | Wall | Heavy stun | Killed |
+|---|---:|---|---:|---:|---:|---|
+| SwollenMillerChargeNear | 8209 | (218,200) | 800 ms | 800 ms | 800 ms | No hit |
+| SwollenMillerChargeFar | 8211 | (240,200) | 800 ms | 800 ms | 800 ms | No hit |
+| TCSwollenMillerChargeEnraged | 3280 | (232,200) | 1000 ms | 1000 ms | 1000 ms | No hit |
+
+The boss was at (200,200) at every damaging contact, still heavy-stunned in the stun runs.
+At +1100 ms the synthetic boss was at (203,200) on the clear and blocked routes, and at
+(200,200) in the stun and death controls. The current line hit checks whether the boss is alive and fighting. Without a body move,
+it uses the aim and scripted length. The blocked cell and the stun did not prevent damage.
+The fixture reports these two outcomes so a later correction need not retain them.
+
+A separate run using local 1.0 data and a forced stun gave the same delays. The server has no
+charge landing event here. Live contact times, landing cells, collision stops and cancellation
+rules remain unknown. The last sample only describes server position.
+
 ## Beira of the Rotten Pack (G1_2, level 2)
 
 Her skills are bosses.json's UrchinHagBoss row (Actor ids `0x102` + the skill's place); her clips are
@@ -193,6 +217,37 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 | GTManorGargoyleProjectileBarrage | `geometry_trigger` 500 (a line along target − caster, centred on the player: 140 × 100 cells, √ distance, jitter 15) → MMSManorGargoyleCandleProjectile, crouch_forward_01's 20 contacts | triggered mortars | four `0x1f9` per contact (80), a 7-cell spell hit where each lands | built, ours (radius, flight speed) |
 
 ## Count Geonor and Geonor, the Putrid Wolf (G1_15, level 15)
+
+**Rooms.** Ogham Manor has no `mapboss` point, only the two rooms' minimap icons, each in the folder of its boss
+(`Metadata/Monsters/Gargoyle/GargoyleBoss/Objects/BossRoomMinimapIcon`, `Metadata/Monsters/Baron/Objects/BossRoomMinimapIcon`;
+Steam build 27491293, seeds 1-3). The level lists Candlemass's first, `bosses.json` Geonor first and the wolf second.
+Handed out in order, Geonor stood in Candlemass's room, the wolf awake in his and Candlemass nowhere. `Poe2Bosses.Assign`
+keeps a boss out of another's room: each has its own, and the wolf only comes from Geonor. The `Game_POE2_QUEST_KILLS`
+shortcuts follow the same rule (his room gives the wolf's flags).
+
+**The change into the wolf.** `EASBaronBossHumanTransformToCorruptWolf` and the wolf's Emerge start together. His `.ot`
+handles `removed` 1 with RemoveCollidability, DisableRendering and PauseAnimation, but leaves him targetable: the client
+went on aiming at the invisible Geonor, whom the server lets take no damage, and the wolf in the same place was never
+hit. The `hidden_monster` buff changed nothing. So his object is removed (`0x2fa`, `LeaveFight`) at `remove_me`
+(3434 ms), and a reset creates it again. BossBase.ot has no handler for `boss_life_bar` 0, so his bar stayed beside the
+wolf's; `disable_life_bar` 1 hides it.
+
+**The end of the fight.** A death in the wolf phase, or leaving the arena for longer than its reset takes, puts the wolf
+back and starts again with Geonor. The wolf's death finishes him too (`FinishFirstForm`, the King in the Mists as well):
+otherwise a later Resurrect at Checkpoint brought him back at full life, and the next entry to the instance placed him
+again.
+
+**Seen live** (Steam build 27491293, both fights on, kill shortcuts and packs off; the bosses' life lowered in a private
+copy of the data, the player put into the arena because the boss elevator is not served). Geonor turned at a third of
+his life; the wolf's object came at once, his went 3.4 s later, and every later attack named the wolf. One bar at a
+time. The change set no kill flag. After a death in the wolf phase Geonor was back with full life and the second fight
+ran to the end. The wolf's death set `G1_15BaronBossKilled` and `IronCountKilled` once, dropped the loot and moved the
+quest on to the Hooded One; entering the same instance again placed neither form. The King in the Mists was not checked:
+his clip has no `remove_me`, and his first form's object stays.
+
+**Open.** At half life (`moonlight` 1) the wolf's `.ot` puts its moonlight at the closest
+`Metadata/MiscellaneousObjects/ArenaMiddle`, which the server does not send: the client logs "Expression passed to
+function gave an empty result" once and the fight goes on.
 
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|

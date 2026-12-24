@@ -45,8 +45,9 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A hit's damage with the supports' conditional "more" the server can judge (the unconditional ones are in the
-    // record's stats or the cast already): a target on low life (≤ 35 %) or full life, the player on low life.
-    private int ConditionalDamage(SkillModifiers m, DamageType type, int i, int damage)
+    // record's stats or the cast already): a target on low life (≤ 35 %) or full life, the player on low life, an attack's
+    // projectile that has pierced or chained before this hit.
+    private int ConditionalDamage(SkillModifiers m, DamageType type, int i, int damage, SkillProjectile? shot = null)
     {
         if (m.More.All(x => x.Condition is null)) return damage;
         int full = Math.Max(1, (int)_monsters[i].Object.Life);
@@ -54,6 +55,8 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] <= full * LowLifeFraction) conditions.Add(SupportsPoe2.Conditions.TargetLowLife);
         if (_monsterLife[i] >= full) conditions.Add(SupportsPoe2.Conditions.TargetFullLife);
         if (_playerLife <= _maximumLife * LowLifeFraction) conditions.Add(SupportsPoe2.Conditions.UserLowLife);
+        if (shot is { Pierced: true }) conditions.Add(SupportsPoe2.Conditions.PiercedEnemy);
+        if (shot is { Chained: true }) conditions.Add(SupportsPoe2.Conditions.ChainedHit);
         double conditional = m.DamageMultiplier(type, conditions: conditions) / m.DamageMultiplier(type);
         return double.IsFinite(conditional) && conditional > 0 ? (int)Math.Round(damage * conditional, MidpointRounding.AwayFromZero) : damage;
     }

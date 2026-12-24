@@ -441,7 +441,7 @@ public class SkillKindsPoe2Tests
     public void A_gem_level_that_costs_more_Spirit_is_reserved_at_its_new_cost(int own, bool herald)
     {
         var combat = Arsonists.Levels[0].Combat!;
-        var gem = Arsonists with { Levels = [new(1, 1, [1], combat with { Spirit = 60 }), new(2, 2, [2], combat)] };
+        var gem = Arsonists with { Levels = [new(1, 1, [1], combat with { Spirit = 60 }), new(2, 2, [2], combat with { MinionLevel = 7 })] };
         var session = Session([gem, HeraldOfAsh], [Monster("Metadata/Monsters/Live", 1735, 300, 30)],
             items: [WornSceptre, new SavedItem(1, 0, 0, UncutTwo.Hash, 1)]);
         session.BonusSpirit = own;
@@ -456,7 +456,130 @@ public class SkillKindsPoe2Tests
 
         Assert.Equal(herald ? [Slot0, Slot1] : [Slot0], session.ActivePersistent);
         Assert.Equal(herald ? 120 : 90, session.SpiritReserved);
-        Assert.Single(session.MinionsOf(Slot0));
+        Assert.Equal(7, session.MinionLevel(Assert.Single(session.MinionsOf(Slot0))));
+    }
+
+    // SKILL-11: level 2 of the gem raises a level 7 arsonist, at the same Spirit cost as level 1.
+    static InstanceSessionPoe2 ArsonistSession(int level, bool available, out IReadOnlyList<byte[]> entered)
+    {
+        var first = Arsonists.Levels[0];
+        var gem = Arsonists with { Levels = [first, new(2, 2, [2], first.Combat! with { MinionLevel = 7 })] };
+        var table = new Poe2Gems([Warriors, gem], [UncutTwo]);
+        int[] gems = [Poe2Gems.Encode(Warriors.Row, 1, 0)];
+        if (level > 0) gems = [.. gems, Poe2Gems.Encode(gem.Row, level, 1)];
+        var session = new InstanceSessionPoe2(
+            new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)],
+                Stats: [(InstanceSessionPoe2.BaseSpiritKey, 100)]),
+            gems: gems, gemTable: table, random: new Random(1), itemTypes: ItemTypes, items: [new SavedItem(1, 0, 0, UncutTwo.Hash, 1)])
+        { MinionOf = (id, at) => !available && id == Arsonist && at == 7 ? null : MinionOf(id, at) };
+        entered = session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0.1);
+        session.Tick(0.6);
+        return session;
+    }
+
+    [Theory]
+    [InlineData(0, true)]   // cut into an empty slot
+    [InlineData(1, true)]   // upgrade a live summon
+    [InlineData(1, false)]  // the old level exists but the new one does not
+    public void A_mid_area_summon_cut_or_upgrade_matches_fresh_entry(int level, bool available)
+    {
+        var session = ArsonistSession(level, available, out var entered);
+        var warriors = session.MinionsOf(Slot0);
+        Assert.Equal(2, warriors.Count);
+        if (level == 0) Assert.Empty(session.MinionsOf(Slot1));
+        else Assert.Equal(2, session.MinionLevel(Assert.Single(session.MinionsOf(Slot1))));
+
+        var uncut = session.MainInventory.Single();
+        var request = level == 0 ? $"005F00{Arsonists.Row:X8}00000001{uncut.Id:X8}"
+            : $"00600000000001{uncut.Id:X8}0000003F{session.SkillSlots.Single(s => s.X == 1).Id:X8}FF";
+        Assert.NotEmpty(session.Handle(Convert.FromHexString(request), 0.7));
+        Assert.Empty(session.MainInventory);
+        session.Tick(1.2);
+        session.Tick(1.8);
+
+        var fresh = ArsonistSession(2, available, out _);
+        var current = session.MinionsOf(Slot1);
+        if (available)
+        {
+            var id = Assert.Single(current);
+            Assert.Equal(Arsonist, session.MinionVariety(id));
+            Assert.Equal(7, session.MinionLevel(id));
+            Assert.Equal(fresh.MinionLevel(Assert.Single(fresh.MinionsOf(Slot1))), session.MinionLevel(id));
+        }
+        else
+        {
+            Assert.Empty(current);
+            Assert.Empty(fresh.MinionsOf(Slot1));
+            Assert.Equal(0, session.SpiritReserved);
+        }
+        if (available)
+        {
+            var types = level == 0 ? InstanceProtocolPoe2.MonsterTypes([(1653, 2), (1659, 7)])
+                : InstanceProtocolPoe2.MonsterTypes([(1653, 2), (1659, 2), (1659, 7)]);
+            Assert.Contains(types, entered);
+        }
+        Assert.Equal(fresh.SpiritReserved, session.SpiritReserved);
+        session.Tick(15);  // past the old resummon delay
+        Assert.Equal(current, session.MinionsOf(Slot1));
+        Assert.Equal(warriors, session.MinionsOf(Slot0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Unearth_after_an_upgrade_never_substitutes_the_players_crawler(bool available)
+    {
+        var first = Gem(3951, "UnearthPlayer", new(0, 0, [], MinionLevel: 4), minion: true);
+        var gem = first with { Levels = [first.Levels[0], new(2, 2, [2], new(0, 0, [], MinionLevel: 7))] };
+        var table = new Poe2Gems([gem], [UncutTwo]);
+        int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
+        Poe2Monster Crawler(byte level) => Monster(Poe2Monsters.UnearthMinion, 1706, 0, level * 10u, level: level);
+        var session = new InstanceSessionPoe2(
+            new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)]),
+            monsters: [Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210, 0)],
+            gems: gems, gemTable: table, random: new Random(1), itemTypes: ItemTypes, items: [new SavedItem(1, 0, 0, UncutTwo.Hash, 1)],
+            minion: Crawler(2), minionAt: level => !available && level == 7 ? null : Crawler(level));
+        var entered = session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        var uncut = session.MainInventory.Single();
+        Assert.NotEmpty(session.Handle(Convert.FromHexString($"00600000000001{uncut.Id:X8}0000003F{session.SkillSlots.Single().Id:X8}FF"), 0.1));
+        session.Handle(Use(Slot0, 10, 0), 0.7);
+        session.Tick(1.3);
+        if (available)
+        {
+            var id = Assert.Single(session.MinionIds);
+            Assert.Equal(7, session.MinionLevel(id));
+            Assert.Equal(70, session.MinionLife(id));
+            Assert.Contains(InstanceProtocolPoe2.MonsterTypes([(1736, 2), (1706, 2), (1706, 4), (1706, 7)]), entered);
+        }
+        else Assert.Empty(session.MinionIds);
+    }
+
+    [Fact]
+    public void An_upgrade_during_a_staggered_summon_replaces_only_its_own_slots_queue()
+    {
+        var first = Warriors.Levels[0];
+        var gem = Warriors with { Levels = [first, new(2, 2, [2], first.Combat! with { MinionLevel = 7 })] };
+        var session = Session([gem, gem], [], items: [new SavedItem(1, 0, 0, UncutTwo.Hash, 1)]);
+        session.Tick(0.1);
+        var kept = Assert.Single(session.MinionsOf(Slot0));
+        var replaced = Assert.Single(session.MinionsOf(Slot1));
+
+        var uncut = session.MainInventory.Single();
+        var target = session.SkillSlots.Single(s => s.X == 1);
+        Assert.NotEmpty(session.Handle(Convert.FromHexString($"00600000000001{uncut.Id:X8}0000003F{target.Id:X8}FF"), 0.2));
+        session.Tick(0.41);  // the old second warrior would now be due
+        Assert.DoesNotContain(replaced, session.MinionIds);
+        var raised = Assert.Single(session.MinionsOf(Slot1));
+        Assert.Equal(7, session.MinionLevel(raised));
+        session.Tick(0.8);
+        session.Tick(15);
+        Assert.Contains(kept, session.MinionsOf(Slot0));
+        Assert.Contains(raised, session.MinionsOf(Slot1));
+        Assert.Equal(2, session.MinionsOf(Slot0).Count);
+        Assert.Equal(2, session.MinionsOf(Slot1).Count);
+        Assert.All(session.MinionsOf(Slot0), id => Assert.Equal(2, session.MinionLevel(id)));
+        Assert.All(session.MinionsOf(Slot1), id => Assert.Equal(7, session.MinionLevel(id)));
     }
 
     [Fact]

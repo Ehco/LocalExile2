@@ -235,7 +235,8 @@ public sealed partial class InstanceSessionPoe2
             Poe2StartingSkills.WeaponGrantedSkillId };
         return
         [
-            .. starting,
+            // The roll does not depend on the hands: its record stays as it was last sent (InstanceSessionPoe2.DodgeDistance.cs).
+            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : s),
             .. reflection is not null ? new[] { reflection } : [],
             .. (_player.Skills ?? []).Where(s => !startingIds.Contains(s.Id))
                 .Select(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId ? GemSkill(s.Id, hand) ?? s with { Stats = hand.Stats, Source = hand.Source } : s),
@@ -367,7 +368,7 @@ public sealed partial class InstanceSessionPoe2
         // check without intelligence ("requires 9, you have 20") and the shield's maximum where it was (43/10), as if the
         // update replaced the list. The keys now gone go out as 0 after it.
         foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId,
-            [.. _player.Stats ?? [], .. stats.Where(s => s.Value == 0).Select(s => (s.Key, s.Value))])) yield return m;
+            WithSlow([.. _player.Stats ?? [], .. stats.Where(s => s.Value == 0).Select(s => (s.Key, s.Value))]))) yield return m;
         // Each pool again after the stats, as a level-up does: live 2026-11-29 a ring's +10 life (and earlier armour's
         // energy shield, 43/10) reached the maximum only on the next entry, with the stats update alone.
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);

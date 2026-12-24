@@ -12,8 +12,8 @@ namespace GameServer.Core.World;
 /// The templates' <c>_4</c> is [1, 2] for these (allies) and [3] for the ones that hit the player (Temporal 1885
 /// <c>archnemesis_time_bubble</c> r 32, Hinder 1407 <c>generic_buff_aura</c> r 36, Prevent Recovery 110
 /// <c>monster_aura_executioner</c> r 42, Flask Removal 1881 <c>monster_flask_drain_aura</c> r 36): read as the side the
-/// aura affects. The enemy auras need player systems the server lacks (action speed, recovery cap, flask charge drain)
-/// and do not roll.</item>
+/// aura affects. Of the enemy auras the server plays Hinder (<see cref="Hinders"/>); the others need player systems it
+/// lacks (action speed, recovery cap, flask charge drain) and do not roll.</item>
 /// <item><b>Grounds</b> (Mods MonsterMetadata: a daemon the official server spawns): "Heated" / "Frosted" /
 /// "Electrocuting" (MonsterBurning/Chilled/ShockedGroundOnDeath1, <c>GroundOnDeath/*DaemonParent</c>) lay a ground where
 /// the monster dies; "of Flames" / "of Ice" / "of Electricity" (Monster*GroundTrail1, <c>Archnemesis/*WalkerDaemon</c>)
@@ -37,14 +37,28 @@ public static class Poe2MonsterModEffects
     /// units), duration, and damage a second as a share of the monster's maximum hit per minute in percent (0: none).</summary>
     public sealed record Ground(string Type, bool OnDeath, int RadiusUnits, int Ms, int PercentOfMaxHitPerMinute);
 
-    /// <summary>The allied auras (BuffTemplates rows 75, 79, 86, 84).</summary>
+    /// <summary>The allied auras (BuffTemplates rows 75, 79, 86, 84) and the Hinder aura (its row is 385 on build
+    /// 27491293: AuraRadius 36, the 3.6 metres of the client's text KeywordPopups MonsterHinderAura1).</summary>
     public static readonly IReadOnlyDictionary<string, Aura> Auras = new Dictionary<string, Aura>(StringComparer.Ordinal)
     {
         ["MonsterPhysicalDamageAura1"] = new("monster_aura_physical_damage", 50, true),
         ["MonsterIncreasedSpeedAura1"] = new("monster_mod_speed", 50, true),
         ["MonsterEnergyShieldAura1"] = new("monster_aura_energy_shield", 50, true),
         ["MonsterResistanceAura1"] = new("monster_aura_resists", 50, true),
+        [HinderAuraMod] = new("generic_buff_aura", 36, false),
     };
+
+    /// <summary>The Hinder aura's Mods Id. Its template's buff <c>generic_buff_aura</c> is shared with other auras (their
+    /// arguments differ), so the mod is known by its Id (Agents/docs/poe2-hinder-aura.md).</summary>
+    public const string HinderAuraMod = "MonsterHinderAura1";
+
+    /// <summary>What Hinder does to movement speed (<c>hinder_movement_speed_+%_final</c>, percent): the template's
+    /// arguments are [6, −30], GenericBuffAuras row 6 <c>hindered</c> and its value, the 30 % of the client's text
+    /// KeywordPopups Hinder.</summary>
+    public const int HinderMovementPercent = -30;
+
+    /// <summary>Whether a mod is the aura that hinders the player.</summary>
+    public static bool Hinders(Poe2MonsterRarity.Mod mod) => mod.Id == HinderAuraMod;
 
     /// <summary>The grounds (on death from rows 6969 / 7087; the trails ours).</summary>
     public static readonly IReadOnlyDictionary<string, Ground> Grounds = new Dictionary<string, Ground>(StringComparer.Ordinal)
@@ -72,8 +86,8 @@ public static class Poe2MonsterModEffects
         mod.AuraBuff is { } buff ? new Aura(buff, mod.AuraRadius, mod.AuraAllies) : Auras.GetValueOrDefault(mod.Id);
 
     /// <summary>Whether a mod that needs more than its stats (a buff, a daemon, no stats) has a server counterpart here and
-    /// may roll with <c>Game_POE2_MONSTER_MODS=1</c>: an allied aura or a ground.</summary>
-    public static bool Supported(Poe2MonsterRarity.Mod mod) => Grounds.ContainsKey(mod.Id) || AuraOf(mod) is { Allies: true };
+    /// may roll with <c>Game_POE2_MONSTER_MODS=1</c>: an allied aura, the Hinder aura or a ground.</summary>
+    public static bool Supported(Poe2MonsterRarity.Mod mod) => Grounds.ContainsKey(mod.Id) || Hinders(mod) || AuraOf(mod) is { Allies: true };
 
     // ---- Stats -----------------------------------------------------------------------------------------------------
 

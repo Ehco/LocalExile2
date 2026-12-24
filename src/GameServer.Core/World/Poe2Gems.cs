@@ -55,6 +55,11 @@ public sealed class Poe2Gems
         /// active (Skeletal Warrior 60 per minion past the free ones, Herald of Ash 30); 0 for a skill that reserves none.</summary>
         public int Reservation => Spirit;
 
+        /// <summary>The mana a minute of the skill costs (gems.py "manaPerMinute", CostTypes ManaPerMinute: 34 skills, mostly
+        /// channels), beside <see cref="Mana"/> a use; 0 without, and with a gems.json older than the value. Only Cyclone's is
+        /// charged.</summary>
+        public int ManaPerMinute { get; init; }
+
         /// <summary>A spell's (or a warcry's secondary) base damage at this level, the two BaseResolvedValues of its
         /// minimum / maximum base damage stats (gems.py "baseDamage": Detonate Dead 19–28 at level 1); 0 without.</summary>
         public int BaseMinimum { get; init; }
@@ -111,6 +116,14 @@ public sealed class Poe2Gems
 
         /// <summary>A skill gem's supports.json entry (its ActiveSkillTypes); null without it.</summary>
         public Poe2Supports.Skill? SkillData { get; init; }
+
+        /// <summary>The character level the gem needs by its item's level (gems.json "requiredLevels"); empty without it.</summary>
+        public IReadOnlyList<(int GemLevel, int Character)> RequiredLevels { get; init; } = [];
+
+        /// <summary>The character level the gem needs at a level, within the levels the item may have as the client looks
+        /// it up (0x14290a450); null when gems.json does not say.</summary>
+        public int? RequiredLevel(int gemLevel) => RequiredLevels.Count == 0 ? null
+            : RequiredLevels[Math.Max(0, RequiredLevels.Count(r => r.GemLevel <= gemLevel) - 1)].Character;
 
         /// <summary>The level a socketed support of this gem has from its item's SkillGem i32 (<see cref="ItemExperience"/>:
         /// a support's i32 is its level): at least 1, at most the highest level its tables have.</summary>
@@ -269,7 +282,11 @@ public sealed class Poe2Gems
                 (e.TryGetProperty("skillTypes", out var gemTypes) || fx.TryGetProperty("types", out gemTypes)) && gemTypes.ValueKind == JsonValueKind.Array
                     ? gemTypes.EnumerateArray().Select(t => t.GetString() ?? "").ToList() : null,
                 e.TryGetProperty("weapons", out var weapons) && weapons.ValueKind == JsonValueKind.Array
-                    ? weapons.EnumerateArray().Select(w => w.GetInt32()).ToList() : null));
+                    ? weapons.EnumerateArray().Select(w => w.GetInt32()).ToList() : null)
+            {
+                RequiredLevels = e.TryGetProperty("requiredLevels", out var required) && required.ValueKind == JsonValueKind.Array
+                    ? [.. required.EnumerateArray().Select(r => (r[0].GetInt32(), r[1].GetInt32())).OrderBy(r => r.Item1)] : [],
+            });
             if (e.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array)
                 tagsOf.TryAdd(gems[^1].Row, [.. tags.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Number).Select(x => x.GetInt32())]);
         }
@@ -307,6 +324,7 @@ public sealed class Poe2Gems
         BaseMinimum = c.TryGetProperty("baseDamage", out var bd) && bd.ValueKind == JsonValueKind.Array && bd.GetArrayLength() >= 2 ? bd[0].GetInt32() : 0,
         BaseMaximum = c.TryGetProperty("baseDamage", out var bx) && bx.ValueKind == JsonValueKind.Array && bx.GetArrayLength() >= 2 ? bx[1].GetInt32() : 0,
         Stats = IntMap(c, "stats"),
+        ManaPerMinute = Int(c, "manaPerMinute"),
     };
 
     // [multiplier, radius] (wave 30), then (K2) projectiles, pierce, chains, stun, flags when gems.json has them.

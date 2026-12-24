@@ -3662,7 +3662,39 @@ step-back rate (ours).
 
 **Not done; ours.** Use rates, the kite rule, the default radius (12 units), the summon, dash and teleport ranges and
 the on-death delay are ours. Not modelled: multi-projectile spreads, cones and lasers (circles), curses on the player
-(the action only), the Vile Hag's revive, the larva's `multistage` 2.
+other than Elemental Weakness (the action only), the Vile Hag's revive, the larva's `multistage` 2.
+
+### A monster's timed curse on the player (BOSS-06, 2026-12-24)
+
+Static work and unit tests on Steam build 27491293; not tried live. Code: `Poe2MonsterSkills.CurseOf`,
+`InstanceSessionPoe2.MonsterCurses.cs`; tests: `MonsterSkillsPoe2Tests` (`.Curses.cs`). Only a monster with a kit
+(`Game_POE2_MONSTER_SKILLS=1`) casts it.
+
+**The data.** Fourteen curse skills belong to monsters. `VoidMageElementalWeakness` (GrantedEffects 1981, the Gemling
+Mage, `TheLieutenantMage_`) names every number once: cast 1000 ms, cooldown 8000 ms, `curse_delay_duration_ms` 1500,
+`active_skill_base_area_of_effect_radius` 26 (23.9 cells), `base_skill_effect_duration` 8000,
+`base_skill_buff_all_elements_resistance_%_to_apply` −30, `spell_maximum_action_distance_+%` −30. Its buff is
+BuffDefinitions 87 `curse_elemental_weakness` (one value, `elemental_resistance_%_from_curse`; not CancelOnDeath). Not
+applied, their data leaves something open: Ribrattle's Despair, Temporal Chains and Enfeeble (`curse_apply_as_aura`,
+`infinite_skill_effect_duration`, no radius) and the Serpent Shaman's Vulnerability (no radius; 4000 ms in the stat set
+and 6000 or 8000 ms by level).
+
+**Built.** Cast from up to 21 cells (30 less 30 %) at the player's cell. At the cast's contact (its clip's, else 60 % of
+the cast time) the curse is on its way and lands 1.5 s later on a player within the radius (and the areas' slack of 2).
+A mage killed, stunned or frozen before the contact curses nobody. For 8 s the fire, cold and lightning resistances are
+30 lower, before the cap: under `Game_POE2_COMBAT_RULES=1` for every typed hit and damage over time, without it for the
+typed hits of `Game_POE2_PLAYER_AILMENTS`; with neither the hits have no type and the buff is only shown. A repeat
+replaces the curse (the time starts again, nothing adds up); the end, a resurrection or another area gives the
+resistances back; a pause stops its time.
+
+**Ours.** The curse centred on the player's cell when the cast began, its landing without its caster once cast, and a
+repeat's refresh (as the player's own curses, wave 64; the row's MergeMode 6 is not traced). The player's own curse
+effect and curse avoidance stats are not read.
+
+**Not placed yet.** No area the server serves places a Gemling Mage: its two packs in G5_11 have a count of 0 (patrols,
+their members under AdditionalMonsters), which `monster_varieties.py` leaves out, and `monster_skills.py` writes kits for
+Act 1's varieties only. **To check live** once one is placed: the curse's icon and its 8 s on the player's bar, and the
+resistances on the character sheet.
 
 ## Wave 77 — the Act 2 and Act 3 bosses, scripted on the boss framework (2026-11-29)
 
@@ -3864,6 +3896,15 @@ Static work on Steam build 26744644; nothing here has been tried live. Code: `Po
   burns monsters within `infernal_familiar_minion_burn_radius` (25 units) for 20 % of its life per second.
   The minions' own command skills (the Arsonist's detonation, the Reaver's enrage, the Brute's warcry, the Frost Mage's
   shield, the Storm Mage's strike, the Sniper's gas arrow) are not done.
+- **The supports of a summoning skill** (SKILL-10; 1.0 data, build 27491293, not seen live) go onto its own minions as
+  they are summoned: more or less maximum life, damage dealt and damage taken (`MinionLifeMore`, `MinionDamageMore`,
+  `MinionDamageTakenMore`). Each is once on top of the offerings. The client's texts say "Minions from Supported Skills
+  deal / take / have X% more …" without naming a kind of damage, so the hound's burn has it too; the Cleric's heal does
+  not. In the data these are Feeding Frenzy I / II and Meat Shield I / II, and for life Loyalty and Romira's Requital,
+  which only take companions: no skill served so far is one. A minion keeps what it was summoned with; a support put in
+  or taken out counts from the next summoning (ours: what the real server does was not found). The variety's definition
+  is shared by every skill and stays as it is; only the minion's own copy has the other life. Supports that change the
+  minions' own attacks through the skill's minion types (Fire Attunement, Brutality) still do nothing for them.
 - **Raging Spirits** (persistent): a fire spell gem the player uses (tags fire and spell, not minion) summons
   `skill_raging_spirits_max_per_action` (2) spirits for 5 s, at most 10; the monsters do not go for them.
 - **Offerings** impale the skeleton nearest the aim (it dies and, persistent, comes back): Bone Offering, every minion
@@ -4361,8 +4402,9 @@ Destruction on Rolling Slam (refused); Rapid Attacks I: the slams come faster an
 up; an Uncut Support Gem (Level 1) offers only level-1 supports in the gem window.
 
 Not done: the projectile, chain, pierce, fork, ailment and duration values are computed but the skills that use them
-are K1–K3's; cooldowns (Hourglass, Expanse) are not enforced; the minion modifiers are not applied to the minions; the
-supports' granted buffs (Ice Bite, Innervate, Arcane Surge) and triggers.
+are K1–K3's; cooldowns (Hourglass, Expanse) are not enforced; of the minion modifiers, the added gem level (the others are
+applied since SKILL-10, "The supports of a summoning skill" in wave 64); the supports' granted buffs (Ice Bite, Innervate,
+Arcane Surge) and triggers.
 
 ## Wave 61 — the skill engine: a behaviour per skill, buffs on the wire (2026-11-29)
 
@@ -4839,7 +4881,8 @@ Warrior's root 47175, Titan / Warbringer / Smith of Kitava, 8 points).
   server message opens the window), sets the ascendancy; a change drops the old one's nodes; `0x3a` carries the class byte with
   the ascendancy and the ascendancy points; a new AscendancyPoints flag sends `0x3a` again; ascendancy nodes allocate.
   For testing: `Game_POE2_QUEST_FLAGS=AscendancyPoints1,AscendancyPoints2`.
-- **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports:
+- **`Game_POE2_PASSIVE_DAMAGE=1`.** The passives' increased damage applies in `HitMonster` after the supports, and to
+  the attacks outside the skill engine (basic, melee gem, projectile) as taken when the attack starts:
   damage_+%, attack_damage_+% and physical_damage_+% for attacks, spell_damage_+% for spells, melee_, projectile_ and
   area_damage_+% (with attack_area_ / spell_area_) by type; conditional and weapon-kind stats are not counted.
 - The other trees' Choose / Confirm and refused choices are logged ("passives: ..."). `0x41` is framed at 4 bytes (it
@@ -6756,6 +6799,35 @@ a key-bound skill held then let go (`0x1ac` or `0x1ad`); whether `0x1a9` appears
 **Not done.** Ending a lockstep channel on release (the `0x1ca` layout is not decoded); combo and stage skills other
 than Flameblast (Whirling Slash, Tempest Bell); the client's own crossbow ammo state; options bits 0–1 and the input
 action's `+0x211` bit 0.
+
+### Cyclone's least channel time and its mana on 1.0, and the copy's channel (2026-12-23)
+
+Read from the client's data and code on Steam build 27491293; nothing here was compared with a live session.
+
+| Value (`GrantedEffectStatSets` `CyclonePlayer`, `GrantedEffectsPerLevel`) | | What the client makes of it |
+|---|---|---|
+| `channel_start_lock_cancelling_of_attack_time_%`, with `channel_start_lock_cancelling_scales_with_attack_speed` | 230 | `minimum_channel_time_ms` (`0x1427f8fc0`): that share of `main_hand_total_base_attack_duration_ms` (the weapon's time alone, `0x1427110c0`) over 1 + `main_hand_attack_speed_+%` (the gem's own +230% is in it, `0x142710510`). So 2.3 strokes: 557.6 ms with an 800 ms sword, whose stroke is 242.4 ms |
+| cost type `ManaPerMinute` (gem level 1: 438, level 19: 2737), with `attack_speed_modifiers_apply_to_over_time_cost` | | `mana_cost_per_minute` (`0x1427d1ac0`): the base times 1 + the increases of attack speed and cost, times the final ones; the gem's own +230% is not among them. The stroke shortens as the rate rises, so a stroke costs the same at any attack speed: 11.06 mana at level 19 with that sword |
+| `channel_end_duration_as_%_of_use_time` | 180 | The time of the closing animation (`0x141d79c00`). Not used here |
+| `main_channelling_action_sustains_every_%_of_attack_time` | 600 | `main_channelling_action_sustains_every_ms` (`0x1427f95f0`): an interval inside the channel, not its length. Not used here |
+
+A channel action's method returns the least time in seconds (`0x141c149f0`); its callers were not traced.
+
+**Built.** `gems.py` writes `manaPerMinute` beside `mana` (34 skills have one). Each stroke of Cyclone, the player's and the
+Reflection's, pays for its own time when it starts; before, Cyclone cost nothing with the game's data, because its cost
+type was not exported. The Reflection keeps one channel (one `0x1c8`, one hit and one payment a stroke, one `0x1cc`)
+where it started and finished one for every stroke, less than half of the least time. The channel ends with the first
+stroke that is over after the least time when no target is in reach or the copy has another attack to use, and at the
+end of the stroke in progress when the owner cannot pay or the copy's skills change. Dismissing the copy ends it at once.
+
+**Ours, not the game's:** taking the mana by the stroke (the data has a rate only); going on for as long as a target is in
+reach. **Missing observation:** how long the game's own Reflection holds Cyclone on a target that stays, with Cyclone alone and
+with a second sword skill, and whether it moves while it channels. A capture of its `0x1c8` and `0x1cc` with the owner's
+mana updates would settle all three.
+
+**Not done.** `gems.json` must be generated again, or Cyclone goes on costing nothing. The other 33 skills with a cost a
+minute are still charged only their cost a use. The skill bar shows no cost for Cyclone (the record carries `mana_cost`
+only). The player's own Cyclone may still end after one stroke. The copy's strokes hit one monster each.
 
 ## Held retarget — a held re-aim onto another monster (2026-11-30)
 

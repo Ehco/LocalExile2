@@ -9,7 +9,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// (the generic swing, wave 23). Each is the monster's action (S→C 0x1c8 with the skill's Actor id, as the bosses') and a
 /// hit the server times and resolves as the boss framework's do: a projectile flies as wave 45's shots, an area, mortar,
 /// detonated corpse or leap lands round its cell, a summon wakes its children (placed dormant by the Gateway), a teleport
-/// moves it (0x1dd), a curse or howl only plays. Immobile monsters (the .ot's Pathfinding) never walk; ranged and caster
+/// moves it (0x1dd), a timed curse lands on the player (InstanceSessionPoe2.MonsterCurses.cs), another curse or a howl
+/// only plays. Immobile monsters (the .ot's Pathfinding) never walk; ranged and caster
 /// monsters stay at range and step back from a player who comes near; an on-death skill (the Fungal Zombie's explosion)
 /// goes off round the corpse. Without a kit, or with <see cref="MonsterSkillsEnabled"/> off, nothing changes.
 /// </summary>
@@ -286,6 +287,9 @@ public sealed partial class InstanceSessionPoe2
                     projectileSequence: s.SwingSequence);
                 break;
             }
+            case MonsterMoveKind.Curse:
+                if (move.Curse is { } curse) KitCurse(i, curse, player, now + delay);
+                break;
             case MonsterMoveKind.DetonateDead:
                 if (CorpseNear(player, at, move.MaxCells) is int corpse)
                 {

@@ -55,8 +55,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (GemOf(skillId) is { } g)
         {
-            if (g.Gem.Effect.ActiveSkill is { } active) yield return active;
-            yield return g.Gem.Effect.Id;
+            foreach (var key in SkillDispatchPoe2.KeysOf(g.Gem)) yield return key;
         }
         else if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && MainHand?.Grants is { } grants)
         {
@@ -84,26 +83,20 @@ public sealed partial class InstanceSessionPoe2
             if (Skills.Find(key) is { } found) return (key, found);
         }
         // Any other spell gem whose damage the spells' model can place, so a gem not named in Poe2SpellKeys plays too.
-        return GemOf(skillId) is { } g && PlaysAsSpell(g.Gem, g.Level) ? (g.Gem.Effect.Id, g.Gem.Is("Channel") ? GeneralChannel : GeneralSpell) : null;
+        return GemOf(skillId) is { } g && GeneralRoute(g.Gem, g.Level) is { } general
+            ? (g.Gem.Effect.Id, general == SkillRoutePoe2.GeneralChannel ? GeneralChannel : GeneralSpell) : null;
     }
 
     private static readonly SkillBehaviourPoe2 GeneralSpell = new((s, cast) => s.SpellUse(cast));
     private static readonly SkillBehaviourPoe2 GeneralChannel =
         new((s, cast) => s.SpellUse(cast)) { Echo = false, WhileMoving = true, Release = (s, cast) => s.SpellChannelEnd(cast) };
 
-    private readonly Dictionary<(string Effect, int Level), bool> _playsAsSpell = [];
+    private readonly Dictionary<(string Effect, int Level), SkillRoutePoe2?> _generalRoutes = [];
 
-    // The skill types of what the player does not cast itself: a triggered skill, an aura, a totem's or a minion's.
-    private static readonly string[] NotCastTypes = ["Persistent", "Triggered", "InbuiltTrigger", "Minion", "SummonsTotem", "SummonsAttackTotem", "UsedByTotem", "Aura", "HasReservation"];
-
-    // Not a kind another system plays (Poe2SkillKinds: minions, curses, buffs, warcries).
-    private bool PlaysAsSpell(Poe2Gems.Gem gem, int level)
-    {
-        if (_playsAsSpell.TryGetValue((gem.Effect.Id, level), out bool known)) return known;
-        return _playsAsSpell[(gem.Effect.Id, level)] = gem.Kind == Poe2Gems.SkillKind && gem.Is("Spell") && !gem.Is("Attack")
-            && !NotCastTypes.Any(gem.Is) && Poe2SkillKinds.Of(gem.Effect.Id) is null
-            && Poe2Spells.Resolve(gem, level) is { Kind: not SpellKind.None };
-    }
+    // SkillDispatchPoe2.GeneralOf, once per effect and level.
+    private SkillRoutePoe2? GeneralRoute(Poe2Gems.Gem gem, int level) =>
+        _generalRoutes.TryGetValue((gem.Effect.Id, level), out var known) ? known
+            : _generalRoutes[(gem.Effect.Id, level)] = SkillDispatchPoe2.GeneralOf(gem, level);
 
     private SupportBehaviourPoe2? SupportBehaviourOf(string effectId) =>
         _supportOverrides.TryGetValue(effectId, out var own) ? own : Skills.FindSupport(effectId);
@@ -176,7 +169,7 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
-        if (!SpendMana(skillId, out var spent))
+        if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
@@ -217,7 +210,9 @@ public sealed partial class InstanceSessionPoe2
         if (BehaviourOf(held.SkillId) is null) return null;
         if (now < _attackFreeAt) return [];
         // A target that died: the hold goes on at the ground where it fell.
-        uint? target = held.Target is uint t && MonsterIndex(t) is not null ? t : null;
+        // One away for an intermission is no target either until it is back.
+        bool away = held.Target is uint boss && MonsterIndex(boss) is int b && BossUntargetable(b, now);
+        uint? target = held.Target is uint t && MonsterIndex(t) is not null && !away ? t : null;
         var aim = held.Aim;
         if (held.Target is uint gone && target is null)
         {
@@ -225,7 +220,9 @@ public sealed partial class InstanceSessionPoe2
             var player = Walk.Cell(now);
             if (i >= 0 && i < _monsters.Count) { var fell = MonsterCell((int)i, now); aim = (fell.X - player.X, fell.Y - player.Y); }
         }
-        return UseRegistered(held.SkillId, held.Flags, target, aim, now, repeat: true) ?? [];
+        var sent = UseRegistered(held.SkillId, held.Flags, target, aim, now, repeat: true) ?? [];
+        if (away && _held is { } goesOn && goesOn.SkillId == held.SkillId) _held = goesOn with { Target = held.Target };
+        return sent;
     }
 
     // A re-aim (0x1a8) of the held skill with a behaviour: the hold's aim, and the behaviour's ReAim. Null: not such a skill.
