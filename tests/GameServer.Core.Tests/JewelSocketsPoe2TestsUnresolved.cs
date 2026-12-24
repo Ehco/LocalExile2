@@ -259,6 +259,7 @@ public sealed class JewelSocketsPoe2TestsUnresolved : IDisposable
     [Theory]
     [InlineData("sell")]
     [InlineData("offer")]
+    [InlineData("drag")]
     [InlineData("salvage")]
     [InlineData("merchant")]
     public void A_host_with_a_missing_rune_cannot_be_given_away(string how)
@@ -275,6 +276,15 @@ public sealed class JewelSocketsPoe2TestsUnresolved : IDisposable
             if (how == "salvage") Assert.True(session.SalvageBenchOpen);
             else session.Handle(Convert.FromHexString("00A10015"), 2);
             uint sword = how == "merchant" ? 0 : IdOf(session, Sword);
+            if (how == "drag")
+            {
+                session.Handle(Pick(Main, sword), 3);
+                session.Handle(Place(InstanceNpcsPoe2.SaleMineId, 0, 0), 4);
+                if (session.SaleOffer.Count > 0) return true;
+                session.Handle(Place(Main, 0, 0), 5);
+                Assert.Equal(Json(Socketed.Craft!.Sockets), Json(Assert.Single(session.SavedItems).Craft!.Sockets));
+                return false;
+            }
             session.Handle(how switch
             {
                 "sell" => Convert.FromHexString($"00AD00{sword:X8}00"),
