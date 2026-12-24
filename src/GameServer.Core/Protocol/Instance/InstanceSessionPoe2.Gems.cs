@@ -48,9 +48,9 @@ public sealed partial class InstanceSessionPoe2
             if (supports.TryGetValue(slot, out var sockets)) _supports[(byte)slot] = sockets;
             if (SocketItem((byte)slot) is { } change) _gemChanges.Add(change);
         }
-        // InitEquipment runs before the saved gems and their supports are available. For a hand that adds
-        // sword levels or nonphysical damage, rebuild those records with the restored sockets and hand.
-        if (_gems.Count > 0 && (_handsWorn.SwordLevels != 0 || _handsWorn.Weapon?.DamageByType is not null))
+        // InitEquipment runs before the saved gems and their supports are available: with any worn equipment it gave their
+        // records the hand's stats alone, without mana cost, cooldown, cast time or supports. Make them again.
+        if (_gems.Count > 0 && _skillsRemade)
         {
             var hand = InstanceGemsPoe2.HandOf(_player.Skills);
             var restored = _gems.Keys.Select(slot => GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, hand))

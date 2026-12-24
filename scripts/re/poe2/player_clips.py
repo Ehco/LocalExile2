@@ -44,9 +44,12 @@ Out:
   "chains": [[[{"clip": "timeline|clip", "min_duration", ..., "hand": 1|2|3 when the part names one}, ...] per chain
   part (`then`)], ...],
   "stanceParents": {ACT file: {stance: parent stance}},
-  "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...], "contactAt": [x, y, z]}}
+  "clips": {"timeline|clip": {"length": ms, "contact": [ms, ...], "lock": [[from ms, to ms], ...], "contactAt": [x, y, z],
+            "travel": {"still": [world units, ...], "step": [...], "moving": [...]}}}
   (lock: the clip's lock_cancelling windows, within which the client does not let another action cancel this one;
-  contactAt: the first contact event's model-space "position", where a projectile skill's projectiles start),
+  contactAt: the first contact event's model-space "position", where a projectile skill's projectiles start;
+  travel: how far the clip and its "_step" and "_moving" variants carry the character by each twentieth of their length,
+  for the clips that move it a cell or more),
   "gaps": [...].
 Nothing is guessed: what this cannot resolve is listed in "gaps".
 """
@@ -336,6 +339,47 @@ def amd_clips(amd):
     return _amd[amd]
 
 
+_travel = {}
+
+
+def amd_travel(amd):
+    """{clip: [world units, ...]} of a rig .amd: the root motion line after a clip's events ("<count> <distance> ...", the
+    distance covered by each of the evenly spaced frames)."""
+    if amd not in _travel:
+        lines = [l.strip() for l in (ac.read_text(amd) or "").replace("\r", "").split("\n")]
+        out = _travel[amd] = {}
+        for i, l in enumerate(lines):
+            m = re.fullmatch(r'"([^"]+)"', l)
+            if not m or i + 3 >= len(lines) or lines[i + 1] not in ("once", "loop", "loopnoint") or not lines[i + 3].isdigit():
+                continue
+            at = i + 4 + 3 * int(lines[i + 3])
+            frames = lines[at].split() if at < len(lines) else []
+            if len(frames) > 2 and frames[0].isdigit() and int(frames[0]) == len(frames) - 1:
+                out[m.group(1)] = [float(x) for x in frames[1:]]
+    return _travel[amd]
+
+
+CELL = 250 / 23   # world units
+
+
+def travel_of(anims, amd, clip):
+    """The "travel" of a clip that plays its rig clip whole (None when it carries the character less than a cell)."""
+    def curve(name):
+        a = anims.get(name)
+        if a is None or a["begin"] is not None or a["end"] is not None:
+            return None
+        frames = amd_travel(amd).get(a["of"] or name)
+        if not frames or abs(frames[-1]) < CELL:
+            return None
+        def at(share):
+            x = share * (len(frames) - 1)
+            i = min(int(x), len(frames) - 2)
+            return round(frames[i] + (frames[i + 1] - frames[i]) * (x - i), 1)
+        return [at(k / 20) for k in range(21)]
+    found = {key: c for key, name in (("still", clip), ("step", clip + "_step"), ("moving", clip + "_moving")) if (c := curve(name))}
+    return found if "still" in found else None
+
+
 def events_of(anims, name, depth=0, deletes=True):
     """The events of a timeline animation, at times relative to its own start. First those of the animation it is a view
     of (lightning_arrow_bow_01 of attack_bow_01_additive, whose contact is the arrow's release): without the event types
@@ -423,8 +467,9 @@ def clip_timing(timeline, clip):
                 key=lambda e: float(e["time"]), default=None)
     at = first.get("position") if first is not None else None
     contact_at = [float(v) for v in at] if isinstance(at, list) and len(at) == 3 else None
+    travel = travel_of(anims, amd, clip)
     return {"length": end - begin, **({"contact": contact} if contact else {}), **({"lock": lock} if lock else {}),
-            **({"contactAt": contact_at} if contact_at is not None else {})}, None
+            **({"contactAt": contact_at} if contact_at is not None else {}), **({"travel": travel} if travel else {})}, None
 
 
 # ---- main ---------------------------------------------------------------------------------------------------------

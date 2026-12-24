@@ -30,19 +30,19 @@ namespace GameServer.Core.World;
 public static class Poe2AttackTime
 {
     /// <summary>main_hand_attack_speed_+% and off_hand_attack_speed_+% (Stats rows 283, 284 + 1, virtual).</summary>
-    public static uint MainHandAttackSpeedStat => Poe2Build.Is100 ? 0x11du : 0x11cu;
-    public static uint OffHandAttackSpeedStat => Poe2Build.Is100 ? 0x11eu : 0x11du;
+    public static uint MainHandAttackSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x11du) : 0x11cu;
+    public static uint OffHandAttackSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x11eu) : 0x11du;
 
     /// <summary>main_hand_total_base_attack_duration_ms and off_hand_total_base_attack_duration_ms (Stats rows 8058,
     /// 8059 + 1, virtual).</summary>
-    public static uint MainHandTotalBaseAttackDurationStat => Poe2Build.Is100 ? 0x1f15u : 0x1f7bu;
-    public static uint OffHandTotalBaseAttackDurationStat => Poe2Build.Is100 ? 0x1f16u : 0x1f7cu;
+    public static uint MainHandTotalBaseAttackDurationStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1f15u) : 0x1f7bu;
+    public static uint OffHandTotalBaseAttackDurationStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1f16u) : 0x1f7cu;
 
     /// <summary>off_hand_base_weapon_attack_duration_ms (Stats row 312 + 1).</summary>
     public const uint OffHandBaseWeaponAttackDurationStat = 0x139;
 
     /// <summary>off_hand_maximum_attack_distance (Stats row 1229 + 1, virtual).</summary>
-    public static uint OffHandMaximumAttackDistanceStat => Poe2Build.Is100 ? 0x4c2u : 0x4ceu;
+    public static uint OffHandMaximumAttackDistanceStat => Poe2Build.Is100 ? Poe2Build.Stat(0x4c2u) : 0x4ceu;
 
     /// <summary>What the client takes when the base is 0 ("Skill {} missing attack d…", 0x143425000): 1.0 s.</summary>
     public const double MissingBaseSeconds = 1.0;

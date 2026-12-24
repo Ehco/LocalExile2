@@ -138,6 +138,51 @@ public class AreaTransitionPoe2Tests
         Assert.Empty(session.Tick(1));
     }
 
+    static readonly byte[] WalkWest = Convert.FromHexString("006300" + "BF4C" + "00000000");
+
+    /// <summary>The stick is still held from the way in: the exit back, 8 cells away, does not take the player.</summary>
+    [Fact]
+    public void A_walk_held_from_the_arrival_does_not_take_the_exit_beside_it()
+    {
+        var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
+        session.Handle(AreaGenerated, 0);
+        session.Handle(WalkEast, 0);
+        for (double t = 0; t < 0.8; t += 0.033) Assert.Empty(session.Tick(t));      // up to the exit itself
+        session.Handle(Stop, 0.8);
+        Assert.Empty(session.Tick(0.9));                                            // standing in it
+        session.Handle(WalkEast, 1);
+        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Town)], session.Tick(1.1));   // and on purpose
+    }
+
+    /// <summary>Stopped within reach of the exit, the player leaves it: it is not taken, however it goes away.</summary>
+    [Theory]
+    [InlineData(0.4)]                                                               // (204, 200)
+    [InlineData(0.8)]                                                               // at the exit itself
+    [InlineData(0.9)]                                                               // and behind it
+    public void Who_stood_in_reach_of_the_exit_can_walk_away_from_it(double stopped)
+    {
+        var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
+        session.Handle(AreaGenerated, 0);
+        session.Handle(WalkEast, 0);
+        Assert.Empty(session.Tick(0));
+        Assert.Empty(session.Tick(stopped));
+        session.Handle(Stop, stopped);
+        Assert.Empty(session.Tick(1));
+        session.Handle(WalkWest, 1.1);
+        for (double t = 1.1; t < 2.5; t += 0.033) Assert.Empty(session.Tick(t));
+    }
+
+    [Fact]
+    public void An_exit_beside_the_arrival_is_open_again_from_twice_its_reach()
+    {
+        var session = Session(new AreaTransitionObjectPoe2(208, 200, Town));
+        session.Handle(AreaGenerated, 0);
+        session.Handle(WalkWest, 0);
+        Assert.Empty(session.Tick(0.6));                                            // (194, 200), 14 cells away
+        session.Handle(WalkEast, 0.6);
+        Assert.Equal([InstanceProtocolPoe2.ChangeArea(Town)], session.Tick(1.7));
+    }
+
     [Fact]
     public void An_arrival_beside_an_exit_takes_none_before_walking_out_of_reach()
     {

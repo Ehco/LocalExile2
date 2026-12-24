@@ -141,7 +141,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x2b` | `0x2b` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |
 | `0x2c` | `0x2c` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
 | `0x2d` | `0x2d` | - | writer: `2 1 1 2 8 4 4` | `0x14211ebe0` |  | Not handled (catalogued, not seen live) |
-| `0x35` | `0x35` | - | writer: `2 1 1 4 4 4 4` | `0x140449810` (+3) |  | Not handled (catalogued, not seen live) |
+| `0x35` | `0x35` | QuickEquip | writer: `2 1 1 4 4 4 4`; live on 1.0.1 (wire `0x3a`) 16 bytes: u8 route, u8, u32 inventory, u32 item, u32 target inventory | `0x140449810` (+3) | 14 (1.0.1) | Handled on 1.0: the gamepad's inventory equips the item, the worn one takes its place |
 | `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 item, u32 socket, u8 flags, u8 inherent skill, u16 | `0x1421231c0` (+1) |  | 19 bytes. On 1.0 (wire `0x3d`), take a jewel or support onto the empty cursor. Legacy socket clicks and the grid fallback use place. |
 | `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32 socket, u8 inherent skill, u16 | `0x1421230c0` (+1) |  | 18 bytes. On 1.0 (wire `0x3e`), put a held jewel or support into an empty socket. Legacy socket clicks and the grid fallback use pickup. In both layouts, the third byte from the end selects the host's own sockets (`0xff`) or an inherent skill (Echo's Reflection is `0`). |
 | `0x3c` | `0x3c` | AllocatePassive | see InstancePassivesPoe2; byte 5 the weapon set (0 the main tree, 1 / 2 set I / II), byte 8 an override node (wave 101) | `0x1409a5390` | 2 | Handled (wave 28; the weapon set with `Game_POE2_PASSIVE_RULES=1`, wave 101) |
@@ -159,7 +159,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x59` | `0x59` | - | writer: `2 1 4 4` | `0x14026c870` |  | Not handled (catalogued, not seen live) |
 | `0x5b` | `0x5b` | WaypointTravel | u8 route, u16 area, u32, u8 | `0x140420716` (+6), `0x140bb5a0f` | 2 | Handled (wave 27; from a town, any of its connections with Game_POE2_LATER_ACTS=1, wave 90) |
 | `0x5c` | `0x5c` | SetSkillSlot | u8 route, u8 slot, u32 skill | `0x1421223d4` | 13 | Handled (wave 21) |
-| `0x5d` | `0x5d` | - | writer: `2 1 1` | `0x1402e1be0` |  | Not handled (catalogued, not seen live) |
+| `0x5d` | `0x5d` | BindInteract | u8 route, u8 gamepad button (0-23) to interact with | `0x1402e1be0` |  | Handled: answered with S→C `0x6a`, which sets it (`InstanceSessionPoe2.Gamepad.cs`; decoded on 1.0.1) |
 | `0x5e` | `0x5e` | - | writer: `2 1 2` | `0x142122b80` |  | Not handled (catalogued, not seen live) |
 | `0x5f` | `0x5f` | CutGem | u8 route, u32 gem key, u32 the uncut gem's inventory (`1` main, `0x800`+ a stash tab), u32 item | `0x140a50190` (+1) | 1 | Handled (wave 30; from a stash tab too: live `005F 00 900D0738 00000800 00000005`) |
 | `0x60` | `0x60` | CutGemIntoSlot | u8 route, 4 × u32, u8 | `0x142122d30` | 2 | Handled (wave 30) |
@@ -194,7 +194,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x8d` | `0x8d` | - | writer: `2 1 4 4` | `0x14211f9c0` |  | Not handled (catalogued, not seen live) |
 | `0x8e` | `0x8e` | - | writer: `2 1 4 4 4` | `0x140184cc0` |  | Not handled (catalogued, not seen live) |
 | `0x8f` | `0x8f` | UseItemOn | u8 route, 4 × u32 | `0x14211faa0` | 27 | Handled (currency, waves 39, 72) |
-| `0x90` | `0x90` | - | writer: `2 1 4 4 4 1 4 2 2` | `0x14211f870` |  | Not handled (catalogued, not seen live) |
+| `0x90` | `0x90` | UseTypeOn | u8 route, u32 currency type, u32 target inventory, u32 target item, u8, u32, u16, u16 (live on 1.0.1, wire `0x9b`: 0, 1, 1, 0; not understood) | `0x14211f870` | 2 (1.0.1) | Handled: as `0x8f` with the first item of that type in the main inventory |
 | `0x92` | `0x92` | - | writer: `2 1 4 4 4` | `0x14211fc60` |  | Not handled (catalogued, not seen live) |
 | `0x93` | `0x93` | - | writer: `2 1 4 4 4 4` | `0x14211fcd0` |  | Not handled (catalogued, not seen live) |
 | `0x95` | `0x95` | - | writer: `2 1 4 4 4 2 2` | `0x14017b060` |  | Not handled (catalogued, not seen live) |

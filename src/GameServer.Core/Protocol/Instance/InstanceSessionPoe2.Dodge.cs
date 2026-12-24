@@ -29,8 +29,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>Stats keys (Stats.datc64 row + 1): dodge_roll_base_travel_distance (row 17788) and
     /// dodge_roll_travel_distance (row 22521), which the client's stat calculator sums from the base, the
     /// "if (not) dodge rolled recently" parts and the "while surrounded" part (0x1423c0870).</summary>
-    public static uint DodgeRollBaseTravelDistanceStat => Poe2Build.Is100 ? 0x444bu : 0x457du;
-    public static uint DodgeRollTravelDistanceStat => Poe2Build.Is100 ? 0x56ffu : 0x57fau;
+    public static uint DodgeRollBaseTravelDistanceStat => Poe2Build.Is100 ? Poe2Build.Stat(0x444bu) : 0x457du;
+    public static uint DodgeRollTravelDistanceStat => Poe2Build.Is100 ? Poe2Build.Stat(0x56ffu) : 0x57fau;
 
     /// <summary>The roll's base travel distance in grid cells: GrantedEffectStatSets 1634 DodgeRollPlayer, ConstantStats
     /// dodge_roll_base_travel_distance = 46 (the clips' 500 units of root motion).</summary>

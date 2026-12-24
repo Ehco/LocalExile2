@@ -70,8 +70,8 @@ public static class InstanceGemsPoe2
     /// build 26744644. The skill's cost getter 0x141e953b0 reads the skill's stats (+0x170, the record's stats list over
     /// its source) through 0x141e958c0: mana_cost, life_cost 0x3333, es_cost 0x3659, rage_cost 0x3356 ... into the
     /// cost the skill bar and tooltip show and check; the GEPL row's CostAmounts are not read there.</summary>
-    public static uint ManaCostStat => Poe2Build.Is100 ? 0x29fau : 0x2ac2u;
-    public static uint BaseManaCostStat => Poe2Build.Is100 ? 0x29fbu : 0x2ac3u;
+    public static uint ManaCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x29fau) : 0x2ac2u;
+    public static uint BaseManaCostStat => Poe2Build.Is100 ? Poe2Build.Stat(0x29fbu) : 0x2ac3u;
 
     /// <summary>A gem level's combat values with its supports applied (server side): the mana cost times each
     /// support's CostMultiplier and cost final, each area radius times the square root of 1 + the area increases (area
@@ -246,9 +246,9 @@ public static class InstanceGemsPoe2
 
     /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows
     /// 8677, 7344, 7345 + 1), build 26744644.</summary>
-    public static uint VirtualBaseSpellCastTimeMsStat => Poe2Build.Is100 ? 0x217du : 0x21e6u;
-    public static uint CombinedCastSpeedStat => Poe2Build.Is100 ? 0x1c58u : 0x1cb1u;
-    public static uint CombinedCastSpeedFinalStat => Poe2Build.Is100 ? 0x1c59u : 0x1cb2u;
+    public static uint VirtualBaseSpellCastTimeMsStat => Poe2Build.Is100 ? Poe2Build.Stat(0x217du) : 0x21e6u;
+    public static uint CombinedCastSpeedStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1c58u) : 0x1cb1u;
+    public static uint CombinedCastSpeedFinalStat => Poe2Build.Is100 ? Poe2Build.Stat(0x1c59u) : 0x1cb2u;
 
     /// <summary>
     /// The stats a spell's record carries for the client to time its cast (PORTING-POE2.md, "Hit timing from animation

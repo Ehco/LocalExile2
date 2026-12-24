@@ -36,6 +36,13 @@ public sealed class Poe2WireIds
         (0x316, 39), (0x318, 45), (0x351, 47), (0x359, 48), (0x36e, 49)], removed: [0xab, 0xac],
         rewardPickWire: 0xb6);
 
+    /// <summary>PoE2 1.0.1 (client built 2026-12-23): one id was inserted between wire 0x31e (remove object, unmoved) and 0x352
+    /// (the weapon records, 0x351 in 1.0.0; the world factory 0x142586090 no longer makes 0x351). Seen live: the client's
+    /// 0x351 and 0x357 as 0x381 and 0x387. Where exactly it sits is not known, so 0x31c and 0x31e are uncertain, and
+    /// nothing above 0x387 has been checked.</summary>
+    public static readonly Poe2WireIds Client101 = new([.. Client100._shifts.Where(s => s.From < 0x324), (0x324, 46),
+        .. Client100._shifts.Where(s => s.From > 0x324).Select(s => (s.From, s.Delta + 1))], [.. Client100._removed], Client100._rewardPickWire);
+
     private readonly (ushort From, int Delta)[] _shifts;
 
     private readonly ushort[] _removed;

@@ -79,5 +79,29 @@ public static class InstanceItemsPoe2
         m.Length == UseOnLength && m[0] == 0 && m[1] == UseOnId
             ? new(U32(m[3..]), U32(m[7..]), U32(m[11..]), U32(m[15..])) : null;
 
+    /// <summary>C→S 0x35 (wire 0x3a; live 2026-12-24 on 1.0.1): the gamepad's inventory equips the item under its cursor,
+    /// <c>003A 00 00 00000001 00000003 00000009</c>: u8 route, u8 (0), u32 BE inventory id (1 the main inventory), u32 BE
+    /// item id, u32 BE the inventory it goes to (9 the gloves). The 0.5.5 writer has one more u32 (catalogued only).</summary>
+    public const ushort QuickEquipId = 0x35;
+    public static int QuickEquipLength => Poe2Build.Is100 ? 16 : 20;
+
+    public sealed record QuickEquip(uint InventoryId, uint ItemId, uint TargetInventoryId);
+
+    public static QuickEquip? ReadQuickEquip(ReadOnlySpan<byte> m) =>
+        Poe2Build.Is100 && m.Length == QuickEquipLength && m[0] == 0 && m[1] == QuickEquipId
+            ? new(U32(m[4..]), U32(m[8..]), U32(m[12..])) : null;
+
+    /// <summary>C→S 0x90 (wire 0x9b; live 2026-12-24 on 1.0.1): a currency chosen by its type is used on an item with a
+    /// gamepad, <c>009B 00 4E6C4D33 00000001 00000003 00 00000001 0001 0000</c>: u8 route, u32 BE the currency's type
+    /// (BaseItemTypes HASH32, here the Orb of Transmutation), u32 BE the target's inventory id and item id, then u8, u32,
+    /// u16, u16, whose meaning is not known.</summary>
+    public const ushort UseTypeOnId = 0x90;
+    public const int UseTypeOnLength = 24;
+
+    public sealed record UseTypeOn(uint TypeHash, uint TargetInventoryId, uint TargetId);
+
+    public static UseTypeOn? ReadUseTypeOn(ReadOnlySpan<byte> m) =>
+        m.Length == UseTypeOnLength && m[0] == 0 && m[1] == UseTypeOnId ? new(U32(m[3..]), U32(m[7..]), U32(m[11..])) : null;
+
     static uint U32(ReadOnlySpan<byte> m) => BinaryPrimitives.ReadUInt32BigEndian(m);
 }

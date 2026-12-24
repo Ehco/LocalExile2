@@ -48,22 +48,22 @@ public static class Poe2StartingSkills
     /// what greyed the weapon's attack (Frida, 2026-11-04).</summary>
     public const byte WeaponSetOneSource = 0x40;
 
-    public static uint MainHandMinimumPhysicalDamage => Poe2Build.Is100 ? 0x110u : 0x10fu;
-    public static uint MainHandMaximumPhysicalDamage => Poe2Build.Is100 ? 0x111u : 0x110u;
-    public static uint MainHandMinimumTotalDamage => Poe2Build.Is100 ? 0x290u : 0x291u;
-    public static uint MainHandMaximumTotalDamage => Poe2Build.Is100 ? 0x291u : 0x292u;
+    public static uint MainHandMinimumPhysicalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x110u) : 0x10fu;
+    public static uint MainHandMaximumPhysicalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x111u) : 0x110u;
+    public static uint MainHandMinimumTotalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x290u) : 0x291u;
+    public static uint MainHandMaximumTotalDamage => Poe2Build.Is100 ? Poe2Build.Stat(0x291u) : 0x292u;
     public const uint MainHandBaseWeaponAttackDurationMs = 0x138;
 
     /// <summary>main_hand_total_base_attack_duration_ms (Stats row 8058 + 1): the base the client's attack action times
     /// its animation from (0x141a4e260 reads it for an attack, vt+0x740, of the main hand, action +0x395; 0 there makes
     /// the client log "missing attack d…" and ask for 1.0 s). The weapon's own time is what the server's attack uses.</summary>
-    public static uint MainHandTotalBaseAttackDurationMs => Poe2Build.Is100 ? 0x1f15u : 0x1f7bu;
-    public static uint HundredTimesAttacksPerSecond => Poe2Build.Is100 ? 0x2b2u : 0x2b3u;
-    public static uint HundredTimesDamagePerSecond => Poe2Build.Is100 ? 0x2b3u : 0x2b4u;
-    public static uint DisplayHundredTimesDamagePerSkillUse => Poe2Build.Is100 ? 0x7afu : 0x7c1u;
-    public static uint SkillUsesMainHand => Poe2Build.Is100 ? 0x1bbbu : 0x1c0eu;
+    public static uint MainHandTotalBaseAttackDurationMs => Poe2Build.Is100 ? Poe2Build.Stat(0x1f15u) : 0x1f7bu;
+    public static uint HundredTimesAttacksPerSecond => Poe2Build.Is100 ? Poe2Build.Stat(0x2b2u) : 0x2b3u;
+    public static uint HundredTimesDamagePerSecond => Poe2Build.Is100 ? Poe2Build.Stat(0x2b3u) : 0x2b4u;
+    public static uint DisplayHundredTimesDamagePerSkillUse => Poe2Build.Is100 ? Poe2Build.Stat(0x7afu) : 0x7c1u;
+    public static uint SkillUsesMainHand => Poe2Build.Is100 ? Poe2Build.Stat(0x1bbbu) : 0x1c0eu;
     public const uint MainHandBaseMaximumAttackDistance = 0x13c;
-    public static uint MainHandMaximumAttackDistance => Poe2Build.Is100 ? 0x4c1u : 0x4cdu;
+    public static uint MainHandMaximumAttackDistance => Poe2Build.Is100 ? Poe2Build.Stat(0x4c1u) : 0x4cdu;
     public const uint MainHandWeaponType = 0x3;
 
     public const int UnarmedAttackMs = 606, UnarmedAttackDistance = 8, UnarmedMinimumDamage = 2;

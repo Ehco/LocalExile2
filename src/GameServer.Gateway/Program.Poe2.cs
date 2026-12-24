@@ -44,11 +44,12 @@ partial class Program
     // gives others ("2f1:3": hex first id, shift; "0:0" for none, a 0.5.5e client), to find the ids of a new build.
     static readonly Poe2WireIds Poe2Ids = Environment.GetEnvironmentVariable("Game_POE2_ID_SHIFTS") is { Length: > 0 } shifts
         ? Poe2WireIds.Parse(shifts)
+        : GameServer.Core.Protocol.Poe2Build.Is101 ? Poe2WireIds.Client101
         : GameServer.Core.Protocol.Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
 
     static async Task<int> RunPoe2Gateway(int port, InstanceKeyring keyring)
     {
-        Console.WriteLine($"[gateway] PoE2 profile {(GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5")}");
+        Console.WriteLine($"[gateway] PoE2 profile {(GameServer.Core.Protocol.Poe2Build.Is101 ? "1.0.1" : GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5")}");
         var bind = IPAddress.Parse(Environment.GetEnvironmentVariable("Game_BIND") ?? "127.0.0.1");
         if (!IPAddress.IsLoopback(bind))
         {
@@ -273,7 +274,9 @@ partial class Program
                     Life: (uint)sheet.MaximumLife, Mana: (uint)sheet.MaximumMana, EnergyShield: (uint)sheet.MaximumEnergyShield,
                     Stats: [.. sheet.Stats, .. Poe2StartingSkills.MainHandStats(row, weapon)],
                     Name: ticket.Character, ClassRow: row.Index, Experience: Math.Max(Poe2Experience.ExperienceFor(ticket.Level), ticket.Experience),
-                    Skills: [.. Poe2StartingSkills.For(row, weapon),
+                    // With the gem table, which has the additional stat sets of the Duelist's and the Sorceress's first
+                    // weapons: a record without them misaligns the client's reader (Poe2StartingSkills.ExtraStatSets).
+                    Skills: [.. Poe2StartingSkills.For(row, weapon, gems: Poe2GemTable.Value),
                         .. InstanceGemsPoe2.Skills(Poe2GemTable.Value, ticket.Gems ?? [], InstanceGemsPoe2.HandOf(Poe2StartingSkills.For(row, weapon)))],
                     Visible: weapon is null ? null : [Poe2Items.Visible(weapon)],
                     // The flags the character already has: without them the 0x2f9 after the entry turns them all on at

@@ -1,3 +1,4 @@
+using GameServer.Core.Protocol.Login;
 using System.Buffers.Binary;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
@@ -182,5 +183,106 @@ public class AreaAttackPoe2Tests
             Assert.Null(levels[1].Combat);
         }
         finally { File.Delete(path); }
+    }
+
+    // A slam clip that carries the player 500 world units (46 cells) evenly with a step, 250 without, contacts at 727 and
+    // 1491 of its 2000 ms, 125 units (11.5 cells) in front.
+    static InstanceSessionPoe2 WithClip(params (int X, int Y)[] zombies)
+    {
+        var gem = RollingSlam with { SkillTypes = ["Attack", "Melee", "Slam"] };
+        var table = new Poe2Gems([gem], []);
+        int[] gems = [Poe2Gems.Encode(589, 1, 0)];
+        var warrior = Poe2Classes.Of(CharacterClass.Warrior);
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: warrior.Index,
+            Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(table, gems, InstanceGemsPoe2.HandOf(WarriorSkills))]);
+        var monsters = zombies.Select(z => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
+            new MonsterObjectPoe2(z.X, z.Y, 100, MonsterObjectPoe2.BaseComponents))).ToList();
+        var session = new InstanceSessionPoe2(player, monsters: monsters, random: new Random(1), gems: gems, gemTable: table)
+        {
+            PlayerClips = Poe2PlayerClips.Parse("""
+                {"animations":{"DoubleSlam":[218,false]},"effects":{"RollingSlamPlayer":"DoubleSlam"},
+                 "classes":{"CLASS":"a.act"},"stances":[],"characters":{"a.act":{"Unarmed":{"DoubleSlam":0}}},
+                 "chains":[[[{"clip":"t|slam"}]]],
+                 "clips":{"t|slam":{"length":2000,"contact":[727,1491],"contactAt":[0,-125,0],
+                   "travel":{"still":[0,125,250],"step":[0,250,500]}}}}
+                """.Replace("CLASS", warrior.ObjectType)),
+        };
+        session.Handle(AreaGenerated, 0);
+        return session;
+    }
+
+    const double SlamSeconds = 1.606;
+
+    [Fact]
+    public void A_slam_takes_the_player_as_far_as_its_clip_whatever_the_aims_distance()
+    {
+        var session = WithClip();
+        Assert.Equal(["01C8"], Ids(session.Handle(UseAt(SlamId, 0, 80), 0)));   // a gamepad's aim is far away
+        session.Tick(SlamSeconds / 2);
+        Assert.Equal((200, 223), session.Walk.Cell(SlamSeconds / 2));
+        session.Tick(SlamSeconds + 0.01);
+        Assert.Equal((200, 246), session.Walk.Cell(SlamSeconds + 0.01));
+
+        session = WithClip();
+        session.Handle(UseAt(SlamId, 0, 5), 0);   // within reach: the clip without the step
+        session.Tick(SlamSeconds + 0.01);
+        Assert.Equal((200, 223), session.Walk.Cell(SlamSeconds + 0.01));
+    }
+
+    [Fact]
+    public void A_slam_hits_in_front_of_where_its_clip_has_taken_the_player_and_stops_at_a_monster()
+    {
+        // The second contact is at 34 cells, its area 11.5 further; the zombie's body holds the player 5 cells before it.
+        var session = WithClip((246, 200), (212, 215));
+        session.Handle(UseAt(SlamId, 60, 0), 0);
+        session.Tick(1.19);
+        Assert.Equal(100, session.MonsterLife(0));
+        session.Tick(1.2);
+        Assert.InRange(session.MonsterLife(0), 80, 97);
+        Assert.Equal(100, session.MonsterLife(1));
+        session.Tick(SlamSeconds + 0.01);
+        Assert.Equal((241, 200), session.Walk.Cell(SlamSeconds + 0.01));
+    }
+
+    [Fact]
+    public void A_slam_goes_on_from_the_cell_the_client_reports()
+    {
+        var session = WithClip((240, 203));
+        session.Handle(UseAt(SlamId, 60, 0), 0);
+        session.Tick(SlamSeconds / 2);   // the estimate is at 223
+        var move = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        foreach (int v in new[] { 180, 0, 217, 203 }) InstanceProtocol.CompactInt(move, v);
+        session.Handle(move.U8(0).ToArray(), SlamSeconds / 2);
+        session.Tick(1.2);
+        Assert.InRange(session.MonsterLife(0), 80, 97);   // the contact is around (240, 203) now
+        Assert.Equal((228, 203), session.Walk.Cell(1.2));
+    }
+
+    // The same with a gamepad button (0 to 23) where a mouse sends 0xff.
+    static byte[] PadUseAt(uint skill, int x, int y, byte button = 5) =>
+        Convert.FromHexString("01A500" + skill.ToString("X8") + "0400" + button.ToString("X2") + "00" + x.ToString("X8") + y.ToString("X8"));
+
+    // The u16 flags of a 0x1c8, after its object header.
+    static ushort Flags(byte[] started) => BinaryPrimitives.ReadUInt16BigEndian(started.AsSpan(13));
+
+    [Fact]
+    public void A_gamepad_attacks_where_the_player_stands_instead_of_running_to_its_far_aim()
+    {
+        var session = WithClip();
+        Assert.Equal(0x0401, Flags(session.Handle(PadUseAt(SlamId, 0, 80), 0)[0]));
+        Assert.Equal(0x0400, Flags(WithClip().Handle(UseAt(SlamId, 0, 80), 0)[0]));
+
+        // A basic attack stays too, and strikes what is within the weapon's reach (8 cells) on the way.
+        session = InWorld((206, 200), (212, 200));
+        Assert.Equal(0x0401, Flags(session.Handle(PadUseAt(Poe2StartingSkills.PunchId, 60, 0, 1), 0)[0]));
+        session.Tick(0.4);
+        Assert.Equal((200, 200), session.Walk.Cell(0.4));
+        Assert.InRange(session.MonsterLife(0), 92, 98);
+        Assert.Equal(100, session.MonsterLife(1));
+
+        session = InWorld();
+        session.Handle(UseAt(Poe2StartingSkills.PunchId, 60, 0), 0);   // a mouse: the client walks there first
+        session.Tick(0.4);
+        Assert.InRange(session.Walk.Cell(0.4).X, 210, 220);
     }
 }

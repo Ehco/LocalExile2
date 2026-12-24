@@ -187,17 +187,21 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     }
                     break;
                 // Armour 0x1424affc0 reads u8 (0..0x20); it is stored in +0x28 (0x1424afc90 clamps to 0x1f,
-                // 0x20 sets +0x2a and uses minimum bases instead of a percentile).
+                // 0x20 sets +0x2a and uses minimum bases instead of a percentile). Client 1.0.1 has no roll: its reader is
+                // empty (vtable 0x143b6e7f0), and one more byte ends an item on the ground in "Buffer Underflow".
                 case "Armour":
-                    w.U8(DefenceBaseRoll);
+                    if (!Poe2Build.Is101) w.U8(DefenceBaseRoll);
                     break;
                 case "Mods": Poe2Mods(w); break;
                 case "Quality": w.U8(Quality); break;                 // 0x1424aec50
                 case "Charges": w.CompactI(Charges); break;           // 0x14249d4b0: signed compact (0x141e490e0)
                 case "Stack": w.U16(StackSize); break;                // 0x1423f4b30
                 // 0x1423f3f10 (write 0x1423f3e60): u8 +0x19, u8 +0x18, u8 flag (1: a u32 HASH32 follows, looked up in a
-                // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type.
-                case "Map": w.U8(0).U8(0).U8(0); break;
+                // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type. Client 1.0.1's
+                // reader is empty (vtable 0x143b6d7e8).
+                case "Map":
+                    if (!Poe2Build.Is101) w.U8(0).U8(0).U8(0);
+                    break;
                 // MapKey 0x1424ae7c0 reads a flag byte, then optional u32/u16/u8. The generic map base already names its
                 // tier; 0 sends no overrides.
                 case "MapKey": w.U8(0); break;

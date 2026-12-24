@@ -16,7 +16,7 @@ public sealed partial class InstanceSessionPoe2
 {
     /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): is_sprinting (row 22341, read by the 0x63
     /// sender and the Actor), base_move_speed_+%_from_sprint (row 173, the buff's stat).</summary>
-    public static uint IsSprintingStat => Poe2Build.Is100 ? 0x564bu : 0x5746u;
+    public static uint IsSprintingStat => Poe2Build.Is100 ? Poe2Build.Stat(0x564bu) : 0x5746u;
     public const uint MoveSpeedFromSprintStat = 0xae;
 
     /// <summary>The sprint's movement speed increase in percent: Metadata/Characters/Character.ot
@@ -89,6 +89,12 @@ public sealed partial class InstanceSessionPoe2
         }
         return sent;
     }
+
+    // The roll's button held on through a sprint: a gamepad's client asks for the roll again, without the press flag, once
+    // its own roll action has ended (live 2026-12-24, 2.2 and 2.6 s after the press). Only a new press rolls.
+    private bool RepeatsRollWhileSprinting(ReadOnlySpan<byte> message) =>
+        _sprinting && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: Poe2StartingSkills.DodgeRollId } use
+        && (use.Flags & InstanceHeldPoe2.PressFlag) == 0;
 
     // The sprint starts at the roll's sprint_start while the key is held and the player walks; it ends at death.
     private IEnumerable<byte[]> SprintTick(double now)

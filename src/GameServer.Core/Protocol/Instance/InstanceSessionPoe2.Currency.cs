@@ -118,6 +118,11 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> Foresee(InstanceForesightPoe2.Request request) =>
         request.Use is { } use && UseItemOn(use, request.Number) is { Count: > 0 } result ? result : [InstanceForesightPoe2.Failure(request.Number)];
 
+    // C→S 0x90: as 0x8f, with the first item of the currency's type in the main inventory.
+    private IReadOnlyList<byte[]> UseTypeOn(InstanceItemsPoe2.UseTypeOn use) =>
+        _mainInventory.Items.FirstOrDefault(e => e.Item.TypeHash == use.TypeHash) is { } orb
+            ? UseItemOn(new(_mainInventory.InventoryId, orb.Id, use.TargetInventoryId, use.TargetId)) : [];
+
     private SavedItem Saved(uint inventoryId, Poe2Inventory.Entry e) => Saved(inventoryId, e.X, e.Y, e.Item);
 
     private SavedItem Saved(uint inventoryId, byte x, byte y, Item item)

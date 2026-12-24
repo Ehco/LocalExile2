@@ -182,8 +182,8 @@ public sealed class Poe2Gems
 
     IReadOnlyDictionary<int, IReadOnlyList<int>> _tags = new Dictionary<int, IReadOnlyList<int>>();
 
-    /// <summary>A gem's GemEffects GemTags rows (gems.json "tags": 0 fire, 1 cold, 2 lightning, 3 chaos, 4 spell, 13 attack,
-    /// 30 physical on build 26744644), empty when the table has none.</summary>
+    /// <summary>A gem's GemEffects GemTags rows (gems.json "tags": 0 fire, 1 cold, 2 lightning, 3 chaos, 4 spell, 30 physical,
+    /// and <see cref="Poe2SkillKinds.AttackTag"/>), empty when the table has none.</summary>
     public IReadOnlyList<int> Tags(Gem gem) => _tags.GetValueOrDefault(gem.Row) ?? [];
 
     /// <summary>The same table with these tags (tests).</summary>
@@ -246,7 +246,7 @@ public sealed class Poe2Gems
     {
         if (ReferenceEquals(supports, Poe2Supports.Empty)) return gems;
         return new([.. gems.Gems.Select(g => g with { SupportData = supports.SupportOf(g.Row), SkillData = supports.SkillOf(g.Row) })],
-            gems._uncut, gems._starting);
+            gems._uncut, gems._starting) { _tags = gems._tags };
     }
 
     static Poe2Gems LoadGems(string path)

@@ -6,7 +6,8 @@ namespace GameServer.Core.World;
 public static class Poe2SkillStatKeys
 {
     public static readonly IReadOnlyDictionary<string, uint> ByName = Protocol.Poe2Build.Is100
-        ? Poe2SkillStatKeys100.ByName : new Dictionary<string, uint>(StringComparer.Ordinal)
+        ? Poe2SkillStatKeys100.ByName.ToDictionary(e => e.Key, e => Protocol.Poe2Build.Stat(e.Value), StringComparer.Ordinal)
+        : new Dictionary<string, uint>(StringComparer.Ordinal)
     {
         ["accuracy_rating_+%"] = 0x55,
         ["action_attack_or_cast_time_uses_animation_length"] = 0x2dca,

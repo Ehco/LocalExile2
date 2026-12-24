@@ -32,14 +32,63 @@ public sealed partial class InstanceSessionPoe2
 
     // A slam moves on its last contact. Wait for recovery before sending the stationary
     // direction so the client can finish the animation. New input owns movement from then on.
-    private sealed record SlamTravel((int X, int Y) From, (int X, int Y) To, double Contact, double End, bool Landed = false);
+    private sealed record SlamTravel((int X, int Y) From, (int X, int Y) To, double Contact, double End, bool Landed = false,
+        SlamMotion? Motion = null);
+
+    // The slam's way as its clip carries the player: Cells(t) along Aim from the start, at most Limit (a monster in the way).
+    private sealed record SlamMotion((int X, int Y) Aim, double Start, double End, Func<double, double> Cells, double Limit, uint SkillId);
+
+    private (int X, int Y) SlamCell(SlamTravel travel, SlamMotion motion, double now) => AttacksPoe2.MoveEnd(travel.From, UnitOf(motion.Aim),
+        Math.Min(motion.Limit, motion.Cells((now - motion.Start) / (motion.End - motion.Start))), _playerWalkable);
+
+    // A direction long enough for MoveEnd, which takes its length as the wanted distance.
+    private static (double X, double Y) UnitOf((int X, int Y) aim)
+    {
+        double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y) / 1000;
+        return (aim.X / length, aim.Y / length);
+    }
+
+    // How far the player gets along aim before touching a live monster (the client's body test, whole cells).
+    private double FreeWay((int X, int Y) from, (int X, int Y) aim, double now)
+    {
+        double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y), free = double.PositiveInfinity;
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (_monsterLife[i] <= 0) continue;
+            var (x, y) = MonsterCell(i, now);
+            double along = ((x - from.X) * aim.X + (y - from.Y) * aim.Y) / length, side = ((x - from.X) * aim.Y - (y - from.Y) * aim.X) / length;
+            double touch = MonsterBody(i).Size + Poe2ClientReach.Player.Size + 1;
+            if (along > 0 && Math.Abs(side) < touch) free = Math.Min(free, Math.Max(0, along - Math.Sqrt(touch * touch - side * side)));
+        }
+        return free;
+    }
+
+    // The client says where it is during a slam it keeps playing: the rest of its way, and the hits to come, start there.
+    private void AnchorSlam((int X, int Y) cell, double now)
+    {
+        if (_slamTravel is not { Motion: { } motion } travel) return;
+        var here = SlamCell(travel, motion, now);
+        (int X, int Y) off = (cell.X - here.X, cell.Y - here.Y);
+        if (off == (0, 0)) return;
+        _slamTravel = travel with { From = (travel.From.X + off.X, travel.From.Y + off.Y) };
+        for (int i = 0; i < _skillHits.Count; i++)
+            if (_skillHits[i] is var hit && hit.At > now && hit.Use?.SkillId == motion.SkillId)
+                _skillHits[i] = hit with { Centre = (hit.Centre.X + off.X, hit.Centre.Y + off.Y) };
+    }
     private SlamTravel? _slamTravel;
 
     private byte[]? SlamTravelTick(double now)
     {
-        if (_slamTravel is not { } travel || now < travel.Contact) return null;
+        if (_slamTravel is not { } travel) return null;
+        if (travel.Motion is { } motion && now >= motion.Start && _playerLife > 0 && _clickPath is null)
+        {
+            var on = SlamCell(travel, motion, now);
+            Walk.SetCell(on.X, on.Y, now);
+        }
+        if (now < travel.Contact) return null;
         if (_playerLife <= 0 || _clickPath is not null) { _slamTravel = null; return null; }
-        if (!travel.Landed)
+        if (travel.Motion is not null) _slamTravel = travel with { Landed = true };
+        else if (!travel.Landed)
         {
             var delta = (travel.To.X - travel.From.X, travel.To.Y - travel.From.Y);
             var cell = AttacksPoe2.MoveEnd(travel.From, delta, Distance(travel.From, travel.To), _playerWalkable);
@@ -48,6 +97,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (now < travel.End) return null;
         _slamTravel = null;
+        if (travel.Motion is not null && Walk.Walking) return null;   // the client walks on in the direction it keeps
         var at = Walk.Cell(now);
         return InstanceMovementPoe2.DirectionMoveEcho(PlayerId, 0, 0, at.X, at.Y);
     }
@@ -64,8 +114,9 @@ public sealed partial class InstanceSessionPoe2
 
     // Queues the hits of an attack used at the ground from the player's cell towards aim (relative to it), swinging
     // from `now` (the arrival of the walk into reach). The action starts once the previous one has ended. Later re-aims
-    // (C→S 0x1a8) move the approach but not the hits already queued.
-    private void BeginAreaAttack(uint skillId, AttackPoe2 attack, (int X, int Y) from, (int X, int Y) aim, double now)
+    // (C→S 0x1a8) move the approach but not the hits already queued. swept: a swing in place strikes the whole way from the
+    // player to that distance (cells, the client's unit for it).
+    private void BeginAreaAttack(uint skillId, AttackPoe2 attack, (int X, int Y) from, (int X, int Y) aim, double now, double? swept = null)
     {
         var combat = GemCombat(skillId);
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
@@ -80,8 +131,8 @@ public sealed partial class InstanceSessionPoe2
             bool last = k == hits.Count - 1 && hits.Count > 1;
             double at = start + seconds * (k + 1) / (hits.Count + 1);
             if (last) _slamTravel = new(from, Toward(from, aim, Math.Max(0, far - weapon)), at, start + seconds);
-            _areaHits.Add(new(at, Toward(from, aim, reach),
-                AreaCells(hits[k].Radius) + AreaSlack,
+            _areaHits.Add(new(at, Toward(from, aim, swept / 2 ?? reach),
+                (swept / 2 ?? AreaCells(hits[k].Radius)) + AreaSlack,
                 (int)Math.Round(attack.MinimumDamage * scale, MidpointRounding.AwayFromZero),
                 (int)Math.Round(attack.MaximumDamage * scale, MidpointRounding.AwayFromZero),
                 skillId, AttackPassiveIncrease(skillId, attack)));

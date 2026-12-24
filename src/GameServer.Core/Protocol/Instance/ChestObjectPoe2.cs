@@ -156,7 +156,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
                     // own u8 flags, as a monster's: always identified (MagicProperties.WriteObjectPoe2).
                     MagicProperties.WriteObjectPoe2(w, SendRarity ? Rarity : (byte)0);
                     break;
-                case "InteractionAction": w.U8(0); break;
+                case "InteractionAction": w.U8(Poe2Build.CanInteract); break;
                 case "MinimapIcon": w.U8(0x02); break;
                 case "Transitionable": w.U8(TransitionState); break;
                 case "StateMachine": WriteStateMachine(w); break;

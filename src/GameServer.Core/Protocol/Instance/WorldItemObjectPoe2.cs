@@ -18,7 +18,7 @@ public sealed record WorldItemObjectPoe2(int GridX, int GridY, Item Item)
         w.I32(GridX).I32(GridY).F32(0).U16(0).U8(0).U8(0).U8(0);    // Positioned
         w.U8(0);            // Animated: none
         w.U32(0).U8(0).U32(0).Bytes(Item.Payload());              // WorldItem
-        w.U8(0);            // InteractionAction
+        w.U8(Poe2Build.CanInteract);    // InteractionAction
         w.U8(0);            // tasks
         return w.ToArray();
     }

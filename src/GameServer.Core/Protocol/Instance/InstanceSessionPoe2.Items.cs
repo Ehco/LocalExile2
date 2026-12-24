@@ -116,6 +116,37 @@ public sealed partial class InstanceSessionPoe2
         return EquipmentRowOf(from.InventoryId) is not null ? [removed, held, .. EquipmentChanged()] : [removed, held];
     }
 
+    // C→S 0x35: an item of the main inventory is worn without the cursor, and what was worn there takes its place (or the
+    // first free cells it fits in). A worn item sent to the main inventory is taken off (assumed: only the first was seen
+    // live). Everything is checked before anything moves; a refusal gets no answer.
+    private IReadOnlyList<byte[]> QuickEquipItem(InstanceItemsPoe2.QuickEquip move)
+    {
+        if (InventoryOf(move.InventoryId) is not { } from || InventoryOf(move.TargetInventoryId) is not { } into) return [];
+        if (from.Find(move.ItemId) is not { } entry) return [];
+        if (from == _mainInventory && EquipmentRowOf(into.InventoryId) is byte row)
+        {
+            if (_itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type || !CanWear(type, row)
+                || entry.Width > into.Width || entry.Height > into.Height) return [];
+            var worn = into.Items.FirstOrDefault();
+            if (worn is not null && !from.CanHold(entry, (worn.Width, worn.Height))) return [];
+            var messages = new List<byte[]> { from.Remove(entry.Id)! };
+            if (worn is not null)
+            {
+                messages.Add(into.Remove(worn.Id)!);
+                messages.Add(from.Restore(worn.Item, worn.Width, worn.Height, entry.X, entry.Y)
+                    ?? from.Add(worn.Item, worn.Width, worn.Height, 1)!);
+            }
+            messages.Add(into.Restore(entry.Item, entry.Width, entry.Height, 0, 0)!);
+            ItemsChanged();
+            return [.. messages, .. EquipmentChanged()];
+        }
+        if (into != _mainInventory || EquipmentRowOf(from.InventoryId) is null
+            || into.Add(entry.Item, entry.Width, entry.Height, 1) is not { } added) return [];
+        var removed = from.Remove(entry.Id)!;
+        ItemsChanged();
+        return [removed, added, .. EquipmentChanged()];
+    }
+
     // How many of a stack a pick up takes: C→S 0x99's count (1 … the stack; 0 or none: all of it), at most one stack of
     // the item's own size (CurrencyItems.StackSize, item-types.json maxStack). Null with Game_POE2_TAB_STACKS=0: the
     // whole item, as before.

@@ -126,7 +126,7 @@ public sealed record PortalObjectPoe2(int GridX, int GridY, byte PortalType = Po
         w.U8(PortalType);   // Portal
         w.U8((byte)(Transition & 0x7f));   // Transitionable
         w.U8(0x02);         // MinimapIcon: shown
-        w.U8(0);            // InteractionAction
+        w.U8(Poe2Build.CanInteract);    // InteractionAction
         w.U8(0);            // tasks
         return w.ToArray();
     }

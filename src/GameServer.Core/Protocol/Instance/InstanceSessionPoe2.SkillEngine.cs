@@ -187,7 +187,8 @@ public sealed partial class InstanceSessionPoe2
         if (behaviour.Echo)
         {
             var at = cast.AimCell;
-            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, skillId, flags,
+            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, skillId,
+                cast.Monster is not null ? flags : GroundFlags(flags),
                 cast.Monster is not null ? target : null));
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }

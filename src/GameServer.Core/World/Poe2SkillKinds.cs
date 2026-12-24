@@ -109,7 +109,12 @@ public static class Poe2SkillKinds
     }
 
     /// <summary>GemTags rows the server reads.</summary>
-    public const int FireTag = 0, SpellTag = 4, MinionTag = 8, AttackTag = 13, SlamTag = 35;
+    public const int FireTag = 0, SpellTag = 4, SlamTag = 35;
+
+    /// <summary>1.0.1 has these two one row later: its row 8 is melee, and all 304 gems with the skill type Attack have 14,
+    /// all 63 with Minion 9 (none has 13 or 8 for it). The earlier numbers are build 26744644's.</summary>
+    public static int MinionTag => Protocol.Poe2Build.Is101 ? 9 : 8;
+    public static int AttackTag => Protocol.Poe2Build.Is101 ? 14 : 13;
 
     /// <summary>A Skeleton minion (the offerings impale one).</summary>
     public static bool IsSkeleton(string varietyId) => varietyId.StartsWith(Skeletons, StringComparison.Ordinal);
