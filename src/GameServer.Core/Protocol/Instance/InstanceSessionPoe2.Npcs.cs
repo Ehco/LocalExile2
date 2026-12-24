@@ -49,6 +49,7 @@ public sealed partial class InstanceSessionPoe2
     {
         CancelAttack(now);
         CancelPickup(now);
+        CancelPortalWalk(now);
         var npc = _objects[ServerObjectIndex(id)!.Value];
         var from = Walk.Cell(now);
         double dx = npc.GridX - from.X, dy = npc.GridY - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);

@@ -83,6 +83,7 @@ public sealed partial class InstanceSessionPoe2
         CancelAttack(now);
         CancelPickup(now);
         CancelTalk(now);
+        CancelPortalWalk(now);
         _held = null;
         var chest = _chests[i];
         var from = Walk.Cell(now);

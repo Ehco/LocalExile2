@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
@@ -192,6 +193,51 @@ public class TownPortalPoe2Tests
         Assert.Equal(Camp, session.LeavingTo);
         Assert.Equal(new InstanceSessionPoe2.PortalTravel(0, null), session.LeavingByPortal);
         Assert.NotNull(Poe2TownPortals.Of(who));   // it stays open while the player is in town
+    }
+
+    static byte[] Walk(int dx)
+    {
+        var w = new LoginWriter().U16(InstanceMovementPoe2.DirectionMoveId).U8(0);
+        foreach (int v in new[] { dx, 0, 0, 0 }) InstanceProtocol.CompactInt(w, v);
+        return w.U8(0).ToArray();
+    }
+
+    // A session whose player stands 100 cells west of its open portal and has clicked it at 13 s: ten seconds of approach.
+    static InstanceSessionPoe2 OnTheWayToAPortal(string who)
+    {
+        var session = Session(who + Guid.NewGuid());
+        session.Handle(Create, 1);
+        Run(session, 1, 3);
+        session.Handle(Walk(-90), 3);
+        Run(session, 3, 13);
+        session.Handle(Walk(0), 13);
+        Assert.Equal((100, 200), session.Walk.Cell(13));
+        Assert.Single(session.Handle(Click(session.TownPortal!.Value.Id), 13));
+        return session;
+    }
+
+    [Fact]
+    public void Walking_away_drops_the_approach_to_a_portal()
+    {
+        var session = OnTheWayToAPortal("PortalLeft");
+        Run(session, 13, 15);
+        session.Handle(Walk(-90), 15);
+
+        // Back from where two seconds of the approach have brought the player, and no transfer when it would have arrived.
+        Assert.Equal((120, 200), session.Walk.Cell(15));
+        Assert.DoesNotContain(InstanceProtocolPoe2.ChangeArea(Camp), Run(session, 15, 30));
+        Assert.Null(session.LeavingTo);
+        Assert.NotNull(session.TownPortal);
+        Assert.Equal((-30, 200), session.Walk.Cell(30));
+    }
+
+    [Fact]
+    public void A_player_who_dies_on_the_way_does_not_take_the_portal()
+    {
+        var session = OnTheWayToAPortal("PortalDead");
+        typeof(InstanceSessionPoe2).GetField("_playerLife", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(session, 0);
+        Run(session, 13, 30);
+        Assert.Null(session.LeavingTo);
     }
 
     [Fact]

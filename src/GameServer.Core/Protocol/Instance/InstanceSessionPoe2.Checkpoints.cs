@@ -302,11 +302,8 @@ public sealed partial class InstanceSessionPoe2
     // The player's actions end and it is put beside the i-th server object (S→C 0x1dd), on the side it came from.
     private IReadOnlyList<byte[]> TravelBeside(int i, double now)
     {
-        CancelAttack(now);
-        CancelPickup(now);
-        CancelTalk(now);
-        CancelChestAction(now);
-        (_approach, _held, _talk) = (null, null, null);
+        EndActionsForTeleport(now);
+        _talk = null;
         var (x, y) = Beside(_objects[i], Walk.Cell(now));
         Walk.Place(x, y, now);
         return [InstanceMovementPoe2.Teleport(PlayerId, x, y)];
