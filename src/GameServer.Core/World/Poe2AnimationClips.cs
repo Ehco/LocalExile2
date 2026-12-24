@@ -113,6 +113,9 @@ public sealed class Poe2AnimationClips
 
     public static readonly Poe2AnimationClips Empty = new([], [], []);
 
+    // Identifies the animation data only. A standalone export can predate the installed client.
+    public string? SourceBuild { get; private init; }
+
     public int VarietyCount => _varieties.Count;
 
     /// <summary>How many Animation.dat fallbacks the file carries (0 for a file written before they were).</summary>
@@ -134,7 +137,7 @@ public sealed class Poe2AnimationClips
         foreach (var (id, v) in f?.Animations ?? [])
             if (v.ValueKind == JsonValueKind.Array && v.GetArrayLength() == 2)
                 animations[id] = (v[0].GetInt32(), v[1].GetBoolean());
-        return new(f?.Varieties ?? [], f?.Rigs ?? [], animations, f?.Fallbacks);
+        return new(f?.Varieties ?? [], f?.Rigs ?? [], animations, f?.Fallbacks) { SourceBuild = f?.Build };
     }
 
     public Variety? VarietyOf(string id) => _varieties.GetValueOrDefault(id);

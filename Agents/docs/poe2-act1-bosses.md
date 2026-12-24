@@ -80,6 +80,20 @@ for the synthetic cases. To repeat the comparison in a disposable checkout, repl
 fixture's `Poe2Bosses.Parse` call with `Poe2Bosses.Load` of the private stage's
 `data/poe2/bosses.json`. Match each skill by effect name because the row numbers differ.
 
+#### Reading the server trace
+
+With the optional Gateway combat recorder enabled via `Game_POE2_MEASURE_DIR`, the
+`run` header reports the protocol profile and the build declared in the monster animation
+file. A missing stamp stays null. Earlier Gateway traces always named build 26744644.
+Neither header establishes the build of a connected client.
+
+Match `boss_charge_start` to `boss_charge_check` by encounter, actor, skill and action
+sequence. The first row gives the starting cell, aim and planned contact time in seconds.
+The second gives both positions at the check, life lost and any refusal (`blocked` or
+`interrupted`). A fight that ends before the check may have only the first row. A null
+landing means the server has no landing event. Keep this distinct from the boss position
+at contact. Check the final dropped-event count before interpreting an absent row.
+
 #### Riverbank seed 1
 
 On 24 December 2026, the [Gateway regression](../../tests/GameServer.Gateway.Tests/RealWorldPoe2TestsMiller.cs)

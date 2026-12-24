@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text.Json;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
@@ -152,19 +153,7 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         foreach (string scenario in new[] { "clear", "wall", "last-cell", "behind", "stun", "death" })
         {
             int wall = scenario switch { "wall" => 209, "last-cell" => 199 + distance, "behind" => 201 + distance, _ => -1 };
-            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200 + distance, 200, Life: 50000, Skills: WarriorSkills),
-                monsters: [Monster(table, id, 1, 200, 10000)], random: new Random(2),
-                walkable: (x, _) => x != wall)
-            {
-                BossTable = table, StunBar = true,
-                HitTypes = new Poe2HitTypes([.. Enumerable.Repeat((100, 50), 20)],
-                    new Dictionary<string, Poe2HitTypes.VarietyHits>()),
-            };
-            session.OverrideBoss(id, new BossScriptPoe2
-            {
-                Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 0.1 },
-                Phases = [new BossPhasePoe2("charge") { Moves = [move with { CooldownSeconds = 8 }] }],
-            });
+            var session = ChargeSession(table, move, distance, wall);
             session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
             int life = session.PlayerLife;
             int start = -1;
@@ -206,6 +195,66 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
             output.WriteLine($"{effect} {scenario}: start {start} ms (200,200), target ({200 + distance},200), " +
                 $"{result}, loss {life - session.PlayerLife}, boss at +1100 ms {session.MonsterCell(0, (start + 1100) / 1000.0)}");
         }
+    }
+
+    static InstanceSessionPoe2 ChargeSession(Poe2Bosses table, BossMovePoe2 move, int distance, int wall)
+    {
+        const string id = Act1BossScripts.Miller;
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200 + distance, 200, Life: 50000, Skills: WarriorSkills),
+            monsters: [Monster(table, id, 1, 200, 10000)], random: new Random(2),
+            walkable: (x, _) => x != wall)
+        {
+            BossTable = table, StunBar = true,
+            HitTypes = new Poe2HitTypes([.. Enumerable.Repeat((100, 50), 20)],
+                new Dictionary<string, Poe2HitTypes.VarietyHits>()),
+        };
+        session.OverrideBoss(id, new BossScriptPoe2
+        {
+            Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 0.1 },
+            Phases = [new BossPhasePoe2("charge") { Moves = [move with { CooldownSeconds = 8 }] }],
+        });
+        return session;
+    }
+
+    [Theory]
+    [InlineData(-1, false, null)]
+    [InlineData(209, false, "blocked")]
+    [InlineData(-1, true, "interrupted")]
+    public void Charge_trace_distinguishes_a_contact_check_from_a_landing(int wall, bool stun, string? refusal)
+    {
+        const string effect = "SwollenMillerChargeNear";
+        const string skill = """{"effect":8209,"id":"SwollenMillerChargeNear","active":"shield_charge","castMs":1000,"levels":[[1,500,600]]}""";
+        var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(Act1BossScripts.Miller, 1, skill) + "]}");
+        var move = Act1BossScripts.MillerScript.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect);
+        var session = ChargeSession(table, move, 18, wall);
+        var dir = Directory.CreateTempSubdirectory("charge-");
+        try
+        {
+            using (var trace = new CombatMeasurementPoe2(dir.FullName, "test", "fixture", new { }))
+            {
+                session.AttachMeasurement(trace);
+                session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+                Assert.Contains(Run(session, 0, 0.5), row => Is(row.M, InstanceSkillsPoe2.ActionStartedId));
+                if (stun) _ = session.DamageMonsterQuietly(0, 2000, 0.5).ToArray();
+                Run(session, 0.51, 1.4);
+            }
+            var events = File.ReadLines(Assert.Single(dir.GetFiles()).FullName)
+                .Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+            JsonElement Event(string name) => Assert.Single(events, e => e.GetProperty("kind").GetString() == name);
+            var start = Event("boss_charge_start");
+            var check = Event("boss_charge_check");
+            var data = check.GetProperty("data");
+            Assert.Equal(0.8, check.GetProperty("t").GetDouble() - start.GetProperty("t").GetDouble(), 5);
+            Assert.Equal(start.GetProperty("skill").GetUInt32(), check.GetProperty("skill").GetUInt32());
+            Assert.Equal(start.GetProperty("data").GetProperty("sequence").GetUInt16(), data.GetProperty("sequence").GetUInt16());
+            Assert.Equal(effect, data.GetProperty("effect").GetString());
+            Assert.Equal(refusal, data.GetProperty("refusal").GetString());
+            Assert.Equal(refusal is null, data.GetProperty("life_lost").GetInt32() > 0);
+            Assert.Equal(200, data.GetProperty("boss").GetProperty("X").GetInt32());
+            Assert.Equal(JsonValueKind.Null, data.GetProperty("landing").ValueKind);
+            Assert.Equal(0, Event("end").GetProperty("data").GetProperty("dropped").GetInt32());
+        }
+        finally { dir.Delete(recursive: true); }
     }
 
     const string Wolf = Act1BossScripts.PutridWolf;

@@ -431,7 +431,9 @@ partial class Program
                 var clock = Stopwatch.StartNew();
                 using var combatRecorder = Environment.GetEnvironmentVariable("Game_POE2_MEASURE_DIR") is { Length: > 0 } folder
                     ? new CombatMeasurementPoe2(folder, Environment.GetEnvironmentVariable("Game_POE2_MEASURE_RUN") ?? CombatMeasurementPoe2.ProcessRun,
-                        "gateway", new { target_build = 26744644, area = Poe2AreaId(area), seed, revision = typeof(InstanceSessionPoe2).Assembly
+                        "gateway", new { profile = GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5",
+                            animation_build = session.AnimationClips.SourceBuild, area = Poe2AreaId(area), seed,
+                            revision = typeof(InstanceSessionPoe2).Assembly
                             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
                             .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().SingleOrDefault()?.InformationalVersion },
                         uint.TryParse(Environment.GetEnvironmentVariable("Game_POE2_MEASURE_ENTITY"), out var entity) ? entity : null,

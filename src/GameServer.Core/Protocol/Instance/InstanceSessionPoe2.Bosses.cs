@@ -320,6 +320,12 @@ public sealed partial class InstanceSessionPoe2
             Body = body is null ? null : new BossBodyMoveState { Kind = body.Kind, From = at },
         };
         b.Current = cast;
+        if (move.ChargeLine)
+            measure?.Emit("boss_charge_start", now, MonsterId(i), PlayerId, new
+            {
+                effect = move.Effect, sequence = cast.Sequence, from = new { at.X, at.Y },
+                aim = new { aim.X, aim.Y }, scheduled_s = cast.HitAt
+            }, skillId);
         b.Ready[move] = now + move.CooldownSeconds;
         s.FreeAt = s.NextDecision = now + busy;
         (s.SwingFrom, s.Throw, s.AimAt, s.Hit) = (at, false, aim, null);
@@ -391,12 +397,33 @@ public sealed partial class InstanceSessionPoe2
             case BossShape.Line:
                 // A body move's line is its course, from where it left to the cell it dashed at (it lands short of it,
                 // its cut reaching on: Draven's dash_cleave after hit_ground).
-                ctx.Schedule(at, t => MonsterAlive(i) && b.Fighting
-                    && (!move.ChargeLine || b.Current == cast && ShotLineClear(cast.From, Walk.Cell(t)))
-                    ? cast.Body is { Landing: { } landing } course
-                        ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
-                        : ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t)
-                    : []);
+                ctx.Schedule(at, LineHit);
+                IEnumerable<byte[]> LineHit(double t)
+                {
+                    if (!MonsterAlive(i) || !b.Fighting) yield break;
+                    string? refusal = !move.ChargeLine ? null : b.Current != cast ? "interrupted"
+                        : ShotLineClear(cast.From, Walk.Cell(t)) ? null : "blocked";
+                    int before = _playerLife;
+                    if (refusal is null)
+                    {
+                        var hits = cast.Body is { Landing: { } landing } course
+                            ? ctx.HitLine(course.From, course.Target ?? landing, move.WidthCells, cast.Damage, t)
+                            : ctx.HitLine(cast.From, BossToward(cast.From, cast.At, move.RadiusCells), move.WidthCells, cast.Damage, t);
+                        foreach (var hit in hits) yield return hit;
+                    }
+                    if (move.ChargeLine && measure is not null)
+                    {
+                        var boss = MonsterCell(i, t);
+                        var player = Walk.Cell(t);
+                        measure.Emit("boss_charge_check", t, MonsterId(i), PlayerId, new
+                        {
+                            effect = move.Effect, sequence = cast.Sequence, start_s = cast.Start, refusal,
+                            boss = new { boss.X, boss.Y }, player = new { player.X, player.Y },
+                            life_lost = before - _playerLife,
+                            landing = cast.Body?.Landing is { } cell ? new { cell.X, cell.Y } : null
+                        }, cast.SkillId);
+                    }
+                }
                 break;
             case BossShape.Projectile:
                 ctx.Schedule(at, t =>
