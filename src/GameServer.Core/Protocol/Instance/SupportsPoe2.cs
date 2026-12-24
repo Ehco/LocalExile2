@@ -383,7 +383,7 @@ public static class SupportsPoe2
         ("against_full_life", Conditions.TargetFullLife), ("vs_enemies_on_full_life", Conditions.TargetFullLife),
         ("vs_frozen", Conditions.TargetFrozen), ("vs_bleeding", Conditions.TargetBleeding), ("vs_poisoned", Conditions.TargetPoisoned),
         ("vs_blinded", Conditions.TargetBlinded), ("vs_ignited", Conditions.TargetIgnited), ("if_pierced_enemy", Conditions.PiercedEnemy),
-        ("after_chaining", Conditions.ChainedHit),
+        ("forked_projectile", Conditions.ForkedProjectile), ("after_chaining", Conditions.ChainedHit),
     ];
 
     // Words that make a "damage_+%_final" stat conditional (the server applies it only when the hit says so).
