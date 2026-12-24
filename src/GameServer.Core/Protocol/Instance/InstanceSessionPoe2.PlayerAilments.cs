@@ -182,7 +182,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> FreezePlayer(double now)
     {
         _playerFrozenUntil = now + Poe2AilmentConstants.FreezeSecondsPlayer;
-        _attack = null;
+        InterruptAttack(now);
         HoldWalk(_playerFrozenUntil, now);
         foreach (var m in ApplyBuff(PlayerId, "frozen", Poe2AilmentConstants.FreezeSecondsPlayer, now)) yield return m;
         foreach (var m in PlayerAilmentNow(PlayerAilmentPoe2.Freeze, now)) yield return m;
