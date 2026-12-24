@@ -120,7 +120,7 @@ def minion(values, level, minion_type, minion_levels, stat_ids, stat_set, per_le
 # A support's "more damage" stats the server applies to every hit of the skill it supports: support_..._damage_+%_final
 # stats without a condition in their name (Martial Tempo's melee physical 35, Brutality's 25, Multishot's less).
 CONDITIONAL = ("while", "per_", "from", "_vs_", "minion", "enraged", "over_time", "stun", "lingering", "repeat", "low_life",
-               "randomise", "poise", "combo", "command", "fortress", "detonation", "ignite")
+               "randomise", "poise", "combo", "command", "fortress", "detonation", "ignite", "forked_projectile")
 
 
 COST_KEYS = {"Mana": "mana", "ManaPerMinute": "manaPerMinute"}

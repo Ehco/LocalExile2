@@ -10,6 +10,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gems  # noqa: E402
 
 
+class SupportTest(unittest.TestCase):
+    def test_fork_penalty_is_not_an_unconditional_damage_multiplier(self):
+        names = ["support_fork_forked_projectile_damage_+%_final", "support_test_damage_+%_final"]
+        sets = [{"ConstantStats": [0, 1], "ConstantStatsValues": [-30, 20]}]
+        self.assertEqual(20, gems.support(sets, names, 0, {"CostMultiplier": 110})["more"])
+
+
 class RequiredLevelsTest(unittest.TestCase):
     def test_the_progressions_level_wins_and_the_effects_fills_in_where_it_is_zero(self):
         self.assertEqual([[1, 1], [2, 3], [3, 6]], gems.required_levels({3: 6, 1: 0, 2: 3}, {1: 1.0, 2: 9.0, 3: 9.0}))

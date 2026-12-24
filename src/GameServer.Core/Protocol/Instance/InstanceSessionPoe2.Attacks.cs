@@ -3,8 +3,8 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// Player attack skills from their gems' data (K2; <see cref="AttacksPoe2"/>): strikes, slams, projectiles with pierce
-/// and chains, falling arrows, jumps, charges and escapes, the crossbow's ammo, and the stun their hits build up on the
+/// Player attack skills from their gems' data (K2; <see cref="AttacksPoe2"/>): strikes, slams, projectiles with pierce,
+/// fork and chains, falling arrows, jumps, charges and escapes, the crossbow's ammo, and the stun their hits build up on the
 /// monsters. A gem without the attack data (an older gems.json: no "skillTypes") keeps the earlier paths (wave 30
 /// follow-up: <see cref="BeginAreaAttack"/>, the single hit of <see cref="BeginAttack"/>).
 /// </summary>
@@ -61,7 +61,7 @@ public sealed partial class InstanceSessionPoe2
     private readonly List<SkillHit> _skillHits = [];
 
     // A projectile of an attack (an arrow, a bolt, a thrown spear): it leaves (X, Y) at Release along (Ux, Uy), flies
-    // Length cells, strikes the live monsters it passes (each once), pierces PierceLeft more, then chains ChainsLeft
+    // Length cells, strikes the live monsters it passes (each once), pierces PierceLeft more, may fork, then chains ChainsLeft
     // times to the nearest monster not struck yet; a hit with a Radius also hits the monsters round the one struck.
     private sealed class SkillProjectile
     {
@@ -74,7 +74,8 @@ public sealed partial class InstanceSessionPoe2
         public bool Follows, Lands;
         // The supports' chance (percent) to pierce a monster struck once PierceLeft is used up; what it has done so far.
         public int PierceChance;
-        public bool Pierced, Chained, Burst;
+        public bool Pierced, Forked, Chained, Burst;
+        public bool CanFork;
         public bool FromPlayer = true;
         // The monster the use named, and this arrow's place in its volley: at the release the volley turns to where
         // the monster is then (ReleaseAim, InstanceSessionPoe2.Spells.cs).
@@ -89,6 +90,17 @@ public sealed partial class InstanceSessionPoe2
         public int CollisionRadius = Poe2Spells.BaseProjectileCollisionRadius;
         // Its speed (cells a second): the Projectiles row's ProjectileSpeed when the row is known, else ours; with the supports'.
         public double CellsPerSecond = ProjectileCellsPerSecond;
+
+        // Keep the shot's damage, collision, pierce and chain stats. Both paths continue the same shot, so they
+        // deliberately share Struck, including hits either child makes after the fork. Neither can fork again.
+        public SkillProjectile Branch((int X, int Y) origin, double now, double remaining, double angle)
+        {
+            var child = (SkillProjectile)MemberwiseClone();
+            (child.CanFork, child.Forked) = (false, true);
+            (child.X, child.Y, child.Release, child.Flown, child.Length) = (origin.X, origin.Y, now, 0, remaining);
+            (child.Ux, child.Uy) = (Math.Cos(angle), Math.Sin(angle));
+            return child;
+        }
     }
 
     /// <summary>An attack gem's projectile speed in cells a second: its Projectiles row's ProjectileSpeed (world units a
@@ -279,6 +291,7 @@ public sealed partial class InstanceSessionPoe2
                             Use = use, Set = use.SetOfHit(0), Follows = true,
                             Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains + use.SupportChains,
                             PierceChance = use.SupportPierceChance,
+                            CanFork = use.Modifiers.Fork && !lands && !use.Has(use.SetOfHit(0), "projectiles_cannot_fork"),
                             Minimum = min, Maximum = max, Stun = hit.Stun,
                             Target = monster, VolleyIndex = k, VolleyCount = volley.Count,
                             AimCell = (from.X + aim.X, from.Y + aim.Y), UseFrom = from, Geometry = geometry,
@@ -467,8 +480,10 @@ public sealed partial class InstanceSessionPoe2
                     (p.Ux, p.Uy) = (ux, uy);
                 }
             }
-            double reach = Math.Min(p.Length, (now - p.Release) * p.CellsPerSecond);
-            bool done = reach >= p.Length;
+            // ChainCells limits this leg, not the sum of all the legs a forked projectile can still fly.
+            double limit = p.Chained ? Math.Min(p.Length, AttacksPoe2.ChainCells) : p.Length;
+            double reach = Math.Min(limit, (now - p.Release) * p.CellsPerSecond);
+            bool done = reach >= limit;
             double? wall = null;
             for (double along = p.Flown; along <= reach; along = along >= reach ? double.PositiveInfinity : Math.Min(reach, along + FlightStep))
             {
@@ -512,13 +527,27 @@ public sealed partial class InstanceSessionPoe2
                     p.Pierced = true;
                     continue;
                 }
+                if (p.CanFork)
+                {
+                    // Fork once at the first unpierced hit. The angle is the server model in poe2-fork.md.
+                    double facing = Math.Atan2(p.Uy, p.Ux), remaining = p.Length - along;
+                    if (remaining > 0)
+                    {
+                        _skillProjectiles.Add(p.Branch(point, now, remaining, facing - Math.PI / 3));
+                        _skillProjectiles.Add(p.Branch(point, now, remaining, facing + Math.PI / 3));
+                    }
+                    done = true;
+                    break;
+                }
                 if (p.ChainsLeft > 0 && ChainTarget(p, point, now) is int next)
                 {
                     var to = MonsterCell(next, now);
                     double dx = to.X - point.Item1, dy = to.Y - point.Item2, d = Math.Max(1e-9, Math.Sqrt(dx * dx + dy * dy));
-                    (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.Item1, point.Item2, dx / d, dy / d, now, 0, AttacksPoe2.ChainCells);
+                    double length = p.Forked ? p.Length - along : AttacksPoe2.ChainCells;
+                    (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.Item1, point.Item2, dx / d, dy / d, now, 0, length);
                     p.ChainsLeft--;
                     p.Chained = true;
+                    done = length <= 0;
                     reach = -1;
                     break;
                 }

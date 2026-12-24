@@ -11,7 +11,7 @@ public class AttackSkillsPoe2TestsPierceChain
 {
     const uint GemId = InstanceGemsPoe2.FirstGemSkillId, SkillSlots = 63;
     const int Life = 100_000, Never = 4001, Half = 4002, Pierce = 4003, Always = 4004, Chain = 4005, ChainTwice = 4006,
-        PierceLess = 4007, ChainLess = 4008;
+        PierceLess = 4007, ChainLess = 4008, Fork = 4009;
     static readonly byte[] Release = Convert.FromHexString("01AC00");
     static readonly Poe2Classes.Row Warrior = Poe2Classes.Of(CharacterClass.Warrior);
     static readonly Poe2Items.ItemType Bow =
@@ -26,6 +26,8 @@ public class AttackSkillsPoe2TestsPierceChain
         Support(Chain, ("number_of_chains", 1)), Support(ChainTwice, ("number_of_chains", 2)),
         Support(PierceLess, ("base_chance_to_pierce_%", 100), ("support_pierce_projectile_damage_+%_final_if_pierced_enemy", -20)),
         Support(ChainLess, ("number_of_chains", 2), ("support_chain_hit_damage_+%_final_after_chaining", -30)),
+        Support(Fork, ("projectiles_fork", 1), ("support_fork_forked_projectile_damage_+%_final", -30))
+            with { Excluded = ["ProjectileNoCollision"] },
     ], []);
 
     static Poe2Gems.Gem GemOf(Poe2Supports.Support s) => new("Metadata/Items/Gems/SupportGem" + s.Row, s.Row, s.Name, (uint)(0x50000000 + s.Row),
@@ -69,10 +71,10 @@ public class AttackSkillsPoe2TestsPierceChain
         }
 
         /// <summary>One use straight ahead, and all it strikes, in order.</summary>
-        public int[] Shoot(double step = 0.001, double seconds = 3)
+        public int[] Shoot(double step = 0.001, double seconds = 3, int x = 50, int y = 0)
         {
             Hits.Clear();
-            Session.Handle(Convert.FromHexString("01A500" + GemId.ToString("X8") + "0400FF00" + 50.ToString("X8") + "00000000"), _now);
+            Session.Handle(Convert.FromHexString("01A500" + GemId.ToString("X8") + "0400FF00" + x.ToString("X8") + y.ToString("X8")), _now);
             Session.Handle(Release, _now);
             Run(seconds, step);
             return Struck;
@@ -103,6 +105,79 @@ public class AttackSkillsPoe2TestsPierceChain
 
     // Three in a row, and one off the line that only a chain can reach, nearest to the first.
     static readonly (int X, int Y)[] Row = [(215, 200), (230, 200), (245, 200), (215, 210)];
+
+    // One straight shot east. A single fork can hit the two targets at +/-60 degrees.
+    // A second fork at either of them would also hit a target due east of that one.
+    static readonly (int X, int Y)[] Branches = [(215, 200), (225, 183), (225, 217), (235, 200), (240, 183), (240, 217)];
+
+    [Theory]
+    [InlineData(0.001)]
+    [InlineData(0.5)]
+    public void Fork_replaces_the_shot_with_two_children_once_and_reduces_only_their_damage(double step)
+    {
+        var range = new Range(Attack(), [Fork], Branches);
+        range.Shoot(step);
+        Assert.Equal([(0, 10), (1, 7), (2, 7)], range.Hits.OrderBy(h => h.Monster));
+        Assert.Equal([0], new Range(Attack(sets: Set("TestShot", ["projectiles_cannot_fork"])), [Fork], Branches).Shoot(step));
+    }
+
+    [Fact]
+    public void Fork_respects_a_wall_on_one_side_and_the_shots_remaining_range()
+    {
+        Assert.Equal([0, 2], new Range(Attack(), [Fork], Branches, walkable: (_, y) => y > 190).Shoot());
+        Assert.Equal([0], new Range(Attack(), [Fork], [(250, 200), (265, 174), (265, 226)]).Shoot());
+    }
+
+    [Fact]
+    public void Fork_turns_with_the_incoming_shot_and_respects_support_exclusions()
+    {
+        var gem = Attack();
+        (int, int)[] vertical = [(200, 215), (183, 225), (217, 225), (200, 235)];
+        Assert.Equal([0, 1, 2], new Range(gem, [Fork], vertical).Shoot(x: 0, y: 50).Order());
+        var excluded = gem with { Effect = gem.Effect with { Types = [.. Arrow, "ProjectileNoCollision"] } };
+        Assert.Equal([0], new Range(excluded, [Fork], Branches).Shoot());
+    }
+
+    [Fact]
+    public void Pierce_precedes_fork_and_each_child_can_chain_without_hitting_an_old_target()
+    {
+        Assert.Equal([0, 3], new Range(Attack(), [Pierce, Fork], Branches).Shoot());
+        var range = new Range(Attack(pierce: 1), [Fork, Chain], [(210, 200), .. Branches]);
+        range.Shoot();
+        Assert.Equal([(0, 10), (1, 10), (2, 7), (3, 7), (5, 7), (6, 7)], range.Hits.OrderBy(h => h.Monster));
+    }
+
+    [Fact]
+    public void Children_chaining_towards_the_same_monster_share_their_history()
+    {
+        var range = new Range(Attack(), [Fork, Chain], Branches[..4]);
+        range.Shoot();
+        Assert.Equal([(0, 10), (1, 7), (2, 7), (3, 7)], range.Hits.OrderBy(h => h.Monster));
+    }
+
+    [Theory]
+    [InlineData(0.001)]
+    [InlineData(0.5)]
+    public void Each_chain_leg_has_its_own_reach_within_the_original_range(double step)
+    {
+        var range = new Range(Attack(), [Fork, ChainTwice], [(210, 200), (214, 193), (231, 193), (252, 193)]);
+        Assert.Equal([0, 1, 2, 3], range.Shoot(step));
+        var tooFar = new Range(Attack(), [Fork, ChainTwice], [(220, 200), (225, 191), (245, 191), (273, 191)]);
+        Assert.Equal([0, 1, 2], tooFar.Shoot(step));
+    }
+
+    [Fact]
+    public void Removing_fork_only_affects_later_shots()
+    {
+        var range = new Range(Attack(), [Fork], Branches);
+        range.Shoot(seconds: 0.001);
+        range.Socket(place: false);
+        range.Run(2);
+        Assert.Equal([0, 1, 2], range.Struck.Order());
+        Assert.Equal([0], range.Shoot());
+        range.Socket(place: true);
+        Assert.Equal([0, 1, 2], range.Shoot().Order());
+    }
 
     [Theory]
     [InlineData(new int[0], new[] { 0 })]
