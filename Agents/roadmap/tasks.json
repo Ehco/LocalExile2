@@ -16,8 +16,8 @@
     "test": "ItemSafetyPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27491293 with main d48fa20f: 7 orbs taken from a stash tab stay on the cursor with 60 full cells and land in the one free cell otherwise. Put back and reconnected, the stash shows them once and the bag is unchanged. Totals per step: 'A held stack across a reconnect' in Agents/docs/poe2-1.0.md. ItemSafetyPoe2Tests passes."
   },
   {
     "id": "SAVE-02",

@@ -188,6 +188,23 @@ cell. Switching to direction input keeps the position reached during the click.
 The existing direction controls remain available. The packed slot value uses 0xff2909
 for Move so its wire id 0x20002909 fits the existing 24-bit skill field.
 
+## A held stack across a reconnect
+
+Checked live on 2026-12-24: the Steam client, build 27491293, against `main` at `d48fa20f`, a disposable character whose
+save held 7 Orbs of Transmutation in the first stash tab and full stacks of 40 Scrolls of Wisdom in the bag. Each reconnect
+is "Exit to character selection" and Play. The numbers are the same on the client and in the save.
+
+| Step | 60 cells full | One cell free |
+|---|---|---|
+| Before | stash 7, bag 2400 | stash 7, bag 2360 |
+| Orbs picked up from the stash | cursor 7, bag 2400 | cursor 7, bag 2360 |
+| First reconnect | cursor 7, bag 2400 | the 7 orbs in the free cell, bag 2360 |
+| Put back into the stash | stash 7 | stash 7 |
+| Second reconnect | stash 7, once; bag 2400 | stash 7, once; bag 2360, the cell free again |
+
+A click on the ground with the stack held does not drop it in the camp. The client asks whether to keep or destroy it.
+The save lists an orb stack that came back into the bag as held until the next move of an item.
+
 ## Start at the Riverbank
 
 Use the generated 1.0 data, a matching Bundles2 directory and the Node decoder. Set
