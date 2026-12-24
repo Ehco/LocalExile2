@@ -706,8 +706,8 @@
     "test": "Act1QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act1QuestsPoe2TestsFinale carries one character's saves through Ogham Manor, the camp and the Vastiri Outskirts, with QuestTravel off and on: a lost wolf fight and an unfinished character open nothing, the hand-in pays once, Travel East needs the heard conversation and activates the waypoint once, and a reload or a second kill repeats nothing. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "QUEST-07",
