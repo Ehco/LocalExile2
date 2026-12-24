@@ -666,8 +666,8 @@
     "test": "TreeOfSoulsReleasePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27491293 with main d48fa20f and Game_POE2_QUEST_OBJECTS=1: the last stake releases one Hooded One, who descends once and lies beside Una. After an exit and return and after a reconnect he lies there without a second descent, and the Spikes were used once. The Wound, the camp and Quest Complete follow. Steps: 'The release on the 1.0 client' in Agents/docs/poe2-npcs.md. TreeOfSoulsReleasePoe2Tests passes."
   },
   {
     "id": "QUEST-05",

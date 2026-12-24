@@ -263,7 +263,8 @@ The full route and quest progression still need live verification.
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
    Test a full backpack and a held stack across reconnects.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The 1.0 profile suppresses the old variable
-   message for scripted events and links between quest objects. The Fallen Hooded One sequence needs a live check.
+   message for scripted events and links between quest objects. The Fallen Hooded One sequence works
+   [without that link](poe2-npcs.md#the-release-on-the-10-client).
    The buff implementation list is empty upstream, so implementation-specific counts still need confirmation.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.

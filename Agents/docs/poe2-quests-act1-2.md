@@ -62,10 +62,10 @@ Coverage lives in `QuestWalkthroughPoe2Tests` (Core) and the [metadata parser te
 | 24 | Take the spikes from Renly | TreeOfSoulsRedValeRunesForged | Renly option 19 (the runes leave the inventory) | works (tests: `Act1QuestObjectsPoe2Tests`); needs all three, and a right-click on one does not forge them (its QuestItems row has no Script) |
 | 23, 22 | Return to the Grelwood | TreeOfSoulsRunesTakenFromRenly | Renly option 20 (offer TreeOfSouls, direct: the Spikes, held flag) | works (tests: `QuestRewardWindowPoe2Tests` direct offer) |
 | 21–16 | Stab the rune stakes | TreeOfSoulsRuneOne/Two/ThreeSpiked | each stake's click with the spikes (1_4 TreeOfSoulsNailStake1–3), O | works (tests: the three rune stakes) |
-| 15 | Released; speak to Una | TreeOfSoulsMentorReleased | the third stake (Spikes used) | works (tests: release in place, `TreeOfSoulsReleasePoe2Tests`) |
-| – | The fallen Hooded One | – | placed (row 301), descends in place; created transitioned on a later visit; controller linked | **fixed** (controller link, `QuestWalkthroughPoe2Tests`); not seen live. Open: the controller's transition flag (questcomplete) |
-| 14 | Return to Una in Clearfell | TreeOfSoulsReturnToUnaInClearfell | the kneeling Una's "The Wound" (option 4) or UnaHoodedOneInjured option 0 | works (data); `Act1QuestObjectsPoe2Tests` covers the kneeling Una's lines |
-| 13 | Complete | UnaHoodedOneInjuredGoToGrimTangle | UnaHoodedOneInjured option 0 (camp) | works (data) |
+| 15 | Released; speak to Una | TreeOfSoulsMentorReleased | the third stake (Spikes used) | works (tests: release in place, `TreeOfSoulsReleasePoe2Tests`); live 2026-12-24 |
+| – | The fallen Hooded One | – | placed (row 301), descends in place; created transitioned on a later visit; controller linked | **live** 2026-12-24 on 27491293, [without the controller link](poe2-npcs.md#the-release-on-the-10-client). Open: the controller's transition flag (questcomplete) |
+| 14 | Return to Una in Clearfell | TreeOfSoulsReturnToUnaInClearfell | the kneeling Una's "The Wound" (option 4) or UnaHoodedOneInjured option 0 | works (data); `Act1QuestObjectsPoe2Tests` covers the kneeling Una's lines; "The Wound" live 2026-12-24 |
+| 13 | Complete | UnaHoodedOneInjuredGoToGrimTangle | UnaHoodedOneInjured option 0 (camp) | works (data); live 2026-12-24 |
 
 ### The Mysterious Shade (Quest 4, ReviveHoodedMentor)
 
