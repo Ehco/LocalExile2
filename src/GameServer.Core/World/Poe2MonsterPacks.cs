@@ -52,6 +52,9 @@ public static class Poe2MonsterPacks
     /// with Game_POE2_LATER_ACTS=1.</summary>
     public const string LaterPath = "data/poe2/monster-packs-later.json";
 
+    /// <summary>Optional map packs. The Gateway loads them only with Game_POE2_ENDGAME=1.</summary>
+    public const string EndgamePath = "data/poe2/monster-packs-endgame.json";
+
     /// <summary>Act 1's packs with the later file's areas added; an area both have keeps Act 1's.</summary>
     public static IReadOnlyDictionary<string, IReadOnlyList<Pack>> WithLater(IReadOnlyDictionary<string, IReadOnlyList<Pack>> act1,
         IReadOnlyDictionary<string, IReadOnlyList<Pack>> later)
@@ -63,15 +66,23 @@ public static class Poe2MonsterPacks
 
     static Pack Read(JsonElement p)
     {
+        static string MemberId(JsonElement value)
+        {
+            string? id = value.GetString();
+            return !string.IsNullOrWhiteSpace(id) ? id : throw new JsonException("A pack member needs a variety id.");
+        }
+
+        var entries = p.GetProperty("entries");
+        if (entries.GetArrayLength() == 0) throw new JsonException("A monster pack needs at least one entry.");
         Leader? leader = p.TryGetProperty("leader", out var l)
             ? new(l.GetProperty("chance").GetInt32(), l.GetProperty("count").GetInt32(),
-                [.. l.GetProperty("varieties").EnumerateArray().Select(v => v.GetString()!)])
+                [.. l.GetProperty("varieties").EnumerateArray().Select(MemberId)])
             : null;
         IReadOnlyList<(string, int)>? additional = p.TryGetProperty("additional", out var a)
-            ? [.. a.EnumerateArray().Select(e => (e[0].GetString()!, e[1].GetInt32()))]
+            ? [.. a.EnumerateArray().Select(e => (MemberId(e[0]), e[1].GetInt32()))]
             : null;
         return new(p.GetProperty("id").GetString()!, p.GetProperty("min").GetInt32(), p.GetProperty("max").GetInt32(),
-            [.. p.GetProperty("entries").EnumerateArray().Select(e => (e[0].GetString()!, e[1].GetInt32()))],
+            [.. entries.EnumerateArray().Select(e => (MemberId(e[0]), e[1].GetInt32()))],
             p.TryGetProperty("weight", out var w) ? w.GetInt32() : 1, leader, additional,
             !p.TryGetProperty("upgrade", out var u) || u.GetBoolean());
     }
