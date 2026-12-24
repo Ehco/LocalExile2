@@ -142,9 +142,7 @@ public sealed partial class InstanceSessionPoe2
         {
             // The shards go to the main inventory; without room for them nothing is disenchanted (wave 71).
             var shards = DisenchantTotal();
-            var stacks = shards.SelectMany(s => Enumerable.Repeat(((byte)s.Type.Width, (byte)s.Type.Height),
-                (s.Count + Math.Max(1, s.Type.MaxStack) - 1) / Math.Max(1, s.Type.MaxStack))).ToArray();
-            if (!_mainInventory.CanHold(null, stacks)) return [];
+            if (!HasRoomFor(shards)) return [];
             (_saleMine, _saleTheirs) = (null, null);
             var given = new List<byte[]>();
             foreach (var (type, count) in shards)
@@ -160,6 +158,10 @@ public sealed partial class InstanceSessionPoe2
         byte[][] sold = [GoldMessage(), InstanceNpcsPoe2.TradeClose(0, accepted: true)];
         return _shop.Count > 0 ? [.. sold, .. OpenSale(_saleNpc)] : [.. sold, .. EndDialogue()];
     }
+
+    // Whether the main inventory takes all of a payout in currency: on its stacks with room, then in free cells.
+    private bool HasRoomFor(IEnumerable<(Poe2Items.ItemType Type, int Count)> payout) =>
+        _mainInventory.CanAdd(payout.Select(p => (p.Type.Hash, p.Type.Width, p.Type.Height, p.Type.MaxStack, p.Count)));
 
     // Closes an open sell window unsold: every offered item goes back to the main inventory (to the cursor when the
     // inventory has no room and the hand is free; with neither it stays in the save, as offered items are saved in the

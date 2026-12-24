@@ -1642,8 +1642,8 @@
     "test": "SalePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Poe2Inventory.CanAdd plans a payout without changing anything: stacks with room first, then free cells. The disenchant and the local merchant buyer check it before they pay. SalePoe2TestsPayout pays into full backpacks, refuses one unit too many with everything unchanged, sells listings in turn and compares the plan with the real additions on random backpacks."
   },
   {
     "id": "TRADE-05",
