@@ -433,31 +433,43 @@ public static class Poe2Crafting
     /// <summary>An essence. Lesser, normal and Greater ones: "Upgrades a Magic item to a Rare item, adding a guaranteed
     /// modifier" (the magic mods stay). Perfect and Corrupted ones (and the alloys): "Removes a random modifier and
     /// augments a Rare item with a new guaranteed modifier"; Omens of Sinistral / Dextral Crystallisation: only a prefix /
-    /// suffix is removed. The mod is EssenceMods' for the item's class (Essence of Enhancement: the OutcomeMods row the
-    /// base can have). Refused when the class has none, the mod is not in the mod table (an essence-only mod needs I1's
-    /// table), it cannot fit (its kind full, a family on the item), or the row is a special effect (a notable passive, the
-    /// Mark of the Abyssal Lord: not done).</summary>
+    /// suffix is removed. The mod is EssenceMods' for the item's class, or one of its OutcomeMods rows: those the base can
+    /// have (Essence of Enhancement: its armour, evasion or energy shield), or all of them when none spawns (Perfect Essence
+    /// of the Infinite: strength, dexterity or intelligence on an amulet). Among several that fit each is as likely (ours:
+    /// the data does not say). Refused when the class has none, the mod is not in the mod table (an essence-only mod needs
+    /// I1's table), it cannot fit (its kind full, a family on the item), or the row is a special effect (<see
+    /// cref="Poe2CraftingData.EssenceMod.Special"/>).</summary>
     public static Outcome? Essence(Poe2CraftingData.Essence essence, Item item, Poe2Items.ItemType type, Context c)
     {
         if (!item.Components.Contains("Mods") || item.Corrupted || !item.Identified || type.ClassName is not { } klass) return null;
         if (essence.Mods.FirstOrDefault(m => m.Classes.Contains(klass)) is not { } row) return null;
-        var tags = Tags(type);
-        var mod = row.Mod is { } id ? ById(c.Mods, id)
-            : row.Outcomes.Select(o => ById(c.Mods, o)).OfType<Poe2ModTable.Mod>().FirstOrDefault(m => Poe2ModTable.Weight(m, tags) > 0)
-              ?? row.Outcomes.Select(o => ById(c.Mods, o)).OfType<Poe2ModTable.Mod>().FirstOrDefault();
-        if (mod is null || mod.Kind is not (Poe2ModTable.Prefix or Poe2ModTable.Suffix)) return null;
+        // A special effect may name a mod too (the notable's holds a passive nobody picked): it is no guaranteed modifier.
+        if (row.Special || item.Rarity != (essence.Removes ? ItemRarity.Rare : ItemRarity.Magic)) return null;
         var have = Explicits(item);
+        var (only, omens) = essence.Removes ? OnlyKind(c, OmenSinistralCrystallisation, OmenDextralCrystallisation) : (null, []);
+        // The mods that can make room for this one.
+        List<int> RemovableFor(Poe2ModTable.Mod m) =>
+            [.. Removable(item, have, c, only).Where(i => FitsBeside(item, type, c, [.. have.Where((_, k) => k != i)], m))];
+        var fitting = EssenceChoices(row, type, c)
+            .Where(m => essence.Removes ? RemovableFor(m).Count > 0 : FitsBeside(item, type, c, have, m)).ToList();
+        if (fitting.Count == 0) return null;
+        var mod = fitting.Count == 1 ? fitting[0] : fitting[c.Random.Next(fitting.Count)];
         if (!essence.Removes)
-        {
-            if (item.Rarity != ItemRarity.Magic || !FitsBeside(item, type, c, have, mod)) return null;
             return Changed(Finish(item, type, c, ItemRarity.Rare, [.. have, Poe2ModTable.Rolled(mod, c.Random)], newName: true));
-        }
-        if (item.Rarity != ItemRarity.Rare) return null;
-        var (only, omens) = OnlyKind(c, OmenSinistralCrystallisation, OmenDextralCrystallisation);
-        var removable = Removable(item, have, c, only).Where(i => FitsBeside(item, type, c, [.. have.Where((_, k) => k != i)], mod)).ToList();
-        if (removable.Count == 0) return null;
+        var removable = RemovableFor(mod);
         have.RemoveAt(removable[c.Random.Next(removable.Count)]);
         return Changed(Finish(item, type, c, ItemRarity.Rare, [.. have, Poe2ModTable.Rolled(mod, c.Random)]), [.. omens]);
+    }
+
+    // The prefixes and suffixes an ordinary essence row can give the base.
+    static List<Poe2ModTable.Mod> EssenceChoices(Poe2CraftingData.EssenceMod row, Poe2Items.ItemType type, Context c)
+    {
+        IReadOnlyList<string> ids = row.Mod is { } id ? [id] : row.Outcomes;
+        var mods = ids.Select(i => ById(c.Mods, i)).OfType<Poe2ModTable.Mod>().Where(m => m.IsAffix).ToList();
+        if (mods.Count < 2) return mods;
+        var tags = Tags(type);
+        var spawning = mods.Where(m => Poe2ModTable.Weight(m, tags) > 0).ToList();
+        return spawning.Count > 0 ? spawning : mods;
     }
 
     // Whether a mod can join these explicits on a rare item: its kind open, no family or the same row on it.

@@ -6,7 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>PoE2 crafting (PORTING-POE2.md, wave 72; written without a live test): every currency of
 /// <see cref="Poe2Crafting"/>, the omens, essences and runes, and the session's use of them.</summary>
-public class CraftingPoe2Tests
+public partial class CraftingPoe2Tests
 {
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     const uint Main = 1, Weapon1 = 3;
