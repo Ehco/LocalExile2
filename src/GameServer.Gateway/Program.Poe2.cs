@@ -348,7 +348,7 @@ partial class Program
                     // Wave 109: the Merchant's tabs' local buyer (on unless Game_POE2_MERCHANT_SALES=0) and the Sales History,
                     // kept for the character across its area visits.
                     MerchantSales = Environment.GetEnvironmentVariable("Game_POE2_MERCHANT_SALES") != "0",
-                    RecordMerchantSales = ticket.VendorStocks.MerchantLedger.OpenVisit(ticket.Items, ticket.Stash, inventorySaves.Drain),
+                    RecordMerchantSales = ticket.VendorStocks.MerchantLedger.OpenVisit(ticket.Items, ticket.Stash, inventorySaves.Drain, ticket.Session, closed.Token),
                 };
                 session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
                 session.WaitForClient = GameServer.Core.Protocol.Poe2Build.Is100;

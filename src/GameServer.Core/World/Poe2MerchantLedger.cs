@@ -19,6 +19,8 @@ public sealed class Poe2MerchantLedger
     public delegate void RecordBatch(IReadOnlyList<Sale> sales, IReadOnlyList<SavedItem> items, IReadOnlyList<SavedItem> stash);
     private sealed record Pending(IReadOnlyList<Sale> Sales, IReadOnlyList<SavedItem> Items, IReadOnlyList<SavedItem> Stash, Task<bool> Saved);
     private List<Pending> _pending = [];
+    private ulong _generation;
+    private CancellationToken _closed;
 
     public IReadOnlyList<Sale> Sales
     {
@@ -27,11 +29,20 @@ public sealed class Poe2MerchantLedger
 
     // Gateway serializes inventory writes. Observe the task for the stash removal and payout without
     // blocking the simulation. On a lost reply the next authoritative load settles the outcome.
-    public RecordBatch OpenVisit(IReadOnlyList<SavedItem>? loaded, IReadOnlyList<SavedItem>? stash, Func<Task<bool>> latestWrite)
+    public RecordBatch OpenVisit(IReadOnlyList<SavedItem>? loaded, IReadOnlyList<SavedItem>? stash,
+        Func<Task<bool>> latestWrite, ulong generation = 0, CancellationToken closed = default)
     {
         var visit = new List<Pending>();
         lock (_lock)
         {
+            // Auth increments Session when it resolves a character. Area creation can finish in the
+            // opposite order. Compare only overlapping visits since restarting Auth resets its counter.
+            // Cancellation starts teardown before the final write drains, so protect that write too.
+            if (generation != 0 && generation < _generation &&
+                (!_closed.IsCancellationRequested || _pending.Any(p => !p.Saved.IsCompleted)))
+                return static (_, _, _) => { };
+            _generation = generation;
+            _closed = closed;
             ConfirmWrites();
             if (_pending.Count > 0)
             {

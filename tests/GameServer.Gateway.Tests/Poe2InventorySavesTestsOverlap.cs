@@ -150,6 +150,57 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
         Assert.Equal(sale, Assert.Single(ledger.Sales));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_slow_area_open_cannot_displace_a_newer_merchant_visit(bool saleAlreadyQueued, bool disconnecting)
+    {
+        Assert.True(_accounts.SetItems("First", [], [Gem]).Ok);
+        var slow = await Enter("Shared", 0, "First");
+        var current = await Enter("Shared", 0, "First");
+        Assert.True(slow.Loaded.Session > 0 && slow.Loaded.Session < current.Loaded.Session);
+        var ledger = new Poe2MerchantLedger();
+        using var closed = new CancellationTokenSource();
+        Poe2MerchantLedger.RecordBatch Open(Client c, CancellationToken token = default) =>
+            ledger.OpenVisit(c.Loaded.Items, c.Loaded.Stash, c.Saves.Drain, c.Loaded.Session, token);
+        var record = Open(current, closed.Token);
+        var hold = current.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sale = new InstanceAsyncTradePoe2.Sale(100, Coin.TypeHash, 4, new(Gem.TypeHash, ["Base"], 1));
+        void Sell()
+        {
+            current.Saves.Save([Coin], []);
+            record([sale], [Coin], []);
+        }
+        if (saleAlreadyQueued) Sell();
+        if (disconnecting) closed.Cancel();
+        var stale = Open(slow);  // older layout finishes loading after the newer one
+        slow.Saves.Save([Coin], []);
+        stale([sale with { When = 200 }], [Coin], []);
+        Assert.False(await slow.Saves.Drain());
+        if (!saleAlreadyQueued) Sell();
+        Assert.Empty(ledger.Sales);
+        hold.SetResult();
+        Assert.True(await current.Saves.Drain());
+        Assert.Equal(sale, Assert.Single(ledger.Sales));
+        Open(await Enter("Shared", 0, "First"));
+        Assert.Equal(sale, Assert.Single(ledger.Sales));
+        Stored("First", [Coin], [], []);
+    }
+
+    [Fact]
+    public void After_disconnect_a_restarted_auth_can_begin_again_at_generation_one()
+    {
+        var ledger = new Poe2MerchantLedger();
+        using var closed = new CancellationTokenSource();
+        ledger.OpenVisit([], [Gem], () => Task.FromResult(true), 23, closed.Token);
+        closed.Cancel();
+        var record = ledger.OpenVisit([], [Gem], () => Task.FromResult(true), 1);
+        var sale = new InstanceAsyncTradePoe2.Sale(100, Coin.TypeHash, 4, new(Gem.TypeHash, ["Base"], 1));
+        record([sale], [Coin], []);
+        Assert.Equal(sale, Assert.Single(ledger.Sales));
+    }
+
     [Fact]
     public void Matching_currency_alone_does_not_confirm_an_unpaid_listing()
     {
@@ -185,7 +236,7 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
                 onStashMove: (items, stash) => c.Saves.Save(items, stash))
             {
                 MerchantClock = () => time, VendorStocks = stock,
-                RecordMerchantSales = stock.MerchantLedger.OpenVisit(r.Items, r.Stash, c.Saves.Drain),
+                RecordMerchantSales = stock.MerchantLedger.OpenVisit(r.Items, r.Stash, c.Saves.Drain, r.Session),
             };
             visit.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
             return visit;
