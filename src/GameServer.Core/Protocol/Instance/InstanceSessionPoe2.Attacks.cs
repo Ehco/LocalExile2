@@ -84,7 +84,7 @@ public sealed partial class InstanceSessionPoe2
         public VolleyGeometry? Geometry;
         // The Projectiles row's CollisionRadius (the touch test), the base Projectile.ot's 1 when the row is not known.
         public int CollisionRadius = Poe2Spells.BaseProjectileCollisionRadius;
-        // Its speed (cells a second): the Projectiles row's ProjectileSpeed when the row is known, else ours.
+        // Its speed (cells a second): the Projectiles row's ProjectileSpeed when the row is known, else ours; with the supports'.
         public double CellsPerSecond = ProjectileCellsPerSecond;
     }
 
@@ -94,9 +94,13 @@ public sealed partial class InstanceSessionPoe2
     public static double AttackProjectileSpeed(string effectId) =>
         Poe2Spells.ProjectileSpeeds.TryGetValue(effectId, out int speed) ? speed / UnitsPerCell : ProjectileCellsPerSecond;
 
+    // The speed of a use's projectiles: the gem's, times its supports' (at least a hundredth, so that a shot always ends).
+    private double ShotSpeed(AttackUse use) =>
+        (ProjectileGeometry ? AttackProjectileSpeed(use.Gem.Effect.Id) : ProjectileCellsPerSecond) * Math.Max(0.01, use.Modifiers.ProjectileSpeedMultiplier);
+
     // A projectile attack that hits nothing in flight (GroundShot's two kinds), as an area at the ground where it comes
     // down: at the aim, at most RangedAttackRange away. A ProjectileNoCollision + GroundTargetedProjectile shot lands when
-    // its flight there ends (its speed, AttackProjectileSpeed); a grenade (Grenade + DetonatesAfterTime) bursts
+    // its flight there ends (its speed, ShotSpeed); a grenade (Grenade + DetonatesAfterTime) bursts
     // base_skill_detonation_time after the release (its bounces, ballistic_projectiles_always_bounce, are not ported: it
     // bursts where it first comes down). Each hit of the level is an area of its radius there. False for other skills.
     private bool GroundShot(AttackUse use, Poe2Gems.Gem gem, IReadOnlyList<Poe2Gems.Hit> hits, AttackPoe2 weapon, (int X, int Y) from,
@@ -113,7 +117,7 @@ public sealed partial class InstanceSessionPoe2
             int fuse = effect.Sets is { Count: > 0 } sets ? sets[0].Stats.GetValueOrDefault("base_skill_detonation_time") : 0;
             at = contact + fuse / 1000.0;
         }
-        else at = contact + Distance(from, centre) / AttackProjectileSpeed(effect.Id);
+        else at = contact + Distance(from, centre) / ShotSpeed(use);
         AddAreaHits(use, hits, weapon, at, centre, null, contact);
         return true;
     }
@@ -275,7 +279,7 @@ public sealed partial class InstanceSessionPoe2
                             Target = monster, VolleyIndex = k, VolleyCount = volley.Count,
                             AimCell = (from.X + aim.X, from.Y + aim.Y), UseFrom = from, Geometry = geometry,
                             CollisionRadius = Poe2Spells.ProjectileRows.GetValueOrDefault(g.Gem.Effect.Id)?.CollisionRadius ?? Poe2Spells.BaseProjectileCollisionRadius,
-                            CellsPerSecond = ProjectileGeometry ? AttackProjectileSpeed(g.Gem.Effect.Id) : ProjectileCellsPerSecond,
+                            CellsPerSecond = ShotSpeed(use),
                         });
                 }
                 break;

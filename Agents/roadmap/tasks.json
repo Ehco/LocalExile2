@@ -963,8 +963,8 @@
     "test": "AttackSkillsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "AttackSkillsPoe2TestsProjectileSpeed times an attack's flight with a faster, a slower, both and no support, before, during and after one is taken out: arrows, chains, shards and shots that land at the ground take the support's speed, while the attack rate, the number of projectiles, their damage and walls stay as they were."
   },
   {
     "id": "SKILL-10",
