@@ -15,22 +15,19 @@ public class PlayerAttackTimePoe2Tests
     {
         Assert.Equal(Poe2Build.Is100 ? 0x11du : 0x11cu, Poe2AttackTime.MainHandAttackSpeedStat);
         Assert.Equal(Poe2Build.Is100 ? 0x11eu : 0x11du, Poe2AttackTime.OffHandAttackSpeedStat);
-        Assert.Equal(Poe2Build.Is100 ? 0x1f15u : 0x1f7bu, Poe2AttackTime.MainHandTotalBaseAttackDurationStat);
-        Assert.Equal(Poe2Build.Is100 ? 0x1f16u : 0x1f7cu, Poe2AttackTime.OffHandTotalBaseAttackDurationStat);
-        Assert.Equal(Poe2Build.Is100 ? 0x4c2u : 0x4ceu, Poe2AttackTime.OffHandMaximumAttackDistanceStat);
+        Assert.Equal(Poe2Build.Is101 ? 0x1f16u : Poe2Build.Is100 ? 0x1f15u : 0x1f7bu, Poe2AttackTime.MainHandTotalBaseAttackDurationStat);
+        Assert.Equal(Poe2Build.Is101 ? 0x1f17u : Poe2Build.Is100 ? 0x1f16u : 0x1f7cu, Poe2AttackTime.OffHandTotalBaseAttackDurationStat);
+        Assert.Equal(Poe2Build.Is101 ? 0x4c3u : Poe2Build.Is100 ? 0x4c2u : 0x4ceu, Poe2AttackTime.OffHandMaximumAttackDistanceStat);
     }
 
     [Fact]
     public void Only_the_clients_hit_animation_rows_are_always_clamped()
     {
         Assert.True(Poe2AnimationClock.AlwaysClamped(5));
-        foreach (int start in new[] { 0x92, 0xa5 })
-        {
-            Assert.False(Poe2AnimationClock.AlwaysClamped(start - 1));
-            for (int i = 0; i < 4; i++)
-                Assert.Equal(start == (Poe2Build.Is100 ? 0xa5 : 0x92), Poe2AnimationClock.AlwaysClamped(start + i));
-            Assert.False(Poe2AnimationClock.AlwaysClamped(start + 4));
-        }
+        // The two 1.0 ranges overlap. Check the union and both boundaries for each profile.
+        int first = Poe2Build.Is101 ? 0xa6 : Poe2Build.Is100 ? 0xa5 : 0x92;
+        for (int row = 0x91; row <= 0xaa; row++)
+            Assert.Equal(row >= first && row < first + 4, Poe2AnimationClock.AlwaysClamped(row));
     }
 
     [Fact]

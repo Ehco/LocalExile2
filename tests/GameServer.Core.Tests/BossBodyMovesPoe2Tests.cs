@@ -85,7 +85,8 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         };
         var skill = new Poe2Bosses.Skill(6672, "DTTBaronBossCorruptWolfJump", "dash_to_target", 1000, [[1, 0, 0]], "DodgeForward", Stats: stats);
         var record = skill.RecordStats();
-        uint walk = Poe2Build.Is100 ? 0x1799u : 0x17e5u, leap = Poe2Build.Is100 ? 0x29b9u : 0x2a81u;
+        (uint walk, uint leap) = Poe2Build.Is101 ? (0x179au, 0x29bau)
+            : Poe2Build.Is100 ? (0x1799u, 0x29b9u) : (0x17e5u, 0x2a81u);
         Assert.Equal([(walk, -15), (leap, 25)], record);   // sorted by key; a 0 is not sent
         var melee = new Poe2Bosses.Skill(1, "Melee", "melee", 1000, [[1, 0, 0]], Stats: stats);
         Assert.Empty(melee.RecordStats());

@@ -14,10 +14,10 @@ namespace GameServer.Core.Tests;
 public class GeometryAttackPoe2Tests
 {
     // Client stat keys (Stats.datc64 row + 1), as the client's code passes them.
-    static uint SkillBehaviourVariation => Poe2Build.Is100 ? 0x16e7u : 0x1733u;
-    static uint GeometryAttackArcAngle => Poe2Build.Is100 ? 0x1914u : 0x1962u;
-    static uint TotalAreaRadius => Poe2Build.Is100 ? 0x1407u : 0x1450u;
-    static uint TotalArea => Poe2Build.Is100 ? 0x14cfu : 0x151au;
+    static uint SkillBehaviourVariation => Poe2Build.Is101 ? 0x16e8u : Poe2Build.Is100 ? 0x16e7u : 0x1733u;
+    static uint GeometryAttackArcAngle => Poe2Build.Is101 ? 0x1915u : Poe2Build.Is100 ? 0x1914u : 0x1962u;
+    static uint TotalAreaRadius => Poe2Build.Is101 ? 0x1408u : Poe2Build.Is100 ? 0x1407u : 0x1450u;
+    static uint TotalArea => Poe2Build.Is101 ? 0x14d0u : Poe2Build.Is100 ? 0x14cfu : 0x151au;
     static uint IsAreaDamage => Poe2Build.Is100 ? 0x25fu : 0x260u;
     const int Player = 3;                                // Character.ot object_targeting_size
 
@@ -45,10 +45,10 @@ public class GeometryAttackPoe2Tests
         Assert.Equal(GeometryAttackArcAngle, keys["geometry_attack_arc_angle"]);
         Assert.Equal(TotalAreaRadius, keys["total_skill_area_of_effect_radius_+%_including_final"]);
         Assert.Equal(TotalArea, keys["total_skill_area_of_effect_+%_including_final"]);
-        Assert.Equal(Poe2Build.Is100 ? 0x1547u : 0x1592u, keys["active_skill_area_of_effect_radius_+%_final"]);
-        Assert.Equal(Poe2Build.Is100 ? 0x14ceu : 0x1519u, keys["skill_area_of_effect_+%_final"]);
+        Assert.Equal(Poe2Build.Is101 ? 0x1548u : Poe2Build.Is100 ? 0x1547u : 0x1592u, keys["active_skill_area_of_effect_radius_+%_final"]);
+        Assert.Equal(Poe2Build.Is101 ? 0x14cfu : Poe2Build.Is100 ? 0x14ceu : 0x1519u, keys["skill_area_of_effect_+%_final"]);
         Assert.Equal(0x1a9u, keys["base_skill_area_of_effect_+%"]);                  // 0x1422e67c1
-        Assert.Equal(Poe2Build.Is100 ? 0x24c7u : 0x2573u, keys["blight_tower_skill_area_of_effect_radius_+%_final"]);
+        Assert.Equal(Poe2Build.Is101 ? 0x24c8u : Poe2Build.Is100 ? 0x24c7u : 0x2573u, keys["blight_tower_skill_area_of_effect_radius_+%_final"]);
     }
 
     [Fact]

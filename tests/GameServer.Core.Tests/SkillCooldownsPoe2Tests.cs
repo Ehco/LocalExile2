@@ -63,7 +63,8 @@ public class SkillCooldownsPoe2Tests
     public void The_record_stats_are_the_uses_and_the_recovery_the_client_reads()
     {
         var c = new SkillCooldownPoe2(3000, 2, 25);
-        (uint uses, uint total, uint speed) = Poe2Build.Is100 ? (0x4251u, 0x4252u, 0xc7cu) : (0x437du, 0x437eu, 0xc9au);
+        (uint uses, uint total, uint speed) = Poe2Build.Is101 ? (0x4252u, 0x4253u, 0xc7du)
+            : Poe2Build.Is100 ? (0x4251u, 0x4252u, 0xc7cu) : (0x437du, 0x437eu, 0xc9au);
         Assert.Equal([(uses, 2), (total, 2), (speed, 25)], c.RecordStats());
         Assert.Equal([(uses, 1), (total, 1)], new SkillCooldownPoe2(3000, 1, 0).RecordStats());
         Assert.Empty(SkillCooldownPoe2.None.RecordStats());
