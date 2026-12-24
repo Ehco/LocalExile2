@@ -14,6 +14,10 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
   2026-12-01 (`ot_of`; the row's `"ot"`): before, an Id without an `.ot` of its own was dropped, which left out the
   Grelwood's kneeling Una (`Metadata/NPC/Four_Act1/UnaTreeSummonKneeling` → `Metadata/Monsters/NPC/UnaTreeSummonKneeling.ot`)
   and Clearfell's notice (`ClearfellPosting3` → `Metadata/NPC/Info/StoryGlyphBase.ot`).
+  - **An own `.ot` comes first** (2026-12-24, build 27491293). 135 NPCs rows name another `.ot` although the game has one
+    under their Id. The caravan's `MarakethMatriarchWalk` names the Council's; the client reads her own (with `Stats` and
+    `Pathfinding`), failed with "Buffer Underflow" and stayed on the town's loading screen. With her own components it
+    enters. Rerun `server_objects.py` for both files (`--later-acts` in `install_data.py`).
 - **The options.** The client builds the option list itself (`0xa3` mode `0xff`) from the NPCTalk rows of the NPC's
   NPCs row; a row with none takes its **base** row's (NPCs column `_10`, a row pointer at `+0x66`: RenlyIntro → Renly,
   RisuCaravan → RisuCouncil), and a row with neither has no option. An option shows when the player has every flag of

@@ -70,7 +70,7 @@ sys.argv = sys.argv[:1] + ([BUNDLES] if BUNDLES else [])
 import dat  # noqa: E402
 import ot_components  # noqa: E402
 import monster_varieties  # noqa: E402
-from server_objects import ot_of, talk_option  # noqa: E402
+from server_objects import ot_candidates, ot_of, talk_option  # noqa: E402
 
 # QUEST_OBJECTS_OUT writes elsewhere (to compare a new output with the one in data/poe2 first).
 OUT = os.environ.get("QUEST_OBJECTS_OUT") or os.path.join(REPO, "data", "poe2", "quest-objects.json")
@@ -110,8 +110,8 @@ WRITABLE = {"Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", 
 def main():
     npcs = dat.table("NPCs")
     npc_ids = {r["Id"]: i for i, r in enumerate(npcs)}
-    ots = {t: ot_of(npcs, npc_ids, t) for t in TYPES}
-    files = monster_varieties.load(sorted(set(TYPES) | set(ots.values()) | set(LEFT_OUT)))
+    files = monster_varieties.load(sorted(set(ot_candidates(npcs, npc_ids, TYPES)) | set(LEFT_OUT)))
+    ots = {t: ot_of(npcs, npc_ids, t, files) for t in TYPES}
     npc_rows = {}
     for i, r in enumerate(npcs):
         for key in (r["Id"], r.get("Metadata")):
