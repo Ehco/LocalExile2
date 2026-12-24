@@ -1622,8 +1622,8 @@
     "test": "SalePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "AcceptSale compares the accepted revision with the vendor offer's and sells nothing for an earlier one, or when an offered item changed since the quote; the quote then goes out again. SalePoe2TestsRevision covers adding, taking back and re-offering an item, a currency used on an offered item, the 0xd2 answer and Cancel, for gold and for the disenchant."
   },
   {
     "id": "TRADE-04",
