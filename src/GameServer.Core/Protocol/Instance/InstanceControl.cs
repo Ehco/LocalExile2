@@ -119,6 +119,8 @@ public sealed record ControlRequest
     /// the save once a newer session loaded the character, or (with Stash or GuildStash) any character of the account:
     /// these are whole snapshots, so an older one would undo the newer session's.</summary>
     public ulong Session { get; init; }
+    /// <summary>"set_atlas": the owner from resolve, checked against the current ticket before a retry.</summary>
+    public Guid? AtlasCharacterId { get; init; }
     /// <summary>"set_atlas": the character's endgame Atlas seed and completed nodes (wave 105).</summary>
     public SavedAtlasPoe2? Atlas { get; init; }
 }
@@ -142,6 +144,8 @@ public sealed record ControlResponse
     public Guid? CharacterId { get; init; }
     /// <summary>"resolve": the name of the account the character belongs to (its stash is the account's).</summary>
     public string? Account { get; init; }
+    /// <summary>"resolve": the ids of all the account's characters, so what the Gateway keeps for a deleted one can go.</summary>
+    public List<Guid>? AccountCharacters { get; init; }
     /// <summary>The canonical full league name; selected modes are explicit flags, not inferred from this display name.</summary>
     public string? League { get; init; }
     public bool Hardcore { get; init; }

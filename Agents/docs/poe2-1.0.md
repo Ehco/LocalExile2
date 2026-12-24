@@ -52,12 +52,21 @@ login codec, character listing, Play, area entry, movement, inventory changes an
 messages, an in-memory account store and a deterministic area assignment.
 [CombatRoutePoe2Tests](../../tests/GameServer.Core.Tests/CombatRoutePoe2Tests.cs) checks that a kill only gives
 one reward, a scroll stays on the ground until picked up, and a stash deposit survives rejoining.
+[EndgamePoe2Tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) uses synthetic monsters and instance memory
+to check a town portal out of a map and an Atlas portal back into it. The last target grants completion once across
+overlapping visits. A named boss takes priority over other rare targets. The Gateway uses this instance memory
+when `Game_POE2_PROGRESSION_RULES=1`.
 [AttackEffectsPoe2Tests](../../tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs) compares mana leech with
 0%, 80% and 100% physical damage conversion. It also checks that supports can prevent guaranteed bleeding and ignite.
 [JewelSocketsPoe2Tests](../../tests/GameServer.Core.Tests/JewelSocketsPoe2Tests.cs) exercises jewel insertion and
 removal on a Primordial Blade in the main hand and backpack. It also checks rejected clicks and reloads a rolled jewel.
 [ReflectionPoe2Tests](../../tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs) checks the innate skill, its supports,
 the double's attacks and their contact times, Cyclone release, weapon changes and the two animation requests using synthetic data.
+
+[Poe2EndgameDataTests](../../tests/GameServer.Data.Tests/Poe2EndgameDataTests.cs) checks sparse Atlas tables in memory.
+An empty weight list gives each biome weight 100. A short list gives omitted entries weight zero.
+If a biome has no candidates, the Atlas draws from maps with a positive weight elsewhere. If none qualify, only
+the hub remains. Missing or invalid tier levels fall back to 64 plus the tier unless a valid row exists.
 
 The Bejewelled base implicit selects jewel sockets. A new Primordial Blade has two. To exercise the server path,
 pick up a jewel, place it in an empty socket, and remove it with the cursor empty. On build 27491293, the socket
@@ -80,6 +89,14 @@ so the fallback excludes uniques. Both paths reject Bejewelled bases.
 A loopback check ran Auth and Gateway as separate processes with a disposable SQLite database and a local password
 account. It verified login, character selection, movement and all 134 inventory grids. The harness moved seven scrolls
 from (0,0) to (3,2) and verified the position by reconnecting. Camp and Clearfell both passed using simulated input.
+
+The [Core portal tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) cover six entries per waystone
+and reject late completion after the same map opens again. Clicking the hub's return portal and using
+`/atlas enter` draw from the same six entries. A return click must match the current cast, run, area and instance.
+Replacing the portal during the walk leaves the new portal and the entry count intact.
+The [Gateway tests](../../tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs)
+hold the first assignment open to check that a second portal waits for the same instance. These checks use
+simulated sessions. Live portal travel still needs verification.
 
 ## Generate a private trial dataset
 
@@ -110,6 +127,23 @@ in a new folder for the Riverbank checks. They require quest definitions and the
 On Steam build **27353744**, the first 17 steps completed and produced 21 JSON files, including 52 server-object types.
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
 Selecting the older variant on the new build prevented Clearfell Encampment from generating.
+
+### Include endgame encounters in the private stage
+
+Add `--endgame` to a full generation to include the optional map monster tables.
+It works independently of `--later-acts`. For a fresh combined stage, run
+
+```powershell
+python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-maps --later-acts --endgame
+python -B scripts/re/poe2/install_data.py --verify artifacts/poe2-maps
+```
+
+The generator follows both the map's pack references and the pack's area references.
+It writes `monster-varieties-endgame.json` and `monster-packs-endgame.json` under
+the stage's `data/poe2`. The Gateway reads them from its corresponding private
+data directory with `Game_POE2_ENDGAME=1`. Existing campaign rows take priority.
+The additional tables do not grant hub access. A pack reference alone cannot
+establish that a layout is reachable or that its objective can be completed.
 
 ### Generate the Echo catalogue
 
@@ -217,6 +251,10 @@ Movement, dodge and the equipped weapon's attacks remain available. After Miller
 Renly offers one level 1 SkillGemUncutQuest1. Cutting it grants the chosen skill.
 Characters.StartSkillGem and the uncut test grant apply only outside campaign mode.
 Existing saved gems have no provenance and are preserved.
+
+Upgrading a socketed skill requires a row for the exact base level of the uncut gem.
+If that row is missing, both gems and the linked supports stay in place. Equipment
+bonuses affect the active skill while the saved gem keeps its base level.
 The campaign exit and town portal require MillerDefeated with bosses enabled. Rejoining
 before the kill returns to the Riverbank. Characters with camp progress retain camp entry.
 Riverbank entry grants SamuelDyingWords for TheMiller stage 6 until the opening cinematic
@@ -337,6 +375,34 @@ All 16 runs produced one arrival on each leg, no immediate return and no abandon
 Direct clicks on the stair object remain unverified. On a live 1.0 client, compare walking
 onto the trigger with clicking the object from outside its reach. Record build, seed, direction,
 landing and return after leaving the trigger. Repeat with a blocked landing and a pending interaction.
+
+## Waystone recovery
+
+With the optional endgame enabled, `/atlas run <node>` prepares the layout and monsters before spending the waystone.
+If generation fails or the entrance cannot reach every required target, the player stays in the hub with the waystone
+and any earlier portals intact. Retry the command for a fresh seed. A successful run reuses the checked layout and
+monsters on re-entry. The [server tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) use synthetic encounters
+and check four-direction walk-grid connectivity. Live map traversal still needs verification.
+
+If a map boss marker is blocked, preparation can place that boss one cell north, south, east or west on open
+ground. The entrance must still reach the resulting position. A valid marker stays in place. This adjustment
+leaves campaign placements and the underlying terrain unchanged.
+
+After preparation, the Gateway waits for Auth to confirm the inventory write before publishing the new map.
+A rejected save leaves the previous run intact. If the reply was lost, reconnect to check the stored inventory.
+The Gateway cannot tell whether Auth committed the debit in that case and does not retry it. Open maps live
+in memory, so the debit and map creation cannot survive every process failure as a single transaction.
+
+If a new map replaces a pending transfer, the Gateway releases the discarded destination with its own ticket.
+The test uses the Auth instance registry to verify that the abandoned instance is empty and can expire.
+
+Generated hub exits and the World panel pin require endgame travel to be enabled for the session
+and use the same access check as `/atlas hub`. A saved waypoint alone cannot unlock the hub.
+`EndgamePoe2Tests` covers loaded quest flags, stale waypoints and the development override.
+It also closes and reopens a temporary SQLite database after a synthetic dialogue. Fresh sessions
+can use both routes only if the dialogue finished and its quest flag was saved.
+QUEST-10 remains open. Verify the earned flag before the first hub entry with the override off, since
+entering the hub can itself add flags that allow return visits. Then check access after reconnecting.
 
 ## Before a playable release
 
