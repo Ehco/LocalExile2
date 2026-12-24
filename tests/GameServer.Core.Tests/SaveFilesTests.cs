@@ -44,11 +44,36 @@ public class SaveFilesTests : IDisposable
     {
         SaveFiles.Write(Save, "old");
 
-        // Held for longer than SaveFiles waits: the write gives up.
-        using (FileHold.For(Save, FileShare.None, 4000))
-            Assert.ThrowsAny<Exception>(() => SaveFiles.Write(Save, "new"));
+        // The two-argument Move refuses an existing destination on every platform, even as root.
+        Assert.ThrowsAny<IOException>(() => SaveFiles.Write(Save, "new", replace: File.Move));
 
         Assert.Equal("old", File.ReadAllText(Save));
+        Assert.Equal("old", File.ReadAllText(Save + ".bak"));
+        Assert.Empty(Directory.EnumerateFiles(_folder, "*.tmp"));
+    }
+
+    [Fact]
+    public void An_open_reader_keeps_the_old_contents_during_a_save()
+    {
+        SaveFiles.Write(Save, "old");
+        using (var held = new FileStream(Save, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            // Windows refuses replacement without delete sharing. On Unix a rename replaces the
+            // directory entry while the existing reader keeps a handle to the original file.
+            if (OperatingSystem.IsWindows())
+            {
+                var error = Record.Exception(() => SaveFiles.Write(Save, "new"));
+                Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString() ?? "A held save was replaced");
+            }
+            else
+                SaveFiles.Write(Save, "new");
+
+            using var reader = new StreamReader(held);
+            Assert.Equal("old", reader.ReadToEnd());
+        }
+
+        Assert.Equal(OperatingSystem.IsWindows() ? "old" : "new", File.ReadAllText(Save));
+        Assert.Empty(Directory.EnumerateFiles(_folder, "*.tmp"));
     }
 
     [Fact]
