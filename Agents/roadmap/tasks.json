@@ -1199,8 +1199,8 @@
     "test": "DodgeRollPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-dodge-roll-distance.md traces the roll's distance through the client's stat functions: a base, a part for a roll in the past 4 seconds or for none, and a part while 5 enemies are within 3 metres. The server works it out as each roll starts, sends the record when it changed and moves its own estimate as far. DodgeRollPoe2TestsDistance covers the unmodified roll, repeats around the 4 seconds, items, enemies, walls, turns and a weapon swap. Windows and Linux suites; the 4 seconds counted from the roll's start is our choice; not tried in a live client."
   },
   {
     "id": "COMBAT-09",
