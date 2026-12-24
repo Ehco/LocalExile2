@@ -345,11 +345,13 @@ public static class Poe2Crafting
 
     /// <summary>Orb of Chance: "Unpredictably either upgrades a Normal item to Unique rarity or destroys it". The unique (and
     /// whether there is one) is the unique items' code's (<see cref="Context.Unique"/>); without it the orb is refused.
+    /// The orb upgrades the item, as Transmutation and Alchemy do, so the unique has the base's item level (inferred from
+    /// that text, not seen live); its level requirement is the unique's own.
     /// Omen of Chance: "will not destroy the Item" (it stays as it was, the orb is spent).</summary>
     public static Outcome? Chance(Item item, Poe2Items.ItemType type, Context c)
     {
         if (item.Rarity != ItemRarity.Normal || !IsEquipment(type) || c.Unique is null) return null;
-        if (c.Unique(type, c.Random) is { } unique) return new(unique);
+        if (c.Unique(type, c.Random) is { } unique) return new(unique with { ItemLevel = item.ItemLevel });
         return c.Has(OmenChance) ? new(item, OutcomeKind.Changed, [OmenChance]) : new(item, OutcomeKind.Destroyed);
     }
 

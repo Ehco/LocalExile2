@@ -141,8 +141,9 @@ public sealed class Poe2Uniques
         (drop, itemLevel, random) => Create(drop.Name, types, random, itemLevel, identified: false));
 
     /// <summary>The Orb of Chance's unique for a base (wave 72's <c>UniqueRoller</c>): one of the base's uniques that the
-    /// client can name (not legacy, a name word), as likely as each other, identified; null when the base has none.</summary>
-    public Item? ChanceUnique(Poe2Items.ItemType type, IReadOnlyDictionary<string, Poe2Items.ItemType> types, Random random, int itemLevel)
+    /// client can name (not legacy, a name word), as likely as each other, identified; null when the base has none. The orb
+    /// itself puts the base's item level on it (<see cref="Poe2Crafting.Chance"/>).</summary>
+    public Item? ChanceUnique(Poe2Items.ItemType type, IReadOnlyDictionary<string, Poe2Items.ItemType> types, Random random, int itemLevel = 1)
     {
         var candidates = ForBase(type.Id).Where(u => !u.Legacy && u.Word is not null).ToList();
         return candidates.Count == 0 ? null : Create(candidates[random.Next(candidates.Count)], types, random, itemLevel);
