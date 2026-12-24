@@ -591,6 +591,26 @@
     "proof": "PoE2 1.0 · RealWorldPoe2Tests.Walk_from_camp_to_Clearfell_and_back_against_local_bundles passed with the private Steam build 27491293 stage."
   },
   {
+    "id": "WORLD-12",
+    "title": "Ride the Ogham Manor lift to Count Geonor's arena",
+    "priority": "P1",
+    "kind": "Implementation",
+    "evidence": "The generated manor places the lift (BossElevatorTransitionDown and Up) but the server leaves it out, so the arena cannot be reached on foot.",
+    "task": "Pair the lift's rooms from their teleport and telepad names, create both ends and answer a click with the client's own ride and an in-area teleport.",
+    "verify": "A click from any distance ends once on the arena's telepad in the same instance, also when the player clicks or moves during the ride. Standing in the lift does not start it, and the stairs keep working. Record what a lone player sees of the way back.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Lifts.cs",
+      "src/GameServer.Data/Terrain/Generation/Poe2Teleports.cs",
+      "src/GameServer.Gateway/Program.Poe2Lifts.cs",
+      "tests/GameServer.Core.Tests/InAreaLiftPoe2Tests.cs"
+    ],
+    "test": "InAreaLiftPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": true,
+    "proof": "PoE2 1.0 · InAreaLiftPoe2Tests passed, and the ride down was played on client build 27491293 (seed 1), also with clicks on the way and in the lift. The client hides the way back from a lone player in the arena (PORTING-POE2.md, wave 86)."
+  },
+  {
     "id": "QUEST-01",
     "title": "Start fresh characters before the Miller fight",
     "priority": "P0",

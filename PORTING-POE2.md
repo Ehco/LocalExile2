@@ -9535,7 +9535,7 @@ in `scripts/re/poe2` still carry the older addresses.
 - **Ogham Manor's stairs.** `lg.ps1 poe2 rooms G1_15 1`: `stairs_down_1.arm` and `stairs_up_1.arm` are both
   `uniqueA1`, `stairs_up_2.arm` and `stairs_down_2.arm` both `uniqueB0`. Their AreaTransition_Animate objects: A (551,
   2553) ↔ (390, 1305), B (1664, 494) ↔ (572, 343). The rule taken: rooms sharing a letter are the two ends of one
-  in-area way. The boss elevator runs client scripts and is left out.
+  in-area way. The boss elevator is clicked, not walked into: "The manor's lift" below.
 - **The checkpoint's footprint.** `CheckpointBase.ot`: `object_size = 2`, `blocking = true`. The server sends the
   checkpoint at the client's own cell; what was wrong is that the server's walk estimate ignored it.
 
@@ -9563,6 +9563,27 @@ in `scripts/re/poe2` still carry the older addresses.
 - **In-area transitions:** the generated level keeps its rooms' unique tags; each paired transition becomes an exit of
   the area itself with `InAreaTarget` = the partner's cell. Walking into one teleports the player to the partner
   (`0x1dd`); it must walk off before any transition is taken again. On by default; `Game_POE2_IN_AREA=0` turns it off.
+- **The manor's lift** (WORLD-12, build 27491293; `Poe2Teleports`, `Program.Poe2Lifts.cs`, `InstanceSessionPoe2.Lifts.cs`).
+  - *The pair.* A room's transition line ends with `transition="teleportN[disabled][-label]"` and leads to the point
+    named `telepadN` in whichever placed room has it. `boss_entry.arm` has "teleport5-Arena" and `telepad6`, `boss.arm`
+    "teleport6-%areaname%" and `telepad5`. The rule also pairs the stairs and the arena ways of G1_6, G1_7 and G1_11;
+    only the lift is served from it.
+  - *The object* is created under its own type (`1_15/Objects/BossElevatorTransitionDown`, `…Up`): AreaTransition kind 1
+    (within the area) with the name shown as variant 0 + u32 ClientStrings row + 1 ("Arena"), or variant 2 + HASH16 for
+    the area's own name; after InteractionAction a StateMachine with no states and no timers.
+  - *InteractionAction's byte must be 1.* Bit 0 lands at the component's `+0x50` (reader `0x1421e18e0`) and the check
+    `0x1421e1be0` refuses the interaction when it is 0: the player is teleported, but does not walk in, the lift stays
+    and the label stays up (live). Everything else is still sent 0.
+  - *The ride.* The click is echoed (`0x1c8`), the player walks to `interaction_distance_override` (5 cells), then
+    `interaction_duration` (4 s) and `teleport_delay` (1.5 s) pass before `0x1dd` to the telepad. A second `0x1c8` on the
+    `…End` object there plays the walk out. The client moves the lift itself.
+  - *Moves and uses during the ride are not answered.* The client asks for them but plays its action on. Answering them
+    left the player below the floor, or in the lift with the server's estimate elsewhere (live).
+  - *The way back is hidden from a lone player, by the client.* `0x141909a20` checks whether every player of the area
+    stands in a sector named `hide_teleports` (name hash `0xb149`); if so, `0x14190a180` hides all its area transitions.
+    `boss.arm` lays that sector over the arena. The same objects are drawn at the top and not in the arena (live). The
+    server creates the lift up all the same; the town portal leads out of the arena. No message that lifts the rule, for
+    example after the fight, was found.
 
 **To check live.**
 1. `Game_POE2_CHECKPOINT_CURRENT=1`, Clearfell: activate two checkpoints; the log shows `0x2f9`, then `0x6b`; the
@@ -9581,6 +9602,7 @@ in `scripts/re/poe2` still carry the older addresses.
 5. Walking past Clearfell's first checkpoint (1037, 534) no longer puts the estimate inside it.
 6. Ogham Manor (G1_15, generated): the four stairs drawn; walking into one puts the player at its partner, and the
    client does not try an area change.
+   Seen on build 27491293 for one staircase, by walking onto it. A direct click on it is not answered (WORLD-05).
 
 ### Boss checkpoints (WORLD-04)
 

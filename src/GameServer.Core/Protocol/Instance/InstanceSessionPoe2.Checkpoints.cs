@@ -306,6 +306,7 @@ public sealed partial class InstanceSessionPoe2
         _talk = null;
         var (x, y) = Beside(_objects[i], Walk.Cell(now));
         Walk.Place(x, y, now);
+        _lift = null;   // a ride leads nowhere from here
         return [InstanceMovementPoe2.Teleport(PlayerId, x, y)];
     }
 

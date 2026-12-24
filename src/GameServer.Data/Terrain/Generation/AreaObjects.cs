@@ -1,9 +1,9 @@
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A tile object the server creates itself: an area transition or a waypoint, at a grid cell, with its
-/// object type (.ot), its virtual model, its angle, its height (the record's z, negative is up) and its tile's
-/// orientation code.</summary>
-public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0);
+/// object type (.ot), its virtual model, its angle, its height (the record's z, negative is up), its tile's
+/// orientation code and a room line's <c>transition</c> value (<see cref="Poe2Teleports"/>).</summary>
+public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, string? Transition = null);
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room
 /// loop of the doodad stage <c>0x142040770</c>): its origin and its unturned size (room data +0x138 / +0x139) in grid

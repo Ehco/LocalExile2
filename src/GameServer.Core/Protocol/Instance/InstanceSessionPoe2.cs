@@ -154,6 +154,7 @@ public sealed partial class InstanceSessionPoe2
         InitExperience(levelStarts, onLevel);
         InitChests(chests, openedChests, onChests);   // before the loot: dropped items' ids follow the chests'
         InitLoot(itemTypes, weapon);
+        InitLifts();
         InitCurrency(mods);
         // The gem table is needed before InitItems: InitEquipment → HandSkills (Poe2StartingSkills.ExtraStatSets) reads it
         // for the hand weapon's records; without it the weapon attack record had no additional stat sets and the client
@@ -309,6 +310,9 @@ public sealed partial class InstanceSessionPoe2
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
             InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
+        // Nor does one riding a lift (InstanceSessionPoe2.Lifts.cs).
+        if (InWorld && RidingLift && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
+            InstanceSkillsPoe2.ReadUseSkill(message, out _) is not null)) return [];
         // A use on a monster tells where the client shows it (InstanceSessionPoe2.MonsterSync.cs, AnchorOnUse).
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: not null } seen) AnchorOnUse(seen, now);
         // A stunned player does not act until the stun ends (InstanceSessionPoe2.Stun.cs, Game_POE2_STUN). A held skill's
@@ -428,6 +432,8 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceFlasksPoe2.ReadUseFlaskSlot(message) is uint slot)
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
                 ? UseFlask(new(_flasks.InventoryId, inSlot.Id), now) : [];
+        // An in-area lift (Ogham Manor's): a click walks up and rides it.
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } liftUse && UseOnLift(liftUse, now) is { } lift) return lift;
         // A chest or a breakable (wave 68): a click opens it, an attack breaks a breakable.
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } chestUse && UseOnChest(chestUse, now) is { } chest) return chest;
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } item } pick && _groundItems.ContainsKey(item))
@@ -918,6 +924,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(WaypointTick(now));
             sent.AddRange(CheckpointTick(now));
             sent.AddRange(ChestTick(now));
+            sent.AddRange(LiftTick(now));
             sent.AddRange(TownPortalTick(now));   // the town portal: its cast, lists and the walk to it
             sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(SummonTick(now));         // a summoned ally out of its portal
@@ -967,7 +974,7 @@ public sealed partial class InstanceSessionPoe2
         if (_exits.Count == 0) return null;
         var (x, y) = Walk.Cell(now);
         _exitTriggers ??= [.. _exits.Select(ExitTrigger)];
-        var near = _exits.Where((e, i) => Math.Abs(_exitTriggers[i].X - x) <= ExitReach && Math.Abs(_exitTriggers[i].Y - y) <= ExitReach).FirstOrDefault();
+        var near = _exits.Where((e, i) => e.Lift is null && Math.Abs(_exitTriggers[i].X - x) <= ExitReach && Math.Abs(_exitTriggers[i].Y - y) <= ExitReach).FirstOrDefault();
         if (near is null) { _awayFromExits = true; return null; }
         if (!_awayFromExits) return null;
         if (near.InAreaTarget is { } inArea) return TakeInAreaTransition(inArea, now);   // wave 86: stairs within the area
@@ -1002,7 +1009,7 @@ public sealed partial class InstanceSessionPoe2
         PassivesMessage(),
         GoldMessage(),
         .. _exits.Select((exit, i) => InstanceProtocolPoe2.CreateObject(ExitId(i),
-            InstanceEntities.ObjectTypeHash(AreaTransitionObjectPoe2.MetadataPath), exit.Blob())),
+            InstanceEntities.ObjectTypeHash(exit.TypePath), exit.Blob())),
         .. MonsterMessages(),
         // A summoned ally (AppearFlag) only once the character has summoned it; its id stays reserved.
         .. _objects.Select((o, i) => (o, i)).Where(p => p.o.Present(_questFlags)).Select(p => InstanceProtocolPoe2.CreateObject(
@@ -1010,6 +1017,7 @@ public sealed partial class InstanceSessionPoe2
         // The fallen Hooded One and his controller linked (S→C 0x304; InstanceSessionPoe2.ObjectLinks.cs).
         .. ObjectLinkMessages(),
         .. ChestMessages(),
+        .. LiftExitMessages(),
         .. QuestMessages(),
         .. CheckpointMessages(),
         .. CosmeticMessages(),

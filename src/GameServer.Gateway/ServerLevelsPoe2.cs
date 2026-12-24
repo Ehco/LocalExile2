@@ -41,6 +41,10 @@ sealed class ServerLevelsPoe2
         /// into in-area ways (Poe2InAreaExits, wave 86). A capture takes its generation's, as for the entrances.</summary>
         public IReadOnlyDictionary<string, string> RoomTags { get; init; } = new Dictionary<string, string>();
 
+        /// <summary>The generated level's in-area teleports (Poe2Teleports: Ogham Manor's lift). A capture takes its
+        /// generation's, as for the entrances.</summary>
+        public IReadOnlyList<Poe2Teleport> Teleports { get; init; } = [];
+
         /// <summary>Room path → the area its several "entranceK" descriptions agree on (wave 88's entrance sets; wave 90,
         /// only with Game_POE2_LATER_ACTS=1, <see cref="Destinations"/>).</summary>
         public IReadOnlyDictionary<string, string> RoomDestinations { get; init; } = new Dictionary<string, string>();
@@ -165,13 +169,15 @@ sealed class ServerLevelsPoe2
         var entrances = _none;
         IReadOnlyDictionary<string, string> roomTags = new Dictionary<string, string>();
         IReadOnlyDictionary<string, string> roomDestinations = new Dictionary<string, string>();
+        IReadOnlyList<Poe2Teleport> teleports = [];
         if (Policy != Mode.Off && objects is not null && Poe2Areas.ById(area) is { } known && !Poe2Areas.ExitsRuled(known, objects)
             && await Generated(area, seed) is { } forExits)
         {
             (entrances, roomTags) = (Entrances(forExits), forExits.RoomTags);
             roomDestinations = Destinations(forExits);
+            teleports = forExits.Teleports;
         }
-        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances) { RoomTags = roomTags, RoomDestinations = roomDestinations };
+        return new AreaData(captured ? "capture" : "none", cells, w, h, objects, entrances) { RoomTags = roomTags, RoomDestinations = roomDestinations, Teleports = teleports };
     }
 
     IReadOnlyList<Poe2Areas.PlacedObject>? LoadObjects(string area, uint seed)
@@ -188,7 +194,7 @@ sealed class ServerLevelsPoe2
         new("generated", level.Walk, level.Width, level.Height, [.. level.Objects.Select(ToArea)], Entrances(level))
         {
             Points = level.Points, RoomTags = level.RoomTags, RoomDestinations = Destinations(level), QuestTiles = [.. level.QuestTiles.Select(ToArea)],
-            TileNpcs = [.. level.TileNpcs.Select(ToArea)],
+            TileNpcs = [.. level.TileNpcs.Select(ToArea)], Teleports = level.Teleports,
         };
 
     /// <summary>The rooms of <paramref name="level"/> whose entrance sets name one area (Poe2Exits.Destination over the

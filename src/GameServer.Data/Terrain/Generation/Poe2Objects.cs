@@ -72,8 +72,8 @@ public static class Poe2Objects
                     var (cx, cy) = Orientation.Map(code, (int)d.X, (int)d.Y, room.Room.Width * 23, room.Room.Height * 23);
                     float angle = code >= 4 ? MathF.PI * 2 - d.Angle : d.Angle;
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
-                    placed.Add((new PlacedTileObject(d.Type, d.Model, room.X * 23 + cx, room.Y * 23 + cy, angle, d.FixedHeight ?? float.NaN, code),
-                        room.Room.Path));
+                    placed.Add((new PlacedTileObject(d.Type, d.Model, room.X * 23 + cx, room.Y * 23 + cy, angle, d.FixedHeight ?? float.NaN, code,
+                        d.Transition), room.Room.Path));
                 }
             }
         return placed;

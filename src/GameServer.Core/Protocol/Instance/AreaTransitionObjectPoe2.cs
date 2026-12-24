@@ -18,6 +18,12 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/AreaTransition";
 
+    /// <summary>The ride of an in-area transition with an object type of its own (Ogham Manor's lift), or null.</summary>
+    public InAreaLiftPoe2? Lift { get; init; }
+
+    /// <summary>The path whose hash the 0x2f7 names.</summary>
+    public string TypePath => Lift?.TypePath ?? MetadataPath;
+
     public byte[] Blob()
     {
         var w = new BlobWriter();
@@ -27,13 +33,15 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         w.U8(0);            // base data entry count
         w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0);   // Positioned
         if (Model is null) w.U8(0); else w.U8(1).WStr32(Model);          // Animated: bit0 + .ao path
-        w.U8(0).U8(2).U16(DestinationHash16);                            // AreaTransition: state, HASH16 variant
+        if (Lift is { } lift) lift.WriteTransition(w, DestinationHash16);
+        else w.U8(0).U8(2).U16(DestinationHash16);                       // AreaTransition: state, HASH16 variant
         if (Index is { } index) w.CompactI(index);
         w.Stats(null).U32(0).U8(0).U8(0);                                 // Stats (no player part)
         MagicProperties.WriteObjectPoe2(w);                               // ObjectMagicProperties: normal, identified
         // MinimapIcon (0x141d91260): bit1 → shown (+0x39, object +0x8d |= 8), bit2 → +0x38, bit0 → u16 icon, bit3 → variant.
         w.U8(0x02);
-        w.U8(0);            // InteractionAction
+        w.U8(Lift is null ? (byte)0 : InAreaLiftPoe2.Interactable);       // InteractionAction
+        if (Lift is not null) w.U8(0).U8(0);   // StateMachine (AreaTransition_Animate.ot): no shared states, no timers
         w.U8(0);            // tasks
         return w.ToArray();
     }
