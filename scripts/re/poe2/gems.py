@@ -5,7 +5,8 @@
 "skills": one entry per SkillGems row whose base item is under Metadata/Items/Gems/ or Metadata/Items/Gem/ and has a
 granted effect: the base item (id, BaseItemTypes row, name, HASH32), the gem's colour (GemColour: 1 red, 2 green,
 3 blue, 4 white), its kind ("skill", "support" or "spirit" from the effect's IsSupport and the GemType), MinLevelReq, the
-attribute requirement percents, the SkillGems and GemEffects rows (what the gem window may send), the GemEffects tags, the granted effect (GrantedEffects row and Id, its ActiveSkills Id
+attribute requirement percents, "requiredLevels" (the character level it needs at each gem level: required_levels()),
+the SkillGems and GemEffects rows (what the gem window may send), the GemEffects tags, the granted effect (GrantedEffects row and Id, its ActiveSkills Id
 and name, the effect HASH32) and, per gem level, the GrantedEffectsPerLevel row and the GrantedEffectStatSetsPerLevel
 rows the Actor's skill record refers to (the effect's StatSet first, then its AdditionalStatSets). Only the first of a
 gem's GemEffects is taken (the regular gem; the others are variants). "effect" has
@@ -219,6 +220,13 @@ def gem_sets(stat_sets, stat_ids, set_ids):
     return out
 
 
+def required_levels(progression, actor_levels):
+    """The character level a gem needs at each level its item may have, [[gem level, character level], ...]: the
+    ItemExperiencePerLevel Level of its ItemExperienceType, or where that is 0 the granted effect's ActorLevel at that
+    level, cut to a whole number (the client's 0x14290a450 on build 27491293)."""
+    return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
+
+
 def main():
     bases, gems, effects = dat.table("BaseItemTypes"), dat.table("SkillGems"), dat.table("GrantedEffects")
     skill_types = [t["Id"] for t in dat.table("ActiveSkillType")]
@@ -259,6 +267,9 @@ def main():
     by_set = {}
     for (stat_set, level), index in stat_rows.items():
         by_set.setdefault(stat_set, []).append(index)
+    progressions = {}
+    for r in dat.table("ItemExperiencePerLevel"):
+        progressions.setdefault(r["ItemExperienceType"], {})[r["ItemCurrentLevel"]] = r["Level"]
     skills = []
     for g in gems:
         base = bases[g["BaseItemType"]]
@@ -318,6 +329,9 @@ def main():
                        "colour": g["GemColour"], "kind": kind, "gemType": g["GemType"], "minLevel": g["MinLevelReq"],
                        "strength": g["StrengthRequirementPercent"], "dexterity": g["DexterityRequirementPercent"],
                        "intelligence": g["IntelligenceRequirementPercent"], "tags": fx["GemTags"] or [],
+                       "requiredLevels": required_levels(
+                           progressions.get(g["ItemExperienceType"], {}),
+                           {level: gepl_rows[row]["ActorLevel"] for level, row in per_level.get(e["_row"], {}).items()}),
                        "effect": {"row": e["_row"], "id": e["Id"], "hash": e["HASH32"],
                                   "activeSkill": skill and skill["Id"], "skillName": skill and skill["DisplayedName"],
                                   # The Actor's skill record of such an effect has a minion list.

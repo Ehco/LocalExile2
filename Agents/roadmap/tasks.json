@@ -883,8 +883,8 @@
     "test": "InstanceGemsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-gem-requirements.md traces the level and attribute checks of build 27491293, the formula and which actions are refused. InstanceGemsPoe2TestsRequirements and InstanceGemsPoe2TestsSword compare just below, at and above each threshold and take off and restore the item that gives the attribute. Not checked in a live client."
   },
   {
     "id": "SKILL-06",

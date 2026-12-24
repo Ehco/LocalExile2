@@ -114,6 +114,13 @@ public sealed partial class InstanceSessionPoe2
         if (now < _nextPersistentCheck) yield break;
         _nextPersistentCheck = now + 0.5;
         bool changed = false;
+        // Ours: a gem whose requirements are short goes off like one that does not fit (InstanceSessionPoe2.GemRequirements.cs).
+        foreach (var (slot, active) in _activePersistent.Where(a => GemUnusable(a.Value.SkillId, now)).ToList())
+        {
+            foreach (var m in Deactivate(slot, now)) yield return m;
+            changed = true;
+        }
+
         int left = SpiritMaximumUnlocked();
         foreach (var (slot, active) in _activePersistent.ToList())
         {
@@ -134,7 +141,7 @@ public sealed partial class InstanceSessionPoe2
             changed = true;
         }
         _switchedOff.RemoveWhere(s => !_gems.ContainsKey(s));
-        foreach (var slot in _gems.Keys.ToList())
+        foreach (var slot in _gems.Keys.Where(s => !GemUnusable(InstanceGemsPoe2.FirstGemSkillId + s, now)).ToList())
         {
             if (_activePersistent.ContainsKey(slot) || _switchedOff.Contains(slot)) continue;
             var sent = Activate(slot, now);
