@@ -6819,6 +6819,8 @@ type was not exported. The Reflection keeps one channel (one `0x1c8`, one hit an
 where it started and finished one for every stroke, less than half of the least time. The channel ends with the first
 stroke that is over after the least time when no target is in reach or the copy has another attack to use, and at the
 end of the stroke in progress when the owner cannot pay or the copy's skills change. Dismissing the copy ends it at once.
+The copy skips dormant monsters and bosses away for an intermission when choosing a target and again at contact.
+If the only target disappears mid-swing, the copy finishes the minimum channel time without reporting hits on it.
 
 **Ours, not the game's:** taking the mana by the stroke (the data has a rate only); going on for as long as a target is in
 reach. **Missing observation:** how long the game's own Reflection holds Cyclone on a target that stays, with Cyclone alone and
