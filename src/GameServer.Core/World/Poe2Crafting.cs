@@ -37,11 +37,11 @@ public static class Poe2Crafting
         OmenBlessed = "OmenOnDivineRerollImplicits", OmenChance = "OmenOnChanceNotDestroy",
         OmenSinistralCrystallisation = "OmenOnPerfectEssencePrefix", OmenDextralCrystallisation = "OmenOnPerfectEssenceSuffix";
 
-    /// <summary>The highest quality (the .it files' Quality max_quality = 20).</summary>
+    /// <summary>The highest quality (the .it files' Quality max_quality = 20; the 1.0 client: "up to a default maximum of 20%").</summary>
     public const int MaximumQuality = 20;
 
-    /// <summary>A quality currency's quality on a normal, magic and rare / unique item. Unconfirmed: the PoE2 data has no
-    /// number; these are PoE1's 5 / 2 / 1, which poe2db's pages do not contradict.</summary>
+    /// <summary>A quality currency's quality on a normal, magic and rare / unique item. Unconfirmed: neither the PoE2 data nor
+    /// the 1.0 client's tooltip has a number; these are PoE1's 5 / 2 / 1, which poe2db's pages do not contradict.</summary>
     public const int NormalQuality = 5, MagicQuality = 2, RareQuality = 1;
 
     /// <summary>The colour an augment (rune) socket is sent with. Unconfirmed: the Sockets reader is PoE1's (wave 46);
