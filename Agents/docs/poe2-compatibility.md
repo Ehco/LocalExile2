@@ -13,7 +13,7 @@ Results are grouped by the installed Steam build and test method. Each column he
 | Attack | Level-two monster defeated in five attacks | Untested | Staged Clearfell route defeated a monster |
 | Loot | Picked up four gold | Untested | Clearfell route collected a drop and checked it on return |
 | Quest hand-in | Untested | Untested | CheckMillerGem exercised reward selection and re-entry without a second reward |
-| Reconnect | Untested | Untested | Both disposable characters logged in twice. Inventory position, stack and quest progress persisted |
+| Reconnect | Untested | Untested | Both disposable characters logged in twice. The stack of seven and quest progress persisted. [Five upgrades survived immediate logout and a separate shutdown test](poe2-weapon-quality.md#craft-exit-and-reconnect). |
 
 Sources include the [generation notes](poe2-1.0.md#generate-a-private-trial-dataset), [Clearfell route](poe2-1.0.md#run-the-clearfell-route), [Gateway test cases](../../tests/GameServer.Gateway.Tests/RealWorldPoe2Tests.cs) and [release test report](../releases/v1.0.5.md#verification).
 
@@ -27,7 +27,7 @@ Keep a known working stage until a [new export](poe2-1.0.md#run-the-complete-pri
 
 ### Combined test results on 24 December 2026
 
-The Windows Release build produced zero warnings and errors. With the matching stage, all 3,412 .NET tests passed (3,050 Core, 164 Data, 198 Gateway). The two offline profiles each passed 3,362 tests and skipped 17 private checks. The 114 Python tests include an unreadable object regression. See [build and test instructions](../GettingStarted.md) and [the complete private suite](poe2-1.0.md#run-the-complete-private-suite).
+The Windows Release build produced zero warnings and errors. Using the complete stage described above, all 3,431 .NET tests passed (3,053 Core, 164 Data, 214 Gateway). The two offline profiles each passed 3,380 tests and skipped 18 private checks. The 114 Python tests include an unreadable object regression. See [build and test instructions](../GettingStarted.md) and [the complete private suite](poe2-1.0.md#run-the-complete-private-suite).
 
 ## Graphical client
 
