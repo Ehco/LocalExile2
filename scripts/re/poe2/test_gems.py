@@ -17,6 +17,18 @@ class SupportTest(unittest.TestCase):
         self.assertEqual(20, gems.support(sets, names, 0, {"CostMultiplier": 110})["more"])
 
 
+class AttackTimeTest(unittest.TestCase):
+    def test_per_level_attack_time_keeps_the_speed_multiplier(self):
+        row = {"AttackSpeedMultiplier": -20, "_23": 1000}
+        level, _ = gems.attack_skill({}, None, row, [], {})
+        self.assertEqual({"speed": -20, "attackMs": 1000}, level)
+
+    def test_zero_or_missing_attack_time_leaves_the_stat_set_in_effect(self):
+        for extra in ({}, {"_23": 0}):
+            level, _ = gems.attack_skill({}, None, {"AttackSpeedMultiplier": 0, **extra}, [], {})
+            self.assertNotIn("attackMs", level)
+
+
 class RequiredLevelsTest(unittest.TestCase):
     def test_the_progressions_level_wins_and_the_effects_fills_in_where_it_is_zero(self):
         self.assertEqual([[1, 1], [2, 3], [3, 6]], gems.required_levels({3: 6, 1: 0, 2: 3}, {1: 1.0, 2: 9.0, 3: 9.0}))

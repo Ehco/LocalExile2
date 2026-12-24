@@ -8,11 +8,31 @@ MonsterVarieties gives the ranged larva (HuhuGrubLarvaeRanged1 Stance "stance2")
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 _argv, sys.argv = sys.argv, sys.argv[:1]
 import animation_clips as clips  # noqa: E402
+import player_clips as player  # noqa: E402
 sys.argv = _argv
+
+
+class TravelTest(unittest.TestCase):
+    def test_full_clip_uses_rig_frames_and_interpolates_each_variant(self):
+        rig = '"slam"\nonce\n1\n0\n3 0 10 40\n"slam_step"\nloop\n1\n0\n2 0 60'
+        anims = {name: dict(begin=None, end=None, of=None) for name in ("slam", "slam_step")}
+        with patch.dict(player._travel, clear=True), patch.object(clips, "read_text", return_value=rig):
+            travel = player.travel_of(anims, "test.amd", "slam")
+        self.assertEqual([0, 5, 10, 25, 40], travel["still"][::5])
+        self.assertEqual([3 * i for i in range(21)], travel["step"])
+        self.assertNotIn("moving", travel)
+
+    def test_sliced_or_short_clips_do_not_inherit_full_travel(self):
+        with patch.object(player, "amd_travel", return_value={"long": [0, 40], "short": [0, 5]}):
+            for name, end in (("long", 0.5), ("short", None)):
+                anims = {"slam": dict(begin=None, end=end, of=name)}
+                self.assertIsNone(player.travel_of(anims, "test.amd", "slam"))
+
 
 LARVA_ACT = '''animated_object "Metadata/Monsters/HuhuGrub/HuhuGrubLarvaeBig.ao"
 {
