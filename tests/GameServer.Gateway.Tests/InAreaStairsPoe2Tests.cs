@@ -30,6 +30,9 @@ public class InAreaStairsPoe2Tests : IDisposable
     [InlineData("ground")]
     [InlineData("blocked")]
     [InlineData("chest")]
+    [InlineData("object")]
+    [InlineData("object-blocked")]
+    [InlineData("object-chest")]
     public void Each_manor_stair_lands_once_and_rearms_after_walking_away(string scenario)
     {
         var manor = Poe2Areas.ById("G1_15")!;
@@ -50,7 +53,7 @@ public class InAreaStairsPoe2Tests : IDisposable
         {
             var start = (X: stair.GridX, Y: stair.GridY);
             var target = stair.InAreaTarget!.Value;
-            bool Walkable(int x, int y) => scenario != "blocked" || (x, y) != target;
+            bool Walkable(int x, int y) => scenario is not ("blocked" or "object-blocked") || (x, y) != target;
             var chest = new Poe2Chests.ChestType("Metadata/Chests/MossyChest11",
                 ["Positioned", "BaseEvents", "Animated", "Chest", "Stats", "ObjectMagicProperties", "InteractionAction"],
                 "Metadata/Chests/MossyChests/MossyChest11.ao", "Chest", 25, Drops: 1);
@@ -62,7 +65,7 @@ public class InAreaStairsPoe2Tests : IDisposable
             session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
             double now = 0;
             session.Tick(now);
-            if (scenario == "chest")
+            if (scenario is "chest" or "object-chest")
             {
                 var use = Convert.FromHexString($"01A5002000C2660400FF08{session.ChestId(0):X8}{start.X + 46:X8}{start.Y:X8}");
                 var action = Assert.Single(session.Handle(use, now));
@@ -71,9 +74,17 @@ public class InAreaStairsPoe2Tests : IDisposable
                 Assert.Empty(session.OpenedChests);
             }
 
-            void Go(int x, int y)
+            void Go(int x, int y, bool approach = true)
             {
-                if (scenario is "ground" or "chest")
+                if (approach && scenario.StartsWith("object", StringComparison.Ordinal))
+                {
+                    var index = exits.ToList().FindIndex(e => (e.GridX, e.GridY) == (x, y));
+                    Assert.True(index >= 0);
+                    // Deliberately stale cursor cell. Resolve the exit from the entity ID.
+                    var click = Convert.FromHexString($"01A5002000C2660400FF08{session.ExitId(index):X8}0000000100000001");
+                    Assert.NotEmpty(session.Handle(click, now));
+                }
+                else if (scenario is "ground" or "chest")
                 {
                     var here = session.Walk.Cell(now);
                     session.Handle(Convert.FromHexString($"01A500200029090400FF00{x - here.X:X8}{y - here.Y:X8}"), now);
@@ -89,17 +100,40 @@ public class InAreaStairsPoe2Tests : IDisposable
             var landing = Assert.Single(session.InAreaTaken).To;
             Assert.Equal(landing, session.Walk.Cell(now));
             Assert.True(Walkable(landing.X, landing.Y));
-            if (scenario == "blocked")
+            if (scenario is "blocked" or "object-blocked")
                 Assert.Equal(1, Math.Max(Math.Abs(target.X - landing.X), Math.Abs(target.Y - landing.Y)));
             else Assert.Equal(target, landing);
 
-            Go(landing.X - 14, landing.Y);
+            Go(landing.X - 14, landing.Y, approach: false);
             Assert.Single(session.InAreaTaken);
-            Go(landing.X, landing.Y);
+            Go(target.X, target.Y);
             Assert.Equal(2, session.InAreaTaken.Count);
             Assert.Equal(start, session.InAreaTaken[1].To);
             Assert.Equal(start, session.Walk.Cell(now));
         }
+    }
+
+    [Fact]
+    public void An_unreachable_partner_never_places_the_player_on_blocked_terrain()
+    {
+        var manor = Poe2Areas.ById("G1_15")!;
+        var exits = Poe2Areas.Exits(manor, [
+            new(Animate, "g.ao", "a/down.arm", 200, 200, 0),
+            new(Animate, "g.ao", "a/up.arm", 400, 400, 0),
+        ], [], new Dictionary<string, int>(), new Dictionary<string, string>
+        {
+            ["a/down.arm"] = "A1", ["a/up.arm"] = "A1"
+        });
+        Assert.Equal(2, exits.Count);
+        var session = new InstanceSessionPoe2(new(180, 200, 100), area: manor, exits: exits,
+            walkable: (x, y) => x < 300);
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), -InstanceSessionPoe2.ArrivalSeconds);
+        session.Tick(0);
+        session.Walk.WalkTo(200, 200, 0);
+        for (int tick = 1; tick <= 125; tick++) session.Tick(tick * 0.02);
+        Assert.Equal((200, 200), session.Walk.Cell(2.5));
+        Assert.Empty(session.InAreaTaken);
+        Assert.Null(session.LeavingTo);
     }
 
     [Fact]

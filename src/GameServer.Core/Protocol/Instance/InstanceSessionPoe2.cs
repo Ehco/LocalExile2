@@ -444,6 +444,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceFlasksPoe2.ReadUseFlaskSlot(message) is uint slot)
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
                 ? UseFlask(new(_flasks.InventoryId, inSlot.Id), now) : [];
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stairUse && UseOnStair(stairUse, now) is { } stairs) return stairs;
         // An in-area lift (Ogham Manor's): a click walks up and rides it.
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } liftUse && UseOnLift(liftUse, now) is { } lift) return lift;
         // A chest or a breakable (wave 68): a click opens it, an attack breaks a breakable.
@@ -1015,7 +1016,12 @@ public sealed partial class InstanceSessionPoe2
         var near = _exits.Where((e, i) => e.Lift is null && Math.Abs(_exitTriggers[i].X - x) <= ExitReach && Math.Abs(_exitTriggers[i].Y - y) <= ExitReach).FirstOrDefault();
         if (near is null) { _awayFromExits = true; return null; }
         if (!_awayFromExits) return null;
-        if (near.InAreaTarget is { } inArea) return TakeInAreaTransition(inArea, now);   // wave 86: stairs within the area
+        if (near.InAreaTarget is { } inArea)
+        {
+            var landing = LandingCell(inArea);
+            if (_walkable is not null && !_walkable(landing.X, landing.Y)) return null;
+            return TakeInAreaTransition(inArea, now);
+        }
         if (CampLocked && near.DestinationHash16 == Poe2Areas.ById("G1_town")!.Hash) return null;
         if (HubLocked(near.DestinationHash16)) return null;
         (LeavingBy, LeavingTo) = (near, near.DestinationHash16);

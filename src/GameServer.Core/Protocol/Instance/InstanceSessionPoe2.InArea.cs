@@ -15,14 +15,35 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly List<((int X, int Y), (int X, int Y))> _inAreaTaken = [];
 
+    // Use the server's exit position. An object click is a single walk, never a remote teleport.
+    // ExitTick handles proximity and rearming exactly as for walking onto the same stair.
+    private IReadOnlyList<byte[]>? UseOnStair(UseSkillPoe2 use, double now)
+    {
+        if (use.SkillId is not (InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill)
+            || use.TargetId is not uint target) return null;
+        long i = (long)target - ExitId(0);
+        if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: null, InAreaTarget: not null } stair)
+            return null;
+        if (LeavingTo is not null) return [];
+        var goal = ExitTrigger(stair);
+        var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true);
+        _clickHeld = false;
+        return orders;
+    }
+
+    private (int X, int Y) LandingCell((int X, int Y) target)
+    {
+        var partner = _exits.FirstOrDefault(e => e.GridX == target.X && e.GridY == target.Y);
+        return partner is null ? target : ExitTrigger(partner);
+    }
+
     // Takes an in-area transition to `target` (the partner's cell): the player at the partner's trigger cell (its own
     // cell, or the nearest walkable one), its actions ended.
     private byte[] TakeInAreaTransition((int X, int Y) target, double now)
     {
         var from = Walk.Cell(now);
         EndActionsForTeleport(now);
-        var partner = _exits.FirstOrDefault(e => e.GridX == target.X && e.GridY == target.Y);
-        var (x, y) = partner is null ? target : ExitTrigger(partner);
+        var (x, y) = LandingCell(target);
         Walk.Place(x, y, now);
         _awayFromExits = false;
         _inAreaTaken.Add((from, (x, y)));
@@ -40,5 +61,6 @@ public sealed partial class InstanceSessionPoe2
         CancelPortalWalk(now);
         EndRollForSprint(now);
         (_approach, _held) = (null, null);
+        (_clickPath, _clickHeld) = (null, false);
     }
 }
