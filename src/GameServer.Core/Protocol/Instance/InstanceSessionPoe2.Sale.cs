@@ -38,9 +38,11 @@ public sealed partial class InstanceSessionPoe2
         [.. (_saleMine?.Items ?? []).Select(e => Poe2Shops.Disenchant(e.Item)).Where(d => d.ShardId is not null && d.Count > 0)
             .GroupBy(d => d.ShardId!).Where(g => _itemTypes.ContainsKey(g.Key)).Select(g => (_itemTypes[g.Key], g.Sum(d => d.Count)))];
 
+    // Direct offers, dragging an item to the grid and accepting the trade must all preserve unknown sockets.
     private bool CanSell(Item item, Poe2Items.ItemType type) =>
-        _saleDisenchant ? Poe2Shops.Disenchant(item) is { ShardId: { } id, Count: > 0 } && _itemTypes.ContainsKey(id)
-            : SellPrice(item, type) > 0;
+        !item.HasUnresolvedSocket && (_saleDisenchant
+            ? Poe2Shops.Disenchant(item) is { ShardId: { } id, Count: > 0 } && _itemTypes.ContainsKey(id)
+            : SellPrice(item, type) > 0);
 
     // Each sale's offers get new inventory ids (a sale after an accepted one in the same window is a new trade).
     private uint _saleCount;
@@ -82,7 +84,7 @@ public sealed partial class InstanceSessionPoe2
         Poe2Inventory? from = fromInventory == _mainInventory.InventoryId ? _mainInventory : fromInventory == _cursor.InventoryId ? _cursor : null;
         if (from?.Find(itemId) is not { } entry || mine.FreeCell(entry.Width, entry.Height) is null) return [];
         var type = _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash);
-        if (type is null || entry.Item.HasUnresolvedSocket || !CanSell(entry.Item, type)) return [];
+        if (type is null || !CanSell(entry.Item, type)) return [];
         var removed = from.Remove(itemId)!;
         var added = mine.Restore(entry.Item, entry.Width, entry.Height, x, y) ?? mine.Add(entry.Item, entry.Width, entry.Height, 1)!;
         ItemsChanged();
