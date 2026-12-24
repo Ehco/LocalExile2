@@ -378,7 +378,11 @@ public class BossesAct1Poe2Tests
         Damage(session, 1, 1000, 8.1);
         Assert.Equal(11000, session.MonsterLife(1));
 
-        DieAndResurrect(session, 9);
+        var back = DieAndResurrect(session, 9);
+        Assert.Single(back, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1002)));
+        Assert.Single(back, m => Creates(m, 0x1001));                      // his object again, where he started
+        Assert.Equal((205, 200), session.MonsterCell(0, 9.01));
+        Assert.False(session.IsDormant(0));
         Assert.False(session.BossFighting(0));
         Assert.True(session.IsDormant(1));
         Assert.Equal(9000, session.MonsterLife(0));
@@ -408,11 +412,14 @@ public class BossesAct1Poe2Tests
     }
 
     // The player killed outright, then Resurrect at Checkpoint.
-    static void DieAndResurrect(InstanceSessionPoe2 session, double now)
+    static bool Creates(byte[] m, uint id) => m.Length > 6 && m[..6].SequenceEqual(InstanceProtocolPoe2.CreateObject(id, 0, [])[..6]);
+
+    static List<byte[]> DieAndResurrect(InstanceSessionPoe2 session, double now)
     {
         typeof(InstanceSessionPoe2).GetField("_playerLife", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(session, 0);
-        session.Handle(Convert.FromHexString("006C0000"), now);
+        var sent = session.Handle(Convert.FromHexString("006C0000"), now).ToList();
         Assert.True(session.PlayerLife > 0);
+        return sent;
     }
 
     [Fact]
@@ -452,6 +459,28 @@ public class BossesAct1Poe2Tests
         }
     }
 
+    [Fact]
+    public void Leaving_the_arena_for_long_while_the_wolf_lives_puts_Geonor_back()
+    {
+        var reported = new List<string>();
+        var session = GeonorAndWolf(reported.Add);
+        Run(session, 0, 0.3);
+        Damage(session, 0, 8000, 0.4);
+        Run(session, 0.45, 8);
+        Assert.Equal((true, false), (session.IsDormant(0), session.IsDormant(1)));
+
+        session.Walk.Place(400, 200, 8);
+        var back = Run(session, 8.05, 8 + Act1BossScripts.PutridWolfScript.Arena!.ResetAfterSeconds + 2);
+
+        Assert.Single(back, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1002)));
+        Assert.Single(back, m => Creates(m, 0x1001));
+        Assert.Equal((false, true), (session.IsDormant(0), session.IsDormant(1)));
+        Assert.Equal(9000, session.MonsterLife(0));
+        Assert.False(session.BossFighting(0));
+        Assert.Equal((0, 0), (session.BossStateValue(0, "removed"), session.BossStateValue(0, "boss_life_bar")));
+        Assert.Empty(reported);
+    }
+
     // Count Geonor as Place names him, with his wolf kept back.
     static InstanceSessionPoe2 GeonorAndWolf(Action<string>? killed = null)
     {
@@ -480,7 +509,10 @@ public class BossesAct1Poe2Tests
         // A huge hit stops at 33 % (2970); at his next decision he transforms.
         Damage(session, 0, 8000, 0.4);
         Assert.Equal(2970, session.MonsterLife(0));
-        Run(session, 0.45, 4);
+        var turned = Run(session, 0.45, 4);
+        // His object goes (0x2fa, once), so the client has only the wolf to aim at.
+        Assert.Single(turned, m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)));
+        Assert.True(session.IsDormant(0));
         Assert.Equal(1, session.BossPhase(0));
         Assert.Equal(1, session.BossStateValue(0, "removed"));
         Assert.Equal(0, session.BossStateValue(0, "boss_life_bar"));
@@ -488,8 +520,8 @@ public class BossesAct1Poe2Tests
         Assert.False(session.IsDormant(1));
         Assert.Equal((1, 0), (session.BossStateValue(1, "boss_life_bar"), session.BossStateValue(1, "disable_life_bar")));
         Assert.Equal(12000, session.MonsterLife(1));
-        Damage(session, 0, 1000, 4.1);
-        Assert.Equal(2970, session.MonsterLife(0));                        // the hidden Count takes nothing
+        Assert.Empty(Damage(session, 0, 1000, 4.1));                       // the Count is gone: nothing to hit
+        Assert.False(session.BossStateValue(0, "dead") == 1);              // and he did not die
 
         // The wolf's death: its MonsterVarieties kill flag and the quest's.
         // The wolf's Blood Moon at half life (entered once its move in progress is over), then the kill.

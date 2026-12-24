@@ -354,13 +354,14 @@ public class BossBodyMovesPoe2Tests
         session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
         Run(session, 0, 0.3);
         Damage(session, 0, 8000, 0.4);
-        double woke = double.NaN, removed = double.NaN;
+        double woke = double.NaN, removed = double.NaN, gone = double.NaN;
         for (double t = 0.45; t <= 6; t += 0.01)
         {
-            session.Tick(t).ToList();
+            if (session.Tick(t).ToList().Any(m => m.SequenceEqual(InstanceProtocolPoe2.RemoveObject(0x1001)))) gone = t;
             if (double.IsNaN(woke) && !session.IsDormant(1)) woke = t;
             if (double.IsNaN(removed) && session.BossStateValue(0, "removed") == 1) removed = t;
         }
         Assert.InRange(removed - woke, 3.43, 3.46);
+        Assert.Equal(removed, gone);    // his object goes at the same moment, not before his clip has played
     }
 }
