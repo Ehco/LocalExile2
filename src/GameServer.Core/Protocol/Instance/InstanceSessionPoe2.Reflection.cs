@@ -28,6 +28,9 @@ public sealed partial class InstanceSessionPoe2
         public double DecideAt = now + MinionRiseSeconds;
         public int NextSkill;
         public bool Spinning, HasMirrorClips;
+        // The Cyclone it channels: the skill, when the channel may end, and the mana under a point it still owes.
+        public uint SpinSkill;
+        public double SpinUntil, SpinOwed;
         public IReadOnlyList<GrantedSkillPoe2> Skills = [];
     }
 
@@ -109,18 +112,16 @@ public sealed partial class InstanceSessionPoe2
         var walk = copy.Walk;
         if (walk.Tick(now) is { } arrived) yield return SendWalk(copy.Id, walk, arrived, now);
         if (now < copy.DecideAt) yield break;
-        // Finish even if the last target died, mana ran out or the copy is about to walk.
-        if (copy.Spinning)
-        {
-            copy.Spinning = false;
-            yield return InstanceSkillsPoe2.FinishChannel(copy.Id);
-        }
+        // A stroke of a channel follows the last one, not the frame that finds it over, as a held repeat of the owner's does.
+        double stroke = now - copy.DecideAt <= HeldCatchUp ? copy.DecideAt : now;
         copy.DecideAt = now + MinionDecisionSeconds;
         var at = walk.Cell(now);
         var player = Walk.Cell(now);
         var skills = ReflectionSkills(now);
         if (!skills.SequenceEqual(copy.Skills))
         {
+            // The records it channels with are replaced: the channel ends first.
+            if (copy.Spinning) yield return FinishSpin(copy);
             var removed = copy.Skills.Select(s => s.Id).Except(skills.Select(s => s.Id)).ToList();
             copy.Skills = skills;
             yield return InstanceGemsPoe2.ActorSkills(copy.Id, skills, removed);
@@ -135,6 +136,16 @@ public sealed partial class InstanceSessionPoe2
                 double distance = Distance(at, cell);
                 if (distance <= nearest && Distance(player, cell) <= MinionChase) (best, nearest) = (i, distance);
             }
+        if (copy.Spinning)
+        {
+            if (NextStroke(copy, best, nearest, at, stroke, now) is { } paid)
+            {
+                foreach (var msg in paid) yield return msg;
+                yield break;
+            }
+            // Finish even if the last target died, mana ran out or the copy is about to walk.
+            yield return FinishSpin(copy);
+        }
         var goal = best < 0 ? player : MonsterCell(best, now);
         double stop = MinionFollow;
         if (best >= 0)
@@ -147,19 +158,16 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (walk.Walking && walk.Stop(now) is { } hold) yield return SendWalk(copy.Id, walk, hold, now);
                 copy.NextSkill = (copy.NextSkill + 1) % skills.Count;
-                if (!SpendMana(skill.Id, out var spent)) yield break;
                 var cast = CastOf(skill, GemOf(skill.Id)!.Value.Gem.Effect.Id, 0x400, MonsterId(best),
                     (goal.X - at.X, goal.Y - at.Y), now, false, null, at);
-                copy.Spinning = cast.Effect?.Id == "CyclonePlayer";
+                bool spins = cast.Effect?.Id == "CyclonePlayer";
+                copy.SpinOwed = 0;
+                if (!(spins ? SpendStroke(cast, ref copy.SpinOwed, out var spent) : SpendMana(skill.Id, out spent))) yield break;
+                (copy.Spinning, copy.SpinSkill, copy.SpinUntil) = (spins, skill.Id, now + MinimumChannelSeconds(cast));
                 copy.DecideAt = now + Math.Max(0.1, cast.Seconds);
                 yield return InstanceSkillsPoe2.ActionStarted(copy.Id, at.X, at.Y, goal.X, goal.Y, skill.Id, 0x400, MonsterId(best));
                 foreach (var msg in spent) yield return msg;
-                var contacts = ReflectionContacts(cast, now);
-                for (int k = 0; k < contacts.Length; k++)
-                {
-                    int hit = k;
-                    Schedule(contacts[k], t => ReflectionHit(copy, best, cast, hit, t));
-                }
+                ScheduleReflectionHits(copy, best, cast, now);
                 yield break;
             }
         }
@@ -170,6 +178,44 @@ public sealed partial class InstanceSessionPoe2
         }
         var next = _walkable is null ? goal : GridPath.Next(_walkable, at, goal, stop, body: 1);
         if (walk.Go(next, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(copy.Id, walk, order, now);
+    }
+
+    // minimum_channel_time_ms (the client's 0x1427f8fc0 on build 27491293): this share of the weapon's attack time over the
+    // attack speed, the gem's own included, so of one stroke (Cyclone 230: 2.3 strokes).
+    private static double MinimumChannelSeconds(SkillCastPoe2 cast) =>
+        cast.Stat("channel_start_lock_cancelling_of_attack_time_%") / 100.0 * cast.Seconds;
+
+    private static byte[] FinishSpin(Reflection copy)
+    {
+        copy.Spinning = false;
+        return InstanceSkillsPoe2.FinishChannel(copy.Id);
+    }
+
+    // The copy's channel goes on, without a new start, for another stroke: its mana, and the hit on the monster it reaches.
+    // Null when the channel ends. It lasts at least the client's minimum, target or not. How long the game's own Reflection
+    // channels is not known; ours goes on while a target is in reach, and once the minimum is over gives way to its other
+    // attacks. A whole stroke always plays: it is paid for.
+    private IReadOnlyList<byte[]>? NextStroke(Reflection copy, int best, double nearest, (int X, int Y) at, double start, double now)
+    {
+        var skill = copy.Skills.First(s => s.Id == copy.SpinSkill);
+        var goal = best < 0 ? at : MonsterCell(best, now);
+        bool reached = best >= 0 && nearest <= AttackPoe2.Of(skill)!.Range && (_walkable is null || GridPath.Clear(_walkable, at, goal));
+        if (start >= copy.SpinUntil && !(reached && copy.Skills.Count == 1)) return null;
+        var cast = CastOf(skill, "CyclonePlayer", 0x400, reached ? MonsterId(best) : null, (goal.X - at.X, goal.Y - at.Y), now, true, null, at);
+        if (!SpendStroke(cast, ref copy.SpinOwed, out var spent)) return null;
+        copy.DecideAt = start + Math.Max(0.1, cast.Seconds);
+        if (reached) ScheduleReflectionHits(copy, best, cast, start);
+        return spent;
+    }
+
+    private void ScheduleReflectionHits(Reflection copy, int monster, SkillCastPoe2 cast, double start)
+    {
+        var contacts = ReflectionContacts(cast, start);
+        for (int k = 0; k < contacts.Length; k++)
+        {
+            int hit = k;
+            Schedule(contacts[k], t => ReflectionHit(copy, monster, cast, hit, t));
+        }
     }
 
     // When each hit of the copied attack lands: as the owner's own strike or slam (BeginSkillAttack), at the

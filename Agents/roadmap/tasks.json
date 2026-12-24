@@ -825,8 +825,8 @@
     "test": "ReflectionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "The 1.0 client's own data (Steam build 27491293) gives Cyclone a minimum channel time of 230% of the attack time, 2.3 strokes, and a mana cost by the minute that keeps a stroke's cost the same at any attack speed. The copy now keeps one channel while a target is in reach, ends it with the first stroke after the minimum once the target is lost, and at once when it is dismissed. ReflectionPoe2Tests plays it millisecond by millisecond and compares every start, payment, hit and finish for a target that stays, dies, leaves, goes out of reach or behind a wall, a weapon swap, a recast, a second attack and an owner out of mana. gems.py exports the cost, which was missing, so the player's own Cyclone is charged too. How long the game's own Reflection channels on a target that stays is not known and needs a capture; PORTING-POE2.md says which. No live client was run."
   },
   {
     "id": "SKILL-03",

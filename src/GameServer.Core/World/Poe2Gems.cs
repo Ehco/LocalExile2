@@ -55,6 +55,11 @@ public sealed class Poe2Gems
         /// active (Skeletal Warrior 60 per minion past the free ones, Herald of Ash 30); 0 for a skill that reserves none.</summary>
         public int Reservation => Spirit;
 
+        /// <summary>The mana a minute of the skill costs (gems.py "manaPerMinute", CostTypes ManaPerMinute: 34 skills, mostly
+        /// channels), beside <see cref="Mana"/> a use; 0 without, and with a gems.json older than the value. Only Cyclone's is
+        /// charged.</summary>
+        public int ManaPerMinute { get; init; }
+
         /// <summary>A spell's (or a warcry's secondary) base damage at this level, the two BaseResolvedValues of its
         /// minimum / maximum base damage stats (gems.py "baseDamage": Detonate Dead 19–28 at level 1); 0 without.</summary>
         public int BaseMinimum { get; init; }
@@ -310,6 +315,7 @@ public sealed class Poe2Gems
         BaseMinimum = c.TryGetProperty("baseDamage", out var bd) && bd.ValueKind == JsonValueKind.Array && bd.GetArrayLength() >= 2 ? bd[0].GetInt32() : 0,
         BaseMaximum = c.TryGetProperty("baseDamage", out var bx) && bx.ValueKind == JsonValueKind.Array && bx.GetArrayLength() >= 2 ? bx[1].GetInt32() : 0,
         Stats = IntMap(c, "stats"),
+        ManaPerMinute = Int(c, "manaPerMinute"),
     };
 
     // [multiplier, radius] (wave 30), then (K2) projectiles, pierce, chains, stun, flags when gems.json has them.

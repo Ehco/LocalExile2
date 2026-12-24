@@ -52,14 +52,16 @@ public sealed partial class InstanceSessionPoe2
 
     // A gem skill's mana cost (gems.json "mana", the level's CostAmounts) off the player's mana: false, and no use, when
     // there is not enough; the new mana (0x1cf on the mana pool) when there was a cost.
-    private bool SpendMana(uint skillId, out byte[][] sent)
+    private bool SpendMana(uint skillId, out byte[][] sent) => SpendMana(skillId, GemCombat(skillId)?.Mana ?? 0, out sent);
+
+    private bool SpendMana(uint skillId, int cost, out byte[][] sent)
     {
         sent = [];
-        if (GemCombat(skillId) is not { Mana: > 0 } combat) return true;
-        if (_playerMana < combat.Mana) return false;
-        _playerMana -= combat.Mana;
-        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + combat.Mana,
-            after = _playerMana, maximum = _maximumMana, cost = combat.Mana }, skillId);
+        if (cost <= 0) return true;
+        if (_playerMana < cost) return false;
+        _playerMana -= cost;
+        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
+            after = _playerMana, maximum = _maximumMana, cost }, skillId);
         sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
         return true;
     }

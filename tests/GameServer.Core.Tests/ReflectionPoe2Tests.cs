@@ -42,9 +42,11 @@ public class ReflectionPoe2Tests : IDisposable
     static readonly string[] CycloneTypes = ["Attack", "Melee", "Area", "Movement", "Channel", "UsableWhileMoving"];
     static readonly Poe2Gems.Gem Cyclone = new("Metadata/Items/Gems/SkillGemCyclone", 5360, "Cyclone", 1234567,
         1196, 1182, 4, Poe2Gems.SkillKind, 15, 50, 50, 0, new(9490, "CyclonePlayer", 1234568, "cyclone", "Cyclone",
-            CastMs: 1000, Types: CycloneTypes),
-        [new(14, 20740, [26475], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], Mana: 3, AttackSpeed: 230)),
-         new(19, 20745, [26480], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], Mana: 5, AttackSpeed: 230))],
+            CastMs: 1000, Types: CycloneTypes, Sets: [new("CyclonePlayer",
+                ["is_area_damage", "attack_speed_modifiers_apply_to_over_time_cost", "channel_start_lock_cancelling_scales_with_attack_speed"],
+                new Dictionary<string, int> { ["channel_start_lock_cancelling_of_attack_time_%"] = 230 })]),
+        [new(14, 20740, [26475], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], AttackSpeed: 230) { ManaPerMinute = 1817 }),
+         new(19, 20745, [26480], new(0, 0, [new(0, 24, Flags: Poe2Gems.HitFlags.Area)], AttackSpeed: 230) { ManaPerMinute = 2737 })],
         SkillTypes: CycloneTypes, Weapons: [3, 8]);
 
     // A strike and a two-hit attack with the clips of Engage (one contact) and Bloodied Blade (two), and Cyclone's: the
@@ -97,7 +99,8 @@ public class ReflectionPoe2Tests : IDisposable
     public void Dispose() => Poe2Uniques.Current = _previous;
 
     static InstanceSessionPoe2 Enter(bool unique = true, bool attack = true, bool cyclone = false, Poe2Gems.Gem? copied = null,
-        int targetX = 214, uint mana = 40)
+        int targetX = 214, uint mana = 40, int life = 1000, Poe2Gems? table = null, int[]? gems = null,
+        Func<int, int, bool>? walkable = null)
     {
         var sword = new SavedItem(3, 0, 0, Blade.Hash, 1, ItemLevel: 90);
         if (unique) sword = sword with
@@ -106,13 +109,13 @@ public class ReflectionPoe2Tests : IDisposable
             Mods = [new(50460, [5]), new(8337, [150])],
         };
         var gem = copied ?? (cyclone ? Cyclone : Perforate);
-        var table = new Poe2Gems([Reflection, gem], []);
-        int[] gems = attack ? [Poe2Gems.Encode(gem.Row, 14, 0)] : [];
+        table ??= new Poe2Gems([Reflection, gem], []);
+        gems ??= attack ? [Poe2Gems.Encode(gem.Row, 14, 0)] : [];
         var player = new PlayerObjectPoe2(200, 200, 58, Mana: mana, ClassRow: 1, Skills: InstanceGemsPoe2.Skills(table, gems));
         var target = new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
-            new MonsterObjectPoe2(targetX, 200, 1000, MonsterObjectPoe2.BaseComponents));
+            new MonsterObjectPoe2(targetX, 200, (uint)life, MonsterObjectPoe2.BaseComponents));
         var session = new InstanceSessionPoe2(player, monsters: [target], random: new Random(1), gems: gems, gemTable: table,
-            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant]);
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Blade.Id] = Blade }, items: [sword], skillSlots: [(int)Grant], walkable: walkable);
         if (copied is not null) session.PlayerClips = SwordClips;
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
@@ -275,7 +278,7 @@ public class ReflectionPoe2Tests : IDisposable
     [Theory]
     [InlineData("strike", 27, 720, new[] { 561 })]
     [InlineData("two hits", 27, 880, new[] { 298, 799 })]
-    [InlineData("cyclone", 5, 240, new[] { 122 })]
+    [InlineData("cyclone", 11, 240, new[] { 122 })]
     public void Each_hit_of_the_copy_lands_at_the_contact_of_the_owners_own_attack_for_one_payment(string attack, int cost, int swing, int[] at)
     {
         var gem = attack switch { "strike" => OneHit, "two hits" => TwoHits, _ => Cyclone };
@@ -354,11 +357,11 @@ public class ReflectionPoe2Tests : IDisposable
         var session = Enter(cyclone: true);
         int mana = session.PlayerMana;
         var start = session.Handle(UseAttack, 0);
-        Assert.Equal(mana - 5, session.PlayerMana); // Level 14 + 5 from Echo.
+        Assert.Equal(mana - 11, session.PlayerMana); // Level 14 + 5 from Echo: 2737 mana a minute for 242 ms.
         var otherKey = session.Handle(Convert.FromHexString($"01AD00{Grant:X8}00"), 0.1);
         var repeat = session.Tick(0.35);
         Assert.Equal(AttackId, session.HeldSkillId);
-        Assert.True(session.PlayerMana < mana - 5);
+        Assert.True(session.PlayerMana < mana - 11);
         var held = start.Concat(otherKey).Concat(repeat);
         Assert.Single(held, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, session.PlayerId));
         Assert.DoesNotContain(held, m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, session.PlayerId));
@@ -369,20 +372,201 @@ public class ReflectionPoe2Tests : IDisposable
         Assert.DoesNotContain(after, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, session.PlayerId));
     }
 
-    [Fact]
-    public void Reflection_finishes_its_own_Cyclone_at_the_end_of_the_swing_without_player_input()
+    // What a copy (or the player) does from one millisecond to another after SwingAt, every <step> ms: its action starts and
+    // channel finishes, its hits, and the mana paid.
+    static string Play(InstanceSessionPoe2 session, uint actor, int from, int to, int step = 1, double start = SwingAt)
     {
-        var session = Enter(cyclone: true);
+        var log = new List<string>();
+        for (int ms = from; ms <= to; ms += step)
+        {
+            int mana = session.PlayerMana;
+            var sent = session.Tick(start + ms / 1000.0);
+            foreach (var m in sent)
+                if (IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor)) log.Add($"{ms} finish");
+                else if (IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor)) log.Add($"{ms} start");
+                else if (IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor)) log.Add($"{ms} hit");
+            if (session.PlayerMana < mana) log.Add($"{ms} pay {mana - session.PlayerMana}");
+        }
+        return string.Join(", ", log);
+    }
+
+    // The 800 ms sword at +230% makes a stroke of 242.4 ms, which costs 2737 / 60 * 0.2424 = 11.06 mana and strikes at its
+    // middle. 230% of a stroke's time, 557.6 ms, is the least a channel lasts: its third stroke is the first that may be its last.
+    [Fact]
+    public void The_copys_Cyclone_is_one_channel_paid_and_striking_every_stroke_while_its_target_stays()
+    {
+        var session = Enter(cyclone: true, life: 100_000);
         uint actor = Summon(session);
-        var start = session.Tick(1.85);
-        Assert.Single(start, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
-        // The 800 ms sword at +230% speed finishes in about 242 ms. Contact is halfway through.
-        var contact = session.Tick(2.00);
-        Assert.Contains(contact, m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
-        Assert.DoesNotContain(start.Concat(contact), m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor));
-        var end = session.Tick(2.11).Concat(session.Tick(2.20));
-        AssertSingleFinish(end, actor);
-        Assert.DoesNotContain(end, m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, session.PlayerId));
+        Assert.Equal("0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11, 849 hit, 970 pay 11, 1091 hit, 1213 pay 11",
+            Play(session, actor, 0, 1300));
+    }
+
+    [Theory]
+    [InlineData("dead", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("gone", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("out of reach", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("behind the wall", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11", "485 pay 11, 728 finish")]
+    [InlineData("dead", 800, "0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11", "970 finish")]
+    [InlineData("gone", 800, "0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit, 728 pay 11", "970 finish")]
+    public void The_copys_Cyclone_ends_with_the_stroke_after_its_target_is_lost_but_not_before_its_minimum(string how, int at, string before, string after)
+    {
+        // A wall south of the line between the copy at 209, 200 and its target.
+        var session = Enter(cyclone: true, life: 100_000, walkable: (x, y) => x != 212 || y is < 201 or > 206);
+        uint actor = Summon(session);
+        Assert.Equal(before, Play(session, actor, 0, at));
+        double now = SwingAt + at / 1000.0;
+        if (how == "dead") Assert.NotEmpty(session.DamageMonsterQuietly(0, 200_000, now).ToList());
+        else session.MonsterWalkOf(0).Place(how switch { "gone" => (260, 200), "out of reach" => (235, 200), _ => (214, 204) }, now);
+        int life = session.MonsterLife(0);
+        // It walks to a target it still sees and starts again there.
+        Assert.Equal(after, Play(session, actor, at + 1, how is "dead" or "gone" ? 2000 : 760));
+        Assert.Equal(life, session.MonsterLife(0));
+    }
+
+    [Theory]
+    [InlineData("swap", 100, "0 start, 0 pay 11")]
+    [InlineData("swap", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11")]
+    [InlineData("recast", 300, "0 start, 0 pay 11, 122 hit, 243 pay 11")]
+    public void Dismissing_the_copy_finishes_its_Cyclone_once_and_nothing_more_is_paid_or_struck(string how, int at, string before)
+    {
+        var session = Enter(cyclone: true, life: 100_000);
+        uint actor = Summon(session);
+        double now = SwingAt + at / 1000.0;
+        // The second cast takes a second and its copy replaces this one.
+        if (how == "recast") session.Handle(Cast, now - 0.9995);
+        Assert.Equal(before, Play(session, actor, 0, at));
+        int life = session.MonsterLife(0), mana = session.PlayerMana;
+        var dismissed = how == "swap" ? session.Handle(Swap, now) : session.Tick(now + 0.001);
+        AssertSingleFinish(dismissed, actor);
+        Assert.NotEqual(actor, session.ReflectionId);
+        // The next copy rises before it acts: 0.81 s with its entrance on 1.0, less on 0.5.5.
+        Assert.Equal("", Play(session, actor, at + 2, at + (int)(1000 * InstanceSessionPoe2.MinionRiseSeconds) - 5));
+        Assert.Equal(life, session.MonsterLife(0));
+        Assert.True(session.PlayerMana >= mana);
+    }
+
+    [Fact]
+    public void A_copy_with_another_attack_ends_its_Cyclone_after_the_minimum_and_uses_that()
+    {
+        var session = Enter(life: 100_000, table: new([Reflection, Cyclone, Perforate], []),
+            gems: [Poe2Gems.Encode(Cyclone.Row, 14, 0), Poe2Gems.Encode(Perforate.Row, 14, 1)]);
+        uint actor = Summon(session);
+        Assert.Equal("0 start, 0 pay 11, 122 hit, 243 pay 11, 364 hit, 485 pay 11, 607 hit", Play(session, actor, 0, 727));
+        var sent = session.Tick(SwingAt + 0.728);
+        AssertSingleFinish(sent, actor);
+        var next = Assert.Single(sent, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(actor, 209, 200, 214, 200, AttackId + 1, 0x400, session.MonsterId(0)), next);
+        Assert.True(sent.ToList().FindIndex(m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor)) < sent.ToList().IndexOf(next));
+    }
+
+    static Poe2Gems.Gem WithManaPerMinute(int mana) =>
+        Cyclone with { Levels = [.. Cyclone.Levels.Select(l => l with { Combat = l.Combat! with { ManaPerMinute = mana } })] };
+
+    [Fact]
+    public void The_copys_Cyclone_ends_when_the_owner_cannot_pay_its_next_stroke()
+    {
+        // 26.3 mana a stroke of the character's 64: two of them.
+        var session = Enter(life: 100_000, copied: WithManaPerMinute(6500));
+        uint actor = Summon(session);
+        Assert.Equal("0 start, 0 pay 26, 122 hit, 243 pay 26, 364 hit, 485 finish", Play(session, actor, 0, 1300));
+    }
+
+    // Frames of 33 ms find each stroke over late: the next one still starts where it ended. After a longer gap it starts
+    // when it is found.
+    [Fact]
+    public void The_copys_strokes_keep_their_rate_between_frames()
+    {
+        var session = Enter(cyclone: true, life: 100_000);
+        uint actor = Summon(session);
+        Assert.Equal("0 start, 0 pay 11, 132 hit, 264 pay 11, 396 hit, 495 pay 11, 627 hit, 759 pay 11, 858 hit", Play(session, actor, 0, 930, step: 33));
+        // The fourth stroke ends at 969.7: found at 1100, the next one strikes 121.2 ms later.
+        Assert.Equal("1100 pay 11, 1222 hit", Play(session, actor, 1100, 1300));
+    }
+
+    static readonly Poe2Supports.Support RapidAttacks = new(4127, "Rapid Attacks I", "RapidAttacksIPlayer", 1, 1, ["Attack"], [], [], false, false,
+        [new(1, 100, new Dictionary<string, int> { ["attack_speed_+%"] = 15 })]);
+    static readonly Poe2Supports.Support Efficiency = new(4037, "Efficiency I", "EfficiencyIPlayer", 1, 1, [], [], [], false, false,
+        [new(1, 100, new Dictionary<string, int> { ["support_inspiration_cost_+%_final"] = -30 })]);
+
+    // Cyclone (or a variant of it) at level 14 in the first slot with this support in its first socket.
+    static InstanceSessionPoe2 EnterSupported(Poe2Gems.Gem gem, Poe2Supports.Support data)
+    {
+        var support = new Poe2Gems.Gem("Metadata/Items/Gems/SupportGem", data.Row, data.Name, 7000, 227, 327, 1, Poe2Gems.SupportKind, 1, 100, 0, 0,
+            new(627, data.Effect, 4127, null, null), [new(1, 23127, [29127], new(0, 0, [new(0, 0)]))], GemType: 1);
+        return Enter(life: 100_000, gems: [Poe2Gems.Encode(gem.Row, 14, 0), Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)],
+            table: Poe2Gems.WithSupports(new([Reflection, gem, support], []), new([data], [new(gem.Row, gem.Effect.Id, CycloneTypes, [], false)])));
+    }
+
+    // 15% faster strokes (+279% as the client's whole percent) take 211.1 ms and the cost a minute rises by the same 15%:
+    // 11.07 mana. Without the skill's flag the cost a minute stays: 9.6. Efficiency takes 30% off: 7.7.
+    [Theory]
+    [InlineData("speed", true, "0 start, 0 pay 11, 106 hit, 212 pay 11")]
+    [InlineData("speed", false, "0 start, 0 pay 9, 106 hit, 212 pay 10")]
+    [InlineData("efficiency", true, "0 start, 0 pay 7, 122 hit, 243 pay 8")]
+    public void A_stroke_costs_the_same_at_any_attack_speed_and_less_with_a_cost_support(string with, bool scales, string expected)
+    {
+        var set = Cyclone.Effect.Sets![0];
+        var flags = set.Flags.Where(f => scales || f != "attack_speed_modifiers_apply_to_over_time_cost").ToArray();
+        var session = EnterSupported(Cyclone with { Effect = Cyclone.Effect with { Sets = [set with { Flags = flags }] } },
+            with == "speed" ? RapidAttacks : Efficiency);
+        Assert.Equal(expected, Play(session, Summon(session), 0, 243));
+    }
+
+    [Fact]
+    public void Taking_a_support_out_finishes_the_copys_Cyclone_before_its_new_skill_record_and_starts_it_again()
+    {
+        // 7.6 mana a stroke with the support, 10.9 without: the new channel does not owe the old one's fraction.
+        var session = EnterSupported(WithManaPerMinute(2699), Efficiency);
+        uint actor = Summon(session);
+        Assert.Equal("0 start, 0 pay 7, 122 hit", Play(session, actor, 0, 200));
+        uint slot = session.SkillSlots.Single(s => s.Item.TypeHash == Cyclone.Hash).Id;
+        session.Handle(Convert.FromHexString(Poe2Build.Is100 ? $"0038000000003F{slot:X8}0000000000FF0000" : $"0039000000003F{slot:X8}00000000FF0000"), SwingAt + 0.2);
+        var skill = Assert.Single(session.PlayerSkills, s => s.Id == AttackId);
+        Assert.Null(skill.Supports);
+        int mana = session.PlayerMana;
+        var sent = session.Tick(SwingAt + 0.243).ToList();
+        AssertSingleFinish(sent, actor);
+        Assert.Equal(mana - 10, session.PlayerMana);
+        int finish = sent.FindIndex(m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor));
+        int record = sent.FindIndex(m => m.SequenceEqual(InstanceGemsPoe2.ActorSkills(actor, [skill], [])));
+        int start = sent.FindIndex(m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
+        Assert.True(0 <= finish && finish < record && record < start, $"{finish} {record} {start}");
+        Assert.Equal("365 hit, 486 pay 11", Play(session, actor, 244, 500));
+    }
+
+    // 2599 mana a minute is 10.5 a stroke: the half point goes to the next stroke of the same channel, not to the next channel.
+    [Fact]
+    public void The_owners_Cyclone_pays_each_stroke_and_carries_its_fractions_within_the_channel()
+    {
+        var session = Enter(life: 100_000, copied: WithManaPerMinute(2599));
+        int mana = session.PlayerMana;
+        session.Handle(UseAttack, 0);
+        Assert.Equal(mana - 10, session.PlayerMana);
+        Assert.Equal("122 hit, 243 pay 11, 364 hit, 485 pay 10", Play(session, session.PlayerId, 1, 500, start: 0));
+        AssertSingleFinish(session.Handle(ButtonUp, 0.5), session.PlayerId);
+        session.Tick(0.9);
+        mana = session.PlayerMana;
+        session.Handle(UseAttack, 1);
+        Assert.Equal(mana - 10, session.PlayerMana);
+    }
+
+    [Fact]
+    public void The_mana_a_minute_is_read_from_the_gem_table()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """
+                {"skills": [{"id": "Cyclone", "row": 5360, "name": "Cyclone", "hash": 1, "skillGemsRow": 2, "gemEffectsRow": 3, "colour": 4,
+                  "kind": "skill", "minLevel": 15, "strength": 50, "dexterity": 50, "intelligence": 0,
+                  "effect": {"row": 579, "id": "CyclonePlayer", "hash": 4, "activeSkill": "cyclone", "skillName": "Cyclone"},
+                  "levels": [[1, 20441, [25896], {"attackMs": 0, "reach": 0, "hits": [[0, 0]], "manaPerMinute": 438}],
+                             [2, 20442, [25897], {"attackMs": 0, "reach": 0, "hits": [[0, 0]], "mana": 5}]]}], "uncut": []}
+                """);
+            var levels = Poe2Gems.Load(path).FindRow(5360)!.Levels;
+            Assert.Equal([(438, 0), (0, 5)], levels.Select(l => (l.Combat!.ManaPerMinute, l.Combat.Mana)));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]
