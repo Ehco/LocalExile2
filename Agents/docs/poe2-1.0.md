@@ -32,6 +32,24 @@ This release adapts [osmnbtrclk’s PR #8](https://github.com/Ehco/LocalExile2/p
   area travel. The server never runs this helper automatically. Its `--check` mode is read-only.
   A partial upgrade creates a separate `.before-position-upgrade` backup and preserves the first backup.
 
+**Lightning Arrow walk speed (COMBAT-07).** In the 1.0 server simulation, a Ranger walking east
+from (200,200) covered 37 cells in one second with or without a single shot. With identical steering
+and no position reports, all 2,501 paired samples per route matched at 1 ms intervals through 2.5 s.
+`MovingAttacksPoe2Tests` uses an 800 ms synthetic bow and no clip data. Both runs share the cells below.
+The final column gives the projectile spawn, distinct from the archer's cell at release.
+
+| Input | 100 ms | 400 ms | 1 s | Spawn at 400 ms |
+|---|---|---|---|---|
+| East | (204,200) | (215,200) | (237,200) | (218,200) |
+| Turn north at 100 ms | (204,200) | (204,211) | (204,233) | (206,209) |
+| Block x ≥ 211 | (204,200) | (210,200) | (210,200) | (210,200) |
+| Roll at 200 ms | (204,200) | (216,200) | (244,200) | Cancelled |
+
+After the roll, x went from 264 to 301 between 1.5 and 2.5 s in both runs. Repeating the comparison
+with local 1.0 data also gave 10,004 matching cell pairs. The straight shot first appeared at 209 ms
+with the archer at (208,200) and the projectile at (215,200). Release timing depends on the data.
+These samples measure the server estimate for one skill. A live client's speed may differ.
+
 The contributor reported the live Ranger and reward results. Integration checks used simulated sessions
 for the reward, shop, held shots, collision and steering, plus a read-only client layout check.
 Run `python -B scripts/re/poe2/test_patch_position.py` to check the helper against synthetic fixtures.

@@ -1168,7 +1168,7 @@
     "title": "Measure walking speed during mobile attacks",
     "priority": "P1",
     "kind": "Investigation",
-    "evidence": "The 1.0 notes document full walking speed between position reports during a mobile attack. MovingAttacksPoe2Tests exercises turning, wall stops and release position.",
+    "evidence": "The 1.0 server kept full walk speed during a single Lightning Arrow. See the paired cell samples in Agents/docs/poe2-1.0.md and MovingAttacksPoe2Tests.",
     "task": "Compare local movement samples for ordinary walking and a supported mobile attack during wind-up, release and recovery. Identify any skill-specific speed effect and capture the expected path in a timed fixture.",
     "verify": "Report positions and elapsed times for both sequences. Verify the shot leaves from the expected cell, steering respects walls and ordinary speed resumes after release or interruption.",
     "files": [
@@ -1180,8 +1180,8 @@
     "test": "MovingAttacksPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "MovingAttacksPoe2Tests.Lightning_Arrow_tracks_the_same_cells_as_walking_through_release_and_recovery passed all four routes. All 10004 paired positions matched, including a turn, a wall stop and a cancelled shot."
   },
   {
     "id": "COMBAT-08",
