@@ -9489,7 +9489,7 @@ in `scripts/re/poe2` still carry the older addresses.
   `Game_POE2_CHECKPOINT_TRAVEL=0` turns the list, the map and the pick off. The Gateway logs
   `0x352 checkpoint list (wire 0x355)` and `0x98 open ui kind 42 (area map, checkpoint travel)`.
   Guesses: standing at a lit checkpoint as the condition (the client has none); the waypoint as destination 0 once
-  activated; the map opened on every click on a checkpoint; boss checkpoints (the flag) are not placed.
+  activated; the map opened on every click on a checkpoint. The boss flag: "Boss checkpoints" below.
 - **Footprint:** the walk estimate treats the cells within 2 of a checkpoint as blocked. On by default;
   `Game_POE2_CHECKPOINT_BLOCK=0` turns it off.
 - **In-area transitions:** the generated level keeps its rooms' unique tags; each paired transition becomes an exit of
@@ -9513,6 +9513,43 @@ in `scripts/re/poe2` still carry the older addresses.
 5. Walking past Clearfell's first checkpoint (1037, 534) no longer puts the estimate inside it.
 6. Ogham Manor (G1_15, generated): the four stairs drawn; walking into one puts the player at its partner, and the
    client does not try an area change.
+
+### Boss checkpoints (WORLD-04)
+
+Static, on Steam build 27491293 (1.0) and its files; nothing here was seen live.
+
+**Which type it is.** `Metadata/MiscellaneousObjects/Checkpoints/Checkpoint_Endgame_Boss` (MiscObjects row
+`EndgameBossCheckpoint`). Its `.ot` says so: `BaseEvents { server_only = true  set_boss_checkpoint = true }`, and once lit
+its minimap icon is `BossCheckpointActive`. The client's `BossCheckPointTutorial` waits for an object of that type
+(`0x1410c8d00`). Of the 29 `.ot` files named after checkpoints only `CheckpointEndgameBoss_Conquerors` has the key too, by
+extending it.
+The names do not tell: `CheckpointBoss`, `CheckpointBoss_Rustking` and the like extend the ordinary checkpoint, with its
+icon and without the key.
+
+**Where it stands.** In the endgame maps only, whose other checkpoints are `Checkpoint_Endgame` (row `EndgameCheckpoint`).
+183 of the 189 `Map…` areas generate with seed 1: 134 of them place it, 7 of those more than once, 121 of the 145 in a room
+named for the boss. No campaign area does, so the campaign has no boss checkpoint to show. Neither map type was in
+`server-objects.json`, so the maps had no checkpoints at all.
+
+**Built.**
+- `server_objects.py` writes both types (from the two MiscObjects rows) and `"baseEvents": {"bossCheckpoint": true}` for a
+  type whose `.ot` chain has the key. **Run `install_data.py` again to get them**; with an older file the maps stay without
+  checkpoints.
+- `ServerObjectPoe2.IsBossCheckpoint` carries it to the area map's entry (bit 7 of the number's byte in `0x352`, wire
+  `0x355`). Numbers, lighting, travel and Resurrect are the ordinary checkpoints'. Both types have the live-tested
+  checkpoint's components and states, so their creation data has the same layout.
+- A map's lit checkpoints belong to its instance: a return through a portal finds them lit, a new run starts unlit. They are
+  not saved with the character, so a Gateway restart puts them out. Ours; the campaign's are saved as before.
+- Some checkpoints stand on a wide pedestal that is not walkable (`MapSanctuary`'s boss, all of `MapOrnateChambers`: the
+  nearest ground is 10 cells off). Travel and Resurrect looked no further than 8 cells and then took a cell on the pedestal;
+  they now look as far as the activation reach (12).
+
+**Left as they were.** `CheckpointTutorial` (G1_1), `CheckpointBoss_Rustking` (G1_5) and Acts 4 and 5's `CheckpointBoss` are
+still not checkpoints to the server, though their `.ot` extends `Checkpoint`: they do not light. Counting them would move the
+numbers, and an area's lit checkpoints are saved by number.
+
+**To check live** (`Game_POE2_ENDGAME=1`, a map with a boss): both kinds are drawn; walking up lights them, the boss's with
+its own minimap icon; on the area map its node says "Travel to Boss Checkpoint" and the others do not.
 
 ## Wave 107 — the progression rules checked 1:1: experience, death, resurrect, instance memory (2026-11-30)
 

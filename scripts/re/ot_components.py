@@ -76,7 +76,7 @@ def parse(text):
                 elif t == "Animated":
                     top_level_keys(toks[i + 2:j - 1], r["animated"], ("animated_object",))
                 elif t == "BaseEvents":
-                    top_level_keys(toks[i + 2:j - 1], r["base_events"], ("server_only", "serialisation_start_flag"))
+                    top_level_keys(toks[i + 2:j - 1], r["base_events"], ("server_only", "serialisation_start_flag", "set_boss_checkpoint"))
                 elif t == "Actor":  # basic actions (ActionTypes Ids): basic_action = "Emerge"
                     body = toks[i + 2:j - 1]
                     r["basic_actions"] += [body[k + 2].strip("\"'") for k in range(len(body) - 2)
@@ -212,6 +212,7 @@ def merge(type_path, files, otc, first=("Positioned",)):
             "positioned": {k: v for _, f in ch for k, v in (f or {}).get("positioned", {}).items()},
             # BaseEvents' server_only and serialisation_start_flag (later files override): a type with a start flag is
             # sent only to a character with that flag (FarrowTreeOfSoulsSummon: ExpeditionQuestCatacombsUnlocked).
+            # set_boss_checkpoint marks the endgame maps' boss checkpoint (Checkpoint_Endgame_Boss).
             "base_events": {k: v for _, f in ch for k, v in (f or {}).get("base_events", {}).items()},
             "animated_object": next((f["animated"]["animated_object"] for _, f in reversed(ch)
                                      if f and "animated_object" in f.get("animated", {})), None),

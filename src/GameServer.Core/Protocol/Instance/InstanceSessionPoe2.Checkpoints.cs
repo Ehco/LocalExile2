@@ -197,14 +197,17 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The area's travel destinations as the client lists them (0x355): the waypoint once activated (number 0), then each
-    // lit checkpoint by its position among the area's checkpoints + 1 (7 bits). No boss checkpoint is placed yet.
+    // lit checkpoint by its position among the area's checkpoints + 1 (7 bits), a boss checkpoint with its flag.
     private List<InstanceCheckpointsPoe2.Destination> Destinations()
     {
         var list = new List<InstanceCheckpointsPoe2.Destination>();
         if (WaypointIsDestination)
             list.Add(new(InstanceCheckpointsPoe2.WaypointNumber, false, _objects[_waypointObject].GridX, _objects[_waypointObject].GridY));
         foreach (int k in _activatedCheckpoints.Where(k => k < MaxCheckpointNumber).Order())
-            list.Add(new((byte)(k + 1), false, _objects[_checkpoints[k]].GridX, _objects[_checkpoints[k]].GridY));
+        {
+            var c = _objects[_checkpoints[k]];
+            list.Add(new((byte)(k + 1), c.IsBossCheckpoint, c.GridX, c.GridY));
+        }
         return list;
     }
 
@@ -315,7 +318,8 @@ public sealed partial class InstanceSessionPoe2
         _lastCheckpoint < 0 ? (_player.GridX, _player.GridY) : BesideCheckpoint(_lastCheckpoint, (_player.GridX, _player.GridY));
 
     // A cell beside the k-th checkpoint on the side facing `toward` (the area's entry point for a revive, the place left
-    // for a travel): the first walkable cell CheckpointRespawnOffset..+4 cells out, alternating either side.
+    // for a travel): the nearest walkable cell from CheckpointRespawnOffset cells out to the activation reach, alternating
+    // either side. Some stand on a wide pedestal that is not walkable: 10 cells in MapSanctuary and MapOrnateChambers.
     private (int X, int Y) BesideCheckpoint(int k, (int X, int Y) toward) => Beside(_objects[_checkpoints[k]], toward);
 
     // The same beside any server object (the waypoint for a travel to it).
@@ -323,7 +327,7 @@ public sealed partial class InstanceSessionPoe2
     {
         double dx = toward.X - c.GridX, dy = toward.Y - c.GridY, length = Math.Sqrt(dx * dx + dy * dy);
         double start = length > 0 ? Math.Atan2(dy, dx) : 0;
-        for (int r = CheckpointRespawnOffset; r <= CheckpointRespawnOffset + 4; r++)
+        for (int r = CheckpointRespawnOffset; r <= CheckpointActivationReach; r++)
             for (int step = 0; step < 16; step++)
             {
                 // Alternate either side of the direction: 0, +22.5°, −22.5°, +45° ...

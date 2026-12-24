@@ -449,8 +449,8 @@
     "test": "CheckpointTravelPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Checkpoint_Endgame_Boss.ot of Steam build 27491293 has set_boss_checkpoint; 134 of the 183 endgame maps that generate at seed 1 place it, and the list matches the placed checkpoints in all 183. Tests cover a mixed area, the unlit case, map reopen, travel and Resurrect. Windows and Linux suites run; no live client."
   },
   {
     "id": "WORLD-05",

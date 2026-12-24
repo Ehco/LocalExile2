@@ -130,7 +130,8 @@ Each wave's "To check live" in PORTING-POE2.md has the steps; in short:
   skips them although Monster.ot sets `blocking` (`poe2-move-path.js` logs each re-path; the leads are in the section);
   the Gateway's CPU with 20+ chasing monsters.
 - Wave 86: the lit current checkpoint (`Game_POE2_CHECKPOINT_CURRENT=1`); travel on the area map (a click on a lit
-  checkpoint opens it, a node picked sends wire `0x356`); Resurrect after a travel; Ogham Manor's stairs.
+  checkpoint opens it, a node picked sends wire `0x356`); Resurrect after a travel; Ogham Manor's stairs. In an endgame
+  map, the boss's checkpoint: its minimap icon and "Travel to Boss Checkpoint" on the area map.
 - Wave 87: Exit to Character Selection; no "not framed" lines on entering; the sprint option; flasks in town; any
   "client error report"; the passive tree's alternative Choose / Confirm ids.
 - Wave 88: seed-1 traces of the later acts against the generator (`Game_POE2_TOUR`, `lg.ps1 poe2 diff`).

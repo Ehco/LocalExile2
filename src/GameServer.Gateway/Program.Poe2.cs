@@ -273,13 +273,12 @@ partial class Program
                         Console.WriteLine($"[gateway] {remote} weapon set not saved: {error}")),
                     mods: Poe2ModTable.Value,
                     // Lit checkpoints are the character's: this Gateway's copy, else the saved ones (set_checkpoints).
-                    checkpoints: Poe2Checkpoints.GetValueOrDefault(Poe2CheckpointKey(ticket.Character, area, instance))
-                        ?? ticket.Checkpoints?.FirstOrDefault(c => c.Area == area)?.Lit,
+                    checkpoints: Poe2LitCheckpoints(area, Poe2Checkpoints.GetValueOrDefault(Poe2CheckpointKey(ticket.Character, area, instance)), ticket.Checkpoints),
                     onCheckpoints: list =>
                     {
                         Poe2Checkpoints[Poe2CheckpointKey(ticket.Character, area, instance)] = [.. list];
                         Console.WriteLine(Poe2CheckpointLine(remote, area, list));
-                        _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
+                        if (Poe2CheckpointsSaved(area)) _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
                     },
                     stash: ticket.Stash, onStashMove: (items, stash) => inventorySaves.Save(items, stash),
                     stashFolders: ticket.StashFolders, onStashFolders: folders => _ = SavePoe2StashFolders(remote, opening.Ticket, folders),
