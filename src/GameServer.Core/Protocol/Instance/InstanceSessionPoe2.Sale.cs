@@ -154,7 +154,8 @@ public sealed partial class InstanceSessionPoe2
             return [.. given, InstanceNpcsPoe2.TradeClose(0, accepted: true), .. EndDialogue()];
         }
         int total = SaleTotal();
-        _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)total);
+        if (total > uint.MaxValue - _gold) return [];   // leave the offer intact until the entire quote fits
+        _gold += (uint)total;
         // Each item goes to the Buyback list as a quick sale does, at its own part of the total: what the quote drops by
         // when it leaves the offer.
         var bought = new List<SoldItem>();
