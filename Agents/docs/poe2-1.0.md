@@ -316,6 +316,14 @@ in memory, so the debit and map creation cannot survive every process failure as
 If a new map replaces a pending transfer, the Gateway releases the discarded destination with its own ticket.
 The test uses the Auth instance registry to verify that the abandoned instance is empty and can expire.
 
+Generated hub exits and the World panel pin require endgame travel to be enabled for the session
+and use the same access check as `/atlas hub`. A saved waypoint alone cannot unlock the hub.
+`EndgamePoe2Tests` covers loaded quest flags, stale waypoints and the development override.
+It also closes and reopens a temporary SQLite database after a synthetic dialogue. Fresh sessions
+can use both routes only if the dialogue finished and its quest flag was saved.
+QUEST-10 remains open. Verify the earned flag before the first hub entry with the override off, since
+entering the hub can itself add flags that allow return visits. Then check access after reconnecting.
+
 ## Before a playable release
 
 1. Complete the live Clearfell route on the target build, including camp exits in both directions and reconnect.
