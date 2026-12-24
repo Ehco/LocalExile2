@@ -983,8 +983,8 @@
     "test": "MinionsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · MinionsPoe2TestsSupports passed in the offline Core suite: the same species from a supported and an unsupported skill, summoned three times, differ only by their own supports in life, damage dealt and damage taken (Feeding Frenzy, Meat Shield, Loyalty), with no compounding and the shared definition unchanged; offerings count once, a refused support does nothing, and a persistent minion that comes back has the same values."
   },
   {
     "id": "SKILL-11",
