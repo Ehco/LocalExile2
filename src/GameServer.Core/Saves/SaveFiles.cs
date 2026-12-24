@@ -56,7 +56,11 @@ public static class SaveFiles
     /// was. Callers that can write the same file from several threads must do so under one lock, so their copies land in
     /// order.
     /// </summary>
-    public static void Write(string path, string text)
+    public static void Write(string path, string text) =>
+        Write(path, text, static (source, destination) => File.Move(source, destination, overwrite: true));
+
+    // Allow the final rename to fail independently of the host's file-sharing semantics.
+    internal static void Write(string path, string text, Action<string, string> replace)
     {
         // Its own name per write: two writers never take each other's temporary file.
         string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
@@ -64,7 +68,7 @@ public static class SaveFiles
         {
             Retry(tmp, () => { WriteThrough(tmp, text); return 0; });
             Backup(path);
-            Retry(path, () => { File.Move(tmp, path, overwrite: true); return 0; });
+            Retry(path, () => { replace(tmp, path); return 0; });
         }
         finally
         {
