@@ -318,7 +318,8 @@ killed its targets while the client kept running. The route above used Chaos Bol
 
 1. Repeat the [live Clearfell route](#live-clearfell-route) on the target build if it is not 27491293.
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The 1.0 profile suppresses the old variable
-   message for scripted events and links between quest objects. The Fallen Hooded One sequence needs a live check.
+   message for scripted events and links between quest objects. The Fallen Hooded One sequence works
+   [without that link](poe2-npcs.md#the-release-on-the-10-client).
    The buff implementation list is empty upstream, so implementation-specific counts still need confirmation.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.
