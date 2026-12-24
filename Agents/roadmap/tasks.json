@@ -409,8 +409,8 @@
     "test": "RealWorldPoe2Tests",
     "suite": "Gateway",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on Steam build 27491293 with main d48fa20f, seed 1: Renly, Clearfell, kills, gold and the way back, then reconnects with a held stack, bag empty and full. Items, gold and experience stay, both exits lead to their gate. Results and one client crash (Contagion, see CLIENT-02): 'Live Clearfell route' in Agents/docs/poe2-1.0.md. RealWorldPoe2Tests passes on the private stage."
   },
   {
     "id": "WORLD-03",
