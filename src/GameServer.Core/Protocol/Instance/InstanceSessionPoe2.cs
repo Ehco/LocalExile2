@@ -915,6 +915,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(TownPortalTick(now));   // the town portal: its cast, lists and the walk to it
             sent.AddRange(QuestTriggerTick(now));   // wave 102
             sent.AddRange(SummonTick(now));         // a summoned ally out of its portal
+            sent.AddRange(EssenceTick(now));        // the Water Goddess' Essence, once she has burned
             sent.AddRange(BarkTick(now));   // the server's NPC barks (S→C 0x1f2)
             sent.AddRange(MerchantSalesTick());   // wave 109: the local buyer's offline sales
             sent.AddRange(MonsterTick(now));

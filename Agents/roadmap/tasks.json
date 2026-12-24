@@ -726,8 +726,8 @@
     "test": "Act2And3QuestsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Act2And3QuestsPoe2TestsGoddess: nothing drops before the plea; after it one Essence falls, is picked up and goes to Zarka; repeated clicks, leaving before the pickup and returning with or after the item give no duplicate; off without Game_POE2_LATER_ACTS=1. RealWorldPoe2TestsGoddess: four generated Buried Shrines levels on build 27491293. Not checked in a live client."
   },
   {
     "id": "QUEST-08",

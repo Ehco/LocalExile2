@@ -48,6 +48,8 @@ public static class Poe2QuestTriggers
         // Wave 102 (Game_POE2_QUEST_OBJECTS=1): Leitis leaves Ogham Village through a portal (her option 1's DirtyTransition).
         // The camp's bench (Renly's tools drawn on it) is Poe2Benches.WithTransitions' (wave 106, Game_POE2_BENCHES=1).
         [Poe2QuestObjects.Leitis] = "ExecutionerFemaleNPCReturnToClearfell",
+        // The Water Goddess' "Ignite the Goddess": create_untransitioned disables its targeting, on_transition enables it.
+        [Poe2LaterQuests.GoddessBurn] = Poe2LaterQuests.GoddessPlea,
         // 2026-12-04: the Cemetery arena's exit gate opens (on_transition open, create_transitioned idle_open) with the flag
         // its Positioned unblocks with (unblock_quest_flag_all BitterGuyDestroyed; Poe2QuestBlocking).
         [Poe2QuestBlocking.ArenaExitDoor] = "BitterGuyDestroyed",
@@ -87,6 +89,12 @@ public static class Poe2QuestTriggers
         ["Metadata/NPC/Four_Act1/HoodedMentorInjured"] = ["convulse"],
         // The arena's exit gate: Lachlann's death (BitterGuyDestroyed) plays its on_transition `open` in the arena.
         [Poe2QuestBlocking.ArenaExitDoor] = [Transition],
+        // The Water Goddess: on_transition makes "Ignite the Goddess" targetable, on_state_burned_1 plays her burn_01
+        // (create_state_burned_1 only shows her charred).
+        [Poe2LaterQuests.GoddessBurn] = [Transition],
+        [Poe2LaterQuests.Goddesses[0]] = ["burned"],
+        [Poe2LaterQuests.Goddesses[1]] = ["burned"],
+        [Poe2LaterQuests.Goddesses[2]] = ["burned"],
     };
 
     /// <summary>Whether an NPCTalk script sends its NPC's change in place: <c>DirtyStateMachine()</c> or

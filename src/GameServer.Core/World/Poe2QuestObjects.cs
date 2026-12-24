@@ -154,6 +154,9 @@ public static class Poe2QuestObjects
             [SummonFinnHuntingGrounds] = [("activated", 1, FinnHuntingGroundsSummoned)],
             // The boss altar is cleansed with the King's death (QuestStates 93/94): the point by it shows then.
             [SummonFinnBoss] = [("visible", 1, FreythornBossDefeated)],
+            [Poe2LaterQuests.Goddesses[0]] = [("burned", 1, Poe2LaterQuests.GoddessBurned)],
+            [Poe2LaterQuests.Goddesses[1]] = [("burned", 1, Poe2LaterQuests.GoddessBurned)],
+            [Poe2LaterQuests.Goddesses[2]] = [("burned", 1, Poe2LaterQuests.GoddessBurned)],
         };
 
     /// <summary>A summon point's ally: the NPC type the point brings (its .ot's Preload preload_object), the state that
@@ -234,6 +237,8 @@ public static class Poe2QuestObjects
     public static readonly IReadOnlyDictionary<string, string[]> GoneFlags = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
         [FinnHuntingGrounds] = ["FinnHuntingGroundIntroduced", "FinnHuntingGroundsQuestSummonIfHaveQuestSeen"],
+        // Used once: its .ot has no event that would hide it, so the click removes it.
+        [Poe2LaterQuests.GoddessBurn] = [Poe2LaterQuests.GoddessBurned],
     };
 
     /// <summary>The allies of the area's summon points, each at its point's cell and angle (Finn and Una step out of the
@@ -266,6 +271,8 @@ public static class Poe2QuestObjects
         [SummonAllyGrimTangle] = new(["UnaHoodedOneInjuredGoToGrimTangle"], ["UnaGrimTangleSummonAllySummoned"], ["UnaGrimTangleSummonAllySummoned"]),
         // No required flag: the point shows (visible 1) until TreeOfSoulsMentorReleased.
         [SummonAllyTree] = new([], [UnaTreeSummoned, "TreeOfSoulsMentorReleased"], [UnaTreeSummoned]),
+        // Only with the later acts (InstanceSessionPoe2.LaterQuests.cs IgniteGoddess).
+        [Poe2LaterQuests.GoddessBurn] = new([Poe2LaterQuests.GoddessPlea], [Poe2LaterQuests.GoddessBurned], [Poe2LaterQuests.GoddessBurned]),
     };
 
     /// <summary>The objects the server creates only once the character has a flag (an ally summoned by a click), by type:
