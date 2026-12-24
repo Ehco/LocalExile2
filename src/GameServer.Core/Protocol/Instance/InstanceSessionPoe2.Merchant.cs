@@ -23,6 +23,9 @@ public sealed partial class InstanceSessionPoe2
     /// Unix time in seconds by default.</summary>
     public Func<ulong> MerchantClock { get; init; } = () => (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
+    /// <summary>Gateway associates each batch with the inventory write just queued by ItemsChanged.</summary>
+    public Poe2MerchantLedger.RecordBatch? RecordMerchantSales { get; init; }
+
     private bool _merchantSalesDone;
 
     private bool IsMerchantTab(Poe2Inventory inventory) => StashTypeOf(inventory) == InstanceStashPoe2.TradeStash;
@@ -82,10 +85,12 @@ public sealed partial class InstanceSessionPoe2
                         messages.Add(paid);
                 var sale = new InstanceAsyncTradePoe2.Sale(MerchantClock(), currency.Hash, (uint)price.Amount, entry.Item);
                 sales.Add(sale);
-                MerchantLedger.Add(sale);
             }
         if (sales.Count == 0) return messages;
         ItemsChanged();
+        if (RecordMerchantSales is not null) RecordMerchantSales(sales, SaveItems(), _savedStash);
+        else
+            foreach (var sale in sales) MerchantLedger.Add(sale);
         messages.Add(InstanceAsyncTradePoe2.SoldItems(sales, isNew: true));
         return messages;
     }

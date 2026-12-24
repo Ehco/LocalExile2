@@ -17,3 +17,11 @@ On 24 December 2026, a read-only check of the 1.0 data tables on Steam build 276
 [StashTabsPoe2Tests](../../tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs) exercises a sword listed for three scrolls. A full pack defers the sale. Depositing one item frees a cell. Neither the next tick nor area entry with the buyer disabled changes the listing. The next enabled visit saves three scrolls and the removal together, with one new sale record. Reopening the saved inventories under the same character ID restores the payout and shows one matching history record. Replaying the command pays nothing.
 
 Sales History keeps up to 100 entries per character for the Gateway process. It now shares the vendor stock's character ID, so a rename keeps the records and reuse of the old name starts a fresh ledger. Restarting Gateway clears history. Saved proceeds stay in the backpack.
+
+## Confirming a sale after a disconnect
+
+The server sends a sale notification immediately. Gateway keeps the batch pending until Auth accepts the combined backpack and stash write. Opening Sales History before the save completes can therefore show the previous list. A failed save closes the session. At reconnect, Gateway compares the newly loaded backpack and stash with the pending snapshots. A match recovers an entry whose reply was lost. A mismatch discards the unconfirmed entry, including when another character has changed the shared stash since a lost reply. This check never credits currency, removes an item or replays a write.
+
+The [Gateway reconnect tests](../../tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs) use local logins, Auth's control handler and disposable SQLite saves. An automatic sale adds three scrolls to a stack of four. A second character loading the shared stash can make Auth reject the first write. A disconnect can also lose the write before commit or its reply after commit. In all four cases, after allowing the normal buyer to collect any still-listed item, the next login finds seven scrolls, no listing and exactly one sale in the history message returned by `/merchant`.
+
+These tests inspect server state and outgoing messages. They cannot establish the appearance or controls of the client's Earnings panel.
