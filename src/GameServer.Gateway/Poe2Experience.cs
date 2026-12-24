@@ -16,7 +16,7 @@ static class Poe2Experience
         return level >= 1 && level <= table.Length ? table[level - 1] : 0;
     }
 
-    private static uint[] LoadExperience(string folder)
+    internal static uint[] LoadExperience(string folder)
     {
         string path = Path.Combine(folder, "tables", "ExperienceLevels.json");
         if (!File.Exists(path)) return [0];
