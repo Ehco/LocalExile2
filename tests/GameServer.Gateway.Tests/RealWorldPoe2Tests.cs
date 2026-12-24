@@ -61,11 +61,11 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
     // LE2_STAGE, checked to be a complete 1.0 generation.
     JsonDocument OpenStage(out string stage)
     {
-        Assert.True(Poe2Build.Is100, "Set Game_POE2_BUILD=1.0 before starting the test host.");
+        Assert.True(Poe2Build.Is100, "Set Game_POE2_BUILD to 1.0 or 1.0.1 to match the stage.");
         stage = Path.GetFullPath(Environment.GetEnvironmentVariable("LE2_STAGE")!);
         var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(stage, "manifest.json")));
         Assert.False(manifest.RootElement.GetProperty("partial").GetBoolean());
-        Assert.Equal("1.0", manifest.RootElement.GetProperty("profile").GetString());
+        Assert.Equal(Poe2Build.Profile, manifest.RootElement.GetProperty("profile").GetString());
         output.WriteLine($"Local server data for Steam build {manifest.RootElement.GetProperty("steamBuild")}");
         return manifest;
     }

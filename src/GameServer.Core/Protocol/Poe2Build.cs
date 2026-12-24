@@ -11,17 +11,20 @@ public static class Poe2Build
     public static bool AcceptsClient(string? client) =>
         string.IsNullOrWhiteSpace(client) || client.Trim().Equals("poe2", StringComparison.OrdinalIgnoreCase);
 
-    public static readonly bool Is100 = SelectProfile(Environment.GetEnvironmentVariable("Game_POE2_BUILD"));
+    /// <summary>Canonical name for the selected server profile, stage manifest and diagnostic output.</summary>
+    public static readonly string Profile = SelectProfile(Environment.GetEnvironmentVariable("Game_POE2_BUILD"));
 
-    internal static bool SelectProfile(string? value) => value?.Trim() switch
+    internal static string SelectProfile(string? value) => value?.Trim() switch
     {
-        null or "" or "1.0" or "1.0.0" or "1.0.1" => true,
-        "0.5.5" => false,
+        null or "" or "1.0" or "1.0.0" => "1.0",
+        "1.0.1" => "1.0.1",
+        "0.5.5" => "0.5.5",
         _ => throw new ArgumentException("Unknown Game_POE2_BUILD. Use 1.0, 1.0.1 or 0.5.5.")
     };
 
-    /// <summary>1.0.1 has 1.0.0's layouts, with one more instance message id (Poe2WireIds.Client101).</summary>
-    public static readonly bool Is101 = Environment.GetEnvironmentVariable("Game_POE2_BUILD")?.Trim() == "1.0.1";
+    /// <summary>Shared 1.0-family layouts, including 1.0.1.</summary>
+    public static readonly bool Is100 = Profile is "1.0" or "1.0.1";
+    public static readonly bool Is101 = Profile == "1.0.1";
 
     // Where 1.0.1's Stats rows move, from 1.0.0's keys. Each start is the first known stat with that shift (the 373 of
     // Poe2SkillStatKeys100 against the 1.0.1 table), but 0x56ff, dodge_roll_travel_distance, which that table does not

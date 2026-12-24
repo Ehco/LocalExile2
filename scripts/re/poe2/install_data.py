@@ -98,6 +98,18 @@ def steam_build(bundles):
     return "unknown"
 
 
+def selected_profile(build, *, verifying=False):
+    """Only recognized 1.0 builds can start an export without an explicit profile."""
+    value = os.getenv("Game_POE2_BUILD", "").strip()
+    if value in {"1.0", "1.0.0"}:
+        return "1.0"
+    if value == "1.0.1":
+        return value
+    if not value and (verifying or build in ("27347227", "27353744", "27491293", "27643583")):
+        return "1.0"
+    raise SystemExit("Set Game_POE2_BUILD=1.0 or 1.0.1 to match the installation before staging.")
+
+
 def verify_stage(stage, build):
     """Check a finished stage against the installed Steam build. Returns what could be compared, exits on a mismatch.
 
@@ -112,8 +124,9 @@ def verify_stage(stage, build):
         raise SystemExit(f"Unreadable manifest.json in {stage}: {exc}. {again}") from None
     if not isinstance(manifest, dict) or not all(isinstance(manifest.get(k), list) for k in ("steps", "files")):
         raise SystemExit(f"The manifest.json in {stage} lists no steps or files. {again}")
-    if manifest.get("profile") != "1.0":
-        raise SystemExit(f"The stage's profile is {manifest.get('profile')}, not 1.0. {again}")
+    expected = selected_profile(build, verifying=True)
+    if manifest.get("profile") != expected:
+        raise SystemExit(f"The stage's profile is {manifest.get('profile')}, expected {expected}. {again}")
     if manifest.get("partial") is not False:
         raise SystemExit(f"The stage is partial ({len(manifest['steps'])} steps). Run the generator without --through.")
     missing = [name for name in manifest["files"] if not (stage / "data" / name).is_file()]
@@ -237,12 +250,8 @@ def main():
     levelgen = tool("LevelGen", HERE.parent / "levelgen")
     inputs = preflight(args, steps, steamdump, levelgen)
     build = steam_build(args.bundles)
-    profile = os.getenv("Game_POE2_BUILD") or ("1.0" if build in ("27347227", "27353744", "27491293", "27643583") else None)
-    if profile and profile.strip() in {"1.0", "1.0.0"}:
-        profile = "1.0"
-    if profile != "1.0":
-        raise SystemExit("This staging tool uses the 1.0 schema. Set Game_POE2_BUILD=1.0 for a verified 1.0 installation.")
-    print(f"Steam build {build}, {args.bundles}, {len(steps)} steps", flush=True)
+    profile = selected_profile(build)
+    print(f"Profile {profile}, Steam build {build}, {args.bundles}, {len(steps)} steps", flush=True)
     if args.check:
         return
     if args.stage:
