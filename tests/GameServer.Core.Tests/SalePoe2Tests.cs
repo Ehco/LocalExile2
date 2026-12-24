@@ -127,10 +127,10 @@ public class SalePoe2Tests
 
         var sent = session.Handle(Accept(1), 4);
 
-        // The buy window stays: a new sale opens on new offers.
-        Assert.Equal(["02DB", "00DA", "00DF", "00DF", "00D9"], Ids(sent));
-        Assert.Equal(InstanceNpcsPoe2.TradeClose(0, accepted: true), sent[1]);
-        Assert.Equal(InstanceInventoriesPoe2.AddInventory(InstanceNpcsPoe2.SaleTheirsId + 1, InstanceNpcsPoe2.SaleOfferSlot, InstanceNpcsPoe2.ShopManager), sent[2]);
+        // The flask goes to the Buyback tab. The buy window stays: a new sale opens on new offers.
+        Assert.Equal(["02DB", "00DE", "00DA", "00DF", "00DF", "00D9"], Ids(sent));
+        Assert.Equal(InstanceNpcsPoe2.TradeClose(0, accepted: true), sent[2]);
+        Assert.Equal(InstanceInventoriesPoe2.AddInventory(InstanceNpcsPoe2.SaleTheirsId + 1, InstanceNpcsPoe2.SaleOfferSlot, InstanceNpcsPoe2.ShopManager), sent[3]);
         Assert.Equal(85u + (uint)price, session.Gold);
         Assert.Equal(session.Gold, savedGold);
         Assert.Empty(session.MainInventory);

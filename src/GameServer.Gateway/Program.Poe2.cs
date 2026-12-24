@@ -365,11 +365,13 @@ partial class Program
                     && double.TryParse(monsterCorrect, System.Globalization.NumberStyles.Float,
                         System.Globalization.CultureInfo.InvariantCulture, out double correctSeconds) && correctSeconds >= 0)
                     session.MonsterCorrectionSeconds = correctSeconds == 0 ? double.PositiveInfinity : correctSeconds;
+                // Hinekora's Lock (ITEM-08): not tried on a live client, so refused unless asked for.
+                session.HinekorasLock = Environment.GetEnvironmentVariable("Game_POE2_HINEKORAS_LOCK") == "1";
                 // The microtransaction shop (wave 56): the account's points and owned microtransactions, saved by Auth at
                 // each change; purchases grant from data/poe2/mtx.json (scripts/re/poe2/mtx.py).
                 // The unique items (wave 70, data/poe2/uniques.json): the drops' pool (wave 71) and the Orb of Chance (wave 72).
                 session.Uniques = Poe2Uniques.Current.DropPool(Poe2ItemTypes.Value);
-                session.UniqueRoller = (type, random) => Poe2Uniques.Current.ChanceUnique(type, Poe2ItemTypes.Value, random, 1);
+                session.UniqueRoller = (type, random) => Poe2Uniques.Current.ChanceUnique(type, Poe2ItemTypes.Value, random);
                 session.SetUpShop(ticket.ShopPoints, ticket.Microtransactions, Poe2MtxTable.Value,
                     (points, owned) => _ = SavePoe2Shop(remote, opening.Ticket, points, owned));
                 // What the character wears (0x22c → 0x226), saved with the character ("set_cosmetics"). Game_POE2_MTX_LISTS=0

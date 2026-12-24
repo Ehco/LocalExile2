@@ -4,7 +4,7 @@ using GameServer.Core.World;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>PoE2's support gems and the skills' mana cost (PORTING-POE2.md, wave 46; static, not tried live): the socket
+/// <summary>PoE2's support gems and the skills' mana cost (PORTING-POE2.md, wave 46; the sockets were tried live on 1.0): the socket
 /// panel's 0x38 / 0x39, the supports in the skill record, the server's cost and hit changes, the save.</summary>
 public class GemSupportsPoe2Tests
 {
@@ -139,6 +139,24 @@ public class GemSupportsPoe2Tests
         Assert.Equal(Brutality.Hash, session.Held!.Item.TypeHash);
         Assert.Null(session.SkillSlots.Single().Item.Sockets[1].Gem);
         Assert.Equal([Poe2Gems.Encode(589, 1, 0)], session.Gems);
+    }
+
+    [Fact]
+    public void Support_sockets_are_sent_with_the_code_the_client_puts_support_gems_in()
+    {
+        // The Sockets component: count << 2 | link groups << 5, then code << 1 | has gem for each socket. The 1.0 client puts a
+        // support gem only in code 1 (build 27491293, tried live); 0.5.5 had PoE1's white, 4.
+        byte empty = (byte)(GameServer.Core.Protocol.Poe2Build.Is100 ? 1 << 1 : 4 << 1);
+        var session = InWorld(null, null, Brutality.Hash);
+        byte[] none = [2 << 2 | 2 << 5, empty, empty, 1, 1];
+        Assert.NotEqual(-1, session.SkillSlots.Single().Item.Wire().AsSpan().IndexOf(none));
+
+        session.Handle(Hold(session, Brutality.Hash), 0);
+        session.Handle(Put(SkillSlots, session.SkillSlots.Single().Id, 0), 0);
+
+        var socketed = session.SkillSlots.Single().Item;
+        byte[] one = [2 << 2 | 2 << 5, (byte)(empty | 1), .. socketed.Sockets[0].Gem!.Payload(), empty, 1, 1];
+        Assert.NotEqual(-1, socketed.Wire().AsSpan().IndexOf(one));
     }
 
     [Fact]

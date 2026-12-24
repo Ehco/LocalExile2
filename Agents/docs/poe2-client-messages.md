@@ -375,7 +375,9 @@ code ID because its wire ID already means something else on the older client.
 | `0x2c4` | `0x2c4` | - | writer (slot 1 `0x141f54770`): `2 1 1 ? 1 1` | `0x142125b50` |  | Not handled (catalogued, not seen live) |
 | `0x2c9` | `0x2c9` | - | writer: `2 1 4 2` | `0x142126df6` |  | Not handled (catalogued, not seen live) |
 | `0x2cd` | `0x2cd` | - | writer: `2 1` | `0x140df9320` |  | Not handled (catalogued, not seen live) |
-| `0x2d0` | `0x2d0` | - | writer: `2 1 2 4 4 2 2 4 4 1` | `0x14042e9d0` |  | Not handled (catalogued, not seen live) |
+| `0x2ce` | `0x2ce` | ForeseeUseItemOn | u8 route, u16 number, 4 × u32 as `0x8f` | 1.0 `0x1404c57b0` (writer `0x14216cd60`) |  | Handled (Hinekora's Lock, ITEM-08; not seen live) |
+| `0x2cf` | `0x2cf` | ForeseeUseTwoItemsOn | u8 route, u16 number, 6 × u32: the currency, a second item, the target | 1.0 `0x1404c57b0` (writer `0x14216cfe0`) |  | Answered as failed (ITEM-08; not seen live) |
+| `0x2d0` | `0x2d0` | ForeseeUseTypeOn | u8 route, u16 number, u32 the type's HASH32, u32 inventory, u16, u16, u32, u32 the target, u8 | `0x14042e9d0`, 1.0 `0x1424fc3d0` |  | Answered as failed (ITEM-08; not seen live) |
 | `0x2d5` | `0x2d5` | - | writer: `2 1 1` | `0x140e20790` |  | Not handled (catalogued, not seen live) |
 | `0x2d6` | `0x2d6` | - | writer: `2 1 1` | `0x140e10e70` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x2d7` | `0x2d7` | - | writer: `2 1` | `0x140fcd750` |  | Not handled (catalogued, not seen live) |
@@ -648,6 +650,16 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
 - **The Atlas and Genesis trees' requests** (`0x46`–`0x48`, `0x361` / `0x362`; mapped statically in BUILD-07,
   PORTING-POE2.md). Still to see live: any of them, and what the server answers. The ascendancy selector's opening
   message for `0x41` is open too.
+- **Inventory omen feedback (ITEM-09).** In a local 1.0 item catalogue, all 45 toggleable types
+  used `Metadata/Items/Currency/Omen...`. The old `/Omens/` check matched none. The new check
+  recognizes all 45. This identifies the item type only.
+  - `Item.CanSerialize` rejects `Toggleable`. Restoring an Omen of Greater Exaltation with its original
+    components fails in `Item.Payload` before the first right-click. The component layout is unknown.
+  - With the existing serializable test fixture, a right-click toggles `ActiveOmens` without a reply.
+    A refused Exalt and a successful Armourer's Scrap preserve the active omen. An Exalt on a rare
+    wand spends the omen and adds two modifiers. Cancelling first leaves the omen and adds one modifier.
+  - A live check still needs the original component, the inventory indicator after both clicks
+    and a comparison with the server state after each craft.
 - **The leave report (`0x355`).** Framed whole since wave 108 (u16 n, then u16 6 and 0x360 bytes); its contents are
   not read. Read struct `0x1411ece60` to learn what it carries; its size suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind

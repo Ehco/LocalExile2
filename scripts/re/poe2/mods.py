@@ -26,7 +26,7 @@ Per mod:
   "modifier of a type" filters on); addsTags: Mods.Tags, the tags the mod gives the item it is on (the wands' fire spell
   damage prefix adds no_cold_spell_mods ... so that a wand gets one element of spell damage);
 - essences: [BaseItemTypes Id of the essence, [ItemClasses Ids it applies to]] when an essence grants this row
-  (EssenceMods: Essence, TargetItemCategory (EssenceTargetItemCategories.ItemClasses), Mod);
+  (EssenceMods: Essence, TargetItemCategory (EssenceTargetItemCategories.ItemClasses), Mod, or one of OutcomeMods);
 - gold: its GoldModPrices row [Value, BasePricePercent] (the vendor price, Poe2Shops.ItemValue).
 
 The weights. The client's SpawnWeight_Values are all 0 or 1 on build 26744644 (GGG keeps the real ones on the server).
@@ -121,11 +121,13 @@ def main():
     categories = dat.table("EssenceTargetItemCategories")
     essence_rows = dat.table("Essences")
     for e in dat.table("EssenceMods"):
-        if e["Mod"] is None or e["Essence"] is None or e["TargetItemCategory"] is None:
+        granted = ([] if e["Mod"] is None else [e["Mod"]]) + list(e["OutcomeMods"] or [])
+        if not granted or e["Essence"] is None or e["TargetItemCategory"] is None:
             continue
         essence = bases[essence_rows[e["Essence"]]["BaseItemType"]]["Id"]
         cat = categories[e["TargetItemCategory"]]
-        essences[rows[e["Mod"]]["Id"]].add((essence, tuple(classes[c] for c in cat["ItemClasses"])))
+        for mod in granted:
+            essences[rows[mod]["Id"]].add((essence, tuple(classes[c] for c in cat["ItemClasses"])))
     weight_of = {k: c.most_common(1)[0][0] for k, c in known.items()}
     by_mod = collections.defaultdict(list)
     for (i, _), w in weight_of.items():

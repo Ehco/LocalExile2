@@ -99,8 +99,8 @@
     "needs": [
       "SAVE-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "A socketed jewel, rune or inherent support the loaded data does not know stays in its socket as saved: it counts for nothing, shows as an empty socket, moves with its host and is written again by every save. Its socket cannot be filled, and its host cannot be crafted on, copied, sold or salvaged until the data is back. JewelSocketsPoe2TestsUnresolved reloads without the type, saves unrelated changes and gets the same item back at its index with its rolls and quality."
   },
   {
     "id": "SAVE-06",
@@ -235,8 +235,8 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "An Orb of Chance now puts the base's item level on the unique it makes; the Gateway had made every one at level 1. The client's text says the orb upgrades the item, as the orbs of Transmutation and Alchemy do, so keeping the level is inferred and was not seen live. CraftingPoe2TestsChance uses one base at levels 1, 15, 82 and 100: the message, the save and the reloaded item have that level, and the level requirement stays the unique's own. A destroyed item, the omen and every refusal are as before."
   },
   {
     "id": "ITEM-04",
@@ -255,15 +255,15 @@
     "test": "DropsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "An entry of data/poe2/uniques.json may carry a hand-entered source, a monster or an area, which Poe2Uniques passes to the drop filter; a kill now also brings its area. Entries without one stay global, a source that cannot be read drops nowhere, and uniques.py keeps sources when it rewrites the file. DropsPoe2Tests covers the pool at each source and level, real kills and the gamble. No unique has been given a source yet."
   },
   {
     "id": "ITEM-05",
     "title": "Validate quality gains by rarity and gear type",
     "priority": "P1",
     "kind": "Live check",
-    "evidence": "Poe2Crafting marks its normal, magic and rare quality increments as unconfirmed. Existing tests enforce those constants and a cap of 20.",
+    "evidence": "CraftingPoe2Tests covers all four armour rarities through save and reload, including refusals and the cap. The 1.0 notes record a separate sword replay. The gains are provisional pending a client tooltip and display comparison.",
     "task": "Compare a legal quality currency on a normal, magic, rare and unique target from the same category. Record build, stated gain, applied gain, cap and item level. Keep provisional values documented where evidence is absent.",
     "verify": "Verify the displayed and saved quality after each use, including a near-cap item. A capped target and an incompatible currency should preserve the stack.",
     "files": [
@@ -294,8 +294,8 @@
     "test": "JewelSocketsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "JewelSocketsPoe2TestsAugments pairs one rune with a unique, an ordinary and a Bejewelled host under allowing, refusing and missing crafting data, and reloads each result."
   },
   {
     "id": "ITEM-07",
@@ -313,8 +313,8 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "tests/GameServer.Core.Tests/CraftingPoe2TestsEssences.cs: the special essence rows (a random notable, the Abyssal mark) are refused with the currency and item kept, with or without a modifier in the row; an essence with a choice of modifiers gives an amulet one of them. scripts/re/poe2/test_mods.py: mods.json holds every modifier an essence can choose. Not checked in a live client."
   },
   {
     "id": "ITEM-08",
@@ -332,15 +332,15 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 (Steam build 27491293, client code and data, no live client) · Lifecycle documented in PORTING-POE2.md (Hinekora's Lock): preview request and answer, cancellation without a message, the use, and what ends the lock. CraftingPoe2TestsForesight passed in the offline suite: a preview changes nothing, the used currency gives the shown item byte for byte, and a left preview, a changed item or an unsupported request commits nothing. Spending stays off unless Game_POE2_HINEKORAS_LOCK=1."
   },
   {
     "id": "ITEM-09",
     "title": "Verify active omen feedback in the inventory",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "ToggleOmen tracks active inventory IDs and UseItemOn consumes matching omens. The session comments describe no client notification of the toggle.",
+    "evidence": "IsOmen recognizes 1.0 Currency/Omen types with Toggleable. CraftingPoe2Tests covers refusal, unrelated crafting, cancellation and consumption with a serializable fixture. Item.Payload cannot write Toggleable, and the client indicator remains unverified.",
     "task": "Check the local 1.0 client for visible activation, cancellation and consumption state. Compare the indicator to ActiveOmens across one matching and one unrelated craft. Document any discrepancy with a minimal test.",
     "verify": "A matching craft uses one active omen. A refused operation and an unrelated currency leave it available. Toggling off removes the indicator and prevents use.",
     "files": [
@@ -866,8 +866,8 @@
     "test": "ReflectionPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Build 27491293 (client 1.0.0c, standalone mode, local account, loopback only, scripted mouse input), Echo with two Rubies in the main hand. The client first refused every support in every skill: it takes them only in sockets of code 1 and the server sent 4. With code 1, Rapid Casting I went into Reflection, a second one was refused with \"You already have 1 support of this category socketed in this skill\" and Feeding Frenzy I as incompatible, both without a request or a lost item. Efficiency I went in beside it, and a support came out to the cursor and back into another socket. After a save, a server restart and a new login both supports were in their sockets, one came out again, and the Rubies stayed in the sword. GemSupportsPoe2Tests.Support_sockets_are_sent_with_the_code_the_client_puts_support_gems_in covers the code."
   },
   {
     "id": "SKILL-04",
@@ -1602,8 +1602,8 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2TestsGems sells skill, spirit and support gems at several levels and qualities, a gem without a table row and ordinary equipment: the sell window's offer, the gold paid there, on a Ctrl + click and from the cursor, and the buyback price agree, and the gem comes back with its level and quality."
   },
   {
     "id": "TRADE-02",
@@ -1644,8 +1644,8 @@
     "test": "SalePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "AcceptSale compares the accepted revision with the vendor offer's and sells nothing for an earlier one, or when an offered item changed since the quote; the quote then goes out again. SalePoe2TestsRevision covers adding, taking back and re-offering an item, a currency used on an offered item, the 0xd2 answer and Cancel, for gold and for the disenchant."
   },
   {
     "id": "TRADE-04",
@@ -1664,8 +1664,8 @@
     "test": "SalePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Poe2Inventory.CanAdd plans a payout without changing anything: stacks with room first, then free cells. The disenchant and the local merchant buyer check it before they pay. SalePoe2TestsPayout pays into full backpacks, refuses one unit too many with everything unchanged, sells listings in turn and compares the plan with the real additions on random backpacks."
   },
   {
     "id": "TRADE-05",
@@ -1683,8 +1683,8 @@
     "test": "ShopPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Items sold through the sell window join the Buyback list at their own price, as a quick sale's do, within the same limit. ShopPoe2TestsBuyback buys one item of a two-item sale back with its mods, a stack whole, compares both routes, and checks that a taken-back, cancelled or disenchanted item leaves no entry. Not checked in a live client."
   },
   {
     "id": "TRADE-06",
@@ -1723,8 +1723,8 @@
     "test": "SubStashesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SubStashesPoe2TestsFolders moves a Map and a Unique tab in and out of folders with a Merchant's tab stored between them, buys tabs and reopens the saved layout. After each list both items stay in their storage, every page index answers with its own page and any other index with nothing. A second copy of a unique is refused or exchanged, never lost. Core, Data, Gateway and Python checks pass on Windows."
   },
   {
     "id": "TRADE-08",
@@ -1764,8 +1764,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "A map run's waystone chance adds waystones to its monsters' drops, by that much of their share of the items, in one roll after all the others of the kill. EndgamePoe2TestsWaystoneChance checks both sides of the threshold, no and negative increase, the caps, that the other drops stay the same, and the same kill in the campaign. Windows and Linux suites; not tried in a live client."
   },
   {
     "id": "ATLAS-02",
@@ -1783,8 +1783,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-monster-effectiveness.md traces the waystone mods' effectiveness through the client's keyword text and stat functions: less damage taken through Toughness, more experience and items, for every monster of the map, each result a whole percent; no damage bonus. The server applies it. EndgamePoe2TestsEffectiveness has made-up mods and a worked example beside a map without them. Windows and Linux suites; the experience factor and summoned monsters follow the text; not tried in a live client."
   },
   {
     "id": "ATLAS-03",

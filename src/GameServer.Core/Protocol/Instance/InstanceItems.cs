@@ -6,7 +6,17 @@ namespace GameServer.Core.Protocol.Instance;
 public enum SocketColour : byte { Red = 1, Green = 2, Blue = 3, White = 4, Abyss = 5, Delve = 6 }
 
 /// <summary>A socket of an item, with the gem in it (if any).</summary>
-public sealed record ItemSocket(SocketColour Colour, Item? Gem = null);
+public sealed record ItemSocket(SocketColour Colour, Item? Gem = null)
+{
+    /// <summary>What the save has in the socket when the loaded data cannot make it. The client sees an empty socket and
+    /// nothing counts it, but the socket is taken and the next save has it again.</summary>
+    public UnresolvedSocket? Unresolved { get; init; }
+
+    public bool IsEmpty => Gem is null && Unresolved is null;
+}
+
+/// <summary>A saved nested item that could not be restored: its type's HASH32 and, when the save has one, its record.</summary>
+public sealed record UnresolvedSocket(uint TypeHash, Accounts.SavedItem? Saved);
 
 /// <summary>An item's rarity: bits 0-2 of the ObjectMagicProperties flags (0x142201d70 → +0x7c).</summary>
 public enum ItemRarity : byte { Normal = 0, Magic = 1, Rare = 2, Unique = 3 }
@@ -54,6 +64,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public int GemExperience { get; init; }
     public Item? InherentSkill { get; init; }
 
+    /// <summary>A socket of the item or of its inherent skill holds an <see cref="UnresolvedSocket"/>. It may be moved,
+    /// but not crafted on, copied, sold or salvaged: that would lose or double what the player cannot see.</summary>
+    public bool HasUnresolvedSocket => Sockets.Any(s => s.Unresolved is not null) || InherentSkill is { HasUnresolvedSocket: true };
+
     /// <summary>The GemEffects index of the SkillGem component.</summary>
     public int GemVariant { get; init; }
 
@@ -74,8 +88,13 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     public byte FracturedCount { get; init; }
 
     /// <summary>Mirrored (a Mirror of Kalandra copy): no currency changes it and it cannot be mirrored again. Sent as the
-    /// Mods component's flag bit 1 (+0x2df, a plain bool: the client refuses crafting on it, 0x141d68f9b).</summary>
+    /// Mods component's flag bit 0 (+0x264, a plain bool: the client refuses crafting on it, 0x14212cbf8 on 1.0).</summary>
     public bool Mirrored { get; init; }
+
+    /// <summary>Hinekora's Lock (<see cref="World.Poe2Foresight"/>): the seed of what the next currency makes of the item,
+    /// 0 without a lock. The client is only told that there is one, by the Mods component's flag bit 7. Whatever changes
+    /// the item makes it 0 again.</summary>
+    public uint Foresight { get; init; }
 
     /// <summary>The indexes in <see cref="Mods"/> of the fractured explicit mods.</summary>
     public IReadOnlySet<int> FracturedIndexes() => Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit)
@@ -216,14 +235,15 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// requirement (+0x244), u8 usable (+0x263, <see cref="Poe2Usable"/>), u8 flags (bit 0 → +0x264, bit 1 +0x265, bit 2 +0x266, bit 3 → +0x268 and a u8
     /// +0x269, bit 4 +0x26a, bit 5 → u16, u16, u8, bit 6 +0x26c, bit 7 +0x24c), two u8-counted lists of nested items,
     /// the magic properties (0x1423c2ee0: u16 flags, u8 +0x7a, then lists by flag), then for unidentified items one u8
-    /// (+0x248). Only items without mods are checked live; the mirrored flag is assumed to be bit 1. On build 26744644 the
+    /// (+0x248). Only items without mods are checked live. Bit 0 is the mirrored flag and bit 7 (a u32 of 0 or 1) Hinekora's
+    /// Lock; 1.0 reads the byte the same way (0x1429070d0). On build 26744644 the
     /// reader is 0x1421f3870 and the magic properties 0x1423d3830, whose mods carry an extra u8 (MagicProperties.Write;
     /// wave 39).
     /// </summary>
     void Poe2Mods(BlobWriter w)
     {
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
-            .U8((byte)(Mirrored ? 0x2 : 0));
+            .U8((byte)((Mirrored ? 0x1 : 0) | (Foresight != 0 ? 0x80 : 0)));
         if (InherentSkill is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
         else w.U8(0);
         w.U8(0);

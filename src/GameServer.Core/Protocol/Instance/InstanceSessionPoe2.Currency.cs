@@ -26,6 +26,10 @@ public sealed partial class InstanceSessionPoe2
     /// sets it); without it the Orb of Chance is refused.</summary>
     public Func<Poe2Items.ItemType, Random, Item?>? UniqueRoller { get; set; }
 
+    /// <summary>Whether Hinekora's Lock may be used (Game_POE2_HINEKORAS_LOCK, off by default). An item that is locked stays
+    /// so either way.</summary>
+    public bool HinekorasLock { get; set; }
+
     // The omens set active by a right-click (0x70) in the main inventory, by item id (wave 72). The Toggleable
     // component's wire is not known: the client is not told, the server applies them to the next matching currency.
     private readonly HashSet<uint> _activeOmens = [];
@@ -37,8 +41,10 @@ public sealed partial class InstanceSessionPoe2
         _mainInventory.Items.Where(e => _activeOmens.Contains(e.Id))
             .Select(e => (e, _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash))).Where(p => p.Item2 is not null).Select(p => (p.e, p.Item2!));
 
-    /// <summary>Whether an item type is an omen (Metadata/Items/Omens/, CurrencyItems toggle_item).</summary>
-    public static bool IsOmen(Poe2Items.ItemType type) => type.Id.Contains("/Omens/", StringComparison.Ordinal);
+    /// <summary>1.0 stores toggleable omens under Currency. Also accept the older Omens path.</summary>
+    public static bool IsOmen(Poe2Items.ItemType type) =>
+        type.Id.Contains("/Omens/", StringComparison.Ordinal) ||
+        (type.Id.StartsWith("Metadata/Items/Currency/Omen", StringComparison.Ordinal) && type.Components.Contains("Toggleable"));
 
     // C→S 0x70 on an omen: it becomes active, or inactive again. Nothing is sent (see _activeOmens).
     private IReadOnlyList<byte[]> ToggleOmen(uint itemId)
@@ -53,22 +59,28 @@ public sealed partial class InstanceSessionPoe2
     // every currency of Poe2Crafting; the Orb of Chance may destroy the target (0xde removal; refused on worn items), the
     // Mirror of Kalandra puts a mirrored copy in the main inventory (refused without room), and each omen the use
     // consumed leaves its stack.
-    private IReadOnlyList<byte[]> UseItemOn(InstanceItemsPoe2.UseOn use)
+    // With a preview's number the use is only answered with what it would make (0x2d1), and refused on an item that is not
+    // locked: there the outcome is not settled yet.
+    private IReadOnlyList<byte[]> UseItemOn(InstanceItemsPoe2.UseOn use, ushort? preview = null)
     {
         if (CraftingInventoryOf(use.InventoryId) is not { } from || from.Find(use.ItemId) is not { } orb) return [];
         if (CraftingInventoryOf(use.TargetInventoryId) is not { } into || into.Find(use.TargetId) is not { } target) return [];
         if (ReferenceEquals(orb, target)) return [];
         if (_itemTypesByHash.GetValueOrDefault(orb.Item.TypeHash) is not { } orbType
-            || _itemTypesByHash.GetValueOrDefault(target.Item.TypeHash) is not { } targetType) return [];
+            || _itemTypesByHash.GetValueOrDefault(target.Item.TypeHash) is not { } targetType || target.Item.HasUnresolvedSocket) return [];
         var omens = ActiveOmenEntries().ToList();
+        if (preview is not null && target.Item.Foresight == 0) return [];
         var context = new Poe2Crafting.Context(_modTable, _random)
         {
             Data = CraftingData, Omens = [.. omens.Select(o => o.Type.Id)], TypeOf = id => _itemTypes.GetValueOrDefault(id), Unique = UniqueRoller,
+            Locks = HinekorasLock,
         };
         if (Poe2Crafting.Apply(orbType.Id, target.Item, targetType, context) is not { } outcome) return [];
         bool worn = EquipmentOf(use.TargetInventoryId) is not null;
         if (outcome.Kind == Poe2Crafting.OutcomeKind.Destroyed && worn) return [];
         if (outcome.Kind == Poe2Crafting.OutcomeKind.Copied && _mainInventory.FreeCell(targetType.Width, targetType.Height) is null) return [];
+        if (preview is ushort number)
+            return [InstanceForesightPoe2.Result(number, outcome.Kind == Poe2Crafting.OutcomeKind.Destroyed ? null : outcome.Item)];
         var sheet = worn ? CurrentSheet().Stats : null;
         byte[]? change = outcome.Kind switch
         {
@@ -98,6 +110,11 @@ public sealed partial class InstanceSessionPoe2
         return replies;
     }
 
+    // C→S 0x2ce: what a currency would make of a locked item. Nothing changes; a use the server would refuse is answered as
+    // failed, and so are the two forms whose use it does not know (0x2cf, 0x2d0).
+    private IReadOnlyList<byte[]> Foresee(InstanceForesightPoe2.Request request) =>
+        request.Use is { } use && UseItemOn(use, request.Number) is { Count: > 0 } result ? result : [InstanceForesightPoe2.Failure(request.Number)];
+
     private SavedItem Saved(uint inventoryId, Poe2Inventory.Entry e) => Saved(inventoryId, e.X, e.Y, e.Item);
 
     private SavedItem Saved(uint inventoryId, byte x, byte y, Item item)
@@ -120,27 +137,32 @@ public sealed partial class InstanceSessionPoe2
     {
         var enchants = item.Mods.Where(m => m.Section == ModSection.Enchant).Select(m => new SavedMod(m.Hash, [.. m.Values])).ToList();
         var sockets = item.Components.Contains("Mods") && item.Components.Contains("Sockets") && item.Sockets.Count > 0
-            ? item.Sockets.Select(s => s.Gem?.TypeHash ?? 0u).ToList() : null;
+            ? item.Sockets.Select(s => s.Gem?.TypeHash ?? s.Unresolved?.TypeHash ?? 0u).ToList() : null;
         Dictionary<int, SavedItem>? supports = null;
         if (item.InherentSkill is { } skill)
             for (int i = 0; i < skill.Sockets.Count; i++)
-                if (skill.Sockets[i].Gem is { } support) (supports ??= [])[i] = Saved(0, 0, 0, support);
+                if ((skill.Sockets[i].Gem is { } support ? Saved(0, 0, 0, support) : skill.Sockets[i].Unresolved?.Saved) is { } record)
+                    (supports ??= [])[i] = record;
         if (item.Quality == 0 && !item.Corrupted && item.FracturedCount == 0 && !item.Mirrored && enchants.Count == 0 && sockets is null && supports is null
-            && item.DefenceBaseRoll == 0) return null;
+            && item.DefenceBaseRoll == 0 && item.Foresight == 0) return null;
         Dictionary<int, SavedItem>? jewels = null;
         if (sockets is not null)
             for (int i = 0; i < sockets.Count; i++)
                 if (item.Sockets[i].Gem is { } gem && _itemTypesByHash.TryGetValue(gem.TypeHash, out var type) && Poe2Items.IsJewel(type))
                     (jewels ??= [])[i] = Saved(0, 0, 0, gem);
+                else if (item.Sockets[i].Unresolved?.Saved is { } record) (jewels ??= [])[i] = record;
         return new(item.Quality, item.Corrupted, item.FracturedCount, item.Mirrored, enchants.Count > 0 ? enchants : null,
-            sockets, item.DefenceBaseRoll, jewels, supports);
+            sockets, item.DefenceBaseRoll, jewels, supports, item.Foresight);
     }
 
-    // Restore only known types. A nested jewel uses the same mod checks as a loose one. Ignore any deeper sockets.
+    // Restore only known types; a socket keeps the record of any other (UnresolvedSocket). A nested jewel uses the same mod checks as a loose one. Ignore any deeper sockets.
     private ItemSocket RestoredSocket(SavedCraft craft, int index, uint hash, SocketColour colour)
     {
-        if (hash == 0 || !_itemTypesByHash.TryGetValue(hash, out var type)) return new(colour);
-        if (Poe2Items.IsJewel(type) && craft.Jewels?.GetValueOrDefault(index) is { } jewel && jewel.TypeHash == hash)
+        if (hash == 0) return new(colour);
+        var jewel = craft.Jewels?.GetValueOrDefault(index) is { } record && record.TypeHash == hash ? record : null;
+        if (!_itemTypesByHash.TryGetValue(hash, out var type) || jewel is not null && IsUnresolvedUnique(jewel))
+            return new(colour) { Unresolved = new(hash, jewel) };
+        if (Poe2Items.IsJewel(type) && jewel is not null)
         {
             var state = jewel.Craft is { } saved ? saved with { Sockets = null, Jewels = null } : null;
             return new(colour, Restored(type, jewel with { Stack = 1, Craft = state }));
@@ -160,8 +182,13 @@ public sealed partial class InstanceSessionPoe2
             var slots = skill.Sockets.ToArray();
             foreach (var (index, saved) in supports)
             {
-                if ((uint)index >= slots.Length || !_itemTypesByHash.TryGetValue(saved.TypeHash, out var type)
-                    || !type.Components.Contains("SkillGem") || _gemTable.FindHash(saved.TypeHash)?.Kind != Poe2Gems.SupportKind) continue;
+                if ((uint)index >= slots.Length) continue;
+                if (!_itemTypesByHash.TryGetValue(saved.TypeHash, out var type)
+                    || !type.Components.Contains("SkillGem") || _gemTable.FindHash(saved.TypeHash)?.Kind != Poe2Gems.SupportKind)
+                {
+                    slots[index] = slots[index] with { Unresolved = new(saved.TypeHash, saved) };
+                    continue;
+                }
                 var nested = Restored(type, saved with { Stack = 1, Craft = null });
                 slots[index] = slots[index] with { Gem = nested with { Quality = saved.Craft?.Quality ?? 0, Corrupted = saved.Craft?.Corrupted ?? false } };
             }
@@ -174,6 +201,7 @@ public sealed partial class InstanceSessionPoe2
             FracturedCount = (byte)Math.Min(craft.Fractured, explicits), Mods = [.. item.Mods, .. enchants],
             Sockets = sockets.Count > 0 ? sockets : item.Sockets,
             DefenceBaseRoll = item.Components.Contains("Armour") ? Math.Min(craft.DefenceRoll, Item.MaximumDefenceBaseRoll) : (byte)0,
+            Foresight = craft.Foresight,
         };
     }
 
@@ -205,7 +233,10 @@ public sealed partial class InstanceSessionPoe2
             return WithCraft(WithInherentSkill(Poe2Uniques.Current.Restore(item, word, (saved.Implicits ?? []).Concat(saved.Mods ?? [])
                 .Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])), !saved.Unidentified) ?? item), saved.Craft);
         var mods = (saved.Mods ?? []).Select(m => new ItemMod(ModSection.Explicit, m.Hash, [.. m.Values])).Where(_modTable.Fits).ToList();
-        if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || mods.Count == 0) return WithCraft(item, saved.Craft);
+        // An item whose saved mods no longer fit comes back normal; one saved without any (an Orb of Annulment took the
+        // last) keeps its rarity and name.
+        if (saved.Rarity is not ((byte)ItemRarity.Magic or (byte)ItemRarity.Rare) || mods.Count == 0 && saved.Mods is { Count: > 0 })
+            return WithCraft(item, saved.Craft);
         return WithCraft(item with
         {
             Rarity = (ItemRarity)saved.Rarity, Identified = !saved.Unidentified, Mods = [.. item.Mods, .. mods],

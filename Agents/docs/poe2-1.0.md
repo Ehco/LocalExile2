@@ -41,6 +41,28 @@ The client exe that ships to an install must carry those patches: run
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
 
+## Equipment quality (ITEM-05)
+
+These are measurements of the 1.0 server. The client tooltip and inventory display still need a live check.
+
+| Rarity | Server rule | Armourer's Scrap on a level 30 cuirass | Blacksmith's Whetstone on a level 90 two-handed sword |
+| --- | --- | --- | --- |
+| Normal | +5 | 0 to 5 | 0 to 5 |
+| Magic | +2 | 0 to 2 | 0 to 2 |
+| Rare | +1 | 1 to 2 | 0 to 1 |
+| Unique | +1 | 1 to 2 | 0 to 1 |
+
+`CraftingPoe2Tests.Armour_quality_spends_one_scrap_per_change_and_survives_a_reload`
+uses a synthetic unique and runs each armour case up to 20. Each accepted use spends one Scrap.
+The test checks the saved quality and restores a fresh session after every use.
+At 19 even a +5 or +2 gain stops at 20. At 20 or on a wand, a Scrap produces no change or save.
+
+The sword column is a separate one-use replay with local 1.0 data, a Corroded Longsword
+at the first three rarities and Echo of Kalandra (Primordial Blade) for unique.
+Each sword rejected a Scrap, spent one Whetstone and retained its quality after a JSON save and reload.
+Neither run establishes the official gains. Keep the constants provisional until a live comparison records
+the stated gain, the displayed result and the result after logging back in.
+
 ## Reproduce the offline tests
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
@@ -85,6 +107,18 @@ For a rune or soul core, use the normal item-on-item request (`0x8f`). The craft
 first. When that table lacks the core, the server can use the effects and jewellery flag from `item-types.json`
 to fill a compatible empty augment socket. Only the full crafting table records whether a core fits unique items,
 so the fallback excludes uniques. Both paths reject Bejewelled bases.
+
+Build 27491293 has 95 essences with 180 class rows. A row with a text of its own is a special effect, not a guaranteed
+modifier, and the server refuses it before anything changes, even when the row names a modifier:
+
+| Essence | Eligible targets | Effect | Server |
+|---|---|---|---|
+| `CurrencyCorruptedEssenceDelirium` | rare body armours | Allocates a random notable passive; its modifier has the value 0 in the data | refused: which passives can come is not known |
+| `CurrencyCorruptedEssenceAbyss` | rare items of its 29 classes | Mark of the Abyssal Lord, a prefix or suffix for desecration to replace | refused: the server has no such desecration step |
+| `CurrencyPerfectEssenceAttribute` (no text) | rare amulets | 7–10% increased strength, dexterity or intelligence | removes a modifier and adds one of the three |
+
+The last one needs a `mods.json` written by the current `mods.py`: earlier ones lack its three modifiers, and the essence
+is refused. Where several modifiers of a row fit an item, each is as likely. That is the server's choice, not a confirmed rule.
 
 A loopback check ran Auth and Gateway as separate processes with a disposable SQLite database and a local password
 account. It verified login, character selection, movement and all 134 inventory grids. The harness moved seven scrolls
@@ -199,6 +233,31 @@ Use `Game_POE2_LATER_ACTS=1` on both processes. Enable `Game_POE2_QUEST_OBJECTS=
 includes NPC component layouts without live verification. Leave proximity kill credit
 off. With the local default seed, G4_8b uses 2 and G6_6_2 uses 3 to avoid overlap
 failures. G5_15 still fails terrain fill on the tested client data.
+
+## Support gem sockets
+
+The code of a socket (the Sockets component's byte is code × 2, plus 1 when it holds an item) says what the client puts
+in it. Its check for a support gem (build 27491293, `0x14290f9b0`, called from `0x14213dc10`) wants **code 1**. In any
+other socket it shows "This support can't be socketed into this skill" and sends nothing. The server sent 4, so no
+support could be placed in any skill, although each gem's tooltip listed the skills it supports.
+`Poe2Items.SupportSocketColour` now gives code 1 to cut skill gems, Jeweller's Orbs and Echo's Reflection.
+Jewel sockets keep code 2.
+
+Tried with client 1.0.0c in standalone mode, a local account and loopback listeners, with scripted mouse input: a
+level 12 Witch with Echo and two Rubies in the main hand.
+
+| Action on Reflection | Client | Server |
+|---|---|---|
+| Rapid Casting I into socket 1 | Drawn in the socket, capacity Int 1/3 | `0x3e` taken, the skill record lists one support |
+| A second Rapid Casting I into socket 2 | "You already have 1 support of this category socketed in this skill." The gem stays on the cursor. | No request |
+| Feeding Frenzy I into socket 2 | "This support can't be socketed into this skill". The gem stays on the cursor. | No request |
+| Efficiency I into socket 5 | Drawn, Str 1/1 | `0x3e` taken, two supports in the record |
+| Take Rapid Casting I out, put it into socket 3 | On the cursor, then in the socket | `0x3d`, then `0x3e` |
+| Save, restart the servers, log in again | Supports in sockets 3 and 5, both Rubies in the sword | Loaded from the save |
+| Take Efficiency I out after that | In the backpack | `0x3d`, one support in the record |
+
+On the same client a Rusted Cuirass with an empty augment socket showed no ring with code 3 or 4, and a rune could not
+be placed. What that socket needs is not known yet.
 
 ## Mouse movement
 

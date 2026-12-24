@@ -13,8 +13,15 @@ public sealed class Poe2CraftingData
     public const string DefaultPath = "data/poe2/crafting.json";
 
     /// <summary>An EssenceMods row: the ItemClasses Ids it applies to, the guaranteed Mods Id (null: one of
-    /// <paramref name="Outcomes"/>, the one the base can have) and its text (a special effect when there is no mod).</summary>
-    public sealed record EssenceMod(IReadOnlyList<string> Classes, string? Mod, IReadOnlyList<string> Outcomes, string Text);
+    /// <paramref name="Outcomes"/>, one the base can have) and its text (only a special effect has one).</summary>
+    public sealed record EssenceMod(IReadOnlyList<string> Classes, string? Mod, IReadOnlyList<string> Outcomes, string Text)
+    {
+        /// <summary>A row with a text of its own does something its mod alone does not: on build 27491293 two of the 180
+        /// rows, "Allocates a random Notable Passive Skill" (body armours; its mod's value is the passive, 0 in the data) and
+        /// "Mark of the Abyssal Lord" (all equipment; a mark that desecrating turns into a desecrated modifier). Neither is
+        /// done, so the essence is refused.</summary>
+        public bool Special => Text.Length > 0;
+    }
 
     /// <summary>An essence: its BaseItemTypes Id, Perfect, whether it removes a mod first (a rare item: the Perfect and
     /// Corrupted essences, the alloys) or upgrades a magic item to rare, and its mods by class.</summary>

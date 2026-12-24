@@ -11,8 +11,11 @@ namespace GameServer.Core.World;
 /// <item>map_pack_size_+% (also …_final_from_map): more monsters (the server spreads that many more pack monsters);</item>
 /// <item>map_number_of_magic_packs_+%, map_number_of_rare_packs_+% and map_number_of_magic_and_rare_packs_+%…: each
 /// pack's chance to be magic or rare;</item>
-/// <item>map_map_item_drop_chance_+% (…_final_from_map) and map_monster_potency_+% are kept and shown, not applied.</item>
+/// <item>map_map_item_drop_chance_+% (…_final_from_map): that many more waystones among a kill's items (<see cref="Poe2Drops.Roll"/>);</item>
+/// <item>map_monster_potency_+% is kept and shown, not applied.</item>
 /// </list>
+/// The monsters' effectiveness (map_monster_potency_+%) is the session's to apply, to every monster of the map: what it does
+/// is in <see cref="Poe2MonsterEffectiveness"/>.
 /// </summary>
 public static class Poe2Waystones
 {
@@ -51,7 +54,7 @@ public static class Poe2Waystones
     /// opens.</summary>
     public static MapRun Run(int tier, IEnumerable<(string Stat, int Value)> stats, Tiers? tiers = null)
     {
-        int quantity = 0, rarity = 0, pack = 0, magic = 0, rare = 0, chance = 0, potency = 0;
+        int quantity = 0, rarity = 0, pack = 0, magic = 0, rare = 0, chance = 0, potency = 0, morePotency = 0;
         foreach (var (stat, value) in stats)
         {
             if (stat.StartsWith("map_item_drop_quantity_+%", StringComparison.Ordinal)) quantity += value;
@@ -61,10 +64,13 @@ public static class Poe2Waystones
             else if (stat.StartsWith("map_number_of_magic_packs_+%", StringComparison.Ordinal)) magic += value;
             else if (stat.StartsWith("map_number_of_rare_packs_+%", StringComparison.Ordinal)) rare += value;
             else if (stat.StartsWith("map_map_item_drop_chance_+%", StringComparison.Ordinal)) chance += value;
-            else if (stat.StartsWith("map_monster_potency_+%", StringComparison.Ordinal)) potency += value;
+            // The other map_monster_potency_+%… stats hold for some monsters or count something: none is on a waystone.
+            else if (stat == "map_monster_potency_+%") potency += value;
+            else if (stat == "map_monster_potency_+%_final_from_map") morePotency += value;
         }
         tier = Math.Clamp(tier, 1, 16);
-        return new MapRun(tier, (tiers ?? Tiers.Default).LevelOf(tier), quantity, rarity, pack, magic, rare, chance, potency);
+        return new MapRun(tier, (tiers ?? Tiers.Default).LevelOf(tier), quantity, rarity, pack, magic, rare, chance,
+            Poe2MonsterEffectiveness.Combine(potency, morePotency));
     }
 
     /// <summary>The stats of an item's mods as the mod table names them (each mod's stats in order, with its values).</summary>

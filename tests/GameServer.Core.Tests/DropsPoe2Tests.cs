@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -318,6 +319,85 @@ public class DropsPoe2Tests
         var beira = Enumerable.Range(0, 400).SelectMany(seed => Poe2Drops.Roll(tables,
             Poe2Drops.ForMonster(10, MonsterRarity.Unique, varietyId: "Metadata/Monsters/Hags/UrchinHagBoss"), new Random(seed))).ToList();
         Assert.Contains(beira, i => i.Rarity == ItemRarity.Unique && i.NameWords.SequenceEqual([(uint)"Boss Ring".Length]));
+    }
+
+    const string Hag = "Metadata/Monsters/Hags/UrchinHagBoss", Grelwood = "G1_4";
+
+    static Poe2Uniques SourceCatalogue()
+    {
+        // The Hag's id under "area" and the area's under "monster": the kind counts, not only the id. The last three are
+        // restricted to something that cannot be read.
+        string path = Path.Combine(Path.GetTempPath(), $"poe2-uniques-{Guid.NewGuid():N}.json");
+        string Entry(string name, int word, string source = "", string? on = null) =>
+            $$"""{"name":"{{name}}","word":{{word}},"base":"{{on ?? Ring.Id}}","mods":[]{{source}}}""";
+        File.WriteAllText(path, $"[{string.Join(",", Entry("Old", 1), Entry("Null", 2, ",\"source\":null"),
+            Entry("Hag's", 3, $",\"source\":{{\"monster\":\"{Hag}\"}}"), Entry("Grelwood's", 4, $",\"source\":{{\"area\":\"{Grelwood}\"}}"),
+            Entry("Hag's late", 5, $",\"source\":{{\"monster\":\"{Hag}\"}}", Late.Id),
+            Entry("Mixed 1", 6, $",\"source\":{{\"area\":\"{Hag}\"}}"), Entry("Mixed 2", 7, $",\"source\":{{\"monster\":\"{Grelwood}\"}}"),
+            Entry("Text", 8, ",\"source\":\"Hag\""), Entry("Unknown", 9, ",\"source\":{\"chest\":\"X\"}"),
+            Entry("Both", 10, $",\"source\":{{\"monster\":\"{Hag}\",\"area\":\"{Grelwood}\"}}"))}]");
+        try { return Poe2Uniques.Load(path); }
+        finally { File.Delete(path); }
+    }
+
+    static readonly Poe2Items.ItemType Late = Ring with { Id = "Metadata/Items/Rings/FourRing2", Row = 2584, Hash = 3693964636, DropLevel = 30 };
+    static readonly Dictionary<string, Poe2Items.ItemType> RingTypes = new() { [Ring.Id] = Ring, [Late.Id] = Late };
+
+    [Fact]
+    public void A_catalogue_source_limits_a_unique_to_that_monster_or_area_and_leaves_the_others_global()
+    {
+        var catalogue = SourceCatalogue();
+        var tables = new Poe2DropTables(RingTypes, Uniques: catalogue.DropPool(RingTypes));
+        IEnumerable<string> At(int level, string? monster, string? area) => Poe2Drops.UniquesAt(tables, level, monster, area).Select(u => u.Name);
+
+        Assert.Equal(10, catalogue.Count);
+        Assert.Null(catalogue.ByName("Old")!.Source);
+        Assert.Equal(new Poe2UniqueSource(Poe2UniqueSourceKind.Monster, Hag), catalogue.ByName("Hag's")!.Source);
+        Assert.Equal(new Poe2UniqueSource(Poe2UniqueSourceKind.Area, Grelwood), catalogue.ByName("Grelwood's")!.Source);
+        Assert.Equal(["Old", "Null"], At(100, null, null));
+        Assert.Equal(["Old", "Null"], At(100, "Metadata/Monsters/Hags/UrchinHag1", "G1_2"));
+        Assert.Equal(["Old", "Null"], At(100, "", ""));                         // a monster without a variety
+        Assert.Equal(["Old", "Null", "Hag's"], At(29, Hag, "G1_2"));             // the level still counts
+        Assert.Equal(["Old", "Null", "Hag's", "Hag's late"], At(30, Hag, "G1_2"));
+        Assert.Equal(["Old", "Null", "Grelwood's"], At(100, "Metadata/Monsters/Hags/UrchinHag1", Grelwood));
+        Assert.Equal(["Old", "Null", "Hag's", "Grelwood's"], At(29, Hag, Grelwood));
+        Assert.Equal(["Old", "Null", "Mixed 1"], At(29, null, Hag));             // an id counts only as its own kind
+        Assert.Equal(["Old", "Null", "Mixed 2"], At(29, Grelwood, null));
+    }
+
+    [Theory]
+    [InlineData("Metadata/Monsters/Hags/UrchinHag1", "G1_2", new uint[] { 1, 2 })]
+    [InlineData(Hag, "G1_2", new uint[] { 1, 2, 3 })]
+    [InlineData("Metadata/Monsters/Hags/UrchinHag1", Grelwood, new uint[] { 1, 2, 4 })]
+    public void A_kill_drops_the_uniques_of_its_monster_and_of_the_area_it_happened_in(string monster, string area, uint[] words)
+    {
+        // So much rarity that every gear drop is a unique, and only rings to drop.
+        var rolled = new Poe2MonsterRarity.Rolled(MonsterRarity.Normal, [], [], new Dictionary<string, int>
+            { ["monster_dropped_item_quantity_+%"] = 90000, ["monster_dropped_item_rarity_+%"] = 100_000_000 });
+        var variety = new Poe2Monsters.Variety(monster, 1736, [.. MonsterObjectPoe2.BaseComponents]);
+        var target = new Poe2Monster(monster, 1736, 5, new MonsterObjectPoe2(210, 200, 1, MonsterObjectPoe2.BaseComponents), variety,
+            new Poe2Monsters.LevelStats(5, 1, 0, 18, 0, 0, 0)) { Rolled = rolled };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 46, ClassRow: 6,
+                Skills: Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior))), monsters: [target], random: new Random(1),
+            itemTypes: RingTypes, area: Poe2Areas.Act1.Single(a => a.Id == area)) { Uniques = SourceCatalogue().DropPool(RingTypes) };
+        session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
+
+        session.Handle(Convert.FromHexString($"01A500{Poe2StartingSkills.PunchId:X8}0400FF08{session.MonsterId(0):X8}000000D2000000C8"), 0);
+        session.Handle(Convert.FromHexString("01AC00"), 0);
+        session.Tick(1);
+
+        Assert.Equal(0, session.MonsterLife(0));
+        Assert.Equal(words, session.GroundItems.Values.Select(g => Assert.Single(g.Item.NameWords)).Distinct().Order());
+    }
+
+    [Fact]
+    public void A_gamble_never_gives_a_unique_with_a_source()
+    {
+        var gamble = Ring with { Id = "Metadata/Items/Rings/FourRingGamble" };
+        var pool = SourceCatalogue().DropPool(RingTypes);
+        var words = Enumerable.Range(0, 3000).Select(seed => Poe2Shops.Gamble(RingTypes, gamble, 100, new Random(seed), uniques: pool)!)
+            .Where(i => i.Rarity == ItemRarity.Unique).Select(i => i.NameWords[0]).Distinct().Order();
+        Assert.Equal([1u, 2u], words);
     }
 
     [Fact]

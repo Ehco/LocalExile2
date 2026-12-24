@@ -55,6 +55,7 @@ public sealed partial class InstanceSessionPoe2
         if (m.LevelStats is not { } stats || _playerLife <= 0) yield break;
         uint gain = Progression.MonsterExperience(stats.Experience, m.Variety?.ExperienceMultiplier ?? 100,
             MonsterRarity.Normal, _level, m.Level);
+        gain = WithEffectiveness(gain, monster);
         if (ProgressionRules) gain = Poe2ProgressionRules.WithHighLevelFactor(gain, _level);   // wave 107
         uint after = Progression.AddExperience(_experience, gain, _levelStarts);
         if (after == _experience) yield break;

@@ -42,6 +42,9 @@ public sealed partial class InstanceSessionPoe2
         [InstanceGemsPoe2.CutGemId] = InstanceGemsPoe2.CutGemLength, [InstanceGemsPoe2.CutGemIntoSlotId] = InstanceGemsPoe2.CutGemIntoSlotLength,
         [InstanceItemsPoe2.PickUpId] = InstanceItemsPoe2.PickUpLength, [InstanceItemsPoe2.PlaceId] = InstanceItemsPoe2.PlaceLength,
         [InstanceItemsPoe2.UseOnId] = InstanceItemsPoe2.UseOnLength,
+        [InstanceForesightPoe2.RequestId] = InstanceForesightPoe2.RequestLength,
+        [InstanceForesightPoe2.TwoItemRequestId] = InstanceForesightPoe2.TwoItemRequestLength,
+        [InstanceForesightPoe2.TypeRequestId] = InstanceForesightPoe2.TypeRequestLength,
         [InstanceEquipmentPoe2.SwapWeaponSetId] = InstanceEquipmentPoe2.SwapWeaponSetLength,
         [InstanceFlasksPoe2.UseFlaskId] = InstanceFlasksPoe2.UseFlaskLength,
         [InstanceFlasksPoe2.UseFlaskSlotId] = InstanceFlasksPoe2.UseFlaskSlotLength,
@@ -386,7 +389,7 @@ public sealed partial class InstanceSessionPoe2
         // The sell window (InstanceSessionPoe2.Sale.cs): offer, take back, Accept (0xd7, or 0xd2 with an answer), Cancel.
         if (InWorld && InstanceNpcsPoe2.ReadTradeOffer(message) is { } offer) return OfferForSale(offer.InventoryId, offer.ItemId, offer.X, offer.Y);
         if (InWorld && InstanceNpcsPoe2.ReadTradeMove(message) is { } tradeMove) return MoveForSale(tradeMove.ItemId, tradeMove.InventoryId);
-        if (InWorld && InstanceNpcsPoe2.ReadTradeAccept(message) is not null) return AcceptSale();
+        if (InWorld && InstanceNpcsPoe2.ReadTradeAccept(message) is uint shown) return AcceptSale(shown);
         if (InWorld && InstanceNpcsPoe2.IsTradeUnaccept(message)) return [];
         if (InWorld && _saleMine is not null && InstanceNpcsPoe2.ReadTradeAnswer(message) is { Other: 0 } answer)
             return answer.Answer != 0 ? AcceptSale() : [.. EndDialogue()];
@@ -410,6 +413,7 @@ public sealed partial class InstanceSessionPoe2
             return gridPlace.InventoryId == _saleMine?.InventoryId ? [.. PlaceItem(gridPlace), .. Quote()] : PlaceItem(gridPlace);
         if (InWorld && InstanceItemsPoe2.ReadPlace(message) is { } place) return PlaceItem(place);
         if (InWorld && InstanceItemsPoe2.ReadUseOn(message) is { } useOn) return UseItemOn(useOn);
+        if (InWorld && InstanceForesightPoe2.Read(message) is { } foresee) return Foresee(foresee);
         if (InWorld && message.Length == 4 && message[0] == 0x02 && message[1] == 0x3d) return TutorialDone(message[3]);
         // /merchant: the async trade stash with the Merchant's tabs (wave 57; the game's way is Ange's "Manage Shop").
         if (InWorld && InstanceShopPoe2.ReadChat(message) is { } chat && IsMerchantCommand(chat)) return OpenMerchantTabs();
@@ -811,8 +815,8 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
     // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs). `mitigated`: the monster's
-    // resistances are in `damage` already (MitigateAttack).
-    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false)
+    // resistances are in `damage` already (MitigateAttack). `kill`: `damage` is all the life it has left (Culling Strike).
+    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
@@ -820,6 +824,7 @@ public sealed partial class InstanceSessionPoe2
         int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
         damage = AdjustHit(i, damage, now, mitigated);
+        if (!kill) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
         int afterModifiers = damage;
         damage = BossAdjustDamage(i, damage, now);

@@ -42,10 +42,18 @@ public sealed partial class InstanceSessionPoe2
         _shop.ContainsKey(itemId) ? BuyFromShop(itemId, null, 0, 0)
         : _mainInventory.Find(itemId) is { } entry ? Sell(_mainInventory, entry) : [];
 
+    // What a vendor pays for an item, on every way to sell it. A gem goes by its level and quality; one the gem table has no
+    // row for by its base's own cost, as any other item.
+    private int SellPrice(Item item, Poe2Items.ItemType type)
+    {
+        var gem = _gemTable.FindHash(item.TypeHash);
+        return Poe2Shops.SellPrice(item, type, _modTable, gem, gem?.ItemLevel(item.GemExperience) ?? 1);
+    }
+
     private IReadOnlyList<byte[]> Sell(Poe2Inventory from, Poe2Inventory.Entry entry)
     {
-        if (!_shopOpen || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
-        int gold = Poe2Shops.SellPrice(entry.Item, type, _modTable);
+        if (!_shopOpen || entry.Item.HasUnresolvedSocket || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
+        int gold = SellPrice(entry.Item, type);
         if (gold <= 0 || from.Remove(entry.Id) is not { } removed) return [];
         _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)gold);
         TradeChanged();
