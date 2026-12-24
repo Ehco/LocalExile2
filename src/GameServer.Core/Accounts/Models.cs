@@ -109,7 +109,8 @@ public sealed record SavedMod(ushort Hash, IReadOnlyList<int> Values);
 /// the loaded data does not know stays here as it is (UnresolvedSocket).</summary>
 public sealed record SavedCraft(byte Quality = 0, bool Corrupted = false, byte Fractured = 0, bool Mirrored = false,
     IReadOnlyList<SavedMod>? Enchants = null, IReadOnlyList<uint>? Sockets = null, byte DefenceRoll = 0,
-    IReadOnlyDictionary<int, SavedItem>? Jewels = null, IReadOnlyDictionary<int, SavedItem>? InherentSupports = null);
+    IReadOnlyDictionary<int, SavedItem>? Jewels = null, IReadOnlyDictionary<int, SavedItem>? InherentSupports = null,
+    uint Foresight = 0);                                             // the seed of Hinekora's Lock (Item.Foresight), 0 without one
 
 /// <summary>A committed Hardcore death. The source league is retained after migration.
 /// Stored with the account's character record, separately from mutable inventory/progress saves.</summary>

@@ -332,8 +332,8 @@
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 (Steam build 27491293, client code and data, no live client) · Lifecycle documented in PORTING-POE2.md (Hinekora's Lock): preview request and answer, cancellation without a message, the use, and what ends the lock. CraftingPoe2TestsForesight passed in the offline suite: a preview changes nothing, the used currency gives the shown item byte for byte, and a left preview, a changed item or an unsupported request commits nothing. Spending stays off unless Game_POE2_HINEKORAS_LOCK=1."
   },
   {
     "id": "ITEM-09",

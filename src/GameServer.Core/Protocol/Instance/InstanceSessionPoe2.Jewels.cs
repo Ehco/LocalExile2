@@ -35,7 +35,7 @@ public sealed partial class InstanceSessionPoe2
         }
 
         // Under the session lock the host is still in its cell. Replace gives it a fresh inventory id.
-        var change = inventory.Replace(host.Id, host.Item with { Sockets = sockets })!;
+        var change = inventory.Replace(host.Id, host.Item with { Sockets = sockets, Foresight = 0 })!;
         ItemsChanged();
         return worn is null ? [cursor, change] : [cursor, change, .. EquipmentChanged()];
     }
