@@ -9,7 +9,7 @@ using GameServer.Storage;
 
 namespace GameServer.Core.Tests;
 
-/// <summary>Guilds on build 26744644 (PORTING-POE2.md, wave 60; static, not yet seen live): the guild messages' layouts,
+/// <summary>Guilds (PORTING-POE2.md, wave 60; seen live on 1.0 for CLIENT-05): the guild messages' layouts,
 /// creating, renaming and leaving, the guild stash on the camp's GuildStash object, guild points for the shop's guild
 /// purchases, and the guild saved with the account through Auth.</summary>
 public class GuildPoe2Tests
@@ -113,7 +113,7 @@ public class GuildPoe2Tests
         var saves = new Saves();
         var session = InWorld(saves, new SavedGuild("Exiles", "EXL"), enabled: false, objects: [GuildStash(220, 200)]);
 
-        Assert.DoesNotContain(session.EnterWorld(), m => Id(m) == InstanceGuildPoe2.JoinedId);
+        Assert.DoesNotContain(session.EnterWorld(), m => Id(m) is InstanceGuildPoe2.JoinedId or InstanceGuildPoe2.PlayerInfoId);
         Assert.Empty(session.Handle(Str(InstanceGuildPoe2.CreateId, "Other"), 0));
         Assert.Empty(session.Handle(Click(session.ServerObjectId(0)), 0));   // not usable: no walk
         Assert.Equal(InstanceShopPoe2.NotEnoughPoints, ResultOf(Assert.Single(session.Handle(Purchase(InstanceGuildPoe2.GuildStashTabItem, 50, true), 0))));
@@ -125,6 +125,49 @@ public class GuildPoe2Tests
         Assert.Equal(InstanceShopPoe2.PurchaseResultId, Id(m));
         return BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(3));
     }
+
+    /// <summary>The 1.0 client reads its own account name from its entry in the area's player list. Without the entry it
+    /// finds itself in no guild: the panel lists nobody and has no rename or status box.</summary>
+    [Fact]
+    public void The_player_info_message_names_the_account_and_the_character()
+    {
+        var bytes = InstanceGuildPoe2.PlayerInfo("Probe", "Wick", 12, 3);
+
+        var r = new LoginReader(bytes);
+        Assert.Equal(InstanceGuildPoe2.PlayerInfoId, r.U16());
+        Assert.Equal(0, r.U8());
+        Assert.Equal("Probe", r.WStr());
+        Assert.Equal("", r.WStr());
+        Assert.Equal(0ul, r.RawU64());
+        Assert.Equal(InstanceGuildPoe2.PlayerOnline, r.U8());
+        Assert.Equal("Wick", r.WStr());
+        Assert.Equal((12, 3), (r.U8(), r.U8()));
+        Assert.Equal((0, 0), (r.U16(), r.U16()));    // area, not known
+        Assert.Equal(("", ""), (r.WStr(), r.WStr()));   // league, not known
+        Assert.Equal((0, 0), (r.U8(), r.U8()));      // the last: no optional block
+        Assert.False(r.Short);
+        Assert.Equal(bytes.Length, r.Position);
+    }
+
+    [Fact]
+    public void Entering_with_guilds_on_names_the_account_before_the_guild()
+    {
+        static List<ushort> Sent(SavedGuild? guild) => [.. InWorld(new Saves(), guild).EnterWorld().Select(Id)
+            .Where(id => id is InstanceGuildPoe2.PlayerInfoId or InstanceGuildPoe2.JoinedId)];
+
+        Assert.Equal([InstanceGuildPoe2.PlayerInfoId, InstanceGuildPoe2.JoinedId], Sent(new SavedGuild("Exiles", "EXL")));
+        // Without a guild too: a guild made later needs the name.
+        Assert.Equal([InstanceGuildPoe2.PlayerInfoId], Sent(null));
+
+        var info = InWorld(new Saves()).EnterWorld().Single(m => Id(m) == InstanceGuildPoe2.PlayerInfoId);
+        var r = new LoginReader(info);
+        r.U16(); r.U8();
+        Assert.Equal("Probe", r.WStr());   // the name the guild's one member has
+    }
+
+    /// <summary>The client's leader controls all ask for type 3 (build 27491293); with 2 the owner cannot rename.</summary>
+    [Fact]
+    public void The_leader_has_the_type_the_client_asks_for() => Assert.Equal(3, InstanceGuildPoe2.LeaderType);
 
     [Fact]
     public void Entering_with_a_guild_sends_it_last_with_the_player_as_leader()

@@ -5,8 +5,8 @@ using GameServer.Core.Protocol.Login;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// Guilds on build 26744644 (PORTING-POE2.md, wave 60; static, none of it seen live). The guild goes over the instance
-/// connection, to the local player (u8 route 0 after the id). The local player dispatcher's pre-filter 0x1420fd9b0
+/// Guilds on build 26744644 (PORTING-POE2.md, wave 60; create, rename, status, rejoin and the stash seen live on 1.0,
+/// build 27491293: "CLIENT-05" there). The guild goes over the instance connection, to the local player (u8 route 0 after the id). The local player dispatcher's pre-filter 0x1420fd9b0
 /// handles S→C 0x166–0x16c (it logs "Guild invite added", "Joined guild named …", "Left guild", "Guild member added /
 /// updated / removed", "Guild details changed") and keeps the guild state at local player +0x40a0 (0x88 bytes, members
 /// at +0x70, 0x30 each). The C→S builders were found as in wave 47 (stores of the id and the class vtable before the send
@@ -53,12 +53,31 @@ public static class InstanceGuildPoe2
     public const ushort DetailsId = 0x16c;
 
     /// <summary>
-    /// GuildMemberType as the client's member frame reads it (0x140b05e70 through 0x140b071d0, which returns 5 for an
-    /// account that is not in the state's list): 1 → tier 2 and 4 → tier 1 (both drawn with GuildSilverStar), 2 → tier
-    /// 3 (GuildGoldStar), 3 → tier 4, 0 → no badge. The gold star is taken to be the leader's (medium confidence:
-    /// the enum's names are not in the client). <c>Game_POE2_GUILD_LEADER_TYPE</c> overrides it for a live check.
+    /// S→C 0xc6 (0xd3 on 1.0; class vtable 0x143ac6268 in build 27491293, read 0x14253fc50, dispatcher case 0x14250b6e6):
+    /// a player of the area, for the client's list at instance session +0x2998. The client finds its own account name by
+    /// its character's name there (0x1424d05f0); without this message the name is empty, it finds itself in no guild and
+    /// the Guild panel lists nobody and offers no leader's controls. Seen live.
     /// </summary>
-    public const byte MemberPlain = 0, LeaderType = 2, NotAMember = 5;
+    public const ushort PlayerInfoId = 0xc6;
+
+    /// <summary>The flag of <see cref="PlayerInfo"/> for a player who is online: the character's fields follow.</summary>
+    public const byte PlayerOnline = 4;
+
+    /// <summary>
+    /// S→C 0xc6 for an online player (record reader 0x14215c0f0): u8, wstr account, wstr, raw u64, u8 flags, wstr
+    /// character, u8 level, u8 class, u16 BE area, u16 BE, wstr league, wstr, u8, then a u8 that is 0 without the last
+    /// optional block. The strings and numbers this server has no meaning for are empty or 0.
+    /// </summary>
+    public static byte[] PlayerInfo(string account, string character, byte level, byte characterClass, ushort area = 0, string league = "") =>
+        new LoginWriter().U16(PlayerInfoId).U8(0).WStr(account).WStr("").RawU64(0).U8(PlayerOnline)
+            .WStr(character).U8(level).U8(characterClass).U16(area).U16(0).WStr(league).WStr("").U8(0).U8(0).ToArray();
+
+    /// <summary>
+    /// GuildMemberType as the client reads it (0x1424d8b60 in build 27491293, which returns 5 for an account that is not
+    /// in the state's list): 3 is the leader. Every leader's control (the name and status boxes, 0x140c37ac0; the guild
+    /// shop and stash rights) asks for 3. <c>Game_POE2_GUILD_LEADER_TYPE</c> overrides it.
+    /// </summary>
+    public const byte MemberPlain = 0, LeaderType = 3, NotAMember = 5;
 
     public sealed record Details(string Name, string Tag, string Status, ulong Id = 0, ushort Value = 0);
 

@@ -662,7 +662,7 @@ partial class Program
         return layouts;
     });
 
-    // Guilds (wave 60): Game_POE2_GUILDS=1 turns them on (S→C 0x168 on entering is not verified live yet);
+    // Guilds (wave 60): Game_POE2_GUILDS=1 turns them on (live on 1.0: the panel, the guild stash and rejoining);
     // Game_POE2_GUILD_LEADER_TYPE overrides the member type sent for the leader (InstanceGuildPoe2.LeaderType).
     static readonly bool Poe2GuildsOn = Environment.GetEnvironmentVariable("Game_POE2_GUILDS") == "1";
     static readonly byte Poe2GuildLeaderType =
@@ -1192,6 +1192,7 @@ partial class Program
         InstanceShopPoe2.HideoutUnlocksId => "0x229 hideout unlocks (none)",
         InstanceShopPoe2.WornId => $"0x226 worn cosmetics: {message[3]} records",
         InstanceShopPoe2.ChatLineId => "0x18 chat line",
+        InstanceGuildPoe2.PlayerInfoId => "0xc6 the player's own entry in the area's player list",
         InstanceGuildPoe2.JoinedId => $"0x168 guild ({message.Length} B)",
         InstanceGuildPoe2.LeftId => "0x169 left the guild",
         InstanceGuildPoe2.DetailsId => $"0x16c guild details ({message.Length} B)",
