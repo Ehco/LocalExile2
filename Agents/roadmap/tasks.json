@@ -1430,7 +1430,7 @@
     "title": "Verify Geonor’s transformation and final kill credit",
     "priority": "P0",
     "kind": "Live check",
-    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf, through a death in the wolf phase and to a single kill credit. RealWorldPoe2Tests places him and Candlemass in their own rooms. This leaves the visibility and timing of the actual encounter on 1.0 to check.",
+    "evidence": "BossesAct1Poe2Tests drives a synthetic Geonor through the one-third life threshold into the Putrid Wolf, through a death in the wolf phase and to a single kill credit. RealWorldPoe2Tests places him and Candlemass in their own rooms. The encounter has been run on 1.0.",
     "task": "Run the Ogham Manor fight with scripted bosses enabled and quest kill shortcuts disabled. Record the transition, active target, boss bar, kill flags and reward events. Repeat with a death during the wolf phase.",
     "verify": "Only one form is attackable at a time, the transition grants no final credit, the retry restores a playable encounter and the wolf’s death grants completion once. Record any divergence with a short reproduction.",
     "files": [
@@ -1442,8 +1442,8 @@
     "test": "BossesAct1Poe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live client, Steam build 27491293, scripted bosses on, kill shortcuts and packs off, boss life lowered in a private copy of the data, the player placed in the arena (the boss elevator is not served). Geonor turned at a third of his life; his object left 3.4 s later and all later attacks named the wolf. One boss bar at a time. The change set no kill flag. After a death in the wolf phase Geonor was back at full life; the second fight was won. The wolf's death set G1_15BaronBossKilled and IronCountKilled once, dropped loot and moved the quest on, and entering the instance again placed neither form. Found and fixed on the way: wrong rooms, Geonor coming back after the win, a second bar, and the client aiming at the hidden Geonor. Regressions in BossesAct1Poe2Tests and BossBodyMovesPoe2Tests."
   },
   {
     "id": "BOSS-05",
