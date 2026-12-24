@@ -41,6 +41,17 @@ The client exe that ships to an install must carry those patches: run
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
 
+## Summons after a gem change
+
+The server registers the monster rows and levels that socketed gems and uncut gem tiers can reach on area entry.
+A cut or upgrade reconciles persistent summons before the next queued spawn. Only the changed slot replaces its
+summons. If the new monster definition is missing, the slot stays inactive without reserving Spirit. Unearth
+also requires the requested level when the gem specifies one.
+
+[SkillKindsPoe2Tests](../../tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs) compares a mid-area change with
+a fresh entry and checks the missing definition, the other slot's pending summons and Spirit priority.
+These are server tests. The client's handling of the expanded area-entry list still needs a live check.
+
 ## Reproduce the offline tests
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).

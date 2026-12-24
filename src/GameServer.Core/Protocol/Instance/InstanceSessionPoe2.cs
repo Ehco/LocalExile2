@@ -1014,10 +1014,9 @@ public sealed partial class InstanceSessionPoe2
         // The monster-shaped NPCs' types (Lachlann, Delwyn: ServerObjectPoe2.Monster), created after the monsters.
         var npcMonsters = _objects.Select(o => o.Monster).OfType<NpcMonsterPoe2>().Select(m => (m.Row, m.Level)).ToList();
         if (_monsters.Count == 0 && minions.Count == 0 && npcMonsters.Count == 0) yield break;
-        // The minion's types too (one per level the socketed gems raise it at): a type registered later is not known to
-        // work, so they go with the area's.
+        // Register minions with the area's monsters, including the levels a gem can reach here.
         yield return InstanceProtocolPoe2.MonsterTypes([.. _monsters.Select(m => (m.Row, m.Level))
-            .Concat(minions.Select(m => (m.Row, m.Level))).Concat(npcMonsters).Distinct()]);
+            .Concat(minions).Concat(npcMonsters).Distinct()]);
         for (int i = 0; i < _monsters.Count; i++)
         {
             // A boss's add or second stage kept back (wave 75): its type is registered above, the object comes when woken.

@@ -31,7 +31,7 @@ public sealed partial class InstanceSessionPoe2
     /// skill_desired_initial_amount says more).</summary>
     public const int PersistentMinionLimit = 1;
 
-    private readonly Dictionary<(string Variety, int Level), Poe2Monster> _skillTypes = [];
+    private readonly Dictionary<(string Variety, int Level), (ushort Row, Poe2Monster? Type)> _skillTypes = [];
 
     // A gem skill's gem, level, combat values (supports applied) and kind; null for any other skill.
     private (Poe2Gems.Gem Gem, int Level, Poe2Gems.Combat Combat, Poe2SkillKinds.Info Info)? SkillKind(uint skillId)
@@ -45,23 +45,65 @@ public sealed partial class InstanceSessionPoe2
     // The minion level of a gem's level (gems.json "minionLevel"), the player's without one.
     private int MinionLevelOf(Poe2Gems.Combat combat) => combat.MinionLevel is > 0 and <= 100 ? combat.MinionLevel : Math.Clamp(_level, 1, 100);
 
-    // The types the socketed minion skills summon, at their gems' minion levels: registered on entering with the area's
-    // (a type registered later is not known to work, wave 51).
-    private IEnumerable<Poe2Monster> SkillMinionTypes()
+    private static string? SummonedVariety(Poe2Gems.Gem gem) => Poe2SkillKinds.Of(gem.Effect.Id) is { } info
+        ? info.Variety : gem.Effect.Minion ? Poe2Monsters.UnearthMinion : null;
+
+    private Poe2Monster? MakeSkillMinion(string variety, byte level) =>
+        variety != Poe2Monsters.UnearthMinion ? MinionOf?.Invoke(variety, level)
+        : _minionType?.Level == level ? _minionType : _minionAt?.Invoke(level);
+
+    // Register levels a cut or upgrade can reach too: late registration is not known to work (wave 51).
+    private IEnumerable<(string Variety, int Level)> SkillMinionLevels()
     {
-        if (MinionOf is not { } make) yield break;
-        foreach (var (slot, (gem, level)) in _gems)
+        foreach (var (gem, level) in _gems.Values)
+            if (SummonedVariety(gem) is { } variety)
+                yield return (variety, MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, [])));
+
+        if (_gemTable.UncutGems.Count == 0) yield break;
+        foreach (var gem in _gemTable.Gems)
         {
-            if (Poe2SkillKinds.Of(gem.Effect.Id) is not { Variety: { } variety }) continue;
-            int at = MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, []));
-            if (!_skillTypes.ContainsKey((variety, at)) && make(variety, (byte)at) is { } type) _skillTypes[(variety, at)] = type;
-            if (_skillTypes.TryGetValue((variety, at), out var t)) yield return t;
+            if (gem.Kind is not (Poe2Gems.SkillKind or Poe2Gems.SpiritKind)
+                || SummonedVariety(gem) is not { } variety) continue;
+            foreach (var uncut in _gemTable.UncutGems)
+                if ((uncut.Kind == gem.Kind || uncut.Kind == Poe2Gems.SkillKind)
+                    && gem.At(Math.Max(1, uncut.Tier))?.Combat is { } combat)
+                    yield return (variety, MinionLevelOf(combat));
         }
     }
 
-    // The type to summon for a skill: its gem level's, else any level of that variety registered on entering.
-    private Poe2Monster? SkillMinionType(string variety, Poe2Gems.Combat combat) =>
-        _skillTypes.GetValueOrDefault((variety, MinionLevelOf(combat))) ?? _skillTypes.FirstOrDefault(t => t.Key.Variety == variety).Value;
+    // One sample gives the variety's row. Build the other levels only if a gem actually needs them.
+    private IEnumerable<(ushort Row, byte Level)> SkillMinionTypes()
+    {
+        if (MinionOf is null && _minionAt is null && _minionType is null) yield break;
+        var rows = new Dictionary<string, ushort>();
+        foreach (var (variety, level) in SkillMinionLevels().Distinct())
+        {
+            Poe2Monster? sample = null;
+            if (!rows.TryGetValue(variety, out var row))
+            {
+                sample = MakeSkillMinion(variety, (byte)level);
+                if (sample is null || sample.VarietyId != variety || sample.Level != level) continue;
+                rows[variety] = row = sample.Row;
+            }
+            _skillTypes[(variety, level)] = (row, sample);
+            yield return (row, (byte)level);
+        }
+    }
+
+    private Poe2Monster? SkillMinionType(string variety, Poe2Gems.Combat combat)
+    {
+        int level = MinionLevelOf(combat);
+        if (!_skillTypes.TryGetValue((variety, level), out var entry)) return null;
+        if (entry.Type is not null) return entry.Type;
+        var type = MakeSkillMinion(variety, (byte)level);
+        if (type is null || type.Row != entry.Row || type.VarietyId != variety || type.Level != level)
+        {
+            _skillTypes.Remove((variety, level));  // unavailable this area; never substitute another level
+            return null;
+        }
+        _skillTypes[(variety, level)] = (entry.Row, type);
+        return type;
+    }
 
     /// <summary>The player's live minions of a skill (its id).</summary>
     public IReadOnlyList<uint> MinionsOf(uint skillId) { lock (_lock) return [.. _minions.Where(m => m.SkillId == skillId).Select(m => m.Id)]; }

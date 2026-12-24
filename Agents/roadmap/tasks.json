@@ -1002,8 +1002,8 @@
     "test": "SkillKindsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "SkillKindsPoe2Tests.A_mid_area_summon_cut_or_upgrade_matches_fresh_entry verifies the new level, unavailable definitions and unaffected warriors. Unearth and a second slot with a pending warrior are covered too. All 31 SkillKindsPoe2Tests cases passed offline, including 8 that failed on the original implementation. No live client check."
   },
   {
     "id": "SKILL-12",
