@@ -199,7 +199,7 @@ public sealed partial class InstanceSessionPoe2
             combat = InstanceGemsPoe2.Supported(shot.Combat, g.Supports);
             shape = AttackShapePoe2.Projectile;
         }
-        var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo);
+        var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo) { PassiveIncrease = AttackPassiveIncrease(skillId, weapon) };
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
         // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
         // (InstanceSessionPoe2.PlayerAttackTime.cs).
@@ -409,7 +409,7 @@ public sealed partial class InstanceSessionPoe2
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        int damage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
+        int damage = Increased(_random.Next(minimum, Math.Max(minimum, maximum) + 1), use?.PassiveIncrease ?? 0);
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
         AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage) : null;
         if (CombatRules && roll is null) yield break;

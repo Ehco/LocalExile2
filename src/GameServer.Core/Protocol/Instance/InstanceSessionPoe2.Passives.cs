@@ -332,13 +332,31 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Wave 101 (Game_POE2_PASSIVE_DAMAGE): the passives' increased damage on a player hit, by the skill's types.
-    private int PassiveDamage(SkillCastPoe2 cast, int damage)
+    private int PassiveDamage(SkillCastPoe2 cast, int damage) => Increased(damage, PassiveIncrease(cast.Is));
+
+    // The same for an attack outside the skill engine, taken as it starts, with the weapon and the weapon set it is made
+    // with: a gem's by its skill's types, a basic one's by its weapon (the wand's own bolt is a spell).
+    private int AttackPassiveIncrease(uint skillId, AttackPoe2 attack) => GemOf(skillId) is { } g
+        ? PassiveIncrease(type => g.Gem.Effect.Is(type) || g.Gem.Is(type))
+        : PassiveIncrease(type => type switch
+        {
+            "Attack" => !attack.Projectile || attack.Ranged,
+            "Spell" => attack.Projectile && !attack.Ranged,
+            "Melee" => !attack.Projectile,
+            "Projectile" => attack.Projectile,
+            _ => false,
+        });
+
+    // The increase (percent) for a skill of these types; 0 with the switch off.
+    private int PassiveIncrease(Func<string, bool> isType)
     {
-        if (!_passiveDamage || damage <= 0) return damage;
+        if (!_passiveDamage) return 0;
         var stats = PassiveModifiers().GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.Sum(s => s.Value));
-        int increase = PassiveDamageIncrease(stats, cast.Is("Attack"), cast.Is("Spell"), cast.Is("Melee"), cast.Is("Projectile"), cast.Is("Area"));
-        return Math.Max(0, (int)Math.Round(damage * (100 + increase) / 100.0, MidpointRounding.AwayFromZero));
+        return PassiveDamageIncrease(stats, isType("Attack"), isType("Spell"), isType("Melee"), isType("Projectile"), isType("Area"));
     }
+
+    private static int Increased(int damage, int increase) => damage <= 0 || increase == 0 ? damage
+        : Math.Max(0, (int)Math.Round(damage * (100 + increase) / 100.0, MidpointRounding.AwayFromZero));
 
     /// <summary>The increased damage (percent) the passive stats give a hit of a skill with these types: damage_+%,
     /// attack_damage_+% and physical_damage_+% (the server's attacks are physical) for an attack, spell_damage_+% for a

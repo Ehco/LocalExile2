@@ -17,6 +17,9 @@ public sealed partial class InstanceSessionPoe2
     // One use of an attack gem, kept with its hits and projectiles: a hit that lands later still has its own skill's data.
     private sealed record AttackUse(uint SkillId, Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, AttackPoe2 Weapon, SkillModifiers Modifiers, bool Ammo)
     {
+        // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
+        public int PassiveIncrease { get; init; }
+
         // An ammo gem's sets are the loading action's, not its bolt's.
         private IReadOnlyList<Poe2Gems.StatSet> Sets => Ammo ? [] : Gem.Effect.Sets ?? [];
 
@@ -272,7 +275,7 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || Distance(MonsterCell(i, now), centre) > radius + AreaSlack) continue;
             Provoke(i);
             NoteHitSkill(i, use.SkillId);
-            var types = AttackDamageTypes(use, set, AilmentRandom.Next(min, Math.Max(min, max) + 1));
+            var types = AttackDamageTypes(use, set, Increased(AilmentRandom.Next(min, Math.Max(min, max) + 1), use.PassiveIncrease));
             sent.AddRange(AddPoison(s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, types.Physical + types.Chaos, seconds, now));
         }
         return sent;

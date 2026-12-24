@@ -26,7 +26,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit of an attack at the ground: it lands at At on the monsters within Radius cells of Centre, rolling damage
     // in [Minimum, Maximum].
-    private sealed record PendingAreaHit(double At, (int X, int Y) Centre, double Radius, int Minimum, int Maximum, uint SkillId = 0);
+    private sealed record PendingAreaHit(double At, (int X, int Y) Centre, double Radius, int Minimum, int Maximum, uint SkillId = 0, int Increase = 0);
 
     private readonly List<PendingAreaHit> _areaHits = [];
 
@@ -84,7 +84,7 @@ public sealed partial class InstanceSessionPoe2
                 AreaCells(hits[k].Radius) + AreaSlack,
                 (int)Math.Round(attack.MinimumDamage * scale, MidpointRounding.AwayFromZero),
                 (int)Math.Round(attack.MaximumDamage * scale, MidpointRounding.AwayFromZero),
-                skillId));
+                skillId, AttackPassiveIncrease(skillId, attack)));
         }
         _attackFreeAt = start + seconds;
     }
@@ -112,7 +112,8 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (_monsterLife[i] <= 0 || Distance(MonsterCell(i, now), hit.Centre) > hit.Radius) continue;
                 Provoke(i);
-                foreach (var m in DamageMonsterWith(hit.SkillId, i, _random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), now)) yield return m;
+                foreach (var m in DamageMonsterWith(hit.SkillId, i,
+                    Increased(_random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), hit.Increase), now)) yield return m;
             }
         }
     }
