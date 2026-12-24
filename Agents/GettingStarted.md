@@ -17,7 +17,7 @@ foreach ($suite in 'Core', 'Data', 'Gateway') {
 }
 ```
 
-The suites cover shared server code as well as PoE2-specific classes. No game files or empty data folders are required. With `LE2_STAGE` unset, Gateway reports three skips for two private route tests and the later-area audit. A [matching private stage](docs/poe2-1.0.md#generate-a-private-trial-dataset) enables the routes. The [later-area audit](docs/re/011-level-generation.md#world-08-later-area-audit) also requires `LE2_LATER_SEEDS`, so it remains the only skip in an ordinary staged run.
+The suites cover shared server code as well as PoE2-specific classes. No game files or empty data folders are required. With `LE2_STAGE` unset, the Gateway suite reports 16 skips. The [data generation guide](docs/poe2-1.0.md#generate-a-private-trial-dataset) explains how to prepare a matching stage. Include [all optional inputs and the later-area audit](docs/poe2-1.0.md#run-the-complete-private-suite) to run every private check. A parameterized test can expand into several cases once its data is available.
 
 For data tools, walkmaps and contributor queue changes, run the following with Python 3.11 or newer. These tests use local synthetic inputs and simulated GitHub responses.
 

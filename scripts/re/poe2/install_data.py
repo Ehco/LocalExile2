@@ -70,8 +70,9 @@ def preflight(args, steps, steamdump, levelgen):
     if not any((p / "Tools/ooz/ooz_worker.mjs").is_file() for p in steamdump.parents):
         errors.append("Build SteamDump inside the checkout containing Tools/ooz/ooz_worker.mjs.")
     inputs = [HERE / (name + ".py") for name in STEPS + ["dat", "extractor", "geometry_attacks", "spawned_objects"]]
-    if "client_tables" in steps:
-        inputs.append(HERE / "client_tables.py")
+    for name in ("client_tables", "bosses_late"):
+        if name in steps:
+            inputs.append(HERE / (name + ".py"))
     inputs.extend([HERE.parent / "ot_components.py", HERE / "buff-lists.json"])
     if (HERE / "poe2db-mods.json").is_file():
         inputs.append(HERE / "poe2db-mods.json")
@@ -206,6 +207,7 @@ def main():
     parser.add_argument("--keep", action="store_true", help="Keep extracted files in the stage's cache directory")
     parser.add_argument("--later-acts", action="store_true", help="Include campaign monsters, packs and NPCs beyond Act 1")
     parser.add_argument("--endgame", action="store_true", help="Index endgame map pack references in a separate pair of files")
+    parser.add_argument("--late-bosses", action="store_true", help="Include late boss records for the private script tests")
     parser.add_argument("--client-tables", action="store_true", help="Preserve all decoded quest and skill rows")
     args = parser.parse_args()
     args.bundles = args.bundles.resolve()
@@ -227,11 +229,15 @@ def main():
         steps.append("monster_varieties_endgame")
     if args.client_tables:
         steps.append("client_tables")
+    if args.late_bosses:
+        if args.through != STEPS[-1]:
+            parser.error("--late-bosses requires the full base stage")
+        steps.append("bosses_late")
     steamdump = tool("SteamDump", HERE / "steamdump")
     levelgen = tool("LevelGen", HERE.parent / "levelgen")
     inputs = preflight(args, steps, steamdump, levelgen)
     build = steam_build(args.bundles)
-    profile = os.getenv("Game_POE2_BUILD") or ("1.0" if build in ("27347227", "27353744", "27491293") else None)
+    profile = os.getenv("Game_POE2_BUILD") or ("1.0" if build in ("27347227", "27353744", "27491293", "27643583") else None)
     if profile and profile.strip() in {"1.0", "1.0.0"}:
         profile = "1.0"
     if profile != "1.0":

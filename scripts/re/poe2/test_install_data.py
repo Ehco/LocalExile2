@@ -19,7 +19,8 @@ class InstallDataTests(unittest.TestCase):
         with patch.dict(os.environ, Game_POE2_BUILD=""), \
                 patch.object(sys, "argv", ["install_data.py", "--check"]), \
                 patch.object(install_data, "preflight", return_value=[]), \
-                patch.object(install_data, "steam_build", side_effect=["27491293", "unverified"]):
+                patch.object(install_data, "steam_build", side_effect=["27491293", "27643583", "unverified"]):
+            install_data.main()
             install_data.main()
             with self.assertRaisesRegex(SystemExit, "1.0 schema"):
                 install_data.main()
@@ -135,14 +136,30 @@ class InstallDataTests(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 install_data.main()
 
-    def test_endgame_is_opt_in_and_independent_of_later_acts(self):
+    def test_late_boss_records_require_a_full_stage_and_nonempty_output(self):
+        with patch.object(sys, "argv", ["install_data.py", "--late-bosses", "--through", "passives"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            install_data.main()
         with tempfile.TemporaryDirectory() as tmp:
-            for n, args in enumerate([[], ["--later-acts"], ["--endgame"], ["--later-acts", "--endgame"]]):
+            root = Path(tmp)
+            path = root / "poe2/bosses-late.json"
+            path.parent.mkdir()
+            path.write_text("[]")
+            with self.assertRaisesRegex(ValueError, "Empty"):
+                install_data.validate(root, "bosses_late", "unknown")
+            path.write_text('[{"id":"Test"}]')
+            self.assertEqual(install_data.validate(root, "bosses_late", "unknown"), ["poe2/bosses-late.json"])
+
+    def test_optional_stages_are_independent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for n, args in enumerate([[], ["--later-acts"], ["--endgame"], ["--late-bosses"],
+                                      ["--later-acts", "--endgame"], ["--later-acts", "--endgame", "--client-tables", "--late-bosses"]]):
                 stage = Path(tmp) / str(n)
 
                 def generate(root, stage, steps, build):
                     self.assertEqual("monster_varieties_endgame" in steps, "--endgame" in args)
                     self.assertEqual("monster_varieties_later" in steps, "--later-acts" in args)
+                    self.assertEqual("bosses_late" in steps, "--late-bosses" in args)
                     self.assertNotIn("POE2_ENDGAME", os.environ)
                     (root / "data").mkdir()
                     return []

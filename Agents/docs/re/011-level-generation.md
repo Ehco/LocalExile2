@@ -69,6 +69,14 @@ dotnet test tests/GameServer.Gateway.Tests -c Release --filter FullyQualifiedNam
 
 The audit accepts one to eight distinct seeds and runs serially. Allow several minutes for the full run. Set `$env:LE2_LATER_AREAS = 'G4_12,G4_town'` for a smaller replay or unset `LE2_LATER_SEEDS` to skip the audit. A passing audit verifies each missing layout selected a town other than the failed area. Read the `AUDIT` lines for individual outcomes and `SUMMARY` for totals.
 
+**v1.0.5, Steam build 27643583.** The G5_1 return gate to G4_town is offshore. The old arrival search
+returned its blocked origin when it ran out of walkable candidates. The Gateway now falls back to the boat
+landing if this gate would put a player on blocked terrain. On seeds 1 through 5 the arrival was walkable
+and reached one of the two gates. The other gate remains offshore. G5_13 still has no direct walk-grid path
+to its gate. When G5_15 fails to generate the Gateway offers G5_town as a rescue destination.
+
+### Earlier measurements
+
 Steam build 27491293, profile 1.0, served 93 areas across G2 (20), G3 (20), G4 (25), G5 (19) and G6 (9). No P-prefixed interludes were served. The historical `P3_1` row was absent from WorldAreas. Both seeds reached the only gate in `G2_7`. At `G3_12` the terrain connected six of seven gates on seed 1 and one of seven on seed 2.
 
 | Seed selection | Areas | Missing terrain | Unusable arrival | Walkable arrival | No external gate | At least one reachable gate |

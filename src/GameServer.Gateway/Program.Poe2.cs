@@ -1111,6 +1111,11 @@ partial class Program
             from = way.Hash;
         if (from != 0 && Poe2Areas.Arrival(from, exits, objects, walkable) is { } arrival)
         {
+            // The return gate to G4_town can sit offshore, beyond the walkable edge.
+            // The wharf's boat waypoint marks the landing on the entrance side.
+            if (Poe2AreaId(hash) == "G5_1" && walkable is not null && !walkable(arrival.X, arrival.Y)
+                && Poe2LaterArrival(remote, hash, exits, objects, walkable) is { } dock && walkable(dock.X, dock.Y))
+                return dock;
             Console.WriteLine($"[gateway] {remote} arrives at ({arrival.X}, {arrival.Y}), by the exit to {Poe2AreaId(from)}");
             return arrival;
         }

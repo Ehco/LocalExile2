@@ -96,7 +96,8 @@ These are server tests. The client's handling of the expanded area-entry list st
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
 
-The Release build passed with no warnings. Core passed 2,104 tests, Data passed 138, and Gateway passed 49 offline. Enabling the private stage for Steam build 27491293 brought Gateway to 50 passed with no skips. The generator, walkmap and roadmap tools passed 71 Python tests. The archived 0.5.5 PoE2 profile passed the same offline suites. Rerun the checks for each change.
+The [v1.0.5 test report](../releases/v1.0.5.md#verification) separates offline tests,
+private map tests and contributor playtests. Rerun the checks for each change.
 
 [LocalSessionPoe2Tests](../../tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs) exercises both directions of the
 login codec, character listing, Play, area entry, movement, inventory changes and rejoining. It uses synthetic
@@ -190,6 +191,28 @@ in a new folder for the Riverbank checks. They require quest definitions and the
 On Steam build **27353744**, the first 17 steps completed and produced 21 JSON files, including 52 server-object types.
 All 134 inventory definitions matched the installed table. The plain topology variant changes from 57 to 58.
 Selecting the older variant on the new build prevented Clearfell Encampment from generating.
+
+### Run the complete private suite
+
+After building the tools above, generate a new stage with all optional inputs. On Steam build
+**27643583**, this produced 206 files in 28 steps. Run from the repository root.
+
+```powershell
+$env:Game_POE2_BUILD = '1.0'
+python -B scripts/re/poe2/install_data.py --stage artifacts/full --later-acts --endgame --client-tables --late-bosses
+if ($LASTEXITCODE) { throw 'Stage generation failed' }
+python -B scripts/re/poe2/install_data.py --verify artifacts/full
+if ($LASTEXITCODE) { throw 'Stage verification failed' }
+$env:LE2_STAGE = (Resolve-Path 'artifacts/full').Path
+$env:LE2_LATER_SEEDS = '1'
+dotnet test GameServer.slnx -c Release
+```
+
+`--late-bosses` adds [late boss records](poe2-late-bosses.md) for the script checks.
+`LE2_LATER_SEEDS` opts into the slower serial audit. To repeat a subset, set
+`LE2_LATER_AREAS` to a comma-separated list such as `G4_8b,G6_6_2,G5_15`. Leave it
+unset to audit all later campaign areas. An audit can pass when a layout is missing
+if the server offers a valid rescue destination. Read the area summary for coverage.
 
 ### Include endgame encounters in the private stage
 
@@ -435,10 +458,11 @@ loopback, a disposable Witch. She was level 1 for Renly and the first fight. Aft
 The tile hashes of client and server agree in both areas (892597717 and 13315637). Dying in Clearfell offers the
 checkpoint and puts her there. Nothing was lost, doubled or blocked.
 
-**Contagion closes this client on `main`.** The uncut gem from Renly can become it. Cast it on a pack in Clearfell: the server sends the debuff (`0x1eb`, row 497) with an empty implementation list and the client is gone within
-four seconds, twice out of two. The generated buff table has no list lengths on 1.0, so nothing holds the debuff back.
-With the measured lengths of [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02) it is not sent, and the same cast
-killed its targets while the client kept running. The route above used Chaos Bolt.
+**Contagion crash on `d48fa20f`.** On that revision the generated buff table lacked the 1.0 list lengths.
+The client closed within four seconds on both attempts when the server sent debuff row 497 with an empty list.
+With the measured lengths from [CLIENT-02](https://ehco.github.io/LocalExile2/#CLIENT-02), the server withheld
+the incomplete message. The same cast killed its targets and the client kept running. The route above used Chaos Bolt.
+Regenerate the buff table when upgrading to v1.0.5.
 
 ### Ogham Manor stairs (WORLD-05)
 
@@ -498,7 +522,7 @@ Entering the hub can itself add flags that allow return visits. Check access aga
 2. Verify message boundaries marked as estimates in `Poe2WireIds`. The 1.0 profile suppresses the old variable
    message for scripted events and links between quest objects. The Fallen Hooded One sequence works
    [without that link](poe2-npcs.md#the-release-on-the-10-client).
-   The buff implementation list is empty upstream, so implementation-specific counts still need confirmation.
+   Recheck the measured buff list lengths on each new client build before enabling additional effects.
 3. Check world generation with repeated seeds, NPC placement, objectives and save recovery in a second area.
    Compare with the older regression fixtures when they are available. Keep old saves backed up.
 4. Publish a compatibility claim only for builds with recorded live results. Preserve the 0.5.5 release separately.

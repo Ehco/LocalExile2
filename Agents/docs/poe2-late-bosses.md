@@ -31,7 +31,7 @@ components the server does not write. "Created" means that the server can build 
 
 ## Missing records
 
-- `install_data.py` does not run `bosses_late.py`, so a standard stage has no `bosses-late.json` and the late scripts are not used.
+- By default the generator leaves out `bosses-late.json`. Use `install_data.py --late-bosses` to stage the late scripts.
 - `monster_varieties.py` leaves out the bosses of map areas (`boss_varieties`). The pinnacle arenas are map areas, so 25 of
   their 28 bosses have no variety, and `POE2_LATER_ACTS=1` does not add them.
 
@@ -60,7 +60,8 @@ use these points yet. Some seeds of some areas cannot be generated at all
 
 ## Repeat the check
 
-`BossesLateScriptsPoe2Tests` needs no private data. For the samples, set `LE2_STAGE` as in
-[PoE2 1.0 development](poe2-1.0.md) and run `RealWorldPoe2TestsLateBosses`. Its script cases are skipped unless
-`bosses-late.json` is in the stage's `data/poe2`. `python scripts/re/poe2/bosses_late.py` writes that file to the
-repository's own `data/poe2`; copy it to the stage from there.
+`BossesLateScriptsPoe2Tests` needs no private data. For the samples, follow the
+[private data guide](poe2-1.0.md#generate-a-private-trial-dataset) and include `--late-bosses`
+when generating a fresh stage. The generator verifies `data/poe2/bosses-late.json` and records
+it in the stage manifest. Set `LE2_STAGE` to that folder before running the Gateway tests.
+Without this file, the placement tests still run and the script cases skip.

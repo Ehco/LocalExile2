@@ -1,43 +1,53 @@
-# LocalExile2 · Path of Exile 2
+# LocalExile2
 
-A local C# server for the **PoE2 1.0 Steam client**, built with .NET 10. The project is in development. A full campaign playthrough and endgame compatibility still need verification.
+A local C# server for **Path of Exile 2 · 1.0**, built with .NET 10. Start in Clearfell Encampment for testing, or opt into the Riverbank introduction and the Bloated Miller fight. The campaign and endgame are still in development.
 
-**[Open the feature tracker](https://ehco.github.io/LocalExile2/)** · [Roadmap and milestones](Agents/Roadmap.md) · [Give an AI a task](Agents/roadmap/START.md) · [Build and test](Agents/GettingStarted.md)
+[Latest source release](https://github.com/Ehco/LocalExile2/releases/latest) · [Feature tracker](https://ehco.github.io/LocalExile2/) · [Build guide](Agents/GettingStarted.md) · [PoE2 data setup](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset)
 
-## What works
+## What you can test
 
-The automated server route starts in Clearfell Encampment, talks to Renly, travels into Clearfell, fights a monster, collects loot and returns to town. It uses private local PoE2 data and simulated input. The offline tests also cover combat, gear, stash, character saves and rejoining.
+| Area | Examples | Coverage |
+| --- | --- | --- |
+| Campaign | Earn Renly’s reward, leave camp, fight in Clearfell and return with loot. | [Routes and client observations](Agents/docs/poe2-1.0.md#run-the-clearfell-route) |
+| Combat | Check hit timing, projectile chains, summons, dodge rolls and boss phases. | [Skills](Agents/docs/poe2-gem-requirements.md) · [Act 1 bosses](Agents/docs/poe2-act1-bosses.md) |
+| Inventory | Move items between inventories, review a vendor offer and reconnect with a full backpack. | [Saves and trading](Agents/Status.md) |
+| Endgame | Check a map’s objectives before spending a waystone and re-enter through a portal. | [Hub access](Agents/docs/poe2-endgame-unlock.md) · [Waystone recovery](Agents/docs/poe2-1.0.md#waystone-recovery) |
 
-See [current status](Agents/Status.md) for the limits of these checks and the [1.0 guide](Agents/docs/poe2-1.0.md) for data generation, moving attacks, Renly and the sword.
+The [v1.0.5 release notes](Agents/releases/v1.0.5.md) cover 75 pull requests, test results and known gaps. Endgame is opt-in. A complete campaign playthrough and a live waystone run still need verification.
 
-## Run the tests
+## Build and test
 
-From the repository root with the .NET 10 SDK, run the following in PowerShell.
+Install the **.NET 10 SDK** and run these commands from the repository root. The offline suite works without an installed game.
 
 ```powershell
 dotnet build GameServer.slnx -c Release
 dotnet test GameServer.slnx -c Release --no-build
 ```
 
-The default suites run without an installed game, extracted tables or a test-name filter. Only the real-map integration test needs [a private PoE2 stage](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset). Set `LE2_STAGE` to that folder to include it.
+**To test real maps**, follow the [private data guide](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset). It uses your own Steam installation, Python 3.11+ and Node.js. The map tests skip until you point `LE2_STAGE` at a matching dataset. They use simulated input.
 
-## Contribute
+**Upgrading from an older release?** Back up your saves and generate a fresh dataset in a new folder. This release changes the records for gems, buffs, modifiers, quest objects and NPCs. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
 
-Open a task in the [tracker](https://ehco.github.io/LocalExile2/) to see the evidence, source files and acceptance checks. **Claim on GitHub** opens a prefilled public issue. Submit it, refresh the tracker and check for overlap before editing. A pull request with the ID in its title marks the task in review. Completion requires proof on `main`.
+## Pick up a task
 
-Select **Work with AI** for the queue prompt, or **Copy AI prompt** on a task for a single assignment. The [AI guide](Agents/roadmap/START.md) explains permissions and handoff. With Python 3.11+ and the GitHub CLI signed in, preview the next assignment without posting anything.
+1. Open the [tracker](https://ehco.github.io/LocalExile2/) and choose an available task. Each entry includes evidence, source files and acceptance checks.
+2. Use **Claim on GitHub**, submit the issue and refresh to check for overlapping work. Put the task ID in your pull request title.
+3. Include a reproducible check with the change. The tracker reads completion evidence from `main`.
+
+For an AI assistant, use **Copy AI prompt** on a single task or **Work with AI** for the [queue guide](Agents/roadmap/START.md). With Python and the GitHub CLI signed in, preview the next assignment without posting anything.
 
 ```powershell
 python -B scripts/dev/poe2_work.py next
 ```
 
-Read [AGENTS.md](AGENTS.md) and the [technical notes](Agents/docs/README.md) before opening a PR. The archived [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
-
-## Scope and attribution
-
-LocalExile2 is an independent local testing and educational project. It has no affiliation with or endorsement from Grinding Gear Games or [LocalExile](https://github.com/LocalExile/LocalExile). It does not support unauthorized public servers. Game files, accounts, local data and keys stay on your machine. You need your own PoE2 installation for the private integration route. See the [license](LICENSE) and [third-party notices](THIRD-PARTY-NOTICES.md).
+[Contributor instructions](AGENTS.md) · [Roadmap](Agents/Roadmap.md) · [Technical notes](Agents/docs/README.md)
 
 ## Contributors
+
+Thanks to [@keepprogress](https://github.com/keepprogress), [@hoecakes](https://github.com/hoecakes) and [@Huey10086](https://github.com/Huey10086) for the v1.0.5 contributions, and [@mingyue8621](https://github.com/mingyue8621) for the [Riverbank start and click-to-move](https://github.com/Ehco/LocalExile2/pull/10).
+
+<details>
+<summary>Project origins and earlier contributions</summary>
 
 LocalExile2 builds on the work of the [LocalExile contributors](https://github.com/LocalExile/LocalExile/graphs/contributors).
 
@@ -53,3 +63,11 @@ LocalExile2 builds on the work of the [LocalExile contributors](https://github.c
   stat IDs and table changes. The 1.0 server and staged data tools adapt
   [their work](https://github.com/overabstractor/LocalExile2/tree/c70a7e49c576598fd641d34f2182122f5e1f7e7f).
 - [@osmnbtrclk](https://github.com/osmnbtrclk) contributed the 1.0 reward message, moving attacks, stance and levelgen build fixes in [PR #8](https://github.com/Ehco/LocalExile2/pull/8).
+
+</details>
+
+## Scope and license
+
+LocalExile2 is an independent educational project for local testing. It has no affiliation with or endorsement from Grinding Gear Games or [LocalExile](https://github.com/LocalExile/LocalExile). It does not support unauthorized public servers. Source releases exclude the game client, generated game data, accounts, saves and keys.
+
+[License](LICENSE) · [Third-party notices](THIRD-PARTY-NOTICES.md)

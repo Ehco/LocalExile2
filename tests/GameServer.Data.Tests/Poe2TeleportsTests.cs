@@ -19,14 +19,14 @@ public class Poe2TeleportsTests
 
             AreaTransition
             {
-            	teleport_delay = 1.5
+                teleport_delay = 1.5
             }
 
             InteractionAction
             {
-            	// interaction_distance_override = 1
-            	interaction_distance_override = 5
-            	interaction_duration = 4.0
+                // interaction_distance_override = 1
+                interaction_distance_override = 5
+                interaction_duration = 4.0
             }
             """,
         ["Metadata/Test/Transition.ot"] = "version 3\nextends \"nothing\"\n\nInteractionAction\n{\n\tinteraction_duration = 7\n\tother = \"far\"\n}",

@@ -19,7 +19,7 @@ public sealed class RealWorldPoe2TestsLateBosses(ITestOutputHelper output, Local
 
     sealed class LocalWorldTheoryAttribute : TheoryAttribute { public LocalWorldTheoryAttribute() => Skip = NoStage; }
 
-    // install_data.py does not write bosses-late.json.
+    // install_data.py --late-bosses adds bosses-late.json to the private stage.
     sealed class LateRecordsTheoryAttribute : TheoryAttribute
     {
         public LateRecordsTheoryAttribute() => Skip = NoStage

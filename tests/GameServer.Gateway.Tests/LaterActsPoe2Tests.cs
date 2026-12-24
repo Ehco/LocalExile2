@@ -220,6 +220,25 @@ public class LaterActsPoe2Tests : IDisposable
     }
 
     [Fact]
+    public void A_blocked_wharf_gate_uses_the_boat_landing_but_keeps_a_valid_gate_arrival()
+    {
+        var port = Poe2Areas.ById("G4_town")!;
+        var wharf = new Poe2Areas.Area("G5_1", 0x9090, 1, [port.Id], Act: 5);
+        Poe2Areas.ServeLaterActs([port, wharf]);
+        bool Boat(int x, int y) => Math.Abs(x - 100) <= 10 && Math.Abs(y - 100) <= 10;
+        (int X, int Y) Arrive(Func<int, int, bool> open) =>
+            Program.Poe2Spawn("test", 0xc0ffee10, wharf.Hash, [new(250, 250, port.Hash)],
+                [new(Waypoint + "Boat", null, "dock", 100, 100, 0)], open);
+
+        var login = Arrive(Boat);
+        Assert.True(Boat(login.X, login.Y));
+        Assert.True(Poe2Areas.CameFrom.TryAdd(0xc0ffee10, new(port.Hash)));
+        try { Assert.Equal(login, Arrive(Boat)); }
+        finally { Poe2Areas.CameFrom.TryRemove(0xc0ffee10, out _); }
+        Assert.Equal((242, 242), Arrive((x, y) => Boat(x, y) || x >= 240 && y >= 240));
+    }
+
+    [Fact]
     public async Task A_failed_generation_and_a_failed_rescue_town_never_send_the_player_back_to_themselves()
     {
         // G4_12 on the 1.0 audit generated on seed 1 and failed on seed 2. Simulate the
