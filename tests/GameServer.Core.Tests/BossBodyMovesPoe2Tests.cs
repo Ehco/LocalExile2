@@ -12,7 +12,7 @@ namespace GameServer.Core.Tests;
 /// action's jump to the 0x1c8's target cell at its first contact (0x141517c10 / 0x141517420), the record stats the
 /// client reads them from, and the Act 1 hand-overs that play the old form's transform action with the new form's Emerge.
 /// </summary>
-public class BossBodyMovesPoe2Tests
+public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
 {
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
 
@@ -134,6 +134,73 @@ public class BossBodyMovesPoe2Tests
 
     // A 0x1c8's flags (bit 0x80: it names a target object), after the object id, 0 u32, 0 u8 and 0 u16.
     static ushort ActionFlags(byte[] m) => BinaryPrimitives.ReadUInt16BigEndian(m.AsSpan(2 + 4 + 4 + 1 + 2));
+
+    // Follow one charge from its action start. The line fallback has a hit time but no landing event.
+    // Keep wall and stun results observable without requiring damage through either of them.
+    [Theory]
+    [InlineData("SwollenMillerChargeNear", 8209, "shield_charge", 18, 800)]
+    [InlineData("SwollenMillerChargeFar", 8211, "shield_charge", 40, 800)]
+    [InlineData("TCSwollenMillerChargeEnraged", 3280, "table_charge", 32, 1000)]
+    public void Sample_Miller_charge_windup_and_contact(string effect, int row, string active, int distance, int delayMs)
+    {
+        const string id = Act1BossScripts.Miller;
+        var move = Act1BossScripts.MillerScript.Phases.SelectMany(p => p.Moves).First(m => m.Effect == effect);
+        var skill = $$$"""
+            {"effect":{{{row}}},"id":"{{{effect}}}","active":"{{{active}}}","castMs":1000,"levels":[[1,500,600]]}
+            """;
+        var table = Poe2Bosses.Parse("{\"bosses\":[" + Boss(id, 1, skill) + "]}");
+        foreach (string scenario in new[] { "clear", "wall", "stun", "death" })
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(200 + distance, 200, Life: 50000, Skills: WarriorSkills),
+                monsters: [Monster(table, id, 1, 200, 10000)], random: new Random(2),
+                walkable: (x, _) => scenario != "wall" || x != 209)
+            {
+                BossTable = table, StunBar = true,
+                HitTypes = new Poe2HitTypes([.. Enumerable.Repeat((100, 50), 20)],
+                    new Dictionary<string, Poe2HitTypes.VarietyHits>()),
+            };
+            session.OverrideBoss(id, new BossScriptPoe2
+            {
+                Intro = new BossIntroPoe2 { TriggerCells = 50, Seconds = 0.1 },
+                Phases = [new BossPhasePoe2("charge") { Moves = [move with { CooldownSeconds = 8 }] }],
+            });
+            session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+            int life = session.PlayerLife;
+            int start = -1;
+            int? contact = null;
+            (int X, int Y)? hitCell = null;
+            for (int ms = 0; ms <= 2000; ms++)
+            {
+                double now = ms / 1000.0;
+                if (start >= 0 && ms == start + 200 && scenario is "stun" or "death")
+                {
+                    _ = session.DamageMonsterQuietly(0, scenario == "stun" ? 2000 : 20000, now).ToArray();
+                    Assert.Equal(scenario == "stun", session.MonsterAlive(0));
+                    if (scenario == "stun") Assert.True(session.MonsterHeavyStunned(0, now));
+                }
+                var messages = session.Tick(now);
+                if (start < 0 && messages.Any(m => Is(m, InstanceSkillsPoe2.ActionStartedId)))
+                {
+                    start = ms;
+                    Assert.Equal((200, 200), session.MonsterCell(0, now));
+                }
+                if (session.PlayerLife < life && contact is null)
+                {
+                    Assert.True(start >= 0);
+                    contact = ms - start;
+                    hitCell = session.MonsterCell(0, now);
+                    if (scenario == "stun") Assert.True(session.MonsterHeavyStunned(0, now));
+                }
+                if (start >= 0 && ms == start + 1100) break;
+            }
+            Assert.InRange(start, 0, 900);
+            if (scenario == "clear") Assert.Equal(delayMs, contact);
+            if (scenario == "death") Assert.Null(contact);
+            var result = contact is int hit ? $"first life loss at +{hit} ms, boss at {hitCell}" : "no life loss";
+            output.WriteLine($"{effect} {scenario}: start {start} ms (200,200), target ({200 + distance},200), " +
+                $"{result}, loss {life - session.PlayerLife}, boss at +1100 ms {session.MonsterCell(0, (start + 1100) / 1000.0)}");
+        }
+    }
 
     const string Wolf = Act1BossScripts.PutridWolf;
     const string WolfAo = "Metadata/Monsters/Baron/Phase3/BaronPhase3.ao";

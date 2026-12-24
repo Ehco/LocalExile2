@@ -49,6 +49,30 @@ clip plays; what the skill triggers is not delivered), **gap**.
 | GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry) | built (10 adds) |
 | Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours |
 
+### Charge measurements (BOSS-03)
+
+`BossBodyMovesPoe2Tests.Sample_Miller_charge_windup_and_contact` isolates each scripted move in
+a 1.0 server session. The first action starts at 250 ms at (200,200). The player stands still.
+The table gives elapsed time from action start to the first loss of player life, sampled every
+millisecond. A wall blocks the entire x = 209 column. The other two controls apply a nonlethal
+hit that causes heavy stun or a lethal hit 200 ms after the charge starts.
+
+| Effect | Row | Player cell | Clear | Wall | Heavy stun | Killed |
+|---|---:|---|---:|---:|---:|---|
+| SwollenMillerChargeNear | 8209 | (218,200) | 800 ms | 800 ms | 800 ms | No hit |
+| SwollenMillerChargeFar | 8211 | (240,200) | 800 ms | 800 ms | 800 ms | No hit |
+| TCSwollenMillerChargeEnraged | 3280 | (232,200) | 1000 ms | 1000 ms | 1000 ms | No hit |
+
+The boss was at (200,200) at every damaging contact, still heavy-stunned in the stun runs.
+At +1100 ms the synthetic boss was at (203,200) on the clear and blocked routes, and at
+(200,200) in the stun and death controls. The current line hit checks whether the boss is alive and fighting. Without a body move,
+it uses the aim and scripted length. The blocked cell and the stun did not prevent damage.
+The fixture reports these two outcomes so a later correction need not retain them.
+
+A separate run using local 1.0 data and a forced stun gave the same delays. The server has no
+charge landing event here. Live contact times, landing cells, collision stops and cancellation
+rules remain unknown. The last sample only describes server position.
+
 ## Beira of the Rotten Pack (G1_2, level 2)
 
 Her skills are bosses.json's UrchinHagBoss row (Actor ids `0x102` + the skill's place); her clips are
