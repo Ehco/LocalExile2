@@ -71,7 +71,10 @@ partial class Program
         StartPoe2Endgame();     // wave 105, Game_POE2_ENDGAME=1
         using var cts = new CancellationTokenSource();
         using var localStop = GameServer.Core.Diagnostics.LocalStop.Listen(cts);
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        void OnCancel(object? sender, ConsoleCancelEventArgs e) { e.Cancel = true; cts.Cancel(); }
+        Console.CancelKeyPress += OnCancel;
+        var sessions = new Poe2GatewaySessions(cts, Console.Error.WriteLine);
+        bool drained;
         // Windows timers tick every 15.6 ms unless a process asks for finer: the 33 ms frames then came 31 or 46 ms
         // apart, and the lockstep client, which moves a frame at a time, hitched (measured 2026-11-29).
         bool fineTimer = OperatingSystem.IsWindows() && timeBeginPeriod(1) == 0;
@@ -88,14 +91,24 @@ partial class Program
                     Console.WriteLine($"[gateway] accept failed: {e.Message}");
                     continue;
                 }
-                _ = HandlePoe2Async(client, keyring, cts.Token);
+                sessions.Run(stop => HandlePoe2Async(client, keyring, stop));
             }
         }
         finally
         {
-            listener.Stop();
-            if (fineTimer) _ = timeEndPeriod(1);
+            try
+            {
+                listener.Stop();
+                // The local adapter waits ten seconds for Gateway before stopping Auth.
+                drained = await sessions.StopAsync(TimeSpan.FromSeconds(8));
+            }
+            finally
+            {
+                Console.CancelKeyPress -= OnCancel;
+                if (fineTimer) _ = timeEndPeriod(1);
+            }
         }
+        if (!drained) return 1;
         Console.WriteLine("[gateway] stopped");
         return 0;
     }
@@ -521,7 +534,7 @@ partial class Program
         }
         catch (Exception e)
         {
-            // A bad opening (InvalidDataException) or a bug: logged here, as nothing awaits this task.
+            // A bad opening (InvalidDataException) or a bug in this session.
             reason = $"{e.GetType().Name}: {e.Message}";
         }
         finally
