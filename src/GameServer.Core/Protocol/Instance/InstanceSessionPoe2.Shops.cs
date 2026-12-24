@@ -54,8 +54,9 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!_shopOpen || entry.Item.HasUnresolvedSocket || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
         int gold = SellPrice(entry.Item, type);
-        if (gold <= 0 || from.Remove(entry.Id) is not { } removed) return [];
-        _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + (ulong)gold);
+        // A partial credit would still take the entire item and charge full price on buyback.
+        if (gold <= 0 || gold > uint.MaxValue - _gold || from.Remove(entry.Id) is not { } removed) return [];
+        _gold += (uint)gold;
         TradeChanged();
         return [removed, GoldMessage(), .. RememberSold([new(entry.Item, type, gold)]), .. VendorLine(InstanceNpcsPoe2.VendorEvent.Sell)];
     }

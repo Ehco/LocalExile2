@@ -16,6 +16,10 @@ public sealed class Poe2VendorStocks
     /// <summary>One vendor's stock: the NPC type it was rolled for, the character level it was last brought to, its tabs.</summary>
     public sealed record Stock(string NpcType, int Level, IReadOnlyList<Poe2Shops.Tab> Tabs);
 
+    /// <summary>Sales history shares the stock's character identity and Gateway lifetime. A rename preserves it,
+    /// and deletion releases it together with the vendor stock.</summary>
+    public Poe2MerchantLedger MerchantLedger { get; } = new();
+
     private readonly Dictionary<ushort, Stock> _byRow = [];
     private readonly object _lock = new();
 

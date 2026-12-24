@@ -405,6 +405,62 @@ public class StashTabsPoe2Tests
         Assert.Single(off.StashTab(4));
     }
 
+    [Fact]
+    public void A_delayed_sale_pays_the_backpack_once_and_reopens_with_the_same_history()
+    {
+        var stocks = new Poe2VendorStockStore();
+        var owner = Guid.NewGuid();
+        IReadOnlyList<SavedItem> items = [.. Enumerable.Range(0, 60)
+            .Select(i => new SavedItem(Main, (byte)(i % 12), (byte)(i / 12), Gem.Hash, 1))];
+        IReadOnlyList<SavedItem> stash = [new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom")];
+        int writes = 0;
+        InstanceSessionPoe2 Enter(Guid id, string name, bool enabled = true)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58),
+                walkSpeed: 10, itemTypes: Types, items: items, stash: stash,
+                onStashMove: (i, s) => { items = i; stash = s; writes++; },
+                stashTabs: [new(InstanceStashPoe2.TradeStash, "M")], stashLayouts: Layouts)
+            {
+                VendorStocks = stocks.Of(id, name), MerchantSales = enabled, MerchantClock = () => 1234,
+            };
+            session.Handle(AreaGenerated, 0);
+            return session;
+        }
+
+        var full = Enter(owner, "First");
+        Assert.DoesNotContain("02E1", Ids(full.Tick(0)));
+        Assert.Equal(0, writes);
+        Assert.Empty(full.MerchantLedger.Sales);
+
+        // Free a cell by depositing a gem into a regular tab. No automatic retry in this visit.
+        full.Handle(QuickDeposit(0, full.MainInventory.First().Id), 1);
+        Assert.Equal(1, writes);
+        Assert.DoesNotContain("02E1", Ids(full.Tick(2)));
+        var disabled = Enter(owner, "First", enabled: false);
+        Assert.DoesNotContain("02E1", Ids(disabled.Tick(0)));
+        Assert.Equal("~b/o 3 wisdom", Assert.Single(disabled.StashTab(4)).Item.Note);
+        Assert.Empty(disabled.MerchantLedger.Sales);
+        Assert.Equal(1, writes);
+
+        var buyer = Enter(owner, "First");
+        var listed = Assert.Single(buyer.StashTab(4)).Item;
+        var sale = new InstanceAsyncTradePoe2.Sale(1234, Wisdom.Hash, 3, listed);
+        var notification = Assert.Single(buyer.Tick(0), m => Convert.ToHexString(m, 0, 2) == "02E1");
+        Assert.Equal(InstanceAsyncTradePoe2.SoldItems([sale], true), notification);
+        Assert.Equal(2, writes);
+        Assert.Equal(Gem.Hash, Assert.Single(stash).TypeHash);
+        Assert.Equal(3, Assert.Single(items, i => i.TypeHash == Wisdom.Hash).Stack);
+
+        var again = Enter(owner, "Renamed");
+        Assert.DoesNotContain("02E1", Ids(again.Tick(0)));
+        Assert.Empty(again.StashTab(4));
+        Assert.Equal(3, Assert.Single(again.MainInventory, e => e.Item.TypeHash == Wisdom.Hash).Item.StackSize);
+        Assert.Equal(InstanceAsyncTradePoe2.SoldItems([sale], false), again.Handle(Chat("/merchant"), 1)[0]);
+        Assert.Equal(["0018"], Ids(again.Handle(Chat("/merchant sell"), 2)));
+        Assert.Equal(2, writes);
+        Assert.Empty(Enter(Guid.NewGuid(), "First").MerchantLedger.Sales);
+    }
+
     // The client's value (0x1426fb140) of a unique: the base + UniqueGoldPrices' Price for its name word, then quality;
     // no row for the word: the base alone.
     [Fact]

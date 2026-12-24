@@ -6,6 +6,7 @@ namespace GameServer.Core.Tests;
 
 /// <summary>What a vendor pays for a gem: its level's and its quality's price (a support its own price) × 0.11, the same in the
 /// sell window, on a quick sale and in the Buyback tab.</summary>
+[Collection(nameof(Poe2Uniques))]
 public class ShopPoe2TestsGems
 {
     static readonly byte[] Accept = Convert.FromHexString("00D70000000001"), SellHeld = Convert.FromHexString("00AE00");
@@ -38,15 +39,16 @@ public class ShopPoe2TestsGems
         Types.Values.Single(t => t.Name == name).Hash, 1, GemExperience: value, Craft: quality > 0 ? new SavedCraft((byte)quality) : null);
 
     // In the camp before Una with one item and her buy and sell windows open.
-    static InstanceSessionPoe2 Selling(SavedItem item)
+    static InstanceSessionPoe2 Selling(SavedItem item, Poe2Items.ItemType? weapon = null, uint gold = 50_000)
     {
         var una = new ServerObjectPoe2("Metadata/NPC/Four_Act1/Una", 210, 200,
             ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon", "Transitionable", "StateMachine"], SharedStates: [1])
         {
             StateDefaults = [("visible", 1)], Talks = new Dictionary<int, NpcTalk> { [21] = new(21, "BuyItems") },
         };
-        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10, itemTypes: Types,
-            serverObjects: [una], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: 50_000, items: [item], gemTable: Table) { SaleWithShop = true };
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30), walkSpeed: 10,
+            itemTypes: weapon is null ? Types : new Dictionary<string, Poe2Items.ItemType>(Types) { [weapon.Id] = weapon },
+            serverObjects: [una], quests: Poe2Quests.Empty, area: Poe2Areas.ById("G1_town"), gold: gold, items: [item], gemTable: Table) { SaleWithShop = true };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         session.Handle(Convert.FromHexString("01A5002000C2660400FF0800001001000000D2000000C8"), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);
@@ -54,6 +56,72 @@ public class ShopPoe2TestsGems
         session.Handle(Convert.FromHexString("00A10015"), 2);
         Assert.NotEmpty(session.ShopItems);
         return session;
+    }
+
+    static readonly Poe2Items.GrantedSkill Grant = new(1, "TestSpell", "Test Spell", 750, [[1, 2, 3, 4, 5]]);
+
+    // Synthetic controls with a fixed gold cost. A grant definition alone contains no rolled skill level.
+    [Theory]
+    [InlineData(false, false, 44)]
+    [InlineData(true, false, 44)]
+    [InlineData(true, true, 154)]
+    public void The_window_pays_the_quote_with_one_unique_bonus(bool granted, bool unique, int expected)
+    {
+        var weapon = Club with { Grants = granted ? Grant : null };
+        Assert.Equal(granted, Poe2StartingSkills.Granted(weapon) is not null);
+        const uint word = 12001;
+        var before = Poe2Uniques.Current;
+        try
+        {
+            Poe2Uniques.Current = new([new("Test Weapon", word, weapon.Id, null, null, 1, null, null, null, false, [], Gold: 1000)]);
+            var session = Selling(new(1, 0, 0, weapon.Hash, 1, ItemLevel: 50,
+                Rarity: unique ? (byte)ItemRarity.Unique : (byte)ItemRarity.Normal, Name: unique ? [word] : null), weapon);
+            var entry = Assert.Single(session.MainInventory);
+            Assert.Null(entry.Item.InherentSkill);
+            var sent = session.Handle(Offer(entry.Id), 3);
+            Assert.Equal(expected, session.SaleGold);
+            Assert.Equal(InstanceInventoriesPoe2.InventoryChange(InstanceNpcsPoe2.SaleTheirsId, 1, [],
+                [new(1, 0, 0, Poe2Items.Create(Gold, expected))], InstanceNpcsPoe2.ShopManager), sent[^1]);
+            session.Handle(Accept, 4);
+            Assert.Equal(50_000u + (uint)expected, session.Gold);
+            Assert.Empty(session.SaleOffer);
+            Assert.Equal(expected, Assert.Single(session.Buyback).Gold);
+        }
+        finally { Poe2Uniques.Current = before; }
+    }
+
+    [Theory]
+    [InlineData("quick")]
+    [InlineData("held")]
+    [InlineData("window")]
+    public void A_sale_requires_room_for_the_entire_quoted_price(string route)
+    {
+        var weapon = Club with { Grants = Grant };
+        const uint price = 44;
+        foreach (uint room in new[] { price - 1, price })
+        {
+            var session = Selling(new(1, 0, 0, weapon.Hash, 1), weapon, uint.MaxValue - room);
+            var id = Assert.Single(session.MainInventory).Id;
+            if (route == "window")
+            {
+                session.Handle(Offer(id), 3);
+                Assert.Equal((int)price, session.SaleGold);
+            }
+            if (route == "held") session.Handle(PickUp(id), 3);
+            session.Handle(route switch { "held" => SellHeld, "window" => Accept, _ => Ctrl(id) }, 4);
+            if (room == price)
+            {
+                Assert.Equal(uint.MaxValue, session.Gold);
+                Assert.DoesNotContain(session.SavedItems, s => s.TypeHash == weapon.Hash);
+                Assert.Equal((int)price, Assert.Single(session.Buyback).Gold);
+            }
+            else
+            {
+                Assert.Equal(uint.MaxValue - room, session.Gold);
+                Assert.Single(session.SavedItems, s => s.TypeHash == weapon.Hash);
+                Assert.Empty(session.Buyback);
+            }
+        }
     }
 
     // GemExperience: a support's level, the experience of any other gem.

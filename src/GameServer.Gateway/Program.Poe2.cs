@@ -348,7 +348,6 @@ partial class Program
                     // Wave 109: the Merchant's tabs' local buyer (on unless Game_POE2_MERCHANT_SALES=0) and the Sales History,
                     // kept for the character across its area visits.
                     MerchantSales = Environment.GetEnvironmentVariable("Game_POE2_MERCHANT_SALES") != "0",
-                    MerchantLedger = Poe2MerchantLedgerStore.GetOrAdd(ticket.Character, _ => new Poe2MerchantLedger()),
                 };
                 session.PortalLog = line => Console.WriteLine($"[gateway] {remote} portal: {line}");
                 session.WaitForClient = GameServer.Core.Protocol.Poe2Build.Is100;
@@ -638,7 +637,6 @@ partial class Program
     // the stock outlives the area visit, so a vendor shows the same lines on a return to town, part of them rerolled per
     // level gained (Poe2Shops.RefreshTo). Not saved with the character: a Gateway restart rolls them anew.
     static readonly Poe2VendorStockStore Poe2VendorStocksKept = new();
-    static readonly ConcurrentDictionary<string, Poe2MerchantLedger> Poe2MerchantLedgerStore = new(StringComparer.Ordinal);
 
     // The whole skill bar goes to Auth ("set_skill_slots") after each change: the next area's session starts from it.
     static async Task SavePoe2SkillSlots(string remote, uint ticket, IReadOnlyList<int> slots)
