@@ -32,10 +32,10 @@ class InstallDataTests(unittest.TestCase):
                 patch.object(install_data, "steam_build", side_effect=["27491293", "27643583", "unverified"]):
             install_data.main()
             install_data.main()
-            with self.assertRaisesRegex(SystemExit, "1.0 schema"):
+            with self.assertRaisesRegex(SystemExit, "Set Game_POE2_BUILD"):
                 install_data.main()
 
-    def verify(self, manifest, steam='"installdir" "poe2" "buildid" "200"', files=("poe2/a.json",)):
+    def verify(self, manifest, steam='"installdir" "poe2" "buildid" "200"', files=("poe2/a.json",), profile=""):
         """Runs --verify on a stage and an installation made of temporary files. Returns what it prints."""
         with tempfile.TemporaryDirectory() as tmp:
             stage, bundles = Path(tmp) / "stage", Path(tmp) / "steamapps/common/poe2/Bundles2"
@@ -50,7 +50,8 @@ class InstallDataTests(unittest.TestCase):
                 (stage / "manifest.json").write_text(manifest if isinstance(manifest, str) else json.dumps(manifest))
             before = sorted(Path(tmp).rglob("*"))
             out = io.StringIO()
-            with patch.object(sys, "argv", ["install_data.py", "--verify", str(stage), "--bundles", str(bundles)]), \
+            with patch.dict(os.environ, Game_POE2_BUILD=profile), \
+                    patch.object(sys, "argv", ["install_data.py", "--verify", str(stage), "--bundles", str(bundles)]), \
                     contextlib.redirect_stdout(out):
                 try:
                     install_data.main()
@@ -62,6 +63,34 @@ class InstallDataTests(unittest.TestCase):
 
     def test_verify_accepts_a_whole_stage_of_the_installed_build(self):
         self.assertIn("both Steam build 200", self.verify(self.STAGE))
+
+    def test_explicit_profile_reaches_the_generator_and_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for value, expected in (("1.0.0", "1.0"), (" 1.0.1 ", "1.0.1")):
+                stage = Path(tmp) / expected
+
+                def generate(root, stage, steps, build):
+                    self.assertEqual(os.environ["Game_POE2_BUILD"], expected)
+                    (root / "data").mkdir()
+                    return ["poe2/a.json"]
+
+                with patch.dict(os.environ, Game_POE2_BUILD=value), \
+                        patch.object(sys, "argv", ["install_data.py", "--stage", str(stage)]), \
+                        patch.object(install_data, "preflight", return_value=[]), \
+                        patch.object(install_data, "steam_build", return_value="200"), \
+                        patch.object(install_data, "generate", generate):
+                    install_data.main()
+                manifest = json.loads((stage / "manifest.json").read_text())
+                self.assertEqual(expected, manifest["profile"])
+                self.assertIn("both Steam build 200", self.verify(manifest, profile=value))
+
+    def test_matching_steam_ids_cannot_mix_profiles(self):
+        with self.assertRaisesRegex(SystemExit, "expected 1.0.1"):
+            self.verify(self.STAGE, profile="1.0.1")
+        with self.assertRaisesRegex(SystemExit, "profile is 1.0.1"):
+            self.verify(self.STAGE | {"profile": "1.0.1"})
+        with self.assertRaisesRegex(SystemExit, "Set Game_POE2_BUILD"):
+            self.verify(self.STAGE, profile="1.1")
 
     def test_verify_stops_on_a_stage_that_does_not_fit(self):
         for change, message in (({"steamBuild": "100"}, "Steam build 100, the installation is build 200"),

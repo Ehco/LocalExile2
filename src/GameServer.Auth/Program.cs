@@ -135,7 +135,7 @@ static async Task Serve(LoginServerKeys keys)
     var directory = new InstanceDirectory(registry, accounts);
     _ = directory.ServeControlAsync(InstanceControl.Port);
     var poe2 = Poe2Login.FromEnvironment();
-    Console.WriteLine($"[auth] PoE2 profile {(Poe2Build.Is100 ? "1.0" : "0.5.5")}");
+    Console.WriteLine($"[auth] PoE2 profile {Poe2Build.Profile}");
     // Created now, so a bad Game_POE2_ACCOUNT stops Auth instead of failing every login.
     var steam = accounts.LoginTrusted(poe2.Account);
     if (!steam.Ok)

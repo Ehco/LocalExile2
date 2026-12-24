@@ -49,7 +49,7 @@ partial class Program
 
     static async Task<int> RunPoe2Gateway(int port, InstanceKeyring keyring)
     {
-        Console.WriteLine($"[gateway] PoE2 profile {(GameServer.Core.Protocol.Poe2Build.Is101 ? "1.0.1" : GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5")}");
+        Console.WriteLine($"[gateway] PoE2 profile {GameServer.Core.Protocol.Poe2Build.Profile}");
         var bind = IPAddress.Parse(Environment.GetEnvironmentVariable("Game_BIND") ?? "127.0.0.1");
         if (!IPAddress.IsLoopback(bind))
         {
@@ -447,7 +447,7 @@ partial class Program
                 var clock = Stopwatch.StartNew();
                 using var combatRecorder = Environment.GetEnvironmentVariable("Game_POE2_MEASURE_DIR") is { Length: > 0 } folder
                     ? new CombatMeasurementPoe2(folder, Environment.GetEnvironmentVariable("Game_POE2_MEASURE_RUN") ?? CombatMeasurementPoe2.ProcessRun,
-                        "gateway", new { profile = GameServer.Core.Protocol.Poe2Build.Is100 ? "1.0" : "0.5.5",
+                        "gateway", new { profile = GameServer.Core.Protocol.Poe2Build.Profile,
                             animation_build = session.AnimationClips.SourceBuild, area = Poe2AreaId(area), seed,
                             revision = typeof(InstanceSessionPoe2).Assembly
                             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)

@@ -11,13 +11,18 @@ public class LoginBuildPoe2Tests
     const LoginDirection Up = LoginDirection.ClientToServer, Down = LoginDirection.ServerToClient;
 
     [Theory]
-    [InlineData(null, true)]
-    [InlineData("", true)]
-    [InlineData("1.0", true)]
-    [InlineData("1.0.0", true)]
-    [InlineData("0.5.5", false)]
-    public void Current_protocol_is_the_default_and_archived_builds_are_explicit(string? setting, bool current) =>
-        Assert.Equal(current, Poe2Build.SelectProfile(setting));
+    [InlineData(null, "1.0")]
+    [InlineData("", "1.0")]
+    [InlineData("1.0", "1.0")]
+    [InlineData("1.0.0", "1.0")]
+    [InlineData(" 1.0.1 ", "1.0.1")]
+    [InlineData("0.5.5", "0.5.5")]
+    public void Current_protocol_is_the_default_and_archived_builds_are_explicit(string? setting, string expected) =>
+        Assert.Equal(expected, Poe2Build.SelectProfile(setting));
+
+    [Fact]
+    public void Profile_name_matches_the_active_layout() =>
+        Assert.Equal(Poe2Build.Is101 ? "1.0.1" : Poe2Build.Is100 ? "1.0" : "0.5.5", Poe2Build.Profile);
 
     [Fact]
     public void Mistyped_build_settings_fail_instead_of_silently_using_a_different_layout() =>
