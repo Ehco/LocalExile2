@@ -4259,8 +4259,9 @@ gem items with sockets), `SkillsPoe2.cs` (`SkillSupportPoe2`, the record's suppo
   named is a gem of the skill slots and the inventory is the skill slots or one the grid moves do not know.
 - **The Sockets component** (reader `0x1425ad0b0`) is PoE1's: u8 (bit 0 / 1 special, count << 2, link groups << 5),
   per socket u8 (colour << 1 | has item) and the item (`0x1421fd410`: u32 type hash, u16 flags, the components), a
-  u8 per link group. A skill gem now has **two white sockets** (`SupportSocketCount`; PoE2 gems start with two), with
-  the supports in them.
+  u8 per link group. A skill gem now has **two sockets** (`SupportSocketCount`; PoE2 gems start with two), with
+  the supports in them. They were white (4); the 1.0 client needs code 1
+  ([1.0 notes](Agents/docs/poe2-1.0.md#support-gem-sockets)).
 - **The record's supports** (reader `0x1421991a0`): u8 n × (GEPL reference, u32). Each support is a 0x78-byte element of
   the skill's `+0x158` list, read by the same GEPL reference reader (`0x142696040`: u8, u32 GEPL row, a stat-set
   reference u8 + u32 GESSPL row, one more per AdditionalStatSets entry); the u32 lands at the element's `+0x58`, meaning

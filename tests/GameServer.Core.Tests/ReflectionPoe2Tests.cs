@@ -203,7 +203,7 @@ public class ReflectionPoe2Tests : IDisposable
             Assert.Equal((Reflection.Hash, gem.VisualIdentity, Reflection.ItemExperience(20)),
                 (nested.TypeHash, nested.VisualIdentity, nested.GemExperience));
             Assert.Equal(5, nested.Sockets.Count);
-            Assert.All(nested.Sockets, socket => Assert.Equal(new ItemSocket(SocketColour.White), socket));
+            Assert.All(nested.Sockets, socket => Assert.Equal(new ItemSocket(Poe2Items.SupportSocketColour), socket));
             Assert.NotEqual(-1, sword.Wire().AsSpan().IndexOf(nested.Payload()));
         }
     }

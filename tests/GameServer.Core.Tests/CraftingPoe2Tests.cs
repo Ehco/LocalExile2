@@ -322,10 +322,12 @@ public partial class CraftingPoe2Tests
     [Fact]
     public void Jewellers_orbs_set_a_skill_gems_support_sockets()
     {
-        var gem = Poe2Items.Create(Gem) with { Sockets = [new(SocketColour.White), new(SocketColour.White)] };
+        var gem = Poe2Items.Create(Gem) with { Sockets = [new(Poe2Items.SupportSocketColour), new(Poe2Items.SupportSocketColour)] };
         Assert.Equal(3, Use(Poe2Crafting.LesserJewellersOrb, gem, Gem)!.Item.Sockets.Count);
-        Assert.Equal(5, Use(Poe2Crafting.PerfectJewellersOrb, gem, Gem)!.Item.Sockets.Count);
-        Assert.Null(Use(Poe2Crafting.LesserJewellersOrb, gem with { Sockets = [.. gem.Sockets, new(SocketColour.White)] }, Gem));
+        var perfect = Use(Poe2Crafting.PerfectJewellersOrb, gem, Gem)!.Item;
+        Assert.Equal(5, perfect.Sockets.Count);
+        Assert.All(perfect.Sockets, socket => Assert.Equal(new ItemSocket(Poe2Items.SupportSocketColour), socket));   // the added ones too
+        Assert.Null(Use(Poe2Crafting.LesserJewellersOrb, gem with { Sockets = [.. gem.Sockets, new(Poe2Items.SupportSocketColour)] }, Gem));
         Assert.Null(Use(Poe2Crafting.LesserJewellersOrb, WandItem(ItemRarity.Normal), Wand));
     }
 

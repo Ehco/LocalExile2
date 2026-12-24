@@ -82,7 +82,7 @@ public sealed partial class InstanceSessionPoe2
         return new Item(gem.Hash, type?.Components ?? fallback, type?.VisualIdentity ?? 0) { GemExperience = gem.ItemExperience(level) };
     }
 
-    // The gem of a slot as an item of the skill slots inventory, with its support sockets (white) and the supports in
+    // The gem of a slot as an item of the skill slots inventory, with its support sockets and the supports in
     // them (each as its own item, the Sockets component's nested item data).
     private Item SlotItem(byte slot)
     {
@@ -90,7 +90,7 @@ public sealed partial class InstanceSessionPoe2
         var sockets = _supports.GetValueOrDefault(slot);
         return item with
         {
-            Sockets = [.. Enumerable.Range(0, InstanceGemsPoe2.SupportSocketCount).Select(i => new ItemSocket(SocketColour.White,
+            Sockets = [.. Enumerable.Range(0, InstanceGemsPoe2.SupportSocketCount).Select(i => new ItemSocket(Poe2Items.SupportSocketColour,
                 sockets is not null && sockets.TryGetValue(i, out var s) ? GemItem(s.Gem, s.Level, ["Base", "SkillGem", "Quality"]) : null))],
         };
     }
