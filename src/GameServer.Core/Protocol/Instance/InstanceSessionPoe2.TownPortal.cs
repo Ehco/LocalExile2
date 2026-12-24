@@ -70,7 +70,7 @@ public sealed partial class InstanceSessionPoe2
     private double _portalCastUntil;   // presses before this are ignored (the cast's lock_cancelling end)
     private bool _portalEntered;
     private readonly List<(double At, uint Id)> _portalLists = [];
-    private (uint Id, (int X, int Y) Stop, double Arrive)? _portalWalk;
+    private (uint Id, (int X, int Y) From, (int X, int Y) Stop, double Start, double Arrive)? _portalWalk;
 
     /// <summary>The portal standing in this area for the player (its object id, cell, where it leads), or null.</summary>
     public (uint Id, int X, int Y, ushort LeadsTo)? TownPortal
@@ -137,12 +137,25 @@ public sealed partial class InstanceSessionPoe2
         if (LeavingTo is not null || _playerLife <= 0) return [];
         CancelAttack(now);
         CancelPickup(now);
+        CancelTalk(now);
+        CancelChestAction(now);
         var from = Walk.Cell(now);
         double dx = p.X - from.X, dy = p.Y - from.Y, distance = Math.Sqrt(dx * dx + dy * dy);
         double walk = Math.Max(0, distance - PortalReach);
         var stop = walk <= 0 ? from : ((int)Math.Round(from.X + dx * walk / distance), (int)Math.Round(from.Y + dy * walk / distance));
-        _portalWalk = (p.Id, stop, now + walk / _walkSpeed);
+        _portalWalk = (p.Id, from, stop, now, now + walk / _walkSpeed);
         return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, p.X, p.Y, use.SkillId, use.Flags, p.Id)];
+    }
+
+    // A move or another action drops the approach to a portal, the walk estimate where it has brought the player by now
+    // (as CancelPickup).
+    private void CancelPortalWalk(double now)
+    {
+        if (_portalWalk is not { } w || now >= w.Arrive) return;
+        double t = w.Arrive <= w.Start ? 1 : Math.Clamp((now - w.Start) / (w.Arrive - w.Start), 0, 1);
+        if (w.Stop != w.From)
+            Walk.Place((int)Math.Round(w.From.X + (w.Stop.X - w.From.X) * t), (int)Math.Round(w.From.Y + (w.Stop.Y - w.From.Y) * t), now);
+        _portalWalk = null;
     }
 
     private IEnumerable<byte[]> TownPortalTick(double now)
@@ -168,7 +181,7 @@ public sealed partial class InstanceSessionPoe2
         if (_portalWalk is { } w && now >= w.Arrive)
         {
             _portalWalk = null;
-            if (_portal is { } p && p.Id == w.Id)
+            if (_playerLife > 0 && _portal is { } p && p.Id == w.Id)
             {
                 Walk.Place(w.Stop.X, w.Stop.Y, now);
                 if (TakePortal(p) is { } change) yield return change;

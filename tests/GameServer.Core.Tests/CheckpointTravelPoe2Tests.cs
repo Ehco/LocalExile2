@@ -385,4 +385,38 @@ public class CheckpointTravelPoe2Tests
         Assert.Empty(session.Tick(3));                         // not taken back while still on them
         Assert.Single(session.InAreaTaken);
     }
+
+    static byte[] RollEast => Convert.FromHexString("01A500" + Poe2StartingSkills.DodgeRollId.ToString("X8") + "0400FF00" + "00000010" + "00000000");
+
+    [Fact]
+    public void A_dodge_roll_into_stairs_ends_at_their_partner()
+    {
+        var manor = Poe2Areas.ById("G1_15")!;
+        var session = Session(new Saved(), exits: [new(220, 200, manor.Hash, InAreaTarget: (400, 400)), new(400, 400, manor.Hash, InAreaTarget: (220, 200))]);
+        session.Tick(0);
+        session.Handle(RollEast, 0.1);
+        Assert.True(session.Rolling(0.2));
+
+        var sent = new List<byte[]>();
+        for (int i = 2; i <= 20; i++) sent.AddRange(session.Tick(i * 0.1));
+
+        Assert.Contains(sent, m => m.SequenceEqual(InstanceMovementPoe2.Teleport(InstanceSessionPoe2.DefaultPlayerId, 400, 400)));
+        Assert.Single(session.InAreaTaken);
+        Assert.Equal((400, 400), session.Walk.Cell(2));        // not at the roll's end on the old floor
+    }
+
+    [Fact]
+    public void A_dodge_roll_ends_when_the_player_travels_to_a_checkpoint()
+    {
+        var session = Session(new Saved(), activated: [1, 0], objects: [Checkpoint(205, 200), Checkpoint(600, 600)]);
+        session.Tick(0);
+        session.Handle(RollEast, 0.1);
+        session.Handle(Pick(2), 0.2);
+        Assert.False(session.Rolling(0.2));
+        var landed = session.Walk.Cell(0.2);
+        Assert.InRange(landed.X, 590, 600);
+
+        for (int i = 3; i <= 20; i++) session.Tick(i * 0.1);
+        Assert.Equal(landed, session.Walk.Cell(2));
+    }
 }

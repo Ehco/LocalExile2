@@ -258,6 +258,7 @@ public sealed partial class InstanceSessionPoe2
         CancelPickup(now);
         CancelTalk(now);
         CancelChestAction(now);
+        CancelPortalWalk(now);
         // A held spell goes on while the player walks (Chaos Bolt: can_perform_skill_while_moving; a WASD step ended
         // the hold, live 2026-11-29); a held melee attack ends, unless its swing goes on.
         if (actionKept) { }

@@ -20,16 +20,25 @@ public sealed partial class InstanceSessionPoe2
     private byte[] TakeInAreaTransition((int X, int Y) target, double now)
     {
         var from = Walk.Cell(now);
-        CancelAttack(now);
-        CancelPickup(now);
-        CancelTalk(now);
-        CancelChestAction(now);
-        (_approach, _held) = (null, null);
+        EndActionsForTeleport(now);
         var partner = _exits.FirstOrDefault(e => e.GridX == target.X && e.GridY == target.Y);
         var (x, y) = partner is null ? target : ExitTrigger(partner);
         Walk.Place(x, y, now);
         _awayFromExits = false;
         _inAreaTaken.Add((from, (x, y)));
         return InstanceMovementPoe2.Teleport(PlayerId, x, y);
+    }
+
+    // The player's actions end before the server puts it elsewhere in the area (0x1dd): what it was walking to, its hold,
+    // and a dodge roll, whose next tick would put the walk estimate back on the old floor.
+    private void EndActionsForTeleport(double now)
+    {
+        CancelAttack(now);
+        CancelPickup(now);
+        CancelTalk(now);
+        CancelChestAction(now);
+        CancelPortalWalk(now);
+        EndRollForSprint(now);
+        (_approach, _held) = (null, null);
     }
 }
