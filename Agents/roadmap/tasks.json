@@ -1820,8 +1820,8 @@
     "test": "Poe2EndgameDataTests",
     "suite": "Data",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · All five Poe2EndgameDataTests passed, including No_positive_candidate_leaves_only_the_hub_with_no_runnable_nodes and Invalid_tier_rows_do_not_replace_good_levels_or_prevent_the_default. Synthetic tables covered absent and short weights, empty biomes and missing tiers."
   },
   {
     "id": "ATLAS-06",

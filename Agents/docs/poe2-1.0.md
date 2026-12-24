@@ -59,6 +59,11 @@ removal on a Primordial Blade in the main hand and backpack. It also checks reje
 [ReflectionPoe2Tests](../../tests/GameServer.Core.Tests/ReflectionPoe2Tests.cs) checks the innate skill, its supports,
 the double's attacks and their contact times, Cyclone release, weapon changes and the two animation requests using synthetic data.
 
+[Poe2EndgameDataTests](../../tests/GameServer.Data.Tests/Poe2EndgameDataTests.cs) checks sparse Atlas tables in memory.
+An empty weight list gives each biome weight 100. A short list gives omitted entries weight zero.
+If a biome has no candidates, the Atlas draws from maps with a positive weight elsewhere. If none qualify, only
+the hub remains. Missing or invalid tier levels fall back to 64 plus the tier unless a valid row exists.
+
 The Bejewelled base implicit selects jewel sockets. A new Primordial Blade has two. To exercise the server path,
 pick up a jewel, place it in an empty socket, and remove it with the cursor empty. On build 27491293, the socket
 panel sends **put** as code `0x39` (wire `0x3e`, 18 bytes) and **take** as code `0x38` (wire `0x3d`, 19 bytes).
