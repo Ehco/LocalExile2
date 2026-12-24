@@ -194,6 +194,37 @@ the generated level (1.0, seeds 1-12) has no `mapboss` point and no boss icon. I
 
 ## Count Geonor and Geonor, the Putrid Wolf (G1_15, level 15)
 
+**Rooms.** Ogham Manor has no `mapboss` point, only the two rooms' minimap icons, each in the folder of its boss
+(`Metadata/Monsters/Gargoyle/GargoyleBoss/Objects/BossRoomMinimapIcon`, `Metadata/Monsters/Baron/Objects/BossRoomMinimapIcon`;
+Steam build 27491293, seeds 1-3). The level lists Candlemass's first, `bosses.json` Geonor first and the wolf second.
+Handed out in order, Geonor stood in Candlemass's room, the wolf awake in his and Candlemass nowhere. `Poe2Bosses.Assign`
+keeps a boss out of another's room: each has its own, and the wolf only comes from Geonor. The `Game_POE2_QUEST_KILLS`
+shortcuts follow the same rule (his room gives the wolf's flags).
+
+**The change into the wolf.** `EASBaronBossHumanTransformToCorruptWolf` and the wolf's Emerge start together. His `.ot`
+handles `removed` 1 with RemoveCollidability, DisableRendering and PauseAnimation, but leaves him targetable: the client
+went on aiming at the invisible Geonor, whom the server lets take no damage, and the wolf in the same place was never
+hit. The `hidden_monster` buff changed nothing. So his object is removed (`0x2fa`, `LeaveFight`) at `remove_me`
+(3434 ms), and a reset creates it again. BossBase.ot has no handler for `boss_life_bar` 0, so his bar stayed beside the
+wolf's; `disable_life_bar` 1 hides it.
+
+**The end of the fight.** A death in the wolf phase, or leaving the arena for longer than its reset takes, puts the wolf
+back and starts again with Geonor. The wolf's death finishes him too (`FinishFirstForm`, the King in the Mists as well):
+otherwise a later Resurrect at Checkpoint brought him back at full life, and the next entry to the instance placed him
+again.
+
+**Seen live** (Steam build 27491293, both fights on, kill shortcuts and packs off; the bosses' life lowered in a private
+copy of the data, the player put into the arena because the boss elevator is not served). Geonor turned at a third of
+his life; the wolf's object came at once, his went 3.4 s later, and every later attack named the wolf. One bar at a
+time. The change set no kill flag. After a death in the wolf phase Geonor was back with full life and the second fight
+ran to the end. The wolf's death set `G1_15BaronBossKilled` and `IronCountKilled` once, dropped the loot and moved the
+quest on to the Hooded One; entering the same instance again placed neither form. The King in the Mists was not checked:
+his clip has no `remove_me`, and his first form's object stays.
+
+**Open.** At half life (`moonlight` 1) the wolf's `.ot` puts its moonlight at the closest
+`Metadata/MiscellaneousObjects/ArenaMiddle`, which the server does not send: the client logs "Expression passed to
+function gave an empty result" once and the fight goes on.
+
 | Skill | Data | Delivery | Server | Status |
 |---|---|---|---|---|
 | CTS1BossFightStart | BossBase.ot starting effect | intro action | at aggro (his `.ot` plays "No noose this time") | built (his GEAL pre-fight sequence: another agent) |

@@ -78,6 +78,8 @@ public sealed partial class InstanceSessionPoe2
         public bool LeftCreationStance;
         // It has risen from the waiting state it is created hidden in (BossRise).
         public bool Risen;
+        // It turned into its next form and its object is gone (LeaveFight): kept back until a reset puts it back.
+        public bool Away;
     }
 
     private readonly Dictionary<int, BossState> _bosses = [];
@@ -154,7 +156,12 @@ public sealed partial class InstanceSessionPoe2
             if (Distance(b.Spawn, player) > arena.RadiusCells)
             {
                 if (double.IsNaN(b.OutSince)) b.OutSince = now;
-                else if (now - b.OutSince >= arena.ResetAfterSeconds) { foreach (var m in ResetBoss(i, b, now)) yield return m; yield break; }
+                else if (now - b.OutSince >= arena.ResetAfterSeconds)
+                {
+                    var (k, first) = FirstForm(i, b);
+                    foreach (var m in ResetBoss(k, first, now)) yield return m;
+                    yield break;
+                }
             }
             else b.OutSince = double.NaN;
         }
@@ -460,8 +467,25 @@ public sealed partial class InstanceSessionPoe2
         flags.AddRange(LaterBossKillFlags(i));   // wave 103: the Act 2/3 quests' kill flags
         if (flags.Count > 0) foreach (var m in SetQuestFlags(flags)) yield return m;
         OnBossKilled?.Invoke(_monsters[i].Placement ?? _monsters[i].VarietyId);
+        FinishFirstForm(i);
         if (b.Script.OnDeath is { } onDeath) foreach (var m in onDeath(ctx, now)) yield return m;
         if (b.Script.NextVariety is { } nextVariety) foreach (var m in ctx.HandOver(now, nextVariety)) yield return m;
+    }
+
+    // A boss that turned into the one just killed while it was alive (Count Geonor, the King in the Mists) goes with it:
+    // it is only hidden, so a later Resurrect at Checkpoint would start its fight again and the next entry place it again.
+    // It leaves no corpse; the credit is the next form's.
+    private void FinishFirstForm(int next)
+    {
+        foreach (var (k, first) in _bosses)
+        {
+            if (first.Dead || !first.Woken.Contains(next)
+                || !string.Equals(first.Script.NextVariety, _monsters[next].VarietyId, StringComparison.OrdinalIgnoreCase)) continue;
+            (first.Dead, first.Current) = (true, null);
+            _monsterLife[k] = 0;
+            _usedCorpses.Add(k);
+            OnBossKilled?.Invoke(_monsters[k].Placement ?? _monsters[k].VarietyId);
+        }
     }
 
     // The fight starts again: back to the spawn, full life, phase 1, the bar and the start states as at the creation.
@@ -478,6 +502,15 @@ public sealed partial class InstanceSessionPoe2
         (s.Aggro, s.Hit, s.FreeAt, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, now, null, null, null, null);
         // The monsters the fight woke go back (removed, dormant again: the next attempt summons them afresh).
         foreach (var m in PutBackWoken(b, now)) yield return m;
+        if (b.Away)
+        {
+            // One that turned into its next form is created again, as at the start.
+            b.Away = false;
+            b.Object = b.Initial;
+            foreach (var m in WakeDormant(i, b.Spawn, now, emerge: false)) yield return m;
+            s.Aggro = false;
+            yield break;
+        }
         if (_monsterLife[i] > 0)
         {
             if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
@@ -537,11 +570,36 @@ public sealed partial class InstanceSessionPoe2
         b.Woken.Clear();
     }
 
-    // Resurrect at Checkpoint resets every live boss's fight (a kept-back one's is cleared by its waker's reset).
+    // The i-th boss has turned into its next form (Count Geonor at his clip's remove_me): its object is removed (0x2fa)
+    // and it is kept back until a reset. Hidden only, the client went on aiming at it instead of the next form in the
+    // same place, also with the hidden_monster buff (live, build 27491293).
+    internal IEnumerable<byte[]> LeaveFight(int i, double now)
+    {
+        if (!_bosses.TryGetValue(i, out var b) || b.Dead || b.Away || _dormant[i]) yield break;
+        (b.Away, b.Current) = (true, null);
+        _dormant[i] = true;
+        _monsterLife[i] = 0;
+        _usedCorpses.Add(i);
+        var s = _monsterStates[i];
+        (s.Aggro, s.Hit, s.Target, s.SwingTarget, s.Grudge, s.Clock) = (false, null, null, null, null, null);
+        s.Walk.Stop(now);
+        yield return RemoveWorldObject(MonsterId(i));
+    }
+
+    // The boss whose fight a reset of the i-th one starts again: the form that turned into it, if any.
+    private (int I, BossState Boss) FirstForm(int i, BossState b)
+    {
+        foreach (var (k, first) in _bosses)
+            if (first.Away && !first.Dead && first.Woken.Contains(i)) return (k, first);
+        return (i, b);
+    }
+
+    // Resurrect at Checkpoint resets every live boss's fight (a kept-back one's is cleared by its waker's reset, but one
+    // that turned into its next form is the start of that fight).
     private IEnumerable<byte[]> ResetBosses(double now)
     {
         foreach (var (i, b) in _bosses.ToList())
-            if (!b.Dead && b.Fighting && !_dormant[i]) foreach (var m in ResetBoss(i, b, now)) yield return m;
+            if (!b.Dead && b.Fighting && (b.Away || !_dormant[i])) foreach (var m in ResetBoss(i, b, now)) yield return m;
     }
 
     // ---- What the context does -----------------------------------------------------------------------------------------
@@ -925,6 +983,10 @@ public sealed class BossContextPoe2
         int attempt = _session.BossAttempt(Index);
         _session.Schedule(at, t => _session.BossAttemptLive(Index, attempt) ? run(t) : []);
     }
+
+    /// <summary>The boss has turned into its next form: its object is removed (0x2fa) and it is out of the fight until a
+    /// reset puts it back.</summary>
+    public IEnumerable<byte[]> Leave(double now) => _session.LeaveFight(Index, now);
 
     /// <summary>No damage taken for <paramref name="seconds"/>.</summary>
     public void Untargetable(double seconds, double now) => _session.MakeUntargetable(Index, seconds, now);

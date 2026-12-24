@@ -138,19 +138,55 @@ public sealed class Poe2Bosses
     /// Vale's three Rust Kings) as often.</summary>
     public IReadOnlyList<Boss> InArea(string area) => _byArea.TryGetValue(area, out var list) ? list : [];
 
+    const string RoomIcon = "/BossRoomMinimapIcon", RoomIconFolder = "/Objects";
+
     /// <summary>
-    /// An area's objects with its bosses (<see cref="InArea"/>) added at <paramref name="spots"/> in order, except those the
-    /// level places itself. Each gets an id of its own (<see cref="Poe2Areas.PlacedObject.Placement"/>: its variety and
-    /// which of its listings it is). A boss in <paramref name="killed"/> is left out but keeps its spot, so the others
-    /// stand where they stood before. A boss there was no spot for takes that of another killed one: the King in the
-    /// Mists' second form in the arena's one spot.
+    /// The spot each of an area's bosses takes, in their order: the first free one that is not another's room, null when
+    /// none is left. A spot is a boss's room when the room's minimap icon stands there, which lies in the folder of the
+    /// room's monster (Metadata/Monsters/Baron/Objects/BossRoomMinimapIcon: Count Geonor's). Ogham Manor's icons come
+    /// Candlemass's first, its bosses Count Geonor first: each gets its own room, and the Putrid Wolf, which only comes
+    /// from Geonor, none. A room of none of the bosses is anyone's (Doryani's names another Doryani).
+    /// </summary>
+    public static IReadOnlyList<(Boss Boss, (int X, int Y, float Angle)? Spot)> Assign(IReadOnlyList<Boss> bosses,
+        IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    {
+        var free = spots.ToList();
+        var assigned = new List<(Boss, (int X, int Y, float Angle)?)>(bosses.Count);
+        foreach (var boss in bosses)
+        {
+            int at = free.FindIndex(s => MayStand(boss, s, bosses, objects));
+            assigned.Add((boss, at < 0 ? null : free[at]));
+            if (at >= 0) free.RemoveAt(at);
+        }
+        return assigned;
+    }
+
+    // Whether a boss may stand at a spot: in its own room, or in one that is none of the others' either. The room of the
+    // form a boss turns into is its own too.
+    static bool MayStand(Boss boss, (int X, int Y, float Angle) spot, IReadOnlyList<Boss> bosses, IReadOnlyList<Poe2Areas.PlacedObject> objects)
+    {
+        if (objects.FirstOrDefault(o => (o.X, o.Y) == (spot.X, spot.Y) && o.Type.EndsWith(RoomIcon, StringComparison.Ordinal)) is not { } icon) return true;
+        string folder = icon.Type[..^RoomIcon.Length];
+        if (folder.EndsWith(RoomIconFolder, StringComparison.OrdinalIgnoreCase)) folder = folder[..^RoomIconFolder.Length];
+        folder += "/";
+        return Owns(boss) || !bosses.Any(Owns);
+        bool Owns(Boss b) => b.Id.StartsWith(folder, StringComparison.OrdinalIgnoreCase)
+            || InstanceSessionPoe2.BossScripts.Find(b.Id)?.NextVariety?.StartsWith(folder, StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    /// <summary>
+    /// An area's objects with its bosses (<see cref="InArea"/>) added at <paramref name="spots"/> (<see cref="Assign"/>),
+    /// except those the level places itself. Each gets an id of its own (<see cref="Poe2Areas.PlacedObject.Placement"/>:
+    /// its variety and which of its listings it is). A boss in <paramref name="killed"/> is left out but keeps its spot,
+    /// so the others stand where they stood before. A boss there was no spot for takes that of another killed one, unless
+    /// it is another's room: the King in the Mists' second form in the arena's one spot.
     /// </summary>
     /// <param name="killed">The bosses killed in this instance as <see cref="InstanceSessionPoe2.OnBossKilled"/> named
     /// them: by placement, or by variety, which leaves out every one of it.</param>
     public IReadOnlyList<Poe2Areas.PlacedObject> Place(string area, IReadOnlyList<Poe2Areas.PlacedObject> objects,
         IEnumerable<(int X, int Y, float Angle)> spots, IReadOnlySet<string> killed, Action<string>? log = null)
     {
-        var free = new Queue<(int X, int Y, float Angle)>(spots);
+        Boss[] bosses = [.. InArea(area).Where(b => !objects.Any(o => string.Equals(o.Type, b.Id, StringComparison.OrdinalIgnoreCase)))];
         var left = new List<(string Variety, (int X, int Y, float Angle) Spot)>();
         var waiting = new List<(Boss Boss, string Placement)>();
         var listed = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -160,23 +196,21 @@ public sealed class Poe2Bosses
             added.Add(new(boss.Id, null, null, spot.X, spot.Y, spot.Angle, Placement: placement));
             log?.Invoke($"boss {boss.Name} at ({spot.X}, {spot.Y})");
         }
-        foreach (var boss in InArea(area))
+        foreach (var (boss, own) in Assign(bosses, spots, objects))
         {
-            if (objects.Any(o => string.Equals(o.Type, boss.Id, StringComparison.OrdinalIgnoreCase))) continue;
             int n = listed[boss.Id] = listed.GetValueOrDefault(boss.Id) + 1;
             string placement = $"{boss.Id}#{n}";
-            bool hasSpot = free.TryDequeue(out var spot);
             if (killed.Contains(placement) || killed.Contains(boss.Id))
             {
                 log?.Invoke($"{boss.Name} already killed in this instance");
-                if (hasSpot) left.Add((boss.Id, spot));
+                if (own is { } spot) left.Add((boss.Id, spot));
             }
-            else if (hasSpot) Add(boss, placement, spot);
+            else if (own is { } spot) Add(boss, placement, spot);
             else waiting.Add((boss, placement));
         }
         foreach (var (boss, placement) in waiting)
         {
-            int at = left.FindIndex(l => l.Variety != boss.Id);
+            int at = left.FindIndex(l => l.Variety != boss.Id && MayStand(boss, l.Spot, bosses, objects));
             if (at < 0) { log?.Invoke($"no spot for {boss.Name} ({boss.Id}): not placed"); continue; }
             Add(boss, placement, left[at].Spot);
             left.RemoveAt(at);

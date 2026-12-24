@@ -124,16 +124,15 @@ partial class Program
         if (Poe2QuestObjectsOn) triggers.AddRange(Poe2QuestObjects.GateTriggers(objects));
         if (Poe2QuestKillsOn && !Poe2Bosses.Enabled && id.StartsWith("G1_", StringComparison.Ordinal))
         {
-            var spots = new Queue<(int X, int Y)>(layout.Points.Where(p => p.Name == MapBossPoint).Select(p => (p.X, p.Y)));
-            foreach (var icon in objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal))) spots.Enqueue((icon.X, icon.Y));
-            foreach (var boss in Poe2BossTable.Value.InArea(id))
-            {
-                IReadOnlyList<string> kills = [.. new[] { boss.KillFlag }.OfType<string>()
-                    .Concat(InstanceSessionPoe2.BossScripts.Find(boss.Id)?.KillFlags ?? []).Distinct()];
-                if (kills.Count == 0 || !spots.TryDequeue(out var spot)) continue;
-                if (Poe2QuestObjects.BossSkip(spot.X, spot.Y, kills, Poe2Drops.BossQuestItems.GetValueOrDefault(boss.Id)) is { } skip)
+            // Only the bosses with kill flags: Count Geonor has none, his room's trigger is the Putrid Wolf's.
+            var bosses = Poe2BossTable.Value.InArea(id).Select(b => (Boss: b, Kills: (IReadOnlyList<string>)[.. new[] { b.KillFlag }.OfType<string>()
+                .Concat(InstanceSessionPoe2.BossScripts.Find(b.Id)?.KillFlags ?? []).Distinct()])).Where(b => b.Kills.Count > 0).ToList();
+            var spots = Poe2Bosses.Assign([.. bosses.Select(b => b.Boss)], layout.Points.Where(p => p.Name == MapBossPoint).Select(p => (p.X, p.Y, p.Angle))
+                .Concat(objects.Where(o => o.Type.EndsWith("BossRoomMinimapIcon", StringComparison.Ordinal)).Select(o => (o.X, o.Y, o.Rotation))), objects);
+            for (int i = 0; i < bosses.Count; i++)
+                if (spots[i].Spot is { } spot && Poe2QuestObjects.BossSkip(spot.X, spot.Y, bosses[i].Kills,
+                        Poe2Drops.BossQuestItems.GetValueOrDefault(bosses[i].Boss.Id)) is { } skip)
                     triggers.Add(skip);
-            }
         }
         if (triggers.Count > 0)
             Console.WriteLine($"[gateway] {remote} {id}: quest triggers " + string.Join(", ", triggers.Select(t => $"({t.X}, {t.Y}) {string.Join("+", t.Sets)}")));

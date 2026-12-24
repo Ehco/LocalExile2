@@ -1034,23 +1034,29 @@ public static class Act1BossScripts
     /// clips share their name and timing (Geonor's transform_to_corrupted_wolf_01 <c>remove_me</c> at 3434 ms against
     /// the wolf's root move at 3433 ms). <paramref name="atRemove"/> (the states its .ot hides it with: Geonor's
     /// <c>removed</c>, which removes his collision and rendering) are set at the action clip's <c>remove_me</c> event,
-    /// else at once. The old form takes no damage and decides nothing from then on. The kill flag is the next variety's
-    /// (G1_15BaronBossKilled is the Putrid Wolf's MonsterVarieties Questflag).
+    /// else at once, and then its object goes (<see cref="BossContextPoe2.Leave"/>), so the client aims at the next form;
+    /// one without such states stays (the King in the Mists, not checked live). The old form takes no damage and decides
+    /// nothing from then on. The kill flag is the next variety's (G1_15BaronBossKilled is the Putrid Wolf's
+    /// MonsterVarieties Questflag).
     /// </summary>
     public static IEnumerable<byte[]> Transform(BossContextPoe2 b, double now, string next, string? effect,
         (string State, int Value)[] atStart, (string State, int Value)[] atRemove)
     {
-        var sent = new List<byte[]>(b.SetState("boss_life_bar", 0));
+        // BossBase.ot hides the bar on disable_life_bar 1 and has no handler for boss_life_bar 0: with 0 alone the client
+        // showed Geonor's bar beside the wolf's (live, build 27491293).
+        var sent = new List<byte[]>([.. b.SetState("boss_life_bar", 0), .. b.SetState("disable_life_bar", 1)]);
         foreach (var (state, value) in atStart) sent.AddRange(b.SetState(state, value));
         if (effect is not null && b.SkillData(effect) is not null) sent.AddRange(b.Action(effect, b.Cell(now), now, TransformedSeconds));
         b.Untargetable(TransformedSeconds, now);
         b.Busy(now + TransformedSeconds);
         sent.AddRange(b.HandOver(now, next));
         double? remove = effect is null ? null : b.SkillEventSeconds(effect, RemoveEvent) is [var r, ..] ? r : null;
-        if (remove is double at && at > 0)
-            b.Schedule(now + at, t => atRemove.SelectMany(s => b.SetState(s.State, s.Value)).ToList());
-        else foreach (var (state, value) in atRemove) sent.AddRange(b.SetState(state, value));
+        if (atRemove.Length == 0) return sent;
+        if (remove is double at && at > 0) b.Schedule(now + at, Remove);
+        else sent.AddRange(Remove(now));
         return sent;
+
+        List<byte[]> Remove(double t) => [.. atRemove.SelectMany(s => b.SetState(s.State, s.Value)), .. b.Leave(t)];
     }
 
     /// <summary>The event of a transform clip at which the old form goes (BaronPhase2.ao transform_to_corrupted_wolf_01:
