@@ -24,6 +24,10 @@ namespace GameServer.Core.World;
 /// line of <c>1_7/Rooms/unique/arena(_flip).arm</c> (149, 290)): the way on to the Hunting Grounds once Lachlann is
 /// put to rest. Its client Transitionable opens it (on_transition <c>open</c>, create_transitioned <c>idle_open</c>):
 /// it is transitioned with the same flag that unblocks it (<see cref="Poe2QuestTriggers.TransitionFlags"/>).</item>
+/// <item>The Act 2 caravan's side ramp (<c>2_town/Objects/CaravanBlocker</c>, <c>CaravanBlocker2</c>,
+/// <c>CaravanUnblocker</c>, object_size 10, all at (386, 351) of <c>town_Worship.arm</c>;
+/// <see cref="Poe2Travel.SideRampOpen"/>). These are <c>no_serialise</c> without <c>server_only</c>: the client makes them
+/// itself from the level, so the server never sends them and only holds them (<see cref="Held"/>).</item>
 /// </list>
 /// The rule (<see cref="Blocks"/>) is the client's <c>0x141de0e60</c>: for each of the two entries, the player's flag
 /// test (<c>0x141de0a20</c>; "_all" (+0x1a) asks every player of the instance, the same for one player) compared with the
@@ -55,6 +59,17 @@ public static class Poe2QuestBlocking
     /// <summary>Whether the server sends the quest blockers and holds its walk estimate at them (env
     /// Game_POE2_QUEST_BLOCKERS=0 turns them off).</summary>
     public static bool Enabled => Environment.GetEnvironmentVariable("Game_POE2_QUEST_BLOCKERS") != "0";
+
+    /// <summary>A blocker of the area that the client makes itself (<see cref="Poe2ServerObjects.ObjectType.ClientMade"/>):
+    /// nothing is sent for it, and the server's walk estimate stops at it as the client's walk does.</summary>
+    public sealed record Held(string Type, int GridX, int GridY, Keys Keys);
+
+    /// <summary>The client-made blockers among an area's placed objects.</summary>
+    public static IReadOnlyList<Held> HeldIn(IReadOnlyList<Poe2Areas.PlacedObject> objects,
+        IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types) =>
+        [.. from o in objects
+            where types.TryGetValue(o.Type, out var t) && t is { ClientMade: true, Blocking: not null }
+            select new Held(o.Type, o.X, o.Y, types[o.Type].Blocking!)];
 
     /// <summary>Whether the object blocks a player with these flags.</summary>
     public static bool Blocks(Keys keys, IReadOnlySet<string> flags) =>

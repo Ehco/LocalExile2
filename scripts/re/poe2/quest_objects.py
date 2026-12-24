@@ -46,6 +46,12 @@ the client deserializes for them, in the same row shape as data/poe2/server-obje
     Game_POE2_LATER_ACTS=1): a room line of 2_4_2/Rooms/Unique/boss_01.arm, on the Water Goddess in the Buried Shrines.
     WaterGoddess_Fire (the Everburning Cinders), which her options' script names, is placed by no generated level.
   Each row gets "blocking" (Positioned object_size and its quest-flag keys) when the type blocks.
+- CLIENT_MADE below, with "clientMade": blockers the client makes itself (BaseEvents no_serialise, not server_only). The
+  Gateway never sends them; it stops its own walk where they close the way (Poe2QuestBlocking.Held). Used only with
+  Game_POE2_LATER_ACTS=1:
+  - 2_town CaravanBlocker (block_quest_flag CaravanStopping), CaravanBlocker2 (unblock_quest_flag A2PerennialKingSlain) and
+    CaravanUnblocker (block_quest_flag_all Visited-G3_1), object_size 10: room lines of 2_town's town_Worship.arm, all at
+    (386, 351) across the caravan's side ramp, the way down to the Hooded One's reveal.
   The quest chests (Una/Lutebox and 1_13_2 BlacksmithChest: named points of 1_13_1's Road/feature_una_quest_01.arm and
   1_13's Unique/blacksmith.arm, "x y angle type" lines after the room's -1) are Chests rows, which chests.py writes to
   data/poe2/chests.json with their models; the Gateway takes them from there.
@@ -99,6 +105,11 @@ TYPES = [
     "Metadata/Terrain/Gallows/Act1/1_4/Objects/HoodedMentorController",
     "Metadata/QuestObjects/Four_Act2/WaterGoddess_BurnInteract",
 ]
+CLIENT_MADE = [
+    "Metadata/Terrain/Gallows/Act2/2_town/Objects/CaravanBlocker",
+    "Metadata/Terrain/Gallows/Act2/2_town/Objects/CaravanBlocker2",
+    "Metadata/Terrain/Gallows/Act2/2_town/Objects/CaravanUnblocker",
+]
 BLOCK_KEYS = ("block_quest_flag", "unblock_quest_flag", "block_quest_flag_all", "unblock_quest_flag_all")
 LEFT_OUT = {
     "Metadata/Terrain/Gallows/Act1/1_12/Objects/CanopyRitualAltar": "Buffs and Life components",
@@ -111,11 +122,36 @@ WRITABLE = {"Positioned", "BaseEvents", "Animated", "InteractionAction", "NPC", 
             "Transitionable", "StateMachine", "Functions", "ControlZone", "Preload"}
 
 
+def blocking_of(positioned):
+    """Positioned's quest-flag blocking (the client applies it to its own walk; the server's estimate follows it), or None."""
+    if str(positioned.get("blocking", "false")).lower() != "true" or not any(k in positioned for k in BLOCK_KEYS):
+        return None
+    return {"size": int(positioned.get("object_size", 0)), **{k: positioned[k] for k in BLOCK_KEYS if k in positioned}}
+
+
+def client_made(types, files):
+    """The rows of blockers the client makes itself. A type that the server would have to send, or that blocks nothing, is
+    left out: holding it closed without the client doing the same would only pull the two walks apart."""
+    rows = []
+    for t in types:
+        m = ot_components.merge(t, files, {})
+        events, blocking = m["base_events"], blocking_of(m["positioned"])
+        why = (f".ot missing for {', '.join(m['missing'])}" if m["missing"]
+               else "not made by the client" if events.get("no_serialise") != "true" or events.get("server_only") == "true"
+               else "no quest-flag blocking" if blocking is None else None)
+        if why:
+            print(f"{t}: left out ({why})", file=sys.stderr)
+            continue
+        rows.append({"id": t, "components": m["components"][:m["read"]], "clientMade": True, "blocking": blocking})
+        print(f"{t}: made by the client, {blocking}", file=sys.stderr)
+    return rows
+
+
 def main():
     npcs = dat.table("NPCs")
     npc_ids = {r["Id"]: i for i, r in enumerate(npcs)}
     ots = {t: ot_of(npcs, npc_ids, t) for t in TYPES}
-    files = monster_varieties.load(sorted(set(TYPES) | set(ots.values()) | set(LEFT_OUT)))
+    files = monster_varieties.load(sorted(set(TYPES) | set(ots.values()) | set(LEFT_OUT) | set(CLIENT_MADE)))
     npc_rows = {}
     for i, r in enumerate(npcs):
         for key in (r["Id"], r.get("Metadata")):
@@ -152,11 +188,10 @@ def main():
             rows[-1]["sharedTimers"] = len(m["shared_timers"])
         if ots[t] != t:
             rows[-1]["ot"] = ots[t]
-        pos = m["positioned"]
-        if str(pos.get("blocking", "false")).lower() == "true" and any(k in pos for k in BLOCK_KEYS):
-            # Positioned's quest-flag blocking (the client applies it to its own walk; the server's estimate follows it).
-            rows[-1]["blocking"] = {"size": int(pos.get("object_size", 0)), **{k: pos[k] for k in BLOCK_KEYS if k in pos}}
+        if blocking := blocking_of(m["positioned"]):
+            rows[-1]["blocking"] = blocking
         print(f"{t}: {', '.join(components)}", file=sys.stderr)
+    rows += client_made(CLIENT_MADE, files)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(" " + json.dumps(r, separators=(",", ":")) for r in rows) + "\n]\n")

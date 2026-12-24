@@ -126,13 +126,14 @@ public static class Poe2QuestObjects
 
     /// <summary>The server objects' types with the quest objects' added (the server-objects table wins on a clash). The
     /// camp's bench, which quest-objects.json also holds, is left out: <see cref="Poe2Benches"/> serves it with its
-    /// helpers, its transition and its window, only with Game_POE2_BENCHES=1, so one switch decides it.</summary>
+    /// helpers, its transition and its window, only with Game_POE2_BENCHES=1, so one switch decides it. So are the types the
+    /// client makes itself (<see cref="Poe2ServerObjects.ObjectType.ClientMade"/>), which must never be sent.</summary>
     public static IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> Merge(IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> types,
         IReadOnlyDictionary<string, Poe2ServerObjects.ObjectType> quest)
     {
         var merged = new Dictionary<string, Poe2ServerObjects.ObjectType>(StringComparer.OrdinalIgnoreCase);
         foreach (var (k, v) in quest)
-            if (!Poe2Benches.Types.Any(b => string.Equals(b.Id, k, StringComparison.OrdinalIgnoreCase))) merged[k] = v;
+            if (!v.ClientMade && !Poe2Benches.Types.Any(b => string.Equals(b.Id, k, StringComparison.OrdinalIgnoreCase))) merged[k] = v;
         foreach (var (k, v) in types) merged[k] = v;
         return merged;
     }

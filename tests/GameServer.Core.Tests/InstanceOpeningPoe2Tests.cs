@@ -60,6 +60,9 @@ public class InstanceOpeningPoe2Tests
         byte[] wire = new AreaInstancePoe2(InstanceId: 0x01020304, AreaHash: 0x3f70, Seed: 7, Level: 2, Text: "a", B10: 9, U24: 0x11223344).Encode();
         Assert.Equal("001E" + "09" + "01020304" + "3F70" + "000161" + "00000007" + "03" + "00" + "02" + "23" + "000000" + "02" + "00" + "3C"
             + "11223344" + "0000" + "0000" + "00" + "0000" + "00" + "0000", Convert.ToHexString(wire));
+        // The scene the area is entered in is +0x29, the byte after the level.
+        Assert.Equal("001E00" + "00000001" + "6A61" + "0000" + "00000007" + "03000223" + "000000" + "00" + "0D" + "3C" + "00000000" + "00000000000000000000",
+            Convert.ToHexString(new AreaInstancePoe2(InstanceId: 1, AreaHash: 0x6a61, Seed: 7, Level: 0, MiniQuestState: 13).Encode()));
     }
 
     [Fact]

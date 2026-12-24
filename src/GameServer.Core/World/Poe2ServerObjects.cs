@@ -30,10 +30,12 @@ public static class Poe2ServerObjects
     /// 2026-12-01; null in an older file).</param>
     /// <param name="Blocking">Positioned's quest-flag blocking (quest_objects.py's "blocking", since 2026-12-04), or
     /// null for a type that does not block by quest flags.</param>
+    /// <param name="ClientMade">BaseEvents <c>no_serialise</c> without <c>server_only</c> (quest_objects.py's "clientMade"):
+    /// the client makes the object itself, so it is never sent (<see cref="Poe2QuestBlocking.Held"/>).</param>
     public sealed record ObjectType(string Id, string[] Components, string? Model = null, JsonElement[][]? SharedStates = null,
         JsonElement[][]? QuestFlagStates = null, NpcTalk[]? Talk = null, int? NpcRow = null, string? Shop = null,
         int? ShopRow = null, string? TalkFrom = null, string? Ot = null, int SharedTimers = 0, MonsterVariety? Monster = null,
-        BaseEventsKeys? BaseEvents = null, Poe2QuestBlocking.Keys? Blocking = null)
+        BaseEventsKeys? BaseEvents = null, Poe2QuestBlocking.Keys? Blocking = null, bool ClientMade = false)
     {
         public IReadOnlyDictionary<int, NpcTalk> Talks =>
             (Talk ?? []).GroupBy(t => t.Index).ToDictionary(g => g.Key, g => g.First());
