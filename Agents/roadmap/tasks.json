@@ -1278,8 +1278,8 @@
     "test": "PassiveRulesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "RefundPassives compares the passive and weapon set points left before and after a refund and refuses one that newly overdraws a pool or overdraws it further, with the tree, gold and save unchanged. PassiveRulesPoe2TestsRefundBudget refunds point-granting nodes before and after their points are free, refunds every node and moves an overdrawn save back towards its points."
   },
   {
     "id": "BUILD-04",
