@@ -99,7 +99,8 @@ public static class Poe2Endgame
         if (state.Layout.At(node) is not { } n) return (null, $"no node {node}");
         if (!state.CanRun(node)) return (null, state.IsCompleted(node) ? $"node {node} is completed" : $"node {node} is not revealed");
         if (Poe2Areas.ById(n.Area) is not { Town: false } area) return (null, $"{n.Area} is not a served map");
-        var map = new OpenMap(node, n.Area, area.Hash, run, MapSeed(state.Seed, node, Interlocked.Increment(ref _runs)));
+        // Each activation owns a distinct run, even when two waystones have identical rolls.
+        var map = new OpenMap(node, n.Area, area.Hash, run with { }, MapSeed(state.Seed, node, Interlocked.Increment(ref _runs)));
         // Only publish a successful roll. A refusal cannot replace existing portals, spend a stone or mark the node.
         if (prepare is not null)
         {
@@ -121,34 +122,56 @@ public static class Poe2Endgame
 
     /// <summary>Takes a portal into the character's open map: the map as it was (its instance to enter, 0 for a new one),
     /// or null when no map is open or no portal is left.</summary>
-    public static OpenMap? TakePortal(string character)
+    public static OpenMap? TakePortal(string character, Poe2Waystones.MapRun? expected = null,
+        (string? Owner, Poe2TownPortals.Open Portal)? fromTown = null)
     {
-        while (Open.TryGetValue(character, out var map))
+        if (!States.TryGetValue(character, out var state)) return null;
+        lock (state.Gate)
         {
-            if (map.PortalsLeft <= 0) return null;
-            if (Open.TryUpdate(character, map with { PortalsLeft = map.PortalsLeft - 1 }, map)) return map;
+            if (!Open.TryGetValue(character, out var map) || map.PortalsLeft <= 0
+                || expected is not null && !ReferenceEquals(expected, map.Run)) return null;
+            // A return click must win the original cast and one of this run's six entries together.
+            if (fromTown is { } back && (!ReferenceEquals(back.Portal.FromMap?.Run, map.Run)
+                || back.Portal.Area != map.Hash || map.Instance == 0 || back.Portal.Instance != map.Instance
+                || !Poe2TownPortals.Close(back.Owner, back.Portal))) return null;
+            Open[character] = map with { PortalsLeft = map.PortalsLeft - 1 };
+            return map;
         }
-        return null;
     }
 
     /// <summary>The first entry made the map's instance: the other portals lead there.</summary>
-    public static void Entered(string character, ushort hash, ulong instance)
+    public static OpenMap? Entered(string character, ushort hash, uint seed, ulong instance)
     {
-        if (Open.TryGetValue(character, out var map) && map.Hash == hash && map.Instance == 0)
-            Open.TryUpdate(character, map with { Instance = instance }, map);
+        if (instance == 0 || !States.TryGetValue(character, out var state)) return null;
+        lock (state.Gate)
+        {
+            if (RunIn(character, hash) is not { } map || map.Seed != seed) return null;
+            if (map.Instance != 0) return map.Instance == instance ? map : null;
+            return Open[character] = map with { Instance = instance };
+        }
     }
 
     /// <summary>The character's open map's objective is done: its node is completed on the Atlas. Returns the nodes it
     /// reveals (empty when none), or null when no open map or it was completed already.</summary>
-    public static IReadOnlyList<int>? Complete(string character)
+    public static IReadOnlyList<int>? Complete(string character, Poe2Waystones.MapRun expected)
     {
-        if (!Open.TryGetValue(character, out var map) || map.Completed || StateOf(character) is not { } state) return null;
-        Open[character] = map with { Completed = true };
-        return state.Complete(map.Node) ?? [];
+        if (!States.TryGetValue(character, out var state)) return null;
+        lock (state.Gate)
+        {
+            if (!Open.TryGetValue(character, out var map) || !ReferenceEquals(expected, map.Run) || map.Completed)
+                return null;
+            var revealed = state.Complete(map.Node);
+            Open[character] = map with { Completed = true };
+            return revealed;
+        }
     }
 
     /// <summary>Closes the character's open map (its portals are gone).</summary>
-    public static void Close(string character) => Open.TryRemove(character, out _);
+    public static void Close(string character)
+    {
+        if (States.TryGetValue(character, out var state))
+            lock (state.Gate) Open.TryRemove(character, out _);
+    }
 
     /// <summary>Forgets every character's state and open map (tests).</summary>
     public static void Reset()

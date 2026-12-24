@@ -1780,8 +1780,8 @@
     "test": "EndgamePoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "PoE2 1.0 · Core EndgamePoe2Tests.Portal_reservations_overlapping_first_entry_and_completion_keep_one_instance_and_six_uses and A_late_boss_kill_cannot_complete_a_replacement_run_in_the_same_area passed. Gateway An_old_assignment_cannot_bind_a_new_run_or_grant_its_rewards passed."
   },
   {
     "id": "ATLAS-04",

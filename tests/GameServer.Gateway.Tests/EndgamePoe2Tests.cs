@@ -221,7 +221,7 @@ public class EndgamePoe2Tests : IDisposable
         Assert.Null(Program.PreparedFor("Other", map.Hash, map.Seed, 13));
         Assert.Null(Program.PreparedFor("Exile", map.Hash, map.Seed + 1, 13));
         Assert.Null(Program.PreparedFor("Exile", 6510, map.Seed, 13));
-        Poe2Endgame.Entered("Exile", map.Hash, 13);
+        Poe2Endgame.Entered("Exile", map.Hash, map.Seed, 13);
         Assert.Same(checkedMap, Program.PreparedFor("Exile", map.Hash, map.Seed, 13));
         Assert.Null(Program.PreparedFor("Exile", map.Hash, map.Seed, 14));
     }
@@ -234,16 +234,97 @@ public class EndgamePoe2Tests : IDisposable
         Assert.Contains("hub G_Endgame_Town, 2 endgame areas served, 1 maps", line);
         Assert.True(Poe2Areas.ById("G_Endgame_Town")!.Town);
         Assert.Equal("MapCrypt", Poe2Areas.ByHash(0x4444)!.Id);
-        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, 7));   // no map open
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, 1, 7));   // no map open
         var state = Poe2Endgame.StateOf("Exile")!;
         Assert.All(state.Layout.Nodes.Skip(1), n => Assert.Equal("MapCrypt", n.Area));
 
         var (map, _) = Poe2Endgame.Activate("Exile", state.Runnable[0].Id, Poe2Waystones.Run(5, []));
 
-        Assert.Equal(69, Program.Poe2EndgameRun("test", "Exile", null, 0x4444, 7)!.AreaLevel);
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map!.Seed + 1, 7));
+        Assert.Equal(69, Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map.Seed, 7)!.AreaLevel);
         Assert.Equal(7ul, Poe2Endgame.OpenOf("Exile")!.Instance);
-        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 6510, 1));      // not in the map
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 6510, map.Seed, 1));      // not in the map
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, 0x4444, map.Seed, 8));
         Assert.Equal(map!.Seed, Poe2Endgame.OpenOf("Exile")!.Seed);
         Assert.Contains("no WorldAreas", Program.UsePoe2Endgame(_ => null));
+    }
+
+    [Fact]
+    public async Task A_second_portal_uses_the_instance_pending_for_the_first_even_when_it_already_took_a_portal()
+    {
+        Program.UsePoe2Endgame(Read);
+        int node = Poe2Endgame.StateOf("Exile")!.Runnable[0].Id;
+        var map = Poe2Endgame.Activate("Exile", node, new(1, 65)).Map!;
+        var pending = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<ControlRequest>();
+        Task<ControlResponse> Send(ControlRequest request)
+        {
+            requests.Add(request);
+            return pending.Task;
+        }
+        var first = Program.TransferPoe2Map("Exile", 1, Poe2Endgame.TakePortal("Exile")!, Send);
+        var second = Program.TransferPoe2Map("Exile", 2, Poe2Endgame.TakePortal("Exile")!, Send);
+        Assert.True(Assert.Single(requests).New);
+        Assert.Equal(map.Seed, requests[0].Seed);
+        Assert.False(second.IsCompleted);
+        pending.SetResult(new() { Ok = true, Area = map.Hash, Seed = map.Seed, Instance = 42 });
+        Assert.True((await first).Ok);
+        Assert.True((await second).Ok);
+        Assert.Equal(2, requests.Count);
+        Assert.Equal((false, 42ul, 0u), (requests[1].New, requests[1].Instance, requests[1].Seed));
+        Assert.Equal(4, Poe2Endgame.OpenOf("Exile")!.PortalsLeft);
+    }
+
+    [Fact]
+    public async Task A_replaced_transfer_releases_the_unused_Auth_assignment()
+    {
+        Program.UsePoe2Endgame(Read);
+        using var auth = new Poe2InventorySavesTestsOverlap();
+        uint ticket = await auth.Login("Shared", 0);
+        string character = auth.Ask(new() { Op = "resolve", Ticket = ticket }).Character!;
+        int node = Poe2Endgame.StateOf(character)!.Runnable[0].Id;
+        var old = Poe2Endgame.Activate(character, node, new(1, 65)).Map!;
+        ControlInstance Assignment() => Assert.Single(auth.Ask(new() { Op = "list", Area = old.Hash, Ticket = ticket }).Instances!);
+        uint discarded = 0;
+        Task<ControlResponse> Send(ControlRequest request)
+        {
+            var response = auth.Ask(request);
+            Assert.True(response.Ok, response.Error);
+            if (request.Op == "transfer")
+            {
+                Assert.Contains(character, Assignment().Players);
+                discarded = response.Ticket;
+                Assert.NotNull(Poe2Endgame.Activate(character, node, new(2, 66)).Map);
+            }
+            else
+            {
+                Assert.Equal("leave", request.Op);
+                Assert.Equal(discarded, request.Ticket);
+            }
+            return Task.FromResult(response);
+        }
+        var result = await Program.TransferPoe2Map(character, ticket, Poe2Endgame.TakePortal(character)!, Send);
+        Assert.False(result.Ok);
+        Assert.NotEqual(0u, discarded);
+        Assert.Empty(Assignment().Players);
+        Assert.Equal(Poe2Endgame.Portals, Poe2Endgame.OpenOf(character)!.PortalsLeft);
+    }
+
+    [Fact]
+    public async Task An_old_assignment_cannot_bind_a_new_run_or_grant_its_rewards()
+    {
+        Program.UsePoe2Endgame(Read);
+        int node = Poe2Endgame.StateOf("Exile")!.Runnable[0].Id;
+        var old = Poe2Endgame.Activate("Exile", node, new(1, 65)).Map!;
+        var pending = new TaskCompletionSource<ControlResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = Program.TransferPoe2Map("Exile", 1, Poe2Endgame.TakePortal("Exile")!, _ => pending.Task);
+        var waiting = Program.TransferPoe2Map("Exile", 2, Poe2Endgame.TakePortal("Exile")!, _ => throw new InvalidOperationException());
+        var replacement = Poe2Endgame.Activate("Exile", node, new(5, 69, ItemQuantity: 30)).Map!;
+        pending.SetResult(new() { Ok = true, Area = old.Hash, Seed = old.Seed, Instance = 42 });
+        Assert.False((await first).Ok);
+        Assert.False((await waiting).Ok);
+        Assert.Null(Program.Poe2EndgameRun("test", "Exile", null, old.Hash, old.Seed, 42));
+        Assert.Same(replacement, Poe2Endgame.OpenOf("Exile"));
+        Assert.Equal(6, replacement.PortalsLeft);
     }
 }

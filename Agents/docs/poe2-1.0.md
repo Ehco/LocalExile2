@@ -81,6 +81,14 @@ A loopback check ran Auth and Gateway as separate processes with a disposable SQ
 account. It verified login, character selection, movement and all 134 inventory grids. The harness moved seven scrolls
 from (0,0) to (3,2) and verified the position by reconnecting. Camp and Clearfell both passed using simulated input.
 
+The [Core portal tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) cover six entries per waystone
+and reject late completion after the same map opens again. Clicking the hub's return portal and using
+`/atlas enter` draw from the same six entries. A return click must match the current cast, run, area and instance.
+Replacing the portal during the walk leaves the new portal and the entry count intact.
+The [Gateway tests](../../tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs)
+hold the first assignment open to check that a second portal waits for the same instance. These checks use
+simulated sessions. Live portal travel still needs verification.
+
 ## Generate a private trial dataset
 
 The staged generator in this branch targets **1.0**. It needs a locally installed Steam copy, Python 3,
@@ -278,6 +286,9 @@ After preparation, the Gateway waits for Auth to confirm the inventory write bef
 A rejected save leaves the previous run intact. If the reply was lost, reconnect to check the stored inventory.
 The Gateway cannot tell whether Auth committed the debit in that case and does not retry it. Open maps live
 in memory, so the debit and map creation cannot survive every process failure as a single transaction.
+
+If a new map replaces a pending transfer, the Gateway releases the discarded destination with its own ticket.
+The test uses the Auth instance registry to verify that the abandoned instance is empty and can expire.
 
 ## Before a playable release
 
