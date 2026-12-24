@@ -179,5 +179,6 @@ public static class Poe2Endgame
         States.Clear();
         Open.Clear();
         Layouts.Clear();
+        Interlocked.Exchange(ref _runs, 0);
     }
 }
