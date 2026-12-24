@@ -32,6 +32,12 @@ public sealed partial class InstanceSessionPoe2
     /// quantity and rarity.</summary>
     public Poe2Waystones.MapRun? MapRun { get; init; }
 
+    /// <summary>Roll the actual encounter before any portal or inventory changes. Null in standalone simulations.</summary>
+    public Func<Poe2Endgame.OpenMap, Poe2MapEncounter?>? PrepareMap { get; init; }
+
+    /// <summary>Confirm the inventory debit before publishing a map. Standalone sessions use the ordinary item callback.</summary>
+    public Func<IReadOnlyList<SavedItem>, bool>? CommitWaystone { get; init; }
+
     /// <summary>Called with the character's Atlas to save after a node is completed.</summary>
     public Action<SavedAtlasPoe2>? OnAtlas { get; init; }
 
@@ -108,11 +114,24 @@ public sealed partial class InstanceSessionPoe2
         if (waystone is null) return [Say("Put a waystone in your inventory first.")];
         int tier = _itemTypesByHash[waystone.Item.TypeHash].WaystoneTier!.Value;
         var run = Poe2Waystones.Run(tier, Poe2Waystones.StatsOf(waystone.Item.Mods, _modTable), Poe2Endgame.Tiers);
-        var (map, why) = Poe2Endgame.Activate(who, node, run);
-        if (map is null) return [Say($"Cannot run node {node}: {why}.")];
+        bool unconfirmed = false;
+        bool Pay()
+        {
+            if (CommitWaystone is null) return true;
+            // Preview Take without changing the live grid, ids, revision or overflow on a rejected write.
+            var rest = _mainInventory.Items.Where(e => e.Id != waystone.Id);
+            if (waystone.Item.StackSize > 1)
+                rest = rest.Append(waystone with { Item = waystone.Item with { StackSize = (ushort)(waystone.Item.StackSize - 1) } });
+            unconfirmed = !CommitWaystone(SaveItems(rest));
+            return !unconfirmed;
+        }
+        var (map, why) = Poe2Endgame.Activate(who, node, run, PrepareMap, Pay);
+        if (unconfirmed) return [Say("Waystone save unconfirmed. Reconnect to check your inventory.")];
+        if (map is null) return [Say($"Cannot run node {node}: {why}. You kept your waystone. Try again.")];
         var sent = new List<byte[]>();
         if (_mainInventory.Take(waystone.Id) is { } taken) sent.Add(taken);
-        ItemsChanged();
+        if (CommitWaystone is null) ItemsChanged();
+        else if (measure is not null) MeasureLoadout();
         EndgameLog?.Invoke($"node {node} {map.Area} opened: {run.Describe()}, {map.PortalsLeft} portals");
         sent.Add(Say($"Node {node}: {map.Area} opened ({run.Describe()}), {map.PortalsLeft} portals."));
         sent.AddRange(EnterOpenMap());
@@ -135,17 +154,8 @@ public sealed partial class InstanceSessionPoe2
     private void SetObjective()
     {
         _objectiveSet = true;
-        if (MapRun is null || _area is null || Poe2Endgame.Rules is not { } rules) return;
-        var bosses = rules.BossesOf(_area.Id);
-        var bossIndexes = Enumerable.Range(0, _monsters.Count)
-            .Where(i => bosses.Any(b => string.Equals(b, _monsters[i].VarietyId, StringComparison.OrdinalIgnoreCase))).ToHashSet();
-        if (bossIndexes.Count > 0) (_objective, _objectiveLeft) = (MapObjective.MapBoss, bossIndexes);
-        else
-        {
-            var rares = Enumerable.Range(0, _monsters.Count)
-                .Where(i => (_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity) is MonsterRarity.Rare or MonsterRarity.Unique).ToHashSet();
-            if (rares.Count > 0) (_objective, _objectiveLeft) = (MapObjective.RareMonsters, rares);
-        }
+        if (MapRun is null || _area is null) return;
+        (_objective, _objectiveLeft) = Poe2MapEncounter.ObjectiveFor(_area.Id, _monsters);
         EndgameLog?.Invoke(_objective == MapObjective.None
             ? $"{_area.Id}: no map boss and no rare monster placed, the node cannot be completed here"
             : $"{_area.Id}: objective {_objective}, {_objectiveLeft.Count} to defeat");

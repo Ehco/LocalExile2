@@ -3,6 +3,7 @@ using System.Text;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 
 namespace GameServer.Gateway.Tests;
 
@@ -174,6 +175,55 @@ public class EndgamePoe2Tests : IDisposable
         Poe2Endgame.Reset();
         Poe2Areas.ServeEndgame([]);
         (Poe2Endgame.Rules, Poe2Endgame.Enabled) = (null, false);
+    }
+
+    [Theory]
+    [InlineData("110", 2, 1, true)]   // one open neighbour joins the entrance
+    [InlineData("100", 2, 2, false)]  // no open neighbour, never search across the wall
+    [InlineData("101", 2, 2, false)]  // the boss already stands on an isolated walkable cell
+    [InlineData("1001", 2, 3, false)] // the adjacent cell itself is isolated
+    [InlineData("111", 1, 1, true)]   // a valid marker stays in place
+    public void A_blocked_map_boss_marker_can_use_one_neighbour_but_still_requires_a_path(
+        string row, int marker, int expected, bool ready)
+    {
+        Program.UsePoe2Endgame(Read);
+        Poe2Endgame.Rules = Poe2Endgame.Rules! with
+        {
+            Bosses = new Dictionary<string, IReadOnlyList<string>> { ["MapCrypt"] = ["TestBoss"] },
+        };
+        var point = new Poe2RoomPoint("mapboss", marker, 0, 0.25f, "test");
+        byte[] cells = [.. row.Select(c => (byte)(c - '0'))];
+        var layout = new ServerLevelsPoe2.AreaData("generated", cells, cells.Length, 1, [], new Dictionary<string, int>());
+        Assert.Equal((marker, 0, point.Angle), Program.Poe2BossSpot(point, null));  // campaign
+        var spot = Program.Poe2BossSpot(point, layout);
+        Assert.Equal((expected, 0, point.Angle), spot);
+        var boss = new Poe2Monster("TestBoss", 1, 65, new MonsterObjectPoe2(spot.X, spot.Y, 1, MonsterObjectPoe2.BaseComponents));
+        var state = Poe2Endgame.StateOf("Exile")!;
+        var (map, why) = Poe2Endgame.Activate("Exile", state.Runnable[0].Id, Poe2Waystones.Run(1, []),
+            _ => new Program.PreparedMap(layout, (0, 0), [boss]));
+        Assert.Equal(ready, map is not null);
+        if (!ready) Assert.Contains("cut off", why);
+        Assert.Same(map, Poe2Endgame.OpenOf("Exile"));
+        Assert.Equal(row, string.Concat(cells));
+    }
+
+    [Fact]
+    public void The_checked_layout_and_monsters_are_reused_only_for_the_accepted_run()
+    {
+        Program.UsePoe2Endgame(Read);
+        var state = Poe2Endgame.StateOf("Exile")!;
+        var layout = new ServerLevelsPoe2.AreaData("generated", [1, 1], 2, 1, [], new Dictionary<string, int>());
+        var rare = new Poe2Monster("Rare", 1, 65, new MonsterObjectPoe2(1, 0, 1, MonsterObjectPoe2.BaseComponents)
+            { Rarity = MonsterRarity.Rare });
+        var checkedMap = new Program.PreparedMap(layout, (0, 0), [rare]);
+        var map = Poe2Endgame.Activate("Exile", state.Runnable[0].Id, Poe2Waystones.Run(1, []), _ => checkedMap).Map!;
+        Assert.Same(checkedMap, Program.PreparedFor("Exile", map.Hash, map.Seed, 13));
+        Assert.Null(Program.PreparedFor("Other", map.Hash, map.Seed, 13));
+        Assert.Null(Program.PreparedFor("Exile", map.Hash, map.Seed + 1, 13));
+        Assert.Null(Program.PreparedFor("Exile", 6510, map.Seed, 13));
+        Poe2Endgame.Entered("Exile", map.Hash, 13);
+        Assert.Same(checkedMap, Program.PreparedFor("Exile", map.Hash, map.Seed, 13));
+        Assert.Null(Program.PreparedFor("Exile", map.Hash, map.Seed, 14));
     }
 
     [Fact]
