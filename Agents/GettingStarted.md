@@ -19,6 +19,15 @@ foreach ($suite in 'Core', 'Data', 'Gateway') {
 
 The suites cover shared server code as well as PoE2-specific classes. No game files or empty data folders are required. With `LE2_STAGE` unset, the Gateway suite reports 18 skips. The [data generation guide](docs/poe2-1.0.md#generate-a-private-trial-dataset) explains how to prepare a matching stage. Include [all optional inputs and the later-area audit](docs/poe2-1.0.md#run-the-complete-private-suite) to run every private check. A parameterized test can expand into several cases once its data is available.
 
+To check the opt-in PoE2 1.0.1 profile with the same binaries, leave `LE2_STAGE` unset and run the solution again.
+
+```powershell
+$env:Game_POE2_BUILD = '1.0.1'
+dotnet test GameServer.slnx -c Release --no-build
+```
+
+Set `$env:Game_POE2_BUILD = '1.0'` to return to the default. For private tests, generate and verify a separate stage for each profile. Use the same profile when running the tests, Auth and Gateway.
+
 For data tools, walkmaps and contributor queue changes, run the following with Python 3.11 or newer. These tests use local synthetic inputs and simulated GitHub responses.
 
 ```powershell
@@ -39,6 +48,6 @@ python -B scripts/dev/test_poe2_work.py
 | `scripts/re/poe2` and `scripts/re/levelgen` | Private data generation and map checks |
 | `Agents/roadmap` | Shared task data, contributor guide and interactive tracker |
 
-The current server profile is PoE2 1.0. Leave `Game_CLIENT` unset or use `poe2`. Keep `Game_BIND` on loopback because local sessions use a shared development identity. The test suites and data generator do not require launching the game. Active data, private settings and outgoing builds belong outside Git.
+The default server profile is PoE2 1.0. Leave `Game_CLIENT` unset or use `poe2`. Keep `Game_BIND` on loopback because local sessions use a shared development identity. The test suites and data generator do not require launching the game. Active data, private settings and outgoing builds belong outside Git.
 
 [See what works](Status.md) · [Choose a task](Roadmap.md) · [Start an AI contributor](roadmap/START.md)

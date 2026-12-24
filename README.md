@@ -1,6 +1,6 @@
 # LocalExile2
 
-A local C# server for **Path of Exile 2 · 1.0**, built with .NET 10. Start in Clearfell Encampment for testing, or opt into the Riverbank introduction and the Bloated Miller fight. The campaign and endgame are still in development.
+A local C# server for **Path of Exile 2**, built with .NET 10. PoE2 **1.0** remains the default. The **1.0.1** profile adds gamepad controls. Start in Clearfell Encampment for testing, or opt into the Riverbank introduction and the Bloated Miller fight. The campaign and endgame are still in development.
 
 [Latest source release](https://github.com/Ehco/LocalExile2/releases/latest) · [Feature tracker](https://ehco.github.io/LocalExile2/) · [Build guide](Agents/GettingStarted.md) · [PoE2 data setup](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset)
 
@@ -13,7 +13,7 @@ A local C# server for **Path of Exile 2 · 1.0**, built with .NET 10. Start in C
 | Inventory | Move items between inventories, review a vendor offer and reconnect with a full backpack. | [Saves and trading](Agents/Status.md) |
 | Endgame | Check a map’s objectives before spending a waystone and re-enter through a portal. | [Hub access](Agents/docs/poe2-endgame-unlock.md) · [Waystone recovery](Agents/docs/poe2-1.0.md#waystone-recovery) |
 
-The [v1.0.5 release notes](Agents/releases/v1.0.5.md) cover 75 pull requests, test results and known gaps. Endgame is opt-in. A complete campaign playthrough and a live waystone run still need verification.
+The [v1.0.6 release notes](Agents/releases/v1.0.6.md) cover gamepad bindings, stair travel, weapon quality and save fixes. Endgame is opt-in. A complete campaign playthrough and a live waystone run still need verification.
 
 ## Build and test
 
@@ -26,7 +26,7 @@ dotnet test GameServer.slnx -c Release --no-build
 
 **To test real maps**, follow the [private data guide](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset). It uses your own Steam installation, Python 3.11+ and Node.js. The map tests skip until you point `LE2_STAGE` at a matching dataset. They use simulated input.
 
-**Upgrading from an older release?** Back up your saves and generate a fresh dataset in a new folder. This release changes the records for gems, buffs, modifiers, quest objects and NPCs. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
+**Upgrading?** Back up saves and keep your working data. For PoE2 1.0.1, set `$env:Game_POE2_BUILD = '1.0.1'` for the exporter, tests and both servers. [Generate and verify a separate dataset](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset) from a matching installation to pick up the new attack timing and animation data. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
 
 ## Pick up a task
 
@@ -43,6 +43,8 @@ python -B scripts/dev/poe2_work.py next
 [Contributor instructions](AGENTS.md) · [Roadmap](Agents/Roadmap.md) · [Technical notes](Agents/docs/README.md)
 
 ## Contributors
+
+Thanks to [@keepprogress](https://github.com/keepprogress) for testing weapon quality and fixing stair travel, and [@liberodark](https://github.com/liberodark) for the PoE2 1.0.1 and gamepad work in v1.0.6.
 
 Thanks to [@keepprogress](https://github.com/keepprogress), [@hoecakes](https://github.com/hoecakes) and [@Huey10086](https://github.com/Huey10086) for the v1.0.5 contributions, and [@mingyue8621](https://github.com/mingyue8621) for the [Riverbank start and click-to-move](https://github.com/Ehco/LocalExile2/pull/10).
 

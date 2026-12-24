@@ -1,6 +1,6 @@
-# PoE2 1.0 development
+# PoE2 1.0 and 1.0.1 development
 
-The default PoE2 profile on main is **1.0**.
+The default PoE2 profile on main is **1.0**. Set `Game_POE2_BUILD=1.0.1` explicitly for the 1.0.1 inventory layout, gamepad controls and skill data.
 The [0.5.5 release](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) is archived for older installations.
 Use separate data directories and disposable saves for each build. Keep the 0.5.5 checkout for regenerating its data.
 
@@ -99,7 +99,7 @@ These are server tests. The client's handling of the expanded area-entry list st
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).
 
 The [build compatibility matrix](poe2-compatibility.md) lists dated results and untested cases for each Steam build.
-The [v1.0.5 test report](../releases/v1.0.5.md#verification) separates offline tests,
+The [v1.0.6 test report](../releases/v1.0.6.md#verification) separates offline tests,
 private map tests and contributor playtests. Rerun the checks for each change.
 
 [LocalSessionPoe2Tests](../../tests/GameServer.Core.Tests/LocalSessionPoe2Tests.cs) exercises both directions of the
@@ -167,7 +167,7 @@ simulated sessions. Live portal travel still needs verification.
 
 ## Generate a private trial dataset
 
-The staged generator in this branch targets **1.0**. It needs a locally installed Steam copy, Python 3,
+The staged generator supports **1.0** and **1.0.1**. It needs a locally installed Steam copy, Python 3,
 Node.js with npm and .NET 10. For a non-default Steam library, pass `--bundles` with the path to its `Bundles2` directory.
 Run the following from the repository root.
 
@@ -179,6 +179,20 @@ npm ci --prefix Tools/ooz --ignore-scripts --no-audit --no-fund
 python -B scripts/re/poe2/install_data.py --check
 python -B scripts/re/poe2/install_data.py --stage artifacts/poe2-trial
 ```
+
+For **1.0.1**, use a matching installation. Build the same tools and install the same dependencies as above, then replace the profile and generator commands with these.
+
+```powershell
+$env:Game_POE2_BUILD = '1.0.1'
+python -B scripts/re/poe2/install_data.py --check
+if ($LASTEXITCODE) { throw 'Preflight failed' }
+python -B scripts/re/poe2/install_data.py --stage artifacts/trial-101
+if ($LASTEXITCODE) { throw 'Stage generation failed' }
+python -B scripts/re/poe2/install_data.py --verify artifacts/trial-101
+if ($LASTEXITCODE) { throw 'Stage verification failed' }
+```
+
+Keep the profile set for tests and both servers. Use `artifacts/trial-101` in place of `artifacts/poe2-trial` in the route examples. For the full suite below use the same 1.0.1 setting and a new folder such as `artifacts/full-101` throughout. A manifest for the other profile will fail verification. Setting the variable alone cannot convert a dataset.
 
 The generator defaults to a fresh directory under `artifacts/`. It writes a manifest with the Steam build and filenames,
 logs for each stage, and a private `data/` tree. Use `--stage` for a specific new directory. An existing destination

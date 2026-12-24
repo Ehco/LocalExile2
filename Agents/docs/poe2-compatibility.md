@@ -1,4 +1,6 @@
-# PoE2 1.0 build compatibility (CLIENT-06)
+# PoE2 1.0 and 1.0.1 build compatibility (CLIENT-06)
+
+See the [v1.0.6 test report](../releases/v1.0.6.md#verification) for the three offline profiles and 1.0 staged tests. [PR #200](https://github.com/Ehco/LocalExile2/pull/200) records the contributor’s 1.0.1 client observations. The Steam results below cover the earlier 1.0 profile.
 
 Results are grouped by the installed Steam build and test method. Each column heading dates all the observations below it. A date on a historical server run is the date it was documented. **Untested** means there is no dated observation for that combination.
 
@@ -25,7 +27,7 @@ For the follow-up checks, we used a copy of the earlier complete 206-file stage,
 
 Keep a known working stage until a [new export](poe2-1.0.md#run-the-complete-private-suite) completes. If the chest step fails, use an intact matching installation and a fresh output directory. Do not discard or substitute individual records.
 
-### Combined test results on 24 December 2026
+### Test results before v1.0.6 on 24 December 2026
 
 The Windows Release build produced zero warnings and errors. Using the complete stage described above, all 3,431 .NET tests passed (3,053 Core, 164 Data, 214 Gateway). The two offline profiles each passed 3,380 tests and skipped 18 private checks. The 114 Python tests include an unreadable object regression. See [build and test instructions](../GettingStarted.md) and [the complete private suite](poe2-1.0.md#run-the-complete-private-suite).
 
