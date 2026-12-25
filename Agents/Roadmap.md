@@ -141,12 +141,12 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [BUILD-17](https://ehco.github.io/LocalExile2/#BUILD-17) | P1 | Investigation | Measure energy shield when a gear swap lowers its cap | — |
 | [BUILD-18](https://ehco.github.io/LocalExile2/#BUILD-18) | P1 | Regression | Restore weapon-granted actions after an empty-set swap | — |
 | [BUILD-19](https://ehco.github.io/LocalExile2/#BUILD-19) | P1 | Regression | Keep off-hand pairing rules consistent across input devices | — |
+| [BUILD-20](https://ehco.github.io/LocalExile2/#BUILD-20) | P1 | Regression | Rebuild charge consumption after removing a support | — |
 | [BUILD-21](https://ehco.github.io/LocalExile2/#BUILD-21) | P1 | Investigation | Check temporary sword levels at a missing gem level | SKILL-04 |
 | [BUILD-22](https://ehco.github.io/LocalExile2/#BUILD-22) | P1 | Regression | Transfer a support to eligible and incompatible skills | — |
+| [BUILD-23](https://ehco.github.io/LocalExile2/#BUILD-23) | P1 | Investigation | Measure active charges when a swap lowers the maximum | BUILD-01 |
 | [BUILD-24](https://ehco.github.io/LocalExile2/#BUILD-24) | P1 | Investigation | Measure recovery after removing a cooldown support | BUILD-22 |
 | [BUILD-25](https://ehco.github.io/LocalExile2/#BUILD-25) | P1 | Investigation | Track stored uses across a temporary weapon swap | BUILD-18 |
-| [BUILD-26](https://ehco.github.io/LocalExile2/#BUILD-26) | P1 | Regression | Rebuild charge consumption after removing a support | — |
-| [BUILD-27](https://ehco.github.io/LocalExile2/#BUILD-27) | P1 | Investigation | Measure active charges when a swap lowers the maximum | BUILD-01 |
 
 ### [Monsters & bosses](https://ehco.github.io/LocalExile2/#BOSS)
 

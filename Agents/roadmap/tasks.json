@@ -1651,6 +1651,26 @@
     "proof": ""
   },
   {
+    "id": "BUILD-20",
+    "title": "Rebuild charge consumption after removing a support",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in SkillCooldownsPoe2Tests.A_support_that_forbids_consuming_wins_and_a_supports_scaling_stat_does_not_consume.",
+    "task": "Use a skill with a support that blocks charge consumption. Remove it, refill to the same charge count and use the skill again.",
+    "verify": "Compare consumed charges and corresponding buff counts with unsocketed and supported controls. Check the next use after re-entry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Charges.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Cooldowns.cs",
+      "tests/GameServer.Core.Tests/SkillCooldownsPoe2Tests.cs"
+    ],
+    "test": "SkillCooldownsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "BUILD-21",
     "title": "Check temporary sword levels at a missing gem level",
     "priority": "P1",
@@ -1693,6 +1713,28 @@
     "proof": ""
   },
   {
+    "id": "BUILD-23",
+    "title": "Measure active charges when a swap lowers the maximum",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_kill_gives_the_charges_of_the_main_tree_and_the_set_in_use.",
+    "task": "Build charges above the alternate set’s cap, switch sets, then return before expiry and gain another charge.",
+    "verify": "Record the cap, current count, expiry and visible buff at each step. Establish when excess charges are removed or retained.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Charges.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "BUILD-24",
     "title": "Measure recovery after removing a cooldown support",
     "priority": "P1",
@@ -1730,48 +1772,6 @@
     "suite": "Core",
     "needs": [
       "BUILD-18"
-    ],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "BUILD-26",
-    "title": "Rebuild charge consumption after removing a support",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Existing coverage in SkillCooldownsPoe2Tests.A_support_that_forbids_consuming_wins_and_a_supports_scaling_stat_does_not_consume.",
-    "task": "Use a skill with a support that blocks charge consumption. Remove it, refill to the same charge count and use the skill again.",
-    "verify": "Compare consumed charges and corresponding buff counts with unsocketed and supported controls. Check the next use after re-entry.",
-    "files": [
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Charges.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Cooldowns.cs",
-      "tests/GameServer.Core.Tests/SkillCooldownsPoe2Tests.cs"
-    ],
-    "test": "SkillCooldownsPoe2Tests",
-    "suite": "Core",
-    "needs": [],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "BUILD-27",
-    "title": "Measure active charges when a swap lowers the maximum",
-    "priority": "P1",
-    "kind": "Investigation",
-    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_kill_gives_the_charges_of_the_main_tree_and_the_set_in_use.",
-    "task": "Build charges above the alternate set’s cap, switch sets, then return before expiry and gain another charge.",
-    "verify": "Record the cap, current count, expiry and visible buff at each step. Establish when excess charges are removed or retained.",
-    "files": [
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Charges.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
-      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
-    ],
-    "test": "PassiveRulesPoe2Tests",
-    "suite": "Core",
-    "needs": [
-      "BUILD-01"
     ],
     "done": false,
     "proof": ""
