@@ -124,6 +124,9 @@ partial class Program
     static readonly TimeSpan Poe2OpeningTimeout = TimeSpan.FromSeconds(10);
     const int Poe2UnreadCap = 64 * 1024;
 
+    // The client's table for the latency answers (Poe2LatencyAnswers), read once it is there.
+    internal static byte[]? Poe2LatencyMask;
+
     static async Task HandlePoe2Async(TcpClient client, InstanceKeyring keyring, CancellationToken stop)
     {
         string remote = "?";
@@ -182,6 +185,11 @@ partial class Program
                 var areaData = prepared is null ? LoadPoe2Layout(Poe2AreaId(area), seed) : Task.FromResult(prepared.Layout);
 
                 var ciphers = keyring.Ciphers(opening.Ticket);
+                // Without the table the client's ticks stay unanswered and its F1 network graph climbs.
+                var latency = (Poe2LatencyMask ??= Poe2LatencyAnswers.LoadMask()) is { } mask
+                    ? new Poe2LatencyAnswers(keyring.Key(opening.Ticket), mask) : null;
+                if (latency is null)
+                    Console.WriteLine($"[gateway] {remote} no {Poe2LatencyAnswers.DefaultPath}: the F1 network graph does not work (scripts/re/poe2/client_constants.py)");
                 var gate = new SemaphoreSlim(1, 1);
                 // The id as the client's build numbers it, encrypted in wire order (the caller holds the gate); the
                 // entry's inventories are one buffer of messages.
@@ -469,6 +477,17 @@ partial class Program
                     {
                         if (transferred) continue;
                         bool wasInWorld = session.InWorld;
+                        // On its own, not through Flush: it is no world message and ends no frame. What came before it
+                        // has been handled, so the graph shows that wait as well.
+                        if (latency is not null && Poe2LatencyAnswers.IsTick(message))
+                        {
+                            if (latency.Answer(message) is { } pong) await Send(pong, null);
+                            else
+                            {
+                                Console.WriteLine($"[gateway] {remote} the first latency tick does not decrypt: no answers, the F1 network graph does not work");
+                                latency = null;
+                            }
+                        }
                         // One bad message must cost that message only: a session bug used to take the whole
                         // connection down (and with it the client) mid-session. A dead socket still ends the read loop.
                         try
@@ -525,6 +544,7 @@ partial class Program
                         // No length for this id: drop the rest of the read (the client writes one message per chunk).
                         Console.WriteLine($"[gateway] {remote} C→S 0x{unread[0] << 8 | unread[1]:x4} not framed, {unread.Length} B dropped");
                         unread = [];
+                        latency?.TicksLost();
                     }
                     int got = await stream.ReadAsync(buffer, closed.Token);
                     if (got == 0) break;

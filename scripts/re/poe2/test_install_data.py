@@ -1,5 +1,6 @@
 """Staging must not inherit output paths from standalone data generators."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -11,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import client_constants  # noqa: E402
 import install_data  # noqa: E402
 
 
@@ -130,6 +132,32 @@ class InstallDataTests(unittest.TestCase):
                 sources = install_data.preflight(args, install_data.STEPS, steamdump, levelgen)
             self.assertIn(install_data.HERE.parent / "ot_components.py", sources)
             self.assertTrue((install_data.REPO / "Tools/ooz/ooz_worker.mjs").is_file())
+
+    def test_the_client_table_is_found_by_its_code_and_checked(self):
+        # A PE file of one section: the loop that XORs the table into the key, then the table.
+        table = bytes(range(64))
+        code = (b"\x90" * 16 + b"\x48\x8d\x0d" + (0x100 - 0x10 - 7).to_bytes(4, "little") + b"\x4c\x8d\x05" + bytes(4)
+                + b"\x0f\x1f\x00" + b"\x0f\xb6\x01\x30\x02")
+        section = b".text\0\0\0" + b"".join(n.to_bytes(4, "little") for n in (0x200, 0x1000, 0x200, 0x200)) + bytes(16)
+        head = bytearray(b"MZ" + bytes(0x3a) + (0x40).to_bytes(4, "little") + b"PE\0\0" + bytes(20) + section)
+        head[0x46:0x48] = (1).to_bytes(2, "little")
+        exe = bytes(head).ljust(0x200, b"\0") + code.ljust(0x100, b"\0") + table.ljust(0x100, b"\0")
+        with patch.object(client_constants, "SHA256", hashlib.sha256(table).hexdigest()):
+            self.assertEqual(client_constants.hnc_mask(exe), table)
+        with self.assertRaisesRegex(SystemExit, "not found"):
+            client_constants.hnc_mask(exe)
+
+    def test_the_client_table_needs_the_1_0_1_program_beside_the_bundles(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:
+            bundles = Path(tmp) / "Bundles2"
+            rest = install_data.STEPS[:-1]
+            self.assertEqual("client_constants", install_data.STEPS[-1])
+            self.assertEqual(rest, install_data.without_client(install_data.STEPS, "1.0.1", bundles))
+            self.assertIn("left out", out.getvalue())
+            (Path(tmp) / "PathOfExileSteam.exe").touch()
+            self.assertEqual(install_data.STEPS, install_data.without_client(install_data.STEPS, "1.0.1", bundles))
+            self.assertEqual(rest, install_data.without_client(install_data.STEPS, "1.0", bundles))
+            self.assertEqual(["passives"], install_data.without_client(["passives"], "1.0", bundles))
 
     def test_client_tables_reject_reordered_rows(self):
         with tempfile.TemporaryDirectory() as tmp:

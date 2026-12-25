@@ -200,6 +200,11 @@ is rejected. Nothing is installed over active data. Only use output from a compl
 `false`. Keep the generated files out of Git. During staging the generator ignores `QUEST_OBJECTS_OUT`,
 so a standalone output override cannot overwrite an existing quest catalogue.
 
+The last step, `client_constants`, reads the 64-byte table of the client's latency side channel from the program beside
+`Bundles2` (`Poe2LatencyAnswers.cs`). It runs for 1.0.1 only and is left out, with a note, when only the bundles are
+there. To add the file to existing data, run `python -B scripts/re/poe2/client_constants.py`; without it the Gateway
+works as before, but the client's F1 network graph climbs.
+
 On Steam build **27491293**, all 23 steps produced 27 JSON files. Build detection worked with `Game_POE2_BUILD` unset. The staged Clearfell round trip passed,
 and the seed-1 tile hashes for G1_town, G1_2 and G1_4 matched the values in the [level generation notes](re/011-level-generation.md).
 With `--later-acts --client-tables`, the generator produced 203 files in 26 steps. Regenerate older stages
