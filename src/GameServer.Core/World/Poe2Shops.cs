@@ -400,7 +400,7 @@ public static class Poe2Shops
     public static Item Create(Poe2Items.ItemType type, Offer offer) =>
         offer.Item is { } rolled ? rolled with { Price = [] }
         : type.Flask is not null ? Poe2Items.CreateFlask(type)
-        : Poe2Items.IsGearBase(type) ? Poe2Items.Create(type) with { ItemLevel = (byte)Math.Max(1, type.DropLevel), RequiredLevel = type.DropLevel }
+        : Poe2Equipment.KindOf(type) != Poe2Equipment.Kind.None ? Poe2Items.Create(type) with { ItemLevel = (byte)Math.Max(1, type.DropLevel), RequiredLevel = type.DropLevel }
         : Poe2Items.Create(type, offer.Stack);
 
     /// <summary>The item a line puts in the shop tab: <see cref="Create"/> with its price in gold.</summary>

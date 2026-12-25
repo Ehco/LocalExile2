@@ -9905,6 +9905,11 @@ It replaces the invented constants of waves 25, 29, 30, 33, 42 and 49's drop rol
 - *UniqueStashTypes*: Claw, Dagger, Sword, Axe, Flail, Trap and the two-handed sword and axe have no unique
   (TotalCount 0): PoE2 has their "Four" bases but not the weapons. They no longer drop (`UnreleasedClasses`, with the
   fishing rod); nor do the unsellable bases (the gamble placeholders, the ascendancy gloves).
+  Out of date since 1.0, which released the swords, daggers and traps. The pool is now `Poe2DropBases`, which also leaves
+  out the runeforged bases (the Verisium Anvil makes them), the bases of special sources (Fractured Lake, Genesis Tree,
+  Delirium, Breach), the uniques' own bases, the event prizes and the bases the game no longer has (the "...Cruel" tier),
+  and has the wands, staves, sceptres, quivers and talismans that `IsGearBase` missed. Traps stay out until the server can
+  equip them. Until the special sources exist here their bases do not drop at all.
 - *Not in the bundles* although the schema has them: DropPool, GoldActScaling, GoldConstants, GoldPriceFromItemLevel,
   BossKillEvent, ItemisedCorpse. `MonsterMapDifficulty` / `MonsterMapBossDifficulty` are there but every
   quantity / rarity / life / damage value is 0. BaseItemTypes' unnamed bool after FragmentBaseItemType (`_22`) is set on

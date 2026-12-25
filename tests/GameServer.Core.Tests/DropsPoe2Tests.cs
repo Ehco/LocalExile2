@@ -26,8 +26,8 @@ public class DropsPoe2Tests
         ["Base", "LocalStats", "Mods", "Sockets"], ItemClass: 5, ClassName: "Ring", Tags: ["default", "ring"]);
     static readonly Poe2Items.ItemType Club = new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1", 2040, "Wooden Club",
         0x2a2a2a2a, 1, 3, 1, 4001, ["Base", "Mods", "Weapon", "Sockets"], Weapon: new(6, 10, 1450, 11, 500), ClassName: "One Hand Mace", Tags: ["default", "ring"]);
-    static readonly Poe2Items.ItemType Sword = new("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/FourOneHandSword1", 2100, "Shortsword",
-        0x2e2e2e2e, 1, 3, 1, 4005, ["Base", "Mods", "Weapon", "Sockets"], Weapon: new(6, 10, 1450, 11, 500), ClassName: "One Hand Sword");
+    static readonly Poe2Items.ItemType Axe = new("Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/FourOneHandAxe1", 2100, "Dull Hatchet",
+        0x2e2e2e2e, 1, 3, 1, 4005, ["Base", "Mods", "Weapon", "Sockets"], Weapon: new(6, 10, 1450, 11, 500), ClassName: "One Hand Axe");
     static readonly Poe2Items.ItemType LifeFlask = new("Metadata/Items/Flasks/FourFlaskLife1", 2623, "Lesser Life Flask", 0x31313131, 1, 2, 1, 5001,
         ["Base", "Mods", "Charges", "Flask"], Tags: ["default", "ring"], Flask: new(1, 50, 0, 30, 60, 10));
     static readonly Poe2Items.ItemType Charm = new("Metadata/Items/Flasks/FourCharm8", 2648, "Ruby Charm", 0x32323232, 1, 1, 5, 5002,
@@ -48,7 +48,7 @@ public class DropsPoe2Tests
 
     static readonly IReadOnlyDictionary<string, Poe2Items.ItemType> Types = new[]
     {
-        Wisdom, TransmuteShard, Transmute, Augment, Regal, Exalted, Chaos, Divine, Alteration, Gold, Ring, Club, Sword, LifeFlask, Charm,
+        Wisdom, TransmuteShard, Transmute, Augment, Regal, Exalted, Chaos, Divine, Alteration, Gold, Ring, Club, Axe, LifeFlask, Charm,
         UncutType(Skill1, 1), UncutType(Skill2, 4), UncutType(Skill5, 15), UncutType(Skill15, 62), UncutType(Skill16, 62), UncutType(Support1, 1), UncutType(Spirit4, 11),
     }.ToDictionary(t => t.Id);
 
@@ -111,7 +111,7 @@ public class DropsPoe2Tests
         Assert.InRange(Share(i => currency.Contains(i.TypeHash)), 0.23, 0.27);
         Assert.InRange(Share(i => i.TypeHash == LifeFlask.Hash), 0.04, 0.06);
         Assert.InRange(Share(i => i.TypeHash == Charm.Hash), 0.015, 0.035);
-        Assert.DoesNotContain(items, i => i.TypeHash == Sword.Hash);         // an unreleased class
+        Assert.DoesNotContain(items, i => i.TypeHash == Axe.Hash);           // an unreleased class
         Assert.DoesNotContain(items, i => i.TypeHash == Alteration.Hash);    // PoE1's currency
     }
 
@@ -169,6 +169,19 @@ public class DropsPoe2Tests
         Assert.All(flasks, f => Assert.Equal(LifeFlask.Flask!.MaxCharges, f.Charges));
         Assert.Null(Poe2Drops.RollFlask(Types, 4, 0, new Random(1), Mods, charm: true));   // the Ruby Charm drops from 5
         Assert.Equal(Charm.Hash, Poe2Drops.RollFlask(Types, 5, 0, new Random(1), Mods, charm: true)!.TypeHash);
+    }
+
+    // The Miller's reward is a quest item of tier 1, listed before the plain gem of the same tier: it never drops.
+    [Fact]
+    public void The_quest_uncut_gem_never_drops()
+    {
+        var quest = new Poe2Gems.Uncut("Metadata/Items/Gems/SkillGemUncutQuest1", 3889, "Uncut Skill Gem (Level 1)", 4119552310, 1, Poe2Gems.SkillKind);
+        var plain = UncutType(quest, 1);
+        var types = new Dictionary<string, Poe2Items.ItemType>(Types) { [quest.Id] = plain with { Components = [.. plain.Components, "Quest"] } };
+        var tables = new Poe2DropTables(types, new Poe2Gems([], [quest, .. Gems.UncutGems]), Mods);
+
+        for (int level = 1; level <= 3; level++) Assert.Equal(Skill1, Poe2Drops.UncutFor(tables, Poe2Gems.SkillKind, level));
+        Assert.Equal(Skill2, Poe2Drops.UncutFor(tables, Poe2Gems.SkillKind, 4));
     }
 
     [Fact]

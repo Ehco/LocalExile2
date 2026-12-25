@@ -96,9 +96,11 @@ public class LootPoe2Tests
         Assert.Contains(Enumerable.Range(0, 300).Select(seed => Poe2Drops.RollGear(Gear, 5, 0, new Random(seed))), d => d?.TypeHash == Hammer.Hash);
         Assert.False(Poe2Items.IsGearBase(Keyblade));
         Assert.False(Poe2Items.IsGearBase(Wisdom));
-        // PoE2's unreleased weapon classes (no unique of them in UniqueStashTypes) and the unsellable bases do not drop.
-        Assert.False(Poe2Items.IsGearBase(Club with { Id = Club.Id + "Sword", ClassName = "One Hand Sword" }));
+        // PoE2's unreleased weapon classes (disabled in UniqueStashTypes) and the unsellable bases do not drop.
+        Assert.False(Poe2Items.IsGearBase(Club with { Id = Club.Id + "Axe", ClassName = "One Hand Axe" }));
         Assert.False(Poe2Items.IsGearBase(Club with { Unsellable = true }));
+        // Nor the runeforged bases, which the Verisium Anvil makes (live 2026-12-25: a Runeforged Twig Circlet dropped in Act 1).
+        Assert.False(Poe2Items.IsGearBase(Cuirass with { Name = "Runeforged Rusted Cuirass", Tags = ["default", "armour", "runeforged"] }));
     }
 
     [Fact]
