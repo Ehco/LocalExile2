@@ -50,7 +50,8 @@ public sealed partial class InstanceSessionPoe2
         }
         // InitEquipment runs before the saved gems and their supports are available: with any worn equipment it gave their
         // records the hand's stats alone, without mana cost, cooldown, cast time or supports. Make them again.
-        if (_gems.Count > 0 && _skillsRemade)
+        // The items and passives may also raise a gem's level or its cast speed (InstanceSessionPoe2.GearSkills.cs).
+        if (_gems.Count > 0 && (_skillsRemade || GearSkills.Count > 0))
         {
             var hand = InstanceGemsPoe2.HandOf(_player.Skills);
             var restored = _gems.Keys.Select(slot => GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, hand))
@@ -59,7 +60,7 @@ public sealed partial class InstanceSessionPoe2
             _clientSkills.UnionWith(restored.Keys);
         }
         if (startingGem && _gems.Count == 0 && _gemTable.StartingGem(_objectType) is { } first
-            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
+            && InstanceGemsPoe2.Skill(first, EquippedLevel(first, 1), 0, InstanceGemsPoe2.HandOf(_player.Skills), null, 0, GearCastSpeed) is { } skill)
         {
             _gems[0] = (first, 1);
             if (SocketItem(0) is { } change) _gemChanges.Add(change);
@@ -99,19 +100,23 @@ public sealed partial class InstanceSessionPoe2
     private byte[]? SocketItem(byte slot) =>
         _skillSlots.Restore(SlotItem(slot), 1, 1, slot, 0) ?? _skillSlots.Add(SlotItem(slot), 1, 1, 1);
 
-    // Only sword-specific socketed skill gems get Echo's bonus. Preserve the item's level and experience,
+    // Only sword-specific socketed skill gems get Echo's bonus; the items' and passives' "+N to Level of all … Skills"
+    // goes by the skill's types (GearLevels). Preserve the item's level and experience,
     // the saved level, and the fixed level of Reflection granted by the weapon.
-    private int EquippedLevel(Poe2Gems.Gem gem, int level) =>
-        _handsWorn.SwordLevels != 0 && gem.Kind == Poe2Gems.SkillKind && gem.Weapons is { Count: > 0 } weapons
-            && weapons.All(w => w is 3 or 8)
-        ? gem.At(level + _handsWorn.SwordLevels)?.GemLevel ?? level : level;
+    private int EquippedLevel(Poe2Gems.Gem gem, int level)
+    {
+        int added = GearLevels(gem);
+        if (_handsWorn.SwordLevels != 0 && gem.Kind == Poe2Gems.SkillKind && gem.Weapons is { Count: > 0 } weapons
+            && weapons.All(w => w is 3 or 8)) added += _handsWorn.SwordLevels;
+        return added == 0 ? level : gem.At(level + added)?.GemLevel ?? level;
+    }
 
     // The Actor skill of the gem behind a skill id (FirstGemSkillId + slot) with its supports, for a hand.
     private GrantedSkillPoe2? GemSkill(uint skillId, InstanceGemsPoe2.Hand hand)
     {
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount || !_gems.TryGetValue((byte)slot, out var g)) return null;
-        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot));
+        return InstanceGemsPoe2.Skill(g.Gem, EquippedLevel(g.Gem, g.Level), (int)slot, hand, SupportsOf((byte)slot), 0, GearCastSpeed);
     }
 
     private IReadOnlyList<(Poe2Gems.Gem Gem, int Level)> SupportsOf(byte slot) =>
@@ -152,7 +157,7 @@ public sealed partial class InstanceSessionPoe2
             : Enumerable.Range(0, InstanceGemsPoe2.SkillSlotCount).Select(s => (byte)s).FirstOrDefault(s => !_gems.ContainsKey(s), (byte)255) is var s && s != 255 ? s : null;
         if (free is not { } slot) return [];
         int level = Math.Max(1, uncut.Tier);
-        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills)) is not { } skill) return [];
+        if (InstanceGemsPoe2.Skill(gem, EquippedLevel(gem, level), slot, InstanceGemsPoe2.HandOf(_player.Skills), null, 0, GearCastSpeed) is not { } skill) return [];
         var messages = new List<byte[]>();
         if (from.Take(entry.Id, 1) is { } taken) messages.Add(taken);
         _gems[slot] = (gem, level);

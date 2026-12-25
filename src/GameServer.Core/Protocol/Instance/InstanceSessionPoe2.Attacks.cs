@@ -20,7 +20,7 @@ public sealed partial class InstanceSessionPoe2
         // The supports that fit, with their speed, as the skill's record has them (InstanceGemsPoe2.Skill): the client swings
         // by the record, and the hits have to land with its swing.
         var supports = SupportsOf((byte)slot);
-        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports), supports);
+        return (g.Gem, InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), supports, GearCastSpeed), supports);
     }
 
     /// <summary>

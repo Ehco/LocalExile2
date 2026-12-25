@@ -212,11 +212,17 @@ public static class InstanceGemsPoe2
     /// cref="SkillCooldownPoe2.RecordStats"/>), so the client keeps the cooldown and the skill bar greys and sweeps;
     /// off with <see cref="CooldownsOnSkillBar"/>.</remarks>
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
-        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0) =>
+        Skill(gem, level, slot, hand, supports, playerRecoveryPercent, 0);
+
+    /// <summary>The same with the player's own increased cast speed (percent), added to the supports'.</summary>
+    public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand,
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports, int playerRecoveryPercent, int castSpeed)
     {
         if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
         var modifiers = SupportsPoe2.Modifiers(gem, compatible);
+        modifiers.CastSpeedIncrease += castSpeed;
         var refs = compatible.Select(s => s.Gem.At(s.Level)).Where(r => r is { StatSetRows.Count: > 0 })
             .Select(r => new SkillSupportPoe2(r!.EffectsPerLevelRow, r.StatSetRows)).ToList();
         int mana = Supported(rows.Combat, modifiers)?.Mana ?? 0;
@@ -310,9 +316,14 @@ public static class InstanceGemsPoe2
 
     /// <summary>A gem's level combat values with the supports that can support it (wave 46 follow-up): <see cref="Supported(
     /// Poe2Gems.Combat?, SkillModifiers, bool)"/> of <see cref="SupportsPoe2.Modifiers"/>; spells take the cast speed.</summary>
-    public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports)
+    public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports) =>
+        SupportedCombat(gem, level, supports, 0);
+
+    /// <summary>The same with the player's own increased cast speed (percent), added to the supports'.</summary>
+    public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports, int castSpeed)
     {
         var m = SupportsPoe2.Modifiers(gem, supports);
+        m.CastSpeedIncrease += castSpeed;
         return Supported(gem.At(level)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
     }
 

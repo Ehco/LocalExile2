@@ -134,7 +134,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var gem = GemOf(skill.Id);
         var supports = gem is { } g ? SupportsOf(g.Slot) : [];
-        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports) : null;   // K4: compatible supports, speed
+        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, GearCastSpeed) : null;   // K4: compatible supports, speed
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }

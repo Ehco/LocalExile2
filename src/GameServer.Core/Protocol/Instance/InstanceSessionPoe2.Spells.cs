@@ -722,7 +722,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (int i in MonstersInCone((from.X, from.Y), (aim.X, aim.Y), radius, half, now))
         {
             sent.AddRange(SpellHit(c, part, i, (from.X, from.Y), now));
-            foreach (var (type, perSecond) in part.Dot) sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + 1, now));
+            foreach (var (type, perSecond) in part.Dot) sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", SpellDotRate(c, part, type, perSecond), now + 1, now));
         }
         return sent;
     }
@@ -855,6 +855,12 @@ public sealed partial class InstanceSessionPoe2
         return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0, data: data);
     }
 
+    // A spell's damage over time per second with the supports' and the player's modifiers. Spell damage counts only for a
+    // part with spell_damage_modifiers_apply_to_skill_dot (Contagion, Essence Drain's debuff), as the gems' text says.
+    private double SpellDotRate(SpellCast c, SpellPayload part, Poe2DamageType type, double perSecond) => perSecond * c.More
+        * (c.Cast.Gem is not null && part.Has("spell_damage_modifiers_apply_to_skill_dot") ? GearSpellMore : 1)
+        * Math.Max(0, 100 + DotIncrease(type, part.Has("spell_damage_modifiers_apply_to_skill_dot"))) / 100.0;
+
     // Contagion: every monster in the area gets its chaos damage over time; a monster that dies with it passes it on to
     // the monsters round it.
     private IEnumerable<byte[]> SpellContagion(SpellCast c, SpellPayload part, (int X, int Y) centre, double radius, double now)
@@ -876,7 +882,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         var data = ContagionDebuffVisual ? ContagionDebuffData(c) : null;
         foreach (var (type, perSecond) in part.Dot)
-            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c, data));
+            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", SpellDotRate(c, part, type, perSecond), now + ms / 1000.0, now, "contagion", c, data));
         return sent;
     }
 
@@ -1066,7 +1072,7 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterAlive(i)) sent.AddRange(SpellApplyAilments(c, part, i, rolled, now));
         if (part == c.Def.Main && c.Def.Kind == SpellKind.Projectile && c.Def.DotPart is { } dotPart && dotPart != part && MonsterAlive(i))
             foreach (var (type, perSecond) in dotPart.Dot)
-                sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + Math.Max(1000, dotPart.DurationMs) / 1000.0, now));
+                sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", SpellDotRate(c, dotPart, type, perSecond), now + Math.Max(1000, dotPart.DurationMs) / 1000.0, now));
         return sent;
     }
 
