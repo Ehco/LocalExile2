@@ -344,7 +344,7 @@
     "title": "Verify active omen feedback in the inventory",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "A saved Toggleable omen no longer aborts login. A build 27643583 loopback test kept three omens in the save across five sword upgrades and two logins. These items remain hidden. Serialization of a genuine Toggleable item and the client indicator still need verification.",
+    "evidence": "Toggleable is one byte, the active state, on builds 27491293 and 27643583. The server now writes it, so saved omens return to the grid, and answers a right-click by sending the omen again with its new state.",
     "task": "Check the local 1.0 client for visible activation, cancellation and consumption state. Compare the indicator to ActiveOmens across one matching and one unrelated craft. Document any discrepancy with a minimal test.",
     "verify": "A matching craft uses one active omen. A refused operation and an unrelated currency leave it available. Toggling off removes the indicator and prevents use.",
     "files": [
@@ -354,13 +354,14 @@
       "Agents/docs/poe2-client-messages.md",
       "src/GameServer.Core/Protocol/Instance/InstanceItems.cs",
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
-      "Agents/docs/poe2-weapon-quality.md"
+      "Agents/docs/poe2-weapon-quality.md",
+      "src/GameServer.Core/Protocol/Instance/Poe2Inventory.cs"
     ],
     "test": "CraftingPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Live on PoE2 1.0.1 (build 27643583), 2026-12-25, isolated client copy on a closed loopback network with a disposable save and three Omens of Greater Exaltation. A right-click draws the client's red frame, a second one removes it. An Exalted Orb on a normal armour (refused by the client) and an Armourer's Scrap leave the omen active. An Exalted Orb on a rare sword then uses one omen and adds two modifiers; without an active omen it adds one. At six modifiers nothing is spent. Moving the omen or loading the character turns it off (the server's own choice). See Agents/docs/poe2-client-messages.md."
   },
   {
     "id": "ITEM-10",

@@ -10526,8 +10526,8 @@ currencies go to `Poe2Crafting`), `InstanceSessionPoe2.Currency.cs` (`UseItemOn`
   currency whose rule it changes uses it and one leaves its stack (`0xde`). Supported: Whittling, Sinistral / Dextral
   Erasure (Chaos), Alchemy, Coronation (Regal), Exaltation (Exalted), Annulment, Crystallisation (Perfect essences),
   Greater Exaltation / Annulment, Homogenising Coronation / Exaltation (ours: the same ModType), Corruption (Vaal),
-  the Blessed (Divine), Chance. Omens are not in `item-types.json` either: their `Toggleable` component's data and the
-  active state's message are not known.
+  the Blessed (Divine), Chance. Their `Toggleable` component is one byte, the active state, and a click is answered with
+  the item sent again (Agents/docs/poe2-client-messages.md, "Omens in the inventory").
 - **Saved.** `SavedItem.Craft` (`SavedCraft`) keeps quality, corruption, fractured count, mirrored state, enchants,
   socket hashes (zero for empty) and the defence roll. The optional `Jewels` map keeps full items by socket index,
   so taking out a rolled jewel after a reload returns its mods. Saves with only the hash array remain readable.
