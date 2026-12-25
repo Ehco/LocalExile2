@@ -2466,31 +2466,12 @@
   },
   {
     "id": "ATLAS-26",
-    "title": "Count every live named boss in a multi-boss objective",
+    "title": "Match map activation and kill credit to the live named boss count",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.Killing_the_map_boss_completes_the_node_and_saves_the_atlas.",
-    "task": "Build a synthetic map containing two named boss varieties and a separate rare. Kill one boss and the rare before the second named boss.",
-    "verify": "Verify only live named targets count and completion waits for the last one. Check a single saved completion.",
-    "files": [
-      "src/GameServer.Core/World/Poe2MapEncounter.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
-      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
-    ],
-    "test": "EndgamePoe2Tests",
-    "suite": "Core",
-    "needs": [],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "ATLAS-27",
-    "title": "Choose rare targets when every named entry starts inactive",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
-    "task": "Supply only dormant or zero-life named entries alongside a living rare. Compare with the same encounter containing one live named entry.",
-    "verify": "Match activation and kill credit to the same target set. The inactive entries cannot block the rare-only run.",
+    "evidence": "Baseline test: EndgamePoe2Tests.Killing_the_map_boss_completes_the_node_and_saves_the_atlas. Baseline test: EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "task": "Place two named boss varieties and a live rare. Kill one boss, the rare and then the other boss. Repeat with one live boss and with both named entries inactive (dormant or at zero life).",
+    "verify": "Compare activation targets and kill credit. When any named bosses are alive, only those bosses count and the last one completes the map. Otherwise the rare completes it. Check exactly one completion save per run.",
     "files": [
       "src/GameServer.Core/World/Poe2MapEncounter.cs",
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",

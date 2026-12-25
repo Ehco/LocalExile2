@@ -197,8 +197,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ATLAS-23](https://ehco.github.io/LocalExile2/#ATLAS-23) | P1 | Regression | Report the current map’s modifiers after returning to the hub | ATLAS-20 |
 | [ATLAS-24](https://ehco.github.io/LocalExile2/#ATLAS-24) | P1 | Regression | Keep independent portal budgets for identical map rolls | — |
 | [ATLAS-25](https://ehco.github.io/LocalExile2/#ATLAS-25) | P1 | Regression | Complete a node while its map preparation is suspended | — |
-| [ATLAS-26](https://ehco.github.io/LocalExile2/#ATLAS-26) | P1 | Regression | Count every live named boss in a multi-boss objective | — |
-| [ATLAS-27](https://ehco.github.io/LocalExile2/#ATLAS-27) | P1 | Regression | Choose rare targets when every named entry starts inactive | — |
+| [ATLAS-26](https://ehco.github.io/LocalExile2/#ATLAS-26) | P1 | Regression | Match map activation and kill credit to the live named boss count | — |
 | [ATLAS-28](https://ehco.github.io/LocalExile2/#ATLAS-28) | P1 | Investigation | Resolve objective eligibility when rolled and displayed rarities disagree | — |
 | [ATLAS-29](https://ehco.github.io/LocalExile2/#ATLAS-29) | P1 | Regression | Validate Atlas save replies against owner and submitted nodes | ATLAS-04 |
 | [ATLAS-30](https://ehco.github.io/LocalExile2/#ATLAS-30) | P1 | Regression | Release the map transfer queue after the first assignment throws | ATLAS-03 |
