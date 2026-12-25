@@ -614,6 +614,388 @@
     "proof": ""
   },
   {
+    "id": "ITEM-23",
+    "title": "Respect an explicit zero weight before a matching default",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ModsPoe2Tests.Draws_follow_the_weights.",
+    "task": "Give one modifier a matching zero-weight tag ahead of a positive fallback. Reverse the item’s tag enumeration without changing the modifier.",
+    "verify": "The first matching weight must win in both orders. A separate fallback-only item must keep its positive candidate.",
+    "files": [
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "tests/GameServer.Core.Tests/ModsPoe2Tests.cs"
+    ],
+    "test": "ModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-24",
+    "title": "Select a modifier across a total larger than a signed 32-bit count",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ModsPoe2Tests.Draws_follow_the_weights.",
+    "task": "Use individually valid weights whose sum exceeds the signed 32-bit maximum and a deterministic draw at a bucket boundary.",
+    "verify": "Check the requested draw range and the selected modifier on either side of the boundary. No candidate may disappear through overflow.",
+    "files": [
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "tests/GameServer.Core.Tests/ModsPoe2Tests.cs"
+    ],
+    "test": "ModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-25",
+    "title": "Release a blocked modifier family after its blocking affix is removed",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ModsPoe2Tests.Tags_a_mod_adds_block_the_other_elements.",
+    "task": "Remove the sole source of an exclusion tag and recompute eligible modifiers. Repeat with another source still present.",
+    "verify": "Eligibility must recover only after the last source is gone. Compare with a fresh candidate list built from the resulting item.",
+    "files": [
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/ModsPoe2Tests.cs"
+    ],
+    "test": "ModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-26",
+    "title": "Rank tied modifier tiers with an ineligible higher tier",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: ModsPoe2Tests.Tiers_count_from_the_highest_level.",
+    "task": "Give one family two equal-level rolls and a higher tier barred by the item’s tags. Reverse row order.",
+    "verify": "Report the tier numbers and candidate weights. Identify whether equal levels share a tier and whether unavailable tiers count.",
+    "files": [
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "tests/GameServer.Core.Tests/ModsPoe2Tests.cs"
+    ],
+    "test": "ModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-27",
+    "title": "Avoid half a rare name when one word list has no matching entry",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ImplicitsPoe2Tests.A_rare_is_sent_with_its_name_words.",
+    "task": "Give a rare item positive weights in only one of its two word lists. Test both omissions and a complete pair.",
+    "verify": "Verify the generated name has either zero or two words. Check the serialized name flags against each result.",
+    "files": [
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/ImplicitsPoe2Tests.cs"
+    ],
+    "test": "ImplicitsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-28",
+    "title": "Apply an implicit affix-limit change during a rarity upgrade",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ImplicitsPoe2Tests.Implicits_move_the_affix_limits.",
+    "task": "Use a base whose implicit changes the available prefix slots. Upgrade it with a known mix of legal prefixes and suffixes.",
+    "verify": "Compare the final distribution with the rare limits after the implicit adjustment. Keep the implicit out of the explicit count.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Currency.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/ImplicitsPoe2Tests.cs"
+    ],
+    "test": "ImplicitsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-29",
+    "title": "Intersect kind and family restrictions on a Regal upgrade",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CraftingPoe2Tests.Regal_makes_a_magic_item_rare_keeping_its_mod_and_coronation_omens_pick_the_kind.",
+    "task": "Combine a coronation kind restriction with a homogenising restriction. Provide candidates that match just one filter and one matching both.",
+    "verify": "Record the chosen affix and consumed omens. Repeat without an intersection and establish whether the craft is refused or a filter is relaxed.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-30",
+    "title": "Rebuild the Exalted candidate pool between two additions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.Exalted_adds_one_mod_to_a_rare_and_greater_exaltation_two.",
+    "task": "Use the two-addition omen with a first affix that blocks an otherwise eligible second family. Leave an alternative legal roll.",
+    "verify": "Check the second choice uses the updated tags and open slots. Compare both chosen families with two consecutive legal additions.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ITEM-25"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-31",
+    "title": "Retain a fracture when scouring removes the remaining modifiers",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.Scouring_makes_the_item_normal_unless_a_fractured_mod_stays.",
+    "task": "Scour a rare with a fractured suffix and removable prefixes. Save, reload and try another eligible modification.",
+    "verify": "Check the surviving roll and fracture index after compaction. A later craft cannot mistake the protected suffix for a free slot.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-32",
+    "title": "Skip a fractured roll inside a multi-stat Divine reroll",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.Divine_rerolls_the_explicit_values_and_blessed_the_implicits.",
+    "task": "Use a fractured modifier between two mutable explicit modifiers with different stat counts. Supply fixed draws for all mutable values.",
+    "verify": "Check every value against its own range and verify the locked row consumes no draws and retains its values.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ITEM-31"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-33",
+    "title": "Trace a Divine Orb redirected to implicit values",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CraftingPoe2Tests.Divine_rerolls_the_explicit_values_and_blessed_the_implicits.",
+    "task": "Activate the blessing omen on gear with both explicit and implicit ranges. Repeat on a base lacking any eligible implicit.",
+    "verify": "Record modified sections and the orb and omen counts. Compare with a plain Divine and a Blessed Orb to establish the redirect rule.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-34",
+    "title": "Round-trip the base defence roll of hybrid armour",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.Sacred_rerolls_an_armours_defence_roll.",
+    "task": "Use a Sacred Orb on equipped hybrid armour with known local increases. Force the low and high base rolls and reload each result.",
+    "verify": "Compare both defence values with the stored base roll. Quality, local affixes and socket contents must remain unchanged.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-35",
+    "title": "Trace which corruption outcomes the corruption omen excludes",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CraftingPoe2Tests.Vaal_always_corrupts_and_picks_among_its_outcomes.",
+    "task": "Enumerate outcome branches with fixed draws on identical eligible items, with and without the omen.",
+    "verify": "List reachable results and their costs. Distinguish an explicit no-change branch from a reroll that happens to reproduce the previous values.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-36",
+    "title": "Preserve a corruption enchantment beside native implicits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.The_corruption_implicit_goes_in_the_enchant_list_on_the_wire.",
+    "task": "Apply an enchantment-producing corruption to an item with a rolled native implicit and a regular affix. Re-enter with the saved item.",
+    "verify": "Verify section membership, values and counts on both sides of the save. Do not convert the enchantment into another implicit.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-37",
+    "title": "Refuse a mirror copy when the freed currency cell is too small",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.A_mirror_puts_a_mirrored_copy_in_the_main_inventory.",
+    "task": "Fill a bag around a multi-cell original and the last mirror. Leave no footprint large enough for a copy, then free a valid rectangle.",
+    "verify": "Check the failed attempt preserves the mirror and original. The retry should consume one mirror and place one copy.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-38",
+    "title": "Keep mirrored socket contents independent of later changes to the original",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.A_mirror_copy_is_mirrored_and_nothing_changes_it.",
+    "task": "Copy an eligible socketed item, then modify only the original and reload both items.",
+    "verify": "Compare nested socket data by value before and after. The copy must retain its original contents and mirrored restriction.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ITEM-37"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-39",
+    "title": "Add the final augment socket without displacing occupied sockets",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CraftingPoe2Tests.Artificers_orb_adds_augment_sockets_up_to_the_bases_limit.",
+    "task": "Start one below the base socket cap with an occupied socket. Add the final socket, retry at the cap and reload.",
+    "verify": "Check existing indices and contents, one new empty slot and no extra debit on the rejected attempt.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-40",
+    "title": "Trace Jeweller’s Orb progression on a gem with existing supports",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CraftingPoe2Tests.Jewellers_orbs_set_a_skill_gems_support_sockets.",
+    "task": "Advance an eligible gem through socket tiers, then try a lower tier and an already reached tier.",
+    "verify": "Record accepted transitions, slot count, support identities and currency cost. Verify stored links survive a valid expansion.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Crafting.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "tests/GameServer.Core.Tests/CraftingPoe2Tests.cs"
+    ],
+    "test": "CraftingPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-41",
+    "title": "Refresh equipped bonuses when an item is identified in place",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: ImplicitsPoe2Tests.A_scroll_of_wisdom_identifies_and_orbs_wait_for_it.",
+    "task": "Identify an equipped unidentified item with a known local roll. Compare with identifying it in the bag and equipping it afterwards.",
+    "verify": "Record permitted targets, visible mods, effective stats and scroll cost. Confirm a refused use changes none of them.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/ImplicitsPoe2Tests.cs"
+    ],
+    "test": "ImplicitsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ITEM-42",
+    "title": "Advance gamepad currency selection after the first stack empties",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CurrencyPoe2Tests.A_gamepad_uses_the_first_orb_of_a_type_on_an_item.",
+    "task": "Put two stacks of one currency in distinct cells. Consume the first on an eligible target, then act on another target without reopening the panel.",
+    "verify": "Check the second action selects a live stack. Compare total debit and both target changes after re-entry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Currency.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/CurrencyPoe2Tests.cs"
+    ],
+    "test": "CurrencyPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "WORLD-01",
     "title": "Exercise a second zone across multiple seeds",
     "priority": "P0",

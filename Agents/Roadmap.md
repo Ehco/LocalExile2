@@ -65,6 +65,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ITEM-20](https://ehco.github.io/LocalExile2/#ITEM-20) | P1 | Regression | Retry a socket move after the equipped sword changes | ITEM-10 |
 | [ITEM-21](https://ehco.github.io/LocalExile2/#ITEM-21) | P1 | Regression | Swap differently sized armour with a crowded backpack | — |
 | [ITEM-22](https://ehco.github.io/LocalExile2/#ITEM-22) | P1 | Investigation | Keep fractional salvage payouts consistent on refusal | ITEM-02 |
+| [ITEM-23](https://ehco.github.io/LocalExile2/#ITEM-23) | P1 | Regression | Respect an explicit zero weight before a matching default | — |
+| [ITEM-24](https://ehco.github.io/LocalExile2/#ITEM-24) | P1 | Regression | Select a modifier across a total larger than a signed 32-bit count | — |
+| [ITEM-25](https://ehco.github.io/LocalExile2/#ITEM-25) | P1 | Regression | Release a blocked modifier family after its blocking affix is removed | — |
+| [ITEM-26](https://ehco.github.io/LocalExile2/#ITEM-26) | P2 | Investigation | Rank tied modifier tiers with an ineligible higher tier | — |
+| [ITEM-27](https://ehco.github.io/LocalExile2/#ITEM-27) | P1 | Regression | Avoid half a rare name when one word list has no matching entry | — |
+| [ITEM-28](https://ehco.github.io/LocalExile2/#ITEM-28) | P1 | Regression | Apply an implicit affix-limit change during a rarity upgrade | — |
+| [ITEM-29](https://ehco.github.io/LocalExile2/#ITEM-29) | P1 | Investigation | Intersect kind and family restrictions on a Regal upgrade | — |
+| [ITEM-30](https://ehco.github.io/LocalExile2/#ITEM-30) | P1 | Regression | Rebuild the Exalted candidate pool between two additions | ITEM-25 |
+| [ITEM-31](https://ehco.github.io/LocalExile2/#ITEM-31) | P1 | Regression | Retain a fracture when scouring removes the remaining modifiers | — |
+| [ITEM-32](https://ehco.github.io/LocalExile2/#ITEM-32) | P1 | Regression | Skip a fractured roll inside a multi-stat Divine reroll | ITEM-31 |
+| [ITEM-33](https://ehco.github.io/LocalExile2/#ITEM-33) | P1 | Investigation | Trace a Divine Orb redirected to implicit values | — |
+| [ITEM-34](https://ehco.github.io/LocalExile2/#ITEM-34) | P1 | Regression | Round-trip the base defence roll of hybrid armour | — |
+| [ITEM-35](https://ehco.github.io/LocalExile2/#ITEM-35) | P1 | Investigation | Trace which corruption outcomes the corruption omen excludes | — |
+| [ITEM-36](https://ehco.github.io/LocalExile2/#ITEM-36) | P1 | Regression | Preserve a corruption enchantment beside native implicits | — |
+| [ITEM-37](https://ehco.github.io/LocalExile2/#ITEM-37) | P1 | Regression | Refuse a mirror copy when the freed currency cell is too small | — |
+| [ITEM-38](https://ehco.github.io/LocalExile2/#ITEM-38) | P1 | Regression | Keep mirrored socket contents independent of later changes to the original | ITEM-37 |
+| [ITEM-39](https://ehco.github.io/LocalExile2/#ITEM-39) | P1 | Regression | Add the final augment socket without displacing occupied sockets | — |
+| [ITEM-40](https://ehco.github.io/LocalExile2/#ITEM-40) | P1 | Investigation | Trace Jeweller’s Orb progression on a gem with existing supports | — |
+| [ITEM-41](https://ehco.github.io/LocalExile2/#ITEM-41) | P1 | Investigation | Refresh equipped bonuses when an item is identified in place | — |
+| [ITEM-42](https://ehco.github.io/LocalExile2/#ITEM-42) | P1 | Regression | Advance gamepad currency selection after the first stack empties | — |
 
 ### [World & travel](https://ehco.github.io/LocalExile2/#WORLD)
 
