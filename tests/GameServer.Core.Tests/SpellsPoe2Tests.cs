@@ -460,6 +460,102 @@ public class SpellsPoe2Tests
         }
     }
 
+    // The enemy of a spell for one enemy, cast at the ground (InstanceSessionPoe2.SpellPick).
+    public class PickedEnemies
+    {
+        static Poe2Gems.Gem Small(string id, string[] types, int castMs, int durationMs = 0) => SpellGem(id, types, castMs,
+            [new(id, ["is_area_damage"], S(("active_skill_base_area_of_effect_radius", 5), ("base_skill_effect_duration", durationMs),
+                ("living_bomb_base_number_of_bombs_allowed", 9)),
+                S(("spell_minimum_base_fire_damage", 10), ("spell_maximum_base_fire_damage", 15)))]);
+
+        // The spells with their own cast times; areas small enough for one enemy, no chains.
+        static Poe2Gems.Gem Gem(string id) => id switch
+        {
+            "LivingBombPlayer" => Small(id, ["Spell", "Damage", "Area", "Fire", "Duration"], 600, 1000),
+            "LightningWarpPlayer" => Small(id, ["Spell", "Area", "Travel"], 500),
+            "ArcPlayer" => Small(id, ["Spell", "Chains"], 1100),
+            "ExsanguinatePlayer" => Small(id, ["Spell", "Chains"], 1000),
+            _ => SpellGem(id, ["Spell", "Area", "Duration", "DamageOverTime", "Chaos"], 1000, [new(id, [],
+                S(("base_skill_effect_duration", 5000), ("active_skill_base_area_of_effect_radius", 17)), S(("base_chaos_damage_to_deal_per_minute", 6000)))]),
+        };
+
+        static InstanceSessionPoe2 Running(string id, params (int From, int To)[] monsters)
+        {
+            var s = InWorld(Gem(id), 1000, [.. monsters.Select(m => (m.From, 200))]);
+            for (int i = 0; i < monsters.Length; i++)
+            {
+                var walk = s.MonsterWalkOf(i);
+                walk.Speed = 200;
+                walk.Go((monsters[i].To, 200), 0);
+            }
+            return s;
+        }
+
+        [Theory]
+        [InlineData("ContagionPlayer")]
+        [InlineData("LivingBombPlayer")]
+        [InlineData("LightningWarpPlayer")]
+        [InlineData("ArcPlayer")]
+        [InlineData("ExsanguinatePlayer")]
+        public void The_enemy_nearest_the_cursor_when_the_cast_starts_is_the_one_struck(string id)
+        {
+            // A pack runs past the player during the cast: 0 is next to the cursor (225, 200) at the press, 1 is there at the release.
+            var s = Running(id, (227, 150), (245, 225));
+
+            Cast(s, CastAt(25, 0), 0);
+            Run(s, 0.033, 2.5);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+            Assert.Equal(1000, s.MonsterLife(1));
+        }
+
+        [Theory]
+        [InlineData("ContagionPlayer")]
+        [InlineData("LivingBombPlayer")]
+        [InlineData("LightningWarpPlayer")]
+        [InlineData("ArcPlayer")]
+        [InlineData("ExsanguinatePlayer")]
+        public void With_none_in_reach_when_the_cast_starts_the_one_at_the_cursor_at_the_release_is_struck(string id)
+        {
+            var s = Running(id, (290, 225));
+
+            Cast(s, CastAt(25, 0), 0);
+            Run(s, 0.033, 2.5);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+        }
+
+        [Theory]
+        [InlineData("ContagionPlayer")]
+        [InlineData("LivingBombPlayer")]
+        [InlineData("LightningWarpPlayer")]
+        [InlineData("ArcPlayer")]
+        [InlineData("ExsanguinatePlayer")]
+        public void Each_cast_of_a_held_spell_chooses_again(string id)
+        {
+            var s = Running(id, (227, 150), (245, 225));
+
+            s.Handle(CastAt(25, 0), 0);
+            Run(s, 0.033, 4);
+
+            Assert.True(s.MonsterLife(0) < 1000);
+            Assert.True(s.MonsterLife(1) < 1000);
+        }
+
+        [Theory]
+        [InlineData("LivingBombPlayer", 12)]
+        [InlineData("LightningWarpPlayer", 21)]
+        public void An_enemy_out_of_the_spells_reach_of_the_cursor_is_not_struck(string id, int off)
+        {
+            var s = InWorld(Gem(id), 1000, (230 + off, 200));
+
+            Cast(s, CastAt(30, 0), 0);
+            Run(s, 0.033, 2.5);
+
+            Assert.Equal(1000, s.MonsterLife(0));
+        }
+    }
+
     public class GroundAndStorms
     {
         // Flame Wall: 5-8 fire on cast, 105 fire a minute for 4.5 s, a wall 50 long.

@@ -104,7 +104,7 @@ public sealed partial class InstanceSessionPoe2
     // swing in progress until the stun ends.
     private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
     {
-        if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
+        if (_dotDamage || i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true);
         var poise = PoiseOf(i);

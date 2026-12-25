@@ -87,16 +87,25 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_monsterLife[i] <= 0 || _monsters[i].Level > p.MaximumLevel || Distance(MonsterCell(i, now), p.Centre) > p.Radius) continue;
             if (MonsterCurseShare(i) <= 0) continue;     // hexproof (wave 98, InstanceSessionPoe2.MonsterMods.cs)
-            if (_debuffs.TryGetValue(i, out var list))
-                foreach (var old in list.Where(d => d.Kind == Poe2SkillKinds.Kind.Curse && d.EffectId != p.Debuff.EffectId).ToList())
-                {
-                    list.Remove(old);
-                    sent.AddRange(HideBuff(MonsterId(i), old.Buff, now));
-                }
-            AddDebuff(i, p.Debuff);
+            sent.AddRange(LandCurse(i, p.Debuff, now));
             Provoke(i);
-            sent.AddRange(ShowBuff(MonsterId(i), p.Debuff.Buff, p.Debuff.Until - now, now));
         }
+        return sent;
+    }
+
+    // A curse on a monster, in place of the one it has (cast, or spread by Contagion).
+    private IEnumerable<byte[]> LandCurse(int i, Debuff curse, double now)
+    {
+        var sent = new List<byte[]>();
+        if (MonsterCurseShare(i) <= 0 || now >= curse.Until) return sent;
+        if (_debuffs.TryGetValue(i, out var list))
+            foreach (var old in list.Where(d => d.Kind == Poe2SkillKinds.Kind.Curse && d.EffectId != curse.EffectId).ToList())
+            {
+                list.Remove(old);
+                sent.AddRange(HideBuff(MonsterId(i), old.Buff, now));
+            }
+        AddDebuff(i, curse);
+        sent.AddRange(ShowBuff(MonsterId(i), curse.Buff, curse.Until - now, now));
         return sent;
     }
 

@@ -241,6 +241,7 @@ public sealed partial class InstanceSessionPoe2
     // and a player's empowered attack.
     private int AdjustHit(int i, int damage, double now, bool mitigated)
     {
+        if (_dotDamage) return damage;      // damage over time has met the resistances already and is no hit
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
         if (!_hitSourceSet && _empoweredUse) more *= _empowerMore;
@@ -278,6 +279,7 @@ public sealed partial class InstanceSessionPoe2
     // A monster died of a hit that went `overkill` past its life: Herald of Ash's burning round it.
     private void OnMonsterKilled(int i, int overkill, double now)
     {
+        ContagionDeath(i, now);         // InstanceSessionPoe2.Spells.cs
         MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)
         if (overkill <= 0 || !PersistentOn("HeraldOfAshPlayer")) return;
         var slot = _activePersistent.First(a => SkillKind(a.Value.SkillId)?.Gem.Effect.Id == "HeraldOfAshPlayer");

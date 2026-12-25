@@ -448,6 +448,8 @@ Wire ids are the code's from `0x2f1` up plus 3. No layout mismatch was found.
 | `0x1f2` | same | `0x1421962c0` (world, vtable `0x143522cd8`): object header, u16 NPCs row (speaker), u16 NPCTextAudio row, u32 delay ms, u8 mode, u8 interrupt, u32 bone hash | added with the barks (below); not seen live |
 | `0x2ba` | same | `0x141f5a780` (world, class 0x68, vtable `0x143522a78`; handler `0x142143b00` case `0x1421444fb` → `0x141d885f0`): object header (unused by the case), u8 target kind (1: compact unsigned entity id; 3, 4, 8, 9 other forms), u32 BE Function name hash (`0x14010bf70`: MurmurHash2 over UTF-16LE), u8 argument mask (arg1…arg8), per set bit u8 count, u8 type (1: count × u32 BE entity ids; 0xb: count × i32 BE; other types by `0x1434fc7a0`) | added: a client Function's call, the server's `CallOnClient` (poe2-npcs.md, "The server's call of a client Function"); not seen live |
 | `0x304` | `0x301` | `0x141f7b4c0` (world, class 0x38, vtable `0x1435227f8`; handler case `0x142145937` → `0x141e7fa60`): object header, compact length, bytes: u8 n, n × (u32 LE name hash, u8, u8 count, u8 type, value; 0xb is count × i32 LE; 1 (read by `0x141e8d110` itself) is count × u32 LE entity ids, an id the client does not have yet resolved when its object arrives (`0x141e81850`); count 0 removes the variable) | added: an object's GEAL variables (`this.x`, and an unprefixed name: lookup `0x142202c80`); integers for Count Geonor's rolls, an object for the fallen Hooded One's `controller` (2026-12-04); not seen live |
+| `0x322` (1.0.1) | `0x2fe` | `0x1424832d0` (1.0.1, world factory `0x142586090`, class 0x38, vtable `0x143ae2d78`, shared with `0x31d`, `0x320` and `0x321`; handler `0x142531fb0` case `0x142533fb4` → `0x1421ae3f0`): the layout of `0x304` above | an object's GEAL variables on 1.0.1. The `0x304` of this code is not sent on 1.0: shifted it would be `0x328`, the Atlas; Contagion's wisps use `0x322` |
+| `0x323` (1.0.1) | `0x2ff` | `0x142483390` (1.0.1, class 0x40, vtable `0x143ae2f78`; handler case `0x1425336c0` → the object's task list `0x1421bf860`): object header, u16 BE GameObjectTasks HASH16, u16 BE length (not compact), the task's own bytes. AddEffectPack (`0x2d87`, `0x141b28f70`): u8 flags, by flag u32 LE MiscEffectPacks row + 1 (1), f32 delay (8), f32 duration (2), f32 elapsed (4) | starts a client task on an object, here an effect pack; Contagion's wisps |
 | `0x2e5` | same | `0x14217aff0` (instance factory `0x142180510`, class 0x20, vtable `0x143521528`): u8 route, u16 BE vendor event (NPCVendorDialogueConditions `_5`), u32 BE NPC object | added with the vendor lines (below); not seen live |
 | `0x146` (1.0) | `0x134` | `0x142545cc0` (1.0, class `0x143ac7148`, writer `0x14216ac20`, dispatcher case `0x14250bec8`): u8 route, u8 (session `+0x2305`), u32 (`+0x2970`; a callback instead once in the world), u8 MiniQuestStates row (`+0x2328`), the scene a town takes at its next quest flag change; the one it is entered in is `0x1e`'s byte after the level (`+0x29`) | added with the caravan's side ramp (PORTING-POE2.md wave 99): sent before the local player, with the first two fields at their initial 0 because their meaning was not found; accepted live, where it does not lower the ramp on entering |
 
@@ -502,6 +504,30 @@ no travel distance it does not move (`0x141b9abc4`). Its own queue time is 100 m
 The pools of `0x1cf` (handler `0x141d9c120`): 0 life `+0x1a8`, 1 mana `+0x200`, 2 energy shield `+0x240`, 3 `+0x298`,
 4 `+0x2e0`, 5 `+0x330`; the constructor `0x141d93aa0` ties `+0x1a8` / `+0x200` / `+0x240` to the stats
 `life_` / `mana_` / `energy_shield_recovery_per_minute`, so mana is pool 1.
+
+**Damage over time on the life bar** (1.0.1, read in the client; the drain seen there on 2026-12-25). The Life component's tick (`0x1421f6f00`,
+not run in a pause) calls the life pool's frame `0x1421f85a0`: each of these stats of the object × dt / 60 comes off the
+life, its value as sent by `0x1d3`:
+
+| key | stat | reason | at 0 |
+| --- | --- | --- | --- |
+| `0xc59` | `total_damage_taken_per_minute_to_life` | 1 | the client plays the death |
+| `0x49c8` | `total_self_damage_taken_per_minute_to_life` | `0x15` | the same |
+| `0x1b0d` | `virtual_life_degeneration_per_minute` | 5 | the same |
+| `0xc5c` | `total_self_nonlethal_damage_taken_per_minute_to_life` | `0x15` | stops at 1 |
+| `0x4d7f` | `life_lost_per_minute_nonlethal` | 5 | stops at 1 (`0x1421f7c2a`) |
+
+The server sends the last (1.0.0: `0x4d7d`), so a death stays its own to tell. The pool keeps the part of a point as a
+float at `+0x30`, negative while it drains (`0x1421f7b92`); `0x1cf`'s first u32 is stored there as it is (`0x1421f6b78`).
+While the drain runs the server sends no `0x1cf` for the damage over time it deals; it sends one for a hit, a death, the
+drain's end, and when the client's bar must have come apart from its own (`MonsterLifeUpdates`). A whole point left in that
+fraction is not drawn until a drain runs, so the server keeps it above -1.
+
+The bars over the monsters and at the top draw whole points and do not ease: both take `0x1421f9890`, the pool's int life
+(`+0x38`) / int maximum (`+0x34`), when that int changes (mini bar: listener `0x1402a8280`, drawn at `0x1402ab550`; target:
+`0x140480fb0` and `0x140485400`, drawn at `0x140485ba0`). The fraction at `+0x30` is not in it. So a monster of 20 life
+falls 5 % at a time whatever is sent. The official game's bars were seen (2026-12-25) to fall in steps in low-level areas
+too and evenly in high-level ones, where a point is under 1 % of the bar.
 
 The last four bytes of `0x1cd` (reader `0x1419a3de0`, hit `+0x89..+0x8c`, read unless the hit is a miss) are the
 heavy stun, freeze, electrocute and pin build-ups, each a small float (`0x141e47240`: e = byte >> 5,

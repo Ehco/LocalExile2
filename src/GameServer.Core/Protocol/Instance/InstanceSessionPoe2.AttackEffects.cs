@@ -139,7 +139,7 @@ public sealed partial class InstanceSessionPoe2
             double chance = flag("global_bleed_on_hit") || attack && flag("attacks_inflict_bleeding_on_hit") ? 100
                 : mods.AilmentChanceOf(AilmentPoe2.Bleed, stat("base_chance_to_inflict_bleeding_%") + S(player, "base_chance_to_inflict_bleeding_%"));
             if (Rolled(chance / 100))
-                sent.AddRange(SpellAddDot(i, "bleeding", physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100 / 60
+                sent.AddRange(SpellAddDot(i, "bleeding", Poe2DamageType.Physical, physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100 / 60
                         * (1 + stat("active_skill_bleeding_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Bleed),
                     now + Poe2AilmentConstants.BleedingSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding"));
         }
@@ -158,12 +158,12 @@ public sealed partial class InstanceSessionPoe2
         double weakest = double.MaxValue;
         for (int k = 0; k < limit; k++)
         {
-            string slot = $"poison:{k}";
+            string slot = PoisonDotKey + k;
             double rate = _spellDots.FirstOrDefault(d => d.Monster == i && d.Key == slot && d.Until > now)?.PerSecond ?? 0;
             if (rate < weakest) (key, weakest) = (slot, rate);
             if (rate == 0) break;
         }
-        return perSecond <= 0 || perSecond < weakest ? [] : SpellAddDot(i, key, perSecond, until, now, "poison");
+        return perSecond <= 0 || perSecond < weakest ? [] : SpellAddDot(i, key, Poe2DamageType.Chaos, perSecond, until, now, "poison");
     }
 
     // ---- the gem's further stat sets ----

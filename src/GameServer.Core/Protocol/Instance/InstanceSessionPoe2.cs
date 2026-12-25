@@ -878,11 +878,12 @@ public sealed partial class InstanceSessionPoe2
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
-        damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
+        // Damage over time has met this and the Toughness on its exact amount (SpellDotTick).
+        if (!_dotDamage) damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
         int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
         damage = AdjustHit(i, damage, now, mitigated);
-        if (!kill) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
+        if (!kill && !_dotDamage) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
         int afterModifiers = damage;
         damage = BossAdjustDamage(i, damage, now);
@@ -899,7 +900,7 @@ public sealed partial class InstanceSessionPoe2
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
             yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]);
-        yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i]);
+        foreach (var m in MonsterLifeUpdates(i, now)) yield return m;   // InstanceSessionPoe2.LifeDrain.cs
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
         foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
         if (_monsterLife[i] == 0)

@@ -112,7 +112,7 @@ public sealed partial class InstanceSessionPoe2
         if (fire > 0 && !none && !flag("never_ignite") && !mods.NeverInflicts.Contains(AilmentPoe2.Ignite)
             && (flag("always_ignite") || _random.NextDouble() < mods.AilmentChanceOf(AilmentPoe2.Ignite,
                 100 * ShareChance(fire, threshold, Poe2CombatRules.IgniteChanceMultiplier) * (1 + stat("active_skill_ignite_chance_+%_final") / 100.0)) / 100))
-            sent.AddRange(SpellAddDot(i, "ignite", fire * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
+            sent.AddRange(SpellAddDot(i, "ignite", Poe2DamageType.Fire, fire * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
                     * mods.AilmentEffectOf(AilmentPoe2.Ignite),
                 now + IgniteSeconds * (1 + stat("active_skill_ignite_duration_+%_final") / 100.0) * mods.AilmentDurationOf(AilmentPoe2.Ignite), now, "ignited"));
         sent.AddRange(ApplyPoisonAndBleeding(stat, flag, mods, i, rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => r.Amount),

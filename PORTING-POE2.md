@@ -6106,14 +6106,17 @@ walks slower).
   it, three walls at most; storms: a bolt every `lightning_storm_hit_frequency_ms` / `fire_storm_fireball_delay_ms` /
   `rain_hit_delay_ms` at a random monster in the larger radius, hitting in the smaller; orbs: Orb of Storms' chaining
   bolt every `orb_of_storms_base_bolt_frequency_ms` (at most `orb_of_storms_maximum_number_of_hits`), Solar Orb's pulse
-  every `solar_orb_base_pulse_frequency_ms`; Contagion: its chaos damage over time on every monster in its area, passed
+  every `solar_orb_base_pulse_frequency_ms`; Contagion: its chaos damage over time on one enemy (the one clicked, else the nearest to the cursor), passed
   on to the monsters round one that dies with it (and its `contagion` buff); Living Bomb: in the monster aimed at, bursts
   round it at the end of its duration or its death; Essence Drain and Soulrend: their damage over time on the monster
   hit; Profane Ritual and Tornado: a burning circle; Incinerate: one action for the hold (the engine's echo off), a hit
   in a cone (`incinerate_cone_angle` each side) every cast while held, steered by the re-aims; Flameblast: a stage per
   repeat, the burst on release (20 + 6 units a stage, +75 % damage a stage); Lightning Warp: the burst at the monster
   aimed at (no teleport). Damage over time: one per skill and element on a monster (the stronger kept, refreshed), a
-  `0x1cf` every 0.25 s (ignite, contagion as their buffs).
+  tick every 0.25 s (ignite, contagion as their buffs). The client drains the bar itself at
+  `life_lost_per_minute_nonlethal`, sent (`0x1d3`) when a monster's rate changes, and gets a `0x1cf` only at the drain's end,
+  a hit or the death (`InstanceSessionPoe2.LifeDrain.cs`; Agents/docs/poe2-client-messages.md, "Damage over time on the
+  life bar", also on the steps of low-life monsters).
 - **The hit.** Each element rolled, times the supports' more damage (the engine applies it to attack hits only), one
   `HitMonster` with `0x1cd` flags `0x4080 | 1 << element` (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos
   0x10: Chaos Bolt's live `0x4090` and the melee hits' physical bit fit it; the others are not seen live), the cull
@@ -7986,7 +7989,8 @@ CurseDebuff, Chill and FreezeBuff read none.
 - Contagion: by default its debuff is withheld (the damage over time and the spread on death are the server's, as
   before). With **`Game_POE2_CONTAGION_DEBUFF=1`** it is sent with [radius, 0, 0, 0, 0, ContagionSpread, 0, 0]: the
   skill's area radius in its stat's units times the supports' area factor, the default art's spread effect, and the
-  values that keep the Actor trigger off. The radius' unit (the query is in grid cells) and [2] are not settled.
+  values that keep the Actor trigger off. On 1.0.1 [5] is InvisibleMiscAnimated and [7] the effect pack ContagionDeath
+  (800), PoE2's own art for the death. The radius' unit (the query is in grid cells) and [2] are not settled.
 - A buff's record knows whether its `0x1eb` went out: a refresh or removal sends `0x1ec` only then. An object the
   server takes out of the world (a corpse raised or exploded, a minion's corpse, a timed removal) loses its buff records
   without a message (`RemoveWorldObject`).
@@ -8000,6 +8004,32 @@ CurseDebuff, Chill and FreezeBuff read none.
    Then whether the client draws its own spread to monsters within [0] cells (compare a few radii) and whether a
    neighbour shows a second debuff when the server's spread `0x1eb` arrives.
 3. If it crashes: the `crash` line's `at` and `backtrace` say where; send them with `lastTaken`.
+
+### Contagion's wisps (1.0.1, 2026-12-25)
+
+The purple particles that fly from the dead monster to each one Contagion spreads to are MiscEffectPacks 784
+(ContagionSpread, `contagion_Spread.epk`), played on the **new victim**. Their start, `contagionSpreadSourcePosition`, is
+the `root` bone of the object in the victim's variable `0xc79154f7` (`0x1419402a0`). Neither the debuff nor the death
+starts the pack (the debuff's list names ContagionDeath, 800, only), so the server sends both, per victim:
+
+1. `0x322`: the variable `0xc79154f7` is the dead monster.
+2. `0x323`: the task AddEffectPack (`0x2d87`) with row 784 + 1; it ends by itself after the row's 2 s.
+
+`InstanceContagionPoe2`, sent by `ContagionSpread` for client 1.0.1 only: a
+wrong length makes the client's reader throw. An object the client lacks is skipped; a removed corpse clears the variable.
+Seen in the graphical client 1.0.1 on 2026-12-25: the wisps fly from the corpse to the monsters infected.
+
+### Contagion's burst on the wrong enemy (1.0.1, 2026-12-25)
+
+A cast also shows a burst (MiscEffectPacks 783, ContagionApply) that the client's action draws by itself, on an enemy it picks
+by itself: at the contact event `0x141e444d0` takes the enemies within 20 cells of the action's cell (`+0x178`, the `0x1c8`'s;
+the target object `+0x170` is not read) and sorts them (`0x141e46870`): those without the caster's team's `contagion` first,
+then the most `siphon_damage` (Essence Drain) debuffs, the lowest life in percent, a random number. It draws on the first
+1 + `contagion_number_of_additional_targets` (`0x4bb7`). The server's `0x1eb` comes about 0.37 s after the `0x1c8`, the
+contact at about 0.395 s, so the afflicted enemy already had its Contagion and came last: with a neighbour near, the burst was
+on the neighbour. So on 1.0.1 every cast sends the player that stat at -1 (`0x1d3`; the client then
+draws on none) and the release plays 783 on the enemy it afflicts, as the wisps' `0x323` does. The action's burst on the ground
+when no enemy is near (`0x14173c730`) stays the client's. Seen in the same client: the burst plays on the enemy afflicted.
 
 **The skill audit.** Every player skill kind of the skill engine against the client's readers and handlers. "Verified":
 the layout and the preconditions are the reader's and the handler's (statically), or seen live; "fixed": changed

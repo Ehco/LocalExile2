@@ -222,11 +222,12 @@ public static class Poe2SkillRecordStats
     /// (ActionTypes BoneCone, 0x141dbdd40 on the 1.0.1 exe): the cone is bone_cone_angle / 360 of a circle (0x141dbdf1a), as
     /// long as active_skill_area_of_effect_radius (0x42b7, read by 0x141c22980 with no fallback to the base stat) and as fast
     /// as unearth_base_cone_speed_multiplier / 100 over total / base radius. Without them all three are 0, and no spikes
-    /// were drawn (live 2026-12-25). Keys by Stats.datc64 of 1.0.1; other builds are not checked and get none.
+    /// were drawn (live 2026-12-25). Contagion's radius likewise. Keys by Stats.datc64 of 1.0.1; other builds are not
+    /// checked and get none.
     /// </summary>
     public static IReadOnlyList<(uint Key, int Value)> PlayerAreaStats(string effectId, IReadOnlyDictionary<string, int> stats, double radiusMore)
     {
-        if (!Protocol.Poe2Build.Is101 || effectId != "UnearthPlayer") return [];
+        if (!Protocol.Poe2Build.Is101 || effectId is not ("UnearthPlayer" or "ContagionPlayer")) return [];
         var list = new List<(uint Key, int Value)>();
         void Add(uint key, int value) { if (value != 0) list.Add((key, value)); }
         int radius = Value(stats, null, "active_skill_base_area_of_effect_radius");

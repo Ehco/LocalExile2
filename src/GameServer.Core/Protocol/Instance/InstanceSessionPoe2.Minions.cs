@@ -75,6 +75,8 @@ public sealed partial class InstanceSessionPoe2
         // Its skill's supports ("Minions from Supported Skills deal / take X% more Damage"), as they were when it was
         // summoned; their life is in Monster, which is then this minion's own copy.
         public double DamageMore = 1, DamageTakenMore = 1;
+        // Raised from a corpse with Contagion: its hits apply it ("Reanimating ... a corpse affected by Contagion").
+        public SpellCast? Contagion;
         // Commanded at a monster until FocusUntil (a use of its persistent skill).
         public int Focus = -1;
         public double FocusUntil;
@@ -84,6 +86,10 @@ public sealed partial class InstanceSessionPoe2
     // A raise once the cast is far enough: the minion type, limit and duration of the gem's level, and its supports.
     private sealed record PendingRaise(double At, (int X, int Y) From, (int X, int Y) Aim, Poe2Monster Type, int Limit, double Seconds,
         uint SkillId, SkillModifiers Supports, double Range = UnearthRange);
+
+    /// <summary>What a minion raised from a corpse with Contagion wears (BuffDefinitions 2318 on 1.0.1, ContagionDebuffAllied;
+    /// BuffVisuals contagion_inactive, contagionAfflicted.epk): only its look, the server applies the Contagion.</summary>
+    public const string ContagionCarrierBuff = "contagion_allied";
 
     private Poe2Monster? _minionType;
     private readonly Func<byte, Poe2Monster?>? _minionAt;
@@ -236,6 +242,9 @@ public sealed partial class InstanceSessionPoe2
                     Provoke(t, m.Id);
                     yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
                         InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
+                    // Contagion first: a hit that kills spreads it as any death with it does.
+                    if (m.Contagion is { } contagion)
+                        foreach (var msg in SpellInfect(contagion, t, now)) yield return msg;
                     foreach (var msg in MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
                 }
             }
@@ -425,7 +434,10 @@ public sealed partial class InstanceSessionPoe2
             else _minionCorpses.RemoveAll(c => c.Id == corpseId);
             yield return RemoveWorldObject(corpseId);
             if (raised++ >= raise.Limit) continue;
-            foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now, supports: raise.Supports)) yield return msg;
+            var contagion = index >= 0 ? _contagionCorpses.GetValueOrDefault(index) : null;
+            uint minion = 0;
+            foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now, m => (m.Contagion, minion) = (contagion, m.Id), raise.Supports)) yield return msg;
+            if (contagion is not null) foreach (var msg in ApplyBuff(minion, ContagionCarrierBuff, double.PositiveInfinity, now)) yield return msg;
         }
     }
 
@@ -485,6 +497,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var m = _minions[k];
         _minions.RemoveAt(k);
+        if (m.Contagion is not null) foreach (var msg in RemoveBuff(m.Id, ContagionCarrierBuff)) yield return msg;
         yield return InstanceCombatPoe2.LifeUpdate(m.Id, 0);
         // A persistent minion comes back after its resummon time (InstanceSessionPoe2.MinionSkills.cs).
         MinionDied(m, now);

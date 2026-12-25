@@ -232,7 +232,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (!MonsterAlive(i) || !Covers(g.Spec, MonsterPosition(i, now))) continue;
                 foreach (var (type, perSecond) in g.Dot)
-                    sent.AddRange(SpellAddDot(i, $"ground:{g.Spec.Type}:{type}", perSecond, now + GroundTickSeconds, now));
+                    sent.AddRange(SpellAddDot(i, $"ground:{g.Spec.Type}:{type}", type, perSecond, now + GroundTickSeconds, now));
                 var a = SpellAilmentOf(i);
                 uint id = MonsterId(i);
                 switch (g.Ailment)
