@@ -200,3 +200,23 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [CLIENT-10](https://ehco.github.io/LocalExile2/#CLIENT-10) | P1 | Regression | Preserve a cleared gamepad binding during keyboard edits | — |
 | [CLIENT-11](https://ehco.github.io/LocalExile2/#CLIENT-11) | P1 | Regression | Check complete ground item tails on both builds | CLIENT-06 |
 | [CLIENT-12](https://ehco.github.io/LocalExile2/#CLIENT-12) | P1 | Regression | Compare checkpoint and NPC interaction fields with trailing components | CLIENT-06 |
+| [CLIENT-13](https://ehco.github.io/LocalExile2/#CLIENT-13) | P1 | Regression | Refresh unique weapon art after changing the active set | — |
+| [CLIENT-14](https://ehco.github.io/LocalExile2/#CLIENT-14) | P1 | Regression | Keep base art isolated when one unique look is unavailable | — |
+| [CLIENT-15](https://ehco.github.io/LocalExile2/#CLIENT-15) | P1 | Regression | Remove a skin while retaining its weapon effect | CLIENT-14 |
+| [CLIENT-16](https://ehco.github.io/LocalExile2/#CLIENT-16) | P1 | Regression | Keep list and detail previews aligned across character switches | CLIENT-13 |
+| [CLIENT-17](https://ehco.github.io/LocalExile2/#CLIENT-17) | P1 | Regression | Clear one cosmetic-only slot without clearing its neighbour | — |
+| [CLIENT-18](https://ehco.github.io/LocalExile2/#CLIENT-18) | P1 | Regression | Recompute a shared cosmetic stat after one source leaves | CLIENT-17 |
+| [CLIENT-19](https://ehco.github.io/LocalExile2/#CLIENT-19) | P2 | Investigation | Recover cosmetic selections after a missing look table | — |
+| [CLIENT-20](https://ehco.github.io/LocalExile2/#CLIENT-20) | P2 | Regression | Keep pet ownership separate for matching appearances | — |
+| [CLIENT-21](https://ehco.github.io/LocalExile2/#CLIENT-21) | P2 | Regression | Replace a pet while it is catching up | CLIENT-20 |
+| [CLIENT-22](https://ehco.github.io/LocalExile2/#CLIENT-22) | P2 | Investigation | Compare pet catch-up under uneven movement updates | — |
+| [CLIENT-23](https://ehco.github.io/LocalExile2/#CLIENT-23) | P1 | Regression | Preserve class and experience after a variable-length character name | — |
+| [CLIENT-24](https://ehco.github.io/LocalExile2/#CLIENT-24) | P1 | Regression | Check player stat pairs across a compact count boundary | — |
+| [CLIENT-25](https://ehco.github.io/LocalExile2/#CLIENT-25) | P1 | Regression | Recompute NPC state when an overriding flag clears | — |
+| [CLIENT-26](https://ehco.github.io/LocalExile2/#CLIENT-26) | P1 | Regression | Refresh a visible buff into a withheld buff and back | CLIENT-02 |
+| [CLIENT-27](https://ehco.github.io/LocalExile2/#CLIENT-27) | P1 | Regression | Separate buff cleanup for two corpses consumed at different times | CLIENT-26 |
+| [CLIENT-28](https://ehco.github.io/LocalExile2/#CLIENT-28) | P1 | Regression | Preserve gamepad defaults after filling one empty action slot | — |
+| [CLIENT-29](https://ehco.github.io/LocalExile2/#CLIENT-29) | P1 | Regression | Compare absolute and relative re-aim after player movement | — |
+| [CLIENT-30](https://ehco.github.io/LocalExile2/#CLIENT-30) | P1 | Regression | Re-aim a held action after the target disappears | CLIENT-29 |
+| [CLIENT-31](https://ehco.github.io/LocalExile2/#CLIENT-31) | P1 | Investigation | Trace a sprint preference change during a held roll | — |
+| [CLIENT-32](https://ehco.github.io/LocalExile2/#CLIENT-32) | P1 | Regression | Apply town flask refill without changing field behavior | — |
