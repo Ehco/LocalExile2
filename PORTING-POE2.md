@@ -6806,6 +6806,15 @@ client's):
   action; the action in progress plays on and nothing is sent. Before, it was answered as a new use: the swing or cast
   in progress was cut (gateway-equip.log 27.271, 213 ms into a Chaos Bolt) and a channel restarted (Flameblast lost its
   stages). **Switch:** on by default; `Game_POE2_HELD_QUEUE=0` turns it off.
+- *The button of a click on an object* (2026-12-25, seen in the 1.0.1 client). A near item, chest, NPC or stash is used
+  within a frame of the press, while the finger is still down, and the client re-sends the use with what is under the
+  cursor then: the next item, the same object, or the button's skill at the ground. Taken as new uses, one click took two
+  items, opened the stash twice or cast on the ground. Now such a re-send never uses an object, and the button starts no
+  skill until the next press (`HeldClickRepeats`). The `0x1ac` / `0x1ad` in between does not end this: the client also
+  sends it when the object is gone, with the button down. A skill another key holds goes on, a held Move too once the
+  object is reached.
+- *Another action during the walk to an item* replaces the pickup, from the cell the walk has got to; a hold on another key
+  waits for the pickup. Both follow from the client playing one action at a time; tests only.
 - `0x1aa`/`0x1a7` onto a live monster make it the hold's target; `0x1a9`/`0x1a6` are made relative and handled as
   `0x1a8`. Wave 87 also frames `0x1aa` and `0x1a9`; after the merge this handler answers them, and wave 87's handler
   runs after it for the other messages.

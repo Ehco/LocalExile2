@@ -428,4 +428,149 @@ public class LootPoe2Tests
         Assert.Empty(session.GroundItems);
         Assert.Equal(AllScrolls, Assert.Single(saves).Sum(s => s.Stack));
     }
+
+    // ---- the button of a click held on, and another action during the walk (live 2026-12-25) ----
+
+    const uint Interact = 0x2000C266, Punch = 0x102;
+
+    static bool Starts(byte[] m) => m[0] == 0x01 && m[1] == 0xc8;
+
+    // A press at the ground, relative to the player.
+    static byte[] PressAt(uint skill, int x, int y) =>
+        Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF00" + x.ToString("X8") + y.ToString("X8"));
+
+    // The client's re-send while the button stays held: no press flag, options bit 4; onto an object, or at the ground.
+    static byte[] HeldOn(uint skill, uint target, int x, int y) =>
+        Convert.FromHexString("01A500" + skill.ToString("X8") + "0000FF1B" + target.ToString("X8") + x.ToString("X8") + y.ToString("X8"));
+
+    static byte[] HeldAt(uint skill, int x, int y) =>
+        Convert.FromHexString("01A500" + skill.ToString("X8") + "0000FF13" + x.ToString("X8") + y.ToString("X8"));
+
+    // Two full stacks of scrolls on the ground at (200, 200), where the player stands, and none in the bag.
+    static (InstanceSessionPoe2 Session, uint First, uint Second) TwoOnTheGround()
+    {
+        SavedItem[] items = [new(1, 0, 0, Wisdom.Hash, 40), new(1, 1, 0, Wisdom.Hash, 40)];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills),
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [Wisdom.Id] = Wisdom }, items: items);
+        session.Handle(AreaGenerated, 0);
+        foreach (var entry in session.MainInventory)
+        {
+            session.Handle(Convert.FromHexString($"002A0000000001{entry.Id:X8}000000"), 0.5);
+            session.Handle(Convert.FromHexString("002B00"), 0.6);
+        }
+        uint[] ids = [.. session.GroundItems.Keys.Order()];
+        Assert.Equal((2, 0), (ids.Length, session.MainInventory.Count));
+        return (session, ids[0], ids[1]);
+    }
+
+    [Fact]
+    public void One_click_held_past_the_pickup_takes_only_the_item_clicked()
+    {
+        // Live 14:35:35.041: item 0x10af clicked and taken 3 ms later; at .111, the button still down, the client named the
+        // next label (0x10aa, no press flag), and that was taken too.
+        var (session, first, second) = TwoOnTheGround();
+        session.Handle(Pick(first), 2);
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(first), session.Tick(2.003)[0]);
+
+        Assert.Empty(session.Handle(HeldOn(Interact, second, 200, 200), 2.07));
+        session.Handle(InstanceCombatPoe2Tests.Release, 2.1);
+        Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(second), session.Tick(3));
+        Assert.Equal(second, Assert.Single(session.GroundItems).Key);
+
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(second), ClickAndWait(session, second, 4)[0]);   // its own click
+        Assert.Empty(session.GroundItems);
+    }
+
+    [Fact]
+    public void One_click_held_past_the_pickup_casts_nothing()
+    {
+        // Live 15:17:05.977: item 0x10a5 clicked and taken 16 ms later; at 06.052, the button still down, the client named
+        // the button's skill at the ground (no press flag), and that was cast.
+        var (session, first, _) = TwoOnTheGround();
+        session.Handle(Pick(first), 2);
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(first), session.Tick(2.016)[0]);
+
+        Assert.Empty(session.Handle(HeldAt(Punch, 2, 0), 2.075));
+        Assert.DoesNotContain(session.Tick(2.1), Starts);
+        Assert.Null(session.HeldSkillId);
+
+        // The next press is a use again, held or not, whether or not the client told of the release.
+        Assert.Single(session.Handle(PressAt(Punch, 2, 0), 2.5), Starts);
+        Assert.Empty(session.Handle(HeldAt(Punch, 0, 2), 2.6));
+        Assert.Equal((0, 2), session.HeldAim);
+    }
+
+    [Fact]
+    public void A_click_held_during_the_walk_to_an_item_neither_casts_nor_changes_the_item()
+    {
+        // The label leaves the cursor as the player walks: the client re-sends with what is there now.
+        var (session, first, second) = TwoOnTheGround();
+        session.Handle(Move(0, 0, 240, 200), 2);
+        session.Handle(Pick(first), 3);
+
+        Assert.Empty(session.Handle(HeldAt(Punch, -5, 0), 3.1));
+        Assert.Empty(session.Handle(HeldAt(InstanceSessionPoe2.ClickMoveSkill, -5, 0), 3.2));
+        Assert.Empty(session.Handle(HeldOn(Interact, second, 200, 200), 3.3));
+        var taken = session.Tick(4);
+
+        Assert.Equal(InstanceProtocolPoe2.RemoveObject(first), taken[0]);
+        Assert.DoesNotContain(taken, Starts);
+        Assert.Equal(second, Assert.Single(session.GroundItems).Key);
+    }
+
+    [Fact]
+    public void A_held_skill_passing_over_an_item_does_not_take_it()
+    {
+        var (session, first, _) = TwoOnTheGround();
+        session.Handle(PressAt(Punch, 2, 0), 2);
+
+        Assert.Empty(session.Handle(HeldOn(Interact, first, 200, 200), 2.2));
+        session.Tick(2.3);
+
+        Assert.Equal(2, session.GroundItems.Count);
+        Assert.Equal(Punch, session.HeldSkillId);
+    }
+
+    [Fact]
+    public void A_skill_used_during_the_walk_to_an_item_replaces_the_pickup()
+    {
+        // 40 cells away: 20 to walk at 37 cells a second. The client drops the walk for the skill where it has got.
+        var (session, first, _) = TwoOnTheGround();
+        session.Handle(Move(0, 0, 240, 200), 2);
+        session.Handle(Pick(first), 3);
+        session.Handle(InstanceCombatPoe2Tests.Release, 3.05);
+        Assert.Empty(session.Tick(3.2));
+
+        var start = Assert.Single(session.Handle(PressAt(Punch, 2, 0), 3.2), Starts);
+        session.Handle(InstanceCombatPoe2Tests.Release, 3.25);
+        session.Tick(5);
+
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(InstanceSessionPoe2.DefaultPlayerId, 233, 200, 235, 200, Punch, 0x0400), start);
+        Assert.Equal((2, 0), (session.GroundItems.Count, session.MainInventory.Count));
+    }
+
+    [Fact]
+    public void Another_keys_hold_waits_for_the_pickup_and_then_goes_on()
+    {
+        var (session, first, _) = TwoOnTheGround();
+        session.Handle(Move(0, 0, 240, 200), 2);
+        session.Handle(PressAt(Punch, 2, 0), 3);                // a key held: its swing ends at 3.606
+        session.Handle(Pick(first), 3.4);                       // the mouse: a walk of 20 cells, until 3.94
+
+        Assert.DoesNotContain(session.Tick(3.7), Starts);
+        Assert.Contains(InstanceProtocolPoe2.RemoveObject(first), session.Tick(4));
+        Assert.Contains(session.Tick(4.03), Starts);
+    }
+
+    [Fact]
+    public void A_click_let_go_while_it_waits_for_the_action_in_progress_is_not_held_afterwards()
+    {
+        var (session, first, _) = TwoOnTheGround();
+        session.Handle(PressAt(Punch, 2, 0), 3);
+        Assert.Empty(session.Handle(Pick(first), 3.01));        // within 30 ms of the swing's start: it waits
+        session.Handle(InstanceCombatPoe2Tests.Release, 3.02);
+        Assert.Contains(InstanceProtocolPoe2.RemoveObject(first), session.Tick(3.05));
+
+        Assert.Single(session.Handle(HeldAt(Punch, 2, 0), 3.2), Starts);   // another key, down all along
+    }
 }

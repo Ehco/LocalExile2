@@ -180,6 +180,7 @@ public sealed partial class InstanceSessionPoe2
             // Let go while it waited: one action, no hold (a channel gets its release).
             if (q.Use.SkillId == ClickMoveSkill) _clickHeld = false;
             if (_held?.SkillId == q.Use.SkillId) _held = null;
+            _objectClickHeld = false;
             foreach (var m in ReleaseRegistered(t)) yield return m;
         }
     }

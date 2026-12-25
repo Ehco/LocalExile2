@@ -292,6 +292,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<byte[]> HandleLocked(ReadOnlySpan<byte> message, double now)
     {
+        if (InWorld && HeldClickRepeats(message, now)) return [];   // the button of a click on an object, still held (.HeldSkills.cs)
         if ((_clickHeld || _clickPath is not null) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not ClickMoveSkill })
         {
             _clickHeld = false;
@@ -571,7 +572,8 @@ public sealed partial class InstanceSessionPoe2
     {
         // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
         // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
-        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)
+        // Nor while it walks to an item clicked: another key's hold goes on once the item is taken.
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now) || _pickup is not null
             || LoadingAmmo(held.SkillId, now)) yield break;
         if (_reloadedAt.TryGetValue(held.SkillId, out double loaded)) _attackFreeAt = Math.Max(_attackFreeAt, loaded);
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
@@ -805,6 +807,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _slamTravel = null;
         if (_startsNow) InterruptPlayerAction(now);   // a use the action queue let through (.ActionQueue.cs)
+        CancelPickup(now);   // the new action replaces the walk to an item on the client: it is not taken as well
         CancelSkillHits(now, dropCasts);
         ReleaseBolts(now);
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).

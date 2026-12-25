@@ -65,6 +65,47 @@ public sealed partial class InstanceSessionPoe2
         return null;
     }
 
+    // Whether the last press was a click on an object. Only the next press ends it: a button let go is re-sent no more, and
+    // the client's own "let go" cannot be trusted here, it comes with the finger still down once the object is gone (live
+    // 2026-12-25 16:20:44.713 and 16:20:49.254: an orb taken, Contagion cast 33 and 59 ms later without a press). With it,
+    // the skill another key held at that press.
+    private bool _objectClickHeld;
+    private uint? _heldAtClick;
+
+    // Whether a use is only the client's re-send of a held button that must start nothing. The client re-sends when what
+    // is under the cursor changes, and an object near the player is used within a frame of the press, long before a finger
+    // is off the button. The re-send then names the next object, the same one again, or the button's skill at the ground.
+    // Answered as a new use, one click took two items or took one and cast (live 2026-12-25 14:35:35.111, 15:17:06.052),
+    // and opened the stash twice (14:30:10.470, 24 ms after the click). So a re-send never uses an object, and after a
+    // click on one the button starts no skill until it is pressed again. Another key's hold goes on; so does a held Move,
+    // once the player has reached the object.
+    private bool HeldClickRepeats(ReadOnlySpan<byte> message, double now)
+    {
+        if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is not { } use) return false;
+        bool onObject = ClicksObject(use);
+        if (InstanceHeldPoe2.IsContinuation(use) || _objectClickHeld && (use.Flags & InstanceHeldPoe2.PressFlag) == 0)
+            return onObject || _objectClickHeld && use.SkillId != _heldAtClick && (use.SkillId != ClickMoveSkill || WalksToObject);
+        _objectClickHeld = onObject;
+        _heldAtClick = _held?.SkillId;
+        AdvancePickup(now);
+        return false;
+    }
+
+    // Whether a use is a click on an object: an interaction, or any skill on what the server then uses instead of casting
+    // (a ground item, an NPC or other usable object, a chest, a lift, a town portal). An attack on a breakable is an attack.
+    private bool ClicksObject(UseSkillPoe2 use)
+    {
+        if (use.TargetId is not uint target) return false;
+        if (use.SkillId == InstanceNpcsPoe2.InteractSkillId || _groundItems.ContainsKey(target) || IsUsable(target) || target == _portal?.Id) return true;
+        if (ChestIndex(target) is int chest) return !_chests[chest].Breakable || use.SkillId == ClickMoveSkill;
+        long exit = (long)target - ExitId(0);
+        return exit >= 0 && exit < _exits.Count && _exits[(int)exit].Lift is not null;
+    }
+
+    // Whether the player is on the way to the object clicked (stairs are walked to as a Move without its button).
+    private bool WalksToObject => _pickup is not null || _talk is not null || _chestAction is not null || _portalWalk is not null
+        || _clickPath is not null && !_clickHeld;
+
     // A use re-sent while the button is held, of the skill held: the hold's next action goes at what it names (a live
     // monster, or the ground); the action in progress plays on. Null (the use's usual paths) for a press, another
     // skill, or an object that is not a live monster (an item, an NPC, a chest).
