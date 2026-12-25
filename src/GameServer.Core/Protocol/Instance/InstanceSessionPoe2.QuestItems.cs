@@ -60,7 +60,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyList<byte[]> UseItem(uint itemId)
     {
         if (_mainInventory.Find(itemId) is not { } entry || _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash) is not { } type) return [];
-        if (IsOmen(type)) return ToggleOmen(entry.Id);   // wave 72
+        if (IsOmen(type)) return ToggleOmen(entry);   // wave 72
         if (_quests.QuestItemOf(type.Id) is not { Used: { } used, Script.Length: > 0 } quest || _questFlags.Contains(used)) return [];
         if (_mainInventory.Remove(entry.Id) is not { } removed) return [];
         ItemsChanged();

@@ -30,15 +30,12 @@ public sealed partial class InstanceSessionPoe2
     /// so either way.</summary>
     public bool HinekorasLock { get; set; }
 
-    // The omens set active by a right-click (0x70) in the main inventory, by item id (wave 72). The Toggleable
-    // component's wire is not known: the client is not told, the server applies them to the next matching currency.
-    private readonly HashSet<uint> _activeOmens = [];
-
-    /// <summary>The active omens' item types (Ids).</summary>
+    /// <summary>The item types (Ids) of the omens in the main inventory that a right-click (0x70) set active
+    /// (<see cref="Item.Active"/>, not saved). The next currency an omen changes uses it.</summary>
     public IReadOnlyList<string> ActiveOmens { get { lock (_lock) return [.. ActiveOmenEntries().Select(o => o.Type.Id)]; } }
 
     private IEnumerable<(Poe2Inventory.Entry Entry, Poe2Items.ItemType Type)> ActiveOmenEntries() =>
-        _mainInventory.Items.Where(e => _activeOmens.Contains(e.Id))
+        _mainInventory.Items.Where(e => e.Item.Active)
             .Select(e => (e, _itemTypesByHash.GetValueOrDefault(e.Item.TypeHash))).Where(p => p.Item2 is not null).Select(p => (p.e, p.Item2!));
 
     /// <summary>1.0 stores toggleable omens under Currency. Also accept the older Omens path.</summary>
@@ -46,12 +43,10 @@ public sealed partial class InstanceSessionPoe2
         type.Id.Contains("/Omens/", StringComparison.Ordinal) ||
         (type.Id.StartsWith("Metadata/Items/Currency/Omen", StringComparison.Ordinal) && type.Components.Contains("Toggleable"));
 
-    // C→S 0x70 on an omen: it becomes active, or inactive again. Nothing is sent (see _activeOmens).
-    private IReadOnlyList<byte[]> ToggleOmen(uint itemId)
-    {
-        if (!_activeOmens.Remove(itemId)) _activeOmens.Add(itemId);
-        return [];
-    }
+    // C→S 0x70 on an omen: it becomes active, or inactive again. The client shows the state of the item it holds,
+    // so the item is sent again with it.
+    private IReadOnlyList<byte[]> ToggleOmen(Poe2Inventory.Entry omen) =>
+        _mainInventory.Replace(omen.Id, omen.Item with { Active = !omen.Item.Active }) is { } change ? [change] : [];
 
     // C→S 0x8f: the target is replaced by what the orb makes of it (a new item id, as PoE1's server does: the client
     // replaces an item only by a removal and an addition), then one orb leaves its stack. An unknown item, an orb used on
@@ -97,8 +92,11 @@ public sealed partial class InstanceSessionPoe2
             if (omens.FirstOrDefault(o => o.Type.Id == used || o.Type.Id.EndsWith("/" + used, StringComparison.Ordinal)) is { Entry: { } omen }
                 && _mainInventory.Find(omen.Id) is { } still)
             {
-                if (_mainInventory.Take(still.Id, 1) is { } omenChange) replies.Add(omenChange);
-                if (_mainInventory.Find(still.Id) is null) _activeOmens.Remove(still.Id);
+                // One activation is good for one use: what is left of the stack is inactive.
+                var omenChange = still.Item.StackSize > 1
+                    ? _mainInventory.Replace(still.Id, still.Item with { StackSize = (ushort)(still.Item.StackSize - 1), Active = false })
+                    : _mainInventory.Remove(still.Id);
+                if (omenChange is not null) replies.Add(omenChange);
             }
         if (worn) ForgetCombatStats();
         ItemsChanged();
@@ -220,7 +218,7 @@ public sealed partial class InstanceSessionPoe2
     private Item Restored(Poe2Items.ItemType type, SavedItem saved) =>
         RestoredItem(type, saved) is var item && !string.IsNullOrEmpty(saved.Note) ? item with { Note = saved.Note } : item;
 
-    // A known hash may still need a component the writer cannot encode (for example, Toggleable).
+    // A known hash may still need a component the writer cannot encode.
     // Keep the original record in overflow or in its unresolved socket until it can be sent intact.
     private Poe2Items.ItemType? RestorableType(uint hash) =>
         _itemTypesByHash.TryGetValue(hash, out var type) && Item.CanSerialize(type.Components) ? type : null;

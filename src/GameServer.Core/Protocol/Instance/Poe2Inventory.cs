@@ -5,6 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// expects next and the item ids. Changes go out as S→C 0xde (<see cref="InstanceInventoriesPoe2.InventoryChange"/>), in
 /// <paramref name="manager"/>'s inventories (1 for an NPC's, as the sell window's offers, wave 44). Item ids count from
 /// <paramref name="firstItemId"/> (a stash sub-stash's own range, <see cref="InstanceStashPoe2.SubStashFirstItemId"/>).
+/// An item that comes in is inactive (<see cref="Item.Active"/>): moving an omen turns it off.
 /// </summary>
 public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byte manager = 0, uint firstItemId = 1)
 {
@@ -57,7 +58,8 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
         }
         if (cell is { } at)
         {
-            var entry = new Entry(_nextId++, at.X, at.Y, itemWidth, itemHeight, maxStack, item with { StackSize = (ushort)left });
+            var entry = new Entry(_nextId++, at.X, at.Y, itemWidth, itemHeight, maxStack,
+                item with { StackSize = (ushort)left, Active = false });
             _items.Add(entry);
             added.Add(entry);
         }
@@ -91,6 +93,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
     public byte[]? Restore(Item item, byte itemWidth, byte itemHeight, byte x, byte y)
     {
         if (x + itemWidth > width || y + itemHeight > height || Overlapping(x, y, itemWidth, itemHeight).Any()) return null;
+        item = item with { Active = false };
         var entry = new Entry(_nextId++, x, y, itemWidth, itemHeight, 1, item);
         _items.Add(entry);
         return Change([], [new InventoryItem(entry.Id, x, y, item)]);
@@ -110,6 +113,7 @@ public sealed class Poe2Inventory(uint inventoryId, byte width, byte height, byt
         if (x + itemWidth > width || y + itemHeight > height) return null;
         var over = Overlapping(x, y, itemWidth, itemHeight).ToList();
         if (over.Count > 1) return null;
+        item = item with { Active = false };
         if (over.Count == 0)
         {
             var entry = new Entry(_nextId++, x, y, itemWidth, itemHeight, maxStack, item);

@@ -27,7 +27,7 @@ A local test driver connected to separate Auth and Gateway processes on loopback
 | Echo of Kalandra | 0 | 1 | 1 |
 | Normal near the cap | 19 | 20 | 20 |
 
-Only the quality byte changed on each sword. An Armourer's Scrap on a sword and another Whetstone at the cap both failed without spending currency. Five of ten Whetstones and all four Scraps remained. The unique retained its name and modifiers. Three unsupported omens stayed in the save through both logins. This replay did not look at the client. It does not establish an omen indicator.
+Only the quality byte changed on each sword. An Armourer's Scrap on a sword and another Whetstone at the cap both failed without spending currency. Five of ten Whetstones and all four Scraps remained. The unique retained its name and modifiers. Three unsupported omens stayed in the save through both logins. This replay did not look at the client. It does not establish an omen indicator; the [omen check](poe2-client-messages.md#omens-in-the-inventory-item-09) does.
 
 To exercise the race, hold a write lock on a **disposable** save for 800 ms, perform the five uses in quick succession, and request character selection immediately. Before the fix, Gateway closed the connection while the lock was held. A second login can invalidate the first session's pending writes. Gateway now stops the frame loop and waits for queued inventory and Atlas writes before closing the connection. The first independent SQLite read after disconnect showed all five changes, and every item matched on re-entry.
 

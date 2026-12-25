@@ -29,7 +29,7 @@ public partial class CraftingPoe2Tests
         0x0a0b0c0d, 1, 1, 31, 200, ["Base", "Stack"], 10);
 
     static Poe2Items.ItemType Orb(string id, uint hash) => new(Cur + id, 1, id, hash, 1, 1, 1, 2000, ["Base", "Usable", "Stack"], 20);
-    static Poe2Items.ItemType OmenType(string id, uint hash) => new("Metadata/Items/Omens/" + id, 1, id, hash, 1, 1, 1, 2001, ["Base", "Stack", "Usable"], 10);
+    static Poe2Items.ItemType OmenType(string id, uint hash) => new(Cur + id, 1, id, hash, 1, 1, 1, 2001, ["Base", "Stack", "Toggleable", "Usable"], 10);
 
     static readonly Poe2Items.ItemType MirrorType = Orb("CurrencyDuplicate", 0x70000001), ChanceType = Orb("CurrencyUpgradeRandomly", 0x70000002),
         ExaltType = Orb("CurrencyAddModToRare", 0x70000003), ScrapType = Orb("CurrencyArmourQuality", 0x70000004),
@@ -417,7 +417,7 @@ public partial class CraftingPoe2Tests
     {
         var session = InWorld([new SavedItem(Main, 0, 0, ExaltType.Hash, 2), new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 1),
             new SavedItem(Main, 2, 0, Wand.Hash, 1, ItemLevel: 10, Rarity: 2, Mods: [new(Spell.Hash, [30]), new(Cast.Hash, [10])])]);
-        Assert.Empty(session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0));
+        Assert.Equal(["00DE"], Ids(session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0)));
         Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
 
         var reply = session.Handle(UseOn(Main, IdOf(session, ExaltType), Main, IdOf(session, Wand)), 0);
@@ -433,8 +433,7 @@ public partial class CraftingPoe2Tests
     {
         var type = GreaterExaltationOmen with
         {
-            Id = Cur + Poe2Crafting.OmenGreaterExaltation, MaxStack = 10,
-            Components = ["Base", "Stack", "Toggleable", "Usable"]
+            Components = ["Base", "Stack", "Toggleable", "Usable", "NoWriterYet"]
         };
         var bag = new SavedItem(Main, 1, 0, type.Hash, 3);
         var stash = new SavedItem(InstanceStashPoe2.TabInventoryId(0), 2, 1, type.Hash, 5);
@@ -460,7 +459,7 @@ public partial class CraftingPoe2Tests
         Assert.Equal(guild, Assert.Single(first.SavedGuildStash));
 
         // A later session with a supported test catalogue can restore each original record once.
-        var next = Join(GreaterExaltationOmen with { MaxStack = 10 }, first.SavedItems.Single(),
+        var next = Join(GreaterExaltationOmen, first.SavedItems.Single(),
             first.SavedStash.Single(), first.SavedGuildStash.Single());
         Assert.Equal(3, Assert.Single(next.MainInventory).Item.StackSize);
         Assert.Equal(5, Assert.Single(next.StashTab(0)).Item.StackSize);
@@ -471,22 +470,20 @@ public partial class CraftingPoe2Tests
     [Fact]
     public void Currency_omens_use_the_1_0_path_and_toggle_component()
     {
-        var current = GreaterExaltationOmen with
-        {
-            Id = Cur + Poe2Crafting.OmenGreaterExaltation,
-            Components = ["Base", "Stack", "Toggleable", "Usable"]
-        };
+        var current = GreaterExaltationOmen;
         Assert.True(InstanceSessionPoe2.IsOmen(current));
         Assert.False(InstanceSessionPoe2.IsOmen(current with { Components = ExaltType.Components }));
         Assert.False(InstanceSessionPoe2.IsOmen(ExaltType with { Components = current.Components }));
-        Assert.True(InstanceSessionPoe2.IsOmen(GreaterExaltationOmen));
+        Assert.True(InstanceSessionPoe2.IsOmen(current with
+        {
+            Id = "Metadata/Items/Omens/" + Poe2Crafting.OmenGreaterExaltation, Components = ExaltType.Components
+        }));
 
         var result = Use(Poe2Crafting.ExaltedOrb, Rare4(), Wand, 2, current.Id)!;
         Assert.Equal(6, Explicits(result.Item).Count);
         Assert.Equal([Poe2Crafting.OmenGreaterExaltation], result.OmensUsed);
     }
 
-    // Use the existing serializable fixture here. The 1.0 Toggleable component has no item writer yet.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -495,12 +492,11 @@ public partial class CraftingPoe2Tests
         var session = InWorld([new(Main, 0, 0, ExaltType.Hash, 2), new(Main, 1, 0, GreaterExaltationOmen.Hash, 1),
             new(Main, 2, 0, Wand.Hash, 1, ItemLevel: 10, Rarity: 2, Mods: [new(Spell.Hash, [30]), new(Cast.Hash, [10])]),
             new(Main, 3, 0, ScrapType.Hash, 2), new(Main, 4, 0, Cuirass.Hash, 1)]);
-        uint omen = IdOf(session, GreaterExaltationOmen);
         int Count(Poe2Items.ItemType type) => session.SavedItems.Where(i => i.TypeHash == type.Hash).Sum(i => i.Stack);
         IReadOnlyList<byte[]> Apply(Poe2Items.ItemType currency, Poe2Items.ItemType target) =>
             session.Handle(UseOn(Main, IdOf(session, currency), Main, IdOf(session, target)), 0);
 
-        Assert.Empty(session.Handle(RightClick(omen), 0));
+        Assert.Equal(["00DE"], Ids(session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0)));
         Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
         Assert.Empty(Apply(ExaltType, Cuirass));
         Assert.Equal(2, Count(ExaltType));
@@ -513,7 +509,7 @@ public partial class CraftingPoe2Tests
         Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
         if (cancel)
         {
-            Assert.Empty(session.Handle(RightClick(omen), 0));
+            Assert.Equal(["00DE"], Ids(session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0)));
             Assert.Empty(session.ActiveOmens);
         }
 
@@ -529,10 +525,59 @@ public partial class CraftingPoe2Tests
     public void A_right_click_on_an_active_omen_turns_it_off()
     {
         var session = InWorld([new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 1)]);
-        uint omen = IdOf(session, GreaterExaltationOmen);
-        session.Handle(RightClick(omen), 0);
-        session.Handle(RightClick(omen), 0);
+        uint first = IdOf(session, GreaterExaltationOmen);
+        session.Handle(RightClick(first), 0);
+        Assert.Equal([GreaterExaltationOmen.Id], session.ActiveOmens);
+        session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0);
         Assert.Empty(session.ActiveOmens);
+        Assert.Empty(session.Handle(RightClick(first), 0));   // the id of before the first click is gone
+        Assert.Empty(session.ActiveOmens);
+    }
+
+    [Fact]
+    public void The_client_is_sent_the_omen_again_with_its_active_byte()
+    {
+        var session = InWorld([new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 3)]);
+        foreach (bool active in new[] { true, false })
+        {
+            uint old = IdOf(session, GreaterExaltationOmen);
+            var reply = Assert.Single(session.Handle(RightClick(old), 0));
+            var omen = Assert.Single(session.MainInventory);
+            Assert.NotEqual(old, omen.Id);
+            Assert.Equal((1, 0, 3, active), (omen.X, omen.Y, omen.Item.StackSize, omen.Item.Active));
+            Assert.Contains(Convert.ToHexString(omen.Item.Payload()), Convert.ToHexString(reply));
+            // Base, then Stack (u16 LE), then Toggleable (u8), which is last: Usable has no data.
+            Assert.Equal(active ? "030001" : "030000", Convert.ToHexString(omen.Item.Payload()[^3..]));
+        }
+    }
+
+    [Fact]
+    public void One_activation_of_a_stack_is_good_for_one_use()
+    {
+        var session = InWorld([new SavedItem(Main, 0, 0, ExaltType.Hash, 2), new SavedItem(Main, 1, 0, GreaterExaltationOmen.Hash, 3),
+            new SavedItem(Main, 2, 0, Wand.Hash, 1, ItemLevel: 10, Rarity: 2, Mods: [new(Spell.Hash, [30]), new(Cast.Hash, [10])])]);
+        session.Handle(RightClick(IdOf(session, GreaterExaltationOmen)), 0);
+        Assert.Equal(["00DE", "00DE", "00DE"], Ids(session.Handle(UseOn(Main, IdOf(session, ExaltType), Main, IdOf(session, Wand)), 0)));
+        var left = session.MainInventory.Single(e => e.Item.TypeHash == GreaterExaltationOmen.Hash);
+        Assert.Equal((1, 0, 2, false), (left.X, left.Y, left.Item.StackSize, left.Item.Active));
+        Assert.Empty(session.ActiveOmens);
+    }
+
+    [Fact]
+    public void An_omen_put_anywhere_is_inactive()
+    {
+        var omen = Poe2Items.Create(GreaterExaltationOmen, 3) with { Active = true };
+        var grid = new Poe2Inventory(Main, 12, 5);
+        grid.Add(omen, 1, 1, 10);
+        grid.Restore(omen, 1, 1, 5, 0);
+        grid.Place(omen, 1, 1, 6, 0, 10);
+        Assert.Equal(3, grid.Items.Count);
+        Assert.All(grid.Items, e => Assert.False(e.Item.Active));
+        // A stack that grows or shrinks where it lies keeps its state.
+        grid.Replace(grid.Items[1].Id, grid.Items[1].Item with { Active = true });
+        uint active = grid.Items[1].Id;
+        grid.Take(active);
+        Assert.True(grid.Items.Single(e => e.X == 5).Item.Active);
     }
 
     // The numbers are the server's provisional values. Check what the session actually sends and persists.

@@ -96,6 +96,10 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     /// the item makes it 0 again.</summary>
     public uint Foresight { get; init; }
 
+    /// <summary>The Toggleable component's one byte: an omen set active by a right-click. The client draws the active
+    /// frame on the icon from it and from nothing else, so a changed state needs the item sent again.</summary>
+    public bool Active { get; init; }
+
     /// <summary>The indexes in <see cref="Mods"/> of the fractured explicit mods.</summary>
     public IReadOnlySet<int> FracturedIndexes() => Mods.Select((m, i) => (m, i)).Where(p => p.m.Section == ModSection.Explicit)
         .Take(FracturedCount).Select(p => p.i).ToHashSet();
@@ -126,7 +130,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
         "Spirit", "Belt", "SoulCore"];
 
     /// <summary>Components <see cref="Payload"/> can write.</summary>
-    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Stack", "SkillGem", "Map", "MapKey"];
+    public static readonly HashSet<string> Supported = [.. NoData, "Base", "Mods", "Armour", "Quality", "Sockets", "Charges", "Stack", "SkillGem", "Map", "MapKey", "Toggleable"];
 
     /// <summary>The character level the item requires, sent in the Mods component (+0x2bc). The client keeps the byte
     /// it receives (it only recomputes it, 0x1421e03d0, when an item's mods change on its side) and shows it in the
@@ -196,6 +200,9 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                 case "Quality": w.U8(Quality); break;                 // 0x1424aec50
                 case "Charges": w.CompactI(Charges); break;           // 0x14249d4b0: signed compact (0x141e490e0)
                 case "Stack": w.U16(StackSize); break;                // 0x1423f4b30
+                // One u8, the active state (component +0x18): reader 0x142b5fc20 and writer 0x14211d3f0 on build 27491293,
+                // 0x142b75fa0 and 0x14212ae90 on 27643583.
+                case "Toggleable": w.U8((byte)(Active ? 1 : 0)); break;
                 // 0x1423f3f10 (write 0x1423f3e60): u8 +0x19, u8 +0x18, u8 flag (1: a u32 HASH32 follows, looked up in a
                 // table; stored at +0x20). Zeros: the map's tier and area come from Maps.dat by its type. Client 1.0.1's
                 // reader is empty (vtable 0x143b6d7e8).

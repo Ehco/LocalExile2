@@ -645,24 +645,42 @@ change. That was the Actor's and the look's `0x2f9` going to the component one b
 fixed then to Inventories 8 / Actor 9). No report followed in the later logs (about 1,500 `0x324`, 270 `0x2f9`,
 180 `0x1d3`).
 
+## Omens in the inventory (ITEM-09)
+
+All 45 toggleable types of the local 1.0 and 1.0.1 item catalogues are `Metadata/Items/Currency/Omen...` with the
+components Base, Stack, Toggleable and Usable. The older `/Omens/` path matches none of them; the server accepts both.
+
+- **Toggleable is one u8, the active state** (component `+0x18`). Build 27491293 reads it at `0x142b5fc20` and writes it
+  at `0x14211d3f0`; build 27643583 at `0x142b75fa0` and `0x14212ae90`. Before the server wrote it, a saved omen was kept
+  off the grid and could not be used.
+- The client draws a red frame on the icon from that byte and changes nothing by itself: it sends `0x70` for a right-click
+  and shows the state of the item it holds. The server answers with one `0xde` that replaces the omen in its cell with
+  the state changed.
+- Seen live on build 27643583 (2026-12-25, isolated copy on a closed loopback network, disposable save) with three Omens
+  of Greater Exaltation:
+
+  | Step | Frame | Omens | Currency |
+  |---|---|---|---|
+  | Right-click | on | 3 | |
+  | Right-click again | off | 3 | |
+  | Active, Exalted Orb on a normal cuirass (the client refuses it) | | 3 | 5 orbs kept |
+  | Active, Armourer's Scrap on the cuirass | stays on | 3 | 4 to 3 scraps |
+  | Active, Exalted Orb on a rare sword with two modifiers | off | 2 | 5 to 4 orbs, two modifiers added |
+  | Inactive, the same again | off | 2 | 4 to 3 orbs, one modifier added |
+  | Active, Exalted Orb on the sword with six modifiers | stays on | 2 | 2 orbs kept |
+  | Moved to another cell | off | 2 | |
+  | Active, then character selection and back | off | 2 | |
+
+- The server's own choices, not compared with the official one: what is left of a stack is inactive after a use, and moving
+  an omen or loading the character turns it off. The active state is not saved.
+- The client did not ask the server for the two refused uses. The server's own refusal is covered by
+  [CraftingPoe2Tests](../../tests/GameServer.Core.Tests/CraftingPoe2Tests.cs), as are the wire byte and the stack rules.
+
 ## Open points
 
 - **The Atlas and Genesis trees' requests** (`0x46`–`0x48`, `0x361` / `0x362`; mapped statically in BUILD-07,
   PORTING-POE2.md). Still to see live: any of them, and what the server answers. The ascendancy selector's opening
   message for `0x41` is open too.
-- **Inventory omen feedback (ITEM-09).** In a local 1.0 item catalogue, all 45 toggleable types
-  used `Metadata/Items/Currency/Omen...`. The old `/Omens/` check matched none. The new check
-  recognizes all 45. This identifies the item type only.
-  - On build 27643583, restoring an Omen of Greater Exaltation with `Toggleable` used to throw in
-    `Item.Payload` before the first right-click. The server now preserves the original stack off the
-    inventory grid until it has a compatible writer. It remains unavailable and inactive. The
-    [recovery test](../../tests/GameServer.Core.Tests/CraftingPoe2Tests.cs) checks the backpack,
-    personal stash and guild stash across a catalogue change. The component layout is unknown.
-  - With the existing serializable test fixture, a right-click toggles `ActiveOmens` without a reply.
-    A refused Exalt and a successful Armourer's Scrap preserve the active omen. An Exalt on a rare
-    wand spends the omen and adds two modifiers. Cancelling first leaves the omen and adds one modifier.
-  - A live check still needs the original component, the inventory indicator after both clicks
-    and a comparison with the server state after each craft.
 - **The leave report (`0x355`).** Framed whole since wave 108 (u16 n, then u16 6 and 0x360 bytes); its contents are
   not read. Read struct `0x1411ece60` to learn what it carries; its size suggests performance figures.
 - **The caravan's stop travel (`0x143`, wave 90).** Statically from StopCaravanTown `0x1415ed500`, behind
