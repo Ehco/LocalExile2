@@ -348,20 +348,28 @@ public static class Poe2Shops
     /// A unique is the base + its UniqueGoldPrices Price (by its name word, <see cref="Poe2Uniques.Unique.Gold"/>), before
     /// quality, whether identified or not (wave 109; before it the server priced uniques at the base alone). The client's
     /// sale price (0x1426fb8e0) also pays 1 per unit for ItemClasses rows 66 / 71 (HeistContract, HeistBlueprint: no PoE2
-    /// item) and nothing for a few flags the server never sets. The client's inherent-skill
-    /// price (GoldInherentSkillPricesPerLevel, from the Mods component's nested items) is not modelled here.
-    /// Echo sends Reflection in the first list, with its unique gold price still handled above. Item level
-    /// only affects which mods roll.
+    /// item) and nothing for a few flags the server never sets. An item that carries a skill
+    /// (<see cref="Item.InherentSkill"/>, the first item of the Mods component's first list) adds that skill's
+    /// GoldInherentSkillPricesPerLevel price at the carried skill's own level to the base itself (0x142b93a7a ..
+    /// 0x142b93b9a on build 27491293), so the rarity multiplier, the mods' percentages and the quality apply to it too.
+    /// Only what is sent counts: a base's grant alone adds nothing, and an unidentified item is sent without its skill.
+    /// Item level only affects which mods roll.
     /// </summary>
     public static int ItemValue(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1,
-        Poe2Uniques? uniques = null)
+        Poe2Uniques? uniques = null, Poe2Gems? gems = null)
     {
         uint price;
         if (gem is not null && item.Components.Contains("SkillGem"))
             price = gem.Kind == Poe2Gems.SupportKind ? SupportGemGoldPrice
                 : (uint)(GemLevelPrice[Math.Clamp(gemLevel, 1, GemLevelPrice.Length) - 1]
                     + GemQualityPrice[Math.Clamp((int)item.Quality, 0, GemQualityPrice.Length - 1)]);
-        else price = (uint)Math.Max(0, type.Gold ?? 0);
+        else
+        {
+            price = (uint)Math.Max(0, type.Gold ?? 0);
+            if (item is { Identified: true, InherentSkill: { } skill } && item.Components.Contains("Mods") &&
+                gems?.FindHash(skill.TypeHash) is { } carried)
+                price += (uint)Math.Max(0, carried.InherentPrice(carried.ItemLevel(skill.GemExperience)));
+        }
         price = Math.Max(1u, price);
         if (!item.Components.Contains("Mods")) return (int)price;
         int rarity = (int)item.Rarity;
@@ -388,10 +396,11 @@ public static class Poe2Shops
     /// (0x1426fb8e0): <see cref="ItemValue"/> × SellPriceMultiplier (0.11), at least 1, times the stack. Nothing for a
     /// type marked not sellable (gold) or a quest item (the client gives 0 to an item with a Quest component unless its
     /// data's +0x78 is set, not known to the server).</summary>
-    public static int SellPrice(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1)
+    public static int SellPrice(Item item, Poe2Items.ItemType type, Poe2ModTable mods, Poe2Gems.Gem? gem = null, int gemLevel = 1,
+        Poe2Gems? gems = null)
     {
         if (type.Unsellable || type.Id == Poe2Items.GoldCoin || type.Components.Contains("Quest")) return 0;
-        long each = (long)(ItemValue(item, type, mods, gem, gemLevel) * SellPriceMultiplier);
+        long each = (long)(ItemValue(item, type, mods, gem, gemLevel, gems: gems) * SellPriceMultiplier);
         return (int)Math.Min(int.MaxValue, Math.Max(1L, each) * Math.Max(1, (int)item.StackSize));
     }
 

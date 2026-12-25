@@ -1631,7 +1631,7 @@
     "title": "Account for granted skills in vendor valuations",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "On build 27643583, 39 of 56 staged grant bases have a candidate price. ShopPoe2TestsGems checks ordinary, granted and unique controls plus exact wallet capacity. Partial payments now refuse the sale. A matching client quote is needed before changing the granted-skill term.",
+    "evidence": "The client adds the GoldInherentSkillPricesPerLevel price of the skill item an identified weapon carries, at that skill's level, to the base before every multiplier. The server attaches such an item only to Echo of Kalandra, whose skill has no price.",
     "task": "Compare the vendor quote for a matched pair of bases with and without an inherent skill. Identify which levels and item categories qualify on the target build. Add only a confirmed additional term.",
     "verify": "Check a normal base, a granted-skill base and a named unique. Compare the offered and credited totals and show the unique bonus is applied once.",
     "files": [
@@ -1641,15 +1641,17 @@
       "tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs",
       "Agents/docs/poe2-vendor-grants.md",
       "tests/GameServer.Core.Tests/ShopPoe2TestsGems.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs"
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Core/World/Poe2Gems.cs",
+      "scripts/re/poe2/gems.py"
     ],
     "test": "ShopPoe2TestsGems",
     "suite": "Core",
     "needs": [
       "TRADE-01"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "ShopPoe2TestsGems and test_gems.py cover the term. On closed loopback with client build 27491293, ten wand quotes matched the credited gold: no skill, priced and unpriced skills, quality, magic, rare, unidentified and a named unique with its bonus counted once. A test-only build attached the skills."
   },
   {
     "id": "TRADE-03",

@@ -90,6 +90,59 @@ public class ShopPoe2TestsGems
         finally { Poe2Uniques.Current = before; }
     }
 
+    // The client's order (0x142b935f0, 0x142b93bd0 on build 27491293): the carried skill's price at its own level joins the
+    // base before the mods' percentages, the rarity multiplier, the unique's price and the quality.
+    static readonly Poe2Gems Carried = new([Gem(Skill, Poe2Gems.SkillKind, 0) with { InherentGold = [28, 52, 99] },
+        Gem(Own, Poe2Gems.SkillKind, 0, [0, 10, 20])], []);
+    static readonly Poe2ModTable CarriedMods = new([new("Percent", 0xabcd, "P", Poe2ModTable.Prefix, 1, 1, ["Fam"], [], [],
+        Gold: (100, 50))]);
+
+    [Theory]
+    [InlineData(null, 1, ItemRarity.Normal, 0, 400)]
+    [InlineData("Skill", 1, ItemRarity.Normal, 0, 428)]
+    [InlineData("Skill", 3, ItemRarity.Normal, 0, 499)]
+    [InlineData("Skill", 4, ItemRarity.Normal, 0, 400)]         // no row for the level
+    [InlineData("Own", 2, ItemRarity.Normal, 0, 400)]           // a skill without a price
+    [InlineData("Skill", 3, ItemRarity.Normal, 20, 598)]        // 499 × 120 / 100
+    [InlineData("Skill", 3, ItemRarity.Magic, 0, 848)]          // 499 + 499 × 50 / 100 + 100
+    [InlineData("Skill", 3, ItemRarity.Rare, 20, 2035)]         // 848 × 2 × 120 / 100
+    [InlineData("Skill", 3, ItemRarity.Unique, 20, 1798)]       // (499 + 1000) × 120 / 100: the unique's price once
+    public void A_carried_skill_is_part_of_the_base_value(string? skill, int level, ItemRarity rarity, int quality, int expected)
+    {
+        const uint word = 12002;
+        var uniques = new Poe2Uniques([new("Carrier", word, Club.Id, null, null, 1, null, null, null, false, [], Gold: 1000)]);
+        var gem = Types.Values.SingleOrDefault(t => t.Name == skill);
+        var item = Poe2Items.Create(Club) with
+        {
+            Rarity = rarity, Quality = (byte)quality, NameWords = rarity == ItemRarity.Unique ? [word] : [],
+            Mods = rarity is ItemRarity.Magic or ItemRarity.Rare ? [new(ModSection.Explicit, 0xabcd, [5])] : [],
+            InherentSkill = gem is null ? null : Poe2Items.Create(gem) with { GemExperience = Carried.FindHash(gem.Hash)!.ItemExperience(level) },
+        };
+
+        Assert.Equal(expected, Poe2Shops.ItemValue(item, Club, CarriedMods, uniques: uniques, gems: Carried));
+        // Sent without its skill until it is identified.
+        var hidden = item with { Identified = false };
+        Assert.Equal(Poe2Shops.ItemValue(hidden with { InherentSkill = null }, Club, CarriedMods, uniques: uniques, gems: Carried),
+            Poe2Shops.ItemValue(hidden, Club, CarriedMods, uniques: uniques, gems: Carried));
+    }
+
+    [Fact]
+    public void The_gem_table_reads_the_price_of_a_carried_skill()
+    {
+        const string Json = """
+            {"skills":[
+             {"id":"A","row":1,"name":"A","hash":1,"kind":"skill","effect":{"row":1,"id":"A","hash":1},"levels":[[1,1,[1]]],"inherentGold":[28,52]},
+             {"id":"B","row":2,"name":"B","hash":2,"kind":"skill","effect":{"row":2,"id":"B","hash":2},"levels":[[1,1,[1]]]}],
+             "uncut":[],"starting":[]}
+            """;
+        string path = Path.GetTempFileName();
+        Poe2Gems gems;
+        try { File.WriteAllText(path, Json); gems = Poe2Gems.Load(path); }
+        finally { File.Delete(path); }
+        Assert.Equal([0, 28, 52, 0], Enumerable.Range(0, 4).Select(gems.FindHash(1)!.InherentPrice));
+        Assert.Equal(0, gems.FindHash(2)!.InherentPrice(1));
+    }
+
     [Theory]
     [InlineData("quick")]
     [InlineData("held")]
