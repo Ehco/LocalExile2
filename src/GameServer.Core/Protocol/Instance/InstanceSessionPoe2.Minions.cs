@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// The player's minions (PORTING-POE2.md, wave 51): Unearth (GrantedEffects UnearthPlayer, MinionType SkeletalConstruct)
 /// raises a Bone Crawler (Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned) from each corpse in a cone in
-/// front of the player. A minion is a monster object on the player's team (Positioned team 0; the area's monsters are 1)
+/// front of the player. A minion is a monster object on the player's team (Positioned team 0 with the minion bit; the area's monsters are 1)
 /// that the server runs: it goes for the monsters after the player first, else the nearest in its aggro range, else
 /// follows the player, and dies after the skill's duration or when the monsters' hits take its life. Its level, and so
 /// its life and damage, come from the gem's level (MinionGemLevelScaling), as do the limit (the MinionType's LimitStat)
@@ -50,6 +50,12 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>A monster goes for whoever hit it for this long (seconds), then for the nearest again; and it keeps its
     /// target unless another is this many cells nearer (ours).</summary>
     public const double GrudgeSeconds = 4, RetargetCells = 3;
+
+    /// <summary>Positioned's team word of a minion: the player's team 0 with bit 15, Is Minion. The client walks a
+    /// friendly body only when the bit differs between it and the walker (1.0.1: the path search's filter 0x1421cce30, the
+    /// walk's 0x1421cb210 and 0x142104380; team = the low 15 bits, 0x142105370): with a plain 0 the player's own minions
+    /// blocked the player. The monsters (team 1) are stopped by them as before.</summary>
+    public const ushort MinionTeam = 0x8000;
 
     private sealed class Minion
     {
@@ -447,7 +453,7 @@ public sealed partial class InstanceSessionPoe2
         _minions.Add(minion);
         measure?.Emit("minion_spawn", now, PlayerId, minion.Id, new { type = type.VarietyId, maximum = minion.MaximumLife,
             expires = double.IsFinite(minion.Expires) ? (double?)minion.Expires : null }, skillId);
-        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = 0 };
+        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = MinionTeam };
         sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), obj.Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, InstanceSkillsPoe2.UnarmedType));
         return sent;

@@ -157,7 +157,7 @@ public class MinionsPoe2TestsSupports
             Assert.Equal(life, session.MinionLife(supported));
             // The client gets the same maximum with the object (from the first corpse).
             if (round == 0)
-                Assert.EndsWith(Convert.ToHexString(new MonsterObjectPoe2(210, 197, (uint)life, MonsterObjectPoe2.BaseComponents, Team: 0,
+                Assert.EndsWith(Convert.ToHexString(new MonsterObjectPoe2(210, 197, (uint)life, MonsterObjectPoe2.BaseComponents, Team: InstanceSessionPoe2.MinionTeam,
                     Skills: [new(ActorSkillsPoe2.FirstSkillId, 21391, 26777)]).Blob()), Convert.ToHexString(created));
             var first = Run(session, at + 0.6, at + 3.3);
             var (plain, _) = Summon(1, 5 + round, at + 3.3);   // not in step with the first
