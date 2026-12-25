@@ -57,6 +57,7 @@ public static class InstanceControl
 /// "set_gems" (Ticket, Values) → its whole list of socketed skill gems;
 /// "set_items" (Ticket, Items, Stash) → its whole inventory, and with Stash its account's whole PoE2 stash in the same write,
 /// with Progress its total experience and gold too (a vendor trade);
+/// "set_stash_settings" (Ticket, StashSettings) → its account's stash tab order, affinities and public flags;
 /// "set_shop" (Ticket, ShopPoints, Microtransactions) → its account's shop points and owned microtransactions (wave 56);
 /// "set_cosmetics" (Ticket, Cosmetics) → its whole list of worn cosmetics (wave 56);
 /// "set_checkpoints" (Ticket, Area, Values) → one area's lit checkpoints, kept with the character;
@@ -101,6 +102,8 @@ public sealed record ControlRequest
     /// with them (null: unchanged, a rename or a colour).</summary>
     public List<SavedStashTab>? StashTabs { get; init; }
     public uint? StashTabPoints { get; init; }
+    /// <summary>"set_stash_settings": the account's whole list of PoE2 stash tab settings (order, affinities, public).</summary>
+    public List<SavedStashTabSettings>? StashSettings { get; init; }
     /// <summary>"set_shop": the account's shop points and its whole list of owned microtransactions (MtxTypes HASH32s).</summary>
     public uint ShopPoints { get; init; }
     public List<uint>? Microtransactions { get; init; }
@@ -178,6 +181,8 @@ public sealed record ControlResponse
     public List<SavedStashFolder>? StashFolders { get; init; }
     /// <summary>"resolve": the stash tabs the character's account bought (wave 57).</summary>
     public List<SavedStashTab>? StashTabs { get; init; }
+    /// <summary>"resolve": the stash tab settings of the character's account (order, affinities, public).</summary>
+    public List<SavedStashTabSettings>? StashSettings { get; init; }
     /// <summary>"resolve" and "set_shop": the account's shop points and owned microtransactions (MtxTypes HASH32s; wave 56).</summary>
     public uint ShopPoints { get; init; }
     public List<uint>? Microtransactions { get; init; }

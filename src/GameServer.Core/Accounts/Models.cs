@@ -18,11 +18,15 @@ namespace GameServer.Core.Accounts;
 /// wave 60).</param>
 /// <param name="Poe2GuildStash">PoE2: the guild stash tabs' items (inventory id 0x900 + tab), saved with a character's
 /// inventory by "set_items" (wave 60). Kept when the guild is left, so a new guild finds them again.</param>
+/// <param name="Poe2StashSettings">PoE2: what the player set on the stash tabs beside their name and colour: order,
+/// affinities, the public flag ("set_stash_settings"). A tab without an entry has the defaults; a save from before it has
+/// none.</param>
 public sealed record Account(Guid Id, string Name, string PasswordHash, string PasswordSalt, DateTimeOffset CreatedUtc,
     string? ClientDigestHash = null, IReadOnlyList<SavedItem>? Poe2Stash = null, IReadOnlyList<SavedStashFolder>? Poe2StashFolders = null,
     uint Poe2ShopPoints = 0, IReadOnlyList<uint>? Poe2Microtransactions = null,
     IReadOnlyList<SavedStashTab>? Poe2StashTabs = null, IReadOnlyList<uint>? Poe2MysteryBoxes = null,
-    int Poe2CharacterSlots = 0, SavedGuild? Poe2Guild = null, IReadOnlyList<SavedItem>? Poe2GuildStash = null);
+    int Poe2CharacterSlots = 0, SavedGuild? Poe2Guild = null, IReadOnlyList<SavedItem>? Poe2GuildStash = null,
+    IReadOnlyList<SavedStashTabSettings>? Poe2StashSettings = null);
 
 /// <summary>A PoE2 guild as the account keeps it (wave 60): its name, tag and status message, its points (paid for guild
 /// items in the shop), how many guild stash tabs it has, when it was made (Unix seconds) and the guild cosmetics it
@@ -31,8 +35,17 @@ public sealed record SavedGuild(string Name, string Tag, string Status = "", uin
     IReadOnlyList<uint>? Microtransactions = null);
 
 /// <summary>A PoE2 stash folder as the account keeps it (wave 53): its name and the normal tabs in it (tab indices). The
-/// folder's own index in the client's tab list is the normal tabs' count plus its place in the account's list.</summary>
-public sealed record SavedStashFolder(string Name, IReadOnlyList<int> Tabs);
+/// folder's own index in the client's tab list is the normal tabs' count plus its place in the account's list. Its colour
+/// is the u32 the tab settings send (C→S 0xee; 0 the default), its position the one among the tab buttons (null: where its
+/// first tab was).</summary>
+public sealed record SavedStashFolder(string Name, IReadOnlyList<int> Tabs, uint Colour = 0, int? Position = null);
+
+/// <summary>What the player set on a PoE2 stash tab beside its name and colour. <paramref name="Tab"/> is the storage index
+/// (0 to 3 the free tabs, then the bought ones), which no reordering changes: the tab's items stay under inventory id
+/// 0x800 + that index. <paramref name="Position"/> is its place among the tab buttons (null: after the placed ones, in
+/// storage order), <paramref name="Affinities"/> a bitset of StashTabAffinities ids, <paramref name="Public"/> the settings'
+/// "public" box.</summary>
+public sealed record SavedStashTabSettings(int Tab, int? Position = null, uint Affinities = 0, bool Public = false);
 
 /// <summary>A PoE2 stash tab bought in the shop (wave 57): its StashType row, its name and its colour (the u32 the tab
 /// settings send, C→S 0xee; 0 the default). Its index is 4 + its place in the account's list; its items are in

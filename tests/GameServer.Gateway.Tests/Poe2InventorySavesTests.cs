@@ -211,6 +211,39 @@ public class Poe2InventorySavesTests
         Assert.Equal(["set 1", "set_items", "set 0", "transfer with set 0"], steps);
     }
 
+    // A confirmed settings window and a drag save several times at once; each write is a whole list, so their order counts.
+    [Fact]
+    public async Task The_stash_lists_are_stored_in_order_and_before_the_area_transfer()
+    {
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = new List<ControlRequest>();
+        var writes = new Poe2InventorySaves(7, async (request, _) =>
+        {
+            calls.Add(request);
+            if (calls.Count == 1) await first.Task;
+            return calls.Count == 2 ? new() { Ok = false, Error = "rejected" } : new() { Ok = true };   // one lost: the rest go on
+        }, Assert.Fail);
+        SavedStashTabSettings last = new(4, 0, 1u << 3, true);
+        Program.SavePoe2StashSettings("test", writes, [new(4, 5)]);
+        Program.SavePoe2StashFolders("test", writes, [new("F", [1], 9, 2)]);
+        Program.SavePoe2StashTabs("test", writes, [new(3, "Currency")], 55);
+        Program.SavePoe2StashSettings("test", writes, [last]);
+        int before = 0;
+        var transfer = writes.TransferOnceSaved(() => { before = calls.Count; return Task.CompletedTask; });
+        Assert.Single(calls);
+        Assert.False(transfer.IsCompleted);
+
+        first.SetResult();
+
+        Assert.True(await transfer);
+        Assert.Equal(4, before);
+        Assert.Equal(["set_stash_settings", "set_stash_folders", "set_stash_tabs", "set_stash_settings"], calls.Select(c => c.Op));
+        Assert.All(calls, c => Assert.Equal(7u, c.Ticket));
+        Assert.Equal((9u, 2), (calls[1].StashFolders![0].Colour, calls[1].StashFolders![0].Position));
+        Assert.Equal(55u, calls[2].StashTabPoints);
+        Assert.Equal(last, Assert.Single(calls[3].StashSettings!));
+    }
+
     [Theory]
     [InlineData(false, "rejected")]
     [InlineData(true, nameof(IOException))]

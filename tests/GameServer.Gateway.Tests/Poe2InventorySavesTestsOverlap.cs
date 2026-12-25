@@ -134,6 +134,32 @@ public sealed class Poe2InventorySavesTestsOverlap : IDisposable
         Assert.Empty(second.Errors);
     }
 
+    // Set by one character; there for the account's other one, after a restart (the file opened again) too, not for
+    // another account.
+    [Fact]
+    public async Task Stash_settings_are_the_accounts_and_outlast_a_restart()
+    {
+        SavedStashTabSettings[] settings = [new(0, 5), new(4, 0, 1u << 3 | 1u << 21, true)];
+        var first = await Enter("Shared", 0, "First");
+        Assert.Empty(first.Loaded.StashSettings!);
+        Program.SavePoe2StashSettings("test", first.Saves, settings);
+        Program.SavePoe2StashFolders("test", first.Saves, [new("F", [0], 0xff102030, 4)]);
+        first.Saves.Save([Gem], [Coin with { InventoryId = Tab }]);
+        Assert.True(await first.Saves.Drain());
+
+        void Kept(ControlResponse loaded)
+        {
+            Assert.Equal(settings, loaded.StashSettings!);
+            var folder = Assert.Single(loaded.StashFolders!);
+            Assert.Equal(("F", 0xff102030, 4), (folder.Name, folder.Colour, folder.Position));
+            Assert.Equal([Coin with { InventoryId = Tab }], loaded.Stash!);
+        }
+        Kept((await Enter("Shared", 1, "Second")).Loaded);
+        Assert.Empty((await Enter("Other", 0, "Stranger")).Loaded.StashSettings!);
+        using var reopened = new SaveDatabase(Path.Combine(_folder, "saves.db"));
+        Assert.Equal(settings, new SqliteAccountStore(reopened).FindAccount("Shared")!.Poe2StashSettings);
+    }
+
     [Fact]
     public void A_superseded_visit_cannot_append_a_late_receipt_twice()
     {

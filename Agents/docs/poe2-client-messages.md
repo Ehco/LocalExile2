@@ -20,7 +20,7 @@ sizes paired in order with this page's. "Supported" are the ids the server sends
 
 | Code ids | Shift | Pairs that pin it (code → wire) | Supported there |
 |---|---|---|---|
-| `0xe8`–`0x10b` | 14 | `0x107` → `0x115`, `0x10a` → `0x118`, `0x10b` → `0x119` | `0x101`, `0x102`, `0x106`, `0x10a` |
+| `0xea`–`0x10b` | 14 (`0xe8`: 13, wire `0xf5` by its 1.0.1 handler `0x1424e588e`; `0xe9` uncertain) | `0xea` → `0xf8`, `0x107` → `0x115`, `0x10a` → `0x118`, `0x10b` → `0x119` | `0x101`, `0x102`, `0x106`, `0x10a` |
 | `0x10c`–`0x113` | uncertain, 14–18 | `0x112` has the fields of wire `0x120`–`0x123` alike | none |
 | `0x114`–`0x1c8` | 18 | `0x114` → `0x126`, `0x115` → `0x127`, `0x126` → `0x138` | `0x140`, `0x141`, `0x144`, `0x14a` and on |
 | `0x221`–`0x231` | 27 | `0x22c` → `0x247`, `0x22d` → `0x248`, `0x230` → `0x24b`, `0x231` → `0x24c` | `0x221`, `0x225`–`0x229`, `0x22c` |
@@ -140,7 +140,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x2a` | `0x2a` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
 | `0x2b` | `0x2b` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |
 | `0x2c` | `0x2c` | GridPlace | u8 route, u32 inventory, u32 x, u32 y, u8, u8, u8 | `0x14211eac0` | 105 | Handled (wave 31) |
-| `0x2d` | `0x2d` | - | writer: `2 1 1 2 8 4 4` | `0x14211ebe0` |  | Not handled (catalogued, not seen live) |
+| `0x2d` | `0x2d` | SubStashPlace | writer: `2 1 1 2 8 4 4`; read as PoE1's `0x2b`, which has the same sizes: u8 route, u8 stash kind, u16 tab, u64 raw sub-stash key, u32 x, u32 y | `0x14211ebe0` |  | Handled (Special stash tabs), not seen live: the held item onto the sub-stash with that key, as `0x2c` |
 | `0x35` | `0x35` | QuickEquip | writer: `2 1 1 4 4 4 4`; live on 1.0.1 (wire `0x3a`) 16 bytes: u8 route, u8, u32 inventory, u32 item, u32 target inventory | `0x140449810` (+3) | 14 (1.0.1) | Handled on 1.0: the gamepad's inventory equips the item, the worn one takes its place |
 | `0x38` | `0x38` | Place | u8 route, u32 inventory, u32 item, u32 socket, u8 flags, u8 inherent skill, u16 | `0x1421231c0` (+1) |  | 19 bytes. On 1.0 (wire `0x3d`), take a jewel or support onto the empty cursor. Legacy socket clicks and the grid fallback use place. |
 | `0x39` | `0x39` | PickUp | u8 route, u32 inventory, u32 item, u32 socket, u8 inherent skill, u16 | `0x1421230c0` (+1) |  | 18 bytes. On 1.0 (wire `0x3e`), put a held jewel or support into an empty socket. Legacy socket clicks and the grid fallback use pickup. In both layouts, the third byte from the end selects the host's own sockets (`0xff`) or an inherent skill (Echo's Reflection is `0`). |
@@ -234,14 +234,14 @@ code ID because its wire ID already means something else on the older client.
 | `0xdb` | `0xdb` | - | writer: `2 1 4` | `0x142124ce0` |  | Not handled (catalogued, not seen live) |
 | `0xe7` | `0xe7` | RequestStashTab | u8 route, u8 kind, u16 tab | `0x1420fd5b0` | 10 | Handled (wave 47); a Map / Unique sub-stash record's is answered with S→C `0xe8` ("Special stash tabs") |
 | `0xea` | `0xea` | - | writer: `2 1` | `0x140ae0a10` |  | Not handled (catalogued, not seen live) |
-| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Recorded (wave 87; per session, not saved) |
+| `0xec` | `0xec` | StashTabOrder | u8 route, u8 kind, u8 n, n × (u16 tab, u16 position) | `0x142102db0` | 38 | Handled (saved with the account) |
 | `0xed` | `0xed` | RenameStashTab | u8 route, u8 kind, u16 tab, wstr | `0x142103490` | 8 | Handled (wave 57) |
 | `0xee` | `0xee` | ColourStashTab | u8 route, u8 kind, u16 tab, u32 colour | - |  | Handled (wave 57) |
-| `0xef` | `0xef` | - | writer: `2 1 1 2 8 1` | `0x142103890` |  | Not handled (catalogued, not seen live) |
+| `0xef` | `0xef` | StashTabPublic | u8 route, u8 kind, u16 tab, u64 sub-stash, u8 on | `0x142103890` |  | Handled (InstanceStashSettingsPoe2, 1.0.1; not seen live) |
 | `0xf1` | `0xf1` | MoveStashTab | u8 route, u8 kind, u16 tab, u16 folder | `0x142102fb0` | 13 | Handled (stash folders) |
-| `0xf2` | `0xf2` | - | writer: `2 1 1 2` | `0x1402ac600` |  | Not handled (catalogued, not seen live) |
-| `0xf3` | `0xf3` | - | writer: `2 1 1 c141d08330` | `0x142103110` |  | Not handled (catalogued, not seen live) |
-| `0xf4` | `0xf4` | - | writer: `2 1 1 2 1 1 1 c140140ee0 c140152c00 c141046060 c140152c00 c140191210 c141046060 c140152c00 c140140ec0 c14010c060 c142c26cc0` | `0x1402a0750` (+1) |  | Not handled (catalogued, not seen live) |
+| `0xf2` | `0xf2` | StashFolderDelete | u8 route, u8 kind, u16 folder | `0x1402ac600` |  | Handled (InstanceStashSettingsPoe2, 1.0.1; not seen live) |
+| `0xf3` | `0xf3` | StashFolderCreate | u8 route, u8 kind, wstr name, u16 n, n × u16 tab | `0x142103110` |  | Handled (InstanceStashSettingsPoe2, 1.0.1; not seen live) |
+| `0xf4` | `0xf4` | StashTabAffinities | u8 route, u8 kind, u16 tab, u8 n, n × (u8 affinity, u8 on) | `0x1402a0750` (+1) |  | Handled (InstanceStashSettingsPoe2, 1.0.1; seen live 2026-12-25) |
 | `0xf8` | `0xf8` | AtlasTraverse | u8 route, i32 x, i32 y: a node's Location (the Traverse button of the Atlas panel's popup; 1.0 wire `0x106`) | `0x140c07300` (+1) |  | Refused (WORLD-10: read with Game_POE2_ENDGAME=1, a chat line, nothing opened or spent) |
 | `0xf9` | `0xf9` | - | writer: `2 1 1` | `0x1404ef5b0` |  | Not handled (catalogued, not seen live) |
 | `0xfa` | `0xfa` | - | writer: `2 1 4 4` | `0x140642760` |  | Not handled (catalogued, not seen live) |
@@ -679,5 +679,5 @@ fixed then to Inventories 8 / Actor 9). No report followed in the later logs (ab
 - **The Atlas panel (wave 105, WORLD-10).** `0xa0`, `0x18d`, `0x2f0`, `0x303`, `0x35b` and `0x365` are decoded statically
   and not framed. `0xf8` runs a node's map and is refused: the Location it names is no node of the server's Atlas. The
   Locations, the S→C state and what is missing are in PORTING-POE2.md, "The Atlas panel's Locations".
-- **`0xec`** is kept for the session only. Tab lists sent later still give each tab its index as its position. Keeping
-  the order needs a field in the account's stash save.
+- **`0xec`** is saved with the account, as the affinities (`0xf4`) and the public box (`0xef`) are: PORTING-POE2.md, "Stash tab
+  order, affinities and folders".

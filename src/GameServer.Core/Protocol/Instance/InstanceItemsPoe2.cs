@@ -65,6 +65,20 @@ public static class InstanceItemsPoe2
         m.Length == GridPlaceLength && m[0] == 0 && m[1] == GridPlaceId
             ? new(U32(m[3..]) & 0x1FFFFF, U32(m[7..]), U32(m[11..]), false) : null;
 
+    public const ushort SubStashPlaceId = 0x2d;
+    public const int SubStashPlaceLength = 22;
+
+    /// <summary>
+    /// C→S 0x2d: the held item put on a special stash tab's sub-stash, named by its key. The writer's field sizes are
+    /// `2 1 1 2 8 4 4` (docs/poe2-client-messages.md): u8 route, u8 stash kind, u16 BE tab, u64 raw key, u32 BE x and u32
+    /// BE y. Order, sizes and byte order read in 1.0.1 (wire 0x32, builder 0x142508a70, writer 0x142169000); that the last
+    /// two are the cell is taken from PoE1's 0x2b. Not seen live.
+    /// </summary>
+    public static (byte Kind, ushort Tab, ulong Key, uint X, uint Y)? ReadSubStashPlace(ReadOnlySpan<byte> m) =>
+        m.Length == SubStashPlaceLength && m[0] == 0 && m[1] == SubStashPlaceId
+            ? (m[3], System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(m[4..]),
+                System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(m[6..]), U32(m[14..]), U32(m[18..])) : null;
+
     public const ushort UseOnId = 0x8f;
     public const int UseOnLength = 19;
 

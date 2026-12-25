@@ -52,7 +52,8 @@ public sealed partial class InstanceSessionPoe2
         [InstanceAtlasPoe2.TraverseId] = InstanceAtlasPoe2.TraverseLength,
         [InstanceItemsPoe2.GridPickUpId] = InstanceItemsPoe2.GridPickUpLength,
         [InstanceItemsPoe2.GridStackPickUpId] = InstanceItemsPoe2.GridStackPickUpLength,
-        [InstanceItemsPoe2.GridPlaceId] = InstanceItemsPoe2.GridPlaceLength, [InstanceSkillsPoe2.AimId] = InstanceSkillsPoe2.AimLength,
+        [InstanceItemsPoe2.GridPlaceId] = InstanceItemsPoe2.GridPlaceLength, [InstanceItemsPoe2.SubStashPlaceId] = InstanceItemsPoe2.SubStashPlaceLength,
+        [InstanceSkillsPoe2.AimId] = InstanceSkillsPoe2.AimLength,
         [0x173] = 3, [0x17a] = 3, [0x1ac] = 3, [Poe2Travel.CaravanStopId] = Poe2Travel.CaravanStopLength,
         [InstanceHeldPoe2.AimAbsoluteId] = InstanceHeldPoe2.AimAbsoluteLength, [InstanceHeldPoe2.AimObjectId] = InstanceHeldPoe2.AimObjectLength,
         [InstanceHeldPoe2.HeldAimId] = InstanceHeldPoe2.HeldAimLength, [InstanceHeldPoe2.HeldTargetId] = InstanceHeldPoe2.HeldTargetLength,
@@ -140,7 +141,8 @@ public sealed partial class InstanceSessionPoe2
         IEnumerable<SavedStashFolder>? stashFolders = null, Action<IReadOnlyList<SavedStashFolder>>? onStashFolders = null,
         IEnumerable<SavedStashTab>? stashTabs = null, Action<IReadOnlyList<SavedStashTab>, uint?>? onStashTabs = null,
         IReadOnlyList<ChestObjectPoe2>? chests = null, IEnumerable<int>? openedChests = null, Action<IReadOnlyList<int>>? onChests = null,
-        Poe2StashLayouts? stashLayouts = null, IReadOnlyList<Poe2QuestBlocking.Held>? heldBlockers = null)
+        Poe2StashLayouts? stashLayouts = null, IReadOnlyList<Poe2QuestBlocking.Held>? heldBlockers = null,
+        IEnumerable<SavedStashTabSettings>? stashSettings = null, Action<IReadOnlyList<SavedStashTabSettings>>? onStashSettings = null)
     {
         _minionType = minion;
         _minionAt = minionAt;
@@ -177,6 +179,7 @@ public sealed partial class InstanceSessionPoe2
         InitStashTabs(stashTabs, onStashTabs, stashLayouts);
         InitStash(stash, onStashMove);
         InitStashFolders(stashFolders, onStashFolders);
+        InitStashSettings(stashSettings, onStashSettings);
         InitFlasks(startingFlasks);
         InitGems(gems, gemTable, onGems, startingGem, startingUncutGem);
         InitTestUniques();
@@ -441,6 +444,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceItemsPoe2.ReadGridPlace(message) is { } gridPlace)
             return gridPlace.InventoryId == _saleMine?.InventoryId ? [.. PlaceItem(gridPlace), .. Quote()] : PlaceItem(gridPlace);
         if (InWorld && InstanceItemsPoe2.ReadPlace(message) is { } place) return PlaceItem(place);
+        if (InWorld && InstanceItemsPoe2.ReadSubStashPlace(message) is { } subPlace) return PlaceOnSubStash(subPlace);
         if (InWorld && InstanceItemsPoe2.ReadUseOn(message) is { } useOn) return UseItemOn(useOn);
         if (InWorld && InstanceForesightPoe2.Read(message) is { } foresee) return Foresee(foresee);
         if (InWorld && InstanceItemsPoe2.ReadUseTypeOn(message) is { } typeOn) return UseTypeOn(typeOn);
@@ -455,10 +459,10 @@ public sealed partial class InstanceSessionPoe2
         // The microtransaction shop: its balance, owned lists and purchases, and the /points chat command (wave 56).
         if (InWorld && HandleShop(message) is { } shop) return shop;
         if (InWorld && InstanceStashPoe2.ReadRequestTab(message) is { } tabRequest) return RequestStashTab(tabRequest.Kind, tabRequest.Tab);
-        if (InWorld && InstanceStashPoe2.ReadMoveTab(message) is { } moveTab) return MoveStashTab(moveTab.Kind, moveTab.Tab, moveTab.Folder);
+        if (InWorld && InstanceStashPoe2.ReadMoveTab(message) is { } moveTab) return MoveStashTab(moveTab.Kind, moveTab.Tab, moveTab.Folder, now);
         // The tab settings: a premium tab's (or a folder's) name, a premium tab's colour (wave 57).
-        if (InWorld && InstanceStashTabsPoe2.ReadRenameTab(message) is { } rename) return RenameStashTab(rename.Kind, rename.Tab, rename.Name);
-        if (InWorld && InstanceStashTabsPoe2.ReadColourTab(message) is { } colour) return ColourStashTab(colour.Kind, colour.Tab, colour.Colour);
+        if (InWorld && InstanceStashTabsPoe2.ReadRenameTab(message) is { } rename) return RenameStashTab(rename.Kind, rename.Tab, rename.Name, now);
+        if (InWorld && InstanceStashTabsPoe2.ReadColourTab(message) is { } colour) return ColourStashTab(colour.Kind, colour.Tab, colour.Colour, now);
         if (InWorld && InstanceEquipmentPoe2.ReadSwapWeaponSet(message) is byte weaponSet) return SwapWeaponSet(weaponSet);
         // 0x70 names the inventory: a right-click in the main inventory uses the item there (a quest item, wave 50).
         if (InWorld && InstanceFlasksPoe2.ReadUseFlask(message) is { } flask)

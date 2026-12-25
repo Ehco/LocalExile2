@@ -31,6 +31,8 @@ partial class Program
         public IReadOnlyList<SavedItem>? GuildStash { get; init; }
         /// <summary>The character's endgame Atlas (wave 105; null: none saved).</summary>
         public SavedAtlasPoe2? Atlas { get; init; }
+        /// <summary>The account's stash tab settings: order, affinities, public.</summary>
+        public IReadOnlyList<SavedStashTabSettings>? StashSettings { get; init; }
         public Guid? CharacterId { get; init; }
         public string AtlasKey => CharacterId?.ToString("N") ?? Character;
         /// <summary>Auth's number for this load, sent with every inventory save.</summary>
@@ -183,12 +185,10 @@ partial class Program
 
                 var ciphers = keyring.Ciphers(opening.Ticket);
                 var gate = new SemaphoreSlim(1, 1);
-                // The id as the client's build numbers it, encrypted in wire order (the caller holds the gate); the
-                // entry's inventories are one buffer of messages.
+                // The id as the client's build numbers it, encrypted in wire order (the caller holds the gate).
                 byte[] Seal(byte[] message, string? log)
                 {
-                    bool inventories = message.Length > 2 && (message[0] << 8 | message[1]) == InstanceInventoriesPoe2.AddInventoryId;
-                    message = Poe2Ids.ToWire(message, inventories ? InstanceInventoriesPoe2.AddInventoryLength : 0);
+                    message = Poe2Ids.ToWire(message);
                     if (log is not null) Console.WriteLine($"[gateway] {remote} => {log}");
                     ciphers.Send.Process(message);
                     return message;
@@ -311,8 +311,9 @@ partial class Program
                         if (Poe2CheckpointsSaved(area)) _ = SavePoe2Checkpoints(remote, opening.Ticket, area, list);
                     },
                     stash: ticket.Stash, onStashMove: (items, stash) => inventorySaves.Save(items, stash),
-                    stashFolders: ticket.StashFolders, onStashFolders: folders => _ = SavePoe2StashFolders(remote, opening.Ticket, folders),
-                    stashTabs: ticket.StashTabs, onStashTabs: (tabs, points) => _ = SavePoe2StashTabs(remote, opening.Ticket, tabs, points),
+                    stashFolders: ticket.StashFolders, onStashFolders: folders => SavePoe2StashFolders(remote, inventorySaves, folders),
+                    stashTabs: ticket.StashTabs, onStashTabs: (tabs, points) => SavePoe2StashTabs(remote, inventorySaves, tabs, points),
+                    stashSettings: ticket.StashSettings, onStashSettings: settings => SavePoe2StashSettings(remote, inventorySaves, settings),
                     chests: chests, openedChests: Poe2OpenedChests.GetValueOrDefault(Poe2ChestKey(area, instance)),
                     onChests: list =>
                     {
@@ -581,7 +582,7 @@ partial class Program
                 resolved.ShopPoints, resolved.Microtransactions ?? [], resolved.Cosmetics ?? [], resolved.StashTabs ?? [],
                 resolved.MysteryBoxes ?? [], resolved.CharacterSlots, resolved.CharacterSlotBase, resolved.Checkpoints ?? [])
             { Account = resolved.Account, Guild = resolved.Guild, GuildStash = resolved.GuildStash ?? [], Atlas = resolved.Atlas,
-                CharacterId = resolved.CharacterId, Session = resolved.Session };
+                CharacterId = resolved.CharacterId, Session = resolved.Session, StashSettings = resolved.StashSettings ?? [] };
         Console.WriteLine($"[gateway] {remote} ticket 0x{ticket:x8} not resolved ({resolved.Error ?? "unknown area"}); " +
                           "Clearfell Encampment, seed 1, instance 1");
         return new(Poe2FallbackArea, 1, 1, "Exile", CharacterClass.Witch, 1, Poe2VendorStocksKept.Of(null, "Exile"), [], [], []);
@@ -675,21 +676,24 @@ partial class Program
     }
 
     // The account's whole list of stash folders goes to Auth ("set_stash_folders") at each change (wave 53).
-    static async Task SavePoe2StashFolders(string remote, uint ticket, IReadOnlyList<SavedStashFolder> folders)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_stash_folders", Ticket = ticket, StashFolders = [.. folders] });
-        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {folders.Count} stash folders saved"
-            : $"[gateway] {remote} stash folders not saved: {saved.Error ?? "no answer"}");
-    }
+    // These three stash lists wait in the session's line of writes (Poe2InventorySaves.SaveStashList).
+    internal static void SavePoe2StashFolders(string remote, Poe2InventorySaves saves, IReadOnlyList<SavedStashFolder> folders) =>
+        saves.SaveStashList(new ControlRequest { Op = "set_stash_folders", StashFolders = [.. folders] },
+            () => Console.WriteLine($"[gateway] {remote} {folders.Count} stash folders saved"),
+            error => Console.WriteLine($"[gateway] {remote} stash folders not saved: {error}"));
+
+    // The stash tabs' order, affinities and public flags go to Auth ("set_stash_settings") at each change.
+    internal static void SavePoe2StashSettings(string remote, Poe2InventorySaves saves, IReadOnlyList<SavedStashTabSettings> settings) =>
+        saves.SaveStashList(new ControlRequest { Op = "set_stash_settings", StashSettings = [.. settings] },
+            () => Console.WriteLine($"[gateway] {remote} settings of {settings.Count} stash tabs saved"),
+            error => Console.WriteLine($"[gateway] {remote} stash tab settings not saved: {error}"));
 
     // The stash tabs bought in the shop go to Auth ("set_stash_tabs") at each change, with the points a purchase left
     // (one write: the tabs and their price; wave 57).
-    static async Task SavePoe2StashTabs(string remote, uint ticket, IReadOnlyList<SavedStashTab> tabs, uint? points)
-    {
-        var saved = await InstanceControl.CallAsync(new ControlRequest { Op = "set_stash_tabs", Ticket = ticket, StashTabs = [.. tabs], StashTabPoints = points });
-        Console.WriteLine(saved.Ok ? $"[gateway] {remote} {tabs.Count} bought stash tabs saved" + (points is { } p ? $", shop points {p}" : "")
-            : $"[gateway] {remote} bought stash tabs not saved: {saved.Error ?? "no answer"}");
-    }
+    internal static void SavePoe2StashTabs(string remote, Poe2InventorySaves saves, IReadOnlyList<SavedStashTab> tabs, uint? points) =>
+        saves.SaveStashList(new ControlRequest { Op = "set_stash_tabs", StashTabs = [.. tabs], StashTabPoints = points },
+            () => Console.WriteLine($"[gateway] {remote} {tabs.Count} bought stash tabs saved" + (points is { } p ? $", shop points {p}" : "")),
+            error => Console.WriteLine($"[gateway] {remote} bought stash tabs not saved: {error}"));
 
     // The stash tab types (data/poe2/stash-layouts.json, scripts/re/poe2/stash_layouts.py): the shop's tabs
     // (ShopItemToStashId), the sizes, the slotted tabs' slots, what the special tabs hold. Without the shop list (no file,
@@ -701,6 +705,11 @@ partial class Program
         // CurrencyTab_StackSize stacks with their split on the way out (Game_POE2_TAB_STACKS=0: the item's own size).
         layouts.SubStashesOn = Environment.GetEnvironmentVariable("Game_POE2_STASH_SUBSTASHES") != "0";
         layouts.TabStacksOn = Environment.GetEnvironmentVariable("Game_POE2_TAB_STACKS") != "0";
+        // One of every special tab ("1") or of those named ("Currency,Essence") for each account that enters, saved with it
+        // as if bought (off by default).
+        layouts.GivenTabs = Poe2StashLayouts.ParseGivenTabs(Environment.GetEnvironmentVariable("Game_POE2_ALL_STASH_TABS"), out var unknownTabs);
+        if (unknownTabs.Count > 0)
+            Console.WriteLine($"[gateway] Game_POE2_ALL_STASH_TABS: no special stash tab is called {string.Join(", ", unknownTabs)}");
         if (layouts.ShopTabs.Count > 0 && (layouts.MapTiers.Count == 0 || layouts.UniqueTypes.Count == 0))
             Console.WriteLine($"[gateway] {Poe2StashLayouts.DefaultPath}: no map tiers or unique categories (written before the " +
                 "sub-stashes): Map and Unique tabs take nothing and slots keep the items' own stacks; run python scripts/re/poe2/stash_layouts.py");
@@ -1222,7 +1231,7 @@ partial class Program
     {
         InstanceProtocolPoe2.LocalPlayerId => "0x24 local player",
         InstanceProtocolPoe2.CreateObjectId => $"0x2f7 object 0x{message[2] << 24 | message[3] << 16 | message[4] << 8 | message[5]:x} ({message.Length} B)",
-        InstanceInventoriesPoe2.AddInventoryId => $"0xdf × {message.Length / InstanceInventoriesPoe2.AddInventoryLength} inventories",
+        InstanceInventoriesPoe2.AddInventoryId => $"0xdf × {InstanceInventoriesPoe2.CountAddInventories(message)} inventories",
         InstanceProtocolPoe2.EnterAreaId => "0x23 enter area",
         InstanceProtocolPoe2.ChangeAreaId => $"0x2f1 change area to 0x{message[3] << 8 | message[4]:x4}",
         InstanceProtocolPoe2.FrameLengthId => $"0x2f5 frame length {message[2]} ms, then 0x2f4 every frame",

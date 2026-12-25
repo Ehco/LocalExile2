@@ -90,7 +90,7 @@ public class LocalSessionPoe2Tests
                 : [0x24, 0x2fa, 0xdf, 0xde, 0x23, 0x2f8, 0x66, 0x3a, 0x2db];
             Assert.Equal(expected, entry.Select(m => (int)Id(ids.ToWire(m))));
             const int width = InstanceInventoriesPoe2.AddInventoryLength;
-            var grids = ids.ToWire(entry[2], width);
+            var grids = ids.ToWire(entry[2]);
             Assert.Equal(((Poe2Build.Is101 ? 138 : current ? 134 : 121) + 4) * width, grids.Length);
             for (int i = 0; i < grids.Length; i += width)
                 Assert.Equal(expected[2], (int)BinaryPrimitives.ReadUInt16BigEndian(grids.AsSpan(i)));

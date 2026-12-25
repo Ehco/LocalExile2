@@ -4,7 +4,8 @@ stash tab type, which shop item adds which type, the special tabs' slots and wha
     python scripts/re/poe2/stash_layouts.py [output path]
 
 StashType: one row per tab type (the tab record's u8 type); columns 3 and 4 are its inventory's width and height as PoE1's
-(Normal and Premium 12 x 12, Quad 24 x 24; the special tabs count slots: Currency 53 x 4).
+(Normal and Premium 12 x 12, Quad 24 x 24; the special tabs count slots: Currency 53 x 4), column 5 its InventoryType row
+("inventory": Currency 18, Unique 24, Map 23, Fragment 22 ...; 76, no type, for the general tabs, is left out, and the Merchant's 64).
 
 ShopItemToStashId: the shop's catalogue id of a stash tab item -> its StashType row (PremiumStashTab 1, CurrencyTab 3,
 MapTab 5 ...; the guild's tabs too). "StashTab" (the Extra Stash Tab, a normal tab) and "RelicTab" have no row on build
@@ -32,16 +33,22 @@ sub-stashes, each a tab record with a u64 key and an inventory of its own.
   (the art: IsAlternateArt rows share a word). Proof: per category the cells never overlap and lie in StashType's
   146 x 4 (checked below, the script stops otherwise).
 
+- Fragment, Breach and Relic tabs: pages of 12 x 8, six per group. The client's key function (0x142b6e220 on 1.0.1) turns
+  an item into kind | group << 4 | page << 56: by its base's Id hash (tablets, wombgifts, relics), by its item class (the
+  trial keys) and by its rarity (a unique tablet or relic has a group of its own). SUB_STASHES lists them in its order;
+  the script stops when a base it names is gone.
+
 Stack limits: CurrencyItems.CurrencyTab_StackSize (> 0) is a base's stack in a slotted tab's slot ("tabStacks"); a base
 without one keeps its CurrencyItems.StackSize there (item-types.json maxStack).
 
-{"types": [{"row", "id", "width", "height"}], "shop": [{"id", "type"}],
+{"types": [{"row", "id", "width", "height", "inventory"}], "shop": [{"id", "type"}],
  "slots": {"<type row>": [{"x", "y", "id", "item": BaseItemTypes Id or null, "width", "height"}]},
  "holds": {"<type row>": [BaseItemTypes Id ...]},
  "tabStacks": {BaseItemTypes Id: CurrencyTab_StackSize},
  "mapTiers": [{"tier", "text", "itemClass": ItemClasses Id}], "waystones": {BaseItemTypes Id: tier},
  "uniqueTypes": [{"row", "id", "name", "width", "height", "disabled"}],
- "uniqueSlots": [{"word", "visual", "type", "x", "y", "width", "height", "alternate"}]}
+ "uniqueSlots": [{"word", "visual", "type", "x", "y", "width", "height", "alternate"}],
+ "subStashes": {"<type row>": [{"kind", "group", "name", "items": [BaseItemTypes Id ...], "unique": only when true}]}}
 Files come from the Steam bundles through scripts/re/poe2/steamdump and are cached in Tools/re/out/poe2.
 """
 import json
@@ -70,6 +77,56 @@ LAYOUTS = [
     ("BreachStash", "BreachStashTabLayout", "BaseItemType", "_5", "_6", "_7", "_8"),
 ]
 
+# No InventoryType: StashType column 5 of the general tabs and the folder. The Merchant's tabs name 64; theirs is left out
+# too, as the tab works live with the general one and 64 is not tried.
+NO_INVENTORY, TRADE_INVENTORY = 76, 64
+
+# The page groups of the Fragment, Breach and Relic tabs: (kind, group, name, bases or an item class, unique). A base is
+# its Id's end under the tab's folder.
+TABLET, FRUIT, RELICS = "Metadata/Items/TowerAugment/", "Metadata/Items/Brequel/", "Metadata/Items/Relics/"
+SUB_STASHES = {
+    "FragmentStash": [
+        (1, 0, "Tablets", [TABLET + "GenericAugment"], False),
+        (1, 1, "Boss Tablets", [TABLET + "MapBossAugment"], False),
+        (1, 2, "Unique Tablets", [], True),
+        (1, 3, "Breach Tablets", [TABLET + "BreachAugment"], False),
+        (1, 4, "Expedition Tablets", [TABLET + "ExpeditionAugment"], False),
+        (1, 5, "Delirium Tablets", [TABLET + "DeliriumAugment"], False),
+        (1, 6, "Ritual Tablets", [TABLET + "RitualAugment"], False),
+        (1, 7, "Abyss Tablets", [TABLET + "AbyssAugment"], False),
+        (1, 8, "Incursion Tablets", [TABLET + "IncursionAugment"], False),
+        (2, 0, "Trial of the Sekhemas", "ItemisedSanctum", False),
+        (2, 1, "Trial of Chaos", "UltimatumKey", False),
+    ],
+    "BreachStash": [(1, i, name, [FRUIT + "Fruit" + name], False)
+                    for i, name in enumerate(["Currency", "Amulet", "Belt", "Ring", "Breachstone"])],
+    "RelicStash": [(1, i, size, [RELICS + "SanctumRelic" + size], False)
+                   for i, size in enumerate(["1x2", "1x3", "1x4", "2x1", "2x2", "3x1", "4x1"])]
+                  + [(1, 7, "Unique", [], True)],
+}
+
+
+def sub_stashes(bases, classes, by_name, holds, slots):
+    """The page groups by StashType row, each base in the data; an item class gives the bases the tab holds of it."""
+    ids = {b["Id"]: b for b in bases}
+    out = {}
+    for type_id, groups in SUB_STASHES.items():
+        t = str(by_name[type_id])
+        slotted = {s["item"] for s in slots.get(t, [])}
+        out[t] = []
+        for kind, group, name, items, unique in groups:
+            if isinstance(items, str):
+                items = sorted(i for i in holds.get(t, ()) if classes[ids[i]["ItemClass"]]["Id"] == items)
+                if not items:
+                    raise SystemExit(f"{type_id} {name}: no base of its item class")
+            for i in items:
+                if i not in ids:
+                    raise SystemExit(f"{type_id} {name}: no base {i}")
+                if i in slotted:
+                    raise SystemExit(f"{type_id} {name}: {i} has a slot of its own")
+            out[t].append({"kind": kind, "group": group, "name": name, "items": items, **({"unique": True} if unique else {})})
+    return out
+
 
 def slots_of(table, item_col, x_col, y_col, w_col, h_col, bases, width, height):
     out, taken = [], set()
@@ -93,7 +150,8 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else OUT
     stash_types = dat.table("StashType")
     by_name = {r["Id"]: r["_row"] for r in stash_types}
-    types = [{"row": r["_row"], "id": r["Id"], "width": r["_3"], "height": r["_4"]} for r in stash_types]
+    types = [{"row": r["_row"], "id": r["Id"], "width": r["_3"], "height": r["_4"],
+              **({"inventory": r["_5"]} if r["_5"] is not None and r["_5"] not in (NO_INVENTORY, TRADE_INVENTORY) else {})} for r in stash_types]
     bases = dat.table("BaseItemTypes")
 
     shop = [{"id": r["Id2"], "type": r["StashId"]} for r in dat.table("ShopItemToStashId")]
@@ -128,6 +186,8 @@ def main():
                     holds.setdefault(str(t), set()).add(b["Id"])
     for t, layout in slots.items():
         holds.setdefault(t, set()).update(s["item"] for s in layout if s["item"])
+
+    subs = sub_stashes(bases, classes, by_name, holds, slots)
 
     # Stack limits in a slotted tab: CurrencyItems.CurrencyTab_StackSize, where the row has one.
     tab_stacks = {bases[r["BaseItemType"]]["Id"]: r["CurrencyTab_StackSize"] for r in dat.table("CurrencyItems")
@@ -182,11 +242,14 @@ def main():
         f.write('"mapTiers": [\n' + ",\n".join(" " + json.dumps(t, separators=(",", ":")) for t in map_tiers) + "\n],\n")
         f.write('"waystones": ' + json.dumps(dict(sorted(waystones.items())), separators=(",", ":")) + ",\n")
         f.write('"uniqueTypes": [\n' + ",\n".join(" " + json.dumps(t, separators=(",", ":")) for t in unique_types) + "\n],\n")
-        f.write('"uniqueSlots": [\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in unique_slots) + "\n]}\n")
+        f.write('"uniqueSlots": [\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in unique_slots) + "\n],\n")
+        f.write('"subStashes": {\n' + ",\n".join(
+            f' "{t}": [\n' + ",\n".join("  " + json.dumps(g, separators=(",", ":")) for g in groups) + "\n ]"
+            for t, groups in subs.items()) + "\n}}\n")
     print(f"{len(types)} stash types, {len(shop)} shop tabs, slots for {len(slots)} types "
           f"({sum(len(s) for s in slots.values())} in all), holds for {len(holds)} types, {len(tab_stacks)} tab stacks, "
           f"{len(map_tiers)} map tiers ({len(waystones)} waystones), {len(unique_types)} unique categories "
-          f"({len(unique_slots)} uniques) -> {out}", file=sys.stderr)
+          f"({len(unique_slots)} uniques), {sum(len(g) for g in subs.values())} page groups -> {out}", file=sys.stderr)
 
 
 if __name__ == "__main__":

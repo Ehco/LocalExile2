@@ -202,6 +202,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                     Stash = [.. (character is { } holder ? accounts!.GetAccount(holder.AccountId)?.Poe2Stash : null) ?? []],
                     StashFolders = [.. (character is { } folderHolder ? accounts!.GetAccount(folderHolder.AccountId)?.Poe2StashFolders : null) ?? []],
                     StashTabs = [.. shopOwner?.Poe2StashTabs ?? []],
+                    StashSettings = [.. shopOwner?.Poe2StashSettings ?? []],
                     ShopPoints = shopOwner?.Poe2ShopPoints ?? 0,
                     Microtransactions = [.. shopOwner?.Poe2Microtransactions ?? []],
                     Cosmetics = [.. character?.Poe2Cosmetics ?? []],
@@ -291,6 +292,14 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 Console.WriteLine($"[auth] {info.Character}: {(req.StashTabs ?? []).Count} bought stash tabs" +
                     (req.StashTabPoints is { } paid ? $", shop points {paid}" : ""));
                 return new ControlResponse { Ok = true, Character = info.Character, ShopPoints = r.Value!.Poe2ShopPoints };
+            }
+            case "set_stash_settings":
+            {
+                if (accounts is null) return new ControlResponse { Ok = false, Error = "no account store" };
+                var r = accounts.SetStashSettings(info.Character, req.StashSettings ?? []);
+                if (!r.Ok) return new ControlResponse { Ok = false, Error = r.Error.ToString() };
+                Console.WriteLine($"[auth] {info.Character}: settings of {(req.StashSettings ?? []).Count} stash tabs");
+                return new ControlResponse { Ok = true, Character = info.Character };
             }
             case "set_shop":
             {

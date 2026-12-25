@@ -38,7 +38,15 @@ public static class InstanceStashTabsPoe2
     public static InstanceInventoriesPoe2.Slot Slot(Poe2StashLayouts layouts, byte type)
     {
         var (w, h) = Size(layouts, type);
-        return new(InstanceStashPoe2.TabRow, InstanceStashPoe2.TabKind, w, h, false, false);
+        return new(InstanceStashPoe2.TabRow, layouts.Inventory(type), w, h, false, false);
+    }
+
+    /// <summary>The slot of a tab type's sub-stashes: the tab's InventoryType (PoE1, live: with the general one the client
+    /// refuses a drop on a page and hides the stack counts), at the sub-stash's own size.</summary>
+    public static InstanceInventoriesPoe2.Slot SubStashSlot(Poe2StashLayouts layouts, byte type)
+    {
+        var (w, h) = layouts.SubStashSize(type);
+        return new(InstanceStashPoe2.TabRow, layouts.Inventory(type), w, h, false, false);
     }
 
     /// <summary>Whether the tab settings may rename and recolour a tab of this type: every bought type but the normal one
@@ -48,7 +56,8 @@ public static class InstanceStashTabsPoe2
     /// <summary>The name a new tab gets: its number for a normal or premium tab (as the free tabs "1" to "4"), else its
     /// StashType Id without "Stash" ("Currency", "Quad", "Essence" ...). The real game's names are not known.</summary>
     public static string DefaultName(Poe2StashLayouts layouts, byte type, int index) =>
-        type is NormalStash or PremiumStash || layouts.Type(type) is not { Id: { Length: > 0 } id }
+        type == SocketableStash ? "Augment"   // its page's name in the game; the row's Id is the old one
+        : type is NormalStash or PremiumStash || layouts.Type(type) is not { Id: { Length: > 0 } id }
             ? type switch { CurrencyStash => "Currency", QuadStash => "Quad", _ => $"{index + 1}" }
             : id.EndsWith("Stash", StringComparison.Ordinal) && id.Length > 5 ? id[..^5] : id;
 
@@ -58,10 +67,13 @@ public static class InstanceStashTabsPoe2
     /// <summary>The tab record of bought tab <paramref name="saved"/> at <paramref name="index"/> of its list, stored at
     /// <paramref name="storage"/> (its inventory 0x800 + storage; <see cref="InstanceStashPoe2.ListedTabs"/>): loaded, as
     /// the free ones, its colour u32 (C→S 0xee) as the record's second u32 (+0x2c), which the client keeps it in.</summary>
-    public static InstanceStash.Tab Record(int index, int storage, SavedStashTab saved, ushort parent) =>
+    /// <param name="position">Its place among the tab buttons (+0x38; null: its index).</param>
+    /// <param name="settings">Its affinities (+0x3f) and public flag, or null for none.</param>
+    public static InstanceStash.Tab Record(int index, int storage, SavedStashTab saved, ushort parent, ushort? position = null,
+        SavedStashTabSettings? settings = null) =>
         new((ushort)index, saved.Name, InstanceStashPoe2.TabInventoryId(storage), saved.Type, R, G, B,
-            Flags: IsPremium(saved.Type) ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None,
-            Position: (ushort)index, Parent: parent, Loaded: true, U2c: saved.Colour);
+            Flags: (IsPremium(saved.Type) ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None) | InstanceStashSettingsPoe2.FlagsOf(settings),
+            Position: position ?? (ushort)index, Parent: parent, Affinities: settings?.Affinities ?? 0, Loaded: true, U2c: saved.Colour);
 
     public const ushort RenameTabId = 0xed, ColourTabId = 0xee;
 

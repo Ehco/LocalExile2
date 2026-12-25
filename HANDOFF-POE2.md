@@ -41,6 +41,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_STUN_BAR` | off | `1` sends the build-up bytes of `0x1cd` and runs the client-aligned stun, freeze and electrocute bars | 92 |
 | `Game_POE2_PLAYER_AILMENTS` | off | `1` splits monster hits on the player by type and applies chill, freeze, shock, ignite, poison and bleed | 92 |
 | `Game_POE2_MTX_DRAW` | off | `1` draws worn cosmetics (skins, effects, attachments, pets, stats); set it for the Gateway and Auth | 94 |
+| `Game_POE2_ALL_STASH_TABS` | off | `1` gives an account that enters one tab of each of the 14 special types it has none of (saved as if bought, points untouched); a list of names (`Currency,Essence`) only those | Fragment, Breach and Relic pages |
 | `Game_POE2_CHARMS` | off | `1` lets charms trigger (kill charges for charms come either way) | 95 |
 | `Game_POE2_FLASK_BUFF` | off | `1` also sends the `flask_effect_life` / `flask_effect_mana` buff on a flask use | 95 |
 | `Game_POE2_TOWN_REFILL` | off | `1` keeps life, mana, energy shield and the flasks full in a town every tick (the behaviour before the healing well); off, the well does it (ClientStrings 7528, 888, 889) | healing well |

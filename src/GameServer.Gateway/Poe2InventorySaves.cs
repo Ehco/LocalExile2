@@ -66,8 +66,16 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
         lock (_gate) _tail = WriteAfter(_tail, request, notSaved);
     }
 
+    // The stash's folders, bought tabs and tab settings (each write a whole list) wait in the same line too: a drag or a
+    // confirmed settings window makes several at once, of which the last must be stored, and the next area loads them.
+    // Only reported, as the weapon set is.
+    public void SaveStashList(ControlRequest request, Action saved, Action<string> notSaved)
+    {
+        lock (_gate) _tail = WriteAfter(_tail, request with { Ticket = ticket }, notSaved, saved);
+    }
+
     // With notSaved, a failure goes there and the writes behind it go on.
-    async Task<bool> WriteAfter(Task<bool> previous, ControlRequest request, Action<string>? notSaved = null)
+    async Task<bool> WriteAfter(Task<bool> previous, ControlRequest request, Action<string>? notSaved = null, Action? saved = null)
     {
         // A later inventory-only snapshot may depend on an earlier transfer into or out of the stash.
         // Stop this session on the first uncertain write instead of committing partial state.
@@ -77,7 +85,11 @@ internal sealed class Poe2InventorySaves(uint ticket, Func<ControlRequest, Cance
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var reply = await send(request, timeout.Token).ConfigureAwait(false);
-            if (reply.Ok) return true;
+            if (reply.Ok)
+            {
+                saved?.Invoke();
+                return true;
+            }
             error = reply.Error ?? "no answer";
         }
         catch (Exception e) { error = e.GetType().Name; }

@@ -26,7 +26,8 @@ public static class InstanceStash
         Bit0 = 0x01,
         /// <summary>A premium tab: the tab settings can rename and recolour it.</summary>
         Premium = 0x02,
-        /// <summary>→ panel tab +0x38 bit 6 (remove-only in the real game, not checked).</summary>
+        /// <summary>→ panel tab +0x38 bit 6. On PoE2 the settings window's "public" box: C→S 0xef sets and clears it (1.0.1
+        /// builder 0x1424ebb00; that it is the public one is inferred from the window's label).</summary>
         Bit3 = 0x08,
         /// <summary>A u8 (+0x3c) follows the record.</summary>
         HasByte = 0x10,

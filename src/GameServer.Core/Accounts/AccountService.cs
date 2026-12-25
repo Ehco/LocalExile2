@@ -329,6 +329,20 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         }
     }
 
+    /// <summary>Replaces the stash tabs' order, affinities and public flags of a PoE2 character's account. The tabs and
+    /// their items are left as they are.</summary>
+    public Result<Account> SetStashSettings(string characterName, IReadOnlyList<SavedStashTabSettings> settings)
+    {
+        lock (_gate)
+        {
+            var c = store.FindCharacter(characterName);
+            if (c is null || store.GetAccount(c.AccountId) is not { } account) return Result<Account>.Fail(AuthError.NotFound);
+            var u = account with { Poe2StashSettings = [.. settings] };
+            store.UpdateAccount(u);
+            return Result<Account>.Success(u);
+        }
+    }
+
     /// <summary>Replaces the bought stash tabs of a PoE2 character's account (wave 57), with its shop points when
     /// <paramref name="points"/> is given (a purchase: the tabs and what they cost are saved in one write).</summary>
     public Result<Account> SetStashTabs(string characterName, IReadOnlyList<SavedStashTab> tabs, uint? points)

@@ -3,8 +3,8 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// The client messages wave 87 decoded from the live logs (PORTING-POE2.md, wave 87; <see cref="Poe2ClientMessages"/>):
 /// the re-aim of a held action onto an object (0x1aa) or a world cell (0x1a9), the client's error reports (0x31e), Exit
-/// to Character Selection (0x173), the "sprint continues with move input" option (0x2e8), the stash tabs' order (0xec);
-/// the rest of them are framed and dropped on purpose.
+/// to Character Selection (0x173), the "sprint continues with move input" option (0x2e8), the stash tabs' order (0xec,
+/// InstanceSessionPoe2.StashSettings.cs); the rest of them are framed and dropped on purpose.
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -34,7 +34,8 @@ public sealed partial class InstanceSessionPoe2
     private readonly Dictionary<ushort, ushort> _stashTabPositions = [];
 
     /// <summary>The personal stash tabs' positions the client set (C→S 0xec: tab index → position), in this session.
-    /// The client applies them to its own records before sending, so nothing is answered.</summary>
+    /// The client applies them to its own records before sending, so nothing is answered. What the account keeps is in
+    /// <see cref="StashTabSettings"/>.</summary>
     public IReadOnlyDictionary<ushort, ushort> StashTabPositions { get { lock (_lock) return new Dictionary<ushort, ushort>(_stashTabPositions); } }
 
     // The wave 87 messages: the answer (often none), or null for a message that is not one of them.
@@ -57,11 +58,7 @@ public sealed partial class InstanceSessionPoe2
             _sprintContinuesWithMove = sprintWithMove;
             return [];
         }
-        if (Poe2ClientMessages.ReadStashTabOrder(message) is { Kind: InstanceStash.Personal } order)
-        {
-            foreach (var (tab, position) in order.Order) _stashTabPositions[tab] = position;
-            return [];
-        }
+        if (HandleStashSettings(message, now) is { } stashSettings) return stashSettings;
         // The held item dropped (0x2b) or destroyed (/destroy, 0x17): InstanceSessionPoe2.Drop.cs.
         if (HandleDrop(message, now) is { } dropped) return dropped;
         // The others this wave frames (chat channel joins, the input mode, target lock, the tutorial panel, settings, the
