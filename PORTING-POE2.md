@@ -10764,7 +10764,7 @@ which component calls it was not traced.
   **1.0 builds it** (no bytes, but an index; component list read from the live client: StateMachine 12, Preload 13,
   Transitionable 14 on the Devourer), so every component after it moves up by one. ControlZone is built and reads
   nothing (wave 27). With the switch on, `MonsterObjectPoe2` accepts both; 69 of the 78 boss types outside the maps can then be
-  written; blocked: the Crowbell (SectorEvents), Doryani in the past and Jamanra the Risen King (NPC, InteractionAction),
+  written; blocked: the Crowbell (SectorEvents; accepted since, it reads nothing), Doryani in the past and Jamanra the Risen King (NPC, InteractionAction),
   the Mastodon (Brackets), the Bodach and Yama (MinimapIcon), Diamora (TriggerableBlockage), the two Viper Napuatzi (a shared
   timer).
 
@@ -11011,7 +11011,7 @@ form's bar off, its hiding states set, untargetable and idle for good, and the n
 warp and teleport, Asinia's body swap teleport (played as a melee), the Devourer's burrow (no untargetable time under
 ground), the Brambleghast's orb (a straight shot), lingering ground effects (wave 81), the
 Eternal Knights of the graves, the Executioner's reinforcements by script (a summon here), the Count's intro action
-(`CTS1BossFightStart` is not among his effects). The Crowbell's type is not creatable yet (SectorEvents, wave 75).
+(`CTS1BossFightStart` is not among his effects). The Crowbell's type was not creatable then (SectorEvents); it is now.
 The Mud Burrow (G1_3), the Grim Tangle (G1_6), the Cemetery (G1_7), the Mausoleum and the Tomb (G1_8, G1_9), the
 Hunting Grounds (G1_11), Freythorn (G1_12) and Ogham Village (G1_13_2) are not generated yet (wave 65): their scripts
 are ready for when they are.
