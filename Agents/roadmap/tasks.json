@@ -623,6 +623,205 @@
     "proof": "PoE2 1.0 · InAreaLiftPoe2Tests passed, and the ride down was played on client build 27491293 (seed 1), also with clicks on the way and in the lift. The client hides the way back from a lone player in the arena (PORTING-POE2.md, wave 86)."
   },
   {
+    "id": "WORLD-13",
+    "title": "Resolve saved checkpoint order after one marker disappears",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in CheckpointTravelPoe2Tests.Walking_by_an_older_lit_checkpoint_makes_it_current_and_saves_the_order.",
+    "task": "Reload a lit sequence after omitting its most recent marker from the available objects. Keep two earlier markers.",
+    "verify": "Record the selected revive point, displayed destinations and rewritten order. Check that a missing marker never redirects to an unrelated object.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "tests/GameServer.Core.Tests/CheckpointTravelPoe2Tests.cs"
+    ],
+    "test": "CheckpointTravelPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-14",
+    "title": "Distinguish waypoint zero from the first lit checkpoint",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in CheckpointTravelPoe2Tests.A_pick_of_number_0_travels_to_the_activated_waypoint.",
+    "task": "Travel to the activated waypoint from a lit checkpoint, then request the first numbered checkpoint in the same area.",
+    "verify": "Check both landing cells and destination numbers. Repeat without waypoint activation and verify that zero cannot alias a checkpoint.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "tests/GameServer.Core.Tests/CheckpointTravelPoe2Tests.cs"
+    ],
+    "test": "CheckpointTravelPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-15",
+    "title": "Restore independent revive points in two areas",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in CheckpointsPoe2Tests.A_later_checkpoint_walked_by_becomes_the_revive_point.",
+    "task": "Light the same checkpoint numbers in two areas in different orders, return to the first and resurrect.",
+    "verify": "Verify that each area restores its own last valid marker after a second visit and after reload.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "tests/GameServer.Core.Tests/CheckpointsPoe2Tests.cs"
+    ],
+    "test": "CheckpointsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-13"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-16",
+    "title": "Start another lift ride after checkpoint interruption",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in InAreaLiftPoe2Tests.Travelling_to_a_checkpoint_ends_the_ride.",
+    "task": "Interrupt a ride by travelling to a checkpoint and start a second valid ride before the original arrival time.",
+    "verify": "Cross the first deadline and verify a single final landing at the second destination. Check that movement unlocks once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Lifts.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "tests/GameServer.Core.Tests/InAreaLiftPoe2Tests.cs"
+    ],
+    "test": "InAreaLiftPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-12"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-17",
+    "title": "Resolve two exits reached during one movement update",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in AreaTransitionPoe2Tests.Walking_into_an_exit_changes_area_once_and_waits_for_the_client.",
+    "task": "Place adjacent exits within one long movement step. Reverse their object order and compare with a sequence of shorter steps.",
+    "verify": "Report which crossing determines the destination and count area changes. Require at most one transfer per accepted exit.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.InArea.cs",
+      "tests/GameServer.Core.Tests/AreaTransitionPoe2Tests.cs"
+    ],
+    "test": "AreaTransitionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-18",
+    "title": "Separate return gate arming from a blocked move",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in AreaTransitionPoe2Tests.A_deliberate_first_walk_after_waiting_can_use_the_nearby_return_exit.",
+    "task": "Wait beside a return gate, issue a direction into blocked terrain and then deliberately walk through the gate.",
+    "verify": "Trace accepted displacement and gate arming. Compare with a stationary control and ensure one deliberate crossing still works.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.InArea.cs",
+      "tests/GameServer.Core.Tests/AreaTransitionPoe2Tests.cs"
+    ],
+    "test": "AreaTransitionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-19",
+    "title": "Use the last portal scroll through competing inputs",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in TownPortalPoe2Tests.A_portal_scroll_used_from_the_inventory_is_spent_and_opens_the_portal.",
+    "task": "Enable scroll cost, use the HUD and inventory routes in the same cast window and reverse their order.",
+    "verify": "Reconcile the stack and active portal. One scroll can pay for at most one cast and a refused input must not replace its portal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.TownPortal.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/TownPortalPoe2Tests.cs"
+    ],
+    "test": "TownPortalPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-20",
+    "title": "Trace death between portal payment and cast contact",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in TownPortalPoe2Tests.Presses_during_the_cast_are_ignored_until_its_lock_ends.",
+    "task": "Kill the caster between scroll use and portal creation, then revive and try again.",
+    "verify": "Record inventory snapshots, portal registration and outstanding cast state. Establish when payment becomes final and check for late duplicate portals.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.TownPortal.cs",
+      "tests/GameServer.Core.Tests/TownPortalPoe2Tests.cs"
+    ],
+    "test": "TownPortalPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-19"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-21",
+    "title": "Repeat a caravan stop selection during departure",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in LaterActsPoe2Tests.A_stop_sets_its_quest_flag_and_needs_the_caravan_town_and_the_switch.",
+    "task": "Send the selected stop twice and then a different stop before the first area handoff finishes.",
+    "verify": "Match the saved stop flags to the accepted trip and verify that a second pending transfer cannot overwrite its destination.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "src/GameServer.Core/World/Poe2Travel.cs",
+      "tests/GameServer.Core.Tests/LaterActsPoe2Tests.cs"
+    ],
+    "test": "LaterActsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-06"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-22",
+    "title": "Compare blocked waypoint landings with different approach directions",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in InstanceWaypointsPoe2Tests.A_waypoint_arrival_is_a_walkable_cell_near_the_areas_waypoint.",
+    "task": "Surround a waypoint with blocked cells except for an offset reachable pocket. Repeat arrival from different entry directions.",
+    "verify": "Record chosen cells and walkability. Compare with the fallback when no nearby cell is usable and document the search boundary.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "src/GameServer.Core/World/Poe2Areas.cs",
+      "tests/GameServer.Core.Tests/InstanceWaypointsPoe2Tests.cs"
+    ],
+    "test": "InstanceWaypointsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "QUEST-01",
     "title": "Start fresh characters before the Miller fight",
     "priority": "P0",
@@ -1900,6 +2099,472 @@
     "proof": ""
   },
   {
+    "id": "ATLAS-07",
+    "title": "Merge overlapping Atlas completion lists in either order",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "task": "Reconcile partially overlapping lists on the same seed twice, reversing their order in a second state.",
+    "verify": "Compare completed, visible and runnable nodes with the union. Each completed node must disappear from the runnable list once.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-08",
+    "title": "Reject a changed Atlas seed without partial updates",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "task": "Mix valid node IDs with repeated and unknown IDs in a snapshot from another seed. Follow it with a matching snapshot.",
+    "verify": "Verify rejection leaves the original state unchanged. The matching snapshot may add only known nodes and must preserve the hub.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-07"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-09",
+    "title": "Keep waystone reward modifiers local to the active run",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "task": "Run a modified waystone followed by an unmodified one on a different node using a fixed reward roll.",
+    "verify": "Compare the second run with a fresh unmodified control. Verify reward modifiers and area level come from the current stone.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-10",
+    "title": "Complete mixed objectives in opposite kill orders",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "task": "Kill the unique objective first and the rare objective last, then reverse the order on another run. Leave a normal monster alive.",
+    "verify": "Check objective counters after each kill and a single completion save when the final required monster dies.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-09"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-11",
+    "title": "Check a stale return portal after the last use",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.Clicking_the_hub_return_uses_a_portal_only_for_the_current_map_and_instance.",
+    "task": "Keep the old return interaction across exhaustion of a map’s portal budget and open a replacement run.",
+    "verify": "Replaying the former interaction must leave the new run’s portal count and instance intact. Verify a current portal still works.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-12",
+    "title": "Audit reachability of outer Atlas islands",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "task": "Generate layouts at several fixed seeds and ring sizes. Traverse links from the hub and compare visited IDs with all retained cells.",
+    "verify": "Report isolated components and the first seed exhibiting one, or the tested range without one. Distinguish missing cells from unreachable retained nodes.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-13",
+    "title": "Check Atlas coordinates at the zero and one ring limits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "task": "Generate zero-ring and one-ring layouts with valid weighted maps and several biomes.",
+    "verify": "Check the hub-only state has no runnable nodes. With one ring, require six distinct adjacent cells and no duplicate link at the closing edge.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-14",
+    "title": "Resolve equal-distance biome seeds across cultures",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "task": "Find a tied biome assignment in a synthetic seeded layout. Generate it under two cultures in isolated test scopes using biome names with different collation.",
+    "verify": "Compare node IDs, biomes and map areas and identify the tie breaker. Restore the original culture after each run.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-15",
+    "title": "Trace cached layouts across changes to map rules",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "task": "Generate a layout, change the synthetic map catalogue while keeping its seed and compare cached and newly generated layouts. Restore global state in cleanup.",
+    "verify": "Document which reset invalidates old map choices. Check a subsequent clean initialization does not reuse the previous catalogue.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-16",
+    "title": "Reveal a shared neighbour only once across two completions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "task": "Use a diamond-shaped link graph where two runnable nodes expose one shared hidden neighbour. Complete them in both orders.",
+    "verify": "The shared ID must be reported only by the first completion revealing it. The final runnable sets must agree.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-17",
+    "title": "Distinguish a successful leaf completion from a refused replay",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "task": "Complete a visible leaf whose neighbours are already revealed, then repeat the request and save the state.",
+    "verify": "Check the successful result is an empty reveal list and the replay is refused. Reload with the leaf completed and no extra nodes.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-16"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-18",
+    "title": "Separate progress for two characters sharing one layout seed",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "task": "Create two character states using the same layout and different completed nodes. Advance one, serialize both and reopen.",
+    "verify": "Verify the immutable layout may be shared while completion, visibility and runnable choices remain independent.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-19",
+    "title": "Keep rolled values aligned across incomplete waystone modifiers",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "task": "Combine a known mod with too few values, an unknown mod and a valid multi-stat mod. Compare with an explicit list of complete stat pairs.",
+    "verify": "Each recognized row must use only its own available values. Later rewards cannot shift into missing positions.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "src/GameServer.Core/World/Poe2ModTable.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-20",
+    "title": "Match the charged waystone to the activated tier when several are carried",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_and_a_portal_into_the_node.",
+    "task": "Place two waystones with different tiers and modifiers in a shuffled inventory alongside ordinary items. Open a node and reload the bag.",
+    "verify": "Match the removed item’s tier and rolled stats to the active run. The other stone must retain its original values and position.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-19"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-21",
+    "title": "Clamp adjusted monster probabilities without changing unrelated rolls",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "task": "Drive magic chance above its maximum and rare chance below zero with synthetic modifiers, then exchange their signs.",
+    "verify": "Check both adjusted chances stay between zero and 10000. Inspect the separate magic pack count and preserve unrelated rarity settings.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-22",
+    "title": "Round fractional pack density only after combining modifiers",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "task": "Use an odd walkable cell count with two bonuses whose individual rounded contributions differ from their combined result.",
+    "verify": "Compare PackCells with a single integer calculation on the combined percentage. Check neutral and fully reduced density.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-23",
+    "title": "Report the current map’s modifiers after returning to the hub",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_waystone_run_from_the_hub_takes_the_waystone_and_a_portal_into_the_node.",
+    "task": "Open a modified map, return through a portal and move another stone into the first inventory slot. Request the Atlas status twice.",
+    "verify": "Compare the reported node, run modifiers and remaining portals with the existing map. Reading status must neither quote the unused stone nor consume a portal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-20"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-24",
+    "title": "Keep independent portal budgets for identical map rolls",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_map_opens_with_six_portals_and_its_instance_is_kept.",
+    "task": "Activate matching nodes for two characters with equal Atlas seeds and identical waystone stats. Enter one run and close it.",
+    "verify": "Compare run identity, assigned instance and portals. Closing one character’s map cannot remove or spend another character’s portals.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-25",
+    "title": "Complete a node while its map preparation is suspended",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_slow_preparation_cannot_replace_the_run_that_opened_while_it_was_generating.",
+    "task": "Pause generation, reconcile completion of that same node without opening a competing run and release the original preparation.",
+    "verify": "Require a refused activation, zero cost callbacks and no published map for the completed node. Confirm previously active portals stay available.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-26",
+    "title": "Match map activation and kill credit to the live named boss count",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.Killing_the_map_boss_completes_the_node_and_saves_the_atlas. Baseline test: EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "task": "Place two named boss varieties and a live rare. Kill one boss, the rare and then the other boss. Repeat with one live boss and with both named entries inactive (dormant or at zero life).",
+    "verify": "Compare activation targets and kill credit. When any named bosses are alive, only those bosses count and the last one completes the map. Otherwise the rare completes it. Check exactly one completion save per run.",
+    "files": [
+      "src/GameServer.Core/World/Poe2MapEncounter.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-27",
+    "title": "Drain a second completion queued behind a failed Atlas write",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect.",
+    "task": "Hold the first reply while another node completes, then fail both attempts for the first write. Reconnect the same character.",
+    "verify": "Check the failed queue cannot report success or send a partial successor. Reconciliation must retain both local completions and drain the full snapshot.",
+    "files": [
+      "src/GameServer.Gateway/Poe2AtlasSaves.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Gateway",
+    "needs": [
+      "ATLAS-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-28",
+    "title": "Resolve objective eligibility when rolled and displayed rarities disagree",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "task": "Use synthetic monsters with different rolled and object rarity values, plus a control with no rolled rarity.",
+    "verify": "Record the effective targets selected at activation and credited at death. Identify which data source takes precedence and when fallback applies.",
+    "files": [
+      "src/GameServer.Core/World/Poe2MapEncounter.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-29",
+    "title": "Validate Atlas save replies against owner and submitted nodes",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_lost_reply_retries_once_and_reloads_the_same_Atlas.",
+    "task": "Return successful replies with either a foreign owner or a missing completion. Follow each with a valid reply containing an additional confirmed node.",
+    "verify": "Neither invalid reply may finish the save or import foreign progress. Check one retry, preserved local nodes and adoption of the extra node only from the valid reply.",
+    "files": [
+      "src/GameServer.Gateway/Poe2AtlasSaves.cs",
+      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Gateway",
+    "needs": [
+      "ATLAS-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-30",
+    "title": "Release the map transfer queue after the first assignment throws",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_second_portal_uses_the_instance_pending_for_the_first_even_when_it_already_took_a_portal.",
+    "task": "Block a second portal transfer behind a pending first assignment, then fail the first send with an exception while the run stays active.",
+    "verify": "Verify the waiting transfer reaches Auth, requests a new instance and completes within a bounded wait. No failed assignment may bind the run.",
+    "files": [
+      "src/GameServer.Gateway/Program.Poe2Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Gateway",
+    "needs": [
+      "ATLAS-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "CLIENT-01",
     "title": "Pin the 1.0 message ID boundaries",
     "priority": "P0",
@@ -2037,5 +2702,104 @@
     "needs": [],
     "done": true,
     "proof": "PoE2 1.0 · LocalSessionPoe2Tests.Login_play_walk_and_move_an_item_then_rejoin_the_same_character passed in the offline suite."
+  },
+  {
+    "id": "CLIENT-08",
+    "title": "Drain frame timing debt across consecutive stalls",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_stall_longer_than_a_frame_can_say_is_sent_over_the_next_frames.",
+    "task": "Advance through two long stalls separated by an ordinary frame and then resume a steady clock.",
+    "verify": "Sum transmitted frame lengths through recovery and compare with elapsed simulation time. Check for dropped or double-counted debt.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FrameSync.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2FrameClock.cs",
+      "tests/GameServer.Core.Tests/FrameSyncPoe2Tests.cs"
+    ],
+    "test": "FrameSyncPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-09",
+    "title": "Release two scheduled player events across a stalled frame",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_cast_release_is_due_at_its_own_time_and_runs_then.",
+    "task": "Arrange two distinct due times inside a stall and compare action order with a steady tick sequence.",
+    "verify": "Verify each event runs once in chronological order and the next ordinary frame contains no replay.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FrameSync.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ActionQueue.cs",
+      "tests/GameServer.Core.Tests/FrameSyncPoe2Tests.cs"
+    ],
+    "test": "FrameSyncPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-08"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-10",
+    "title": "Preserve a cleared gamepad binding during keyboard edits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in GamepadSkillBarPoe2Tests.A_keyboard_edit_preserves_the_saved_pad_action_across_profiles.",
+    "task": "Clear one assigned gamepad action, change a different keyboard slot and reload under each supported profile.",
+    "verify": "Compare the two saved bindings and an untouched slot. Distinguish explicit removal from first-login defaults.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gamepad.cs",
+      "tests/GameServer.Core.Tests/GamepadSkillBarPoe2Tests.cs"
+    ],
+    "test": "GamepadSkillBarPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-11",
+    "title": "Check complete ground item tails on both builds",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in Client101Poe2Tests.Armour_and_map_items_have_no_data_of_their_own_on_1_0_1.",
+    "task": "Place an armour item and a map item in full ground objects under each profile. Include a following component with a known value.",
+    "verify": "Check the item payload boundary, interaction field and trailing task count for each profile using independent expected offsets.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/WorldItemObjectPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceItemsPoe2.cs",
+      "tests/GameServer.Core.Tests/Client101Poe2Tests.cs"
+    ],
+    "test": "Client101Poe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-06"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-12",
+    "title": "Compare checkpoint and NPC interaction fields with trailing components",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in Client101Poe2Tests.Usable_objects_allow_the_interaction_and_checkpoints_have_no_byte_for_it.",
+    "task": "Serialize both object types with a component after InteractionAction and vary the enabled build in separate runs.",
+    "verify": "Assert the interaction value and the next component’s offset and contents. Verify the checkpoint exception stays local to its object type.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/ServerObjectPoe2.cs",
+      "tests/GameServer.Core.Tests/Client101Poe2Tests.cs"
+    ],
+    "test": "Client101Poe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-06"
+    ],
+    "done": false,
+    "proof": ""
   }
 ]
