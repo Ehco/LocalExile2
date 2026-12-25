@@ -38,6 +38,9 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SAVE-07](https://ehco.github.io/LocalExile2/#SAVE-07) | P1 | Regression | Keep the active weapon set synchronized on rejoin | — |
 | [SAVE-08](https://ehco.github.io/LocalExile2/#SAVE-08) | P1 | Investigation | Isolate shared stash updates across overlapping local sessions | SAVE-02 |
 | [SAVE-09](https://ehco.github.io/LocalExile2/#SAVE-09) | P0 | Regression | Order cursor and stash writes on the normal path | — |
+| [SAVE-10](https://ehco.github.io/LocalExile2/#SAVE-10) | P0 | Regression | Keep an earlier session from undoing a vendor payment | SAVE-03, SAVE-08 |
+| [SAVE-11](https://ehco.github.io/LocalExile2/#SAVE-11) | P0 | Regression | Protect quest, waypoint and build saves across overlapping sessions | SAVE-08, SAVE-10 |
+| [SAVE-12](https://ehco.github.io/LocalExile2/#SAVE-12) | P1 | Regression | Keep the latest weapon set across overlapping sessions | SAVE-07, SAVE-10 |
 
 ### [Items & crafting](https://ehco.github.io/LocalExile2/#ITEM)
 
@@ -85,6 +88,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [QUEST-08](https://ehco.github.io/LocalExile2/#QUEST-08) | P1 | Investigation | Trace the Halani Gates switches and progression | — |
 | [QUEST-09](https://ehco.github.io/LocalExile2/#QUEST-09) | P1 | Regression | Validate the Act 3 quest handoff after Doryani | — |
 | [QUEST-10](https://ehco.github.io/LocalExile2/#QUEST-10) | P1 | Investigation | Verify campaign completion unlocks the Ziggurat Refuge | — |
+| [QUEST-11](https://ehco.github.io/LocalExile2/#QUEST-11) | P0 | Regression | Save the quest reward and its claim flag together | QUEST-02, SAVE-10, SAVE-11 |
 
 ### [Skills & supports](https://ehco.github.io/LocalExile2/#SKILL)
 
@@ -103,6 +107,27 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SKILL-11](https://ehco.github.io/LocalExile2/#SKILL-11) | P1 | Implementation | Refresh minion definitions after a gem upgrade | — |
 | [SKILL-12](https://ehco.github.io/LocalExile2/#SKILL-12) | P0 | Implementation | Reconcile Spirit reservations after gear changes | — |
 | [SKILL-13](https://ehco.github.io/LocalExile2/#SKILL-13) | P0 | Regression | Grant Reflection from the identified Echo sword | — |
+| [SKILL-14](https://ehco.github.io/LocalExile2/#SKILL-14) | P0 | Regression | Save a gem upgrade together with the uncut gem it spends | SKILL-04, SAVE-11 |
+| [SKILL-15](https://ehco.github.io/LocalExile2/#SKILL-15) | P1 | Investigation | Trace a targeted Spark when its target dies before release | — |
+| [SKILL-16](https://ehco.github.io/LocalExile2/#SKILL-16) | P1 | Regression | Bound projectile creation beside a diagonal wall | — |
+| [SKILL-17](https://ehco.github.io/LocalExile2/#SKILL-17) | P1 | Investigation | Separate a piercing bolt’s final impact from its explosion | — |
+| [SKILL-18](https://ehco.github.io/LocalExile2/#SKILL-18) | P1 | Regression | Sample delayed spell targets at detonation | — |
+| [SKILL-19](https://ehco.github.io/LocalExile2/#SKILL-19) | P1 | Investigation | Resolve equal-distance Arc targets consistently | — |
+| [SKILL-20](https://ehco.github.io/LocalExile2/#SKILL-20) | P1 | Regression | Handle an empty pulse between orb chains | SKILL-19 |
+| [SKILL-21](https://ehco.github.io/LocalExile2/#SKILL-21) | P1 | Investigation | Re-enter a burning wall during an existing burn | — |
+| [SKILL-22](https://ehco.github.io/LocalExile2/#SKILL-22) | P1 | Regression | Count storm pulses through a long update | — |
+| [SKILL-23](https://ehco.github.io/LocalExile2/#SKILL-23) | P1 | Investigation | Trace simultaneous Contagion spread to one survivor | — |
+| [SKILL-24](https://ehco.github.io/LocalExile2/#SKILL-24) | P1 | Investigation | Follow a bomb through target movement and death | — |
+| [SKILL-25](https://ehco.github.io/LocalExile2/#SKILL-25) | P1 | Regression | End a channel when the next interval is unaffordable | — |
+| [SKILL-26](https://ehco.github.io/LocalExile2/#SKILL-26) | P1 | Regression | Exclude over-level targets from a delayed curse | — |
+| [SKILL-27](https://ehco.github.io/LocalExile2/#SKILL-27) | P1 | Regression | Keep a replacement curse after the old timer expires | SKILL-26 |
+| [SKILL-28](https://ehco.github.io/LocalExile2/#SKILL-28) | P1 | Investigation | Measure fire damage when a curse lands during projectile flight | — |
+| [SKILL-29](https://ehco.github.io/LocalExile2/#SKILL-29) | P1 | Regression | Prevent two summons from consuming the same corpse | — |
+| [SKILL-30](https://ehco.github.io/LocalExile2/#SKILL-30) | P1 | Regression | Retarget a minion after its nearest enemy dies | — |
+| [SKILL-31](https://ehco.github.io/LocalExile2/#SKILL-31) | P1 | Regression | Release monster aggro when a temporary minion expires | — |
+| [SKILL-32](https://ehco.github.io/LocalExile2/#SKILL-32) | P1 | Investigation | Trace Bone Offering when the chosen skeleton disappears | — |
+| [SKILL-33](https://ehco.github.io/LocalExile2/#SKILL-33) | P1 | Investigation | Measure Herald of Ash at the overkill threshold | — |
+| [SKILL-34](https://ehco.github.io/LocalExile2/#SKILL-34) | P1 | Regression | Trace Infernal Cry through a refused attack | — |
 
 ### [Combat & movement](https://ehco.github.io/LocalExile2/#COMBAT)
 

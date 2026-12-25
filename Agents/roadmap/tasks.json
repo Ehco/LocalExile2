@@ -181,6 +181,74 @@
     "proof": "PoE2 1.0 · Poe2InventorySavesTests.An_older_cursor_save_must_finish_before_a_stash_deposit_or_transfer passed in the offline suite."
   },
   {
+    "id": "SAVE-10",
+    "title": "Keep an earlier session from undoing a vendor payment",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "Auth checks the load number for set_items but accepts set_progress from an older session. In a disposable SQLite test the purchased item remained while experience and gold reverted from 120 and 40 to 100 and 90.",
+    "task": "Hold a progress save, load the same character again and commit a trade. Reject the delayed progress write when it reaches Auth after the trade.",
+    "verify": "Reload and check the item, experience and gold together. Cover a reused ticket, a new login and a different character on the same account. The other character must not block a valid save.",
+    "files": [
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-03",
+      "SAVE-08"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-11",
+    "title": "Protect quest, waypoint and build saves across overlapping sessions",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "The Gateway sends quest flags, waypoints, passives, gems and skill slots separately. With two login tickets, Auth accepted an older snapshot of each field after the newer one and returned the older value on reload.",
+    "task": "Carry the character load number through these five save paths and check it with the write. Preserve saves from the current session.",
+    "verify": "Delay each old write until the newer one succeeds. Reload and verify all five newer snapshots. Repeat with two loads of one ticket and check that another character can still save.",
+    "files": [
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-08",
+      "SAVE-10"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-12",
+    "title": "Keep the latest weapon set across overlapping sessions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The save queue orders swaps within one session. In an overlap test a delayed set_weapon_set from the first session restored set 0 after the second had saved set 1.",
+    "task": "Apply the character load check to weapon set saves. Keep the existing error handling for an unsuccessful swap.",
+    "verify": "Reload with set 1 after releasing the older save. Check that current swaps still save in order and a refused swap does not stop later inventory writes.",
+    "files": [
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-07",
+      "SAVE-10"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "ITEM-01",
     "title": "Preserve a ground stack when the backpack is full",
     "priority": "P0",
@@ -822,6 +890,33 @@
     "proof": "Agents/docs/poe2-endgame-unlock.md: what gives each accepted flag on build 27491293; Doryani's A Chance to Rebuild in G6_6_2 is the only campaign source. EndgamePoe2TestsUnlock and, with a private stage, RealWorldPoe2TestsHubUnlock: locked for earlier characters and after every campaign area, open once he is heard and after a reconnect, override off. Missing exits still keep a character from walking to him. Not checked in a live client."
   },
   {
+    "id": "QUEST-11",
+    "title": "Save the quest reward and its claim flag together",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "ClaimReward saves items, gold and flags separately. Simulating a lost MillerRewardTaken write in RewardPickPoe2Tests allowed a second claim after re-entry, leaving two gems and 200 gold instead of one gem and 150.",
+    "task": "Reproduce partial writes through the Gateway and Auth. Commit the reward, gold and claim flag together so a failed claim can be retried safely.",
+    "verify": "Test refusal before commit and loss of the reply after commit. Rejoin and retry. The character must receive exactly one payout. A full bag must leave the offer available.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Core.Tests/RewardPickPoe2Tests.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+    ],
+    "test": "RewardPickPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "QUEST-02",
+      "SAVE-10",
+      "SAVE-11"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "SKILL-01",
     "title": "Time Reflection hits from the copied attack",
     "priority": "P0",
@@ -1079,6 +1174,405 @@
     "needs": [],
     "done": true,
     "proof": "PoE2 1.0 · ReflectionPoe2Tests.Echo_grants_level_twenty_Reflection_without_any_slotted_gem passed in the offline suite."
+  },
+  {
+    "id": "SKILL-14",
+    "title": "Save a gem upgrade together with the uncut gem it spends",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "UpgradeGem sends the gem snapshot before ItemsChanged. A control request test loaded the character between the two writes. Auth stored the level 3 gem but refused the inventory debit, leaving the material in the bag.",
+    "task": "Drive an upgrade through the session and persist the socketed gem and inventory debit together. Check the same boundary when cutting a new skill gem.",
+    "verify": "Interrupt each side of the save and reload. Keep either the old level and material or the new level without the material. Preserve linked supports and reject missing base levels.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs",
+      "tests/GameServer.Core.Tests/InstanceGemsPoe2Tests.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SKILL-04",
+      "SAVE-11"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-15",
+    "title": "Trace a targeted Spark when its target dies before release",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SpellsPoe2Tests+Projectiles.A_spark_cast_on_a_monster_leaves_towards_where_the_monster_is_at_the_release.",
+    "task": "Kill the selected monster during the cast and move a survivor across its last cell. Compare with a ground cast there.",
+    "verify": "Record release direction, spent mana and first contact. Distinguish a cancelled cast from retargeting or fallback to the last cell.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-16",
+    "title": "Bound projectile creation beside a diagonal wall",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ProjectilesPoe2Tests.The_spawn_is_walked_to_its_cells_centre_and_stops_before_a_wall.",
+    "task": "Aim along a blocked corner at point blank range with a monster behind the wall. Mirror the grid and repeat.",
+    "verify": "Record the spawn and first traversed cells. No projectile may skip a blocked segment or damage the shielded target through it.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "src/GameServer.Core/World/Poe2Projectiles.cs",
+      "tests/GameServer.Core.Tests/ProjectilesPoe2Tests.cs"
+    ],
+    "test": "ProjectilesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-17",
+    "title": "Separate a piercing bolt’s final impact from its explosion",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SpellsPoe2Tests+Projectiles.A_piercing_bolt_hits_everything_on_its_line_and_explodes_where_it_stops.",
+    "task": "Align two targets with a wall and put a third beside the stopping point. Vary whether the final target touches both effects.",
+    "verify": "Count direct and area contacts separately for each target and identify where the explosion is centred.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-18",
+    "title": "Sample delayed spell targets at detonation",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SpellsPoe2Tests+Areas.A_delayed_area_hits_round_the_aim_when_it_detonates.",
+    "task": "Exchange an inside and an outside target between release and detonation. Repeat without movement.",
+    "verify": "Compare target IDs and damage with positions at effect time. Verify a second tick at the same time cannot repeat the detonation.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-19",
+    "title": "Resolve equal-distance Arc targets consistently",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SpellsPoe2Tests+Chains.An_arc_strikes_the_monster_nearest_the_aim_then_chains_to_the_nearest_others.",
+    "task": "Put two enemies equally far from the aim with another in chain reach. Reverse enumeration while keeping positions fixed.",
+    "verify": "Record the first target, subsequent jumps and hit count. Identify the tie rule and any repeat target within the chain.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-20",
+    "title": "Handle an empty pulse between orb chains",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SpellsPoe2Tests+Chains.An_orb_strikes_with_chaining_bolts_until_it_expires.",
+    "task": "Move every target out of reach for one pulse and bring one back before expiry.",
+    "verify": "Check that the empty pulse causes no hit, later pulses use current targets and advancing beyond expiry adds no chain.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "SKILL-19"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-21",
+    "title": "Re-enter a burning wall during an existing burn",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SpellsPoe2Tests+GroundAndStorms.A_wall_hits_the_monsters_in_it_then_burns_them_for_its_duration.",
+    "task": "Cross one wall twice before the first burn ends and repeat after expiry.",
+    "verify": "Separate impact damage from periodic damage. Measure refresh or stacking and record the final burn expiry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.SpellAilments.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-22",
+    "title": "Count storm pulses through a long update",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SpellsPoe2Tests+GroundAndStorms.A_storm_strikes_the_monsters_in_it_for_its_duration.",
+    "task": "Advance past two scheduled pulses in one step and compare with individual steps using stationary targets.",
+    "verify": "Match total hit count, aggregate damage and the last eligible pulse. Check that no overdue pulse fires twice.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-23",
+    "title": "Trace simultaneous Contagion spread to one survivor",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SpellsPoe2Tests+GroundAndStorms.Contagion_burns_the_monsters_in_its_area_and_spreads_when_one_dies.",
+    "task": "Kill two infected monsters at the same time within range of one survivor and reverse the kill order.",
+    "verify": "Record spread origins, surviving effect duration and periodic damage. Establish how competing spreads combine.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-24",
+    "title": "Follow a bomb through target movement and death",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SpellsPoe2Tests+Debuffs.A_bomb_explodes_round_its_monster_when_its_time_is_up.",
+    "task": "Move a marked monster away from its original position before expiry. Repeat with the monster dying before the timer ends.",
+    "verify": "Place observers at both locations. Report detonation time, centre, victims and whether death cancels or advances the explosion.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-25",
+    "title": "End a channel when the next interval is unaffordable",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SpellsPoe2Tests+Channels.A_channel_hits_in_its_cone_while_held_and_stops_on_release.",
+    "task": "Start a channel with enough mana for only part of a sustained use, hold beyond depletion and release.",
+    "verify": "Count paid intervals and cone contacts. Check that no further paid effect occurs without mana and a fresh press works after recovery.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SpellsPoe2Tests.cs"
+    ],
+    "test": "SpellsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-26",
+    "title": "Exclude over-level targets from a delayed curse",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Enfeeble_lands_after_its_delay_on_the_monsters_in_its_area_and_weakens_their_hits.",
+    "task": "Move targets just below, at and above the level cap into the area before the curse lands.",
+    "verify": "Compare buff presence and actual attack damage at the boundary. Verify the immune target cannot block an eligible neighbour.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Curses.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-27",
+    "title": "Keep a replacement curse after the old timer expires",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Temporal_Chains_slows_and_a_new_curse_replaces_it.",
+    "task": "Apply Temporal Chains and replace it with a longer curse before expiry. Advance across both original and replacement deadlines.",
+    "verify": "Verify speed returns when the slow is replaced and the new effect survives the first deadline but ends at its own.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Curses.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "SKILL-26"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-28",
+    "title": "Measure fire damage when a curse lands during projectile flight",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Flammability_makes_fire_hits_deal_more.",
+    "task": "Release a fire spell before Flammability lands and arrange impacts on both sides of the curse application time.",
+    "verify": "Compare fixed damage against fully cursed and uncursed controls. Locate when resistance is sampled for travelling spells.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Curses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Spells.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-29",
+    "title": "Prevent two summons from consuming the same corpse",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Raise_Zombie_raises_a_zombie_of_its_gems_level_from_the_corpse_near_the_aim.",
+    "task": "Attempt Raise Zombie twice on one corpse with sufficient mana and free summon capacity. Add a fresh corpse as a control.",
+    "verify": "Check one successful use per eligible corpse and no second cost for the empty attempt. Verify the new corpse is still usable.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Minions.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MinionSkills.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-30",
+    "title": "Retarget a minion after its nearest enemy dies",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: MinionsPoe2Tests.A_minion_goes_for_the_nearest_monster_and_hits_it_then_dies_after_its_time.",
+    "task": "Kill the current victim between the minion’s approach and contact with a second enemy still in range.",
+    "verify": "Check the dead victim receives no second kill event and the next valid attack references the surviving target.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Minions.cs",
+      "tests/GameServer.Core.Tests/MinionsPoe2Tests.cs"
+    ],
+    "test": "MinionsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-31",
+    "title": "Release monster aggro when a temporary minion expires",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: MinionsPoe2Tests.A_monster_goes_for_the_nearer_minion_and_its_hits_kill_it.",
+    "task": "Let a monster pursue a temporary minion until it expires while the player remains in range.",
+    "verify": "Check the next pursuit and hit identify a live target and the expired minion is removed exactly once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Minions.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/MinionsPoe2Tests.cs"
+    ],
+    "test": "MinionsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-32",
+    "title": "Trace Bone Offering when the chosen skeleton disappears",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Bone_Offering_impales_a_skeleton_and_shields_the_other_minions.",
+    "task": "Despawn the selected skeleton before the offering resolves with one other minion present. Compare with an uninterrupted cast.",
+    "verify": "Record sacrifice identity, shield recipients, cost and duration. Determine whether another minion is selected before changing behavior.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Buffs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Minions.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MinionSkills.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-33",
+    "title": "Measure Herald of Ash at the overkill threshold",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Herald_of_Ash_burns_round_a_kill_with_enough_overkill.",
+    "task": "Use fixed hits one point below, at and above the lethal damage threshold with identical nearby enemies.",
+    "verify": "Separate kill damage from burn damage. Identify rounding, eligible recipients and the smallest overkill that triggers the burn.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Buffs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.AttackEffects.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SKILL-34",
+    "title": "Trace Infernal Cry through a refused attack",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SkillKindsPoe2Tests.Infernal_Cry_taunts_and_empowers_the_next_attack.",
+    "task": "Trigger the warcry, attempt an unaffordable attack and then execute two valid attacks.",
+    "verify": "Verify refusal leaves the empowerment intact. Compare the subsequent empowered and ordinary damage with a control without the refusal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Buffs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Attacks.cs",
+      "tests/GameServer.Core.Tests/SkillKindsPoe2Tests.cs"
+    ],
+    "test": "SkillKindsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
   },
   {
     "id": "COMBAT-01",
