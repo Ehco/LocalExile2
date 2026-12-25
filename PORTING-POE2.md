@@ -3850,7 +3850,7 @@ were sometimes slow to engage. Built (unit tests in `MinionsPoe2Tests`; not yet 
   `Poe2Minion(level)` (life and damage at that level, `Poe2Monsters.InArea`). A gem cut since entering raises the
   player's level's minion. Without the values the old ones stay (the player's level, 5, 15 s).
   The damage keeps `Poe2Monsters.DamageScalePercent` (50) as every monster's; Unearth's own spell damage (its cone,
-  `spell_minimum_base_physical_damage`) is not dealt. `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
+  `spell_minimum_base_physical_damage`) was not dealt then (it is now, see below). `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
   aggro range (40) stays.
 - *Engagement.* A monster waking up or starting a swing at the player has every minion without a live target decide
   at once, that monster first (before: at its own next decision, up to 0.1 s later, and only for monsters it ranked
@@ -3868,6 +3868,63 @@ nearer. The minions should start for a pack as soon as it wakes (not after it ha
 player at a walk instead of in steps. If the client shows the minion at another level than the server's (its life
 bar's maximum), the type's `@level` registration is what to look at. A minion on a client that refuses `0x1cf` below
 its maximum would keep full life on screen while the server's goes down.
+
+### Unearth's cone, its corpses, and walking through minions (1.0.1, 2026-12-25)
+
+On a 1.0.1 client Unearth played no spikes and hurt nothing, corpses past the minion limit stayed, casts could freeze the
+frames for up to 1.9 s, and the player's own minions blocked the player's way. Addresses are the 1.0.1 exe's.
+
+- *The spikes.* The client draws them (ActionTypes BoneCone, `0x141dbdd40`) from the skill record's stats alone, and a missing
+  stat counts as 0: `active_skill_area_of_effect_radius` (`0x42b7`, the length), `bone_cone_angle` (`0x461f`, of 360),
+  `unearth_base_cone_speed_multiplier` (`0x471b`) and the base radius (`0x42b6`). `Poe2SkillRecordStats.PlayerAreaStats` adds
+  them. Only the 1.0.1 keys were read, so the other builds get none.
+- *The hit.* Unearth now goes through the skill engine (`UnearthUse`, `UnearthRelease`): its mana, cast time and the held key, its
+  spell damage once on every monster whose body the cone touches, then the raise, which can use what the hit just killed.
+- *The corpses.* The cone takes every corpse as far as its hit reaches, and the nearest, up to the limit, become minions.
+- *The freeze.* A monster killed on its walk kept walking in the server's estimate. The raise asks for every corpse's cell, which
+  made up all its re-paths since the death at once, and the cell was far from the body. Its walk now ends at the death.
+- *The way through.* Bit 15 of Positioned's team word is Is Minion. The client lets a walker through a friendly body only when the
+  bit differs between the two (`0x1421cce30`, `0x1421cb210`, `0x142104380`), so a minion is created with `0x8000`
+  (`MinionTeam`). The Reflection copy is a player object with team 0 and still blocks.
+
+Seen on a 1.0.1 client: the spikes, the damage, the corpses used up, no freeze, and walking through the Bone Crawlers. Tests:
+`UnearthPoe2Tests`, `MinionsPoe2Tests`, `MonsterClientPathPoe2Tests`.
+
+### The number of active minions (1.0.1, 2026-12-25)
+
+The client shows how many minions a skill has out, but counts them itself, from the player's list of its own minions in the
+Actor. The server never sent that list. Read from the client:
+
+- *Where.* The Actor's update (`0x2f9`, component 9; reader `0x142546a10`) reads the list with flag `0x08`, the skills with
+  `0x04`. All little-endian: u8 flags, u32, u32, u16 n, n × 20 bytes (`0x1425403c0`):
+
+  | Field | Sent |
+  |---|---|
+  | u32 object | the minion |
+  | u32 skill | the Actor skill id |
+  | u16 action hash | 0; compared for the action `0xebe2` only |
+  | u32 MinionType row | below 122: the client uses a row past the table's end without a check and would crash |
+  | u8 | 0; 1 plays an event on the minion when its entry goes |
+  | u32 entry id | unique, not 0: the minion's object id |
+  | u8 change | 0 adds, 1 removes the entry with that id, 2 changes it |
+
+  The two u32 before the count are the manager's +8 and +0xc, sent as its constructor sets them (`0x7fffffff`). The first is
+  read for the `skill_eternal_march_*` stats only, no reader of the second was found.
+- *What it draws* (`0x140297d20`, `0x14029ba00`). With keyboard and mouse a minion frame beside the buffs: the skill's icon
+  and the number of listed minions that exist with life left (`0x140295110`), one per skill and MinionType. When the last is
+  gone the frame stays 5 s, crossed out. None in a town. The skill's own icon on the skill bar has the number with the
+  gamepad layout only (`0x140e0fda0`).
+- *MinionType rows.* Unearth 72 (SkeletalConstruct), Raise Zombie 7, the skeletons 9, the Infernal Hound 59, from the skills'
+  GrantedEffects. Raging Spirits' names none: 19 (RagingSpiritMinion) is by the row's name.
+
+`InstanceMinionListPoe2` (the message) and `InstanceSessionPoe2.MinionCount.cs`, for client 1.0.1 only. Once a frame the
+server compares its minions with what the client was told and sends the difference, so a raise, the end of a minion's time, a
+kill, the limit and a skill switched off need nothing of their own. The player's creation has no list, so a new area starts
+from an empty one. A persistent minion leaves the list when it dies and is a new entry when it returns; whether the game's own
+server keeps its entry meanwhile is not known.
+
+Seen on a 1.0.1 client with Unearth: the icon and its number. The other minion skills, the limit, a kill and a change of area
+are covered by `MinionCountPoe2Tests` only.
 
 ## Wave 64 — minion skills, curses and marks, offerings, Spirit, heralds and warcries (2026-11-29)
 

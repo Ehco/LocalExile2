@@ -243,6 +243,7 @@ public sealed partial class InstanceSessionPoe2
             if (now < m.NextDecision || now < m.FreeAt) continue;
             foreach (var msg in DecideMinion(m, player, now)) yield return msg;
         }
+        if (MinionListChanges() is { } list) yield return list;
     }
 
     // A monster woke up or swings at the player: the minions without a live target decide now, that monster first (they
