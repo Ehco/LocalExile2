@@ -183,6 +183,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ATLAS-09](https://ehco.github.io/LocalExile2/#ATLAS-09) | P1 | Regression | Keep waystone reward modifiers local to the active run | ATLAS-01 |
 | [ATLAS-10](https://ehco.github.io/LocalExile2/#ATLAS-10) | P1 | Regression | Complete mixed objectives in opposite kill orders | BOSS-09 |
 | [ATLAS-11](https://ehco.github.io/LocalExile2/#ATLAS-11) | P1 | Regression | Check a stale return portal after the last use | ATLAS-03 |
+| [ATLAS-12](https://ehco.github.io/LocalExile2/#ATLAS-12) | P1 | Investigation | Audit reachability of outer Atlas islands | — |
+| [ATLAS-13](https://ehco.github.io/LocalExile2/#ATLAS-13) | P1 | Regression | Check Atlas coordinates at the zero and one ring limits | — |
+| [ATLAS-14](https://ehco.github.io/LocalExile2/#ATLAS-14) | P2 | Investigation | Resolve equal-distance biome seeds across cultures | — |
+| [ATLAS-15](https://ehco.github.io/LocalExile2/#ATLAS-15) | P1 | Investigation | Trace cached layouts across changes to map rules | — |
+| [ATLAS-16](https://ehco.github.io/LocalExile2/#ATLAS-16) | P1 | Regression | Reveal a shared neighbour only once across two completions | — |
+| [ATLAS-17](https://ehco.github.io/LocalExile2/#ATLAS-17) | P1 | Regression | Distinguish a successful leaf completion from a refused replay | ATLAS-16 |
+| [ATLAS-18](https://ehco.github.io/LocalExile2/#ATLAS-18) | P1 | Regression | Separate progress for two characters sharing one layout seed | — |
+| [ATLAS-19](https://ehco.github.io/LocalExile2/#ATLAS-19) | P1 | Regression | Keep rolled values aligned across incomplete waystone modifiers | — |
+| [ATLAS-20](https://ehco.github.io/LocalExile2/#ATLAS-20) | P1 | Regression | Match the charged waystone to the activated tier when several are carried | ATLAS-19 |
+| [ATLAS-21](https://ehco.github.io/LocalExile2/#ATLAS-21) | P1 | Regression | Clamp adjusted monster probabilities without changing unrelated rolls | — |
+| [ATLAS-22](https://ehco.github.io/LocalExile2/#ATLAS-22) | P1 | Regression | Round fractional pack density only after combining modifiers | — |
+| [ATLAS-23](https://ehco.github.io/LocalExile2/#ATLAS-23) | P1 | Regression | Report the current map’s modifiers after returning to the hub | ATLAS-20 |
+| [ATLAS-24](https://ehco.github.io/LocalExile2/#ATLAS-24) | P1 | Regression | Keep independent portal budgets for identical map rolls | — |
+| [ATLAS-25](https://ehco.github.io/LocalExile2/#ATLAS-25) | P1 | Regression | Complete a node while its map preparation is suspended | — |
+| [ATLAS-26](https://ehco.github.io/LocalExile2/#ATLAS-26) | P1 | Regression | Count every live named boss in a multi-boss objective | — |
+| [ATLAS-27](https://ehco.github.io/LocalExile2/#ATLAS-27) | P1 | Regression | Choose rare targets when every named entry starts inactive | — |
+| [ATLAS-28](https://ehco.github.io/LocalExile2/#ATLAS-28) | P1 | Investigation | Resolve objective eligibility when rolled and displayed rarities disagree | — |
+| [ATLAS-29](https://ehco.github.io/LocalExile2/#ATLAS-29) | P1 | Regression | Validate Atlas save replies against owner and submitted nodes | ATLAS-04 |
+| [ATLAS-30](https://ehco.github.io/LocalExile2/#ATLAS-30) | P1 | Regression | Release the map transfer queue after the first assignment throws | ATLAS-03 |
+| [ATLAS-31](https://ehco.github.io/LocalExile2/#ATLAS-31) | P1 | Regression | Drain a second completion queued behind a failed Atlas write | ATLAS-04 |
 
 ### [Client & compatibility](https://ehco.github.io/LocalExile2/#CLIENT)
 
