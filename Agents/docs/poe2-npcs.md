@@ -273,6 +273,26 @@ other tiles, `feature/boss_01.tdt` (tag `bosstile`; the Grim Tangle boss room as
 `feature/GrimTangle_RootShadow_glyph_1.tdt` (tag `bossglyph`), are asked for by nothing. `server-objects.json` has rows
 for Glyph2 and Glyph3 (they are in the tile sets, `"tileset npc"`), so a tile placing them is served.
 
+## Lore objects
+
+The list of every lore object is the client's own: the NPCs rows with an NPCTalk row of the category `Glyph` (5). Build
+1.0.1 has 164 with a text (161 that can be built: `GargoyleGlyphInterlude`, `GrottoGlyph` and `GraveyardGlyph` have no `.ot`);
+`server_objects.py` with `POE2_EXTRA_OBJECTS=campaign-npcs` writes a row for each. The staged test `Every_lore_object_can_be_read`
+clicks every one of them, so a new build's additions are checked. What is not in the option rows is in `Poe2LoreObjects`
+(2026-12-25):
+
+- **Gates.** A shared state `unlocked`, `targetable` or `conquerors` whose 0 is `DisableTargetable(); HideMinimapIcon();`: the
+  encounter beside the object sets it to 1 (VampireGlyphAct1-5 "Sanguar Codex", FlameWraithGlyph, RashidaGlyph,
+  LocustmasterGlyph, BathysphereGlyph_, ChattersawBook, SinBook, NunLandmarkGlyph, GardensPainterGlyph_,
+  GraveyardCaretakerLandmark, PietyLetterGlyph, the Conquerors ones). Those encounters are not served, so the objects could
+  never be clicked: they start open. **If an encounter is built, close its object's gate again and open it at the end.**
+  A state with a quest flag rule stays the flag's (FaustusBoatGlyph's `reveal`, HarbourBoatshedKeyUsed).
+- **Glyph walls** (a Transitionable: Wayfarer's Stones, Varashta's Etchings, Testament of Keth ...): `on_transition` lights
+  the wall. The server transitions it in place with the flag its text sets when read (that this is the real trigger is an
+  assumption). The Architect's diaries are clickable only when transitioned, so they are created so.
+- **Nothing to read**: the Hunting Grounds' signpost's one text requires NEVER_SET, and the Abandoned Rhoa's are used up. A
+  click opens no window (before: an empty one).
+
 ## What an option does
 
 By NPCTalkCategory and the row's Script (`ChooseTalk`):

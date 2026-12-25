@@ -116,6 +116,10 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;   // wave 102
             yield break;
         }
+        // A lore object with nothing this character may read (the Hunting Grounds' signpost, whose one text needs NEVER_SET;
+        // the Abandoned Rhoa once read): an empty dialogue would open.
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].Talks.Values is var texts && Poe2LoreObjects.IsLore(texts) && !texts.Any(x => x.Available(_questFlags)))
+            yield break;
         (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk, _directTalk) = (t.Npc, false, null, null, false);
         // The NPC's own "interaction start" client Function (S→C 0x2ba): Lachlann's bitterguy_interaction_start and
         // Shambrin's shambrin_interaction_start turn them to the player (talking 1, ControlZone 15) until the player
