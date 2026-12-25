@@ -144,6 +144,46 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [BOSS-08](https://ehco.github.io/LocalExile2/#BOSS-08) | P2 | Implementation | Support a rare monster’s Hinder aura | — |
 | [BOSS-09](https://ehco.github.io/LocalExile2/#BOSS-09) | P1 | Regression | Finish a rare-monster map after portal travel | — |
 | [BOSS-10](https://ehco.github.io/LocalExile2/#BOSS-10) | P2 | Investigation | Audit Act 4 and pinnacle boss placement | — |
+| [BOSS-11](https://ehco.github.io/LocalExile2/#BOSS-11) | P1 | Investigation | Trace aggro after a distant hit and retreat | — |
+| [BOSS-12](https://ehco.github.io/LocalExile2/#BOSS-12) | P1 | Regression | Pause a melee swing before contact | — |
+| [BOSS-13](https://ehco.github.io/LocalExile2/#BOSS-13) | P1 | Regression | Apply two hits across energy shield depletion | — |
+| [BOSS-14](https://ehco.github.io/LocalExile2/#BOSS-14) | P1 | Regression | Reconcile a walking monster at a leg change | — |
+| [BOSS-15](https://ehco.github.io/LocalExile2/#BOSS-15) | P1 | Regression | Resume pursuit when a blocking body leaves | — |
+| [BOSS-16](https://ehco.github.io/LocalExile2/#BOSS-16) | P1 | Investigation | Measure pursuit around a moving corner target | — |
+| [BOSS-17](https://ehco.github.io/LocalExile2/#BOSS-17) | P1 | Regression | Order deferred life updates from two attackers | — |
+| [BOSS-18](https://ehco.github.io/LocalExile2/#BOSS-18) | P1 | Regression | Cross the emergence radius repeatedly | — |
+| [BOSS-19](https://ehco.github.io/LocalExile2/#BOSS-19) | P1 | Regression | Resolve a lethal hit during a lurking monster’s rise | BOSS-18 |
+| [BOSS-20](https://ehco.github.io/LocalExile2/#BOSS-20) | P1 | Investigation | Check a projectile against a target crossing its line | — |
+| [BOSS-21](https://ehco.github.io/LocalExile2/#BOSS-21) | P1 | Investigation | Switch from a ranged windup to melee distance | — |
+| [BOSS-22](https://ehco.github.io/LocalExile2/#BOSS-22) | P1 | Regression | Remove an allied aura when its owner dies | — |
+| [BOSS-23](https://ehco.github.io/LocalExile2/#BOSS-23) | P1 | Investigation | Trace an ally between two aura sources | BOSS-22 |
+| [BOSS-24](https://ehco.github.io/LocalExile2/#BOSS-24) | P1 | Regression | Create one death ground for simultaneous lethal hits | — |
+| [BOSS-25](https://ehco.github.io/LocalExile2/#BOSS-25) | P1 | Regression | Check curse rejection on a mixed pack | — |
+| [BOSS-26](https://ehco.github.io/LocalExile2/#BOSS-26) | P1 | Regression | Place a pack beside a narrow arrival corridor | BOSS-07 |
+| [BOSS-27](https://ehco.github.io/LocalExile2/#BOSS-27) | P1 | Investigation | Cross two phase thresholds with one hit | — |
+| [BOSS-28](https://ehco.github.io/LocalExile2/#BOSS-28) | P1 | Regression | Reset Beira during the wolf revive wave | — |
+| [BOSS-29](https://ehco.github.io/LocalExile2/#BOSS-29) | P1 | Investigation | Track Beira’s moving frost waves through a reset | — |
+| [BOSS-30](https://ehco.github.io/LocalExile2/#BOSS-30) | P1 | Investigation | Check Rathbreaker’s pack on a lethal threshold crossing | — |
+| [BOSS-31](https://ehco.github.io/LocalExile2/#BOSS-31) | P1 | Investigation | Trace placement priority when several bosses compete for one vacated spot | — |
+| [BOSS-32](https://ehco.github.io/LocalExile2/#BOSS-32) | P1 | Regression | Avoid reserving room markers for preplaced boss forms | BOSS-31 |
+| [BOSS-33](https://ehco.github.io/LocalExile2/#BOSS-33) | P1 | Regression | Suppress duplicate introduction effects on repeated arena entry | — |
+| [BOSS-34](https://ehco.github.io/LocalExile2/#BOSS-34) | P1 | Investigation | Trace the Devourer’s burrow when the player moves before contact | — |
+| [BOSS-35](https://ehco.github.io/LocalExile2/#BOSS-35) | P1 | Investigation | Check a retreat teleport against an enclosed arena edge | — |
+| [BOSS-36](https://ehco.github.io/LocalExile2/#BOSS-36) | P1 | Investigation | Keep a vine cascade aligned while the caster turns | — |
+| [BOSS-37](https://ehco.github.io/LocalExile2/#BOSS-37) | P1 | Investigation | Trace a volatile tree destroyed before its emergence clip ends | — |
+| [BOSS-38](https://ehco.github.io/LocalExile2/#BOSS-38) | P1 | Regression | Exhaust the Rust King’s dormant soldiers midway through a summon | — |
+| [BOSS-39](https://ehco.github.io/LocalExile2/#BOSS-39) | P1 | Regression | Check Candlemass barrage ownership across overlapping flights | — |
+| [BOSS-40](https://ehco.github.io/LocalExile2/#BOSS-40) | P1 | Regression | Match triggered waves to irregular animation contacts | — |
+| [BOSS-41](https://ehco.github.io/LocalExile2/#BOSS-41) | P1 | Regression | Isolate a supported trigger beside an undecoded row | — |
+| [BOSS-42](https://ehco.github.io/LocalExile2/#BOSS-42) | P1 | Regression | Separate cooldown state for campaign copies of a boss | — |
+| [BOSS-43](https://ehco.github.io/LocalExile2/#BOSS-43) | P1 | Investigation | Trace a locked move already in progress at phase change | — |
+| [BOSS-44](https://ehco.github.io/LocalExile2/#BOSS-44) | P1 | Investigation | Track Doryani’s target identity at the mech handoff | — |
+| [BOSS-45](https://ehco.github.io/LocalExile2/#BOSS-45) | P1 | Regression | Preserve summon identity across indirect monster references | — |
+| [BOSS-46](https://ehco.github.io/LocalExile2/#BOSS-46) | P2 | Investigation | Distinguish boss event lines from move-specific lines | — |
+| [BOSS-47](https://ehco.github.io/LocalExile2/#BOSS-47) | P2 | Investigation | Classify a late boss move with a missing gameplay event | — |
+| [BOSS-48](https://ehco.github.io/LocalExile2/#BOSS-48) | P1 | Regression | Count triggered damage once when the payload has no action | BOSS-47 |
+| [BOSS-49](https://ehco.github.io/LocalExile2/#BOSS-49) | P2 | Regression | Keep map-specific boss scaling out of campaign copies | — |
+| [BOSS-50](https://ehco.github.io/LocalExile2/#BOSS-50) | P1 | Regression | Register a formerly trigger-only boss once it gains a selectable action | — |
 
 ### [Vendors & stash](https://ehco.github.io/LocalExile2/#TRADE)
 
