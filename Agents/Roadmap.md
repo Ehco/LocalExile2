@@ -80,6 +80,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [WORLD-20](https://ehco.github.io/LocalExile2/#WORLD-20) | P1 | Investigation | Trace death between portal payment and cast contact | WORLD-19 |
 | [WORLD-21](https://ehco.github.io/LocalExile2/#WORLD-21) | P1 | Regression | Repeat a caravan stop selection during departure | WORLD-06 |
 | [WORLD-22](https://ehco.github.io/LocalExile2/#WORLD-22) | P1 | Investigation | Compare blocked waypoint landings with different approach directions | — |
+| [WORLD-23](https://ehco.github.io/LocalExile2/#WORLD-23) | P1 | Regression | Exclude hideouts with valid campaign topologies | — |
+| [WORLD-24](https://ehco.github.io/LocalExile2/#WORLD-24) | P1 | Regression | Clamp later-area levels without changing area identity | — |
+| [WORLD-25](https://ehco.github.io/LocalExile2/#WORLD-25) | P1 | Investigation | Trace a caravan stop with a missing area reference | — |
+| [WORLD-26](https://ehco.github.io/LocalExile2/#WORLD-26) | P1 | Regression | Distinguish identical staircase filenames in separate room sets | WORLD-05 |
+| [WORLD-27](https://ehco.github.io/LocalExile2/#WORLD-27) | P1 | Investigation | Resolve a room with disagreeing entrance destinations | — |
+| [WORLD-28](https://ehco.github.io/LocalExile2/#WORLD-28) | P1 | Investigation | Check partial entrance descriptions against fallback room names | — |
+| [WORLD-29](https://ehco.github.io/LocalExile2/#WORLD-29) | P1 | Regression | Preserve repeated point names across room sections | — |
+| [WORLD-30](https://ehco.github.io/LocalExile2/#WORLD-30) | P1 | Regression | Isolate an ambiguous telepad from a valid pair | WORLD-29 |
+| [WORLD-31](https://ehco.github.io/LocalExile2/#WORLD-31) | P1 | Regression | Keep lift destination labels independent across directions | WORLD-12 |
+| [WORLD-32](https://ehco.github.io/LocalExile2/#WORLD-32) | P1 | Regression | Resolve transition labels inherited by sibling object types | — |
+| [WORLD-33](https://ehco.github.io/LocalExile2/#WORLD-33) | P1 | Regression | Check league filtering through an intermediate object type | — |
+| [WORLD-34](https://ehco.github.io/LocalExile2/#WORLD-34) | P1 | Investigation | Distinguish moved duplicates from reordered placements | — |
+| [WORLD-35](https://ehco.github.io/LocalExile2/#WORLD-35) | P1 | Regression | Select the NPC from a tile containing multiple model records | — |
+| [WORLD-36](https://ehco.github.io/LocalExile2/#WORLD-36) | P2 | Investigation | Check compass codes at axis and diagonal boundaries | — |
+| [WORLD-37](https://ehco.github.io/LocalExile2/#WORLD-37) | P2 | Investigation | Trace direction selection with one free compass slot | — |
+| [WORLD-38](https://ehco.github.io/LocalExile2/#WORLD-38) | P1 | Regression | Keep strict world map matching separate from wildcard fallback | — |
+| [WORLD-39](https://ehco.github.io/LocalExile2/#WORLD-39) | P1 | Regression | Keep the random stream aligned at exact chance multiples | — |
+| [WORLD-40](https://ehco.github.io/LocalExile2/#WORLD-40) | P1 | Regression | Stop feature repeat rolls at the placement cap | WORLD-39 |
+| [WORLD-41](https://ehco.github.io/LocalExile2/#WORLD-41) | P2 | Investigation | Trace extra feature chance after a capped repeat sequence | WORLD-40 |
+| [WORLD-42](https://ehco.github.io/LocalExile2/#WORLD-42) | P1 | Regression | Compare variant fallback across consecutive area requests | — |
 
 ### [Campaign & quests](https://ehco.github.io/LocalExile2/#QUEST)
 

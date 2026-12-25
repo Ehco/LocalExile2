@@ -822,6 +822,378 @@
     "proof": ""
   },
   {
+    "id": "WORLD-23",
+    "title": "Exclude hideouts with valid campaign topologies",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2CampaignTests.Later_campaign_areas_leave_out_act_one_world_maps_and_areas_without_topologies.",
+    "task": "Construct later-act rows that differ only in hideout and map flags. Give every row an otherwise eligible ID and topology.",
+    "verify": "Only the campaign row should be served. Compare its connections and town flag with the source row.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Campaign.cs",
+      "tests/GameServer.Data.Tests/Poe2CampaignTests.cs"
+    ],
+    "test": "Poe2CampaignTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-24",
+    "title": "Clamp later-area levels without changing area identity",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2CampaignTests.World_areas_rows_read_at_the_clients_offsets.",
+    "task": "Convert campaign rows at levels 0, 1, 255 and 256 with distinct hashes and connections.",
+    "verify": "Check the resulting levels are 1, 1, 255 and 255. Retain each row’s hash, act and connections in order.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Campaign.cs",
+      "tests/GameServer.Data.Tests/Poe2CampaignTests.cs"
+    ],
+    "test": "Poe2CampaignTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-25",
+    "title": "Trace a caravan stop with a missing area reference",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2CampaignTests.The_caravan_stops_name_their_area_quest_flag_and_other_areas_and_find_their_town.",
+    "task": "Place a missing destination between two valid stops in synthetic campaign data. Keep their quest flag references distinct.",
+    "verify": "Compare source row numbers with served stop IDs and flags. Report any shift that directs a later stop to an earlier destination.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Campaign.cs",
+      "tests/GameServer.Data.Tests/Poe2CampaignTests.cs"
+    ],
+    "test": "Poe2CampaignTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-26",
+    "title": "Distinguish identical staircase filenames in separate room sets",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2InAreaTransitionsTests.Unique_descriptions_give_the_rooms_tags.",
+    "task": "Give two unique descriptions the same leaf filename in different directories and different pairing tags.",
+    "verify": "Compare resolved full room keys. Each room must retain its own tag and pair only within the intended description.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2InAreaTransitions.cs",
+      "tests/GameServer.Data.Tests/Poe2InAreaTransitionsTests.cs"
+    ],
+    "test": "Poe2InAreaTransitionsTests",
+    "suite": "Data",
+    "needs": [
+      "WORLD-05"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-27",
+    "title": "Resolve a room with disagreeing entrance destinations",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2LaterActsTests.A_room_with_several_entrances_leads_where_they_agree.",
+    "task": "Build a room with two enabled entrances leading to different areas and reverse the declaration order.",
+    "verify": "Trace candidate indices, chosen destination or refusal and diagnostic output. Compare with two entrances that agree.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Exits.cs",
+      "tests/GameServer.Data.Tests/Poe2LaterActsTests.cs"
+    ],
+    "test": "Poe2LaterActsTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-28",
+    "title": "Check partial entrance descriptions against fallback room names",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2LevelTests.Without_entrance_descriptions_the_room_names_stand_for_the_first_two_connections.",
+    "task": "Provide one explicit exit description and one room whose name normally supplies a fallback. Compare with both descriptions missing.",
+    "verify": "Record each connection index and identify whether fallback applies per room or to the entire level. Check for duplicate destinations.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Level.cs",
+      "tests/GameServer.Data.Tests/Poe2LevelTests.cs"
+    ],
+    "test": "Poe2LevelTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-29",
+    "title": "Preserve repeated point names across room sections",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2RoomPointsTests.The_rooms_named_points_are_kept_with_their_lists.",
+    "task": "Give two sections a checkpoint with the same name at different coordinates plus a boss point in only one section.",
+    "verify": "Compare parsed point order, section numbers and emitted positions. No lookup may silently bind both points to one section.",
+    "files": [
+      "src/GameServer.Data/Terrain/TerrainFiles.cs",
+      "src/GameServer.Data/Terrain/Generation/AreaObjects.cs",
+      "tests/GameServer.Data.Tests/Poe2RoomPointsTests.cs"
+    ],
+    "test": "Poe2RoomPointsTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-30",
+    "title": "Isolate an ambiguous telepad from a valid pair",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2TeleportsTests.A_teleport_without_one_telepad_of_its_number_is_left_out_with_a_note.",
+    "task": "Supply duplicate pads for one teleport number and a single matching pad for another. Shuffle the input rooms.",
+    "verify": "Omit only the ambiguous pair with a diagnostic and retain the valid destination and its label in both orders.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Teleports.cs",
+      "tests/GameServer.Data.Tests/Poe2TeleportsTests.cs"
+    ],
+    "test": "Poe2TeleportsTests",
+    "suite": "Data",
+    "needs": [
+      "WORLD-29"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-31",
+    "title": "Keep lift destination labels independent across directions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2TeleportsTests.A_teleport_leads_to_the_telepad_of_its_number_in_the_other_room.",
+    "task": "Pair a disabled downward lift with a named arena destination and a return lift using the area-name placeholder.",
+    "verify": "Check number, initial state, destination, label row and optional end object separately for both directions.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Teleports.cs",
+      "tests/GameServer.Data.Tests/Poe2TeleportsTests.cs"
+    ],
+    "test": "Poe2TeleportsTests",
+    "suite": "Data",
+    "needs": [
+      "WORLD-12"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-32",
+    "title": "Resolve transition labels inherited by sibling object types",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2TeleportsTests.An_object_types_value_comes_from_the_nearest_type_that_has_it.",
+    "task": "Give two children a common parent, override a label in one and leave the other inherited. Resolve them in both orders.",
+    "verify": "Each child must receive its nearest declared value. Confirm a missing child override cannot acquire its sibling’s label.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Teleports.cs",
+      "tests/GameServer.Data.Tests/Poe2TeleportsTests.cs"
+    ],
+    "test": "Poe2TeleportsTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-33",
+    "title": "Check league filtering through an intermediate object type",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2LevelTests.A_league_object_is_known_by_its_or_a_parents_league_category.",
+    "task": "Insert an untagged intermediate type between a league parent and a child. Include a nonleague sibling control.",
+    "verify": "Compare resolved categories and server placement eligibility with direct inheritance. Keep the unrelated control eligible.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Objects.cs",
+      "tests/GameServer.Data.Tests/Poe2LevelTests.cs"
+    ],
+    "test": "Poe2LevelTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-34",
+    "title": "Distinguish moved duplicates from reordered placements",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2LevelTests.The_comparison_tells_identical_from_moved_reordered_and_extra_objects.",
+    "task": "Compare two copies of one object type in the same room after reversing them and shifting just one coordinate.",
+    "verify": "Report exact, reordered and moved counts and the matched coordinates. Check whether one moved object causes unrelated mismatches.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Objects.cs",
+      "tests/GameServer.Data.Tests/Poe2LevelTests.cs"
+    ],
+    "test": "Poe2LevelTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-35",
+    "title": "Select the NPC from a tile containing multiple model records",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2LevelTests.The_story_glyph_tiles_name_their_npc_in_a_version_8_tmd.",
+    "task": "Place a decorative model on both sides of a story glyph in a version 8 tile fixture. Repeat with no glyph.",
+    "verify": "Check the NPC type and location survive record order changes. The decoration-only control must contribute no NPC.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2Objects.cs",
+      "src/GameServer.Data/Terrain/TileObjects.cs",
+      "tests/GameServer.Data.Tests/Poe2LevelTests.cs"
+    ],
+    "test": "Poe2LevelTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-36",
+    "title": "Check compass codes at axis and diagonal boundaries",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2WorldMapTests.CompassCodes.",
+    "task": "Evaluate mirrored offsets immediately on both sides of each diagonal and on the axes. Include a zero offset separately.",
+    "verify": "Tabulate the selected directions and tie rules. Compare opposite nonzero vectors for consistent reversal.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2WorldMap.cs",
+      "tests/GameServer.Data.Tests/Poe2WorldMapTests.cs"
+    ],
+    "test": "Poe2WorldMapTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-37",
+    "title": "Trace direction selection with one free compass slot",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2WorldMapTests.FreeCodes.",
+    "task": "Occupy all but one direction, vary the already chosen set and compare a town with a field placement.",
+    "verify": "Identify which exclusion set wins and the value returned on exhaustion. Repeat with the input sets in a different order.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2WorldMap.cs",
+      "tests/GameServer.Data.Tests/Poe2WorldMapTests.cs"
+    ],
+    "test": "Poe2WorldMapTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-38",
+    "title": "Keep strict world map matching separate from wildcard fallback",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2WorldMapTests.FiltersFitTheTracesPicks.",
+    "task": "Rotate a requirement with repeated directions and two wildcard codes through a full turn. Compare strict and fallback passes.",
+    "verify": "Record matching rotations per pass and verify invoking fallback cannot affect a subsequent strict evaluation.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2WorldMap.cs",
+      "tests/GameServer.Data.Tests/Poe2WorldMapTests.cs"
+    ],
+    "test": "Poe2WorldMapTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-39",
+    "title": "Keep the random stream aligned at exact chance multiples",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2LeagueFeatureTests.A_chance_above_100_counts_its_hundreds_and_rolls_the_rest.",
+    "task": "Compare chances 99, 100, 101, 199 and 200 using a fixed draw sequence and no repeat or extra chance.",
+    "verify": "Check guaranteed counts and the number of random draws. Exact multiples must not consume a fractional roll.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2LeagueFeatures.cs",
+      "tests/GameServer.Data.Tests/Poe2LeagueFeatureTests.cs"
+    ],
+    "test": "Poe2LeagueFeatureTests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-40",
+    "title": "Stop feature repeat rolls at the placement cap",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2LeagueFeatureTests.The_repeat_rolls_follow_whatever_the_first_roll_gave_up_to_the_most.",
+    "task": "Exercise a guaranteed initial count at the maximum and a second case one short of it with repeat chance active.",
+    "verify": "Check final count and next unused draw against a recorded sequence. No repeat may be evaluated after the cap.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2LeagueFeatures.cs",
+      "tests/GameServer.Data.Tests/Poe2LeagueFeatureTests.cs"
+    ],
+    "test": "Poe2LeagueFeatureTests",
+    "suite": "Data",
+    "needs": [
+      "WORLD-39"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-41",
+    "title": "Trace extra feature chance after a capped repeat sequence",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2LeagueFeatureTests.The_extra_chance_rolls_last_and_the_base_adds.",
+    "task": "Combine nonzero base count, repeat chance and one extra roll. Run with the repeat cap reached and missed.",
+    "verify": "Log draw order and which counts the cap constrains. Compare against a control with the extra chance removed.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/Poe2LeagueFeatures.cs",
+      "tests/GameServer.Data.Tests/Poe2LeagueFeatureTests.cs"
+    ],
+    "test": "Poe2LeagueFeatureTests",
+    "suite": "Data",
+    "needs": [
+      "WORLD-40"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-42",
+    "title": "Compare variant fallback across consecutive area requests",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: LevelGenerationPoe2Tests.Poe2VariantFallsBackToTheClientDefaultThenOne.",
+    "task": "Request an unavailable variant, then an explicit valid variant and then the missing one again with a fixed seed.",
+    "verify": "Compare selected variants with isolated requests. Check the default and variant one fallbacks without inheriting the previous choice.",
+    "files": [
+      "src/GameServer.Data/Terrain/Generation/LevelGenerator.cs",
+      "tests/GameServer.Data.Tests/LevelGenerationPoe2Tests.cs"
+    ],
+    "test": "LevelGenerationPoe2Tests",
+    "suite": "Data",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "QUEST-01",
     "title": "Start fresh characters before the Miller fight",
     "priority": "P0",
