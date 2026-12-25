@@ -262,8 +262,7 @@ public class Poe2AnimationClockTests
         clock.SetRate(10.5, 0);            // frozen
         Assert.Equal(double.PositiveInfinity, clock.Deadline(0.697));
         clock.SetRate(11.5, 1);
-        clock.Shift(2);                    // a pause
-        Assert.Equal(13.5 + 0.697 - 0.4, clock.Deadline(0.697), 9);
+        Assert.Equal(11.5 + 0.697 - 0.4, clock.Deadline(0.697), 9);
     }
 
     [Fact]

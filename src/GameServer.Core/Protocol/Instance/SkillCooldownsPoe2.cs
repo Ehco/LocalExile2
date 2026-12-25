@@ -99,8 +99,8 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
 /// The server's copy of the client's cooldown records (PORTING-POE2.md, wave 83). A use spends one of the skill's
 /// stored uses: an entry of remaining base seconds and the rate the use had when it was spent (the client keeps each
 /// entry's rate, 0x141e9c070: {remaining, total, (100 + %) / 100, flags}); only the oldest entry recovers, so the uses
-/// come back one at a time. A skill is ready while fewer entries recover than it has uses. A pause moves the clock
-/// on (<see cref="Shift"/>). Not thread-safe: the session's lock guards it.
+/// come back one at a time. A skill is ready while fewer entries recover than it has uses. The times
+/// are the game's, which stand still during a pause. Not thread-safe: the session's lock guards it.
 /// </summary>
 public sealed class SkillCooldownsPoe2
 {
@@ -195,12 +195,6 @@ public sealed class SkillCooldownsPoe2
 
     /// <summary>The skills with recovering uses.</summary>
     public IEnumerable<uint> Skills => _records.Where(r => r.Value.Entries.Count > 0).Select(r => r.Key);
-
-    /// <summary>A pause of <paramref name="seconds"/>: no cooldown recovers during it.</summary>
-    public void Shift(double seconds)
-    {
-        foreach (var r in _records.Values) r.Clock += seconds;
-    }
 
     /// <summary>Every use back at once (a skill removed, a death's reset).</summary>
     public void Clear(uint? skillId = null)

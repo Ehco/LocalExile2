@@ -367,9 +367,6 @@ public sealed class ActionClock(double startedAt, double rate)
         Rate = rate;
     }
 
-    /// <summary>Moves the clock on by a pause: no progress is made during it.</summary>
-    public void Shift(double seconds) => _settledAt += seconds;
-
     /// <summary>When the elapsed time reaches <paramref name="target"/> at the current rate (infinity while stopped).</summary>
     public double Deadline(double target) => target <= _elapsed ? _settledAt
         : Rate > 0 ? _settledAt + (target - _elapsed) / Rate : double.PositiveInfinity;

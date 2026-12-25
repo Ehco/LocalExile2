@@ -235,6 +235,8 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause) SetPaused(pause, now);
+            now = GameTime(now);
             RollTick(now);   // the walk estimate along a dodge roll (InstanceSessionPoe2.Dodge.cs)
             observationTime = now;
             using var input = measure is not null && message.Length >= 2 && message[0] == 1 && message[1] is >= 0xa5 and <= 0xad
@@ -320,11 +322,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && message.Length >= 2 && BinaryPrimitives.ReadUInt16BigEndian(message) == LoadedId) NoteClientReady(now);
         // Outside towns the client asks to pause while it loads the area, then to resume: answer with the state, as
         // PoE1's server answers 0x1d4 with 0x1d3.
-        if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause)
-        {
-            PauseMonsters(pause, now);
-            return [InstanceProtocolPoe2.PauseState(pause)];
-        }
+        if (InstanceProtocolPoe2.ReadPauseRequest(message) is { } pause) return [InstanceProtocolPoe2.PauseState(pause)];   // Handle paused the clock
         if (InWorld && _playerLife <= 0 && InstanceCombatPoe2.IsResurrect(message)) return Resurrect(now);
         // A dead player neither walks nor attacks (until resurrected).
         if (InWorld && _playerLife <= 0 && (InstanceMovementPoe2.ReadDirectionMove(message, out _) is not null ||
@@ -966,6 +964,7 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            now = GameTime(now);
             observationTime = now;
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);

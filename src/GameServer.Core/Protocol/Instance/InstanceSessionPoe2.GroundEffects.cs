@@ -123,7 +123,7 @@ public sealed partial class InstanceSessionPoe2
             g.ObjectId = NewObjectId();
             sent.Add(InstanceProtocolPoe2.CreateObject(g.ObjectId.Value, InstanceEntities.ObjectTypeHash(GroundEffectObjectPoe2.TypePath), obj.Blob()));
         }
-        // Its end, at its own time (the scheduler's: a pause moves it on).
+        // Its end, at its own time (the scheduler's).
         Schedule(g.Ends, t => _grounds.Contains(g) ? EndGround(g, t, fade: true) : []);
         GroundWakeTick(now);
         return sent;

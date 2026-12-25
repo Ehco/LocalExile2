@@ -332,24 +332,6 @@ public sealed partial class InstanceSessionPoe2
         foreach (var msg in Unsummon(k, now)) yield return msg;
     }
 
-    // The client was paused: the minions' timers move on by the pause too.
-    private void ShiftMinions(double seconds)
-    {
-        foreach (var m in _minions)
-        {
-            m.Walk.Shift(seconds);
-            (m.Expires, m.FreeAt, m.NextDecision) = (m.Expires + seconds, m.FreeAt + seconds, m.NextDecision + seconds);
-            if (m.Hit is double hit) m.Hit = hit + seconds;
-        }
-        for (int r = 0; r < _raises.Count; r++) _raises[r] = _raises[r] with { At = _raises[r].At + seconds };
-        if (_reflection is { } copy)
-        {
-            copy.Walk.Shift(seconds);
-            copy.DecideAt += seconds;
-        }
-        ShiftSkillKinds(seconds);
-    }
-
     // Unearth's raise: a minion from each unused corpse in the cone (at most the limit), the corpse taken away; past the
     // limit the oldest minion dies.
     private IEnumerable<byte[]> Raise(PendingRaise raise, double now)

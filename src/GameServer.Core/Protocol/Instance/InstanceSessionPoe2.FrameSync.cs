@@ -42,13 +42,14 @@ public sealed partial class InstanceSessionPoe2
         finally { _playerWork = outer; }
     }
 
-    /// <summary>The earliest session time at which the player's own timed work is due (it may be at or before
-    /// <paramref name="now"/>: due already), null when none is pending or the player is not in the world.</summary>
+    /// <summary>The earliest time, on the caller's clock, at which the player's own timed work is due (it may be at or before
+    /// <paramref name="now"/>: due already), null when none is pending, the player is not in the world or the game is paused.</summary>
     public double? PlayerDueAt(double now)
     {
         lock (_lock)
         {
             if (!InWorld || LeavingTo is not null || _pausedAt is not null) return null;
+            now = GameTime(now);
             double due = double.PositiveInfinity;
             void Take(double t) { if (t < due) due = t; }
             foreach (var s in _scheduled) if (s.Player) Take(s.At);
@@ -62,7 +63,7 @@ public sealed partial class InstanceSessionPoe2
             // The held skill's next action at the end of the last (HeldTick); a stun or a roll holding it ends on the beat.
             if (_held is not null && _attackFreeAt > now) Take(_attackFreeAt);
             if (QueueDueAt(now) is double queued) Take(queued);
-            return double.IsFinite(due) ? due : null;
+            return double.IsFinite(due) ? due + _pausedSeconds : null;
         }
     }
 
@@ -98,6 +99,7 @@ public sealed partial class InstanceSessionPoe2
     {
         lock (_lock)
         {
+            now = GameTime(now);
             observationTime = now;
             if (!InWorld || LeavingTo is not null) return [];
             RollTick(now);

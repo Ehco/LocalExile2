@@ -48,7 +48,7 @@ public class GroundEffectsPoe2Tests
         return sent;
     }
 
-    static InstanceSessionPoe2 Player(bool objects = false, params (int X, int Y)[] monsters)
+    internal static InstanceSessionPoe2 Player(bool objects = false, params (int X, int Y)[] monsters)
     {
         var list = monsters.Select(m => new Poe2Monster("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736, 2,
             new MonsterObjectPoe2(m.X, m.Y, 1000, MonsterObjectPoe2.BaseComponents))).ToList();

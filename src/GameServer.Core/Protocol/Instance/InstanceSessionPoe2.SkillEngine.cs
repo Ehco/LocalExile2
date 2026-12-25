@@ -275,15 +275,6 @@ public sealed partial class InstanceSessionPoe2
     // The cancellable entries not run yet go (CancelAttack with dropCasts).
     private void CancelScheduled(double now) => _scheduled.RemoveAll(s => s.Cancellable && s.At > now);
 
-    // The client was paused (PauseMonsters): what is scheduled, the cooldowns and the buffs move on by the pause.
-    private void ShiftSkillEngine(double seconds)
-    {
-        for (int i = 0; i < _scheduled.Count; i++) _scheduled[i] = _scheduled[i] with { At = _scheduled[i].At + seconds };
-        _skillCooldowns.Shift(seconds);
-        _charges.Shift(seconds);
-        foreach (var b in _buffs.Values) b.Ends += seconds;
-    }
-
     // The entries due by now, in time then schedule order. Each runs with its own time (the event's, not the tick's: a
     // strike 10 ms after a release is worked out where things were then), so what it schedules that is due by now runs
     // in this tick too; its messages go out now.
@@ -637,7 +628,7 @@ public sealed partial class InstanceSessionPoe2
         }
         measure?.Emit("buff", now, sourceId == 0 ? null : sourceId, objectId, new { buffId, instance = state.Instance, old_instance = old?.Instance,
             stacks, ends = double.IsFinite(state.Ends) ? (double?)state.Ends : null, values = values?.ToArray() }, skillId == 0 ? null : skillId);
-        // The end: at the buff's own time (a pause moves it on, ShiftSkillEngine), unless refreshed or removed since.
+        // The end: at the buff's own time, unless refreshed or removed since.
         IEnumerable<byte[]> Expire(double t)
         {
             if (!_buffs.TryGetValue((objectId, row), out var s) || !ReferenceEquals(s, state)) return [];

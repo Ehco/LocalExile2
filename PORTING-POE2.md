@@ -1137,6 +1137,17 @@ there since wave 19.
   - S→C `0x1fe` (world group, class `0x14350c430`, read `0x142184420`) is
     PoE1's pause state `0x1d3` behind the world message header: u8 flags, bit 0
     → `+0x20`, bit 1 → `+0x21`.
+  - While the state is set (1.0.1: world `+0x8c0`) the client's frame step
+    (`0x14252e190`) advances its objects by 0 and its Life component's tick
+    (`0x1421f6f00`) returns: walks, animations, buff times and life drains stand
+    still and go on by themselves. Messages are still applied, so what the
+    server does during a pause shows at once.
+  - So the session runs on a game clock that stands still too
+    (`InstanceSessionPoe2.Pause.cs`): `Handle`, `Tick`, `DueTick` and
+    `PlayerDueAt` turn the caller's time into it, every other time in the
+    session is the game's. Before, only the monsters and a few timers waited:
+    damage over time, grounds and the player's own times ran on. Seen in the
+    1.0.1 client on 2026-12-25: damage over time and minions wait for the resume.
   - The session answers each request with its state. `0x1ff` and C→S `0x23d`
     are now framed. `0x23d` (4 bytes: u8 route, u8 code) is "tutorial done", not
     part of the pause: code = Tutorial.datc64 row + 1 (2 the life flask's, from
@@ -1391,8 +1402,7 @@ revives the player. Code: `InstanceSessionPoe2.Monsters.cs`.
     the player's approach now aims at that cell.
   - The monsters wait 2 s after the player enters (the client is still
     loading), start a pack 0.25 s apart, and stop while the client has the
-    game paused (C→S `0x1ff`: loading, the Esc menu). On resume their timers
-    move on by the pause.
+    game paused (C→S `0x1ff`: loading, the Esc menu), as everything does.
 - **The chase is a MoveTo.** PoE1's chase (`0x1c8` with the Move action
   `0x2909`, the client pathing) left PoE2's monsters standing. S→C `0x1e0`
   (Positioned, read `0x141f6d540`) makes them glide to the point: object
@@ -3849,7 +3859,7 @@ were sometimes slow to engage. Built (unit tests in `MinionsPoe2Tests`; not yet 
   raised minion waits 0.3 s before it acts, alerted or not.
 - *Following.* A minion with no target starts following once more than 10 cells from the player and replans its
   route (`GridPath`, `MonsterWalk`) at every decision until within 5 cells (before: one leg to where the player was,
-  then it stood until the player was 10 cells off again). The minions' timers (life, swing, raise) move on by a pause.
+  then it stood until the player was 10 cells off again). The minions' timers (life, swing, raise) stand still in a pause.
 
 To check live (Witch with Unearth, Clearfell): kill two or three monsters, raise them, let a pack come. Expect in the
 Gateway log `0x1c8` from monsters with the minions' ids as targets and `0x1cf` on the minions; the Bone Crawlers'
@@ -4422,7 +4432,7 @@ Static work and unit tests, not tried live. Code: `SkillEnginePoe2.cs` (`SkillCa
 - **Helpers.** A scheduler (each entry runs with its own time, so a strike after a release is worked out where the
   monsters were then), hits (`0x1cd` and `0x1cf` with the supports' hooks), area, cone and line queries, projectiles
   (flight against the monsters' predicted positions, pierce, chain, an end callback), damage over time, buffs, objects.
-  A pause moves the schedule, the cooldowns and the buffs on.
+  The schedule, the cooldowns and the buffs stand still in a pause.
 - **Buffs (`0x1eb` / `0x1ec`).** The world factory is `0x142197070` on this build (`world_sigs.py` still has
   `0x142186c20`). `0x1eb`'s reader `0x141f7a960` is PoE1's add buff (0x1c1) with u16 flags and a u32 skill id in the
   skill association: header, u16 instance, u16 BuffDefinitions row, u32 source, u16 source skill, u16 flags (bit 0
@@ -6286,7 +6296,7 @@ ignite, chill and shock (ours).
 
 **What the server does** (with the grounds on).
 - A ground is a circle with a kind, a side, a damage over time a second, a key with a limit (the oldest goes) and an
-  end, on the skill engine's scheduler (a pause moves them on).
+  end, on the skill engine's scheduler (a pause stops their time).
 - Every 0.25 s a monster's ground hurts the player (energy shield, then life, `0x1cf`; the strongest ground of each
   kind and type, no stacking), with the kind's buff (`0x1eb`) while the player stands in it and `0x1ec` on leaving. The
   player's ground hurts monsters through `SpellAddDot`; chilled ground chills (30 % slow) and shocked ground shocks (20 %
@@ -6469,8 +6479,7 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
    server's 0.5 s hold is wrong for that action; the action's `+0x260` / `+0x270` / `+0x2f0` would then need modelling.
 5. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
 
-**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback; stun timers are
-not shifted by a pause. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
+**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
 their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
 needs the hit rebuilt at the attack sites). The windows' event times are not scaled by the action's speed, and a
 ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
@@ -6660,7 +6669,7 @@ Tests: `SkillCooldownsPoe2Tests` (16).
   supports' and the player's recovery.
 - *The server's records* (`SkillCooldownsPoe2`): a spent use is an entry with its own rate; only the oldest recovers
   (uses come back one at a time); a use is ready while the entries are fewer than the uses or the next is back within
-  50 ms (ours); a pause shifts the clock; a use with none left is refused with nothing sent and nothing paid. It
+  50 ms (ours); nothing recovers during a pause; a use with none left is refused with nothing sent and nothing paid. It
   replaces the skill engine's old cooldown list.
 - *Charges* (`SkillChargesPoe2`): endurance, frenzy and power, up to 3 each, all ending 15 s after the last gain (both
   numbers ours, from the wiki), shown as the BuffDefinitions `endurance_charge` (31), `frenzy_charge` (30) and
