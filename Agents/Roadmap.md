@@ -53,6 +53,18 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ITEM-08](https://ehco.github.io/LocalExile2/#ITEM-08) | P2 | Investigation | Define the Hinekora’s Lock preview lifecycle | — |
 | [ITEM-09](https://ehco.github.io/LocalExile2/#ITEM-09) | P2 | Live check | Verify active omen feedback in the inventory | — |
 | [ITEM-10](https://ehco.github.io/LocalExile2/#ITEM-10) | P0 | Regression | Keep a rolled jewel intact across a sword save | — |
+| [ITEM-11](https://ehco.github.io/LocalExile2/#ITEM-11) | P1 | Regression | Redirect a pending chest opening to a second chest | — |
+| [ITEM-12](https://ehco.github.io/LocalExile2/#ITEM-12) | P1 | Regression | Fill the backpack while walking to a drop | ITEM-01 |
+| [ITEM-13](https://ehco.github.io/LocalExile2/#ITEM-13) | P1 | Regression | Round-trip a split stack through the ground | — |
+| [ITEM-14](https://ehco.github.io/LocalExile2/#ITEM-14) | P2 | Investigation | Isolate seeded drop rolls from unrelated encounters | — |
+| [ITEM-15](https://ehco.github.io/LocalExile2/#ITEM-15) | P1 | Investigation | Check Chaos when the replacement pool is empty | — |
+| [ITEM-16](https://ehco.github.io/LocalExile2/#ITEM-16) | P1 | Regression | Charge currency only for an accepted craft | ITEM-15 |
+| [ITEM-17](https://ehco.github.io/LocalExile2/#ITEM-17) | P1 | Investigation | Trace an annulment omen with one removable modifier | — |
+| [ITEM-18](https://ehco.github.io/LocalExile2/#ITEM-18) | P1 | Regression | Keep rolled implicits stable through explicit rerolls | — |
+| [ITEM-19](https://ehco.github.io/LocalExile2/#ITEM-19) | P1 | Regression | Restore overflow only into an adequate free footprint | — |
+| [ITEM-20](https://ehco.github.io/LocalExile2/#ITEM-20) | P1 | Regression | Retry a socket move after the equipped sword changes | ITEM-10 |
+| [ITEM-21](https://ehco.github.io/LocalExile2/#ITEM-21) | P1 | Regression | Swap differently sized armour with a crowded backpack | — |
+| [ITEM-22](https://ehco.github.io/LocalExile2/#ITEM-22) | P1 | Investigation | Keep fractional salvage payouts consistent on refusal | ITEM-02 |
 
 ### [World & travel](https://ehco.github.io/LocalExile2/#WORLD)
 
@@ -157,6 +169,14 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [TRADE-06](https://ehco.github.io/LocalExile2/#TRADE-06) | P1 | Regression | Keep vendor stock isolated across character changes | — |
 | [TRADE-07](https://ehco.github.io/LocalExile2/#TRADE-07) | P1 | Regression | Validate unique and waystone pages after folder edits | — |
 | [TRADE-08](https://ehco.github.io/LocalExile2/#TRADE-08) | P2 | Investigation | Define where local merchant proceeds should appear | TRADE-04 |
+| [TRADE-09](https://ehco.github.io/LocalExile2/#TRADE-09) | P1 | Investigation | Refresh vendor stock while an old window is open | — |
+| [TRADE-10](https://ehco.github.io/LocalExile2/#TRADE-10) | P1 | Regression | Replay a purchase after the last stock line sells | SAVE-03 |
+| [TRADE-11](https://ehco.github.io/LocalExile2/#TRADE-11) | P1 | Regression | Cancel a sale after moving another item into its return cell | — |
+| [TRADE-12](https://ehco.github.io/LocalExile2/#TRADE-12) | P1 | Investigation | Disenchant into a nearly full shard stack | TRADE-04 |
+| [TRADE-13](https://ehco.github.io/LocalExile2/#TRADE-13) | P1 | Investigation | Trace affinity fallback when the preferred tab is full | — |
+| [TRADE-14](https://ehco.github.io/LocalExile2/#TRADE-14) | P1 | Regression | Resolve affinity after moving a tab into a folder | TRADE-13 |
+| [TRADE-15](https://ehco.github.io/LocalExile2/#TRADE-15) | P1 | Regression | Switch between guild and personal stash during a transfer | — |
+| [TRADE-16](https://ehco.github.io/LocalExile2/#TRADE-16) | P1 | Investigation | Check tab bundles at the account limit | — |
 
 ### [Atlas & waystones](https://ehco.github.io/LocalExile2/#ATLAS)
 
