@@ -21,6 +21,8 @@ PathOfExile*.exe
 /data/*
 !/data/schema/
 /artifacts/
+# Installed server mods (the sample is in samples/).
+/mods/
 /captures/
 
 # --- Secrets ---

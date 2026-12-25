@@ -19,4 +19,14 @@
     <ProjectReference Include="..\..\src\GameServer.Storage\GameServer.Storage.csproj" />
     <ProjectReference Include="..\..\src\GameServer.Auth\GameServer.Auth.csproj" />
   </ItemGroup>
+  <!-- The sample mods, laid out as installed ones: the tests load them, they do not link to them. The paths come from the
+       samples' builds, which are not under samples\ with an artifacts path. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\samples\*\*.csproj" ReferenceOutputAssembly="false" OutputItemType="SampleMod" />
+  </ItemGroup>
+  <Target Name="CopySampleMods" AfterTargets="CopyFilesToOutputDirectory">
+    <Copy SourceFiles="@(SampleMod)" DestinationFiles="@(SampleMod->'$(OutDir)mods\%(Filename)\%(Filename)%(Extension)')" SkipUnchangedFiles="true">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
 </Project>

@@ -65,6 +65,7 @@ public sealed partial class InstanceSessionPoe2
         if (MapRun is { } run) context = context with { ItemQuantity = context.ItemQuantity + run.ItemQuantity, ItemRarity = context.ItemRarity + run.ItemRarity };
         context = context with { WaystoneChance = MapRun?.WaystoneChance ?? 0 };
         var drops = Poe2Drops.Roll(new Poe2DropTables(_itemTypes, _gemTable, _modTable, Uniques), context, _random).ToList();
+        ModsKill(m, drops, now);
         // An Act 1 boss's quest item (wave 71), once: not while the character carries one or after using it.
         if ((Poe2Drops.BossQuestItem(_itemTypes, m.VarietyId, HadQuestItem) ?? LaterBossQuestItem(m.VarietyId)) is { } quest) drops.Add(quest);   // wave 103: Act 2/3's
         if (drops.Count == 0) yield break;

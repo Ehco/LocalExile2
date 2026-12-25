@@ -47,6 +47,9 @@ partial class Program
         : GameServer.Core.Protocol.Poe2Build.Is101 ? Poe2WireIds.Client101
         : GameServer.Core.Protocol.Poe2Build.Is100 ? Poe2WireIds.Client100 : Poe2WireIds.Client055f;
 
+    // The server mods (Agents/docs/modding.md), from the mods folder or the one Game_POE2_MODS names (0: none).
+    static GameServer.Core.Modding.ModHost? Poe2Mods;
+
     static async Task<int> RunPoe2Gateway(int port, InstanceKeyring keyring)
     {
         Console.WriteLine($"[gateway] PoE2 profile {GameServer.Core.Protocol.Poe2Build.Profile}");
@@ -68,6 +71,10 @@ partial class Program
         Console.WriteLine($"[gateway] {questData.Definitions.Count} quests, {questData.Definitions.Values.Sum(q => q.States.Length)} stages, " +
             $"{gemData.Count} gems, {gemData.ClientTables.Counts.GetValueOrDefault("ActiveSkills")} active skills, " +
             $"{gemData.ClientTables.Counts.GetValueOrDefault("GrantedEffects")} effects");
+        Poe2Mods = GameServer.Core.Modding.ModHost.Load(Environment.GetEnvironmentVariable("Game_POE2_MODS") is { Length: > 0 } mods ? mods : "mods",
+            line => Console.WriteLine($"[gateway] mod {line}"));
+        using var modHost = Poe2Mods;
+        modHost.Watch();
         StartPoe2LaterActs();   // wave 90, Game_POE2_LATER_ACTS=1
         StartPoe2Endgame();     // wave 105, Game_POE2_ENDGAME=1
         using var cts = new CancellationTokenSource();
@@ -323,6 +330,7 @@ partial class Program
                     heldBlockers: Poe2HeldBlockers(remote, area, objects, Poe2QuestObjectTypes.Value))
                 {
                     StashLayouts = Poe2StashLayoutTable.Value,
+                    Mods = Poe2Mods,
                     OnTrade = inventorySaves.SaveTrade,
                     CommitWaystone = inventorySaves.CommitWaystone,
                     // The walk values for the client's monster path search (Poe2Pathfinder; Game_POE2_MONSTER_CLIENT_PATH).
