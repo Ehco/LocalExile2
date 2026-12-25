@@ -10377,7 +10377,9 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   Augments (`Poe2Shops.GambleTabs`, in that order, an empty tab left out). The client never names those rows in code
   (no immediate `0x2322`–`0x2327` near the buy window); they reach the window only as the `0xaf` tab element's u32
   ClientStrings **row** (reader `0x1426faa40`, row lookup `0x142567f30`: index × 0x34), whose text the setup shows when
-  the tab's name is empty, so the server sends the row and an empty name. Which base goes in which tab is in no table
+  the tab's name is empty. The server sent the row and an empty name until 2026-12-25; the rows move between builds (1.0.1
+  has these at 9001–9005 and showed the ailment tooltip "Electrocution Buildup" on the Armour tab), so it now sends the
+  name as text and no row. Which base goes in which tab is in no table
   of this build: GamblePrices (schema: BaseItemType, BaseCost, BaseCostPerlevel, CostExponentPerLevel, NewTab, TabName
   → ClientStrings, InShop / NotInShop → NPCShop, QuestFlag) is not in the bundles, and every gamble base is ItemClass
   HiddenItem. The tabs follow the bases' own folders, which NPCShopGamblerVisualIdentity (rows 0–51, the 52 gamble

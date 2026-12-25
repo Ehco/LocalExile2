@@ -196,9 +196,9 @@ public sealed partial class InstanceSessionPoe2
             }
             _shopRevisions[tab] = 1;
             ids.Add(tab);
-            // Colour 0: the tab bar's default. A tab with a ClientStrings row (the gamble's) goes with an empty name, so the
-            // window shows the row's text.
-            windowTabs.Add(tabs[t].ClientString is uint row ? new(0, "", ClientString: row) : new(0, tabs[t].Name));
+            // Colour 0: the tab bar's default. The name goes as text, never as a ClientStrings row: the rows move between
+            // builds (on 1.0.1 the gamble's old rows are the ailment tooltips, "Electrocution Buildup ...").
+            windowTabs.Add(new(0, tabs[t].Name));
             yield return InstanceInventoriesPoe2.AddInventory(tab, InstanceNpcsPoe2.ShopTabSlot, InstanceNpcsPoe2.ShopManager);
             yield return InstanceInventoriesPoe2.InventoryChange(tab, 1, [], items, InstanceNpcsPoe2.ShopManager);
         }

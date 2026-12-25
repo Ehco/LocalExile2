@@ -321,17 +321,16 @@ public class ShopPoe2Tests
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 12, [0x400, InstanceNpcsPoe2.BuybackTabId], [new(0, "Armour")]), opened[4]);
     }
 
-    // Finn's window names its tabs with the client's GambleTabName strings: each tab element carries its ClientStrings row
-    // and an empty name, which the window's setup (0x1406168d0) replaces with the row's text.
+    // Finn's window names its tabs by text, with no ClientStrings row: the rows move between builds (1.0.1 showed
+    // "Electrocution Buildup ..." for the row that was "Armour").
     [Fact]
-    public void Finns_gamble_tabs_are_named_by_the_clients_strings()
+    public void Finns_gamble_tabs_are_named_by_text()
     {
         AtVendor("Metadata/NPC/Four_Act1/Finn", out var opened);
 
         var window = opened.Single(m => m[0] == 0 && m[1] == InstanceNpcsPoe2.ShopWindowId);
         Assert.Equal(InstanceNpcsPoe2.ShopWindow(0x1001, 14, [0x400, InstanceNpcsPoe2.BuybackTabId],
-            [new(0, "", ClientString: Poe2Shops.GambleTabArmour)]), window);
-        Assert.EndsWith("0001" + "00" + "00002323" + "0000" + "01", Convert.ToHexString(window));   // 8995 = 0x2323
+            [new(0, "Armour")]), window);
     }
 
     [Fact]
