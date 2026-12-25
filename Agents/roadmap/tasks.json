@@ -2484,6 +2484,27 @@
     "proof": ""
   },
   {
+    "id": "ATLAS-27",
+    "title": "Drain a second completion queued behind a failed Atlas write",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EndgamePoe2Tests.A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect.",
+    "task": "Hold the first reply while another node completes, then fail both attempts for the first write. Reconnect the same character.",
+    "verify": "Check the failed queue cannot report success or send a partial successor. Reconciliation must retain both local completions and drain the full snapshot.",
+    "files": [
+      "src/GameServer.Gateway/Poe2AtlasSaves.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Gateway",
+    "needs": [
+      "ATLAS-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "ATLAS-28",
     "title": "Resolve objective eligibility when rolled and displayed rarities disagree",
     "priority": "P1",
@@ -2539,27 +2560,6 @@
     "suite": "Gateway",
     "needs": [
       "ATLAS-03"
-    ],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "ATLAS-31",
-    "title": "Drain a second completion queued behind a failed Atlas write",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Baseline test: EndgamePoe2Tests.A_persistent_failure_is_reported_and_only_the_same_character_retries_on_reconnect.",
-    "task": "Hold the first reply while another node completes, then fail both attempts for the first write. Reconnect the same character.",
-    "verify": "Check the failed queue cannot report success or send a partial successor. Reconciliation must retain both local completions and drain the full snapshot.",
-    "files": [
-      "src/GameServer.Gateway/Poe2AtlasSaves.cs",
-      "src/GameServer.Core/World/Poe2Endgame.cs",
-      "tests/GameServer.Gateway.Tests/EndgamePoe2Tests.cs"
-    ],
-    "test": "EndgamePoe2Tests",
-    "suite": "Gateway",
-    "needs": [
-      "ATLAS-04"
     ],
     "done": false,
     "proof": ""

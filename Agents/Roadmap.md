@@ -198,10 +198,10 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ATLAS-24](https://ehco.github.io/LocalExile2/#ATLAS-24) | P1 | Regression | Keep independent portal budgets for identical map rolls | — |
 | [ATLAS-25](https://ehco.github.io/LocalExile2/#ATLAS-25) | P1 | Regression | Complete a node while its map preparation is suspended | — |
 | [ATLAS-26](https://ehco.github.io/LocalExile2/#ATLAS-26) | P1 | Regression | Match map activation and kill credit to the live named boss count | — |
+| [ATLAS-27](https://ehco.github.io/LocalExile2/#ATLAS-27) | P1 | Regression | Drain a second completion queued behind a failed Atlas write | ATLAS-04 |
 | [ATLAS-28](https://ehco.github.io/LocalExile2/#ATLAS-28) | P1 | Investigation | Resolve objective eligibility when rolled and displayed rarities disagree | — |
 | [ATLAS-29](https://ehco.github.io/LocalExile2/#ATLAS-29) | P1 | Regression | Validate Atlas save replies against owner and submitted nodes | ATLAS-04 |
 | [ATLAS-30](https://ehco.github.io/LocalExile2/#ATLAS-30) | P1 | Regression | Release the map transfer queue after the first assignment throws | ATLAS-03 |
-| [ATLAS-31](https://ehco.github.io/LocalExile2/#ATLAS-31) | P1 | Regression | Drain a second completion queued behind a failed Atlas write | ATLAS-04 |
 
 ### [Client & compatibility](https://ehco.github.io/LocalExile2/#CLIENT)
 
