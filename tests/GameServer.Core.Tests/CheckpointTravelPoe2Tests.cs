@@ -393,13 +393,13 @@ public class CheckpointTravelPoe2Tests
     public void A_boss_checkpoint_is_listed_only_once_it_is_lit()
     {
         var saved = new Saved();
-        var session = Session(saved, activated: [2, 0], x: 580, y: 610, objects: MixedArea());
+        var session = Session(saved, activated: [2, 0], x: 567, y: 610, objects: MixedArea());
         Assert.Equal([InstanceCheckpointsPoe2.List([ToOrdinary, ToMapOrdinary])], session.Handle(Convert.FromHexString("035100"), 0));
         Assert.Empty(session.Handle(Pick(2), 0));                  // no travel to it either
 
         // Walking up to it lights it like any other: its states, the list again, then the current checkpoint.
         session.Handle(WalkEast, 0);
-        Assert.Empty(session.Tick(0.5));                           // at 585: 15 cells off
+        Assert.Empty(session.Tick(0.5));                           // at 572: 28 cells off
         var lit = session.Tick(1);
 
         Assert.Equal([0x02f9, InstanceCheckpointsPoe2.ListId, InstanceCheckpointsPoe2.CurrentCheckpointId], lit.Select(m => m[0] << 8 | m[1]));

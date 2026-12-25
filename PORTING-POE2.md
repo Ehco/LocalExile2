@@ -2668,8 +2668,9 @@ Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2
 - *Activation.* The client's own scripts do the rest: `on_state_checkpoint_state_1` plays `activate` then
   `idle_on` and sets the minimap icon `Checkpoint`; `create_state_checkpoint_state_1`/`_2` show it lit;
   `reveal_minimap_1` runs `RevealMinimapInRadius(20)`. Nothing shows the client sending anything for an approach,
-  so the server decides, as for the waypoint: within 12 cells (each axis; the interaction distance 10 plus the
-  object_size) it sets both states to 1 and sends **S→C `0x2f9`** to the StateMachine (component 4) with the
+  so the server decides, as for the waypoint: within 25 cells (each axis; the waypoint's range, ours: 12, the
+  interaction distance plus the object_size, was too short in the 1.0.1 client on 2026-12-25) it sets both states to 1
+  and sends **S→C `0x2f9`** to the StateMachine (component 4) with the
   creation blob's StateMachine data: `02 00 01 02 01 02` (PoE1's 0x2ba StateMachine update reads the creation
   layout). A click (`0x1a5` with the checkpoint as target) walks up and does the same. Fallback if the client refuses
   the update: `Game_POE2_CHECKPOINT_RECREATE=1` sends `0x2fa` and `0x2f7` with the lit states instead.
