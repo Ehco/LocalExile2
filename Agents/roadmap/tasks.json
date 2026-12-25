@@ -1607,6 +1607,385 @@
     "proof": "Agents/docs/poe2-late-bosses.md: build, area, boss, script, usable move and placement for two Act 4 bosses, an interlude, a trial and a pinnacle boss, with missing records, fallback and missing room points apart. BossesLateScriptsPoe2TestsUnusable: a record without a usable move beside a valid one, whose registration survives. RealWorldPoe2TestsLateBosses repeats the samples on a private stage. Not checked in a live client."
   },
   {
+    "id": "BOSS-11",
+    "title": "Trace aggro after a distant hit and retreat",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.A_monster_out_of_its_aggro_range_stays_put.",
+    "task": "Provoke a monster outside its normal range, break contact and return without attacking again.",
+    "verify": "Record acquisition and release positions and compare with an untouched monster. Identify the actual condition that ends pursuit.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/MonsterAiPoe2Tests.cs"
+    ],
+    "test": "MonsterAiPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-12",
+    "title": "Pause a melee swing before contact",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.Monsters_wait_for_the_client_to_load_and_while_it_is_paused.",
+    "task": "Pause between windup and impact, advance several ticks and resume. Compare with a run without the pause.",
+    "verify": "Check that paused time deals no damage and the pending swing produces at most one contact on resume.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSync.cs",
+      "tests/GameServer.Core.Tests/MonsterAiPoe2Tests.cs"
+    ],
+    "test": "MonsterAiPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-13",
+    "title": "Apply two hits across energy shield depletion",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterAiPoe2Tests.The_energy_shield_takes_a_hit_before_life.",
+    "task": "Use two fixed hits in one tick that together exceed the remaining shield. Repeat on consecutive ticks without regeneration.",
+    "verify": "Compare the final shield and life values and match the overflow to the damage beyond the shield.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/MonsterAiPoe2Tests.cs"
+    ],
+    "test": "MonsterAiPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-14",
+    "title": "Reconcile a walking monster at a leg change",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterAnchorPoe2Tests.A_walking_estimate_goes_on_to_its_leg_end_from_the_client_cell_at_the_same_speed.",
+    "task": "Apply the same client position report just before and after a monster changes its walking leg.",
+    "verify": "Compare corrected positions and remaining walk distance. Replaying a report at the same time must not add travel.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSync.cs",
+      "tests/GameServer.Core.Tests/MonsterAnchorPoe2Tests.cs"
+    ],
+    "test": "MonsterAnchorPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-15",
+    "title": "Resume pursuit when a blocking body leaves",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterBodiesPoe2Tests.A_walk_stands_on_the_cell_before_the_first_refused_step.",
+    "task": "Place a blocking body in a narrow route, let the pursuer stop and then move the blocker away.",
+    "verify": "Trace occupied cells and resumed travel. No step may cross the blocker while present or be held by its old position afterward.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "src/GameServer.Core/World/Poe2Bodies.cs",
+      "tests/GameServer.Core.Tests/MonsterBodiesPoe2Tests.cs"
+    ],
+    "test": "MonsterBodiesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-16",
+    "title": "Measure pursuit around a moving corner target",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in MonsterClientPathPoe2Tests.The_client_re_paths_every_quarter_second_from_where_it_got_to.",
+    "task": "Move a target around a right angle within one repath interval. Replay using smaller ticks on the same grid.",
+    "verify": "Record each repath time and endpoint. Separate legal pursuit lag from a path cutting through the corner.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSync.cs",
+      "src/GameServer.Core/World/MonsterWalk.cs",
+      "tests/GameServer.Core.Tests/MonsterClientPathPoe2Tests.cs"
+    ],
+    "test": "MonsterClientPathPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-17",
+    "title": "Order deferred life updates from two attackers",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterHitSyncPoe2Tests.A_deferred_life_update_takes_the_life_when_it_goes_out.",
+    "task": "Offset two contacts so their queued messages overlap. Swap attacker order and repeat with one lethal contact.",
+    "verify": "Match each damage delta to its contact and check that a later queued update cannot restore life after death.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSync.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/MonsterHitSyncPoe2Tests.cs"
+    ],
+    "test": "MonsterHitSyncPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-18",
+    "title": "Cross the emergence radius repeatedly",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterEmergePoe2Tests.Near_the_player_it_starts_its_emerge_action_and_steps_its_transitionable.",
+    "task": "Enter and leave the trigger radius twice during the emergence clip, then remain in range.",
+    "verify": "Check one transition for that emergence, one visible actor and no attack before the clip permits it.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Emerge.cs",
+      "tests/GameServer.Core.Tests/MonsterEmergePoe2Tests.cs"
+    ],
+    "test": "MonsterEmergePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-19",
+    "title": "Resolve a lethal hit during a lurking monster’s rise",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterEmergePoe2Tests.A_lurking_monster_waits_visible_and_hittable_and_rises_with_its_state_set.",
+    "task": "Kill a hittable lurker after the rise starts and advance past its scheduled animation end.",
+    "verify": "Verify one death and no delayed attack, second creation or return to an active stance.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Emerge.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/MonsterEmergePoe2Tests.cs"
+    ],
+    "test": "MonsterEmergePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-18"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-20",
+    "title": "Check a projectile against a target crossing its line",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in RangedMonstersPoe2Tests.A_player_who_walks_off_the_line_is_missed.",
+    "task": "Cross a projectile path before, at and after its arrival at the crossing cell. Use identical endpoints and different travel times.",
+    "verify": "Record collision time, hit count and health for each path. Establish whether the check samples movement or only the endpoint.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSkills.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/RangedMonstersPoe2Tests.cs"
+    ],
+    "test": "RangedMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-21",
+    "title": "Switch from a ranged windup to melee distance",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in RangedMonstersPoe2Tests.In_melee_reach_it_swings_its_melee.",
+    "task": "Close the distance after a throw starts and stay in melee reach until the next action.",
+    "verify": "Trace skill choice and projectile creation. Distinguish a committed throw from an extra melee contact during the same action.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSkills.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/RangedMonstersPoe2Tests.cs"
+    ],
+    "test": "RangedMonstersPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-22",
+    "title": "Remove an allied aura when its owner dies",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Session.An_aura_covers_the_allies_in_its_radius_and_makes_them_hit_harder.",
+    "task": "Keep an ally inside the aura, kill the source and compare the next fixed attack with an unaided control.",
+    "verify": "Check the ally’s damage and buff removal. Repeated ticks must not subtract the aura twice.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterMods.cs",
+      "tests/GameServer.Core.Tests/MonsterModsPoe2Tests.cs"
+    ],
+    "test": "MonsterModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-23",
+    "title": "Trace an ally between two aura sources",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.An_aura_adds_to_the_monsters_own_increases.",
+    "task": "Move one ally from a single radius into an overlap and out through the second radius. Reverse source creation order.",
+    "verify": "Record active sources and damage at all four positions. Identify the stacking rule and check for a residual bonus outside both.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterMods.cs",
+      "tests/GameServer.Core.Tests/MonsterModsPoe2Tests.cs"
+    ],
+    "test": "MonsterModsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-22"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-24",
+    "title": "Create one death ground for simultaneous lethal hits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.A_ground_on_death_burns_for_its_share_of_the_maximum_hit.",
+    "task": "Deliver two lethal contacts to one ground-producing monster in a single update and compare with a single killing hit.",
+    "verify": "Count spawned grounds, damage intervals and expiry messages. The second contact must not duplicate the death effect.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterMods.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.GroundEffects.cs",
+      "tests/GameServer.Core.Tests/MonsterModsPoe2Tests.cs"
+    ],
+    "test": "MonsterModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-25",
+    "title": "Check curse rejection on a mixed pack",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterModsPoe2Tests+Effects.The_rarity_shrinks_slows_and_curses_and_hexproof_stops_curses.",
+    "task": "Cast one curse over a susceptible target and a hexproof target, then refresh it with the targets in reverse order.",
+    "verify": "Compare active buffs and affected stats per target. The immune member must not suppress or inherit the other member’s curse.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterMods.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Curses.cs",
+      "src/GameServer.Core/World/Poe2MonsterModEffects.cs",
+      "tests/GameServer.Core.Tests/MonsterModsPoe2Tests.cs"
+    ],
+    "test": "MonsterModsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-26",
+    "title": "Place a pack beside a narrow arrival corridor",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in MonsterPacksPoe2Tests.Packs_spread_over_open_ground_away_from_the_arrival_with_their_members_together.",
+    "task": "Constrain the walkable cells around the arrival exclusion zone and request more pack members than fit. Replay with fixed seeds.",
+    "verify": "Check placement terminates, respects blocked cells and protects the arrival. Record the number of omitted members and repeatability.",
+    "files": [
+      "src/GameServer.Core/World/Poe2MonsterPacks.cs",
+      "tests/GameServer.Core.Tests/MonsterPacksPoe2Tests.cs"
+    ],
+    "test": "MonsterPacksPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-07"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-27",
+    "title": "Cross two phase thresholds with one hit",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in BossFidelityPoe2Tests.A_phase_plays_its_stance_change_and_a_reset_goes_back_to_stance_1.",
+    "task": "Use a scripted boss with several thresholds and compare a single large hit with separate hits to the same remaining life.",
+    "verify": "Record phase, stance and one-time triggers in order. Identify which intermediate actions are skipped and whether any repeat on the next tick.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossBasicActions.cs",
+      "tests/GameServer.Core.Tests/BossFidelityPoe2Tests.cs"
+    ],
+    "test": "BossFidelityPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-28",
+    "title": "Reset Beira during the wolf revive wave",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in BeiraFullSkillsPoe2Tests.Her_wolves_rise_at_the_trigger_rows_points_and_her_revive_wave_plays.",
+    "task": "End the attempt after wolves are scheduled and restart before the original wave would finish.",
+    "verify": "Compare the new attempt with a fresh encounter. Old summons must neither revive into the new fight nor consume its spawn slots.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossDaemons.cs",
+      "tests/GameServer.Core.Tests/BeiraFullSkillsPoe2Tests.cs"
+    ],
+    "test": "BeiraFullSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-29",
+    "title": "Track Beira’s moving frost waves through a reset",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in BeiraFullSkillsPoe2Tests.Her_frost_waves_are_daemons_that_move_out_at_her_clips_event_and_go_at_its_end.",
+    "task": "Reset during outward travel and stand on the former wave path in the next attempt.",
+    "verify": "Log daemon ownership, disappearance and damage times. Separate old waves from newly cast waves before changing cleanup.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossDaemons.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BeiraFullSkillsPoe2Tests.cs"
+    ],
+    "test": "BeiraFullSkillsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-30",
+    "title": "Check Rathbreaker’s pack on a lethal threshold crossing",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in BossesAct2And3Poe2Tests.Rathbreaker_calls_the_pack_at_sixty_percent_and_the_spearmen_come_after_his_death.",
+    "task": "Compare killing Rathbreaker from above the pack threshold with a slower kill after the pack arrives.",
+    "verify": "Count pack and spearman spawns by trigger. Check subsequent ticks for duplicate death waves and document threshold ordering.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct2And3Poe2Tests.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "TRADE-01",
     "title": "Quote skill gems by their level and quality",
     "priority": "P1",
