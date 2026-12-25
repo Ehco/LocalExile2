@@ -4197,8 +4197,35 @@ message. Sprinting is a state the server gives:
   `0x1ac` before the sprint starts does not take back the hold (it also follows plain clicks);
 - `0x1ad` is framed (8 bytes); the `0x64` echo already carries the `0x63`'s sprint byte back.
 
-Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here), `must_sprint`, the turn rate,
-sprint ending on a hit or a heavy stun.
+Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here), the turn rate.
+
+### Hit while sprinting (2026-12-25, build 1.0.1)
+
+Seen in the 1.0.1 client on 2026-12-25: a hit while sprinting makes the player fall. Before, it did
+nothing: the stun code (wave 82) kept the player immune while sprinting, as noted there, and with `Game_POE2_STUN` off no
+hit stuns the player at all. Now it falls, whatever the switch (`InstanceSessionPoe2.SprintFall.cs`, `SprintFallPoe2Tests`).
+
+- *The rule.* The client's KeywordPopups row Sprint: "If you are Hit while Sprinting you will be Heavily Stunned, causing
+  you to fall over." So every hit, whatever its damage: the buff `sprint_heavy_stunnable` grants `all_hits_stun_you`.
+- *When not.* `minimum_sprint_period` grants `must_sprint`, which takes `all_hits_stun_you` back: the "short grace period at the
+  start of a sprint where being hit will not Heavy Stun you" of the 0.3.0c patch notes. Its length is read from the stat's
+  name: `dodge_roll_sprint_minimum_time_ms` = 100 (Character.ot, unchanged on 1.0.1). `sprint_end_stun_linger_duration_ms` =
+  200 the same way: a hit up to 0.2 s after the sprint still knocks the player down. No message showed either length.
+- *How long.* `base_heavy_stun_duration_ms` = 3000 (Character.ot), no action in between.
+- *On the client* (1.0.1): the immunity check reads `all_hits_stun_you` (`0x59e3`) and `must_sprint` (`0x56a4`) at `0x142228ad0`;
+  a full heavy stun byte then heavy-stuns (`0x1422292b0`, the length from `0x41ff` at `0x14222964e`); `0x142231cde` picks
+  HeavyStunForward (row 253) for `is_sprinting` or `all_hits_stun_you`, and Character.act plays `knockdown_running_*_01` of
+  `base_sprint.atl` for it: the fall itself. A `0x1d3` sets its keys one by one (`0x142581250`), so the few sent are enough.
+- *Sent.* `base_heavy_stun_duration_ms` 3000 and `all_hits_stun_you` 1, the monster's `0x1cd` with byte `0xff`, then the sprint's
+  stats off and `is_heavy_stunned` 1; both flags off after 3 s, or at a resurrection. The server drops the player's
+  actions and holds its walk, as for the other stuns. A dodge roll pressed on the ground starts no sprint.
+- *Stays up* with `cannot_be_heavy_stunned`, `…_while_sprinting`, `…_while_sprinting_if_hit_recently` or a Stone Charm's
+  effect. With Unwavering Stance a hit fills 35 % of the bar.
+- *Ours:* a hit the energy shield takes whole counts, an evaded or blocked one does not, and a roll out of a sprint is
+  safe up to its own sprint start and grace. Damage over time is no hit.
+
+Not done: Queen's Procession (hits of others do not stun while sprinting), and that a heavily stunned player cannot evade
+or block (KeywordPopups row HeavyStunPlayer).
 
 **To check live** (`Game_POE2_TRACE=1`, WASD on):
 1. Walk, tap Space: the trace shows `0x1a5` with skill `0x103`; note what follows the release (`01AD 00 00000103 00`,
@@ -6474,8 +6501,7 @@ not shifted by a pause. Monsters still get `0x1fc`, which fails for a variety wi
 their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
 needs the hit rebuilt at the attack sites). The windows' event times are not scaled by the action's speed, and a
 ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
-action's end. Mounts are not served. The sprint's buffs (`sprint_heavy_stunnable`, `minimum_sprint_period`) are not
-sent, so a sprinting player stays immune on both sides (the sprint code's to add, with the 100 / 200 ms of Character.ot).
+action's end. Mounts are not served. A hit while sprinting: see wave 43, "Hit while sprinting".
 Blocked hits during the shield actions are not modelled (they hit).
 
 ## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)

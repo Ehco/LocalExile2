@@ -10,7 +10,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// Stats: it walks at movement_velocity_+permyriad (key 0xec, 0x141dda660), plays the Sprint animations, and its 0x63
 /// carries is_sprinting as its last byte (sender 0x142123030). So the server sends the stats, and its walk estimate goes
 /// as much faster. The sprint ends when the key is let go (C→S 0x1ad with the dodge roll's id, or 0x1ac while sprinting),
-/// when the player stops, uses another skill or dies.
+/// when the player stops, uses another skill or dies, and when a hit knocks it down (InstanceSessionPoe2.SprintFall.cs).
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
@@ -65,7 +65,8 @@ public sealed partial class InstanceSessionPoe2
         if (!InWorld) return sent;
         if (InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } use)
         {
-            if (use.SkillId == Poe2StartingSkills.DodgeRollId && _playerLife > 0) _rollHeldSince = now;
+            if (use.SkillId == Poe2StartingSkills.DodgeRollId && _playerLife > 0)
+                _rollHeldSince = PlayerStunBlocks(now) ? null : now;   // a stunned player does not roll, so nothing starts a sprint
             else { _rollHeldSince = null; sent.AddRange(EndSprint(now)); }
         }
         else if (ReadReleaseSkill(message) is uint released && released == Poe2StartingSkills.DodgeRollId
@@ -99,18 +100,20 @@ public sealed partial class InstanceSessionPoe2
     // The sprint starts at the roll's sprint_start while the key is held and the player walks; it ends at death.
     private IEnumerable<byte[]> SprintTick(double now)
     {
+        var stood = SprintFallTick(now);   // InstanceSessionPoe2.SprintFall.cs
         if (_playerLife <= 0)
         {
             _rollHeldSince = null;
-            return EndSprint(now);
+            return [.. stood, .. EndSprint(now)];
         }
-        if (_sprinting || _rollHeldSince is not double since || now < since + SprintStartDelay || !Walk.Walking) return [];
+        if (_sprinting || _rollHeldSince is not double since || now < since + SprintStartDelay || !Walk.Walking || PlayerStunBlocks(now)) return stood;
         _sprinting = true;
+        _sprintFallFrom = now + SprintMinimumSeconds;
         EndRollForSprint(now);   // the roll's own movement ends at its sprint_start (InstanceSessionPoe2.Dodge.cs)
         Walk.SetSpeed(SprintSpeed(), now);
         // The sprint tutorial is done once the player sprints: the client never sent its 0x23d 0x63 (live 2026-11-30), so
         // without its flag the hint came back on every load and after each sprint.
-        return [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(true)),
+        return [.. stood, .. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(true)),
             .. _questFlags.Contains(SprintTutorialFlag) ? [] : SetQuestFlags([SprintTutorialFlag])];
     }
 
@@ -118,6 +121,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!_sprinting) return [];
         _sprinting = false;
+        if (now >= _sprintFallFrom) _sprintFallUntil = now + SprintStunLingerSeconds;
         Walk.SetSpeed(_walkSpeed, now);
         return [.. InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, SprintStats(false))];
     }
