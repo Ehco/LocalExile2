@@ -66,8 +66,8 @@ public sealed partial class InstanceSessionPoe2
     /// The local buyer: every item of the Merchant's tabs whose note names a price (<see cref="InstanceAsyncTradePoe2.ParseNote"/>)
     /// is bought at that price. The item leaves its tab (0xde), the currency goes into the main inventory in stacks of the
     /// type's size (0xde; a sale whose currency does not fit waits, the item stays listed), the sale joins the Sales
-    /// History and the client is told (S→C 0x2e1, new). Local sales pay only the backpack. The 1.0 Earnings
-    /// panel has no verified inventory binding (Agents/docs/poe2-merchant.md).
+    /// History and the client is told (S→C 0x2e1, new). Local sales pay only the backpack. The client's
+    /// Earnings tab is no inventory but a list of balances (S→C 0x2e2), left empty (Agents/docs/poe2-merchant.md).
     /// </summary>
     private IReadOnlyList<byte[]> SellListed()
     {

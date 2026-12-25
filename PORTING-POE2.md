@@ -10408,12 +10408,11 @@ buyer (ours: the client has no buyer) buys every listed item whose note parses a
 enters an area (first tick) or at **`/merchant sell`**; the currency goes into the main inventory in stacks (a sale
 whose currency does not fit waits), the sale goes to the character's ledger (last 100, kept for the Gateway's
 lifetime) and out as `0x2e1` new. `/merchant` sends the history (`0x2e1` new = 0) before the panel.
-- **Open:** the Earnings tab. The client adds it itself (`0x1420fb8c0`: record type 0xcb, inventory 0xffffffff, `+0x3e` |= 3,
-  only when the trade list has a tab); its page `0x140ca8b80` listens to the main inventory set (`0x140c9ee40`: kinds
-  0 and 2 → game `+0x1b8`) through `OnInventoryAdded` `0x140caa640` (vtable `0x14311e6c0`). Which inventory it accepts is
-  not decoded (no Inventories row names it; "AsyncTradeStashInv" is a string without code references), so earnings
-  are not put there. The C→S of the Sales History button (`0x140b19110`), if any, is not found. The buyer's side
-  (secure, purchase: S→C `0x1bd`–`0x1c0`, `0x2e2`, `0x2e3`, the buy window's async-trade title, GameConstants
+- **Not used:** the Earnings tab. The client adds it itself (`0x1420fb8c0`: record type 0xcb, inventory 0xffffffff, `+0x3e` |= 3,
+  only when the trade list has a tab). TRADE-08 (build 27491293) found it is no server inventory: S→C `0x2e2` is a list
+  of balances the client lays out itself, C→S `0x2e4` takes one out, and C→S `0x2e0` is answered with the history
+  (Agents/docs/poe2-merchant.md). Earnings are not put there: the backpack is the one destination. The buyer's side
+  (secure, purchase: S→C `0x1bd`–`0x1c0`, the buy window's async-trade title, GameConstants
   AsyncTradeGoldCostMultiplier / AsyncTradeWeaponGoldCostMultiplier read by `0x14265e150`, which this build's
   GameConstants does not have) is not needed locally and not decoded.
 
@@ -10473,7 +10472,8 @@ still opens the empty window (Finn's CurrencyExchange option).
    the note (Base flag bit 4).
 2. Right-click a listed item: the dialog shows its price; changing it sends `01BB`.
 3. `/merchant sell`: the item leaves, the currency arrives, the notification "Your ... has sold for ..." shows and the
-   Sales History lists it. Log the C→S the Sales History and the Earnings tab send.
+   Sales History lists it. Done live for TRADE-08; the bytes
+   of an Earnings withdrawal (`0x2e4`) are still to be logged.
 
 ## Wave 72 — crafting: every orb, the quality currencies, sockets, essences, runes and omens (2026-11-29)
 

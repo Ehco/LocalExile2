@@ -1755,7 +1755,7 @@
     "title": "Define where local merchant proceeds should appear",
     "priority": "P2",
     "kind": "Investigation",
-    "evidence": "Local sales pay the backpack. History now waits for the saved payout. Tests cover a full bag, a disabled buyer, a rename, stale writes and lost replies across reconnects. Build 27643583 labels an Earnings panel. Its backing inventory and withdrawal controls still need a live check.",
+    "evidence": "Local sales pay the backpack. History waits for the saved payout. Tests cover a full bag, a disabled buyer, a rename, stale writes and lost replies across reconnects. The client's Earnings tab is a list of balances (S→C 0x2e2) laid out on pages it creates itself.",
     "task": "Check whether the current local client exposes a distinct earnings inventory. Document its capacity and withdrawal behavior if present, and retain one clear destination for every completed local sale.",
     "verify": "A sale shows one matching history entry and one payout. Verify a full destination, relog and a delayed sale. A disabled local buyer must leave listings intact during area entry.",
     "files": [
@@ -1765,15 +1765,17 @@
       "Agents/docs/poe2-merchant.md",
       "src/GameServer.Core/World/Poe2VendorStocks.cs",
       "src/GameServer.Core/World/Poe2MerchantLedger.cs",
-      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2ClientMessages.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClientMessages.cs"
     ],
     "test": "StashTabsPoe2Tests",
     "suite": "Core",
     "needs": [
       "TRADE-04"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "In the 1.0.0c client (build 27491293) on a closed loopback network, a full backpack with the buyer disabled left every listing in place on area entry and with /merchant sell. With room, each priced wand gave one notice, one history entry and one payout (48 scrolls), by command and by the automatic buyer on entry. Payout and history were unchanged after returning from character selection. A test-only build filled the Earnings tab with balances and confirmed its 12 × 12 pages grow as needed. The withdrawal message is known from the client's code only. The backpack stays the one destination. StashTabsPoe2Tests covers both panel requests."
   },
   {
     "id": "ATLAS-01",

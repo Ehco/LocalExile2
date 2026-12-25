@@ -390,6 +390,30 @@ public class StashTabsPoe2Tests
     }
 
     [Fact]
+    public void The_merchant_panels_own_requests_are_read_whole_and_never_move_currency()
+    {
+        SavedItem listed = new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom");
+        var saves = new Saves();
+        var session = InWorld(0, saves, bought: [new(InstanceStashPoe2.TradeStash, "M")], stash: [listed]);
+        session.Tick(0);   // sold: three scrolls in the backpack, one history entry
+        int saved = saves.Stash.Count;
+
+        // The client's bytes on the 1.0 wire: the request (0x301), a withdrawal (0x305), then the next message.
+        byte[] wire = Convert.FromHexString("030100" + "0305005087FCAF0000000300FF" + "030100");
+        var messages = InstanceSessionPoe2.Split(wire, out int rest, Poe2WireIds.Client100);
+        Assert.Equal(wire.Length, rest);
+        Assert.Equal(["02E0", "02E4", "02E0"], Ids(messages));
+        Assert.Empty(InstanceSessionPoe2.Split(wire.AsSpan(3, 12), out rest, Poe2WireIds.Client100));   // cut off: waits
+        Assert.Equal(0, rest);
+
+        foreach (var message in messages) session.Handle(message, 1);
+        Assert.Equal(3, session.MainInventory.Single().Item.StackSize);
+        Assert.Single(session.MerchantLedger.Sales);
+        Assert.Equal(saved, saves.Stash.Count);
+        Assert.Equal(["02E1"], Ids(session.Handle(messages[0], 1)));
+    }
+
+    [Fact]
     public void The_offline_sale_runs_once_at_the_first_tick_and_can_be_turned_off()
     {
         SavedItem listedSword = new(Tab4, 0, 0, Sword.Hash, 1, Note: "~b/o 3 wisdom");
