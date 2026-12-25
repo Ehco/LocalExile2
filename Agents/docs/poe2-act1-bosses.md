@@ -44,8 +44,8 @@ clip plays; what the skill triggers is not delivered), **gap**.
 |---|---|---|---|---|
 | SwollenMillerMeleeCombo2 / Slap / Backhand / TrampleCombo | `melee` (DoubleStrike, HeavyStrike, Backstab, DualStrike) | action | melee at the clip's contact (TrampleCombo a 15-cell circle round him) | built |
 | SwollenMillerSlam | `geometry_attack`, GroundSlam (slam_01 contact 1803 ms), melee_range_+ 45 | action | a 45 × 6 line | built, ours (shape) |
-| SwollenMillerChargeNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69 | body move | a line hit; the boss is not moved | gap: ShieldCharge's end is decoded (the player's cell + the extra, "Body moves"), its timing and collision stop are not |
-| TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: TableCharge not decoded |
+| SwollenMillerChargeNear / Far | `shield_charge` (ActionTypes ShieldCharge), no Animation; `shield_charge_extra_distance` 0 / 25 / 50, `base_movement_velocity_+%` 69 | body move | a line hit; the boss is not moved | gap: its start, stop and speed are measured ("Live client" below), the server does not follow them |
+| TCSwollenMillerChargeEnraged | `table_charge` (TableCharge), ChargeStart | body move | a line hit | gap: measured ("Live client" below), not followed; its side step is not decoded |
 | GTSwollenMillerZombieSummon | `geometry_trigger` 492 → SSMMillerZombieHoardSpawn (alternate_minion 1046, 1 each), SummonMinion (get_angry_01 contact 928 ms) | summon at trigger points | ten Drowned over 2 s from the contact, a random turn round him (direction 7), 25–70 cells out, a refused point drawn again (retry) | built (10 adds) |
 | Enrage | ChangeToStance2 (SwollenMiller.act `ChangeToStance2 = get_angry_01`; stance2: `movement_speed` 386.4 against 175, Run `run_01`) at 50 % | stance | basic action | built, threshold ours |
 
@@ -72,8 +72,7 @@ hit. Separate heavy stun and death controls interrupt the wind-up at +200 ms.
 
 The boss remained at (200,200) at each damaging contact. At +1100 ms it was at (203,200)
 on clear and blocked routes and (200,200) for both interruptions. The line fallback has no
-landing event. These last positions reflect subsequent movement. **Still unmeasured** are
-live contact times, landing cells, collision stops and the client response to interruption.
+landing event. These last positions reflect subsequent movement.
 
 Run `dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~Sample_Miller --logger "console;verbosity=detailed"`
 for the synthetic cases. To repeat the comparison in a disposable checkout, replace the
@@ -112,10 +111,82 @@ direct route. The test added no walls.
 All six actions began at 250 ms. The boss stayed at the starting cell through each damaging
 contact. The server recorded no landing. At +1100 ms the boss was at (1246,1203) except in
 the blocked Far case, where it was at (1249,1204). These were simulated sessions with
-direct player placement. The graphical client and its animation remain unverified.
+direct player placement. The "clear" targets are clear for a walking player only: the live
+client stops the Miller's wider body on all three routes (next section). The Far blocked
+target (1287,1208) lies on the exit to the Clearfell Encampment and cannot be used live.
 
 With [private data](poe2-1.0.md#generate-a-private-trial-dataset) and `LE2_STAGE` set, run
 `dotnet test tests/GameServer.Gateway.Tests -c Release --filter FullyQualifiedName~Miller_charges_on_the_generated --logger "console;verbosity=detailed"`.
+
+#### Live client
+
+Measured on 25 December 2026 with the 1.0.0c client, **Steam build 27491293**, in a closed
+loopback network with a disposable save. The Riverbank was seed 1 with the Miller at
+(1247,1204). A private test build of the server placed him and the player, then started one
+charge through the normal `StartMove`. The boss's position was read from the client's own
+object about every 35 ms. Times count from the server's `0x1c8`. Each position is the
+body's centre, so the middle of cell 1247 is 1247.5. The rows are 8209 (Near), 8211 (Far)
+and 3280 (Enraged), actor skill IDs 259, 268 and 276. The client draws no contact event the
+reader could see: "stop" is the last movement of the body. Except where stated the skill
+record carried no charge stats, which is what the server sends.
+
+| Charge | Player | Distance | Moves from | Stops at | Boss at stop | To player | Server's hit |
+|---|---|---:|---:|---:|---|---:|---:|
+| Near | (1237,1204) | 10 | 1037 ms | 1072 ms | (1246.4,1204.5) | 8.9 | 800 ms |
+| Near | (1229,1204) | 18 | 795 ms | 1064 ms | (1239.5,1204.5) | 10.0 | 800 ms |
+| Far | (1222,1204) | 25 | 821 ms | 1493 ms | (1233.0,1204.5) | 10.5 | 800 ms |
+| Far, twice | (1207,1204) | 40 | 811, 815 ms | 2381, 2387 ms | (1218.6,1204.5) | 11.1 | 800 ms |
+| Enraged | (1215,1204) | 32 | 825 ms | 1560 ms | (1226.3,1204.5) | 10.8 | 1000 ms |
+| Enraged | (1197,1204) | 50 | 795 ms | 2232 ms | (1207.9,1204.5) | 10.4 | 1000 ms |
+| Near, blocked | (1240,1187) | 18 | 815 ms | 1120 ms | (1244.9,1199.7) | 13.0 | 800 ms |
+| Near, blocked, twice | (1243,1186) | 18 | 805, 819 ms | 1076, 1091 ms | (1246.3,1198.5) | 12.3 | none |
+| Far, blocked | (1231,1167) | 40 | 811 ms | 1109 ms | (1243.9,1197.0) | 32.0 | 800 ms |
+| Far, blocked | (1238,1173) | 32 | 823 ms | 1095 ms | (1245.2,1198.5) | 25.9 | 800 ms |
+| Enraged, blocked, twice | (1241,1173) | 32 | never | – | (1247.5,1204.5) | 31.6 | none |
+| Enraged, side step, twice | (1238,1173) | 32 | 54, 60 ms | 2628, 2631 ms | (1236.1,1184.0) | 10.7 | 1000 ms |
+| Enraged, side step | (1232,1173) | 34 | 56 ms | 1862 ms | (1236.7,1184.8) | 12.0 | 1000 ms |
+| Far, heavy stun at 0.4 s | (1207,1204) | 40 | never | – | (1247.5,1204.5) | 40 | none |
+| Enraged, heavy stun at 0.4 s | (1197,1204) | 50 | never | – | (1247.5,1204.5) | 50 | none |
+| Far, heavy stun at 1.1 s | (1207,1204) | 40 | 813 ms | 1147 ms | (1238.4,1204.5) | 30.9 | 800 ms |
+| Enraged, heavy stun at 1.1 s | (1197,1204) | 50 | 814 ms | 1147 ms | (1237.0,1204.5) | 39.5 | 1000 ms |
+
+The last column is the time the server schedules, not a sample from these runs: "none"
+where its own route check (any walkable cell) or the stun refuses the hit.
+
+- **Start**: the body leaves about 0.8 s after the action, in the charge's first clip.
+- **Contact**: it stops 10 to 11 cells from the player, centre to centre.
+- **Obstacles**: it stops at the last cell on the straight line whose walk map value is at
+  least the Miller's object size, 5. A walkable cell is not enough. Four blocked routes
+  agree within about a cell. `BossBodyMovesPoe2.ChargeStop` and its tests hold this rule and
+  the contact distance.
+- **Speed**: about 31 cells/s until 1.0 s, then 16 cells/s (Near, Far) or 26.5 (Enraged).
+- **Table charge**: with the straight way blocked it may first walk sideways for about a second
+  and then charge, or not move at all. The server sent no walk message in between. How the
+  client picks its way is not decoded.
+- **Interruption**: a heavy stun in the wind-up prevents the movement. One during the charge
+  stops the body at the next sample.
+
+Two further runs, 12 charges, sent the skill's own stats in the record. The shield charges on clear ground:
+
+| Stats sent | Charge | Distance | Stops at | Landing |
+|---|---|---:|---:|---|
+| `shield_charge_extra_distance`, `shield_charge_continue_past_target` | Near | 18 | 1770 ms | on the player's cell |
+| the same | Far | 25 | 5551 ms | 58 cells past the player |
+| the same and `movement_velocity_+permyriad` 6900 | Near | 18 | 1463 ms | on the player's cell |
+| the same | Far | 25, 40 | 3812, 4378 ms | 58 cells past the player |
+
+The third stat raises the loop to about 27 cells/s; `base_movement_velocity_+%` does nothing
+there. The Far row's extra distance is 50, so 8 of the 58 cells are unexplained. These stats
+change nothing for Enraged's stop. **No capture shows whether an official server sends them.**
+
+**The server differs from this client**: it deals the hit at a fixed 0.8 or 1.0 s at any
+distance (1.6 s before contact for Far at 40 cells), also where the client's body cannot
+reach the player, and leaves the boss at his starting cell. This investigation did not change that.
+
+**Missing samples**: build 27643583 with a live client; MediumNear (8210) and the plain table
+charge (3279), which the script does not use; a moving player; the client's own contact
+event; any official server session. The Far landing without the speed stat at 40 cells was
+cut off by the next sample.
 
 ## Beira of the Rotten Pack (G1_2, level 2)
 
@@ -327,14 +398,15 @@ reads. The event names are matched by their hash (FNV-1, folded `(h >> 16 ^ h) |
 - **Record stats**: the client reads these stats from the skill's Actor record only, so a boss skill of these classes
   carries its `leap_slam_minimum_distance`, `skill_maximum_travel_distance`, `walk_emerge_extra_distance` and
   `teleport_additional_distance_between_self_and_target` (`BossBodyMovesPoe2.RecordStats`).
-- **Not decoded**: ShieldCharge (registered `0x141477c1a`, factory `0x14147adb0`, vtable `0x143230c68`). Its target:
+- **Not followed**: ShieldCharge (registered `0x141477c1a`, factory `0x14147adb0`, vtable `0x143230c68`). Its target:
   `0x141c7bc20` keeps the start cell (+0x180 → +0x470) and, when `shield_charge_extra_distance` (`0x1c6`) is not 0,
   moves the action's target cell (+0x150) on along the line by that many cells (the vector × max(0, (extra + d) / d),
-  `0x14016cb70`): the Miller's Near / MediumNear / Far charges end 0 / 25 / 50 cells past the player's cell. Its speed
+  `0x14016cb70`): 0 / 25 / 50 cells for the Miller's Near / MediumNear / Far charges when the record carries the stat
+  (measured: 0 for Near, 58 for Far). Its speed
   `0x141a7ee30` = (`movement_velocity_+permyriad` + a per-clip constant) / 10000 × the action speed × the actor's
-  `+0x550`, the constants chosen by the charge clip set's name (`0x141c7e1f0`: 525.8, 819.7, 447 …); when the charge
-  starts moving, how a hit stops it (`SetupCollisionCallback`) and what a monster without an Animation plays are not
-  decoded, so the server does not follow it. TableCharge (`0x141477be7`, factory `0x14147acb0`; the Miller's
+  `+0x550`, the constants chosen by the charge clip set's name (`0x141c7e1f0`: 525.8, 819.7, 447 …). Its start,
+  its stop on contact and at obstacles are measured for the Miller ("Live client" above), not decoded
+  (`SetupCollisionCallback`). TableCharge (`0x141477be7`, factory `0x14147acb0`; the Miller's
   and Geonor's charge loops carry a `movespeed_<n>u` event), MinotaurBurrow (`0x1414781d3`), LeapSlam
   (`0x141477c4d`), Transform (`0x1413ebcde`), and the clips' MoveEvents (`MoveEventType` in the `.ao`, `position` in
   units over `time`–`end_time`; the `.ao` reader's case at `0x141d4ec91`): the empty actions that move by their clip

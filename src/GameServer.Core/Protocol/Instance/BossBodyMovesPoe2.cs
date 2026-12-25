@@ -36,7 +36,8 @@ public enum BossBodyMoveKind
 /// The client reads a skill's stats from its Actor record only (<see cref="Poe2SkillRecordStats"/>), so the boss skill
 /// records carry the stats these actions read (<see cref="RecordStats"/>) and the server works with the same numbers.
 /// Not followed: ShieldCharge (0x141477c1a, vtable 0x143230c68; its speed 0x141a7ee30 is movement speed ×
-/// (1 + <c>movement_velocity_+permyriad</c> / 10000), its distance is not decoded) and TableCharge (0x141477be7), the
+/// (1 + <c>movement_velocity_+permyriad</c> / 10000)) and TableCharge (0x141477be7), whose stops were measured on a live
+/// client (<see cref="ChargeStop"/>), the
 /// clips' MoveEvents (an .ao <c>MoveEventType</c>, the .ao reader's kind at 0x141d4ec91) and MinotaurBurrow.
 /// </summary>
 public static class BossBodyMovesPoe2
@@ -115,6 +116,29 @@ public static class BossBodyMovesPoe2
             last = (x, y);
         }
         return last;
+    }
+
+    /// <summary>How near the player's cell (centre to centre) the Miller's body stops a charge on contact, for a record
+    /// without charge stats (Steam build 27491293: 10.0 to 11.1 cells over six clear charges begun farther off).</summary>
+    public const int ChargeContactCells = 11;
+
+    /// <summary>
+    /// Where the client stops a ShieldCharge or TableCharge on its straight line to the player, when the skill's record
+    /// carries no charge stats, as the server's does not (Agents/docs/poe2-act1-bosses.md, "Live client"; the Miller, Steam
+    /// build 27491293). The body needs cells whose clearance is at least its object size, not merely walkable ones: it
+    /// stops at the last such cell, or on contact <see cref="ChargeContactCells"/> from the player. The measured stops lie
+    /// within a cell and a half of this one. A blocked TableCharge may first step aside, which this does not follow. Measured
+    /// rule only: the session's charge hit does not use it.
+    /// </summary>
+    /// <param name="objectSize">The variety's ObjectSize (the Miller: 5).</param>
+    /// <param name="clearance">The walk map's value at a cell (0 blocked, up to 5).</param>
+    public static ((int X, int Y) Cell, bool Contact) ChargeStop((int X, int Y) from, (int X, int Y) player, int objectSize,
+        Func<int, int, int> clearance)
+    {
+        int Away(int x, int y) => (x - player.X) * (x - player.X) + (y - player.Y) * (y - player.Y);
+        const int reach = ChargeContactCells * ChargeContactCells;
+        var end = LastWalkable(from, player, (x, y) => clearance(x, y) >= objectSize);
+        return Away(end.X, end.Y) > reach ? (end, false) : (LastWalkable(from, player, (x, y) => Away(x, y) >= reach), true);
     }
 
     /// <summary>The DashToTarget move's window in its clip (seconds from the action's start, at the clip's own rate): from

@@ -1465,8 +1465,8 @@
     "test": "BossBodyMovesPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "Agents/docs/poe2-act1-bosses.md, \"Live client\": 21 charges of rows 8209, 8211 and 3280 on a live client, Steam build 27491293, Riverbank seed 1, with start, stop and cells beside the server's hit times; clear, blocked and stunned routes, and 12 more with the skill's stats in the record. The body starts at about 0.8 s, stops 10 to 11 cells from the player and needs cells as clear as its object size. BossBodyMovesPoe2.ChargeStop holds the stop rule, checked against the measured cells in BossBodyMovesPoe2Tests and, with a private stage, on the generated Riverbank. The server's fixed hit time and unmoved boss differ from the client and are unchanged. Missing samples are listed there, among them a live client on build 27643583 and any official session."
   },
   {
     "id": "BOSS-04",

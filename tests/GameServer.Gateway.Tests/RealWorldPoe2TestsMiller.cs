@@ -8,6 +8,28 @@ namespace GameServer.Gateway.Tests;
 
 public sealed partial class RealWorldPoe2Tests
 {
+    // Where a live client (Steam build 27491293) stopped the Miller's shield charges on the same Riverbank, in cells. The
+    // straight line to the first, second and last player cell is walkable throughout, but too narrow for his body.
+    [LocalWorldFact]
+    public async Task Miller_charges_stop_where_the_generated_Riverbank_leaves_no_room_for_his_body()
+    {
+        using var manifest = OpenStage(out var stage);
+        var layout = await Levels(stage).Load("G1_1", 1);
+        var point = Assert.Single(layout.Points, p => p.Name == "mapboss");
+        Assert.Equal((1247, 1204), ((int)point.X, (int)point.Y));
+        int size = Poe2Monsters.Load(Path.Combine(stage, Poe2Monsters.DefaultPath))[Act1BossScripts.Miller].ObjectSize;
+        Assert.Equal(5, size);
+        foreach (var (player, x, y) in new (Cell, double, double)[]
+            { ((1240, 1187), 1244.9, 1199.7), ((1231, 1167), 1243.9, 1197.0), ((1243, 1186), 1246.3, 1198.5), ((1238, 1173), 1245.2, 1198.5) })
+        {
+            var (cell, contact) = BossBodyMovesPoe2.ChargeStop((1247, 1204), player, size,
+                (cx, cy) => layout.Cells![cy * layout.Width + cx]);
+            output.WriteLine($"player={player} stop={cell} client=({x},{y})");
+            Assert.False(contact);
+            Assert.InRange(Math.Sqrt(Math.Pow(cell.X + 0.5 - x, 2) + Math.Pow(cell.Y + 0.5 - y, 2)), 0, 1.7);
+        }
+    }
+
     [LocalWorldFact]
     public async Task Miller_charges_on_the_generated_Riverbank_report_contact_and_landing()
     {
