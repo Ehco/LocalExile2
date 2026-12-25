@@ -181,6 +181,74 @@
     "proof": "PoE2 1.0 · Poe2InventorySavesTests.An_older_cursor_save_must_finish_before_a_stash_deposit_or_transfer passed in the offline suite."
   },
   {
+    "id": "SAVE-10",
+    "title": "Keep an earlier session from undoing a vendor payment",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "Auth checks the load number for set_items but accepts set_progress from an older session. In a disposable SQLite test the purchased item remained while experience and gold reverted from 120 and 40 to 100 and 90.",
+    "task": "Hold a progress save, load the same character again and commit a trade. Reject the delayed progress write when it reaches Auth after the trade.",
+    "verify": "Reload and check the item, experience and gold together. Cover a reused ticket, a new login and a different character on the same account. The other character must not block a valid save.",
+    "files": [
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-03",
+      "SAVE-08"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-11",
+    "title": "Protect quest, waypoint and build saves across overlapping sessions",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "The Gateway sends quest flags, waypoints, passives, gems and skill slots separately. With two login tickets, Auth accepted an older snapshot of each field after the newer one and returned the older value on reload.",
+    "task": "Carry the character load number through these five save paths and check it with the write. Preserve saves from the current session.",
+    "verify": "Delay each old write until the newer one succeeds. Reload and verify all five newer snapshots. Repeat with two loads of one ticket and check that another character can still save.",
+    "files": [
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-08",
+      "SAVE-10"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-12",
+    "title": "Keep the latest weapon set across overlapping sessions",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "The save queue orders swaps within one session. In an overlap test a delayed set_weapon_set from the first session restored set 0 after the second had saved set 1.",
+    "task": "Apply the character load check to weapon set saves. Keep the existing error handling for an unsuccessful swap.",
+    "verify": "Reload with set 1 after releasing the older save. Check that current swaps still save in order and a refused swap does not stop later inventory writes.",
+    "files": [
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-07",
+      "SAVE-10"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "ITEM-01",
     "title": "Preserve a ground stack when the backpack is full",
     "priority": "P0",
@@ -822,6 +890,419 @@
     "proof": "Agents/docs/poe2-endgame-unlock.md: what gives each accepted flag on build 27491293; Doryani's A Chance to Rebuild in G6_6_2 is the only campaign source. EndgamePoe2TestsUnlock and, with a private stage, RealWorldPoe2TestsHubUnlock: locked for earlier characters and after every campaign area, open once he is heard and after a reconnect, override off. Missing exits still keep a character from walking to him. Not checked in a live client."
   },
   {
+    "id": "QUEST-11",
+    "title": "Save the quest reward and its claim flag together",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "ClaimReward saves items, gold and flags separately. Simulating a lost MillerRewardTaken write in RewardPickPoe2Tests allowed a second claim after re-entry, leaving two gems and 200 gold instead of one gem and 150.",
+    "task": "Reproduce partial writes through the Gateway and Auth. Commit the reward, gold and claim flag together so a failed claim can be retried safely.",
+    "verify": "Test refusal before commit and loss of the reply after commit. Rejoin and retry. The character must receive exactly one payout. A full bag must leave the offer available.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Core.Tests/RewardPickPoe2Tests.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs"
+    ],
+    "test": "RewardPickPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "QUEST-02",
+      "SAVE-10",
+      "SAVE-11"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-12",
+    "title": "Redirect a pending conversation to another NPC",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: NpcSessionPoe2Tests.A_click_on_an_npc_walks_into_reach_then_opens_its_dialogue.",
+    "task": "Select a second NPC during the walk to the first. Place the first within reach along the new path.",
+    "verify": "Check only the accepted speaker opens dialogue and no interaction flag is set for the abandoned selection.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClickMove.cs",
+      "tests/GameServer.Core.Tests/NpcSessionPoe2Tests.cs"
+    ],
+    "test": "NpcSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-13",
+    "title": "Trace interrupted dialogue across a return to town",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: NpcSessionPoe2Tests.An_option_sets_its_start_flags_then_plays_its_talk_and_continue_sets_the_finish_flag.",
+    "task": "Close an option between its start and finish callbacks, leave town and return to the same speaker.",
+    "verify": "Record persisted start and finish flags, available options and the effect of a fresh continuation. Distinguish closing from accepting.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "tests/GameServer.Core.Tests/NpcSessionPoe2Tests.cs"
+    ],
+    "test": "NpcSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-14",
+    "title": "Reject a late continuation after the speaker changes state",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: NpcSessionPoe2Tests.A_finish_npc_chat_script_ends_the_dialogue_then_recreates_the_npc_whose_state_changed.",
+    "task": "Finish a conversation that recreates the speaker, then send the old continuation before opening a new dialogue.",
+    "verify": "Check that no extra finish flag, replacement actor or second reward appears. A fresh interaction must still succeed.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "tests/GameServer.Core.Tests/NpcSessionPoe2Tests.cs"
+    ],
+    "test": "NpcSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "QUEST-13"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-15",
+    "title": "Isolate dialogue variants sharing one NPC identity",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: NpcDialoguePoe2Tests.With_talk_sources_a_variant_has_its_base_rows_and_the_tree_hooded_one_has_none.",
+    "task": "Place two variants sharing a base talk source in successive areas. Use a gated option on one before meeting the other.",
+    "verify": "Compare offered option IDs and flag checks with each variant loaded alone. Identify any state reused solely by name.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "src/GameServer.Core/World/Poe2QuestTriggers.cs",
+      "tests/GameServer.Core.Tests/NpcDialoguePoe2Tests.cs"
+    ],
+    "test": "NpcDialoguePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-16",
+    "title": "Read two story glyphs from neighbouring tiles",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: NpcDialoguePoe2Tests.A_tiles_story_glyph_joins_the_areas_objects_once_and_reads_its_text.",
+    "task": "Place distinct glyphs near a shared tile boundary and request each text twice in alternating order.",
+    "verify": "Match the returned text to each object and check the area contains one copy of each glyph after reload.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "src/GameServer.Core/World/Poe2ServerObjects.cs",
+      "tests/GameServer.Core.Tests/NpcDialoguePoe2Tests.cs"
+    ],
+    "test": "NpcDialoguePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-17",
+    "title": "Retire a pending Hooded One bark on release",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BarksPoe2Tests.The_hooded_one_calls_out_once_when_the_player_comes_within_his_trigger.",
+    "task": "Cross the bark radius during the release transition and leave and re-enter it after the actor changes.",
+    "verify": "Compare speaker IDs and playback times with release before entry. Check for repeated or stale speech after the transition.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Barks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "tests/GameServer.Core.Tests/BarksPoe2Tests.cs"
+    ],
+    "test": "BarksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-18",
+    "title": "Resolve a queued gate interaction after Renly moves",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act1QuestsPoe2Tests.Renly_is_created_hidden_until_met_and_at_the_forge_after.",
+    "task": "Meet Renly, let him move to the forge and retry the former gate interaction before selecting the forge actor.",
+    "verify": "Verify one usable Renly, no dialogue from the obsolete gate position and the same placement after re-entry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "tests/GameServer.Core.Tests/Act1QuestsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-19",
+    "title": "Track the lute after opening the box without picking it up",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_lute_box_gives_the_lute_once_and_is_created_open_afterwards.",
+    "task": "Open the lute box, leave the item behind and revisit the area before speaking to Una. Repeat after collecting it.",
+    "verify": "Record box state, ground item and carried item on each visit. Identify the recovery path before delivery and exclude a second retained lute.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestItems.cs",
+      "tests/GameServer.Core.Tests/Act1QuestObjectsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-20",
+    "title": "Deliver the lute after moving it between inventory cells",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act1QuestsPoe2Tests.Delivering_the_lute_takes_it_from_the_inventory_and_gives_una_her_lute.",
+    "task": "Move the lute after opening Una’s dialogue, then complete the hand-in and reload.",
+    "verify": "Check removal by item identity, preservation of the item now in the original cell and one delivery flag.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestItems.cs",
+      "tests/GameServer.Core.Tests/Act1QuestsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "QUEST-19"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-21",
+    "title": "Use a passive book while the tree is open",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: QuestItemsPoe2Tests.Using_the_book_consumes_it_and_grants_its_passive_points.",
+    "task": "Consume a quest book with the passive tree open, allocate the granted point and replay the old item use.",
+    "verify": "Check the visible point total and saved allocation after re-entry. The stale use must not grant a second point.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestItems.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "tests/GameServer.Core.Tests/QuestItemsPoe2Tests.cs"
+    ],
+    "test": "QuestItemsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-22",
+    "title": "Invalidate a closed reward choice across different speakers",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: QuestRewardWindowPoe2Tests.Closing_the_window_leaves_the_reward_to_take_later.",
+    "task": "Close one reward window, open another speaker’s offer and try the previous selection before taking a current choice.",
+    "verify": "Trace inventory and choice IDs and verify only a currently offered item can be granted. Document ID reuse if selections coincide.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "tests/GameServer.Core.Tests/QuestRewardWindowPoe2Tests.cs"
+    ],
+    "test": "QuestRewardWindowPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-23",
+    "title": "Approach the memorial gate with keys acquired in either order",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.Near_the_memorial_gate_with_both_keys_the_keys_are_used.",
+    "task": "Walk into range with one key, leave and acquire the other. Repeat with the key order reversed.",
+    "verify": "Check no partial consumption on the first approach. Both orders must produce the same final gate state and one removal per key.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestItems.cs",
+      "tests/GameServer.Core.Tests/Act1QuestObjectsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-24",
+    "title": "Rebuild the arena gate after Lachlann’s death",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: QuestWalkthroughPoe2Tests.The_arena_exit_gate_opens_in_place_with_lachlanns_death.",
+    "task": "Defeat Lachlann with the gate loaded, then re-enter the area from saved quest state without replaying the death event.",
+    "verify": "Compare the gate’s visible state and traversability with the original unlocked area and an unfinished control.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestBlockers.cs",
+      "src/GameServer.Core/World/Poe2QuestBlocking.cs",
+      "tests/GameServer.Core.Tests/QuestWalkthroughPoe2Tests.cs"
+    ],
+    "test": "QuestWalkthroughPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-25",
+    "title": "Rejoin while Leitis is leaving the execution site",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.Leitis_is_released_after_the_executioner_and_leaves_with_her_return_flag.",
+    "task": "Leave the area between Leitis’s release and departure and compare with a return after her portal sequence finishes.",
+    "verify": "Record her actor, portal and return flag on both visits. Identify the durable point of the departure.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestScripts.cs",
+      "tests/GameServer.Core.Tests/Act1QuestObjectsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-26",
+    "title": "Restore Tree of Souls dialogue after a partial conversation",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_tree_una_is_there_on_entry_once_summoned_and_writes_her_shared_timer.",
+    "task": "Summon Una, leave midway through her lines and return before finishing the sequence.",
+    "verify": "Compare location, talk options and shared timer with a fresh summon. Check that re-entry cannot create two active variants.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "tests/GameServer.Core.Tests/Act1QuestObjectsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-27",
+    "title": "Repeat Una’s song request while the roots are opening",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act1QuestObjectsPoe2Tests.The_grim_tangle_una_sings_in_place_when_her_option_says_dirty_state_machine.",
+    "task": "Request the song twice during the same transition and repeat after the roots have opened.",
+    "verify": "Check one opening transition, a stable walkable path and no repeated closure or duplicate summoned actor.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestBlockers.cs",
+      "tests/GameServer.Core.Tests/Act1QuestObjectsPoe2Tests.cs"
+    ],
+    "test": "Act1QuestObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "QUEST-05"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-28",
+    "title": "Retry the Flame Ruby hand-in after a disabled visit",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Giving_zarka_the_flame_ruby_uses_it_only_with_the_later_acts.",
+    "task": "Meet Zarka with later acts disabled and return with the same character when enabled. Submit the hand-in twice.",
+    "verify": "Verify the first visit preserves the ruby and eligibility. Exactly one enabled hand-in may consume the ruby and set its flags.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestItems.cs",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-29",
+    "title": "Separate meeting Oswald from handing over the hammer",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Oswald_takes_the_hammer_and_is_shown_once_met.",
+    "task": "Meet Oswald without the hammer, return with it and revisit after delivery.",
+    "verify": "Compare actor visibility, available options and held flags at each step. Meeting alone must not count as delivery.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-30",
+    "title": "Reconstruct implied quest flags from sparse hand-in saves",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Implied_flags_cover_the_hand_overs_and_the_keys_held_before.",
+    "task": "Reopen a disposable save with a terminal delivery flag but without the earlier held flags. Compare with a full playthrough fixture.",
+    "verify": "Identify derived history separately from items currently held. Repeated loads must converge without recreating consumed quest items.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "src/GameServer.Core/World/Poe2LaterQuests.cs",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "QUEST-31",
+    "title": "Separate caravan boarding from visiting a gated stop",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act2And3QuestsPoe2Tests.Boarding_the_caravan_grants_neither_a_gated_stops_visit_nor_never_set.",
+    "task": "Board, reconnect before choosing a stop and then choose an eligible stop while a second remains gated.",
+    "verify": "Check saved visit flags at all three boundaries. No blocked stop should become visited merely by boarding or reconnecting.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "tests/GameServer.Core.Tests/Act2And3QuestsPoe2Tests.cs"
+    ],
+    "test": "Act2And3QuestsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "SKILL-01",
     "title": "Time Reflection hits from the copied attack",
     "priority": "P0",
@@ -1079,6 +1560,32 @@
     "needs": [],
     "done": true,
     "proof": "PoE2 1.0 · ReflectionPoe2Tests.Echo_grants_level_twenty_Reflection_without_any_slotted_gem passed in the offline suite."
+  },
+  {
+    "id": "SKILL-14",
+    "title": "Save a gem upgrade together with the uncut gem it spends",
+    "priority": "P0",
+    "kind": "Regression",
+    "evidence": "UpgradeGem sends the gem snapshot before ItemsChanged. A control request test loaded the character between the two writes. Auth stored the level 3 gem but refused the inventory debit, leaving the material in the bag.",
+    "task": "Drive an upgrade through the session and persist the socketed gem and inventory debit together. Check the same boundary when cutting a new skill gem.",
+    "verify": "Interrupt each side of the save and reload. Keep either the old level and material or the new level without the material. Preserve linked supports and reject missing base levels.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "src/GameServer.Auth/InstanceDirectory.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTestsOverlap.cs",
+      "tests/GameServer.Core.Tests/InstanceGemsPoe2Tests.cs"
+    ],
+    "test": "Poe2InventorySavesTestsOverlap",
+    "suite": "Gateway",
+    "needs": [
+      "SKILL-04",
+      "SAVE-11"
+    ],
+    "done": false,
+    "proof": ""
   },
   {
     "id": "COMBAT-01",
