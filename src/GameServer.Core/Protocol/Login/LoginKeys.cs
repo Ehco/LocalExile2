@@ -76,9 +76,13 @@ public sealed record ClientLayout(
     /// private (PORTING-POE2.md, wave 34). What follows the SPKI is unrelated data.</summary>
     public static readonly ClientLayout Poe2_055f = new("PoE2 0.5.5f", 0x346, -0x180, -0x300, 384, ShortExponentBits);
 
+    /// <summary>PoE2 1.0.1 (Steam build 27643583): both static keys after the SPKI, client static private then
+    /// server static public.</summary>
+    public static readonly ClientLayout Poe2_101 = new("PoE2 1.0.1", 0x346, 0x350, 0x4d0, 384, ShortExponentBits);
+
     /// <summary>Only the supported PoE2 layouts, newest first.</summary>
     public static IReadOnlyList<ClientLayout> Known { get; } =
-        [Poe2_055f, Poe2_055e];
+        [Poe2_101, Poe2_055f, Poe2_055e];
 
     /// <summary>The layout with this display name (spaces optional, case-insensitive); for <c>--layout</c>.</summary>
     public static ClientLayout ByName(string name)

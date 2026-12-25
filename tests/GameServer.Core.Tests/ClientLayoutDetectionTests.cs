@@ -86,6 +86,40 @@ public class ClientLayoutDetectionTests
     }
 
     [Fact]
+    public void Keys_after_the_verify_key_detect_as_1_0_1_and_patch_in_place()
+    {
+        BigInteger clientStaticPrivate = BigInteger.Pow(2, 267) + 12345;
+        byte[] serverStaticPublic = RandomStaticPublic();
+        byte[] original =
+        [
+            .. new byte[SpkiOffset],
+            .. SyntheticVerifyKey(),
+            .. new byte[0x350 - SpkiLength],
+            .. Fixed(clientStaticPrivate, 384),
+            .. serverStaticPublic,
+            .. new byte[0x100],
+        ];
+
+        Assert.Equal([ClientLayout.Poe2_101], ClientImage.DetectAll(original));
+        var image = ClientImage.Load([.. original]);
+        Assert.Equal(clientStaticPrivate, image.ReadClientStaticPrivate());
+        Assert.Equal(new BigInteger(serverStaticPublic, isUnsigned: true, isBigEndian: true), image.ReadServerStaticPublic());
+
+        var signing = image.ReadVerifyKey() with { X = 11, Y = BigInteger.Pow(2, 2046) + 7 };
+        var keys = new LoginServerKeys(signing, LoginGroups.Static.RandomExponent(),
+            LoginGroups.Static.PublicFor(clientStaticPrivate));
+        image.Patch(keys);
+        image.VerifyPatched(keys);
+
+        var changed = Enumerable.Range(0, original.Length).Where(i => original[i] != image.Bytes[i]).ToList();
+        Assert.NotEmpty(changed);
+        Assert.All(changed, i => Assert.True(
+            (i >= SpkiOffset && i < SpkiOffset + SpkiLength) ||
+            (i >= SpkiOffset + 0x4d0 && i < SpkiOffset + 0x4d0 + 384),
+            $"byte 0x{i:x} changed outside the verify-key and server-static-public blobs"));
+    }
+
+    [Fact]
     public void Operator_can_force_a_layout_by_name()
     {
         byte[] image = ModernPoe2Image(RandomStaticPublic(), BigInteger.Pow(2, 267) + 1, out _, out _);
