@@ -623,6 +623,205 @@
     "proof": "PoE2 1.0 · InAreaLiftPoe2Tests passed, and the ride down was played on client build 27491293 (seed 1), also with clicks on the way and in the lift. The client hides the way back from a lone player in the arena (PORTING-POE2.md, wave 86)."
   },
   {
+    "id": "WORLD-13",
+    "title": "Resolve saved checkpoint order after one marker disappears",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in CheckpointTravelPoe2Tests.Walking_by_an_older_lit_checkpoint_makes_it_current_and_saves_the_order.",
+    "task": "Reload a lit sequence after omitting its most recent marker from the available objects. Keep two earlier markers.",
+    "verify": "Record the selected revive point, displayed destinations and rewritten order. Check that a missing marker never redirects to an unrelated object.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "tests/GameServer.Core.Tests/CheckpointTravelPoe2Tests.cs"
+    ],
+    "test": "CheckpointTravelPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-14",
+    "title": "Distinguish waypoint zero from the first lit checkpoint",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in CheckpointTravelPoe2Tests.A_pick_of_number_0_travels_to_the_activated_waypoint.",
+    "task": "Travel to the activated waypoint from a lit checkpoint, then request the first numbered checkpoint in the same area.",
+    "verify": "Check both landing cells and destination numbers. Repeat without waypoint activation and verify that zero cannot alias a checkpoint.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "tests/GameServer.Core.Tests/CheckpointTravelPoe2Tests.cs"
+    ],
+    "test": "CheckpointTravelPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-15",
+    "title": "Restore independent revive points in two areas",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in CheckpointsPoe2Tests.A_later_checkpoint_walked_by_becomes_the_revive_point.",
+    "task": "Light the same checkpoint numbers in two areas in different orders, return to the first and resurrect.",
+    "verify": "Verify that each area restores its own last valid marker after a second visit and after reload.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "src/GameServer.Gateway/Program.Poe2.cs",
+      "tests/GameServer.Core.Tests/CheckpointsPoe2Tests.cs"
+    ],
+    "test": "CheckpointsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-13"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-16",
+    "title": "Start another lift ride after checkpoint interruption",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in InAreaLiftPoe2Tests.Travelling_to_a_checkpoint_ends_the_ride.",
+    "task": "Interrupt a ride by travelling to a checkpoint and start a second valid ride before the original arrival time.",
+    "verify": "Cross the first deadline and verify a single final landing at the second destination. Check that movement unlocks once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Lifts.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Checkpoints.cs",
+      "tests/GameServer.Core.Tests/InAreaLiftPoe2Tests.cs"
+    ],
+    "test": "InAreaLiftPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-12"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-17",
+    "title": "Resolve two exits reached during one movement update",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in AreaTransitionPoe2Tests.Walking_into_an_exit_changes_area_once_and_waits_for_the_client.",
+    "task": "Place adjacent exits within one long movement step. Reverse their object order and compare with a sequence of shorter steps.",
+    "verify": "Report which crossing determines the destination and count area changes. Require at most one transfer per accepted exit.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.InArea.cs",
+      "tests/GameServer.Core.Tests/AreaTransitionPoe2Tests.cs"
+    ],
+    "test": "AreaTransitionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-18",
+    "title": "Separate return gate arming from a blocked move",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in AreaTransitionPoe2Tests.A_deliberate_first_walk_after_waiting_can_use_the_nearby_return_exit.",
+    "task": "Wait beside a return gate, issue a direction into blocked terrain and then deliberately walk through the gate.",
+    "verify": "Trace accepted displacement and gate arming. Compare with a stationary control and ensure one deliberate crossing still works.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.InArea.cs",
+      "tests/GameServer.Core.Tests/AreaTransitionPoe2Tests.cs"
+    ],
+    "test": "AreaTransitionPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-19",
+    "title": "Use the last portal scroll through competing inputs",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in TownPortalPoe2Tests.A_portal_scroll_used_from_the_inventory_is_spent_and_opens_the_portal.",
+    "task": "Enable scroll cost, use the HUD and inventory routes in the same cast window and reverse their order.",
+    "verify": "Reconcile the stack and active portal. One scroll can pay for at most one cast and a refused input must not replace its portal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.TownPortal.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/TownPortalPoe2Tests.cs"
+    ],
+    "test": "TownPortalPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-20",
+    "title": "Trace death between portal payment and cast contact",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in TownPortalPoe2Tests.Presses_during_the_cast_are_ignored_until_its_lock_ends.",
+    "task": "Kill the caster between scroll use and portal creation, then revive and try again.",
+    "verify": "Record inventory snapshots, portal registration and outstanding cast state. Establish when payment becomes final and check for late duplicate portals.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.TownPortal.cs",
+      "tests/GameServer.Core.Tests/TownPortalPoe2Tests.cs"
+    ],
+    "test": "TownPortalPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-19"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-21",
+    "title": "Repeat a caravan stop selection during departure",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in LaterActsPoe2Tests.A_stop_sets_its_quest_flag_and_needs_the_caravan_town_and_the_switch.",
+    "task": "Send the selected stop twice and then a different stop before the first area handoff finishes.",
+    "verify": "Match the saved stop flags to the accepted trip and verify that a second pending transfer cannot overwrite its destination.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.LaterQuests.cs",
+      "src/GameServer.Core/World/Poe2Travel.cs",
+      "tests/GameServer.Core.Tests/LaterActsPoe2Tests.cs"
+    ],
+    "test": "LaterActsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "WORLD-06"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "WORLD-22",
+    "title": "Compare blocked waypoint landings with different approach directions",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in InstanceWaypointsPoe2Tests.A_waypoint_arrival_is_a_walkable_cell_near_the_areas_waypoint.",
+    "task": "Surround a waypoint with blocked cells except for an offset reachable pocket. Repeat arrival from different entry directions.",
+    "verify": "Record chosen cells and walkability. Compare with the fallback when no nearby cell is usable and document the search boundary.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Travel.cs",
+      "src/GameServer.Core/World/Poe2Areas.cs",
+      "tests/GameServer.Core.Tests/InstanceWaypointsPoe2Tests.cs"
+    ],
+    "test": "InstanceWaypointsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "QUEST-01",
     "title": "Start fresh characters before the Miller fight",
     "priority": "P0",
@@ -1900,6 +2099,109 @@
     "proof": ""
   },
   {
+    "id": "ATLAS-07",
+    "title": "Merge overlapping Atlas completion lists in either order",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.Completing_a_node_reveals_its_neighbours.",
+    "task": "Reconcile partially overlapping lists on the same seed twice, reversing their order in a second state.",
+    "verify": "Compare completed, visible and runnable nodes with the union. Each completed node must disappear from the runnable list once.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-08",
+    "title": "Reject a changed Atlas seed without partial updates",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.The_layout_is_a_hex_grid_around_the_hub_with_maps_of_its_biomes.",
+    "task": "Mix valid node IDs with repeated and unknown IDs in a snapshot from another seed. Follow it with a matching snapshot.",
+    "verify": "Verify rejection leaves the original state unchanged. The matching snapshot may add only known nodes and must preserve the hub.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Atlas.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-07"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-09",
+    "title": "Keep waystone reward modifiers local to the active run",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_waystone_sets_the_area_level_and_its_mods_the_rewards.",
+    "task": "Run a modified waystone followed by an unmodified one on a different node using a fixed reward roll.",
+    "verify": "Compare the second run with a fresh unmodified control. Verify reward modifiers and area level come from the current stone.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Waystones.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-10",
+    "title": "Complete mixed objectives in opposite kill orders",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.A_rare_and_unique_objective_survives_portal_travel_and_completes_only_once.",
+    "task": "Kill the unique objective first and the rare objective last, then reverse the order on another run. Leave a normal monster alive.",
+    "verify": "Check objective counters after each kill and a single completion save when the final required monster dies.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-09"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "ATLAS-11",
+    "title": "Check a stale return portal after the last use",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EndgamePoe2Tests.Clicking_the_hub_return_uses_a_portal_only_for_the_current_map_and_instance.",
+    "task": "Keep the old return interaction across exhaustion of a map’s portal budget and open a replacement run.",
+    "verify": "Replaying the former interaction must leave the new run’s portal count and instance intact. Verify a current portal still works.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Endgame.cs",
+      "src/GameServer.Core/World/Poe2Endgame.cs",
+      "tests/GameServer.Core.Tests/EndgamePoe2Tests.cs"
+    ],
+    "test": "EndgamePoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "ATLAS-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "CLIENT-01",
     "title": "Pin the 1.0 message ID boundaries",
     "priority": "P0",
@@ -2037,5 +2339,494 @@
     "needs": [],
     "done": true,
     "proof": "PoE2 1.0 · LocalSessionPoe2Tests.Login_play_walk_and_move_an_item_then_rejoin_the_same_character passed in the offline suite."
+  },
+  {
+    "id": "CLIENT-08",
+    "title": "Drain frame timing debt across consecutive stalls",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_stall_longer_than_a_frame_can_say_is_sent_over_the_next_frames.",
+    "task": "Advance through two long stalls separated by an ordinary frame and then resume a steady clock.",
+    "verify": "Sum transmitted frame lengths through recovery and compare with elapsed simulation time. Check for dropped or double-counted debt.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FrameSync.cs",
+      "src/GameServer.Core/Protocol/Instance/Poe2FrameClock.cs",
+      "tests/GameServer.Core.Tests/FrameSyncPoe2Tests.cs"
+    ],
+    "test": "FrameSyncPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-09",
+    "title": "Release two scheduled player events across a stalled frame",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in FrameSyncPoe2Tests.A_cast_release_is_due_at_its_own_time_and_runs_then.",
+    "task": "Arrange two distinct due times inside a stall and compare action order with a steady tick sequence.",
+    "verify": "Verify each event runs once in chronological order and the next ordinary frame contains no replay.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FrameSync.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ActionQueue.cs",
+      "tests/GameServer.Core.Tests/FrameSyncPoe2Tests.cs"
+    ],
+    "test": "FrameSyncPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-08"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-10",
+    "title": "Preserve a cleared gamepad binding during keyboard edits",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in GamepadSkillBarPoe2Tests.A_keyboard_edit_preserves_the_saved_pad_action_across_profiles.",
+    "task": "Clear one assigned gamepad action, change a different keyboard slot and reload under each supported profile.",
+    "verify": "Compare the two saved bindings and an untouched slot. Distinguish explicit removal from first-login defaults.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gamepad.cs",
+      "tests/GameServer.Core.Tests/GamepadSkillBarPoe2Tests.cs"
+    ],
+    "test": "GamepadSkillBarPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-11",
+    "title": "Check complete ground item tails on both builds",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in Client101Poe2Tests.Armour_and_map_items_have_no_data_of_their_own_on_1_0_1.",
+    "task": "Place an armour item and a map item in full ground objects under each profile. Include a following component with a known value.",
+    "verify": "Check the item payload boundary, interaction field and trailing task count for each profile using independent expected offsets.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/WorldItemObjectPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceItemsPoe2.cs",
+      "tests/GameServer.Core.Tests/Client101Poe2Tests.cs"
+    ],
+    "test": "Client101Poe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-06"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-12",
+    "title": "Compare checkpoint and NPC interaction fields with trailing components",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in Client101Poe2Tests.Usable_objects_allow_the_interaction_and_checkpoints_have_no_byte_for_it.",
+    "task": "Serialize both object types with a component after InteractionAction and vary the enabled build in separate runs.",
+    "verify": "Assert the interaction value and the next component’s offset and contents. Verify the checkpoint exception stays local to its object type.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/ServerObjectPoe2.cs",
+      "tests/GameServer.Core.Tests/Client101Poe2Tests.cs"
+    ],
+    "test": "Client101Poe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-06"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-13",
+    "title": "Refresh unique weapon art after changing the active set",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CharacterPreviewPoe2Tests.Saved_unique_art_is_written_in_both_preview_references_and_only_the_equipped_set.",
+    "task": "Equip distinct unique weapons in each set and reopen the preview after switching without moving either item.",
+    "verify": "Compare both visual references with each active weapon alone. The inactive weapon must not contribute artwork.",
+    "files": [
+      "src/GameServer.Core/Protocol/Login/CharacterPreviewPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/CharacterPreviewPoe2Tests.cs"
+    ],
+    "test": "CharacterPreviewPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-14",
+    "title": "Keep base art isolated when one unique look is unavailable",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CharacterPreviewPoe2Tests.Missing_or_mismatched_unique_data_keeps_the_base_art.",
+    "task": "Give two visible slots different unique records and omit only one corresponding art definition. Restore it on the next render.",
+    "verify": "Check fallback on the affected slot only. The second slot must keep both references and rendering must leave the save untouched.",
+    "files": [
+      "src/GameServer.Core/Protocol/Login/CharacterPreviewPoe2.cs",
+      "src/GameServer.Core/World/Poe2CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CharacterPreviewPoe2Tests.cs"
+    ],
+    "test": "CharacterPreviewPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-15",
+    "title": "Remove a skin while retaining its weapon effect",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CharacterPreviewPoe2Tests.A_skin_and_an_effect_replace_the_items_own_references.",
+    "task": "Apply a skin and a separate effect, remove only the skin and regenerate the character preview.",
+    "verify": "Compare the restored base reference with an unskinned control. The second reference must still identify the selected effect.",
+    "files": [
+      "src/GameServer.Core/Protocol/Login/CharacterPreviewPoe2.cs",
+      "src/GameServer.Core/World/Poe2CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CharacterPreviewPoe2Tests.cs"
+    ],
+    "test": "CharacterPreviewPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-14"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-16",
+    "title": "Keep list and detail previews aligned across character switches",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: LoginServerSessionPoe2Tests.The_list_and_the_detail_carry_the_characters_preview.",
+    "task": "Request details for two differently equipped characters in alternating order, then reload the list after changing one active set.",
+    "verify": "Match each detail to its character and latest list entry. The other character’s appearance must remain unchanged.",
+    "files": [
+      "src/GameServer.Core/Protocol/Login/LoginServerSession.cs",
+      "src/GameServer.Core/Protocol/Login/CharacterPreviewPoe2.cs",
+      "tests/GameServer.Core.Tests/LoginServerSessionPoe2Tests.cs"
+    ],
+    "test": "LoginServerSessionPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-13"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-17",
+    "title": "Clear one cosmetic-only slot without clearing its neighbour",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.An_update_empties_the_cosmetic_only_slots_no_longer_worn.",
+    "task": "Equip two independent attachments and remove just one while in the area.",
+    "verify": "Inspect changed records and the model after re-entry. Only the removed attachment should become empty and its neighbour should remain visible.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CosmeticLooks.cs",
+      "src/GameServer.Core/World/Poe2CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CosmeticLooksPoe2Tests.cs"
+    ],
+    "test": "CosmeticLooksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-18",
+    "title": "Recompute a shared cosmetic stat after one source leaves",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.Taking_an_attachment_off_empties_its_slot_and_its_stat.",
+    "task": "Use two attachments granting the same visual stat, remove each in turn and repeat in reverse order.",
+    "verify": "Compare the aggregate value after each removal with the remaining sources. The final update must not retain a stale stat.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CosmeticLooks.cs",
+      "src/GameServer.Core/World/Poe2CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CosmeticLooksPoe2Tests.cs"
+    ],
+    "test": "CosmeticLooksPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-17"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-19",
+    "title": "Recover cosmetic selections after a missing look table",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.Without_the_table_entering_draws_nothing_more.",
+    "task": "Load a dressed character without the look table, change unrelated equipment and reopen with the complete synthetic table.",
+    "verify": "Record saved cosmetic IDs and visual records. Distinguish omission during rendering from deletion of a saved selection.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CosmeticLooks.cs",
+      "src/GameServer.Core/World/Poe2CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CosmeticLooksPoe2Tests.cs"
+    ],
+    "test": "CosmeticLooksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-20",
+    "title": "Keep pet ownership separate for matching appearances",
+    "priority": "P2",
+    "kind": "Regression",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_worn_pet_is_created_beside_the_player_and_owned_by_it.",
+    "task": "Create two local player sessions with the same pet type and distinct player IDs. Move just one owner.",
+    "verify": "Check owner references in both pet records and compare movement updates. No pet may follow the other character.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CosmeticLooks.cs",
+      "src/GameServer.Core/Protocol/Instance/PetObjectPoe2.cs",
+      "tests/GameServer.Core.Tests/CosmeticLooksPoe2Tests.cs"
+    ],
+    "test": "CosmeticLooksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-21",
+    "title": "Replace a pet while it is catching up",
+    "priority": "P2",
+    "kind": "Regression",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_pet_left_46_cells_behind_is_put_beside_its_owner_and_follows_again.",
+    "task": "Replace a trailing pet immediately before its catch-up step, then advance beyond the previous movement deadline.",
+    "verify": "Check removal of the former entity, creation of its replacement and absence of later moves for the removed ID.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CosmeticLooksPoe2Tests.cs"
+    ],
+    "test": "CosmeticLooksPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-20"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-22",
+    "title": "Compare pet catch-up under uneven movement updates",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CosmeticLooksPoe2Tests.A_pet_follows_a_faster_player_at_the_speed_the_client_walks_it.",
+    "task": "Move the owner along a fixed path just below the teleport threshold, then cross it during one long update and several shorter ones.",
+    "verify": "Record catch-up timing, destination and the next ordinary step. Identify any repeated teleport while the owner stands still.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CosmeticLooks.cs",
+      "tests/GameServer.Core.Tests/CosmeticLooksPoe2Tests.cs"
+    ],
+    "test": "CosmeticLooksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-23",
+    "title": "Preserve class and experience after a variable-length character name",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: PlayerObjectPoe2Tests.The_player_component_starts_with_the_name_the_class_row_and_the_experience.",
+    "task": "Serialize synthetic short and long supported names with distinct class and experience values under each profile.",
+    "verify": "Read the fields back at independently calculated offsets. Name length must not change the decoded class, experience or following component.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/PlayerObjectPoe2.cs",
+      "tests/GameServer.Core.Tests/PlayerObjectPoe2Tests.cs"
+    ],
+    "test": "PlayerObjectPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-24",
+    "title": "Check player stat pairs across a compact count boundary",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: PlayerObjectPoe2Tests.The_stats_follow_positioned_as_compact_pairs.",
+    "task": "Build player records just below and above a compact count width change with known first and last stat pairs.",
+    "verify": "Decode the count and every pair and check the first field after the list. Compare the empty-list case under both profiles.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/PlayerObjectPoe2.cs",
+      "tests/GameServer.Core.Tests/PlayerObjectPoe2Tests.cs"
+    ],
+    "test": "PlayerObjectPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-25",
+    "title": "Recompute NPC state when an overriding flag clears",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ServerObjectPoe2Tests.States_follow_the_players_flags_and_a_later_rule_wins.",
+    "task": "Set two flags whose rules target the same visibility state, clear the later override and retain an unrelated animation flag.",
+    "verify": "Compare the updated state list with a fresh object built from the remaining flags. Visibility must recover without changing the unrelated animation.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/ServerObjectPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Npcs.cs",
+      "tests/GameServer.Core.Tests/ServerObjectPoe2Tests.cs"
+    ],
+    "test": "ServerObjectPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-26",
+    "title": "Refresh a visible buff into a withheld buff and back",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BuffMessagesPoe2Tests.A_refresh_removes_the_shown_instance_and_a_withheld_one_is_never_removed.",
+    "task": "Alternate a known visible implementation with an unsupported one on the same target, then restore visibility before expiry.",
+    "verify": "Match every removal to an earlier visible addition. The hidden interval must not leave a stale visible instance or cause an unmatched removal.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceBuffsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Buffs.cs",
+      "tests/GameServer.Core.Tests/BuffMessagesPoe2Tests.cs"
+    ],
+    "test": "BuffMessagesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-02"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-27",
+    "title": "Separate buff cleanup for two corpses consumed at different times",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BuffsOfRemovedObjectsPoe2Tests.A_corpse_taken_by_unearth_gets_no_buff_removal.",
+    "task": "Apply matching timed effects to two targets, consume the first corpse and leave the second until its effect ends.",
+    "verify": "Inspect per-entity removals and cleanup. Suppressing a removal for the consumed corpse must not suppress another entity’s update.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceBuffsPoe2.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Minions.cs",
+      "tests/GameServer.Core.Tests/BuffMessagesPoe2Tests.cs"
+    ],
+    "test": "BuffsOfRemovedObjectsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-26"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-28",
+    "title": "Preserve gamepad defaults after filling one empty action slot",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: GamepadSkillBarPoe2Tests.A_new_character_can_attack_dodge_and_interact_with_a_gamepad.",
+    "task": "Assign a single action on a fresh gamepad layout, enter another area and reopen the character.",
+    "verify": "Compare untouched attack, dodge and interact actions with their initial values. The edited action must persist exactly once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gamepad.cs",
+      "tests/GameServer.Core.Tests/GamepadSkillBarPoe2Tests.cs"
+    ],
+    "test": "GamepadSkillBarPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-29",
+    "title": "Compare absolute and relative re-aim after player movement",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.An_absolute_re_aim_is_the_relative_one_from_the_player.",
+    "task": "Move the player between a held action and its re-aim. Use equivalent absolute and relative targets calculated from the new position.",
+    "verify": "Compare the next action’s aim and selected target in both runs. Neither path may use the old player origin.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClientMessages.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HeldSkills.cs",
+      "tests/GameServer.Core.Tests/ClientMessagesPoe2Tests.cs"
+    ],
+    "test": "ClientMessagesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-30",
+    "title": "Re-aim a held action after the target disappears",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.A_re_aim_onto_an_object_that_is_not_a_live_monster_changes_nothing.",
+    "task": "Remove the intended target between selection and re-aim, then aim at a different live monster before the next repeat.",
+    "verify": "Check that a stale target cannot attract the next hit and a subsequent valid aim still updates the held action.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClientMessages.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.HeldSkills.cs",
+      "tests/GameServer.Core.Tests/ClientMessagesPoe2Tests.cs"
+    ],
+    "test": "ClientMessagesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "CLIENT-29"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-31",
+    "title": "Trace a sprint preference change during a held roll",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.With_the_sprint_option_on_letting_the_dodge_key_go_keeps_the_sprint_while_walking.",
+    "task": "Switch the keep-sprinting preference while the roll key is held, release and repeat with the preference fixed before the press.",
+    "verify": "Record when the preference takes effect and compare final speed, active sprint state and the next fresh roll.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClientMessages.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sprint.cs",
+      "tests/GameServer.Core.Tests/ClientMessagesPoe2Tests.cs"
+    ],
+    "test": "ClientMessagesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "CLIENT-32",
+    "title": "Apply town flask refill without changing field behavior",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ClientMessagesPoe2Tests.With_town_refill_on_a_used_flask_gets_its_charges_back_in_town.",
+    "task": "Use the same flask in a town and a field with town refill enabled, then disable it and repeat in town before visiting a well.",
+    "verify": "Check charge totals after each use and after the well. The preference must not refill field uses or produce two refills.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClientMessages.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Flasks.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Wells.cs",
+      "tests/GameServer.Core.Tests/ClientMessagesPoe2Tests.cs"
+    ],
+    "test": "ClientMessagesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
   }
 ]
