@@ -38,6 +38,9 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SAVE-07](https://ehco.github.io/LocalExile2/#SAVE-07) | P1 | Regression | Keep the active weapon set synchronized on rejoin | — |
 | [SAVE-08](https://ehco.github.io/LocalExile2/#SAVE-08) | P1 | Investigation | Isolate shared stash updates across overlapping local sessions | SAVE-02 |
 | [SAVE-09](https://ehco.github.io/LocalExile2/#SAVE-09) | P0 | Regression | Order cursor and stash writes on the normal path | — |
+| [SAVE-10](https://ehco.github.io/LocalExile2/#SAVE-10) | P0 | Regression | Keep an earlier session from undoing a vendor payment | SAVE-03, SAVE-08 |
+| [SAVE-11](https://ehco.github.io/LocalExile2/#SAVE-11) | P0 | Regression | Protect quest, waypoint and build saves across overlapping sessions | SAVE-08, SAVE-10 |
+| [SAVE-12](https://ehco.github.io/LocalExile2/#SAVE-12) | P1 | Regression | Keep the latest weapon set across overlapping sessions | SAVE-07, SAVE-10 |
 
 ### [Items & crafting](https://ehco.github.io/LocalExile2/#ITEM)
 
@@ -85,6 +88,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [QUEST-08](https://ehco.github.io/LocalExile2/#QUEST-08) | P1 | Investigation | Trace the Halani Gates switches and progression | — |
 | [QUEST-09](https://ehco.github.io/LocalExile2/#QUEST-09) | P1 | Regression | Validate the Act 3 quest handoff after Doryani | — |
 | [QUEST-10](https://ehco.github.io/LocalExile2/#QUEST-10) | P1 | Investigation | Verify campaign completion unlocks the Ziggurat Refuge | — |
+| [QUEST-11](https://ehco.github.io/LocalExile2/#QUEST-11) | P0 | Regression | Save the quest reward and its claim flag together | QUEST-02, SAVE-10, SAVE-11 |
 
 ### [Skills & supports](https://ehco.github.io/LocalExile2/#SKILL)
 
@@ -103,6 +107,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SKILL-11](https://ehco.github.io/LocalExile2/#SKILL-11) | P1 | Implementation | Refresh minion definitions after a gem upgrade | — |
 | [SKILL-12](https://ehco.github.io/LocalExile2/#SKILL-12) | P0 | Implementation | Reconcile Spirit reservations after gear changes | — |
 | [SKILL-13](https://ehco.github.io/LocalExile2/#SKILL-13) | P0 | Regression | Grant Reflection from the identified Echo sword | — |
+| [SKILL-14](https://ehco.github.io/LocalExile2/#SKILL-14) | P0 | Regression | Save a gem upgrade together with the uncut gem it spends | SKILL-04, SAVE-11 |
 
 ### [Combat & movement](https://ehco.github.io/LocalExile2/#COMBAT)
 
