@@ -1635,6 +1635,376 @@
     "proof": ""
   },
   {
+    "id": "COMBAT-30",
+    "title": "Carry evasion surplus through a guaranteed hit",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: EvasionEntropyTests.Attacks_share_the_defenders_sequence_without_a_random_draw_per_attack.",
+    "task": "Interleave a guaranteed attack with two low-chance attacks on one defender at a fixed starting entropy.",
+    "verify": "Compare the final remainder with the sequence omitting the guaranteed attack. Count one extra hit and no extra entropy seed.",
+    "files": [
+      "src/GameServer.Core/World/EvasionEntropy.cs",
+      "tests/GameServer.Core.Tests/EvasionEntropyTests.cs"
+    ],
+    "test": "EvasionEntropyTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-31",
+    "title": "Trace evasion across a mid-fight gear change",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.A_monsters_hits_are_evaded_at_the_hit_chance_by_entropy.",
+    "task": "Switch from positive evasion to zero and back between attacks without waiting for inactivity.",
+    "verify": "Log chance, defender entropy and hit outcome at each step. Identify whether the zero-evasion path advances the inactivity clock.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/World/EvasionEntropy.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "COMBAT-30"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-32",
+    "title": "Recompute resistance penalties on a level boundary crossing",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.The_resistance_penalty_follows_ResistancePenaltyPerAreaLevel.",
+    "task": "Carry the same equipped character between adjacent area levels straddling a penalty step and back.",
+    "verify": "Compare sheet resistance and fixed elemental hit damage with fresh characters in each area. The return cannot apply a second penalty.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/World/Poe2CombatRules.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-33",
+    "title": "Measure penetration against overcapped resistance",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Penetration_takes_a_positive_resistance_down_to_zero_only.",
+    "task": "Compare equal displayed resistance with and without excess resistance, then apply the same penetration to both.",
+    "verify": "Record raw, capped and effective resistance and final damage. Determine which quantity penetration uses and where zero is enforced.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/World/Poe2CombatRules.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-34",
+    "title": "Check armour at the physical reduction ceiling",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Armour_reduces_a_hit_by_armour_over_armour_plus_ten_times_the_damage.",
+    "task": "Fix a physical hit and vary armour just below, at and well above the reduction cap. Repeat with a changed cap.",
+    "verify": "Compare mitigated damage to independently computed capped values. Extra armour beyond the cap cannot raise reduction.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/World/Poe2CombatRules.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-35",
+    "title": "Restart shield recharge after damage during recovery",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Recovery_constants_come_from_the_character_and_GameConstants.",
+    "task": "Drain part of the shield, allow one recharge tick and land another damaging hit before full recovery.",
+    "verify": "Check no further recharge until the new delay ends. Compare a tick spanning that deadline with an explicitly split tick.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Monsters.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-36",
+    "title": "Discard fractional life regeneration at full life",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Recovery_constants_come_from_the_character_and_GameConstants.",
+    "task": "Accumulate a fraction below one point, reach full life by a separate heal, wait and then take fresh damage.",
+    "verify": "Compare the first regeneration point with a fresh full-life control. Time spent capped must not become stored healing.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.CombatRules.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-37",
+    "title": "Measure chill intensity separately from chill duration",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: CombatRulesPoe2Tests.Ailment_chances_and_chill_use_the_GameConstants_multipliers.",
+    "task": "Vary a fixed cold hit across the effect cap at constant threshold, then change only the threshold.",
+    "verify": "Report slow magnitude and expiry independently. Identify the first capped value and any rounding at the minimum effect.",
+    "files": [
+      "src/GameServer.Core/World/Poe2CombatRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.PlayerAilments.cs",
+      "tests/GameServer.Core.Tests/CombatRulesPoe2Tests.cs"
+    ],
+    "test": "CombatRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-38",
+    "title": "Resolve a large target straddling the inner edge of a ring",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: GeometryAttackPoe2Tests.A_ring_spares_what_is_inside_its_inner_radius.",
+    "task": "Place the target centre inside the hole with its body touching the ring. Vary body radius while holding the centre still.",
+    "verify": "Identify whether the inner exclusion uses the centre or the nearest body edge. Include targets fully inside and outside the ring.",
+    "files": [
+      "src/GameServer.Core/World/Poe2GeometryAttack.cs",
+      "tests/GameServer.Core.Tests/GeometryAttackPoe2Tests.cs"
+    ],
+    "test": "GeometryAttackPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-39",
+    "title": "Sweep a sector across the angle wrap point",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: GeometryAttackPoe2Tests.A_sector_takes_what_lies_within_its_arc_and_sweeps_round_it.",
+    "task": "Aim a narrow sector across the zero-angle seam and compare hits with the same arrangement rotated half a turn.",
+    "verify": "Targets equally far from the axis must receive the same result on either side. Verify a target behind the caster stays outside.",
+    "files": [
+      "src/GameServer.Core/World/Poe2GeometryAttack.cs",
+      "tests/GameServer.Core.Tests/GeometryAttackPoe2Tests.cs"
+    ],
+    "test": "GeometryAttackPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-40",
+    "title": "Check rectangular attacks against a diagonal end cap",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: GeometryAttackPoe2Tests.A_rectangle_runs_from_the_caster_towards_its_target_and_grows_along_it.",
+    "task": "Rotate a long narrow rectangle and put targets near its far corners, just beyond the end and beside the long edge.",
+    "verify": "Compare with positions transformed into the local frame. Check that increasing length does not widen the sides.",
+    "files": [
+      "src/GameServer.Core/World/Poe2GeometryAttack.cs",
+      "tests/GameServer.Core.Tests/GeometryAttackPoe2Tests.cs"
+    ],
+    "test": "GeometryAttackPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-41",
+    "title": "Determine how scaling moves an offset attack origin",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: GeometryAttackPoe2Tests.The_actor_scale_and_an_offset_move_the_shape.",
+    "task": "Repeat a displaced circle at two actor scales and opposite facings. Keep the caster position fixed.",
+    "verify": "Record centre displacement and radius separately. Distinguish scaling of the offset from scaling of the radius.",
+    "files": [
+      "src/GameServer.Core/World/Poe2GeometryAttack.cs",
+      "tests/GameServer.Core.Tests/GeometryAttackPoe2Tests.cs"
+    ],
+    "test": "GeometryAttackPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-42",
+    "title": "Leave a wall slide when the obstruction ends",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: DirectionWalkTests.A_diagonal_walk_slides_along_a_wall_at_full_speed.",
+    "task": "Hold a diagonal direction beyond the end of a short wall, then continue into open ground without new input.",
+    "verify": "Compare distance and direction with a walk split at the last blocked cell. Confirm diagonal travel resumes without jumping.",
+    "files": [
+      "src/GameServer.Core/World/DirectionWalk.cs",
+      "tests/GameServer.Core.Tests/DirectionWalkTests.cs"
+    ],
+    "test": "DirectionWalkTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-43",
+    "title": "Restore collision after escaping an invalid start cell",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: DirectionWalkTests.A_walker_off_the_walkable_ground_walks_freely_until_it_is_back.",
+    "task": "Start outside walkable ground, cross a valid strip and continue toward a second blocked region in one update.",
+    "verify": "The first valid strip must restore collision. Compare the stopping cell with updates split at re-entry.",
+    "files": [
+      "src/GameServer.Core/World/DirectionWalk.cs",
+      "tests/GameServer.Core.Tests/DirectionWalkTests.cs"
+    ],
+    "test": "DirectionWalkTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-44",
+    "title": "Replan when the next path leg becomes obstructed",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: GridPathTests.The_next_leg_is_a_clear_straight_line_towards_the_way_round.",
+    "task": "Block a cell on the next straight leg after finding a route. Keep a longer detour open and request the next leg again.",
+    "verify": "Report which layer validates the old route and when a fresh search occurs. Trace accepted cells against the changed grid.",
+    "files": [
+      "src/GameServer.Core/World/GridPath.cs",
+      "tests/GameServer.Core.Tests/GridPathTests.cs"
+    ],
+    "test": "GridPathTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-45",
+    "title": "Compare reachability in narrow dead ends across search modes",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2PathfinderTests.JumpPointSearchMatchesTheClient.",
+    "task": "Use small synthetic grids with a single turning pocket, a sealed destination and a reachable detour. Run both search modes.",
+    "verify": "Check reachability against exhaustive legal neighbours and validate every returned leg. Separate alternate valid paths from unreachable results.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Pathfinder.cs",
+      "tests/GameServer.Core.Tests/Poe2PathfinderTests.cs"
+    ],
+    "test": "Poe2PathfinderTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-46",
+    "title": "Resolve the same animation key on rigs with different fallbacks",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2AnimationFallbackTests.The_fallback_chain_is_followed_until_the_act_has_a_key.",
+    "task": "Give two actors the same missing key with different available fallback clips. Resolve them in alternating order.",
+    "verify": "Check clip identity and contact time against each actor in isolation. A prior lookup cannot supply a foreign rig’s clip.",
+    "files": [
+      "src/GameServer.Core/World/Poe2AnimationClips.cs",
+      "tests/GameServer.Core.Tests/Poe2AnimationFallbackTests.cs"
+    ],
+    "test": "Poe2AnimationFallbackTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-47",
+    "title": "Trace contact selection across a chained animation with a silent part",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2AnimationFallbackTests.A_then_chain_is_timed_only_when_its_parts_agree.",
+    "task": "Combine a windup without contact events and a strike with one event. Reverse the clip order and compare with a fully timed chain.",
+    "verify": "Record selected timing source, cumulative offset and fallback decision. Locate any invented contact on the silent part.",
+    "files": [
+      "src/GameServer.Core/World/Poe2AnimationClips.cs",
+      "tests/GameServer.Core.Tests/Poe2AnimationFallbackTests.cs"
+    ],
+    "test": "Poe2AnimationFallbackTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-48",
+    "title": "Order contacts sharing an animation timestamp",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Poe2AnimationClockTests.Event_clock_follows_the_actor_rules.",
+    "task": "Place two distinct contact events at the same time with a third one frame later. Advance past all three at once and incrementally.",
+    "verify": "Compare ordered event identities and multiplicity. Determine whether ties preserve input order or use another stable rule.",
+    "files": [
+      "src/GameServer.Core/World/Poe2AnimationClock.cs",
+      "src/GameServer.Core/World/Poe2AnimationClips.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MonsterSync.cs",
+      "tests/GameServer.Core.Tests/Poe2AnimationClockTests.cs"
+    ],
+    "test": "Poe2AnimationClockTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-49",
+    "title": "Separate facing rotation from sweep rotation for offset contacts",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2AnimationClockTests.The_offset_turns_with_the_arc_and_the_local_offset_with_the_facing.",
+    "task": "Hold facing fixed during a rotating sweep and then rotate the entire actor and target arrangement together.",
+    "verify": "Compare world contact positions transformed back to actor space. Confirm local offsets follow facing exactly once.",
+    "files": [
+      "src/GameServer.Core/World/Poe2AnimationClock.cs",
+      "tests/GameServer.Core.Tests/Poe2AnimationClockTests.cs"
+    ],
+    "test": "Poe2AnimationClockTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "BUILD-01",
     "title": "Use only active weapon-set passives in combat",
     "priority": "P0",
