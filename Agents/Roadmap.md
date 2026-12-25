@@ -129,6 +129,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [BUILD-05](https://ehco.github.io/LocalExile2/#BUILD-05) | P2 | Implementation | Connect the trial altar to ascendancy selection | BUILD-04 |
 | [BUILD-06](https://ehco.github.io/LocalExile2/#BUILD-06) | P1 | Implementation | Apply passive damage across attack routes | BUILD-01 |
 | [BUILD-07](https://ehco.github.io/LocalExile2/#BUILD-07) | P2 | Investigation | Identify secondary passive-tree choice flows | — |
+| [BUILD-08](https://ehco.github.io/LocalExile2/#BUILD-08) | P1 | Regression | Apply a quest point award once across repeated dialogue | — |
+| [BUILD-09](https://ehco.github.io/LocalExile2/#BUILD-09) | P1 | Regression | Refresh the sheet and tree for a mixed quest reward | BUILD-08 |
+| [BUILD-10](https://ehco.github.io/LocalExile2/#BUILD-10) | P1 | Regression | Refund a bridge after opening a second passive route | BUILD-02 |
+| [BUILD-11](https://ehco.github.io/LocalExile2/#BUILD-11) | P1 | Regression | Keep weapon-specific routes separate during refunds | BUILD-10, BUILD-01 |
+| [BUILD-12](https://ehco.github.io/LocalExile2/#BUILD-12) | P1 | Investigation | Recalculate a full refund after a level change | BUILD-03 |
+| [BUILD-13](https://ehco.github.io/LocalExile2/#BUILD-13) | P1 | Regression | Recheck gem eligibility on attribute reselection | BUILD-02, SKILL-05 |
+| [BUILD-14](https://ehco.github.io/LocalExile2/#BUILD-14) | P1 | Investigation | Read a saved tree with a missing node definition | — |
+| [BUILD-15](https://ehco.github.io/LocalExile2/#BUILD-15) | P1 | Regression | Rebuild a saved ascendancy with both weapon branches | BUILD-04 |
+| [BUILD-16](https://ehco.github.io/LocalExile2/#BUILD-16) | P1 | Regression | Replace an inactive weapon with a different roll of the same base | BUILD-01 |
+| [BUILD-17](https://ehco.github.io/LocalExile2/#BUILD-17) | P1 | Investigation | Measure energy shield when a gear swap lowers its cap | — |
+| [BUILD-18](https://ehco.github.io/LocalExile2/#BUILD-18) | P1 | Regression | Restore weapon-granted actions after an empty-set swap | — |
+| [BUILD-19](https://ehco.github.io/LocalExile2/#BUILD-19) | P1 | Regression | Keep off-hand pairing rules consistent across input devices | — |
+| [BUILD-20](https://ehco.github.io/LocalExile2/#BUILD-20) | P1 | Regression | Refresh socket bonuses between identical weapon bases | BUILD-16, ITEM-10 |
+| [BUILD-21](https://ehco.github.io/LocalExile2/#BUILD-21) | P1 | Investigation | Check temporary sword levels at a missing gem level | SKILL-04 |
+| [BUILD-22](https://ehco.github.io/LocalExile2/#BUILD-22) | P1 | Regression | Move a support between skills with different costs | — |
+| [BUILD-23](https://ehco.github.io/LocalExile2/#BUILD-23) | P1 | Regression | Check a failed support transfer to an incompatible skill | BUILD-22 |
+| [BUILD-24](https://ehco.github.io/LocalExile2/#BUILD-24) | P1 | Investigation | Measure recovery after removing a cooldown support | BUILD-22 |
+| [BUILD-25](https://ehco.github.io/LocalExile2/#BUILD-25) | P1 | Investigation | Track stored uses across a temporary weapon swap | BUILD-18 |
+| [BUILD-26](https://ehco.github.io/LocalExile2/#BUILD-26) | P1 | Regression | Rebuild charge consumption after removing a support | — |
+| [BUILD-27](https://ehco.github.io/LocalExile2/#BUILD-27) | P1 | Investigation | Measure active charges when a swap lowers the maximum | BUILD-01 |
 
 ### [Monsters & bosses](https://ehco.github.io/LocalExile2/#BOSS)
 

@@ -1405,6 +1405,417 @@
     "proof": "PassiveRulesPoe2TestsOtherTrees sends the 1.0 bytes of select, replace, cancel, apply, refund and Ctrl + click on the Atlas and Genesis trees and the character's nodes, points, gold and save stay as they were; PORTING-POE2.md has the map, the state to save and what is unresolved. It all comes from the code and data of the 1.0 client (Steam build 27491293): no live client was run and no capture has these messages."
   },
   {
+    "id": "BUILD-08",
+    "title": "Apply a quest point award once across repeated dialogue",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in PassivePointsPoe2Tests.A_flag_with_points_set_by_a_dialogue_sends_the_tree_again_with_the_new_totals.",
+    "task": "Replay the same point-awarding dialogue before and after re-entry, spending one point between visits.",
+    "verify": "Check earned, spent and available points against the saved flag set. Repeating the dialogue must not fund another allocation.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Quests.cs",
+      "tests/GameServer.Core.Tests/PassivePointsPoe2Tests.cs"
+    ],
+    "test": "PassivePointsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-09",
+    "title": "Refresh the sheet and tree for a mixed quest reward",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in PassivePointsPoe2Tests.A_flag_with_stats_set_by_a_dialogue_sends_the_stats_again_and_not_the_tree.",
+    "task": "Grant a permanent stat and a passive point in the same dialogue, then compare the session with a reload.",
+    "verify": "Both the sheet and available points must reflect the reward once. Check emitted totals against a control with separate rewards.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Quests.cs",
+      "tests/GameServer.Core.Tests/PassivePointsPoe2Tests.cs"
+    ],
+    "test": "PassivePointsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-08"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-10",
+    "title": "Refund a bridge after opening a second passive route",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_node_must_reach_the_class_start_and_a_weapon_set_node_through_its_own_set.",
+    "task": "Construct two paths to one allocated node. Remove the first bridge while the second path remains, then try to remove the last bridge.",
+    "verify": "Check the first refund against connectivity and cost. Reject the disconnecting refund without changing points, gold or saved nodes.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-02"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-11",
+    "title": "Keep weapon-specific routes separate during refunds",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.With_the_rules_a_refund_that_cuts_nodes_off_is_refused.",
+    "task": "Use a shared bridge and an alternate path available only to weapon set two. Try to remove the bridge under each active set.",
+    "verify": "A path belonging only to the other set cannot keep a stranded node connected. Compare both trees and the saved allocation.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-10",
+      "BUILD-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-12",
+    "title": "Recalculate a full refund after a level change",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in InstancePassivesPoe2Tests.Refund_all_clears_the_tree_at_the_price_of_every_node.",
+    "task": "Open the tree, level up and request a full refund with gold between the old and new prices.",
+    "verify": "Record the displayed and charged prices, remaining gold and tree state. Establish which price applies and check for partial refunds.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "tests/GameServer.Core.Tests/InstancePassivesPoe2Tests.cs"
+    ],
+    "test": "InstancePassivesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-03"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-13",
+    "title": "Recheck gem eligibility on attribute reselection",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in InstancePassivesPoe2Tests.A_node_asked_for_again_costs_nothing_and_takes_the_new_choice.",
+    "task": "Change an allocated attribute choice across a gem requirement without touching equipment, then restore the original choice.",
+    "verify": "Compare skill availability, binding and saved gem at both thresholds. The switch must use a single passive point throughout.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.GemRequirements.cs",
+      "tests/GameServer.Core.Tests/InstancePassivesPoe2Tests.cs"
+    ],
+    "test": "InstancePassivesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-02",
+      "SKILL-05"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-14",
+    "title": "Read a saved tree with a missing node definition",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.Saved_records_are_no_nodes_and_grant_no_stats.",
+    "task": "Load a saved allocation against a reduced tree, perform an unrelated legal edit and reload with the full table.",
+    "verify": "Trace unknown entries through decoding and saving. Report lost allocations, unearned points or stats before proposing a migration.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-15",
+    "title": "Rebuild a saved ascendancy with both weapon branches",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_saved_ascendancy_and_weapon_sets_come_back.",
+    "task": "Load a chosen ascendancy with distinct main and weapon-set nodes, edit one weapon branch and re-enter on the other set.",
+    "verify": "Verify the ascendancy class, points and bonuses remain stable. Only the edited branch may change in storage.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/World/Poe2PassiveTree.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-16",
+    "title": "Replace an inactive weapon with a different roll of the same base",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in WeaponSetPoe2Tests.A_weapon_put_in_set_two_changes_only_its_hand_record_while_set_one_is_active.",
+    "task": "Equip two weapons with identical type hashes but distinct local rolls. Replace the inactive copy before swapping sets.",
+    "verify": "Compare active attack values before replacement, after the swap and after reload with each weapon equipped alone.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "tests/GameServer.Core.Tests/WeaponSetPoe2Tests.cs"
+    ],
+    "test": "WeaponSetPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-17",
+    "title": "Measure energy shield when a gear swap lowers its cap",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in EquipmentPoe2Tests.An_energy_shield_piece_raises_the_maximum_and_the_pool.",
+    "task": "Partially deplete energy shield, remove a high-shield piece and equip a weaker one before regeneration.",
+    "verify": "Record current and maximum shield after each change. Check the current value stays within bounds and identify any refill caused by the swap.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "tests/GameServer.Core.Tests/EquipmentPoe2Tests.cs"
+    ],
+    "test": "EquipmentPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-18",
+    "title": "Restore weapon-granted actions after an empty-set swap",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in WeaponSetPoe2Tests.An_empty_set_two_is_the_bare_hand.",
+    "task": "Bind a weapon skill, switch to an empty set and switch back without changing the skill bar.",
+    "verify": "Check the empty set offers no usable weapon skill. Compare the restored skill list and binding with a fresh login and check for duplicates.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gamepad.cs",
+      "tests/GameServer.Core.Tests/WeaponSetPoe2Tests.cs"
+    ],
+    "test": "WeaponSetPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-19",
+    "title": "Keep off-hand pairing rules consistent across input devices",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in EquipmentPoe2Tests.Gamepad_swaps_cannot_pair_a_quiver_with_a_mace.",
+    "task": "Try the same incompatible quiver and melee weapon pairing through cursor placement and through a gamepad swap in the inactive set.",
+    "verify": "Compare refusal, stored item positions and stats after activating the set. Test a bow as the compatible control.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/EquipmentPoe2Tests.cs"
+    ],
+    "test": "EquipmentPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-20",
+    "title": "Refresh socket bonuses between identical weapon bases",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in JewelStatsPoe2Tests.Extra_damage_tracks_the_socket_contents_and_the_weapon_roll.",
+    "task": "Swap between matching weapon bases with different socket contents while keeping the local weapon rolls equal.",
+    "verify": "Compare damage components with each isolated weapon and repeat after reload. Bonuses must follow the active sockets.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Jewels.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/JewelStatsPoe2Tests.cs"
+    ],
+    "test": "JewelStatsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-16",
+      "ITEM-10"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-21",
+    "title": "Check temporary sword levels at a missing gem level",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in JewelStatsPoe2Tests.Sword_levels_apply_to_supported_Perforate_only_while_worn_and_never_change_the_grant_or_save.",
+    "task": "Apply a temporary sword bonus that lands in a gap in the gem table and swap back to an unmodified weapon.",
+    "verify": "Compare the displayed and effective levels with available rows. The base level, support links and saved gem must remain unchanged.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Jewels.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "tests/GameServer.Core.Tests/JewelStatsPoe2Tests.cs"
+    ],
+    "test": "JewelStatsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "SKILL-04"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-22",
+    "title": "Move a support between skills with different costs",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in GemSupportsPoe2Tests.Saved_supports_come_back_in_their_sockets_and_the_record.",
+    "task": "Transfer a support from one eligible skill to another and reopen the character with both skills bound.",
+    "verify": "Check both mana costs, support lists and saved sockets. The modifier must leave the first skill and appear once on the second.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "tests/GameServer.Core.Tests/GemSupportsPoe2Tests.cs"
+    ],
+    "test": "GemSupportsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-23",
+    "title": "Check a failed support transfer to an incompatible skill",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in SupportsPoe2Tests.The_type_expressions_decide_what_a_support_supports.",
+    "task": "Attempt to move a supported modifier to an ineligible target, then put the held support back into its original socket.",
+    "verify": "Track the gem through the cursor and both sockets. The rejected target must never acquire its modifier or a saved link.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
+      "tests/GameServer.Core.Tests/SupportsPoe2Tests.cs"
+    ],
+    "test": "SupportsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-22"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-24",
+    "title": "Measure recovery after removing a cooldown support",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in SkillCooldownsPoe2Tests.A_supports_cooldown_recovery_shortens_the_cooldown.",
+    "task": "Spend a use with a recovery modifier and remove the support halfway through recharge. Repeat with the support added halfway.",
+    "verify": "Measure the next available time and stored uses against fixed loadouts. Identify whether recovery is captured at use or updated during recharge.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Cooldowns.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "tests/GameServer.Core.Tests/SkillCooldownsPoe2Tests.cs"
+    ],
+    "test": "SkillCooldownsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-22"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-25",
+    "title": "Track stored uses across a temporary weapon swap",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in SkillCooldownsPoe2Tests.Uses_come_back_one_at_a_time_at_the_rate_they_were_spent_with.",
+    "task": "Spend one use of a weapon-granted skill, switch away and return before the first recharge completes.",
+    "verify": "Compare availability and recovered uses with an uninterrupted control. Record how the skill identity is matched after the swap.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Cooldowns.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/SkillCooldownsPoe2Tests.cs"
+    ],
+    "test": "SkillCooldownsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-18"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-26",
+    "title": "Rebuild charge consumption after removing a support",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in SkillCooldownsPoe2Tests.A_support_that_forbids_consuming_wins_and_a_supports_scaling_stat_does_not_consume.",
+    "task": "Use a skill with a support that blocks charge consumption. Remove it, refill to the same charge count and use the skill again.",
+    "verify": "Compare consumed charges and corresponding buff counts with unsocketed and supported controls. Check the next use after re-entry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Charges.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Cooldowns.cs",
+      "tests/GameServer.Core.Tests/SkillCooldownsPoe2Tests.cs"
+    ],
+    "test": "SkillCooldownsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BUILD-27",
+    "title": "Measure active charges when a swap lowers the maximum",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in PassiveRulesPoe2Tests.A_kill_gives_the_charges_of_the_main_tree_and_the_set_in_use.",
+    "task": "Build charges above the alternate set’s cap, switch sets, then return before expiry and gain another charge.",
+    "verify": "Record the cap, current count, expiry and visible buff at each step. Establish when excess charges are removed or retained.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Charges.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/PassiveRulesPoe2Tests.cs"
+    ],
+    "test": "PassiveRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BUILD-01"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "BOSS-01",
     "title": "Track the three Red Vale Rust Kings independently",
     "priority": "P0",
