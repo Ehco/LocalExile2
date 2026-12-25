@@ -198,6 +198,40 @@ public class BossBodyMovesPoe2Tests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
+    // Live client, Steam build 27491293, the Miller charging west from (1247,1204) over open ground: the player's cell and
+    // the last position of his body, in cells (Agents/docs/poe2-act1-bosses.md, "Live client").
+    [Theory]
+    [InlineData("Near", 1229, 1239.5)]
+    [InlineData("Near", 1237, 1246.4)]   // begun within reach: he moved 1.1 cells
+    [InlineData("Far", 1222, 1233.0)]
+    [InlineData("Far", 1207, 1218.6)]
+    [InlineData("Enraged", 1215, 1226.3)]
+    [InlineData("Enraged", 1197, 1207.9)]
+    public void A_charge_stops_on_contact_where_the_client_stops_it(string charge, int playerX, double measuredX)
+    {
+        var (cell, contact) = BossBodyMovesPoe2.ChargeStop((1247, 1204), (playerX, 1204), 5, (_, _) => 5);
+        Assert.True(contact, charge);
+        Assert.Equal(1204, cell.Y);
+        Assert.InRange(cell.X + 0.5 - measuredX, -1.5, 1.5);
+    }
+
+    // The walk map's value falls by one a cell towards a wall, and the body stops where it falls below its size, although
+    // the cells beyond are walkable. A smaller body goes on, and a wall behind the player changes nothing.
+    [Theory]
+    [InlineData(5, 209, 204, false)]
+    [InlineData(3, 209, 206, false)]
+    [InlineData(1, 209, 208, false)]
+    [InlineData(5, 245, 229, true)]
+    public void A_charge_stops_at_the_last_cell_with_room_for_the_body(int size, int wall, int stop, bool contact)
+    {
+        int Clearance(int x, int y) => Math.Min(5, Math.Abs(wall - x));
+        Assert.Equal(((stop, 200), contact), BossBodyMovesPoe2.ChargeStop((200, 200), (240, 200), size, Clearance));
+    }
+
+    [Fact]
+    public void A_charge_with_no_room_for_its_first_step_stays() =>
+        Assert.Equal(((200, 200), false), BossBodyMovesPoe2.ChargeStop((200, 200), (240, 200), 5, (_, _) => 4));
+
     static InstanceSessionPoe2 ChargeSession(Poe2Bosses table, BossMovePoe2 move, int distance, int wall)
     {
         const string id = Act1BossScripts.Miller;
