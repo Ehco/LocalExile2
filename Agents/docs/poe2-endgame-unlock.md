@@ -2,7 +2,7 @@
 
 How a character earns the endgame hub (`G_Endgame_Town`) with `Game_POE2_ENDGAME=1` and without `Game_POE2_ENDGAME_OPEN`.
 Traced on Steam build 27491293 in the game tables, generated levels and server sessions. The dialogue, its saved flag and `/atlas hub` were later
-seen in a [graphical client on build 27643583](poe2-first-waystone.md#graphical-client-run). The World panel showed no hub pin there.
+seen in a [graphical client on build 27643583](poe2-first-waystone.md#graphical-client-run). The World panel shows the hub pin on its Act 6 map only after the first visit.
 
 ## The accepted flags
 

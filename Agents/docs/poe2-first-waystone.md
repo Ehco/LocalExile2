@@ -44,7 +44,7 @@ An earlier level 65 attempt on the same build used the packs and the default mon
 
 These gaps remain in the client:
 
-- All hub and map travel used chat commands. The hub has no map device to open the native Atlas panel, and the World panel shows no endgame pin, although the quest tracker asks for one.
+- All hub and map travel in this run used chat commands. The hub has no map device to open the native Atlas panel. The World panel has a hub pin on its Act 6 map, but the client shows it only after the first visit. A separate check on the same build used that pin from the Clearfell Encampment waypoint and arrived at the hub.
 - Doryani's "Travel to Utzaal" option in the Nexus opens an empty dialogue and does not travel.
 - Reconnecting from the hub puts the character in Clearfell Encampment. `/atlas hub` works from there.
 - The bosses of nodes 4 and 5 on this Atlas seed were not placed. Those maps fell back to defeating five rare monsters.

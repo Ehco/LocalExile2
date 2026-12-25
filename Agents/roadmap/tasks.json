@@ -1897,7 +1897,7 @@
       "ATLAS-03"
     ],
     "done": true,
-    "proof": "On client 1.0.1 (build 27643583) a prepared level 92 Witch placed in the Nexus of Nightmare heard Doryani's native dialogue and then used /atlas hub; an earlier level 65 character was refused before that dialogue. /atlas run 1 took waystones from 3 to 2 and left 5 portals. The full 475,252-life Seven Waters boss was defeated with native movement and skill input, which completed node 1 and revealed nodes 7, 8 and 17. /atlas enter returned to the same instance with 4 portals, and with 3 after a reconnect. Completion and the revealed nodes survived a restart of both servers, which closed the open map. Packs were off and monster damage was 10%. All hub and map travel used chat commands; the native Atlas panel and World pin remain unavailable."
+    "proof": "On client 1.0.1 (build 27643583) a prepared level 92 Witch placed in the Nexus of Nightmare heard Doryani's native dialogue and then used /atlas hub; an earlier level 65 character was refused before that dialogue. /atlas run 1 took waystones from 3 to 2 and left 5 portals. The full 475,252-life Seven Waters boss was defeated with native movement and skill input, which completed node 1 and revealed nodes 7, 8 and 17. /atlas enter returned to the same instance with 4 portals, and with 3 after a reconnect. Completion and the revealed nodes survived a restart of both servers, which closed the open map. Packs were off and monster damage was 10%. All hub and map travel in this run used chat commands; the native Atlas panel remains unavailable. In a separate check the World panel showed the hub pin only after the first visit, and it traveled to the hub."
   },
   {
     "id": "CLIENT-01",
