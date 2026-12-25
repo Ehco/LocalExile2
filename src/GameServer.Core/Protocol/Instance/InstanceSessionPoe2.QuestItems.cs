@@ -65,6 +65,7 @@ public sealed partial class InstanceSessionPoe2
         if (_mainInventory.Remove(entry.Id) is not { } removed) return [];
         ItemsChanged();
         if (!_mainInventory.Items.Any(e => e.Item.TypeHash == entry.Item.TypeHash)) _questFlags.Remove(quest.Held);
-        return [removed, .. SetQuestFlags([used])];
+        // One of a choice (a Venom Draught, a tattoo, a Karui lesson) sets its own flag too, which has the chosen stats.
+        return [removed, .. SetQuestFlags(quest.Choice is { } choice ? [used, choice] : [used])];
     }
 }

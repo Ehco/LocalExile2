@@ -190,7 +190,7 @@ public static class Poe2Currency
 
     /// <summary>The item stats the character sheet folds into its numbers (<see cref="Poe2CharacterStats.For"/>), by the
     /// Stats Id the sheet takes: an item's "additional_strength" is the sheet's flat strength, as a passive's
-    /// "base_strength". The rest of a mod's stats are not counted yet (resistances, damage, accuracy ...).</summary>
+    /// "base_strength". The rest of a mod's stats are not counted yet (damage, accuracy ...).</summary>
     public static readonly IReadOnlyDictionary<string, string> SheetStats = new Dictionary<string, string>
     {
         ["additional_strength"] = "base_strength", ["additional_dexterity"] = "base_dexterity",
@@ -199,6 +199,17 @@ public static class Poe2Currency
         ["base_maximum_mana"] = "base_maximum_mana", ["maximum_mana_+%"] = "maximum_mana_+%",
         ["base_maximum_energy_shield"] = "base_maximum_energy_shield", ["maximum_energy_shield_+%"] = "maximum_energy_shield_+%",
         ["base_movement_velocity_+%"] = "base_movement_velocity_+%",
+        ["base_fire_damage_resistance_%"] = "base_fire_damage_resistance_%",
+        ["base_cold_damage_resistance_%"] = "base_cold_damage_resistance_%",
+        ["base_lightning_damage_resistance_%"] = "base_lightning_damage_resistance_%",
+        ["base_chaos_damage_resistance_%"] = "base_chaos_damage_resistance_%",
+        ["base_resist_all_elements_%"] = "base_resist_all_elements_%",
+        ["base_maximum_fire_damage_resistance_%"] = "base_maximum_fire_damage_resistance_%",
+        ["base_maximum_cold_damage_resistance_%"] = "base_maximum_cold_damage_resistance_%",
+        ["base_maximum_lightning_damage_resistance_%"] = "base_maximum_lightning_damage_resistance_%",
+        ["base_maximum_chaos_damage_resistance_%"] = "base_maximum_chaos_damage_resistance_%",
+        ["additional_maximum_all_resistances_%"] = "additional_maximum_all_resistances_%",
+        ["additional_maximum_all_elemental_resistances_%"] = "additional_maximum_all_elemental_resistances_%",
     };
 
     /// <summary>A worn item's <see cref="SheetStats"/> (wave 42): its implicits' (the type's rows) and explicits' (the

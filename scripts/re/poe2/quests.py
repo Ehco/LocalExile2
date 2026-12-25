@@ -15,7 +15,7 @@
   first areas (those that connect to the town alone: Visited-G1_1). Live 2026-11-04 the World panel hid the camp's pin
   and the map's border without Visited-G1_1 (MapPins G1_town / G1_MapBorder_* QuestFlags1).
 - "passiveRewards": per QuestFlags Id, the passive skill points, weapon set passive skill points and permanent stats
-  the flag grants (QuestStaticRewards, see passive_rewards); the server adds the points to the level's in S->C 0x3a and
+  the flag grants (QuestStaticRewards and, on 1.0, PassiveSkills, see passive_rewards); the server adds the points to the level's in S->C 0x3a and
   the stats to the character's.
 - "questItems": per quest item's BaseItemTypes Id, the flag held while carrying it and the flag using it sets (QuestItems,
   see quest_items).
@@ -109,7 +109,9 @@ def main():
 # has while holding it (column TriggeredQuestFlag: UnaSkillBookHeld) and the flag using it sets (the column the shared
 # schema calls QuestComplete: UnaSkillBookUsed, the QuestStaticRewards flag that grants the points), with the row's
 # Script ("skill_book" for the Books of Specialisation and Candlemass' Essence, "consume_quest_item_create_item" for the
-# Gembloom Skull). Items without a "used" flag (keys, lutes, the atlas books) are kept for their "held" flag.
+# Gembloom Skull). Items without a "used" flag (keys, lutes, the atlas books) are kept for their "held" flag. "choice" is
+# the flag of the item itself where several share one "used" flag (QuestFlagUsed: SnakeLadyPotionUsed2 beside
+# SnakeLadyPotionUsedMaster): the chosen reward's stats hang on it.
 def quest_items(flags):
     bases = dat.table("BaseItemTypes")
     out = {}
@@ -117,8 +119,11 @@ def quest_items(flags):
         if r["BaseItemType"] is None or r["TriggeredQuestFlag"] is None:
             continue
         used = r["QuestComplete"]
-        out[bases[r["BaseItemType"]]["Id"]] = {"held": flags[r["TriggeredQuestFlag"]],
-                                                "used": flags[used] if used is not None else None, "script": r["Script"] or ""}
+        item = {"held": flags[r["TriggeredQuestFlag"]], "used": flags[used] if used is not None else None,
+                "script": r["Script"] or ""}
+        if r["QuestFlagUsed"] is not None:
+            item["choice"] = flags[r["QuestFlagUsed"]]
+        out[bases[r["BaseItemType"]]["Id"]] = item
     return out
 
 
@@ -162,6 +167,22 @@ def met_flags(flags):
 # the Spirit Draughts, +10 % resistances ...) as [Stats Id, client key (Stats row + 1), value], like passives.json's.
 # Rows granting nothing are left out, and the Split* test flags; the "_5" byte (2 on the four first rows) is not
 # understood.
+#
+# On 1.0 the stats moved to hidden passives, PassiveSkills "QuestFlagRewardPassive<flag>" (+10 % cold resistance for
+# CroneDropUsed, 30 spirit for SpiritDraught1Used); the QuestStaticRewards rows of the same flags kept only
+# number_of_broken_faces. The passive's QuestFlag column names the flag, but both of the Ancient Vows' relics and both of
+# the Goddess of Justice's boons name their shared one there: the Id's own flag, where QuestFlags has it, tells the
+# choices apart.
+REWARD_PASSIVE = "QuestFlagRewardPassive"
+
+
+def reward_flag(passive, flags):
+    own = passive["Id"][len(REWARD_PASSIVE):].rstrip("_")
+    if own in flags:
+        return own
+    return flags[passive["QuestFlag"]] if passive["QuestFlag"] is not None else None
+
+
 def passive_rewards(flags):
     stats = [r["Id"] for r in dat.table("Stats")]
     rewards = {}
@@ -171,6 +192,14 @@ def passive_rewards(flags):
         if r["QuestFlag"] is None or flags[r["QuestFlag"]].startswith("Split") or not (points or weapon_set or given):
             continue
         rewards[flags[r["QuestFlag"]]] = {"points": points, "weaponSet": weapon_set, "stats": given}
+    for r in dat.table("PassiveSkills"):
+        if not r["Id"].startswith(REWARD_PASSIVE) or not r["Stats"]:
+            continue
+        flag = reward_flag(r, flags)
+        if flag is None:
+            continue
+        reward = rewards.setdefault(flag, {"points": 0, "weaponSet": 0, "stats": []})
+        reward["stats"] = reward["stats"] + [[stats[s], s + 1, r[f"Stat{i}Value"]] for i, s in enumerate(r["Stats"], 1)]
     return rewards
 
 

@@ -130,7 +130,8 @@ public sealed partial class InstanceSessionPoe2
     public Poe2CharacterStats.Sheet Sheet { get { lock (_lock) return CurrentSheet(); } }
 
     private Poe2CharacterStats.Sheet CurrentSheet() =>
-        Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+        Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()],
+            Poe2CombatRules.ResistancePenalty(AreaLevel));
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
     // The sheet, the combat stats (CombatRules.cs) and the charge and flask stats (ChargeSources.cs) all read them here.

@@ -104,7 +104,12 @@ public sealed partial class InstanceSessionPoe2
         // point totals, and the player's stats again with the reward's stats.
         var rewards = _quests.PassivePoints(added);
         if (rewards.Points != 0 || rewards.WeaponSetPoints != 0 || AscendancyPointsOf(added) != 0) yield return PassivesMessage();
-        if (_quests.RewardStats(added).Any()) foreach (var m in PassiveStatsMessages()) yield return m;
+        // As an equipment change sends them, not as a passive does: a reward's life, mana and Spirit need their pools too.
+        if (_quests.RewardStats(added).Any())
+        {
+            ForgetCombatStats();
+            foreach (var m in EquipmentStatsMessages()) yield return m;
+        }
         for (int i = 0; i < _objects.Length; i++)
         {
             // An ally not summoned yet has no object on the client (its point's click creates it).

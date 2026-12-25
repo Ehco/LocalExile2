@@ -6616,8 +6616,8 @@ says 4), accuracy, evasion and armour multipliers per variety, and the 50 % mons
 (`Game_POE2_MONSTER_DAMAGE`; consider 100 once the rules are live).
 
 **To check live.** A missed attack: whether the client wants a miss flag in `0x1cd` or nothing (what is sent), and an
-evade text on an evaded monster hit. Whether the character panel's resistances include the area penalty (no resist stat
-is sent). ES recharging 4 s after damage on the HUD. The monster ailment durations. Dexterity's +8 accuracy against the
+evade text on an evaded monster hit. The character panel's resistances: the server sends the final and uncapped ones
+since 2026-12-25 (`Poe2CharacterStats.FinalResistances`: quest rewards, passives and gear less the area penalty). ES recharging 4 s after damage on the HUD. The monster ailment durations. Dexterity's +8 accuracy against the
 panel.
 
 ## Wave 83 — skill cooldowns, stored uses and charges (2026-11-30)
