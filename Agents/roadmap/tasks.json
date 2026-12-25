@@ -249,6 +249,386 @@
     "proof": ""
   },
   {
+    "id": "SAVE-13",
+    "title": "Recover the backup sequence after an interrupted replacement",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveFilesTests.A_write_keeps_the_previous_version_next_to_the_new_one.",
+    "task": "Write two versions of a disposable save, force the third replacement to fail and retry with a fourth version.",
+    "verify": "The failed attempt must leave version two readable. After success check the primary is version four and its backup is version two.",
+    "files": [
+      "src/GameServer.Core/Saves/SaveFiles.cs",
+      "tests/GameServer.Core.Tests/SaveFilesTests.cs"
+    ],
+    "test": "SaveFilesTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-14",
+    "title": "Refresh a previously held backup on the next write",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveFilesTests.A_held_backup_does_not_stop_the_save.",
+    "task": "Hold the backup through a successful primary write, release it and write again with a distinct payload.",
+    "verify": "Reopen both paths. The new backup should match the last committed primary even if the older backup was stale.",
+    "files": [
+      "src/GameServer.Core/Saves/SaveFiles.cs",
+      "tests/GameServer.Core.Tests/SaveFilesTests.cs"
+    ],
+    "test": "SaveFilesTests",
+    "suite": "Core",
+    "needs": [
+      "SAVE-13"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-15",
+    "title": "Read across two consecutive atomic save replacements",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveFilesTests.An_open_reader_keeps_the_old_contents_during_a_save.",
+    "task": "Hold readers across successive replacements and open another reader after each commit using the existing file sharing fixture.",
+    "verify": "Each reader must see one complete generation. Verify the latest generation remains readable after the old handles close.",
+    "files": [
+      "src/GameServer.Core/Saves/SaveFiles.cs",
+      "tests/GameServer.Core.Tests/SaveFilesTests.cs"
+    ],
+    "test": "SaveFilesTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-16",
+    "title": "Distinguish empty, null and missing account stores",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: JsonAccountStoreTests.An_unreadable_account_store_is_refused_and_left_as_it_is.",
+    "task": "Compare missing, zero-length, JSON null and valid empty stores in separate temporary directories.",
+    "verify": "Record initialization and diagnostic behavior. Refused input must remain byte-identical and a valid empty store must accept its first save.",
+    "files": [
+      "src/GameServer.Storage/JsonAccountStore.cs",
+      "src/GameServer.Core/Saves/SaveFiles.cs",
+      "tests/GameServer.Core.Tests/JsonAccountStoreTests.cs"
+    ],
+    "test": "JsonAccountStoreTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-17",
+    "title": "Inspect account state after a failed file replacement",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: JsonAccountStoreTests.A_change_while_the_account_store_is_briefly_held_is_saved.",
+    "task": "Make a disposable account store unwritable for one update, then compare its in-memory lookup, reopened file and next unrelated save.",
+    "verify": "Identify whether a rejected edit can reappear later. Record old and new field values and the error returned to the caller.",
+    "files": [
+      "src/GameServer.Storage/JsonAccountStore.cs",
+      "tests/GameServer.Core.Tests/JsonAccountStoreTests.cs"
+    ],
+    "test": "JsonAccountStoreTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-18",
+    "title": "Resume a partially populated account import by record ID",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SqliteAccountStoreTests.The_json_account_store_is_imported_once_and_kept_renamed.",
+    "task": "Preload one account and character in SQLite and import a disposable JSON copy containing those IDs plus new records.",
+    "verify": "Check the existing records retain newer values, missing records appear once and rerunning import adds nothing.",
+    "files": [
+      "src/GameServer.Storage/SqliteAccountStore.cs",
+      "tests/GameServer.Core.Tests/SqliteAccountStoreTests.cs"
+    ],
+    "test": "SqliteAccountStoreTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-19",
+    "title": "Keep a completed import final if archival rename fails",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SqliteAccountStoreTests.The_json_account_store_is_imported_once_and_kept_renamed.",
+    "task": "Occupy the intended imported-file destination before importing a valid disposable account store. Reopen with the original path still present.",
+    "verify": "Verify the committed data and marker survive. A second open must not reapply the import or overwrite the existing archive.",
+    "files": [
+      "src/GameServer.Storage/SqliteAccountStore.cs",
+      "tests/GameServer.Core.Tests/SqliteAccountStoreTests.cs"
+    ],
+    "test": "SqliteAccountStoreTests",
+    "suite": "Core",
+    "needs": [
+      "SAVE-18"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-20",
+    "title": "Roll back a conflicting record late in account import",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SqliteAccountStoreTests.An_unreadable_json_account_store_stops_the_import_and_stays_as_it_is.",
+    "task": "Create a disposable import with an eligible first record and a later name collision on another ID. Repair the input and retry.",
+    "verify": "Check that a failed transaction leaves no new rows or completion marker. The corrected retry must import every eligible record once.",
+    "files": [
+      "src/GameServer.Storage/SqliteAccountStore.cs",
+      "tests/GameServer.Core.Tests/SqliteAccountStoreTests.cs"
+    ],
+    "test": "SqliteAccountStoreTests",
+    "suite": "Core",
+    "needs": [
+      "SAVE-18"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-21",
+    "title": "Restore both character records after a cancelled deletion",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SqliteAccountStoreTests.Deleting_a_character_sets_its_save_aside_in_the_same_transaction.",
+    "task": "Delete a character inside an outer transaction and throw before commit. Reopen the database and perform a successful deletion as a control.",
+    "verify": "Verify account membership and the active character save survive rollback together. Only the successful deletion should set the save aside.",
+    "files": [
+      "src/GameServer.Storage/SqliteAccountStore.cs",
+      "src/GameServer.Storage/SaveDatabase.cs",
+      "tests/GameServer.Core.Tests/SqliteAccountStoreTests.cs"
+    ],
+    "test": "SqliteAccountStoreTests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-22",
+    "title": "Ignore a late update after character name reuse",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SqliteAccountStoreTests.Updates_change_the_record_and_never_add_one.",
+    "task": "Delete a character, create a different character with the same name and attempt an update using the deleted ID.",
+    "verify": "Check both name and ID lookups after reopen. The replacement must keep its own items and the deleted record must remain absent.",
+    "files": [
+      "src/GameServer.Storage/SqliteAccountStore.cs",
+      "tests/GameServer.Core.Tests/SqliteAccountStoreTests.cs"
+    ],
+    "test": "SqliteAccountStoreTests",
+    "suite": "Core",
+    "needs": [
+      "SAVE-21"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-23",
+    "title": "Keep identically numbered stash tabs separate by account",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveDatabaseTests.Committed_saves_are_there_after_reopening.",
+    "task": "Write distinct contents to the same tab number for two accounts, update just one tab and reopen.",
+    "verify": "Compare both tabs and the untouched adjacent tab. Verify a missing tab remains distinct from one saved empty.",
+    "files": [
+      "src/GameServer.Storage/SaveDatabase.cs",
+      "tests/GameServer.Gateway.Tests/SaveDatabaseTests.cs"
+    ],
+    "test": "SaveDatabaseTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-24",
+    "title": "Undo a stash header and several tab updates together",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveDatabaseTests.A_throw_undoes_every_write_of_the_transaction_and_runs_the_undo_actions.",
+    "task": "Change a stash header, replace one tab and create another inside a transaction that throws after the last write.",
+    "verify": "On reopen compare the prior header and original tab byte for byte and check the new tab is absent.",
+    "files": [
+      "src/GameServer.Storage/SaveDatabase.cs",
+      "tests/GameServer.Gateway.Tests/SaveDatabaseTests.cs"
+    ],
+    "test": "SaveDatabaseTests",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-23"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-25",
+    "title": "Reverse nested in-memory changes on outer rollback",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveDatabaseTests.A_transaction_inside_another_joins_it.",
+    "task": "Register an undo action before, inside and after a nested successful transaction. Fail the outer transaction.",
+    "verify": "Record reverse callback order and compare in-memory and persisted state. Repeat successfully to detect callbacks retained across transactions.",
+    "files": [
+      "src/GameServer.Storage/SaveDatabase.cs",
+      "tests/GameServer.Gateway.Tests/SaveDatabaseTests.cs"
+    ],
+    "test": "SaveDatabaseTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-26",
+    "title": "Continue restoring memory when an undo callback throws",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveDatabaseTests.A_throw_undoes_every_write_of_the_transaction_and_runs_the_undo_actions.",
+    "task": "Make the middle undo callback throw while two independent callbacks restore changed values.",
+    "verify": "Verify both other callbacks run, the database rolls back and the original transaction error reaches the caller. Check the next write succeeds.",
+    "files": [
+      "src/GameServer.Storage/SaveDatabase.cs",
+      "tests/GameServer.Gateway.Tests/SaveDatabaseTests.cs"
+    ],
+    "test": "SaveDatabaseTests",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-25"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-27",
+    "title": "Check visibility of an uncommitted save from a second reader",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: SaveDatabaseTests.The_database_is_in_write_ahead_log_mode.",
+    "task": "Open two connections to one temporary database. Read from the second while a replacement is uncommitted, then after commit and rollback.",
+    "verify": "Compare complete payloads at every boundary. The reader must not observe an intermediate or rolled-back replacement.",
+    "files": [
+      "src/GameServer.Storage/SaveDatabase.cs",
+      "tests/GameServer.Gateway.Tests/SaveDatabaseTests.cs"
+    ],
+    "test": "SaveDatabaseTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-28",
+    "title": "Drain remaining sessions after one handler faults",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2GatewaySessionsTests.Stop_waits_for_disconnecting_and_connected_sessions_to_finish_saving.",
+    "task": "Fail one handler while a second is waiting on its final save. Request shutdown before releasing that save.",
+    "verify": "Confirm one failure report and no early successful shutdown. Release the final save and verify the remaining handler completes.",
+    "files": [
+      "src/GameServer.Gateway/Poe2GatewaySessions.cs",
+      "tests/GameServer.Gateway.Tests/Poe2GatewaySessionsTests.cs"
+    ],
+    "test": "Poe2GatewaySessionsTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-29",
+    "title": "Retry shutdown after a timed-out save completes",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2GatewaySessionsTests.A_stalled_handler_reports_an_incomplete_shutdown_instead_of_waiting_forever.",
+    "task": "Hold a session past the first shutdown deadline, release it and invoke shutdown again.",
+    "verify": "The first call must report incomplete work. The second must observe completion without re-entering the handler or repeating the save.",
+    "files": [
+      "src/GameServer.Gateway/Poe2GatewaySessions.cs",
+      "tests/GameServer.Gateway.Tests/Poe2GatewaySessionsTests.cs"
+    ],
+    "test": "Poe2GatewaySessionsTests",
+    "suite": "Gateway",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-30",
+    "title": "Count only pending handlers in a shutdown timeout",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2GatewaySessionsTests.Stop_waits_for_disconnecting_and_connected_sessions_to_finish_saving.",
+    "task": "Mix finished, cancelled and stalled handlers and start another session after the first handlers finish.",
+    "verify": "Verify the timeout count matches unfinished handlers only. Finish each remaining handler and check all cleanup runs once.",
+    "files": [
+      "src/GameServer.Gateway/Poe2GatewaySessions.cs",
+      "tests/GameServer.Gateway.Tests/Poe2GatewaySessionsTests.cs"
+    ],
+    "test": "Poe2GatewaySessionsTests",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-28"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-31",
+    "title": "Keep a failed save isolated from another character’s queue",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2InventorySavesTests.A_send_that_throws_before_returning_a_task_is_one_reported_failure.",
+    "task": "Start two save queues, inject a synchronous send failure into one and allow the second to commit an inventory and progress update.",
+    "verify": "Check one failure callback on the first queue. The other queue must drain in order and permit transfer.",
+    "files": [
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTests",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-02"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "SAVE-32",
+    "title": "Freeze queued inventory snapshots before the caller edits its lists",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Poe2InventorySavesTests.Every_queued_snapshot_is_saved_in_order_before_the_area_transfer.",
+    "task": "Hold an earlier acknowledgement, enqueue item and stash lists and mutate the original collections before the send begins.",
+    "verify": "Inspect the emitted request and compare it with the original lists. A later explicit save must contain only the subsequent changes.",
+    "files": [
+      "src/GameServer.Gateway/Poe2InventorySaves.cs",
+      "tests/GameServer.Gateway.Tests/Poe2InventorySavesTests.cs"
+    ],
+    "test": "Poe2InventorySavesTests",
+    "suite": "Gateway",
+    "needs": [
+      "SAVE-09"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "ITEM-01",
     "title": "Preserve a ground stack when the backpack is full",
     "priority": "P0",

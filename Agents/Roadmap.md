@@ -41,6 +41,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [SAVE-10](https://ehco.github.io/LocalExile2/#SAVE-10) | P0 | Regression | Keep an earlier session from undoing a vendor payment | SAVE-03, SAVE-08 |
 | [SAVE-11](https://ehco.github.io/LocalExile2/#SAVE-11) | P0 | Regression | Protect quest, waypoint and build saves across overlapping sessions | SAVE-08, SAVE-10 |
 | [SAVE-12](https://ehco.github.io/LocalExile2/#SAVE-12) | P1 | Regression | Keep the latest weapon set across overlapping sessions | SAVE-07, SAVE-10 |
+| [SAVE-13](https://ehco.github.io/LocalExile2/#SAVE-13) | P1 | Regression | Recover the backup sequence after an interrupted replacement | — |
+| [SAVE-14](https://ehco.github.io/LocalExile2/#SAVE-14) | P1 | Regression | Refresh a previously held backup on the next write | SAVE-13 |
+| [SAVE-15](https://ehco.github.io/LocalExile2/#SAVE-15) | P1 | Regression | Read across two consecutive atomic save replacements | — |
+| [SAVE-16](https://ehco.github.io/LocalExile2/#SAVE-16) | P1 | Investigation | Distinguish empty, null and missing account stores | — |
+| [SAVE-17](https://ehco.github.io/LocalExile2/#SAVE-17) | P1 | Investigation | Inspect account state after a failed file replacement | — |
+| [SAVE-18](https://ehco.github.io/LocalExile2/#SAVE-18) | P1 | Regression | Resume a partially populated account import by record ID | — |
+| [SAVE-19](https://ehco.github.io/LocalExile2/#SAVE-19) | P1 | Regression | Keep a completed import final if archival rename fails | SAVE-18 |
+| [SAVE-20](https://ehco.github.io/LocalExile2/#SAVE-20) | P1 | Regression | Roll back a conflicting record late in account import | SAVE-18 |
+| [SAVE-21](https://ehco.github.io/LocalExile2/#SAVE-21) | P1 | Regression | Restore both character records after a cancelled deletion | — |
+| [SAVE-22](https://ehco.github.io/LocalExile2/#SAVE-22) | P1 | Regression | Ignore a late update after character name reuse | SAVE-21 |
+| [SAVE-23](https://ehco.github.io/LocalExile2/#SAVE-23) | P1 | Regression | Keep identically numbered stash tabs separate by account | — |
+| [SAVE-24](https://ehco.github.io/LocalExile2/#SAVE-24) | P1 | Regression | Undo a stash header and several tab updates together | SAVE-23 |
+| [SAVE-25](https://ehco.github.io/LocalExile2/#SAVE-25) | P1 | Regression | Reverse nested in-memory changes on outer rollback | — |
+| [SAVE-26](https://ehco.github.io/LocalExile2/#SAVE-26) | P1 | Regression | Continue restoring memory when an undo callback throws | SAVE-25 |
+| [SAVE-27](https://ehco.github.io/LocalExile2/#SAVE-27) | P1 | Regression | Check visibility of an uncommitted save from a second reader | — |
+| [SAVE-28](https://ehco.github.io/LocalExile2/#SAVE-28) | P1 | Regression | Drain remaining sessions after one handler faults | — |
+| [SAVE-29](https://ehco.github.io/LocalExile2/#SAVE-29) | P1 | Regression | Retry shutdown after a timed-out save completes | — |
+| [SAVE-30](https://ehco.github.io/LocalExile2/#SAVE-30) | P1 | Regression | Count only pending handlers in a shutdown timeout | SAVE-28 |
+| [SAVE-31](https://ehco.github.io/LocalExile2/#SAVE-31) | P1 | Regression | Keep a failed save isolated from another character’s queue | SAVE-02 |
+| [SAVE-32](https://ehco.github.io/LocalExile2/#SAVE-32) | P1 | Regression | Freeze queued inventory snapshots before the caller edits its lists | SAVE-09 |
 
 ### [Items & crafting](https://ehco.github.io/LocalExile2/#ITEM)
 
