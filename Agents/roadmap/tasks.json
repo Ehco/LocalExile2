@@ -2164,6 +2164,396 @@
     "proof": ""
   },
   {
+    "id": "TRADE-17",
+    "title": "Retry a buyback after clearing backpack space",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ShopPoe2Tests.Buying_back_pays_the_sale_price_and_returns_the_same_item.",
+    "task": "Sell a multi-cell item, fill the available rectangles and request buyback. Free a valid footprint and retry the original offer.",
+    "verify": "The refused request must preserve the price, balance and entry. The successful request must return the original item once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "TRADE-05"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-18",
+    "title": "Evict the oldest remaining buyback after a middle purchase",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ShopPoe2Tests.The_buyback_list_keeps_the_latest_sales.",
+    "task": "Fill the buyback list, repurchase a middle entry and sell two new items with distinguishable rolls.",
+    "verify": "Compare the resulting order against the remaining sales chronologically. No purchased entry should reappear or evict another item twice.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sale.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "TRADE-05"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-19",
+    "title": "Check bulk buying when a currency stack has only partial room",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: ShopPoe2Tests.A_ctrl_buy_stacks_currency_in_the_main_inventory.",
+    "task": "Leave one free unit in a matching stack and no open cells. Request a multi-unit purchase and repeat with one extra cell.",
+    "verify": "Record requested, delivered and charged quantities. Distinguish full refusal from partial fulfilment and reconcile the final balance.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Items.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-20",
+    "title": "Route a shared pick action after a reward window closes",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: ShopPoe2Tests.The_1_0_pick_message_buys_when_no_reward_window_is_open.",
+    "task": "Open a quest choice during a vendor interaction, close the reward panel and select a priced item using the shared pick action.",
+    "verify": "Record which window owns each selection. Verify a selection cannot both grant a reward and debit a purchase.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.QuestObjects.cs",
+      "tests/GameServer.Core.Tests/ShopPoe2Tests.cs"
+    ],
+    "test": "ShopPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-21",
+    "title": "Keep a gamble outcome tied to its displayed equipment class",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_gamble_gives_a_magic_or_rare_item_of_its_class_at_the_level.",
+    "task": "Prepare two gamble tabs with similar prices but disjoint class pools. Alternate purchases across tabs using fixed draws.",
+    "verify": "Verify every delivered item belongs to the chosen class and level. Compare the debit with the displayed line regardless of rolled rarity.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "tests/GameServer.Core.Tests/VendorsPoe2Tests.cs"
+    ],
+    "test": "VendorsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-22",
+    "title": "Trace a gamble with no eligible unique after filtering",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_gamble_can_give_a_unique_of_the_base_from_the_pool.",
+    "task": "Supply a unique pool containing only incompatible bases and force the unique branch. Compare with an eligible base and an empty pool.",
+    "verify": "Record fallback rarity, delivered base and payment. A foreign unique must never be substituted or paid for without delivery.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Shops.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Shops.cs",
+      "tests/GameServer.Core.Tests/VendorsPoe2Tests.cs"
+    ],
+    "test": "VendorsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "TRADE-21"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-23",
+    "title": "Trace vendor refresh after an item definition disappears",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: VendorsPoe2Tests.A_level_up_rerolls_a_part_of_the_stock.",
+    "task": "Keep a stock line across a level refresh with its item type omitted from the refreshed catalogue. Restore the type for a later visit.",
+    "verify": "Record how the retired line is listed, priced and selected. Verify adjacent offers retain their own item IDs and no missing item is charged.",
+    "files": [
+      "src/GameServer.Core/World/Poe2VendorStocks.cs",
+      "src/GameServer.Core/World/Poe2Shops.cs",
+      "tests/GameServer.Core.Tests/VendorsPoe2Tests.cs"
+    ],
+    "test": "VendorsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-24",
+    "title": "Keep renamed premium tab metadata attached to its contents",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: StashTabsPoe2Tests.A_premium_tab_is_renamed_and_recoloured_and_a_normal_one_is_not.",
+    "task": "Give two premium tabs the same visible name and different colours, move one into a folder and reload.",
+    "verify": "Match stored tab identity, colour and a distinctive inventory item after reordering. The second tab must retain its original settings.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.StashTabs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs"
+    ],
+    "test": "StashTabsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-25",
+    "title": "Remove one empty folder without disturbing a second folder",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: StashPoe2Tests.A_tab_goes_into_a_folder_and_out_and_the_empty_folder_goes.",
+    "task": "Create two populated folders and move the last tab out of the first. Reopen the stash and move another tab into the surviving folder.",
+    "verify": "Check surviving membership, labels and item identities. No tab may retain a reference to the removed folder.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.StashTabs.cs",
+      "tests/GameServer.Core.Tests/StashPoe2Tests.cs"
+    ],
+    "test": "StashPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-26",
+    "title": "Resolve a currency deposit with room in both dedicated and spare cells",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: StashTabsPoe2Tests.Ctrl_click_into_a_currency_tab_goes_to_the_slot_then_a_spare_one.",
+    "task": "Partially fill the dedicated slot and a matching spare stack. Deposit a quantity larger than the dedicated capacity but within the combined space.",
+    "verify": "Check priority and remainder placement against the slot limits. Reconcile the bag and both cells after reopening.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.StashTabs.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "src/GameServer.Core/World/Poe2StashLayouts.cs",
+      "tests/GameServer.Core.Tests/StashTabsPoe2Tests.cs"
+    ],
+    "test": "StashTabsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-27",
+    "title": "Split a large specialized stash stack at the backpack limit",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: SubStashesPoe2Tests.A_split_takes_the_count_chosen.",
+    "task": "Withdraw quantities just below and above the normal inventory stack limit from one larger specialized stack.",
+    "verify": "Record the accepted split, cursor amount and remainder. Verify no backpack stack exceeds its own maximum and total units are conserved.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.SubStashes.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "tests/GameServer.Core.Tests/SubStashesPoe2Tests.cs"
+    ],
+    "test": "SubStashesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-28",
+    "title": "Recover guild stash contents after tab capacity returns",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: GuildPoe2Tests.Guild_stash_items_outside_the_tabs_are_kept.",
+    "task": "Load an account with an occupied guild tab temporarily outside the available range. Edit a visible tab and restore the missing capacity.",
+    "verify": "Confirm the hidden item returns to its original guild tab once and the visible edit survives. Check the personal stash is unchanged.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Guild.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stash.cs",
+      "tests/GameServer.Core.Tests/GuildPoe2Tests.cs"
+    ],
+    "test": "GuildPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-29",
+    "title": "Use a newly bought character slot at the old account limit",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ShopServicesPoe2Tests.Bought_slots_raise_the_accounts_limit_and_the_character_lists_slot_count.",
+    "task": "Fill the simulated account to its former limit, grant one slot through the local service and return to character selection.",
+    "verify": "Compare advertised and enforced capacity. Exactly one extra creation must succeed and reopening the account cannot repeat the grant.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ShopServices.cs",
+      "src/GameServer.Core/Protocol/Login/LoginServerSession.cs",
+      "tests/GameServer.Core.Tests/ShopServicesPoe2Tests.cs"
+    ],
+    "test": "ShopServicesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-30",
+    "title": "Preserve a character save through a rename chain and old-name reuse",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: ShopServicesPoe2Tests.The_sqlite_store_moves_the_gateways_save_with_the_name.",
+    "task": "Rename a disposable character twice, reuse its first name for a new character and reopen the database.",
+    "verify": "Check the original save follows the original character through both changes. The replacement must start with its own empty state.",
+    "files": [
+      "src/GameServer.Storage/SqliteAccountStore.cs",
+      "src/GameServer.Core/Accounts/AccountService.cs",
+      "tests/GameServer.Core.Tests/ShopServicesPoe2Tests.cs"
+    ],
+    "test": "ShopServicesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-31",
+    "title": "Resolve duplicate bundle parts that identify the same cosmetic",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: MtxBundlesPoe2Tests.A_part_is_found_by_its_hash_when_its_id_is_not_the_mtx_id.",
+    "task": "List a cosmetic by its normal ID and a second reference to the same hash in one synthetic bundle.",
+    "verify": "Count ownership entries and grant notifications before and after re-entry. Establish whether duplicate parts are rejected or consolidated.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bundles.cs",
+      "src/GameServer.Core/World/Poe2ShopBundles.cs",
+      "tests/GameServer.Core.Tests/MtxBundlesPoe2Tests.cs"
+    ],
+    "test": "MtxBundlesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-32",
+    "title": "Cancel a mixed bundle before any grant when the final part is unavailable",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: MtxBundlesPoe2Tests.The_part_grants_are_asked_first_and_granted_after_the_points_are_paid.",
+    "task": "Provide an eligible cosmetic first and a final part refused by the local grant provider. Retry once all parts are eligible.",
+    "verify": "No partial ownership, tab grant or balance change may survive the refused check. The successful retry must debit the bundle price once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bundles.cs",
+      "src/GameServer.Core/World/Poe2ShopBundles.cs",
+      "tests/GameServer.Core.Tests/MtxBundlesPoe2Tests.cs"
+    ],
+    "test": "MtxBundlesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-33",
+    "title": "Keep personal and guild balances separate for paired products",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: MtxShopPoe2Tests.The_table_finds_a_guild_item_by_its_personal_id_and_loads_from_its_file.",
+    "task": "Use a synthetic product with personal and guild variants. Buy each in turn, then try a guild purchase with only personal points remaining.",
+    "verify": "Check the variant, owning record and both balances after every request. The rejected purchase cannot fall back to personal funds.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Microtransactions.cs",
+      "src/GameServer.Core/World/Poe2Microtransactions.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Guild.cs",
+      "tests/GameServer.Core.Tests/MtxShopPoe2Tests.cs"
+    ],
+    "test": "MtxShopPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-34",
+    "title": "Open the middle record of a multi-box grant across re-entry",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: MysteryBoxesPoe2Tests.A_bundle_adds_its_count_of_boxes_each_its_own_record.",
+    "task": "Grant several identical unopened boxes, open one in the middle and reconnect before opening the remainder.",
+    "verify": "Count unopened records by type and distinct active IDs per session. One opening must remove only its selected record.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MysteryBoxes.cs",
+      "src/GameServer.Core/World/Poe2MysteryBoxes.cs",
+      "tests/GameServer.Core.Tests/MysteryBoxesPoe2Tests.cs"
+    ],
+    "test": "MysteryBoxesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-35",
+    "title": "Recompute the remaining prize pool between consecutive openings",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: MysteryBoxesPoe2Tests.An_owned_prize_is_not_rolled_while_another_is_left.",
+    "task": "Start with all but two eligible prizes owned and open two boxes without leaving the area. Use a fixed draw that would repeat the first prize.",
+    "verify": "Check the second roll excludes the first newly owned prize. Compare ownership with reopening the account between draws.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MysteryBoxes.cs",
+      "src/GameServer.Core/World/Poe2MysteryBoxes.cs",
+      "tests/GameServer.Core.Tests/MysteryBoxesPoe2Tests.cs"
+    ],
+    "test": "MysteryBoxesPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "TRADE-34"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "TRADE-36",
+    "title": "Trace an unopened box with no positive prize weight",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: MysteryBoxesPoe2Tests.The_roll_follows_the_weights.",
+    "task": "Construct a local box whose eligible prizes all have zero weight. Compare with a box containing one positive eligible prize.",
+    "verify": "Report whether the empty distribution refuses or consumes the box and whether any reveal occurs. Preserve unrelated ownership and balances.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.MysteryBoxes.cs",
+      "src/GameServer.Core/World/Poe2MysteryBoxes.cs",
+      "tests/GameServer.Core.Tests/MysteryBoxesPoe2Tests.cs"
+    ],
+    "test": "MysteryBoxesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "ATLAS-01",
     "title": "Apply the waystone drop chance modifier",
     "priority": "P1",

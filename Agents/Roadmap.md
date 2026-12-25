@@ -177,6 +177,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [TRADE-14](https://ehco.github.io/LocalExile2/#TRADE-14) | P1 | Regression | Resolve affinity after moving a tab into a folder | TRADE-13 |
 | [TRADE-15](https://ehco.github.io/LocalExile2/#TRADE-15) | P1 | Regression | Switch between guild and personal stash during a transfer | — |
 | [TRADE-16](https://ehco.github.io/LocalExile2/#TRADE-16) | P1 | Investigation | Check tab bundles at the account limit | — |
+| [TRADE-17](https://ehco.github.io/LocalExile2/#TRADE-17) | P1 | Regression | Retry a buyback after clearing backpack space | TRADE-05 |
+| [TRADE-18](https://ehco.github.io/LocalExile2/#TRADE-18) | P1 | Regression | Evict the oldest remaining buyback after a middle purchase | TRADE-05 |
+| [TRADE-19](https://ehco.github.io/LocalExile2/#TRADE-19) | P1 | Investigation | Check bulk buying when a currency stack has only partial room | — |
+| [TRADE-20](https://ehco.github.io/LocalExile2/#TRADE-20) | P1 | Investigation | Route a shared pick action after a reward window closes | — |
+| [TRADE-21](https://ehco.github.io/LocalExile2/#TRADE-21) | P1 | Regression | Keep a gamble outcome tied to its displayed equipment class | — |
+| [TRADE-22](https://ehco.github.io/LocalExile2/#TRADE-22) | P1 | Investigation | Trace a gamble with no eligible unique after filtering | TRADE-21 |
+| [TRADE-23](https://ehco.github.io/LocalExile2/#TRADE-23) | P1 | Investigation | Trace vendor refresh after an item definition disappears | — |
+| [TRADE-24](https://ehco.github.io/LocalExile2/#TRADE-24) | P1 | Regression | Keep renamed premium tab metadata attached to its contents | — |
+| [TRADE-25](https://ehco.github.io/LocalExile2/#TRADE-25) | P1 | Regression | Remove one empty folder without disturbing a second folder | — |
+| [TRADE-26](https://ehco.github.io/LocalExile2/#TRADE-26) | P1 | Regression | Resolve a currency deposit with room in both dedicated and spare cells | — |
+| [TRADE-27](https://ehco.github.io/LocalExile2/#TRADE-27) | P1 | Investigation | Split a large specialized stash stack at the backpack limit | — |
+| [TRADE-28](https://ehco.github.io/LocalExile2/#TRADE-28) | P1 | Regression | Recover guild stash contents after tab capacity returns | — |
+| [TRADE-29](https://ehco.github.io/LocalExile2/#TRADE-29) | P1 | Regression | Use a newly bought character slot at the old account limit | — |
+| [TRADE-30](https://ehco.github.io/LocalExile2/#TRADE-30) | P1 | Regression | Preserve a character save through a rename chain and old-name reuse | — |
+| [TRADE-31](https://ehco.github.io/LocalExile2/#TRADE-31) | P1 | Investigation | Resolve duplicate bundle parts that identify the same cosmetic | — |
+| [TRADE-32](https://ehco.github.io/LocalExile2/#TRADE-32) | P1 | Regression | Cancel a mixed bundle before any grant when the final part is unavailable | — |
+| [TRADE-33](https://ehco.github.io/LocalExile2/#TRADE-33) | P1 | Regression | Keep personal and guild balances separate for paired products | — |
+| [TRADE-34](https://ehco.github.io/LocalExile2/#TRADE-34) | P1 | Regression | Open the middle record of a multi-box grant across re-entry | — |
+| [TRADE-35](https://ehco.github.io/LocalExile2/#TRADE-35) | P1 | Regression | Recompute the remaining prize pool between consecutive openings | TRADE-34 |
+| [TRADE-36](https://ehco.github.io/LocalExile2/#TRADE-36) | P2 | Investigation | Trace an unopened box with no positive prize weight | — |
 
 ### [Atlas & waystones](https://ehco.github.io/LocalExile2/#ATLAS)
 
