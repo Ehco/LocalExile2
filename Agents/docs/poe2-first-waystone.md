@@ -1,6 +1,6 @@
 # First waystone run (ATLAS-06)
 
-On 24 December 2026, a local 1.0 server replay with Steam build 27643583 spent one tier 1 waystone, credited the Crypt objective and recovered the finished node from SQLite. Input was simulated in process. A graphical client run is still outstanding.
+On 24 December 2026, a local 1.0 server replay with Steam build 27643583 spent one tier 1 waystone, credited the Crypt objective and recovered the finished node from SQLite. Input was simulated in process. On 25 December 2026 the same steps were [checked with the graphical client](#graphical-client-run) on client 1.0.1 from the same Steam build.
 
 ## Route and results
 
@@ -18,6 +18,36 @@ The [waystone continuation](../../tests/GameServer.Gateway.Tests/RealWorldPoe2Te
 | Clear Gateway state and reload saved Atlas | 0 | No open map | Same seed, node 5 complete, nodes 13–15 revealed |
 
 The Ranger walked from the generated entrance at (222, 1126) toward Meltwax at (1460, 924). The boss started at its full level 65 base life of 16,388. It chased the Ranger and began 235 melee swings. The Ranger stepped away during each windup, fired the bow and moved back, surviving with all 810 life. This checks the regular monster AI in isolation. Other packs, monster rarity rolls and scripted boss abilities were outside the test. The replay uses server chat commands for map travel. It does not establish native Atlas panel behavior, full encounter balance or a complete campaign playthrough.
+
+## Graphical client run
+
+An isolated 1.0.1 client (Steam build 27643583) ran against this server with loopback listeners and disposable saves. The options were `Game_POE2_BUILD=1.0.1`, `Game_POE2_LATER_ACTS=1`, `Game_POE2_ENDGAME=1`, `Game_POE2_QUEST_OBJECTS=1`, `Game_POE2_BOSSES=1`, `Game_POE2_GEMS=1`, `Game_POE2_COMBAT_RULES=1`, `Game_POE2_PASSIVE_RULES=1`, `Game_POE2_PASSIVE_DAMAGE=1`, `Game_POE2_MONSTER_DAMAGE=10` and `Game_POE2_PACKS=0`. `Game_POE2_ENDGAME_OPEN` stayed unset.
+
+The character was a prepared level 92 Witch with 91 connected passives, a level 20 Essence Drain and four tier 1 waystones. It started in the Nexus of Nightmare without any hub flag. It did not play the campaign to get there.
+
+| Step | Input | Waystones | Portals left | Result |
+| --- | --- | ---: | ---: | --- |
+| Doryani, "A Chance to Rebuild" | Native dialogue | 4 | No open map | `DoryaniGoToZigguratEndgameSeen` saved |
+| `/atlas hub` | Chat command | 4 | No open map | Arrival at (636, 567), hub waypoint saved, nodes 1–6 listed |
+| `/atlas run 1`, first attempt | Chat command | 3 | 5 of 6 | Seven Waters. The character died to the packs around the boss |
+| Restart both servers and the client with `Game_POE2_PACKS=0` | | 3 | No open map | Hub still unlocked |
+| `/atlas run 1` | Chat command | 2 | 5 | Seven Waters, level 65, seed 1675617574 |
+| Walk to Manassa and defeat her | Native movement and skill | 2 | 5 | Node 1 complete, nodes 7, 8 and 17 revealed |
+| `/atlas hub`, then `/atlas enter` | Chat commands | 2 | 4 | Same map instance |
+| Character selection and back | Native menu | 2 | 4 | Completion and the open map retained |
+| `/atlas hub`, then `/atlas enter` | Chat commands | 2 | 3 | Same map instance |
+| Restart both servers and the client | | 2 | No open map | Node 1 complete, nodes 7, 8 and 17 still listed. `/atlas enter` is refused |
+
+Manassa, the Serpent Queen had her full 475,252 life. The winning fight lasted about seven minutes, after one death and a resurrection at a checkpoint in the same map. Monster damage was reduced to 10% and the packs were left out, so this run says nothing about balance or a map with its regular packs.
+
+An earlier level 65 attempt on the same build used the packs and the default monster damage. `/atlas hub` was refused before Doryani's dialogue and worked after it. The character opened node 4. Portals went from 6 to 5 to 4 after a trip to the hub, and the character died before the objective.
+
+These gaps remain in the client:
+
+- All hub and map travel used chat commands. The hub has no map device to open the native Atlas panel, and the World panel shows no endgame pin, although the quest tracker asks for one.
+- Doryani's "Travel to Utzaal" option in the Nexus opens an empty dialogue and does not travel.
+- Reconnecting from the hub puts the character in Clearfell Encampment. `/atlas hub` works from there.
+- The bosses of nodes 4 and 5 on this Atlas seed were not placed. Those maps fell back to defeating five rare monsters.
 
 ## Repeat the check
 
