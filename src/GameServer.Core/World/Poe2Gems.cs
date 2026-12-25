@@ -125,6 +125,14 @@ public sealed class Poe2Gems
         public int? RequiredLevel(int gemLevel) => RequiredLevels.Count == 0 ? null
             : RequiredLevels[Math.Max(0, RequiredLevels.Count(r => r.GemLevel <= gemLevel) - 1)].Character;
 
+        /// <summary>What the skill adds to the base gold of an item that carries it, for levels 1, 2, … of the carried skill
+        /// (gems.json "inherentGold", GoldInherentSkillPricesPerLevel); empty for a skill without a price.</summary>
+        public IReadOnlyList<int> InherentGold { get; init; } = [];
+
+        /// <summary>The price of the skill at a level; 0 at a level without a row, as the client's exact lookup gives
+        /// (0x142b93b2d on build 27491293).</summary>
+        public int InherentPrice(int level) => level >= 1 && level <= InherentGold.Count ? InherentGold[level - 1] : 0;
+
         /// <summary>The level a socketed support of this gem has from its item's SkillGem i32 (<see cref="ItemExperience"/>:
         /// a support's i32 is its level): at least 1, at most the highest level its tables have.</summary>
         public int SupportLevel(int itemValue) =>
@@ -284,6 +292,8 @@ public sealed class Poe2Gems
                 e.TryGetProperty("weapons", out var weapons) && weapons.ValueKind == JsonValueKind.Array
                     ? weapons.EnumerateArray().Select(w => w.GetInt32()).ToList() : null)
             {
+                InherentGold = e.TryGetProperty("inherentGold", out var inherent) && inherent.ValueKind == JsonValueKind.Array
+                    ? [.. inherent.EnumerateArray().Select(v => v.GetInt32())] : [],
                 RequiredLevels = e.TryGetProperty("requiredLevels", out var required) && required.ValueKind == JsonValueKind.Array
                     ? [.. required.EnumerateArray().Select(r => (r[0].GetInt32(), r[1].GetInt32())).OrderBy(r => r.Item1)] : [],
             });

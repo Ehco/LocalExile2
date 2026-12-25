@@ -47,7 +47,7 @@ public sealed partial class InstanceSessionPoe2
     private int SellPrice(Item item, Poe2Items.ItemType type)
     {
         var gem = _gemTable.FindHash(item.TypeHash);
-        return Poe2Shops.SellPrice(item, type, _modTable, gem, gem?.ItemLevel(item.GemExperience) ?? 1);
+        return Poe2Shops.SellPrice(item, type, _modTable, gem, gem?.ItemLevel(item.GemExperience) ?? 1, _gemTable);
     }
 
     private IReadOnlyList<byte[]> Sell(Poe2Inventory from, Poe2Inventory.Entry entry)

@@ -44,5 +44,15 @@ class RequiredLevelsTest(unittest.TestCase):
         self.assertEqual([], gems.required_levels({}, {1: 5.0}))
 
 
+class InherentGoldTest(unittest.TestCase):
+    def test_prices_are_listed_by_skill_level(self):
+        rows = [{"Skill": 7, "Level": 2, "Price": 52}, {"Skill": 7, "Level": 1, "Price": 28}, {"Skill": 9, "Level": 1, "Price": 40}]
+        self.assertEqual({7: [28, 52], 9: [40]}, gems.inherent_gold(rows))
+
+    def test_a_missing_level_is_refused(self):
+        with self.assertRaises(ValueError):
+            gems.inherent_gold([{"Skill": 7, "Level": 1, "Price": 28}, {"Skill": 7, "Level": 3, "Price": 99}])
+
+
 if __name__ == "__main__":
     unittest.main()

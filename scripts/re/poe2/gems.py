@@ -6,6 +6,7 @@
 granted effect: the base item (id, BaseItemTypes row, name, HASH32), the gem's colour (GemColour: 1 red, 2 green,
 3 blue, 4 white), its kind ("skill", "support" or "spirit" from the effect's IsSupport and the GemType), MinLevelReq, the
 attribute requirement percents, "requiredLevels" (the character level it needs at each gem level: required_levels()),
+"inherentGold" (what the skill adds to the base gold of an item that carries it, by skill level: inherent_gold()),
 the SkillGems and GemEffects rows (what the gem window may send), the GemEffects tags, the granted effect (GrantedEffects row and Id, its ActiveSkills Id
 and name, the effect HASH32) and, per gem level, the GrantedEffectsPerLevel row and the GrantedEffectStatSetsPerLevel
 rows the Actor's skill record refers to (the effect's StatSet first, then its AdditionalStatSets). Only the first of a
@@ -241,6 +242,18 @@ def required_levels(progression, actor_levels):
     return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
 
 
+def inherent_gold(prices):
+    """{SkillGems row: [price at skill level 1, 2, ...]} from GoldInherentSkillPricesPerLevel: what a skill adds to the
+    base gold of an item that carries it. The server indexes the list by level, so the levels must run from 1 without a gap."""
+    by_skill = {}
+    for r in prices:
+        by_skill.setdefault(r["Skill"], {})[r["Level"]] = r["Price"]
+    for skill, levels in by_skill.items():
+        if sorted(levels) != list(range(1, len(levels) + 1)):
+            raise ValueError(f"GoldInherentSkillPricesPerLevel: levels {sorted(levels)} of skill {skill}")
+    return {skill: [levels[n] for n in sorted(levels)] for skill, levels in by_skill.items()}
+
+
 def main():
     bases, gems, effects = dat.table("BaseItemTypes"), dat.table("SkillGems"), dat.table("GrantedEffects")
     skill_types = [t["Id"] for t in dat.table("ActiveSkillType")]
@@ -284,6 +297,7 @@ def main():
     progressions = {}
     for r in dat.table("ItemExperiencePerLevel"):
         progressions.setdefault(r["ItemExperienceType"], {})[r["ItemCurrentLevel"]] = r["Level"]
+    inherent = inherent_gold(dat.table("GoldInherentSkillPricesPerLevel"))
     skills = []
     for g in gems:
         base = bases[g["BaseItemType"]]
@@ -356,6 +370,7 @@ def main():
                                   "sets": gem_sets(stat_sets, stat_ids, [e["StatSet"], *(e["AdditionalStatSets"] or [])])},
                        **attack_skill(e, skill, gepl_rows[levels[0][1]], skill_types, requirements)[1],
                        "tier": g["CraftingLevel"],
+                       **({"inherentGold": inherent[g["_row"]]} if g["_row"] in inherent else {}),
                        "levels": levels})
     tiers = {r["BaseItemType"]: r["Tier"] for r in dat.table("UncutGems")}
     uncut = []
