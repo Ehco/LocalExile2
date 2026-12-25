@@ -89,6 +89,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [QUEST-09](https://ehco.github.io/LocalExile2/#QUEST-09) | P1 | Regression | Validate the Act 3 quest handoff after Doryani | — |
 | [QUEST-10](https://ehco.github.io/LocalExile2/#QUEST-10) | P1 | Investigation | Verify campaign completion unlocks the Ziggurat Refuge | — |
 | [QUEST-11](https://ehco.github.io/LocalExile2/#QUEST-11) | P0 | Regression | Save the quest reward and its claim flag together | QUEST-02, SAVE-10, SAVE-11 |
+| [QUEST-12](https://ehco.github.io/LocalExile2/#QUEST-12) | P1 | Regression | Redirect a pending conversation to another NPC | — |
+| [QUEST-13](https://ehco.github.io/LocalExile2/#QUEST-13) | P1 | Investigation | Trace interrupted dialogue across a return to town | — |
+| [QUEST-14](https://ehco.github.io/LocalExile2/#QUEST-14) | P1 | Regression | Reject a late continuation after the speaker changes state | QUEST-13 |
+| [QUEST-15](https://ehco.github.io/LocalExile2/#QUEST-15) | P1 | Investigation | Isolate dialogue variants sharing one NPC identity | — |
+| [QUEST-16](https://ehco.github.io/LocalExile2/#QUEST-16) | P1 | Regression | Read two story glyphs from neighbouring tiles | — |
+| [QUEST-17](https://ehco.github.io/LocalExile2/#QUEST-17) | P1 | Investigation | Retire a pending Hooded One bark on release | — |
+| [QUEST-18](https://ehco.github.io/LocalExile2/#QUEST-18) | P1 | Regression | Resolve a queued gate interaction after Renly moves | — |
+| [QUEST-19](https://ehco.github.io/LocalExile2/#QUEST-19) | P1 | Investigation | Track the lute after opening the box without picking it up | — |
+| [QUEST-20](https://ehco.github.io/LocalExile2/#QUEST-20) | P1 | Regression | Deliver the lute after moving it between inventory cells | QUEST-19 |
+| [QUEST-21](https://ehco.github.io/LocalExile2/#QUEST-21) | P1 | Regression | Use a passive book while the tree is open | — |
+| [QUEST-22](https://ehco.github.io/LocalExile2/#QUEST-22) | P1 | Regression | Invalidate a closed reward choice across different speakers | — |
+| [QUEST-23](https://ehco.github.io/LocalExile2/#QUEST-23) | P1 | Regression | Approach the memorial gate with keys acquired in either order | — |
+| [QUEST-24](https://ehco.github.io/LocalExile2/#QUEST-24) | P1 | Regression | Rebuild the arena gate after Lachlann’s death | — |
+| [QUEST-25](https://ehco.github.io/LocalExile2/#QUEST-25) | P1 | Investigation | Rejoin while Leitis is leaving the execution site | — |
+| [QUEST-26](https://ehco.github.io/LocalExile2/#QUEST-26) | P1 | Investigation | Restore Tree of Souls dialogue after a partial conversation | — |
+| [QUEST-27](https://ehco.github.io/LocalExile2/#QUEST-27) | P1 | Regression | Repeat Una’s song request while the roots are opening | QUEST-05 |
+| [QUEST-28](https://ehco.github.io/LocalExile2/#QUEST-28) | P1 | Regression | Retry the Flame Ruby hand-in after a disabled visit | — |
+| [QUEST-29](https://ehco.github.io/LocalExile2/#QUEST-29) | P1 | Regression | Separate meeting Oswald from handing over the hammer | — |
+| [QUEST-30](https://ehco.github.io/LocalExile2/#QUEST-30) | P1 | Investigation | Reconstruct implied quest flags from sparse hand-in saves | — |
+| [QUEST-31](https://ehco.github.io/LocalExile2/#QUEST-31) | P1 | Regression | Separate caravan boarding from visiting a gated stop | — |
 
 ### [Skills & supports](https://ehco.github.io/LocalExile2/#SKILL)
 
