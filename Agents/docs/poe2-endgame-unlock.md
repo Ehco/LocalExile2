@@ -22,8 +22,10 @@ The preset characters of `CharacterStartQuestState` also hold these flags. The s
 1. `G6_6_2` (Nexus of Nightmare) is the Beast's area. The generated level places Doryani there, and the default
    `Game_POE2_LATER_OBJECTS=live` serves him. `G6_7`, a transition area marked `[DNT]`, places him too.
 2. His first option has no required flag. It sets `A6BeastDoryaniSpokenTo` and `DoryaniGoToZigguratEndgameSeen` when the talk is over.
-3. His second option, "Travel to Utzaal", then closes the dialogue, sets `TravelledToEGZiggurat` and travels to the hub. The World
-   panel's hub pin and `/atlas hub` travel too. The unlock flag is saved, so this also works after a reconnect.
+3. His second option, "Travel to Utzaal", then closes the dialogue, sets `TravelledToEGZiggurat` and travels to the hub. `/atlas hub`
+   travels too. The unlock flag is saved, so this also works after a reconnect.
+4. The first visit sets `Visited-G_Endgame_Town`. The client shows the hub's pin on the Act 6 map of the World panel only from then on.
+   Opened from a waypoint, the pin travels to the hub. The server would accept that travel before the visit, but the client offers no pin.
 
 | Character | Hub |
 |---|---|
