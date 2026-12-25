@@ -540,7 +540,8 @@ With the optional endgame enabled, `/atlas run <node>` prepares the layout and m
 If generation fails or the entrance cannot reach every required target, the player stays in the hub with the waystone
 and any earlier portals intact. Retry the command for a fresh seed. A successful run reuses the checked layout and
 monsters on re-entry. The [server tests](../../tests/GameServer.Core.Tests/EndgamePoe2Tests.cs) use synthetic encounters
-and check four-direction walk-grid connectivity. Live map traversal still needs verification.
+and check four-direction walk-grid connectivity. One map was [walked and completed in the client](poe2-first-waystone.md#graphical-client-run).
+Other layouts still need live verification.
 
 If a map boss marker is blocked, preparation can place that boss one cell north, south, east or west on open
 ground. The entrance must still reach the resulting position. A valid marker stays in place. This adjustment

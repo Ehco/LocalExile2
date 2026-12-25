@@ -1878,7 +1878,7 @@
     "title": "Verify the first waystone run in a local session",
     "priority": "P2",
     "kind": "Live check",
-    "evidence": "The build 27643583 server replay earned Doryani's unlock and used /atlas commands. A level 65 Ranger defeated the full 16,388-life Crypt objective with bow attacks against regular melee AI. One waystone was spent. Portals went from 6 to 5 to 4. Node 5 and revealed nodes 13–15 survived SQLite reload. A graphical run remains outstanding.",
+    "evidence": "The build 27643583 server replay earned Doryani's unlock and used /atlas commands. A level 65 Ranger defeated the full 16,388-life Crypt objective with bow attacks against regular melee AI. One waystone was spent. Portals went from 6 to 5 to 4. Node 5 and revealed nodes 13–15 survived SQLite reload. A graphical client run on the same build then completed a second map.",
     "task": "Use a disposable character with a legitimately unlocked hub. Record the build and local options, open a supported node, complete the objective and re-enter the hub.",
     "verify": "Compare the waystone count, remaining portals, newly revealed nodes and completion after reconnect. Distinguish command-driven travel from native UI input.",
     "files": [
@@ -1896,8 +1896,8 @@
       "QUEST-10",
       "ATLAS-03"
     ],
-    "done": false,
-    "proof": ""
+    "done": true,
+    "proof": "On client 1.0.1 (build 27643583) a prepared level 92 Witch placed in the Nexus of Nightmare heard Doryani's native dialogue and then used /atlas hub; an earlier level 65 character was refused before that dialogue. /atlas run 1 took waystones from 3 to 2 and left 5 portals. The full 475,252-life Seven Waters boss was defeated with native movement and skill input, which completed node 1 and revealed nodes 7, 8 and 17. /atlas enter returned to the same instance with 4 portals, and with 3 after a reconnect. Completion and the revealed nodes survived a restart of both servers, which closed the open map. Packs were off and monster damage was 10%. All hub and map travel in this run used chat commands; the native Atlas panel remains unavailable. In a separate check the World panel showed the hub pin only after the first visit, and it traveled to the hub."
   },
   {
     "id": "CLIENT-01",
