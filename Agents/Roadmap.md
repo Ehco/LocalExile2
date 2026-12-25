@@ -97,7 +97,7 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [WORLD-37](https://ehco.github.io/LocalExile2/#WORLD-37) | P2 | Investigation | Trace direction selection with one free compass slot | — |
 | [WORLD-38](https://ehco.github.io/LocalExile2/#WORLD-38) | P1 | Regression | Keep strict world map matching separate from wildcard fallback | — |
 | [WORLD-39](https://ehco.github.io/LocalExile2/#WORLD-39) | P1 | Regression | Check feature draw counts at chance and placement boundaries | — |
-| [WORLD-41](https://ehco.github.io/LocalExile2/#WORLD-41) | P2 | Investigation | Trace extra feature chance after a capped repeat sequence | WORLD-39 |
+| [WORLD-40](https://ehco.github.io/LocalExile2/#WORLD-40) | P2 | Investigation | Trace extra feature chance after a capped repeat sequence | WORLD-39 |
 
 ### [Campaign & quests](https://ehco.github.io/LocalExile2/#QUEST)
 

@@ -1136,7 +1136,7 @@
     "proof": ""
   },
   {
-    "id": "WORLD-41",
+    "id": "WORLD-40",
     "title": "Trace extra feature chance after a capped repeat sequence",
     "priority": "P2",
     "kind": "Investigation",
