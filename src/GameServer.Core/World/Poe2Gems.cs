@@ -229,6 +229,21 @@ public sealed class Poe2Gems
     public static (int Row, int Level, int Slot, int Socket) DecodeSupport(int value) =>
         (value & 0xffff, (value >> 20) & 0xf, (value >> 24) & 0x7f, (value >> 16) & 0xf);
 
+    // Added to the skill slot of an EncodeSupport entry: the entry then holds the crafted state of that support.
+    const int SupportStateSlot = 0x40;
+
+    /// <summary>The quality and corruption of a socketed support, a second entry beside its <see cref="EncodeSupport"/>
+    /// one, which has no bit left for them: the top bit set, the quality in the low 8 bits, corrupted in bit 8, the socket
+    /// in bits 16–19, the skill slot + 64 in bits 24–30. A server from before these entries sees a support of a skill slot
+    /// that does not exist and drops it. Only written for a support that has either.</summary>
+    public static int EncodeSupportState(byte quality, bool corrupted, int slot, int socket) =>
+        EncodeSupport(quality | (corrupted ? 0x100 : 0), 0, slot | SupportStateSlot, socket);
+
+    public static bool IsSupportState(int value) => IsSupport(value) && (DecodeSupport(value).Slot & SupportStateSlot) != 0;
+
+    public static (byte Quality, bool Corrupted, int Slot, int Socket) DecodeSupportState(int value) =>
+        ((byte)value, (value & 0x100) != 0, (value >> 24) & (SupportStateSlot - 1), (value >> 16) & 0xf);
+
     /// <summary>The tables of <paramref name="path"/>, or <see cref="Empty"/> without the file. The support data of
     /// supports.json beside it (<see cref="Poe2Supports"/>, wave 46 follow-up) joins each gem when that file is there.</summary>
     public static Poe2Gems Load(string path = DefaultPath)

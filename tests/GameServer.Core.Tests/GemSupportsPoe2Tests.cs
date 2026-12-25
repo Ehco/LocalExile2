@@ -177,6 +177,71 @@ public class GemSupportsPoe2Tests
     }
 
     [Fact]
+    public void A_support_keeps_its_quality_and_corruption_in_a_socket_and_through_a_save()
+    {
+        var saved = new List<IReadOnlyCollection<int>>();
+        int[] skill = [Poe2Gems.Encode(589, 1, 0)];
+        InstanceSessionPoe2 Enter(IEnumerable<int> gems, params SavedItem[] items)
+        {
+            var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6,
+                Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(Table, gems)]), itemTypes: Types, gems: gems, onGems: saved.Add,
+                gemTable: Table, items: items);
+            session.Handle(AreaGenerated, 0);
+            return session;
+        }
+        static void Same(Item? item, byte quality, bool corrupted)
+        {
+            Assert.Equal(quality, item!.Quality);
+            Assert.Equal(corrupted, item.Corrupted);
+        }
+        var first = Enter(skill, new SavedItem(MainInventory, 0, 0, Brutality.Hash, 1, Craft: new SavedCraft(Quality: 15, Corrupted: true)),
+            new SavedItem(MainInventory, 1, 0, MagnifiedArea.Hash, 1));
+        first.Handle(Hold(first, Brutality.Hash), 0);
+        first.Handle(Put(SkillSlots, first.SkillSlots.Single().Id, 1), 0);
+        first.Handle(Hold(first, MagnifiedArea.Hash), 0);
+        first.Handle(Put(SkillSlots, first.SkillSlots.Single().Id, 0), 0);
+        Same(first.SkillSlots.Single().Item.Sockets[1].Gem, 15, true);
+        Same(first.SkillSlots.Single().Item.Sockets[0].Gem, 0, false);
+
+        // The account store sorts the list (AccountService.SetGems).
+        int[] stored = [.. saved[^1].Distinct().Order()];
+        var next = Enter(stored);
+        Same(next.SkillSlots.Single().Item.Sockets[1].Gem, 15, true);
+        Same(next.SkillSlots.Single().Item.Sockets[0].Gem, 0, false);
+        Assert.Equal(stored, next.Gems.Order());
+
+        next.Handle(Take(SkillSlots, next.SkillSlots.Single().Id, 1), 0);
+        Same(next.Held!.Item, 15, true);
+        Assert.Equal([skill[0], Poe2Gems.EncodeSupport(4169, 1, 0, 0)], next.Gems);
+
+        // Nothing stays behind for the next support in that socket.
+        var other = Enter(next.Gems, new SavedItem(MainInventory, 0, 0, Brutality.Hash, 1));
+        other.Handle(Hold(other, Brutality.Hash), 0);
+        other.Handle(Put(SkillSlots, other.SkillSlots.Single().Id, 1), 0);
+        Same(other.SkillSlots.Single().Item.Sockets[1].Gem, 0, false);
+    }
+
+    [Fact]
+    public void A_support_state_entry_stays_out_of_the_supports_and_needs_its_support()
+    {
+        int skill = Poe2Gems.Encode(589, 1, 0), support = Poe2Gems.EncodeSupport(4100, 1, 0, 1);
+        int state = Poe2Gems.EncodeSupportState(20, true, 0, 1), last = Poe2Gems.EncodeSupportState(7, false, 14, 1);
+
+        Assert.True(Poe2Gems.IsSupportState(state));
+        Assert.False(Poe2Gems.IsSupportState(support));
+        Assert.False(Poe2Gems.IsSupportState(skill));
+        Assert.Equal((20, true, 0, 1), Poe2Gems.DecodeSupportState(state));
+        Assert.Equal((7, false, 14, 1), Poe2Gems.DecodeSupportState(last));
+        // An older server reads both as supports: their skill slot is past the last one, so it drops them.
+        Assert.All([state, last], v => Assert.True(Poe2Gems.IsSupport(v) && Poe2Gems.DecodeSupport(v).Slot >= InstanceGemsPoe2.SkillSlotCount));
+
+        Assert.Equal([0], InstanceGemsPoe2.SavedSupports(Table, [skill, support, state, last]).Keys);
+        Assert.Equal([skill, support], InWorld(null, [skill, support]).Gems);             // a save from before
+        Assert.Equal([skill, support, state], InWorld(null, [skill, support, state, last]).Gems);
+        Assert.Equal([skill], InWorld(null, [skill, state]).Gems);                         // no support in that socket
+    }
+
+    [Fact]
     public void A_socket_the_server_cannot_fill_changes_nothing()
     {
         var session = InWorld(null, null, Brutality.Hash, RollingSlam.Hash);

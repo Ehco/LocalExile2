@@ -328,6 +328,11 @@ level 12 Witch with Echo and two Rubies in the main hand.
 On the same client a Rusted Cuirass with an empty augment socket showed no ring with code 3 or 4, and a rune could not
 be placed. What that socket needs is not known yet.
 
+A support in a skill slot keeps its quality and corruption. The character's gem list stores them in a second entry
+(`Poe2Gems.EncodeSupportState`), because the support's own 32-bit entry is full. The save format is unchanged: old saves
+load with quality 0, and an older server drops the extra entries. Quality lost before this change cannot be recovered.
+Covered by unit tests only, not tried with a client.
+
 ## Mouse movement
 
 Generate item-types.json and player-clips.json from the same build. Use the

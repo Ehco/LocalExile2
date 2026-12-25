@@ -336,7 +336,7 @@ public static class InstanceGemsPoe2
     public static Dictionary<int, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>> SavedSupports(Poe2Gems table, IEnumerable<int> gems)
     {
         var bySlot = new Dictionary<int, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>>();
-        foreach (var (row, level, slot, socket) in gems.Where(Poe2Gems.IsSupport).Select(Poe2Gems.DecodeSupport))
+        foreach (var (row, level, slot, socket) in gems.Where(v => Poe2Gems.IsSupport(v) && !Poe2Gems.IsSupportState(v)).Select(Poe2Gems.DecodeSupport))
         {
             if (table.FindRow(row) is not { Kind: Poe2Gems.SupportKind } gem || socket >= SupportSocketCount) continue;
             var sockets = bySlot.TryGetValue(slot, out var found) ? found : bySlot[slot] = [];
