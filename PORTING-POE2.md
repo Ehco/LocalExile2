@@ -2030,6 +2030,13 @@ only, to be checked in game first thing. Code: `Character.Experience` /
   (`0x2db`), not to the inventory. Nothing drops without the item type in
   `data/poe2/item-types.json`.
 
+- **Gold without a click** (2026-12-25; `InstanceSessionPoe2.Loot.cs`, `GoldTick`, `TakeGold`). A pile goes to the
+  character's gold when the player comes near it, as in the game. Ours, not measured: the distance (`GoldReach`, a
+  click's reach, about 2 m) and the 0.4 s a pile lies first so that it is seen to drop (`GoldRestSeconds`). Each pile taken
+  shows the client's coin and "+N Gold" at its cell: S→C `0x2ad` (1.0.1 wire `0x2cd`, reader `0x142563f80`): u8 route, i32 x,
+  i32 y, u32 entity, u8 icon (WorldPopupIconTypes row + 1: GoldCoin 4), i32 amount, all big-endian; the client adds up
+  piles near each other. Only 1.0.1 gets it: the message was not read in another build. Seen live on 1.0.1.
+
 To check live: the gold pile's look on the ground (the client may draw gold
 with its own object type rather than a WorldItem), the pickup (PoE2 picks gold
 up by walking over it: the client may send something other than the item

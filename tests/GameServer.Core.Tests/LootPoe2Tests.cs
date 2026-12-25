@@ -48,6 +48,32 @@ public class LootPoe2Tests
     }
 
     [Fact]
+    public void A_gold_pile_near_the_player_is_picked_up_without_a_click()
+    {
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var progress = new List<(uint Experience, uint Gold)>();
+            var session = InWorldWithGold(seed, progress);
+            session.Handle(PunchZombie, 0);
+            session.Handle(InstanceCombatPoe2Tests.Release, 0);
+            session.Tick(1);
+            if (session.GroundItems.Values.All(g => g.Item.TypeHash != GoldCoin.Hash)) continue;
+            var (id, pile) = session.GroundItems.First(g => g.Value.Item.TypeHash == GoldCoin.Hash);
+            int others = session.GroundItems.Count - 1;
+
+            Assert.DoesNotContain(InstanceProtocolPoe2.RemoveObject(id), session.Tick(1.2));     // seen to drop first
+            var taken = session.Tick(1.5);
+
+            Assert.Contains(InstanceProtocolPoe2.RemoveObject(id), taken);
+            Assert.Contains(InstancePassivesPoe2.Gold(5u + pile.Item.StackSize), taken);
+            Assert.Equal(Popup(pile), taken.Where(IsPopup));
+            Assert.Equal((5u + pile.Item.StackSize, others), (session.Gold, session.GroundItems.Count));   // nothing else
+            return;
+        }
+        Assert.Fail("no gold dropped");
+    }
+
+    [Fact]
     public void A_gold_pile_taken_goes_to_the_characters_gold_not_the_inventory()
     {
         var progress = new List<(uint Experience, uint Gold)>();
@@ -67,11 +93,60 @@ public class LootPoe2Tests
         session!.Handle(Pick(id), 2);
         var taken = session.Tick(3);
 
-        Assert.Equal([InstanceProtocolPoe2.RemoveObject(id), InstancePassivesPoe2.Gold(5u + pile!.Item.StackSize)], taken);
+        Assert.Equal([InstanceProtocolPoe2.RemoveObject(id), InstancePassivesPoe2.Gold(5u + pile!.Item.StackSize), .. Popup(pile)], taken);
         Assert.Equal(5u + pile.Item.StackSize, session.Gold);
         Assert.DoesNotContain(id, session.GroundItems.Keys);
         Assert.Empty(session.MainInventory);
         Assert.Equal([(session.Experience, session.Gold)], progress);
+    }
+
+    static bool IsPopup(byte[] message) => (message[0] << 8 | message[1]) == InstanceProtocolPoe2.WorldPopupIconId;
+
+    // The client's "+N Gold" at the pile's cell (read in the 1.0.1 client; the other builds get none).
+    static byte[][] Popup(WorldItemObjectPoe2 pile) => Poe2Build.Is101
+        ? [InstanceProtocolPoe2.WorldPopupIcon(pile.GridX, pile.GridY, InstanceProtocolPoe2.GoldCoinPopup, pile.Item.StackSize)] : [];
+
+    [Fact]
+    public void The_gold_popup_has_the_bytes_the_client_reads()
+    {
+        byte[] popup = InstanceProtocolPoe2.WorldPopupIcon(210, 200, InstanceProtocolPoe2.GoldCoinPopup, 1234);
+
+        Assert.Equal("02AD" + "00" + "000000D2" + "000000C8" + "00000000" + "04" + "000004D2", Convert.ToHexString(popup));
+        Assert.Equal("02CD", Convert.ToHexString(Poe2WireIds.Client101.ToWire(popup))[..4]);
+    }
+
+    [Fact]
+    public void Each_gold_pile_taken_shows_its_own_popup()
+    {
+        SavedItem[] coins = [new(1, 0, 0, GoldCoin.Hash, 7), new(1, 1, 0, GoldCoin.Hash, 12)];
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills), gold: 5,
+            itemTypes: new Dictionary<string, Poe2Items.ItemType> { [GoldCoin.Id] = GoldCoin }, items: coins);
+        session.Handle(AreaGenerated, 0);
+        foreach (var entry in session.MainInventory)             // both piles on the ground
+        {
+            session.Handle(Convert.FromHexString($"002A0000000001{entry.Id:X8}000000"), 0.5);
+            session.Handle(Convert.FromHexString("002B00"), 0.5);
+        }
+        var piles = session.GroundItems.Values.ToList();
+        session.Tick(0.6);
+
+        var taken = session.Tick(1.1);
+
+        Assert.Equal([7, 12], piles.Select(p => (int)p.Item.StackSize).Order());
+        Assert.Equal(piles.SelectMany(Popup), taken.Where(IsPopup));
+        Assert.Contains(InstancePassivesPoe2.Gold(24), taken);
+        Assert.Empty(session.GroundItems);
+    }
+
+    [Fact]
+    public void Entering_an_area_with_gold_shows_no_popup()
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Skills: WarriorSkills), gold: 5);
+
+        var entry = session.Handle(AreaGenerated, 0);
+
+        Assert.Contains(InstancePassivesPoe2.Gold(5), entry);
+        Assert.DoesNotContain(entry, IsPopup);
     }
 
     static readonly Poe2Items.ItemType Club = new("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/FourOneHandMace1", 2040, "Wooden Club",
