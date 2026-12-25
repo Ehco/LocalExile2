@@ -1119,12 +1119,12 @@
   },
   {
     "id": "WORLD-39",
-    "title": "Keep the random stream aligned at exact chance multiples",
+    "title": "Check feature draw counts at chance and placement boundaries",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Baseline test: Poe2LeagueFeatureTests.A_chance_above_100_counts_its_hundreds_and_rolls_the_rest.",
-    "task": "Compare chances 99, 100, 101, 199 and 200 using a fixed draw sequence and no repeat or extra chance.",
-    "verify": "Check guaranteed counts and the number of random draws. Exact multiples must not consume a fractional roll.",
+    "evidence": "Baseline test: Poe2LeagueFeatureTests.A_chance_above_100_counts_its_hundreds_and_rolls_the_rest. Baseline test: Poe2LeagueFeatureTests.The_repeat_rolls_follow_whatever_the_first_roll_gave_up_to_the_most.",
+    "task": "Use a fixed draw sequence with extra chance disabled. Test 99, 100, 101, 199 and 200 without repeats. Enable a fractional repeat chance with the guaranteed count at the cap and one below it.",
+    "verify": "Check placement counts, draw order and the next unused draw. Exact hundreds skip the fractional roll. Repeats must stop drawing as soon as the cap is reached.",
     "files": [
       "src/GameServer.Data/Terrain/Generation/Poe2LeagueFeatures.cs",
       "tests/GameServer.Data.Tests/Poe2LeagueFeatureTests.cs"
@@ -1132,26 +1132,6 @@
     "test": "Poe2LeagueFeatureTests",
     "suite": "Data",
     "needs": [],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "WORLD-40",
-    "title": "Stop feature repeat rolls at the placement cap",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Baseline test: Poe2LeagueFeatureTests.The_repeat_rolls_follow_whatever_the_first_roll_gave_up_to_the_most.",
-    "task": "Exercise a guaranteed initial count at the maximum and a second case one short of it with repeat chance active.",
-    "verify": "Check final count and next unused draw against a recorded sequence. No repeat may be evaluated after the cap.",
-    "files": [
-      "src/GameServer.Data/Terrain/Generation/Poe2LeagueFeatures.cs",
-      "tests/GameServer.Data.Tests/Poe2LeagueFeatureTests.cs"
-    ],
-    "test": "Poe2LeagueFeatureTests",
-    "suite": "Data",
-    "needs": [
-      "WORLD-39"
-    ],
     "done": false,
     "proof": ""
   },
@@ -1170,26 +1150,8 @@
     "test": "Poe2LeagueFeatureTests",
     "suite": "Data",
     "needs": [
-      "WORLD-40"
+      "WORLD-39"
     ],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "WORLD-42",
-    "title": "Compare variant fallback across consecutive area requests",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Baseline test: LevelGenerationPoe2Tests.Poe2VariantFallsBackToTheClientDefaultThenOne.",
-    "task": "Request an unavailable variant, then an explicit valid variant and then the missing one again with a fixed seed.",
-    "verify": "Compare selected variants with isolated requests. Check the default and variant one fallbacks without inheriting the previous choice.",
-    "files": [
-      "src/GameServer.Data/Terrain/Generation/LevelGenerator.cs",
-      "tests/GameServer.Data.Tests/LevelGenerationPoe2Tests.cs"
-    ],
-    "test": "LevelGenerationPoe2Tests",
-    "suite": "Data",
-    "needs": [],
     "done": false,
     "proof": ""
   },
