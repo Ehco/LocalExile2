@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import pathlib
+import re
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -12,6 +14,7 @@ import poe2_work
 SHA = "a" * 40
 API = "repos/Ehco/LocalExile2"
 WEB = "https://github.com/Ehco/LocalExile2"
+BOARD = pathlib.Path(__file__).resolve().parents[2] / "Agents" / "roadmap"
 
 
 def row(ident, priority="P0", kind="Implementation", done=False, suite="Core", needs=()):
@@ -138,6 +141,16 @@ class Poe2WorkTests(unittest.TestCase):
     def test_completion_needs_proof(self):
         self.rows[3]["proof"] = ""
         self.invoke("claim", status="error", code=2)
+
+    def test_retired_ids_stay_out_of_the_task_list(self):
+        guide = (BOARD / "START.md").read_text(encoding="utf-8")
+        table = guide.split("| Retired ID |", 1)[1].split("\n\n", 1)[0]
+        retired = re.findall(r"^\| ([A-Z]+-[0-9]{2,}) \|", table, re.M)
+        self.assertEqual(len(retired), len(table.splitlines()) - 2)
+        self.assertEqual(len(retired), len(set(retired)))
+        tasks = json.loads((BOARD / "tasks.json").read_text(encoding="utf-8"))
+        used = {t["id"] for t in tasks} | {n for t in tasks for n in t["needs"]}
+        self.assertEqual(used & set(retired), set())
 
     def test_reject_unsafe_command_components(self):
         self.rows[0]["test"] = "ExampleTests && echo hello"

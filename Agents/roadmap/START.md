@@ -51,4 +51,14 @@ A manual claim uses the exact title `[PoE2 claim] SKILL-01`. Submit the prefille
 
 The shared state is [tasks.json](tasks.json) on main plus GitHub open issue and PR titles. To add work, append a stable area ID, supply the evidence and acceptance fields, use a real source path and test class, update the [roadmap index](../Roadmap.md) and run the CLI tests. Keep prerequisites acyclic. If a completed feature regresses, add a focused follow-up or explicitly reopen it with the reason in the PR.
 
+Number a new task one above the highest number its area has in `tasks.json` on main, in open PR titles or in the table below. Leave gaps empty. If a published ID is dropped, because it was merged into another task or an existing test already covers it, add it here in the same PR and never use it again. A finished task is not retired. It keeps its row and proof. The CLI tests reject a retired ID that returns to the task list.
+
+| Retired ID | Reason | Source |
+|---|---|---|
+| ATLAS-27 | Merged into ATLAS-26 | #229 |
+| BUILD-20 | Merged into BUILD-16 | #218 |
+| BUILD-23 | Merged into BUILD-22 | #218 |
+| WORLD-40 | Merged into WORLD-39 | #221 |
+| WORLD-42 | Covered by `LevelGenerationPoe2Tests.Poe2VariantFallsBackToTheClientDefaultThenOne` | #221 |
+
 The [standalone tracker](tracker/index.html) reads main at startup and refreshes every three minutes while visible. A GitHub rate limit or unavailable API disables claims and displays unconfirmed status. Use **Refresh** to retry. For a UI release, publish that same HTML as `index.html`, the current `tasks.json` as a read-only fallback and `.nojekyll` at the root of `gh-pages`. Ordinary task and proof changes on main appear without a Pages redeploy.
