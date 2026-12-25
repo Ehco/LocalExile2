@@ -70,6 +70,16 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [WORLD-10](https://ehco.github.io/LocalExile2/#WORLD-10) | P2 | Investigation | Connect a native Atlas selection to the server layout | — |
 | [WORLD-11](https://ehco.github.io/LocalExile2/#WORLD-11) | P0 | Regression | Complete the seed-1 Clearfell round trip in simulation | — |
 | [WORLD-12](https://ehco.github.io/LocalExile2/#WORLD-12) | P1 | Implementation | Ride the Ogham Manor lift to Count Geonor's arena | — |
+| [WORLD-13](https://ehco.github.io/LocalExile2/#WORLD-13) | P1 | Investigation | Resolve saved checkpoint order after one marker disappears | — |
+| [WORLD-14](https://ehco.github.io/LocalExile2/#WORLD-14) | P1 | Regression | Distinguish waypoint zero from the first lit checkpoint | — |
+| [WORLD-15](https://ehco.github.io/LocalExile2/#WORLD-15) | P1 | Regression | Restore independent revive points in two areas | WORLD-13 |
+| [WORLD-16](https://ehco.github.io/LocalExile2/#WORLD-16) | P1 | Regression | Start another lift ride after checkpoint interruption | WORLD-12 |
+| [WORLD-17](https://ehco.github.io/LocalExile2/#WORLD-17) | P1 | Investigation | Resolve two exits reached during one movement update | — |
+| [WORLD-18](https://ehco.github.io/LocalExile2/#WORLD-18) | P1 | Investigation | Separate return gate arming from a blocked move | — |
+| [WORLD-19](https://ehco.github.io/LocalExile2/#WORLD-19) | P1 | Regression | Use the last portal scroll through competing inputs | WORLD-03 |
+| [WORLD-20](https://ehco.github.io/LocalExile2/#WORLD-20) | P1 | Investigation | Trace death between portal payment and cast contact | WORLD-19 |
+| [WORLD-21](https://ehco.github.io/LocalExile2/#WORLD-21) | P1 | Regression | Repeat a caravan stop selection during departure | WORLD-06 |
+| [WORLD-22](https://ehco.github.io/LocalExile2/#WORLD-22) | P1 | Investigation | Compare blocked waypoint landings with different approach directions | — |
 
 ### [Campaign & quests](https://ehco.github.io/LocalExile2/#QUEST)
 
@@ -168,6 +178,11 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [ATLAS-04](https://ehco.github.io/LocalExile2/#ATLAS-04) | P1 | Implementation | Recover a failed Atlas save | — |
 | [ATLAS-05](https://ehco.github.io/LocalExile2/#ATLAS-05) | P2 | Regression | Validate sparse biome and map tier tables | — |
 | [ATLAS-06](https://ehco.github.io/LocalExile2/#ATLAS-06) | P2 | Live check | Verify the first waystone run in a local session | QUEST-10, ATLAS-03 |
+| [ATLAS-07](https://ehco.github.io/LocalExile2/#ATLAS-07) | P1 | Regression | Merge overlapping Atlas completion lists in either order | ATLAS-04 |
+| [ATLAS-08](https://ehco.github.io/LocalExile2/#ATLAS-08) | P1 | Regression | Reject a changed Atlas seed without partial updates | ATLAS-07 |
+| [ATLAS-09](https://ehco.github.io/LocalExile2/#ATLAS-09) | P1 | Regression | Keep waystone reward modifiers local to the active run | ATLAS-01 |
+| [ATLAS-10](https://ehco.github.io/LocalExile2/#ATLAS-10) | P1 | Regression | Complete mixed objectives in opposite kill orders | BOSS-09 |
+| [ATLAS-11](https://ehco.github.io/LocalExile2/#ATLAS-11) | P1 | Regression | Check a stale return portal after the last use | ATLAS-03 |
 
 ### [Client & compatibility](https://ehco.github.io/LocalExile2/#CLIENT)
 
@@ -180,3 +195,8 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [CLIENT-05](https://ehco.github.io/LocalExile2/#CLIENT-05) | P2 | Live check | Check the local guild panel and its stash | — |
 | [CLIENT-06](https://ehco.github.io/LocalExile2/#CLIENT-06) | P1 | Live check | Publish a tested build compatibility matrix | WORLD-02, CLIENT-03 |
 | [CLIENT-07](https://ehco.github.io/LocalExile2/#CLIENT-07) | P0 | Regression | Drive login, Play, movement and rejoin in memory | — |
+| [CLIENT-08](https://ehco.github.io/LocalExile2/#CLIENT-08) | P1 | Regression | Drain frame timing debt across consecutive stalls | — |
+| [CLIENT-09](https://ehco.github.io/LocalExile2/#CLIENT-09) | P1 | Regression | Release two scheduled player events across a stalled frame | CLIENT-08 |
+| [CLIENT-10](https://ehco.github.io/LocalExile2/#CLIENT-10) | P1 | Regression | Preserve a cleared gamepad binding during keyboard edits | — |
+| [CLIENT-11](https://ehco.github.io/LocalExile2/#CLIENT-11) | P1 | Regression | Check complete ground item tails on both builds | CLIENT-06 |
+| [CLIENT-12](https://ehco.github.io/LocalExile2/#CLIENT-12) | P1 | Regression | Compare checkpoint and NPC interaction fields with trailing components | CLIENT-06 |
