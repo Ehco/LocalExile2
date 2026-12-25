@@ -41,11 +41,13 @@ public sealed record MonsterObjectPoe2(int GridX, int GridY, uint Life, IReadOnl
     /// (<see cref="ComponentIndex"/>). 1.0 does build it, see <see cref="NotBuilt"/>.</item>
     /// <item>ControlZone: built (slot 19 <c>0x141702c90</c>), its vtable <c>0x1433cea10</c> reads nothing (wave 27,
     /// <see cref="ServerObjectPoe2"/>).</item>
+    /// <item>SectorEvents (the Crowbell and the Black Crow): built, takes an index and reads nothing, as for the
+    /// monster-shaped NPCs (<see cref="ServerObjectPoe2"/>).</item>
     /// </list>
     /// Only accepted while <see cref="AllowNoDataExtras"/> is set (the boss framework's switch,
     /// <c>Game_POE2_BOSSES=1</c>): not seen live.
     /// </summary>
-    static readonly HashSet<string> NoDataExtras = ["Preload", "ControlZone"];
+    static readonly HashSet<string> NoDataExtras = ["Preload", "ControlZone", "SectorEvents"];
 
     /// <summary>Components the client does not build at all (no data, no index): Preload on 0.5.5. 1.0 builds it, still
     /// without data, so it takes an index (read in the live client: the Devourer's list has Preload at 13 and

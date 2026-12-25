@@ -165,6 +165,31 @@ public class BossesPoe2Tests
     }
 
     [Fact]
+    public void SectorEvents_is_written_as_nothing_so_the_Black_Crow_and_the_Crowbell_can_be_created()
+    {
+        bool before = MonsterObjectPoe2.AllowNoDataExtras;
+        try
+        {
+            // CrowBellBossMap_ and CrowBellBoss_ have this list.
+            string[] crow = [.. MonsterObjectPoe2.BaseComponents, "StateMachine", "Preload", "SectorEvents"];
+            MonsterObjectPoe2.AllowNoDataExtras = false;
+            Assert.False(MonsterObjectPoe2.CanSerialize(crow));
+            MonsterObjectPoe2.AllowNoDataExtras = true;
+            Assert.True(MonsterObjectPoe2.CanSerialize(crow));
+
+            var with = new MonsterObjectPoe2(1, 2, 10, crow, SharedStates: ["a"]);
+            var without = new MonsterObjectPoe2(1, 2, 10, [.. MonsterObjectPoe2.BaseComponents, "StateMachine"], SharedStates: ["a"]);
+            Assert.Equal(without.Blob(), with.Blob());
+
+            // The client builds it: a component after it (the hyena boss' minion has Preload there) moves up by one.
+            var after = with with { Components = [.. MonsterObjectPoe2.BaseComponents, "SectorEvents", "StateMachine"] };
+            Assert.Equal(12, after.ComponentIndex("SectorEvents"));
+            Assert.Equal(13, after.ComponentIndex("StateMachine"));
+        }
+        finally { MonsterObjectPoe2.AllowNoDataExtras = before; }
+    }
+
+    [Fact]
     public void Out_of_range_the_boss_waits_then_starts_its_fight_with_the_big_life_bar()
     {
         var far = InWorld(new BossScriptPoe2 { Intro = new BossIntroPoe2 { TriggerCells = 20 }, Phases = [new BossPhasePoe2("one")] }, bossX: 230);
