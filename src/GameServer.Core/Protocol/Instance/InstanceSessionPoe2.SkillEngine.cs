@@ -28,6 +28,7 @@ public sealed partial class InstanceSessionPoe2
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
+        registry.Add(RaiseShieldEffect, RaiseShield);
         return registry;
     }
 
@@ -71,6 +72,8 @@ public sealed partial class InstanceSessionPoe2
         // A grant has the gem's effect and level but no skill-slot supports.
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
             return (gem, ReflectionLevel, byte.MaxValue);
+        if (skillId == Poe2StartingSkills.OffHandGrantedSkillId)
+            return OffHandGem is { } shield ? (shield, RaiseShieldLevel, RaiseShieldSlot) : null;
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
             ? (g.Gem, EquippedLevel(g.Gem, g.Level), (byte)slot) : null;
@@ -181,7 +184,7 @@ public sealed partial class InstanceSessionPoe2
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
         if (!channel) StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
-        if (!repeat || key != "CyclonePlayer") NoteActionTiming(skillId, cast.Start, cast.Seconds);
+        if (!repeat || key is not ("CyclonePlayer" or RaiseShieldEffect)) NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();

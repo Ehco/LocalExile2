@@ -193,6 +193,7 @@ public sealed partial class InstanceSessionPoe2
         CancelAttack(now);
         _areaHits.RemoveAll(h => h.At > now);
         _approach = null;
+        _shieldUp = null;   // InstanceSessionPoe2.RaiseShield.cs
         _attackFreeAt = Math.Min(_attackFreeAt, now);
         _clientActionEnds = Math.Min(_clientActionEnds, now);   // the hits of what flies on name the clone
         _queuedUse = null;   // InstanceSessionPoe2.ActionQueue.cs

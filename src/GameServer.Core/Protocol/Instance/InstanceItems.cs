@@ -248,7 +248,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     {
         w.U8(ItemLevel).U8((byte)Math.Clamp(RequiredLevel ?? LevelRequirementOf?.Invoke(this) ?? 0, 0, 255)).U8(Poe2Usable)
             .U8((byte)((Mirrored ? 0x1 : 0) | (Foresight != 0 ? 0x80 : 0)));
-        if (InherentSkill is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
+        if ((InherentSkill ?? World.Poe2Shields.RaiseShieldGem(this)) is { } skill && Identified) w.U8(1).Bytes(skill.Payload());
         else w.U8(0);
         w.U8(0);
         MagicProperties.Write(w, (byte)Rarity, Identified, Mods, NameWords, u7a: FracturedCount);

@@ -5758,6 +5758,48 @@ is the client's.
 4. A Currency tab with 120 Scrolls of Wisdom in their slot (three Ctrl + clicks): a plain click sends `0099 … 00000028`
    (40), the cursor gets 40 and 80 stay; Ctrl + click out: 40; Ctrl + right click: the rest as stacks of 40.
 
+## Raise Shield (2026-12-25)
+
+Played in the graphical client 1.0.1 on 2026-12-25 with `Game_POE2_COMBAT_RULES=1`: the row in the gem tab, turning and moving
+with the shield up. Code: `InstanceSessionPoe2.RaiseShield.cs`; tests in `RaiseShieldPoe2Tests.cs`.
+
+A shield names its skill in the display implicit `ShieldImplicitDisplayRaiseShield1` (100 tower and crest shields), which
+has no stat, and there is no ItemInherentSkills row, so the server granted nothing. It now grants the gem Raise Shield
+(GrantedEffects `ShieldBlockPlayer`, level 1) as skill `FirstSkillId + 4`, with the hand source byte `0x40` even beside a
+wand or a bare hand (ActiveSkills WeaponRequirements 31 is checked against that record). It is one held animation as
+Cyclone's: `0x1c8` when it goes up, `0x1cc` when the button is let go, 250 ms at the least. While it is up a monster's hit
+from the front is blocked without a roll (ours: the front is the half plane of the aim; needs `Game_POE2_COMBAT_RULES`).
+
+**Walking** (first live test 2026-12-25: the player stood still with the shield up)**.** All addresses here and below are the 1.0.1 exe's.
+The ShieldBlock action (action id `0xffec`, vtable `0x143896938`) holds a direction walk back unless the skill's record has
+`can_perform_skill_while_moving` (`0x4616`; vtable +0x50). The record is the only place the client takes it from, and ours
+did not have it. The walk's penalty comes from the record too: `movement_speed_+%_final_while_performing_action` (`0x460f`,
+-50; factor `0x141c31670`), given back at `movement_speed_acceleration_+%_per_second_while_performing_action` (`0x4651`,
+160 a second) after the action. The record now has them and the turn's duration (`0x45a9`, 100 ms), and the walk estimate
+follows (`DirectionWalk.SetSlowdown`). Left out: `movement_speed_while_performing_action_locked_duration_%` (`0x4d0d`, 50 in
+the data). With it the client starts to give the speed back once half of the animation has played (`0x142222aff`), about 2 s
+into a hold. Whether retail's record carries it is not known.
+
+**Turning.** The client sends the held skill's re-aims (`0x1a8`, `0x1aa`) and, in lockstep, does not turn by itself. `0x1cb`
+cannot answer them: it is refused for an action that is performed while walking (`0x14223b860`). S→C `0x1df` (wire `0x1f4`;
+reader `0x1424816c0`, Positioned's case `0x142101007`) can: object header, float orientation (atan2(dy, dx) + π/2), u8 lock.
+A locked object ignores every orientation, its own walk's too, which would otherwise turn the player where he goes. So the
+shield locks it; a turn is the message without the lock and then with it; and every end of the shield (let go, a stun, a
+roll, another skill, the shield taken off, death) sends it without the lock, before the messages of what ended it. The
+blocked side is the same aim. How the client blends the legs of a player who walks sideways is not known.
+
+**The gem tab.** The mouse and keyboard skill panel (`SkillGemPanel::UpdateSkillGemInventories`, `0x140bfae10`) does not list
+the Actor's skills. It goes over the inventories and, for worn items, makes a row per skill gem nested in the item's Mods
+component (the two lists at +0x210 and +0x228), as Echo of Kalandra's Reflection has one. A shield that grants Raise Shield
+now goes out with that gem nested (`Poe2Shields.RaiseShieldGem`): written with the item, not saved in it, level 1, no support
+sockets, since the server has no supports for it. No table names the nested gem of a shield (ItemInherentSkills has none);
+that retail nests it is concluded from the panel's code and from players' reports of a Raise Shield row. The gamepad's panel
+(`0x1407d3ea0`) lists Actor skills but skips our ids. A wand's Chaos Bolt lacks its row for the same reason; not done.
+
+Not done: the bash after a block, stun build-up from blocked hits, the shield dropped by a click to move, levels above 1 and
+supports, a buckler's Parry (`BucklerImplicitDisplayParry1`) and a spear's Spear Throw
+(`SpearImplicitDisplaySpearThrow1`), which are named the same way.
+
 ## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
 
 Static, on build 26744644 (nothing seen live yet). Code: `InstanceMysteryBoxesPoe2` (the messages),

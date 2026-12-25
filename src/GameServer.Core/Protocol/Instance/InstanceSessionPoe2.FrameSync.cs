@@ -111,6 +111,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(AsPlayer(() => AreaHitTick(now)));
             sent.AddRange(AsPlayer(() => SkillAttackTick(now)));
             NotePlayerActions(sent, now);
+            ShieldUpkeep(sent, now);
             if (measure is not null) MeasurePackets(sent, now);
             return sent;
         }

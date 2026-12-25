@@ -59,7 +59,20 @@ public static class InstanceMovementPoe2
         return w.U8(flag ? (byte)1 : (byte)0).ToArray();
     }
 
-    public const ushort TeleportId = 0x1dd, MoveToId = 0x1e0;
+    public const ushort TeleportId = 0x1dd, MoveToId = 0x1e0, OrientationId = 0x1df;
+
+    /// <summary>S→C 0x1df (wire 0x1f4 on 1.0.1; class vtable 0x143ad94a0, read 0x1424816c0, Positioned's case 0x142101007):
+    /// the object turns to face <paramref name="dx"/>, <paramref name="dy"/>. Object header, u32 float orientation, u8 lock;
+    /// big-endian. The orientation is atan2(dy, dx) + π/2 in [0, 2π) (0x142102b70). The client sets it (0x1421030f0) and
+    /// then takes the lock (+0x1e5 bit 2), and a locked object ignores every orientation, its walk's and this message's: a
+    /// locked object turns with two messages, the first without the lock.</summary>
+    public static byte[] Orientation(uint objectId, int dx, int dy, bool locked)
+    {
+        double angle = Math.Atan2(dy, dx) + Math.PI / 2;
+        if (angle < 0) angle += 2 * Math.PI;
+        return new LoginWriter().U16(OrientationId).U32(objectId).U32(0).U8(0).U16(0)
+            .U32(BitConverter.SingleToUInt32Bits((float)angle)).U8(locked ? (byte)1 : (byte)0).ToArray();
+    }
 
     /// <summary>S→C 0x1e0 (world group, read 0x141f6d540, Positioned): the object glides to x, y (cells) in
     /// <paramref name="seconds"/>. Object header, u32 x, u32 y, u32 height marker (0x7fffffff: on the terrain), u32 float

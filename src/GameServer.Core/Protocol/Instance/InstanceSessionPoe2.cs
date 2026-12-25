@@ -250,6 +250,7 @@ public sealed partial class InstanceSessionPoe2
             finally { _playerWork = outerWork; }
             _startsNow = false;
             NotePlayerActions(answers, now);
+            answers = ShieldUpkeep(answers, now);   // InstanceSessionPoe2.RaiseShield.cs
             if (measure is not null) MeasurePackets(answers, now);
             return sprint.Count == 0 ? answers : [.. sprint, .. answers];
         }
@@ -1007,6 +1008,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(SprintTick(now));
             sent.AddRange(ExitTick(now));
             NotePlayerActions(sent, now);
+            ShieldUpkeep(sent, now);
             if (measure is not null) MeasurePackets(sent, now);
             return sent;
         }
