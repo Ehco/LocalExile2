@@ -137,14 +137,12 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [BUILD-13](https://ehco.github.io/LocalExile2/#BUILD-13) | P1 | Regression | Recheck gem eligibility on attribute reselection | BUILD-02, SKILL-05 |
 | [BUILD-14](https://ehco.github.io/LocalExile2/#BUILD-14) | P1 | Investigation | Read a saved tree with a missing node definition | — |
 | [BUILD-15](https://ehco.github.io/LocalExile2/#BUILD-15) | P1 | Regression | Rebuild a saved ascendancy with both weapon branches | BUILD-04 |
-| [BUILD-16](https://ehco.github.io/LocalExile2/#BUILD-16) | P1 | Regression | Replace an inactive weapon with a different roll of the same base | BUILD-01 |
+| [BUILD-16](https://ehco.github.io/LocalExile2/#BUILD-16) | P1 | Regression | Refresh active weapon damage across identical bases | BUILD-01, ITEM-10 |
 | [BUILD-17](https://ehco.github.io/LocalExile2/#BUILD-17) | P1 | Investigation | Measure energy shield when a gear swap lowers its cap | — |
 | [BUILD-18](https://ehco.github.io/LocalExile2/#BUILD-18) | P1 | Regression | Restore weapon-granted actions after an empty-set swap | — |
 | [BUILD-19](https://ehco.github.io/LocalExile2/#BUILD-19) | P1 | Regression | Keep off-hand pairing rules consistent across input devices | — |
-| [BUILD-20](https://ehco.github.io/LocalExile2/#BUILD-20) | P1 | Regression | Refresh socket bonuses between identical weapon bases | BUILD-16, ITEM-10 |
 | [BUILD-21](https://ehco.github.io/LocalExile2/#BUILD-21) | P1 | Investigation | Check temporary sword levels at a missing gem level | SKILL-04 |
-| [BUILD-22](https://ehco.github.io/LocalExile2/#BUILD-22) | P1 | Regression | Move a support between skills with different costs | — |
-| [BUILD-23](https://ehco.github.io/LocalExile2/#BUILD-23) | P1 | Regression | Check a failed support transfer to an incompatible skill | BUILD-22 |
+| [BUILD-22](https://ehco.github.io/LocalExile2/#BUILD-22) | P1 | Regression | Transfer a support to eligible and incompatible skills | — |
 | [BUILD-24](https://ehco.github.io/LocalExile2/#BUILD-24) | P1 | Investigation | Measure recovery after removing a cooldown support | BUILD-22 |
 | [BUILD-25](https://ehco.github.io/LocalExile2/#BUILD-25) | P1 | Investigation | Track stored uses across a temporary weapon swap | BUILD-18 |
 | [BUILD-26](https://ehco.github.io/LocalExile2/#BUILD-26) | P1 | Regression | Rebuild charge consumption after removing a support | — |

@@ -1571,21 +1571,24 @@
   },
   {
     "id": "BUILD-16",
-    "title": "Replace an inactive weapon with a different roll of the same base",
+    "title": "Refresh active weapon damage across identical bases",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in WeaponSetPoe2Tests.A_weapon_put_in_set_two_changes_only_its_hand_record_while_set_one_is_active.",
-    "task": "Equip two weapons with identical type hashes but distinct local rolls. Replace the inactive copy before swapping sets.",
-    "verify": "Compare active attack values before replacement, after the swap and after reload with each weapon equipped alone.",
+    "evidence": "Existing coverage in WeaponSetPoe2Tests.A_weapon_put_in_set_two_changes_only_its_hand_record_while_set_one_is_active. Existing coverage in JewelStatsPoe2Tests.Extra_damage_tracks_the_socket_contents_and_the_weapon_roll.",
+    "task": "Replace the inactive weapon with one of the same type hash. Vary only local rolls in one case and only socket contents in another. Swap sets and reload.",
+    "verify": "Compare attack values and damage components with each weapon equipped alone. Replacing the inactive copy must leave current damage unchanged. After the swap and reload only the active rolls and sockets contribute.",
     "files": [
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Passives.cs",
-      "tests/GameServer.Core.Tests/WeaponSetPoe2Tests.cs"
+      "tests/GameServer.Core.Tests/WeaponSetPoe2Tests.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Jewels.cs",
+      "tests/GameServer.Core.Tests/JewelStatsPoe2Tests.cs"
     ],
     "test": "WeaponSetPoe2Tests",
     "suite": "Core",
     "needs": [
-      "BUILD-01"
+      "BUILD-01",
+      "ITEM-10"
     ],
     "done": false,
     "proof": ""
@@ -1648,28 +1651,6 @@
     "proof": ""
   },
   {
-    "id": "BUILD-20",
-    "title": "Refresh socket bonuses between identical weapon bases",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Existing coverage in JewelStatsPoe2Tests.Extra_damage_tracks_the_socket_contents_and_the_weapon_roll.",
-    "task": "Swap between matching weapon bases with different socket contents while keeping the local weapon rolls equal.",
-    "verify": "Compare damage components with each isolated weapon and repeat after reload. Bonuses must follow the active sockets.",
-    "files": [
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Jewels.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
-      "tests/GameServer.Core.Tests/JewelStatsPoe2Tests.cs"
-    ],
-    "test": "JewelStatsPoe2Tests",
-    "suite": "Core",
-    "needs": [
-      "BUILD-16",
-      "ITEM-10"
-    ],
-    "done": false,
-    "proof": ""
-  },
-  {
     "id": "BUILD-21",
     "title": "Check temporary sword levels at a missing gem level",
     "priority": "P1",
@@ -1693,41 +1674,21 @@
   },
   {
     "id": "BUILD-22",
-    "title": "Move a support between skills with different costs",
+    "title": "Transfer a support to eligible and incompatible skills",
     "priority": "P1",
     "kind": "Regression",
-    "evidence": "Existing coverage in GemSupportsPoe2Tests.Saved_supports_come_back_in_their_sockets_and_the_record.",
-    "task": "Transfer a support from one eligible skill to another and reopen the character with both skills bound.",
-    "verify": "Check both mana costs, support lists and saved sockets. The modifier must leave the first skill and appear once on the second.",
+    "evidence": "Existing coverage in GemSupportsPoe2Tests.Saved_supports_come_back_in_their_sockets_and_the_record. Existing coverage in SupportsPoe2Tests.The_type_expressions_decide_what_a_support_supports.",
+    "task": "Move a support between bound skills with different costs. Repeat from the initial state with an incompatible destination and return the held gem to its original socket. Reopen both saves.",
+    "verify": "Track the cursor, support lists, mana costs and saved sockets. On success the modifier moves exactly once. On rejection the target never gains a link or bonus and returning the gem restores the original costs.",
     "files": [
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
       "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
-      "tests/GameServer.Core.Tests/GemSupportsPoe2Tests.cs"
+      "tests/GameServer.Core.Tests/GemSupportsPoe2Tests.cs",
+      "tests/GameServer.Core.Tests/SupportsPoe2Tests.cs"
     ],
     "test": "GemSupportsPoe2Tests",
     "suite": "Core",
     "needs": [],
-    "done": false,
-    "proof": ""
-  },
-  {
-    "id": "BUILD-23",
-    "title": "Check a failed support transfer to an incompatible skill",
-    "priority": "P1",
-    "kind": "Regression",
-    "evidence": "Existing coverage in SupportsPoe2Tests.The_type_expressions_decide_what_a_support_supports.",
-    "task": "Attempt to move a supported modifier to an ineligible target, then put the held support back into its original socket.",
-    "verify": "Track the gem through the cursor and both sockets. The rejected target must never acquire its modifier or a saved link.",
-    "files": [
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Supports.cs",
-      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Gems.cs",
-      "tests/GameServer.Core.Tests/SupportsPoe2Tests.cs"
-    ],
-    "test": "SupportsPoe2Tests",
-    "suite": "Core",
-    "needs": [
-      "BUILD-22"
-    ],
     "done": false,
     "proof": ""
   },
