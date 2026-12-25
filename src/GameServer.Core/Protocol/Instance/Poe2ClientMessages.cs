@@ -148,6 +148,8 @@ public static class Poe2ClientMessages
         new(0x20b, "Shop0x20b", "u8 route, u32", Handling.Ignored),
         new(0x20d, "Shop0x20d", "u8 route, u32", Handling.Ignored),
         new(0x211, "Shop0x211", "u8 route, u32", Handling.Ignored),
+        new(InstanceAsyncTradePoe2.HistoryRequestId, "SalesHistoryRequest", "u8 route", Handling.Handled),
+        new(InstanceAsyncTradePoe2.WithdrawEarningsId, "WithdrawEarnings", "u8 route, u32 currency, u32 amount, u8, u8", Handling.Ignored),
         new(SprintWithMoveSettingId, "SprintContinuesWithMoveSetting", "u8 route, u8 on", Handling.Recorded),
         new(CrossplaySettingId, "CrossplaySetting", "u8 route, u8 allowed", Handling.Ignored),
         new(ClientErrorId, "ClientErrorReport", "u8 route, u16 n, n ASCII bytes", Handling.Handled),
@@ -186,9 +188,10 @@ public static class Poe2ClientMessages
             FriendAnswerId => FriendAnswerLength(data),
             0x20b or 0x20d or 0x211 => 7,
             SprintWithMoveSettingId or CrossplaySettingId or CheckpointTravelId => 4,
+            InstanceAsyncTradePoe2.WithdrawEarningsId => InstanceAsyncTradePoe2.WithdrawEarningsLength,
             ClientErrorId or LeavingId or ShopEventsId => data.Length < 5 ? More : 5 + BinaryPrimitives.ReadUInt16BigEndian(data[3..]),
             CommandId => CommandLength(data),
-            _ => 3,   // PointPackagesId, CheckpointListRequestId, DropHeldId, TownPortal: route only
+            _ => 3,   // PointPackagesId, the Sales History request, CheckpointListRequestId, DropHeldId, TownPortal: route only
         };
     }
 

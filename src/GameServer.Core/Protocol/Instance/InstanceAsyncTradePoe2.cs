@@ -44,6 +44,29 @@ public static class InstanceAsyncTradePoe2
     /// </summary>
     public const ushort SoldItemsId = 0x2e1;
 
+    /// <summary>C→S 0x2e0 (1.0 wire 0x301): u8 route only. Seen live once (client 1.0.0c, 2026-12-25), while the Merchant
+    /// panel's Earnings tab and then its Sales History were clicked. What makes the client send it is not decoded; it is answered with the history
+    /// (<see cref="SoldItemsId"/>, not new), which replaces the client's list with the same one.</summary>
+    public const ushort HistoryRequestId = 0x2e0;
+
+    /// <summary>
+    /// S→C 0x2e2, not sent by the server (1.0 wire 0x303; build 27491293: reader 0x14216c480, stash manager case 0x1424d4bcc): the Earnings
+    /// balances. u8 route, compact uint n, n × (u32 BE currency HASH32, u32 BE amount). It replaces the whole list
+    /// (stash manager +0x4118), from which the client lays out the Earnings tab's items and pages by itself: the tab
+    /// is no server inventory.
+    /// </summary>
+    public const ushort EarningsId = 0x2e2;
+
+    /// <summary>
+    /// C→S 0x2e4 (1.0 wire 0x305; build 27491293: writer 0x142164c90, built by 0x140e506f0): a currency taken out of the
+    /// Earnings tab. u8 route, u32 BE currency HASH32, u32 BE amount, u8, u8 (a u16's low and high byte, probably the
+    /// target cell). Read from the writer only, not captured live. The server keeps no balance there and moves nothing.
+    /// </summary>
+    public const ushort WithdrawEarningsId = 0x2e4;
+
+    /// <summary>0x2e4's length.</summary>
+    public const int WithdrawEarningsLength = 13;
+
     /// <summary>The note's prefixes the client writes and reads (strings 0x1430ab270 "~b/o", 0x1430ab260 "~price").</summary>
     public const string BuyoutPrefix = "~b/o", PricePrefix = "~price";
 
@@ -156,6 +179,10 @@ public static class InstanceAsyncTradePoe2
         byte x = r.U8(), y = r.U8();
         return new(flag, item, note, tab, x, y);
     }
+
+    /// <summary>Whether <paramref name="m"/> is a C→S 0x2e0.</summary>
+    public static bool IsHistoryRequest(ReadOnlySpan<byte> m) =>
+        m.Length == 3 && BinaryPrimitives.ReadUInt16BigEndian(m) == HistoryRequestId;
 
     /// <summary>One sold item as 0x2e1 tells it: when (sent as the record's raw u64), the price's currency HASH32 and amount,
     /// and the item as it was listed.</summary>

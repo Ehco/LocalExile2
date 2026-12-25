@@ -64,6 +64,8 @@ public sealed partial class InstanceSessionPoe2
         }
         // The held item dropped (0x2b) or destroyed (/destroy, 0x17): InstanceSessionPoe2.Drop.cs.
         if (HandleDrop(message, now) is { } dropped) return dropped;
+        // The Merchant panel's request (TRADE-08); its Earnings withdrawal (0x2e4) moves nothing: no balance is kept there.
+        if (InWorld && InstanceAsyncTradePoe2.IsHistoryRequest(message)) return [SalesHistory()];
         // The others this wave frames (chat channel joins, the input mode, target lock, the tutorial panel, settings, the
         // shop's packages and its event log, friend answers, the other chat commands, the leave report) need nothing from
         // a single-player server.

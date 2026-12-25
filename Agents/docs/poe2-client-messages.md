@@ -382,8 +382,8 @@ code ID because its wire ID already means something else on the older client.
 | `0x2d6` | `0x2d6` | - | writer: `2 1 1` | `0x140e10e70` (+2) |  | Not handled (catalogued, not seen live) |
 | `0x2d7` | `0x2d7` | - | writer: `2 1` | `0x140fcd750` |  | Not handled (catalogued, not seen live) |
 | `0x2da` | `0x2da` | - | writer: `2 1 1` | `0x1408f4c70` |  | Not handled (catalogued, not seen live) |
-| `0x2e0` | `0x2e0` | - | writer: `2 1` | `0x140c88eb0` |  | Not handled (catalogued, not seen live) |
-| `0x2e4` | `0x2e4` | - | writer: `2 1 4 4 1 1` | `0x140ce7570` |  | Not handled (catalogued, not seen live) |
+| `0x2e0` | `0x2e0` | SalesHistoryRequest | u8 route | `0x140c88eb0` | 1 | Answered with the Sales History, S→C `0x2e1` (TRADE-08; 1.0 wire `0x301`, seen once while the Earnings tab and the Sales History were clicked, its trigger not decoded) |
+| `0x2e4` | `0x2e4` | WithdrawEarnings | u8 route, u32 currency HASH32, u32 amount, u8, u8 | `0x140ce7570`, 1.0 `0x140e506f0` |  | Ignored (TRADE-08; 1.0 wire `0x305`, from the writer, not captured live; the server keeps no Earnings balance) |
 | `0x2e6` | `0x2e6` | InputToggle | u8 route, u8 on (input state +0x420) | `0x140172ab9` | 16 | Handled (the dodge roll's key: sent before the roll's `0x1a5` and after its `0x1ac`; its release ends the sprint's hold, `InstanceSessionPoe2.Sprint.cs`) |
 | `0x2e8` | `0x2e8` | SprintContinuesWithMove | u8 route, u8 on (option "sprint_continues_with_move_input") | `0x141016430` (+1) | 143 | Recorded (wave 87: a released dodge key keeps a sprint while walking) |
 | `0x2e9` | `0x2e9` | - | writer: `2 1 4 2` | `0x140c3cbb0` (+1) |  | Not handled (catalogued, not seen live) |
@@ -590,6 +590,12 @@ league; u16 BE length + the sold item), u8 new. New = 1 fires the stash manager'
 `0x140fefeb0`: sound FourCurrencyExchangeCompleteOrder, ClientStrings2 AsyncTradeSoldItemNotification per record) and
 appends to a loaded Sales History; 0 replaces the Sales History. The server sends 1 for each local sale and 0 with
 `/merchant` (PORTING-POE2.md, wave 109).
+
+`0x2e2` (1.0 wire `0x303`; build 27491293: stash manager case `0x1424d4bcc`, reader `0x14216c480`; TRADE-08): the
+Earnings balances. u8 route, compact uint n, n × (u32 BE currency HASH32, u32 BE amount). It replaces the list at stash
+manager `+0x4118`; the client lays the stacks out on its own 12 × 12 pages. `0x2e3` (1.0 wire `0x304`; case
+`0x1424d4bf6`, reader `0x14215e3a0`): u8 route, u8 flag stored at `+0x40fa`, meaning not proven. The server sends neither
+([poe2-merchant.md](poe2-merchant.md)).
 
 The Currency Exchange (wave 109, decoded statically, not built): wire ids on build 26744644 (code ids are 3 lower).
 C→S `0x33b` request orders (route only), `0x343` market query (u32 lower hash, u32 higher hash), `0x344` item market
