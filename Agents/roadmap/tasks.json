@@ -1986,6 +1986,385 @@
     "proof": ""
   },
   {
+    "id": "BOSS-31",
+    "title": "Trace placement priority when several bosses compete for one vacated spot",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossesAct1Poe2Tests.A_boss_without_a_spot_takes_a_killed_ones_and_the_others_keep_theirs.",
+    "task": "Queue two unplaced varieties behind one defeated boss with a marker. Reverse variety order and compare both results with all markers present.",
+    "verify": "Identify which waiting variety takes the marker, what happens to the other and whether the assigned placement ID remains usable on a repeat visit.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct1Poe2Tests.cs"
+    ],
+    "test": "BossesAct1Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-32",
+    "title": "Avoid reserving room markers for preplaced boss forms",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesAct1Poe2Tests.A_boss_the_level_places_is_not_added_and_uses_no_spot.",
+    "task": "Include a preplaced boss with a scripted second form and a separate boss requiring a room marker.",
+    "verify": "Check that the initial form appears once, its successor stays dormant and the separate boss can still claim its marker.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct1Poe2Tests.cs"
+    ],
+    "test": "BossesAct1Poe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-31"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-33",
+    "title": "Suppress duplicate introduction effects on repeated arena entry",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesAct1Poe2Tests.Count_Geonor_starts_his_fight_with_BossBases_starting_effect_which_plays_his_intro_line.",
+    "task": "Walk out and back during an ongoing introduction without resetting the encounter, then start a genuinely fresh attempt.",
+    "verify": "Count the starting effect per attempt. Confirm repeated proximity alone does not restart the opening action.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossBasicActions.cs",
+      "tests/GameServer.Core.Tests/BossesAct1Poe2Tests.cs"
+    ],
+    "test": "BossesAct1Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-34",
+    "title": "Trace the Devourer’s burrow when the player moves before contact",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossBodyMovesPoe2Tests.The_Devourer_teleports_under_the_player_at_its_first_contact_naming_no_target_object.",
+    "task": "Start the burrow on a stationary player and move across the arena before the first contact.",
+    "verify": "Compare the emergence cell with the player positions at cast and contact. Record the attack centre independently of the movement endpoint.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossBodyMoves.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossBodyMovesPoe2Tests.cs"
+    ],
+    "test": "BossBodyMovesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-35",
+    "title": "Check a retreat teleport against an enclosed arena edge",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossBodyMovesPoe2Tests.The_King_in_the_Mists_teleports_away_by_the_skills_additional_distance.",
+    "task": "Place the King in the Mists near a blocked boundary with the intended retreat point beyond it.",
+    "verify": "Report the accepted destination and separation from the player. Compare with the same retreat on open ground and with no legal destination.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossBodyMoves.cs",
+      "tests/GameServer.Core.Tests/BossBodyMovesPoe2Tests.cs"
+    ],
+    "test": "BossBodyMovesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-36",
+    "title": "Keep a vine cascade aligned while the caster turns",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_vine_cascade_is_a_line_ahead_of_the_Brambleghast_a_fifth_of_its_length_a_wave.",
+    "task": "Trigger the Brambleghast cascade and turn the boss after the first wave. Compare the remaining points with a stationary control.",
+    "verify": "Determine whether origin and direction are captured once or refreshed per wave. Match damage locations to emitted points.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/GeometryTriggerPoe2.cs",
+      "tests/GameServer.Core.Tests/Act1BossDeliveryPoe2Tests.cs"
+    ],
+    "test": "Act1BossDeliveryPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-37",
+    "title": "Trace a volatile tree destroyed before its emergence clip ends",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_Brambleghasts_volatile_trees_grow_from_a_server_spawner_and_stand_up_when_its_clip_ends.",
+    "task": "Destroy the spawner during the growth animation and compare with destroying it after the tree becomes active.",
+    "verify": "Record spawner and tree lifetimes separately. Identify whether pending activation belongs to the spawner or an independent actor.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Emerge.cs",
+      "tests/GameServer.Core.Tests/Act1BossDeliveryPoe2Tests.cs"
+    ],
+    "test": "Act1BossDeliveryPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-38",
+    "title": "Exhaust the Rust King’s dormant soldiers midway through a summon",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.The_Rust_King_raises_a_soldier_at_each_contact_of_his_summon_on_a_ring_round_him.",
+    "task": "Provide fewer available soldiers than contact events and let the summon finish, then advance to the next move.",
+    "verify": "Each dormant actor may wake once. Check that excess contacts do not duplicate soldiers and the boss can select another move.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/Act1BossDeliveryPoe2Tests.cs"
+    ],
+    "test": "Act1BossDeliveryPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-39",
+    "title": "Check Candlemass barrage ownership across overlapping flights",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: Act1BossDeliveryPoe2Tests.Candlemass_fires_four_candles_at_each_contact_of_his_barrage_and_they_hit_where_they_land.",
+    "task": "Delay the first group’s impacts beyond the next release and move the player between groups.",
+    "verify": "Associate each landing with its original projectile group and location. Verify one arrival per emitted candle.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.BossDaemons.cs",
+      "tests/GameServer.Core.Tests/Act1BossDeliveryPoe2Tests.cs"
+    ],
+    "test": "Act1BossDeliveryPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-40",
+    "title": "Match triggered waves to irregular animation contacts",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: GeometryTriggerPoe2Tests.Mode_two_spreads_the_waves_over_the_duration_and_mode_three_takes_one_per_contact.",
+    "task": "Use the same duration with unevenly spaced contacts for the time-driven and contact-driven trigger modes.",
+    "verify": "Compare expected wave timestamps and emitted counts. Contact-driven waves must follow contacts even when several fall inside one tick.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/GeometryTriggerPoe2.cs",
+      "tests/GameServer.Core.Tests/GeometryTriggerPoe2Tests.cs"
+    ],
+    "test": "GeometryTriggerPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-41",
+    "title": "Isolate a supported trigger beside an undecoded row",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: GeometryTriggerPoe2Tests.Rows_with_what_is_not_decoded_are_not_placed.",
+    "task": "Place one supported and one unsupported generator in a synthetic skill table. Swap their order and request both.",
+    "verify": "The known generator must retain its own positions. The unknown one must not borrow the preceding row’s placement.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/GeometryTriggerPoe2.cs",
+      "tests/GameServer.Core.Tests/GeometryTriggerPoe2Tests.cs"
+    ],
+    "test": "GeometryTriggerPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-42",
+    "title": "Separate cooldown state for campaign copies of a boss",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.CampaignCopiesShareTheScript.",
+    "task": "Start two actors using the same registered script and consume a long cooldown on one.",
+    "verify": "Compare the other actor’s available move set with an isolated control. A shared definition cannot share per-fight cooldown state.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct2And3Poe2Tests.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-43",
+    "title": "Trace a locked move already in progress at phase change",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.PhaseLocksReplaceMoves.",
+    "task": "Cross a single phase boundary after a soon-to-be-locked move starts but before its contact.",
+    "verify": "Record the pending contact and next selection separately. Establish whether the active move finishes while subsequent uses are forbidden.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct2And3Poe2Tests.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-44",
+    "title": "Track Doryani’s target identity at the mech handoff",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.KetzuliIsUntargetableInHisIntermissionsAndDoryaniHandsOverToTheMech.",
+    "task": "Keep a single-target action pending across the handoff and issue another against the old actor afterwards.",
+    "verify": "Record which actor receives each hit, when the old actor stops accepting new actions and how many health bars remain.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Bosses.cs",
+      "tests/GameServer.Core.Tests/BossesAct2And3Poe2Tests.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-45",
+    "title": "Preserve summon identity across indirect monster references",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesAct2And3Poe2Tests.SummonsResolveThroughSummonedSpecificMonsters.",
+    "task": "Construct two summon skills with different indirect references but overlapping display names. Reverse the input rows.",
+    "verify": "Each skill must resolve its own variety and count. Check a missing reference cannot silently substitute the other summon.",
+    "files": [
+      "src/GameServer.Core/World/Poe2Bosses.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesAct2And3.cs",
+      "tests/GameServer.Core.Tests/BossesAct2And3Poe2Tests.cs"
+    ],
+    "test": "BossesAct2And3Poe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-46",
+    "title": "Distinguish boss event lines from move-specific lines",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossesLatePoe2Tests.Lines_follow_their_move_and_the_fight_s_events.",
+    "task": "Give a synthetic late boss an intro, death and two move lines with a long common name prefix. Reorder the line groups.",
+    "verify": "Map each line to its event and skill. Identify ambiguity and confirm unrelated move names do not acquire the death line.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "tests/GameServer.Core.Tests/BossesLatePoe2Tests.cs"
+    ],
+    "test": "BossesLatePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-47",
+    "title": "Classify a late boss move with a missing gameplay event",
+    "priority": "P2",
+    "kind": "Investigation",
+    "evidence": "Baseline test: BossesLatePoe2Tests.Moves_take_their_kind_timing_range_and_adds_from_the_data.",
+    "task": "Remove contact events from an otherwise complete action clip while retaining a duration and animation key.",
+    "verify": "Report the selected telegraph, busy time and eligibility. Compare with a move lacking an animation key entirely.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "tests/GameServer.Core.Tests/BossesLatePoe2Tests.cs"
+    ],
+    "test": "BossesLatePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-48",
+    "title": "Count triggered damage once when the payload has no action",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesLateScriptsPoe2Tests.An_action_deals_the_hit_it_triggers.",
+    "task": "Register an action with a nonselectable damage payload and run enough decisions to pass its cooldown twice.",
+    "verify": "Count selected actions and damage events. The payload must never enter the move rotation independently.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesLate.cs",
+      "tests/GameServer.Core.Tests/BossesLateScriptsPoe2Tests.cs"
+    ],
+    "test": "BossesLateScriptsPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "BOSS-47"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-49",
+    "title": "Keep map-specific boss scaling out of campaign copies",
+    "priority": "P2",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesLatePoe2Tests.Map_boss_scaling_is_zero_unless_set.",
+    "task": "Apply a nonzero map scaling value to one plan and build a campaign plan with the same boss and monster level.",
+    "verify": "Compare campaign life and hit range with an unmodified control. Check repeated map construction does not compound the multiplier.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "tests/GameServer.Core.Tests/BossesLatePoe2Tests.cs"
+    ],
+    "test": "BossesLatePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "BOSS-50",
+    "title": "Register a formerly trigger-only boss once it gains a selectable action",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Baseline test: BossesLateScriptsPoe2Tests.Registration_leaves_other_agents_bosses_alone.",
+    "task": "Load a catalogue entry containing only triggered payloads. Add a selectable action to that entry and register the corrected catalogue on the same registry.",
+    "verify": "The first pass must leave room for fallback, the corrected pass must register exactly one script and another pass must preserve the registered instance.",
+    "files": [
+      "src/GameServer.Core/World/Poe2BossesLate.cs",
+      "src/GameServer.Core/Protocol/Instance/Bosses/BossesLate.cs",
+      "tests/GameServer.Core.Tests/BossesLateScriptsPoe2Tests.cs"
+    ],
+    "test": "BossesLateScriptsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "TRADE-01",
     "title": "Quote skill gems by their level and quality",
     "priority": "P1",
