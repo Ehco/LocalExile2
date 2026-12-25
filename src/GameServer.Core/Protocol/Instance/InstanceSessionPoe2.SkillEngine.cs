@@ -23,6 +23,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var registry = new SkillRegistryPoe2();
         RegisterSpellSkills(registry);
+        RegisterMinionSkills(registry);
         RegisterAttackSkills(registry);
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
@@ -31,6 +32,7 @@ public sealed partial class InstanceSessionPoe2
     }
 
     static partial void RegisterSpellSkills(SkillRegistryPoe2 registry);    // K1
+    static partial void RegisterMinionSkills(SkillRegistryPoe2 registry);   // Unearth
     static partial void RegisterAttackSkills(SkillRegistryPoe2 registry);   // K2
     static partial void RegisterSpiritSkills(SkillRegistryPoe2 registry);   // K3
     static partial void RegisterSupportSkills(SkillRegistryPoe2 registry);  // K4

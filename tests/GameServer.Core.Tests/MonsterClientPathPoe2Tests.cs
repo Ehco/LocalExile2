@@ -125,4 +125,32 @@ public class MonsterClientPathPoe2Tests
         // Terrain +0x138: the largest body + 1 (this monster's 6 + 1 over the player's 4 + 1).
         Assert.Equal(7, area.LargestBody);
     }
+
+    [Fact]
+    public void A_monster_killed_on_its_walk_stays_where_it_fell_and_searches_no_more_paths()
+    {
+        // 30 chaos damage a second kill it about half a second after the cast, half-way through its walk.
+        var contagion = SpellsPoe2Tests.SpellGem("ContagionPlayer", ["Spell", "Area", "Duration", "DamageOverTime", "Chaos"], 1000,
+            [new("ContagionPlayer", [], new() { ["base_skill_effect_duration"] = 5000, ["active_skill_base_area_of_effect_radius"] = 17 },
+                new() { ["base_chaos_damage_to_deal_per_minute"] = 30 * 60 })]);
+        var session = SpellsPoe2Tests.InWorld(contagion, 15, (220, 200));
+        int searches = 0;
+        var walk = session.MonsterWalkOf(0);
+        walk.ClientPath = (_, from, aim) => { searches++; return [from, aim]; };
+        walk.Speed = 5;
+        walk.Go((240, 200), 0);
+        session.Handle(Convert.FromHexString("01A500" + InstanceGemsPoe2.FirstGemSkillId.ToString("X8") + "0400FF08"
+            + session.MonsterId(0).ToString("X8") + 220.ToString("X8") + 200.ToString("X8")), 0);
+        double t = 0;
+        while (session.MonsterLife(0) > 0 && t < 5) session.Tick(t += 0.033);
+        Assert.Equal(0, session.MonsterLife(0));
+        var fell = session.MonsterCell(0, t);
+        Assert.InRange(fell.X, 221, 239);
+
+        // Two minutes later (a raise asks for every corpse's cell): the walk's 0.25 s re-paths were all made up then, and
+        // the corpse's cell was hundreds of cells on.
+        int before = searches;
+        Assert.Equal(fell, session.MonsterCell(0, t + 120));
+        Assert.Equal(before, searches);
+    }
 }

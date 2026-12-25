@@ -55,7 +55,7 @@ public class SkillEnginePoe2TestsRoutes
     [InlineData("RenamedNovaPlayer", SkillRoutePoe2.Behaviour, "IceNovaPlayer")]
     [InlineData("MadeUpSpellPlayer", SkillRoutePoe2.GeneralSpell, "Nova")]
     [InlineData("MadeUpChannelPlayer", SkillRoutePoe2.GeneralChannel, "Channel")]
-    [InlineData("UnearthPlayer", SkillRoutePoe2.Minion, null)]
+    [InlineData("UnearthPlayer", SkillRoutePoe2.Behaviour, "UnearthPlayer")]
     [InlineData("MadeUpTotemPlayer", SkillRoutePoe2.Minion, null)]
     [InlineData("MadeUpStrikePlayer", SkillRoutePoe2.Attack, "Strike")]
     [InlineData("MadeUpBuffPlayer", SkillRoutePoe2.WeaponSwing, null)]

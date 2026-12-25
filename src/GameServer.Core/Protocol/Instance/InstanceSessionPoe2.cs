@@ -888,6 +888,10 @@ public sealed partial class InstanceSessionPoe2
         damage = BossAdjustDamage(i, damage, now);
         int overkill = damage - _monsterLife[i];
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
+        // Its walk ends where it fell. A walk left running goes on by the client's path (MonsterWalk.ClientPath): the next to
+        // ask for the corpse's cell (Unearth's raise asks for every corpse's) made up all its re-paths since the death, four a
+        // second, and got a cell far from the body (live 2026-12-25: casts held up the frames for up to 1.9 s).
+        if (_monsterLife[i] == 0 && _monsterStates[i].Walk.Walking) _monsterStates[i].Walk.Stop(now);
         measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
             maximum = _monsters[i].Object.Life, input, afterShock, afterModifiers, afterBoss = damage, owner = _hitBy is null ? (uint?)null : PlayerId,
             elements_used_by_adjust_hit = (mitigated ? Poe2SkillKinds.Element.None : _hitSourceSet ? _hitElements : _playerHitElements).ToString() });
