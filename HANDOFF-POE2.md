@@ -48,6 +48,7 @@ Environment variables of the Gateway. The defaults are the merged code's.
 | `Game_POE2_MONSTER_SKILLS` | off | `1` gives regular monsters their whole skill set and the skill AI | 96 |
 | `Game_POE2_MONSTER_DEATH_ACTIONS` | off | `1` also sends a dead monster's `0x1c8` with its death skill | 96 |
 | `Game_POE2_QUEST_TRAVEL` | off | `1` lets the Hooded One's "Travel East" travel to G2_1 (served only with `Game_POE2_LATER_ACTS=1`) | 97 |
+| `Game_POE2_MODS` | `mods` | the folder the server mods are loaded from, `0` for none | Agents/docs/modding.md |
 | `Game_POE2_MERCHANT_SALES` | on | `0` turns off the local buyer of the Merchant's tabs (listed items sell at their price on the next area entry; `/merchant sell` sells at once either way); listing works regardless | 109 |
 | `Game_POE2_BARKS` | on | `0` turns off the server's NPC barks (S→C `0x1f2`: the Tree of Souls' Hooded One calls for help when the player comes within 50 cells; S→C `0x2e5`: a vendor's line after a sale and a buyback; Agents/docs/poe2-npcs.md "Barks") | barks |
 | `Game_POE2_MONSTER_MODS` | off | `1` rolls the allied auras, grounds on death and trails, and sends the magic / rare glow and a rare's size | 98 |

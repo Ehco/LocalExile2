@@ -28,6 +28,10 @@ dotnet test GameServer.slnx -c Release --no-build
 
 **Upgrading?** Back up saves and keep your working data. For PoE2 1.0.1, set `$env:Game_POE2_BUILD = '1.0.1'` for the exporter, tests and both servers. [Generate and verify a separate dataset](Agents/docs/poe2-1.0.md#generate-a-private-trial-dataset) from a matching installation to pick up the new attack timing and animation data. Keep private data out of Git and bind local servers to loopback. The [0.5.5 archive](https://github.com/Ehco/LocalExile2/releases/tag/v0.5.5) remains available for older installations.
 
+## Server mods
+
+Put a mod in `mods/<Name>/<Name>.dll` under the Gateway's working folder. It loads within a few seconds, also while you play. Type `/mods` in game to list what loaded. A mod is C# code with the server's own rights, so install only what you trust. [Write your own](Agents/docs/modding.md), starting from [the sample](samples/HelloMod/HelloMod.cs).
+
 ## Pick up a task
 
 1. Open the [tracker](https://ehco.github.io/LocalExile2/) and choose an available task. Each entry includes evidence, source files and acceptance checks.
