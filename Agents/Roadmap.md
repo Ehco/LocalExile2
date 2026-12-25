@@ -117,6 +117,26 @@ Select an ID for the evidence, work, acceptance criteria, files and focused test
 | [COMBAT-07](https://ehco.github.io/LocalExile2/#COMBAT-07) | P1 | Investigation | Measure walking speed during mobile attacks | — |
 | [COMBAT-08](https://ehco.github.io/LocalExile2/#COMBAT-08) | P2 | Implementation | Resolve conditional dodge roll distance | — |
 | [COMBAT-09](https://ehco.github.io/LocalExile2/#COMBAT-09) | P1 | Implementation | Preserve charge credit when an attack misses | — |
+| [COMBAT-10](https://ehco.github.io/LocalExile2/#COMBAT-10) | P1 | Regression | Compare life recovery across uneven ticks | — |
+| [COMBAT-11](https://ehco.github.io/LocalExile2/#COMBAT-11) | P1 | Investigation | Check a well refill during flask recovery | COMBAT-10 |
+| [COMBAT-12](https://ehco.github.io/LocalExile2/#COMBAT-12) | P1 | Regression | Check charm reactivation at the expiry boundary | — |
+| [COMBAT-13](https://ehco.github.io/LocalExile2/#COMBAT-13) | P1 | Regression | Measure resistance after a charm wears off | COMBAT-12 |
+| [COMBAT-14](https://ehco.github.io/LocalExile2/#COMBAT-14) | P1 | Regression | Release movement while stunned | — |
+| [COMBAT-15](https://ehco.github.io/LocalExile2/#COMBAT-15) | P1 | Investigation | Trace a parry cancelled before its end event | — |
+| [COMBAT-16](https://ehco.github.io/LocalExile2/#COMBAT-16) | P1 | Regression | Separate buildup messages for simultaneous targets | — |
+| [COMBAT-17](https://ehco.github.io/LocalExile2/#COMBAT-17) | P1 | Regression | Expire overlapping ground effects independently | — |
+| [COMBAT-18](https://ehco.github.io/LocalExile2/#COMBAT-18) | P1 | Investigation | Measure damage while crossing a ground boundary | — |
+| [COMBAT-19](https://ehco.github.io/LocalExile2/#COMBAT-19) | P1 | Regression | Release sprint on the transition tick | — |
+| [COMBAT-20](https://ehco.github.io/LocalExile2/#COMBAT-20) | P1 | Regression | Replan a click after a steered roll near a wall | — |
+| [COMBAT-21](https://ehco.github.io/LocalExile2/#COMBAT-21) | P1 | Investigation | Recheck mana when a queued cast becomes ready | — |
+| [COMBAT-22](https://ehco.github.io/LocalExile2/#COMBAT-22) | P1 | Regression | Expire a queued use during a stun | — |
+| [COMBAT-23](https://ehco.github.io/LocalExile2/#COMBAT-23) | P1 | Regression | Release a redirected click on a multi-leg path | — |
+| [COMBAT-24](https://ehco.github.io/LocalExile2/#COMBAT-24) | P1 | Investigation | Check attack timing after removing the off hand | — |
+| [COMBAT-25](https://ehco.github.io/LocalExile2/#COMBAT-25) | P1 | Investigation | Bound poison spread when two bursts share a victim | — |
+| [COMBAT-26](https://ehco.github.io/LocalExile2/#COMBAT-26) | P1 | Investigation | Trace a gas cloud after its initial target dies | — |
+| [COMBAT-27](https://ehco.github.io/LocalExile2/#COMBAT-27) | P1 | Regression | Award one kill for a cull and a pending hit | — |
+| [COMBAT-28](https://ehco.github.io/LocalExile2/#COMBAT-28) | P1 | Regression | Cross several level thresholds in one kill | — |
+| [COMBAT-29](https://ehco.github.io/LocalExile2/#COMBAT-29) | P1 | Regression | Apply the map death penalty once per death | — |
 
 ### [Passives & ascendancy](https://ehco.github.io/LocalExile2/#BUILD)
 
