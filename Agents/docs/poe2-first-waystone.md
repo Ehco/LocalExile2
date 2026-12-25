@@ -21,7 +21,7 @@ The Ranger walked from the generated entrance at (222, 1126) toward Meltwax at (
 
 ## Graphical client run
 
-An isolated 1.0.1 client (Steam build 27643583) ran against this server with loopback listeners and disposable saves. The options were `Game_POE2_BUILD=1.0.1`, `Game_POE2_LATER_ACTS=1`, `Game_POE2_ENDGAME=1`, `Game_POE2_QUEST_OBJECTS=1`, `Game_POE2_BOSSES=1`, `Game_POE2_GEMS=1`, `Game_POE2_COMBAT_RULES=1`, `Game_POE2_PASSIVE_RULES=1`, `Game_POE2_PASSIVE_DAMAGE=1`, `Game_POE2_MONSTER_DAMAGE=10` and `Game_POE2_PACKS=0`. `Game_POE2_ENDGAME_OPEN` stayed unset.
+An isolated 1.0.1 client (Steam build 27643583) ran against this server with loopback listeners and disposable saves. It signed in with a local account in its standalone mode, so the Steam login was not part of this check. The options were `Game_POE2_BUILD=1.0.1`, `Game_POE2_LATER_ACTS=1`, `Game_POE2_ENDGAME=1`, `Game_POE2_QUEST_OBJECTS=1`, `Game_POE2_BOSSES=1`, `Game_POE2_GEMS=1`, `Game_POE2_COMBAT_RULES=1`, `Game_POE2_PASSIVE_RULES=1`, `Game_POE2_PASSIVE_DAMAGE=1`, `Game_POE2_MONSTER_DAMAGE=10` and `Game_POE2_PACKS=0`. `Game_POE2_ENDGAME_OPEN` stayed unset.
 
 The character was a prepared level 92 Witch with 91 connected passives, a level 20 Essence Drain and four tier 1 waystones. It started in the Nexus of Nightmare without any hub flag. It did not play the campaign to get there.
 
@@ -40,7 +40,7 @@ The character was a prepared level 92 Witch with 91 connected passives, a level 
 
 Manassa, the Serpent Queen had her full 475,252 life. The winning fight lasted about seven minutes, after one death and a resurrection at a checkpoint in the same map. Monster damage was reduced to 10% and the packs were left out, so this run says nothing about balance or a map with its regular packs.
 
-An earlier level 65 attempt on the same build used the packs and the default monster damage. `/atlas hub` was refused before Doryani's dialogue and worked after it. The character opened node 4. Portals went from 6 to 5 to 4 after a trip to the hub, and the character died before the objective.
+An earlier level 65 attempt on the same build used the packs and the default monster damage. `/atlas hub` was refused before Doryani's dialogue and worked after it. The character opened node 4. Portals went from 6 to 5 to 4 after a trip to the hub. That character died before completing node 4 and again in node 1.
 
 These gaps remain in the client:
 
