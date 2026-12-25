@@ -192,7 +192,7 @@ public sealed partial class InstanceSessionPoe2
             sent.Add(InstanceNpcsPoe2.Talk(_talkingTo, option));
             return sent;
         }
-        else if (talk.FinishesChat)
+        else if (talk.FinishesChat || TravelsToHub(talk))
         {
             sent.AddRange(FinishChat(talk, i));
             return sent;

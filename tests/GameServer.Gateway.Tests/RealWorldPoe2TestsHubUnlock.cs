@@ -98,7 +98,12 @@ public sealed partial class RealWorldPoe2TestsHubUnlock(ITestOutputHelper output
         Assert.DoesNotContain(saved, Poe2Endgame.Unlocked);
         talk.Handle(Convert.FromHexString("00A400"), 3);
         Assert.Contains("DoryaniGoToZigguratEndgameSeen", saved[^1]);
-        Assert.True(Travels(talk));
+
+        // His second option, "Travel to Utzaal", goes there itself.
+        talk.Handle(Convert.FromHexString("00A10001"), 4);
+        Assert.Equal(hub.Hash, talk.LeavingTo);
+        Assert.Contains("TravelledToEGZiggurat", saved[^1]);
+        Assert.True(Travels(Enter(nexus, saved[^1], [])));
 
         // Another connection, from the save alone.
         Assert.True(Travels(Enter(Poe2Areas.ById("G6_town")!, saved[^1], [])));

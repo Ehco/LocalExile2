@@ -64,6 +64,8 @@ public sealed partial class InstanceSessionPoe2
             (LeavingTo, LeavingAtWaypoint) = (_quests.Waypoints[bit].Hash, true);
             yield return InstanceProtocolPoe2.ChangeArea(_quests.Waypoints[bit].Hash);
         }
+        if (TravelsToHub(talk))
+            foreach (var m in ToHub()) yield return m;
         foreach (var m in DeliverBenchTools(talk)) yield return m;   // waves 102, 106: Renly takes the smithing tools back
     }
 

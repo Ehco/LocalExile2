@@ -12,18 +12,19 @@ public class EndgamePoe2TestsUnlock : IDisposable
     static readonly Poe2Areas.Area Hub = new("G_Endgame_Town", 6510, 65, [], Town: true, Act: 10);
     static readonly Poe2Areas.Area Nexus = new("G6_6_2", 0xcdd8, 64, ["G6_6_1", "G_Endgame_Town"], Act: 6);
     static readonly Poe2Areas.Area Town = new("G6_town", 0xa973, 64, ["G6_1"], Town: true, Act: 6);
-    const string Given = "DoryaniGoToZigguratEndgameSeen", Spoken = "A6BeastDoryaniSpokenTo", Visited = "Visited-G_Endgame_Town";
+    const string Given = "DoryaniGoToZigguratEndgameSeen", Spoken = "A6BeastDoryaniSpokenTo", Visited = "Visited-G_Endgame_Town", Travelled = "TravelledToEGZiggurat";
 
     // Every flag of The Edge of Oblivion's last steps, but the one that opens the hub.
     static readonly string[] Late = ["Visited-G6_6_2", "Act6BeastBossSeen", "Act6BeastKilledJustNow", "A6BeastMovedToBeach", "Beast_Killed", "InterludesComplete3"];
 
-    static readonly Poe2Quests Quests = new([.. Late, Given, Spoken, Visited, "TravelledToEGZiggurat", "Visited-G6_Town"], [],
+    static readonly Poe2Quests Quests = new([.. Late, Given, Spoken, Visited, Travelled, "Visited-G6_Town"], [],
         entered: new Dictionary<string, string[]> { ["G_Endgame_Town"] = [Visited], ["G6_6_2"] = ["Visited-G6_6_2"], ["G6_town"] = ["Visited-G6_Town"] },
         granted: new Dictionary<string, string[]> { ["G_Endgame_Town"] = [Given] });
 
     static readonly Poe2ServerObjects.ObjectType Doryani = new("Metadata/NPC/Four_Act6/DoryaniEndgameTransition",
         ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon"],
-        Talk: [new(0, "Quests", Excludes: [Spoken], Start: [Spoken], Finish: Spoken, Sets: [Given])], NpcRow: 1153);
+        Talk: [new(0, "Quests", Excludes: [Spoken], Start: [Spoken], Finish: Spoken, Sets: [Given]),
+            new(1, "Quests", Requires: [Spoken], Script: "globals.endgame_transition.TriggerInteraction( triggerer );", Sets: [Travelled])], NpcRow: 1153);
 
     static readonly byte[] HubPin = Convert.FromHexString("005B00196E0000100200"), Continue = Convert.FromHexString("00A400");
 
@@ -42,22 +43,22 @@ public class EndgamePoe2TestsUnlock : IDisposable
         (Poe2Endgame.Rules, Poe2Endgame.Enabled, Poe2Endgame.OpenToAll) = (null, false, false);
     }
 
-    static InstanceSessionPoe2 Session(Poe2Areas.Area area, IEnumerable<string> flags, List<string[]> saved)
+    static InstanceSessionPoe2 Session(Poe2Areas.Area area, IEnumerable<string> flags, List<string[]> saved, bool endgame = true)
     {
         var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, ClassRow: 6), walkSpeed: 10,
             serverObjects: area == Nexus ? [Poe2ServerObjects.Of(Doryani, 210, 200)] : [], questFlags: flags, quests: Quests, area: area,
-            onQuestFlags: f => saved.Add([.. f])) { EndgameOn = true, EndgameCharacter = "Exile", LaterActsTravel = true };
+            onQuestFlags: f => saved.Add([.. f])) { EndgameOn = endgame, EndgameCharacter = "Exile", LaterActsTravel = true };
         session.Handle(Convert.FromHexString("009A003533F5D53A64F181"), 0);
         return session;
     }
 
-    static void OpenTalk(InstanceSessionPoe2 session)
+    static IReadOnlyList<byte[]> OpenTalk(InstanceSessionPoe2 session, byte option = 0)
     {
         uint npc = session.ServerObjectId(0);
         session.Handle(Convert.FromHexString("01A5" + "00" + "2000C266" + "0400" + "FF" + "08" + npc.ToString("X8") + "000000D2" + "000000C8"), 0);
         session.Handle(InstanceCombatPoe2Tests.Release, 0);
         session.Tick(1);
-        session.Handle(Convert.FromHexString("00A10000"), 1);
+        return session.Handle([0, 0xA1, 0, option], 1);
     }
 
     static bool Leaves(InstanceSessionPoe2 session)
@@ -106,5 +107,40 @@ public class EndgamePoe2TestsUnlock : IDisposable
         Assert.True(Leaves(Session(Town, visit[^1], [])));
         Assert.True(Leaves(Session(Town, [Visited], [])));   // the visit is enough by itself
         Assert.False(Poe2Endgame.OpenToAll);
+    }
+
+    static bool Has(IEnumerable<byte[]> sent, byte[] message) => sent.Any(m => m.AsSpan().SequenceEqual(message));
+
+    [Fact]
+    public void Travel_to_Utzaal_closes_the_dialogue_and_goes_to_the_hub()
+    {
+        var saved = new List<string[]>();
+        var session = Session(Nexus, Late, saved);
+        OpenTalk(session);
+        session.Handle(Continue, 2);   // "A Chance to Rebuild" heard: the options again
+
+        var sent = session.Handle([0, 0xA1, 0, 1], 3);
+        Assert.True(Has(sent, InstanceNpcsPoe2.Talk(0)));
+        Assert.False(Has(sent, InstanceNpcsPoe2.Talk(session.ServerObjectId(0), 1)));   // it has no line to play
+        Assert.Equal(InstanceProtocolPoe2.ChangeArea(Hub.Hash), sent[^1]);
+        Assert.Equal(Hub.Hash, session.LeavingTo);
+        Assert.True(session.LeavingAtWaypoint);
+        Assert.Contains(Travelled, saved[^1]);
+
+        // Picked again while leaving: no second change area.
+        Assert.False(Has(session.Handle([0, 0xA1, 0, 1], 3), InstanceProtocolPoe2.ChangeArea(Hub.Hash)));
+
+        // After a reconnect the option is there again, with the flag it set.
+        Assert.True(Has(OpenTalk(Session(Nexus, saved[^1], []), 1), InstanceProtocolPoe2.ChangeArea(Hub.Hash)));
+    }
+
+    [Fact]
+    public void Travel_to_Utzaal_waits_for_the_talk_and_the_endgame()
+    {
+        foreach (var session in new[] { Session(Nexus, Late, []), Session(Nexus, [.. Late, Spoken], []), Session(Nexus, [.. Late, Spoken, Given], [], endgame: false) })
+        {
+            Assert.False(Has(OpenTalk(session, 1), InstanceProtocolPoe2.ChangeArea(Hub.Hash)));
+            Assert.Null(session.LeavingTo);
+        }
     }
 }
