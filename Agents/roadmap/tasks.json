@@ -1260,6 +1260,381 @@
     "proof": "HitMonster records the attack skill only after its hit roll succeeds, so a miss leaves the credit with the last skill that landed. CombatRulesPoe2TestsHitCredit covers a later poison kill, a stun seen after a miss, armour break credit, a later hit that lands and two monsters."
   },
   {
+    "id": "COMBAT-10",
+    "title": "Compare life recovery across uneven ticks",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in InstanceFlasksPoe2Tests.A_flask_use_spends_charges_and_recovers_life_over_its_time.",
+    "task": "Spend one flask charge cost and advance to the same end time in one tick, many ticks and a final partial tick.",
+    "verify": "Compare total healing and remaining charges. A second tick at the end time must add nothing.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Flasks.cs",
+      "tests/GameServer.Core.Tests/InstanceFlasksPoe2Tests.cs"
+    ],
+    "test": "InstanceFlasksPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-11",
+    "title": "Check a well refill during flask recovery",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in HealingWellPoe2Tests.A_click_on_the_well_fills_life_mana_and_the_flasks.",
+    "task": "Use the well halfway through a recovery, then take damage before the original end time.",
+    "verify": "Record life and active recovery before and after the hit. Separate delayed healing from a second well activation and document the cancellation rule.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Wells.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Flasks.cs",
+      "tests/GameServer.Core.Tests/HealingWellPoe2Tests.cs"
+    ],
+    "test": "HealingWellPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "COMBAT-10"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-12",
+    "title": "Check charm reactivation at the expiry boundary",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in FlaskRulesPoe2Tests.A_charm_triggers_on_its_ailment_once_while_its_effect_lasts.",
+    "task": "Trigger the same ailment just before, at and just after charm expiry with enough charges for two uses.",
+    "verify": "Count paid activations and buff intervals. A single trigger must never pay twice and the active interval must suppress a second debit.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FlaskRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.PlayerAilments.cs",
+      "tests/GameServer.Core.Tests/FlaskRulesPoe2Tests.cs"
+    ],
+    "test": "FlaskRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-13",
+    "title": "Measure resistance after a charm wears off",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in HitBuildupPoe2Tests.A_ruby_charm_fires_on_fire_damage_and_its_resistance_lowers_the_next_fire_hit.",
+    "task": "Replay equal fire hits before activation, during the buff and after expiry with no charges left.",
+    "verify": "Compare the last hit with an uncharmed control and check the resistance bonus disappears exactly once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.FlaskRules.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.PlayerAilments.cs",
+      "tests/GameServer.Core.Tests/HitBuildupPoe2Tests.cs"
+    ],
+    "test": "HitBuildupPoe2Tests",
+    "suite": "Core",
+    "needs": [
+      "COMBAT-12"
+    ],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-14",
+    "title": "Release movement while stunned",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in StunPoe2Tests.A_stun_holds_the_players_walk_and_the_held_direction_walks_on_after_it.",
+    "task": "Start a held walk, stun the player and release the direction during the stun. Compare with a held input.",
+    "verify": "The released input must not resume walking. Check final cells and movement messages after recovery.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stun.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClickMove.cs",
+      "tests/GameServer.Core.Tests/StunPoe2Tests.cs"
+    ],
+    "test": "StunPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-15",
+    "title": "Trace a parry cancelled before its end event",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in HeavyStunWindowPoe2Tests.A_parry_lifts_the_immunity_until_its_end_parry_event.",
+    "task": "Interrupt a parry with an allowed action before EndParry and compare heavy stun eligibility with a complete parry.",
+    "verify": "Locate the event closing the window. Test a hit on either side and report any immunity change that survives the action.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stun.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ActionQueue.cs",
+      "tests/GameServer.Core.Tests/HeavyStunWindowPoe2Tests.cs"
+    ],
+    "test": "HeavyStunWindowPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-16",
+    "title": "Separate buildup messages for simultaneous targets",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in HitBuildupPoe2Tests.With_the_stun_bar_a_hit_carries_its_heavy_stun_share_and_the_server_keeps_the_scaled_bar.",
+    "task": "Hit two monsters with different thresholds in one action and reverse their processing order.",
+    "verify": "Match each hit to its own bar and target. The encoded share for one monster must not depend on the other.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.StunBar.cs",
+      "tests/GameServer.Core.Tests/HitBuildupPoe2Tests.cs"
+    ],
+    "test": "HitBuildupPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-17",
+    "title": "Expire overlapping ground effects independently",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in GroundEffectsPoe2Tests.Grounds_of_one_kind_do_not_stack_and_a_key_keeps_its_limit.",
+    "task": "Start two equal grounds of one kind at different times and keep a target inside both until the second ends.",
+    "verify": "Compare damage with one continuous source. Check for a gap at first expiry, double damage and a surviving buff after final expiry.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.GroundEffects.cs",
+      "tests/GameServer.Core.Tests/GroundEffectsPoe2Tests.cs"
+    ],
+    "test": "GroundEffectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-18",
+    "title": "Measure damage while crossing a ground boundary",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in GroundEffectsPoe2Tests.A_monsters_ground_burns_the_player_in_it_with_its_buff_until_it_ends.",
+    "task": "Move through a damaging circle with the same path and elapsed time under coarse and fine ticks.",
+    "verify": "Record entry, exit, buff lifetime and health deltas. Quantify sampling differences before choosing a timing tolerance.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.GroundEffects.cs",
+      "tests/GameServer.Core.Tests/GroundEffectsPoe2Tests.cs"
+    ],
+    "test": "GroundEffectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-19",
+    "title": "Release sprint on the transition tick",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in SprintPoe2Tests.Holding_the_dodge_roll_while_walking_sprints_from_its_sprint_start_at_half_again_the_speed.",
+    "task": "Replay a held roll with release immediately before and after sprint starts, including a tick spanning the transition.",
+    "verify": "Check the speed after release, the number of sprint starts and the next walk without another press.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Sprint.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Dodge.cs",
+      "tests/GameServer.Core.Tests/SprintPoe2Tests.cs"
+    ],
+    "test": "SprintPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-20",
+    "title": "Replan a click after a steered roll near a wall",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in DodgeSteeringPoe2Tests.Turning_and_client_cell_reports_cannot_cross_a_thin_wall.",
+    "task": "Queue a destination around a thin wall, steer the roll away from its initial endpoint and finish the walk.",
+    "verify": "Trace the first post-roll leg from the actual landing cell. No leg may pass through the wall or snap back to the intended landing.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Dodge.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClickMove.cs",
+      "tests/GameServer.Core.Tests/DodgeSteeringPoe2Tests.cs"
+    ],
+    "test": "DodgeSteeringPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-21",
+    "title": "Recheck mana when a queued cast becomes ready",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in ActionQueuePoe2Tests.A_use_refused_for_its_cost_cuts_nothing.",
+    "task": "Drain mana after an affordable cast enters the queue and before it starts. Repeat with mana restored before release.",
+    "verify": "Record the cost check time, action start and mana delta. Distinguish reserved cost from a second debit or an unpaid cast.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ActionQueue.cs",
+      "tests/GameServer.Core.Tests/ActionQueuePoe2Tests.cs"
+    ],
+    "test": "ActionQueuePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-22",
+    "title": "Expire a queued use during a stun",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in ActionQueuePoe2Tests.A_press_that_would_wait_longer_than_the_queue_time_is_dropped.",
+    "task": "Queue a skill behind a short lock and extend the wait beyond the queue lifetime with a stun.",
+    "verify": "After recovery compare against a fresh press. The expired entry must not spend mana or emit a delayed action.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ActionQueue.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Stun.cs",
+      "tests/GameServer.Core.Tests/ActionQueuePoe2Tests.cs"
+    ],
+    "test": "ActionQueuePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-23",
+    "title": "Release a redirected click on a multi-leg path",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in ClickMovePoe2Tests.Held_cursor_redirects_until_release.",
+    "task": "Redirect a held click around an obstacle, release it before the turn and send a late cursor update.",
+    "verify": "Check that the accepted destination remains fixed, the old leg is abandoned and the final stop occurs once.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.ClickMove.cs",
+      "tests/GameServer.Core.Tests/ClickMovePoe2Tests.cs"
+    ],
+    "test": "ClickMovePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-24",
+    "title": "Check attack timing after removing the off hand",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in PlayerAttackTimePoe2Tests.Each_part_of_the_dual_chain_takes_its_own_hands_duration.",
+    "task": "Swap from dual wielding to a shield between two chained uses. Compare the next attack with a fresh shield loadout.",
+    "verify": "Report the chosen hand, duration and contact time. Distinguish committed animation timing from stale timing on the next use.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.PlayerAttackTime.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Equipment.cs",
+      "tests/GameServer.Core.Tests/PlayerAttackTimePoe2Tests.cs"
+    ],
+    "test": "PlayerAttackTimePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-25",
+    "title": "Bound poison spread when two bursts share a victim",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in AttackEffectsPoe2Tests.A_poison_burst_poisons_the_monsters_round_the_one_struck.",
+    "task": "Arrange two poisoned enemies beside one survivor and resolve both bursts in the same tick in reversed order.",
+    "verify": "Trace source and victim IDs, stack count and expiry. Explain whether each stack comes from a distinct eligible burst.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.AttackEffects.cs",
+      "tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs"
+    ],
+    "test": "AttackEffectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-26",
+    "title": "Trace a gas cloud after its initial target dies",
+    "priority": "P1",
+    "kind": "Investigation",
+    "evidence": "Existing coverage in AttackEffectsPoe2Tests.A_gas_cloud_poisons_what_walks_about_in_it_where_the_arrow_lands.",
+    "task": "Kill the initial target at impact and move another monster through the lingering cloud.",
+    "verify": "Compare cloud position, poison applications and last damaging tick with a control where the first target lives.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.AttackEffects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.GroundEffects.cs",
+      "tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs"
+    ],
+    "test": "AttackEffectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-27",
+    "title": "Award one kill for a cull and a pending hit",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in AttackEffectsPoe2Tests.A_cull_takes_the_whole_rest_of_a_resistant_monsters_life.",
+    "task": "Schedule a second contact on a monster that the first contact culls. Run both contacts within a single tick and separately.",
+    "verify": "Check one death, one experience gain and one loot decision. The pending contact cannot award another kill.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.AttackEffects.cs",
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Experience.cs",
+      "tests/GameServer.Core.Tests/AttackEffectsPoe2Tests.cs"
+    ],
+    "test": "AttackEffectsPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-28",
+    "title": "Cross several level thresholds in one kill",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in ExperiencePoe2Tests.A_new_level_raises_and_refills_life_and_mana.",
+    "task": "Compare one large experience grant with smaller grants reaching the same total using a short level table.",
+    "verify": "Compare final level, maximum pools and saved progress. Reload and check that the last level is retained.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Experience.cs",
+      "tests/GameServer.Core.Tests/ExperiencePoe2Tests.cs"
+    ],
+    "test": "ExperiencePoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
+    "id": "COMBAT-29",
+    "title": "Apply the map death penalty once per death",
+    "priority": "P1",
+    "kind": "Regression",
+    "evidence": "Existing coverage in ProgressionRulesPoe2Tests.A_death_in_a_map_loses_experience_and_saves_it.",
+    "task": "Hold a dead character for several ticks, respawn and die again near the current level floor.",
+    "verify": "Verify one penalty per death, no loss below the floor and matching experience after reload.",
+    "files": [
+      "src/GameServer.Core/Protocol/Instance/InstanceSessionPoe2.Experience.cs",
+      "tests/GameServer.Core.Tests/ProgressionRulesPoe2Tests.cs"
+    ],
+    "test": "ProgressionRulesPoe2Tests",
+    "suite": "Core",
+    "needs": [],
+    "done": false,
+    "proof": ""
+  },
+  {
     "id": "BUILD-01",
     "title": "Use only active weapon-set passives in combat",
     "priority": "P0",
