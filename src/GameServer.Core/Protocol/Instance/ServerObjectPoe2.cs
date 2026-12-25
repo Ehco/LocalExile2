@@ -411,11 +411,16 @@ public sealed record NpcTalk(int Index, string Category, string[]? Requires = nu
     /// (64 NPCTalk rows have both NPCTextAudio and FinishNPCChat: Finn's "Ominous Altars" 208/209 with
     /// NPCTextAudio 7638/7639, Una's "Gather the Runes" 152). Ended at the choice, their lines were never heard. Music
     /// (the songs, live with the chat ended at once: the client's Script2 plays them) keeps that.</summary>
-    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip";
+    public bool TalksBeforeFinishing => FinishesChat && Voiced && Category is "Quests" or "Gossip" or "Glyph";
 
     /// <summary>Whether the client offers the option to a player with these flags.</summary>
     public bool Available(IReadOnlySet<string> questFlags) =>
         (Requires ?? []).All(questFlags.Contains) && !(Excludes ?? []).Any(questFlags.Contains);
+
+    /// <summary>Whether the talk is still to be heard: a flag of its QuestFlags1 (<see cref="Start"/>) is not set. The
+    /// story glyphs' is NEVER_SET, which the data leaves out: theirs plays at every click.</summary>
+    public bool Unheard(IReadOnlySet<string> questFlags) =>
+        Category == "Glyph" || Category is "Quests" or "Gossip" && (Start ?? []).Any(f => f != NeverSet && !questFlags.Contains(f));
 
     /// <summary>The flags the Script sets with SetQuestFlag(flag) as it runs: not the ones inside a Delay
     /// (<see cref="DelayedFlags"/>).</summary>

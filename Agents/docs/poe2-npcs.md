@@ -23,6 +23,13 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
   RisuCaravan → RisuCouncil), and a row with neither has no option. An option shows when the player has every flag of
   NPCTalk `_3` and none of `_4`; the server refuses an option the flags exclude. `server_objects.py` copies the base's
   rows into the variant and names the source (`"talkFrom"`: the own Id, the base's, or null for none).
+- **What a click starts at once** (1.0.1; `InstanceSessionPoe2.DirectTalk`). The client's dialogue (`0x1424ff590`) also takes an
+  option's index with no list open: the first voiced talk still to be heard, one with a QuestFlags1 flag the player lacks
+  (`NpcTalk.Unheard`; the client's search is `0x142207490`). The client's "has a quest" marker (`0x1418ed0f0`) follows the
+  same rule, so an Introduction the server left in the list kept Una's marker up after her quest was taken. Continue then
+  opens the option list. A posting's or story glyph's text (category Glyph) plays at every click and its end closes the
+  dialogue; a glyph with several texts keeps its list. A talk whose script ends the chat (Finn leaves after his) comes
+  after the others. Confirmed in game 2026-12-25: the marker goes, and Clearfell's Proclamation opens without a prompt.
   - Live 2026-12-01: the Grelwood's Hooded One in the Tree of Souls (`HoodedMentorOldForestInTree`, row 300: no NPCTalk
     rows, no `_10`, no NPCAudios) opened with no option. The client is right: he has none in the data. The server
     gave him the camp Hooded One's options by the earlier rule (the longest type Id prefixing his), which the client

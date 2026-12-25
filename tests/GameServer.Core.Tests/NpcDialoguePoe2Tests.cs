@@ -154,6 +154,69 @@ public class NpcDialoguePoe2Tests
         Assert.Equal([InstanceNpcsPoe2.Talk(npc)], session.Handle(Convert.FromHexString("00A400"), 2));
     }
 
+    // The Clearfell postings (server-objects.json, NPCTalkCategory Glyph): one voiced text and the flag it sets.
+    static ServerObjectPoe2 Posting(params NpcTalk[] talks) => new("Metadata/NPC/Four_Act1/ClearfellPosting1", 1333, 1544,
+        ["Positioned", "Animated", "BaseEvents", "InteractionAction", "NPC", "MinimapIcon"]) { Talks = talks.ToDictionary(t => t.Index) };
+
+    static InstanceSessionPoe2 AtPosting(params NpcTalk[] talks)
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 1330, GridY: 1544, Life: 58), walkSpeed: 10, serverObjects: [Posting(talks)]);
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(session.ServerObjectId(0)), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
+        return session;
+    }
+
+    [Fact]
+    public void A_posting_shows_its_text_at_once_and_closes_after_it()
+    {
+        var session = AtPosting(new NpcTalk(0, "Glyph", Sets: ["ReadClearfellPosting1"], Voiced: true));
+        uint npc = session.ServerObjectId(0);
+
+        var opened = session.Tick(1);
+        Assert.Contains(opened, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(npc, 0)));
+        Assert.DoesNotContain(opened, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(npc)));      // no list of one option
+
+        var closed = session.Handle(Convert.FromHexString("00A400"), 2);
+        Assert.Contains(closed, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(0)));
+        Assert.DoesNotContain(closed, m => m.SequenceEqual(InstanceNpcsPoe2.Talk(npc)));
+        Assert.Equal(0u, session.TalkingTo);
+    }
+
+    [Fact]
+    public void An_npcs_unheard_talk_starts_at_the_click_and_its_options_follow()
+    {
+        // Una (NPCTalk 94, 107, 115): her Introduction starts at the click. Left in the list it kept her marker up after
+        // her quest was taken; heard once, the next talk with a flag missing starts, then only the list opens.
+        NpcTalk[] una = [new(0, "Gossip", Start: ["UnaIntroduced"], Finish: "UnaIntroduced", Voiced: true),
+            new(1, "Gossip", Finish: "UnaClearfellGossipSeen", Voiced: true),
+            new(13, "Quests", Start: ["TreeOfSoulsQuestReceived"], Finish: "TreeOfSoulsQuestReceived", Voiced: true), new(21, "BuyItems")];
+        var session = AtPosting(una);
+        uint npc = session.ServerObjectId(0);
+        double now = 1;
+        foreach (var (index, flag) in new[] { (0, "UnaIntroduced"), (13, "TreeOfSoulsQuestReceived") })
+        {
+            var opened = session.Tick(now);
+            Assert.Contains(InstanceNpcsPoe2.Talk(npc, (byte)index), opened);
+            Assert.DoesNotContain(InstanceNpcsPoe2.Talk(npc), opened);
+            Assert.Equal(index == 0, session.QuestFlags.Contains(flag));      // a quest is received at its accept
+            Assert.Contains(InstanceNpcsPoe2.Talk(npc), session.Handle(Convert.FromHexString("00A400"), now + 1));     // Continue: the options
+            Assert.Contains(flag, session.QuestFlags);
+            Assert.Contains(InstanceNpcsPoe2.Talk(0), session.Handle(Convert.FromHexString("00A400"), now + 2));       // Goodbye
+            session.Handle(Click(npc), now + 3);
+            session.Handle(InstanceCombatPoe2Tests.Release, now + 3);
+            now += 5;
+        }
+        Assert.Contains(InstanceNpcsPoe2.Talk(npc), session.Tick(now));
+    }
+
+    [Fact]
+    public void A_glyph_with_two_texts_to_choose_from_keeps_its_list()
+    {
+        var session = AtPosting(new NpcTalk(0, "Glyph", Voiced: true), new NpcTalk(1, "Glyph", Voiced: true));
+        Assert.Contains(session.Tick(1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(session.ServerObjectId(0))));
+    }
+
     // The Grelwood's "Count's Sentencing" (NPCs row 307): a record of the tile GrimtangleTransitionDown_02.tmd, not a room
     // line, so no capture had it and nothing placed it before the tile NPCs (Poe2Level.TileNpcs, 2026-12-01).
     static readonly Poe2ServerObjects.ObjectType OldForestGlyph = JsonSerializer.Deserialize<Poe2ServerObjects.ObjectType>("""
