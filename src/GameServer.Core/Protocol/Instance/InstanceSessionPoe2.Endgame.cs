@@ -108,6 +108,11 @@ public sealed partial class InstanceSessionPoe2
         yield return InstanceProtocolPoe2.ChangeArea(hub.Hash);
     }
 
+    // Doryani's "Travel to Utzaal": the option has no line of its own, so it ends the dialogue and leaves at once. The exit
+    // its script uses is not created; the player arrives by the hub's waypoint, as from the World panel.
+    private bool TravelsToHub(NpcTalk talk) =>
+        EndgameOn && Poe2QuestTriggers.UsesEndgameTransition(talk.Script) && Poe2Endgame.Hub is not null && Poe2Endgame.Unlocked(_questFlags);
+
     // C→S 0x5b of the hub's pin: the endgame's town button.
     private IReadOnlyList<byte[]>? EndgameTravel(InstanceWaypointsPoe2.Travel travel) =>
         EndgameOn && Poe2Endgame.IsHub(travel.AreaHash16) && Poe2Endgame.Unlocked(_questFlags) ? [.. ToHub()] : null;

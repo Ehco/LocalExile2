@@ -138,6 +138,12 @@ public static class Poe2QuestTriggers
     public static string? AreaTransition(string? script) =>
         Regex.Match(script ?? "", @"AreaTransitionTo\(\s*([\w\-]+)") is { Success: true } m ? m.Groups[1].Value : null;
 
+    /// <summary>Whether the script uses the exit to the endgame hub: <c>globals.endgame_transition.TriggerInteraction(
+    /// triggerer )</c>, Doryani's "Travel to Utzaal" in the Nexus of Nightmare. The script names no area; besides the way
+    /// back, the Nexus connects only to The Ziggurat Refuge.</summary>
+    public static bool UsesEndgameTransition(string? script) =>
+        Regex.IsMatch(script ?? "", @"\bglobals\.endgame_transition\.TriggerInteraction\(");
+
     /// <summary>The NPC type name the script's <c>ForceInteractWithNPC( globals.una_injured )</c> names (the client's
     /// globals: una_injured → UnaHoodedOneInjured, hooded_one_injured → HoodedMentorInjured), or null.</summary>
     public static string? ForcedNpc(string? script) =>
