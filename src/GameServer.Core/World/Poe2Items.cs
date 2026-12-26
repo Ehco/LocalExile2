@@ -167,23 +167,9 @@ public static class Poe2Items
     /// <summary>PoE2's gold, a pile on the ground that the character's gold takes (BaseItemTypes row 1943).</summary>
     public const string GoldCoin = "Metadata/Items/Currency/GoldCoin";
 
-    /// <summary>The weapon classes PoE2 has bases for but has not released: UniqueStashTypes counts no unique of them
-    /// (Claw, Dagger, Sword, Axe, Flail, Trap, the two-handed sword and axe: TotalCount 0), and the released game
-    /// (0.5) has no such weapons. The fishing rod is not a drop either (it has no unique and is no PoE2 equipment slot).</summary>
-    public static readonly IReadOnlySet<string> UnreleasedClasses = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "Claw", "Dagger", "One Hand Sword", "Two Hand Sword", "One Hand Axe", "Two Hand Axe", "Flail", "TrapTool", "FishingRod",
-    };
+    /// <summary>A runeforged base (the Verisium Anvil's result, with Runic Ward on armour).</summary>
+    public static bool IsRuneforged(ItemType type) => type.Tags?.Contains("runeforged") == true;
 
-    /// <summary>The equipment bases that may drop: PoE2's own bases (their file names start with "Four", as
-    /// FourOneHandMace1; the rest are PoE1's, dev items and skill-made ones), weapons, armours and jewellery, of a
-    /// released class (<see cref="UnreleasedClasses"/>).</summary>
-    // Not the gamble placeholders ("Random Belt", ".../FourBeltGamble": ItemClasses HiddenItem, BaseItemTypes' unsellable
-    // flag), which the game never drops (live 2026-11-29 a "Random Belt" with no stats dropped), nor the ascendancy's own
-    // gloves (unsellable too).
-    public static bool IsGearBase(ItemType type) =>
-        type.Id.Contains("/Four", StringComparison.Ordinal) && type.ClassName != "HiddenItem" && !type.Unsellable
-        && !type.Id.EndsWith("Gamble", StringComparison.Ordinal) && (type.ClassName is null || !UnreleasedClasses.Contains(type.ClassName))
-        && (type.Weapon is not null || type.Armour is not null
-            || type.Id.StartsWith("Metadata/Items/Rings/") || type.Id.StartsWith("Metadata/Items/Amulets/") || type.Id.StartsWith("Metadata/Items/Belts/"));
+    /// <summary>The equipment bases that may drop (<see cref="Poe2DropBases.IsEquipment"/>).</summary>
+    public static bool IsGearBase(ItemType type) => Poe2DropBases.IsEquipment(type);
 }

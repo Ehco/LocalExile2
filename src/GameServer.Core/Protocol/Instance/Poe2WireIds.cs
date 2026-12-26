@@ -22,8 +22,11 @@ public sealed class Poe2WireIds
     public static readonly Poe2WireIds Client055f = new([(0x2f1, 3)]);
 
     /// <summary>PoE2 1.0.0 (Steam build 27347227): the readers' fingerprints (111 of 116 unchanged), the shape of the
-    /// messages sent here (0x5a → 0x65, 0xe8 → 0xf6, 0x14a → 0x15c, 0x14e → 0x160, 0x2db → 0x2fc) and what the client
+    /// messages sent here (0x5a → 0x65, 0x14a → 0x15c, 0x14e → 0x160, 0x2db → 0x2fc) and what the client
     /// sends on entering (0xbc, 0x13d, 0x14c, 0x17a, 0x23d, 0x357). 0xa3 is 13 higher, seen live.
+    /// <para>0xe8 (tab loaded) is 13 higher: in 1.0.1, where nothing below 0x31e moved, wire 0xf5 is the message whose handler
+    /// (0x1424e588e) writes a tab's inventory and its loaded bit. Wire 0xf6 has the same fields but another handler, and its
+    /// u32 is not big-endian. The client's 0xea is 14 higher (wire 0xf8); 0xe9 is uncertain and not used here.</para>
     /// <para>From 0x10b up the entries were checked against the messages build 27491293 builds and reads: an entry starts at the
     /// first id known to have its shift. The ids just below it that no pair pins are uncertain, and none of them is used here:
     /// 0x10c–0x113, 0x232–0x237, 0x24f–0x258, 0x2bb–0x2c2, 0x347–0x350, 0x358 and 0x36b–0x36d
@@ -31,7 +34,7 @@ public sealed class Poe2WireIds
     /// The buy 0xa9 came as 0xb8: two ids were added before
     /// it and the two after 0xaa, 0xab and 0xac, are gone (0xad is 13 higher again). The first of the added two, 0xb6, is
     /// the reward window's pick (<see cref="InstanceNpcsPoe2.RewardPickId"/>).</summary>
-    public static readonly Poe2WireIds Client100 = new([(0x0e, 5), (0x55, 11), (0x96, 12), (0xa2, 13), (0xa9, 15), (0xad, 13), (0xe8, 14), (0x114, 18),
+    public static readonly Poe2WireIds Client100 = new([(0x0e, 5), (0x55, 11), (0x96, 12), (0xa2, 13), (0xa9, 15), (0xad, 13), (0xe9, 14), (0x114, 18),
         (0x1c9, 19), (0x1d8, 21), (0x1fc, 24), (0x1ff, 25), (0x221, 27), (0x238, 28), (0x23e, 29), (0x248, 30), (0x259, 32), (0x2bb, 33), (0x2f1, 36), (0x30e, 38),
         (0x316, 39), (0x318, 45), (0x351, 47), (0x359, 48), (0x36e, 49)], removed: [0xab, 0xac],
         rewardPickWire: 0xb6);
@@ -116,14 +119,19 @@ public sealed class Poe2WireIds
         return false;
     }
 
-    /// <summary>A copy of an outgoing buffer with its id as the client knows it. A buffer made of several messages of
-    /// <paramref name="each"/> bytes gets every one's id rewritten.</summary>
-    public byte[] ToWire(ReadOnlySpan<byte> message, int each = 0)
+    /// <summary>A copy of an outgoing buffer with its id as the client knows it. In a buffer of inventories (0xdf, the
+    /// entry's) every message's id is rewritten; they are 14 or, for a sub-stash, 22 bytes long.</summary>
+    public byte[] ToWire(ReadOnlySpan<byte> message)
     {
         byte[] wire = message.ToArray();
-        int step = each > 0 ? each : Math.Max(wire.Length, 2);
-        for (int at = 0; at + 2 <= wire.Length; at += step)
+        if (wire.Length < 2) return wire;
+        bool inventories = BinaryPrimitives.ReadUInt16BigEndian(wire) == InstanceInventoriesPoe2.AddInventoryId;
+        for (int at = 0; at < wire.Length;)
+        {
+            int length = inventories ? InstanceInventoriesPoe2.FirstAddInventoryLength(wire.AsSpan(at)) : wire.Length;
             BinaryPrimitives.WriteUInt16BigEndian(wire.AsSpan(at), ToWire(BinaryPrimitives.ReadUInt16BigEndian(wire.AsSpan(at))));
+            at += length;
+        }
         return wire;
     }
 }

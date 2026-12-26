@@ -68,7 +68,7 @@ public sealed record Poe2UniquePool(IReadOnlyList<Poe2UniqueDrop> Drops, Func<Po
 /// <item>each item's kind by <see cref="KindWeights"/> among the kinds that have something at the item level;</item>
 /// <item>currency by <see cref="Currency"/> (the rarer orbs' weights × (1 + rarity / 100): PoE2's rarity makes currency
 /// "rarer", 0.2.0g);</item>
-/// <item>gear: a PoE2 base of a released class the item level reaches (<see cref="Poe2Items.IsGearBase"/>), each as likely,
+/// <item>gear: a base of the general pool the item level reaches (<see cref="Poe2DropBases"/>), each as likely,
 /// magic / rare by <see cref="Poe2Currency.RollDropRarity"/> with the rarity;</item>
 /// <item>gold piles apart (<see cref="RollGold"/>);</item>
 /// <item>wave 71: a gear drop is a unique at <see cref="UniqueChance"/> when <see cref="Poe2DropTables.Uniques"/> has one
@@ -370,14 +370,9 @@ public static class Poe2Drops
         _ => null,
     };
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<string, Poe2Items.ItemType>, List<Poe2Items.ItemType>> GearCache = new();
-
     /// <summary>The gear bases an item level reaches (DropLevel), in BaseItemTypes order.</summary>
-    public static IReadOnlyList<Poe2Items.ItemType> GearBases(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel)
-    {
-        var all = GearCache.GetValue(types, t => [.. t.Values.Where(Poe2Items.IsGearBase).OrderBy(b => b.Row)]);
-        return all.Where(b => b.DropLevel <= Math.Max(1, itemLevel)).ToList();
-    }
+    public static IReadOnlyList<Poe2Items.ItemType> GearBases(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel) =>
+        [.. Poe2DropBases.All(types).Where(b => b.DropLevel <= Math.Max(1, itemLevel))];
 
     /// <summary>A piece of gear: a base among <see cref="GearBases"/>, each as likely (ours: PoE2's base weights are
     /// server-side; PoE1's servers weigh bases alike), item level <paramref name="itemLevel"/>, its implicits rolled and,
@@ -414,10 +409,11 @@ public static class Poe2Drops
         return Poe2Items.Create(table[^1].Type);
     }
 
-    /// <summary>The life and mana flasks (FourFlaskLife / FourFlaskMana) or the charms (FourCharm) an item level reaches.</summary>
+    /// <summary>The life and mana flasks (FourFlaskLife / FourFlaskMana) or the charms (FourCharm) an item level reaches, without
+    /// the bases that do not drop (<see cref="Poe2DropBases.IsSpecial"/>: the Anemic Flask, the Cleansing Charm).</summary>
     public static IReadOnlyList<Poe2Items.ItemType> Flasks(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel, bool charm) =>
         [.. types.Values.Where(t => t.Id.StartsWith("Metadata/Items/Flasks/Four", StringComparison.Ordinal)
-                && t.Id.Contains("Charm", StringComparison.Ordinal) == charm && t.DropLevel <= itemLevel)
+                && t.Id.Contains("Charm", StringComparison.Ordinal) == charm && t.DropLevel <= itemLevel && !Poe2DropBases.IsSpecial(t))
             .OrderBy(t => t.Row)];
 
     /// <summary>A flask or charm, each base as likely, magic at times as gear is (never rare: PoE2 flasks and charms are
@@ -439,13 +435,15 @@ public static class Poe2Drops
 
     /// <summary>The uncut gem of a kind for an item level: the highest tier it reaches, or null. A tier's level is its
     /// BaseItemTypes DropLevel (Uncut Skill Gem (Level 2) from 4, (Level 3) from 7 ... (Level 15) from 62; Support
-    /// (Level 2) from 16; Spirit (Level 4) from 11); tiers sharing the last DropLevel follow <see cref="UncutTierStep"/>.</summary>
+    /// (Level 2) from 16; Spirit (Level 4) from 11); tiers sharing the last DropLevel follow <see cref="UncutTierStep"/>.
+    /// Never the quest item SkillGemUncutQuest1 (the Miller's reward), which has tier 1 beside SkillGemUncut1.</summary>
     public static Poe2Gems.Uncut? UncutFor(Poe2DropTables t, string kind, int itemLevel)
     {
         if (t.Gems is not { UncutGems.Count: > 0 } gems) return null;
         Poe2Gems.Uncut? best = null;
         int previous = int.MinValue, previousDrop = int.MinValue;
-        foreach (var u in gems.UncutGems.Where(u => u.Kind == kind && u.Tier >= 1 && t.Types.ContainsKey(u.Id)).OrderBy(u => u.Tier))
+        foreach (var u in gems.UncutGems.Where(u => u.Kind == kind && u.Tier >= 1 && t.Types.TryGetValue(u.Id, out var type)
+            && !type.Components.Contains("Quest")).OrderBy(u => u.Tier))
         {
             int drop = t.Types[u.Id].DropLevel;
             int level = drop <= previousDrop ? previous + UncutTierStep : drop;

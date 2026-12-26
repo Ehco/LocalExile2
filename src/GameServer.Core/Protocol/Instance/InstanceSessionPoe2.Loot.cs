@@ -21,6 +21,7 @@ public sealed partial class InstanceSessionPoe2
     private IReadOnlyDictionary<string, Poe2Items.ItemType> _itemTypes = new Dictionary<string, Poe2Items.ItemType>();
     private Dictionary<uint, Poe2Items.ItemType> _itemTypesByHash = [];
     private readonly Dictionary<uint, WorldItemObjectPoe2> _groundItems = [];
+    private uint? _goldHash;
     private uint _nextItemId;
     private readonly Poe2Inventory _mainInventory = new(InstanceInventoriesPoe2.InventoryId(MainInventoryRow),
         InstanceInventoriesPoe2.PlayerDefaults[MainInventoryRow].Width, InstanceInventoriesPoe2.PlayerDefaults[MainInventoryRow].Height);
@@ -50,6 +51,7 @@ public sealed partial class InstanceSessionPoe2
         _itemTypesByHash = _itemTypes.Values.GroupBy(t => t.Hash).ToDictionary(g => g.Key, g => g.First());
         // The starting weapon's type is known even without the item types (the Gateway always has it).
         if (weapon is not null) _itemTypesByHash.TryAdd(weapon.Hash, weapon);
+        _goldHash = _itemTypes.GetValueOrDefault(Poe2Items.GoldCoin)?.Hash;
         _nextItemId = ChestId(_chests.Length);
         _startingWeapon = weapon;
     }
@@ -115,11 +117,7 @@ public sealed partial class InstanceSessionPoe2
         var type = _itemTypesByHash.GetValueOrDefault(ground.Item.TypeHash);
         if (type?.Id == Poe2Items.GoldCoin)
         {
-            _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + ground.Item.StackSize);
-            _groundItems.Remove(p.Item);
-            yield return InstanceProtocolPoe2.RemoveObject(p.Item);
-            yield return GoldMessage();
-            ProgressChanged();
+            foreach (var m in TakeGold([p.Item])) yield return m;
             yield break;
         }
         if (_mainInventory.Add(ground.Item, type?.Width ?? 1, type?.Height ?? 1, type?.MaxStack ?? 1) is not { } change) yield break;
@@ -130,6 +128,51 @@ public sealed partial class InstanceSessionPoe2
         // A quest item picked up sets its held flag (QuestItems' TriggeredQuestFlag, wave 50), as a reward given does.
         if (type is not null && _quests.QuestItemOf(type.Id) is { } quest && !_questFlags.Contains(quest.Held))
             foreach (var m in SetQuestFlags([quest.Held])) yield return m;
+    }
+
+    /// <summary>How near (cells) the player has to come to a gold pile to pick it up without a click, as in the game (the
+    /// distance is ours: the reach of a click, about 2 m), and how long a pile lies first (seconds, so that it is seen to
+    /// drop; ours).</summary>
+    public const double GoldReach = PickupReach, GoldRestSeconds = 0.4;
+
+    // When each gold pile was first seen on the ground.
+    private readonly Dictionary<uint, double> _goldSeen = [];
+
+    // The gold piles near the player go to its gold by themselves.
+    private IReadOnlyList<byte[]> GoldTick(double now)
+    {
+        if (_groundItems.Count == 0 || _goldHash is not { } hash || _playerLife <= 0) return [];
+        var at = Walk.Cell(now);
+        List<uint>? taken = null;
+        foreach (var (id, ground) in _groundItems)
+        {
+            if (ground.Item.TypeHash != hash) continue;
+            if (_goldSeen.TryAdd(id, now) || now - _goldSeen[id] < GoldRestSeconds || Distance(at, (ground.GridX, ground.GridY)) > GoldReach) continue;
+            (taken ??= []).Add(id);
+        }
+        return taken is null ? [] : TakeGold(taken);
+    }
+
+    // Gold from the ground, the only gold that shows the client's popup: sales, quests and an area's entry send the total alone.
+    private IReadOnlyList<byte[]> TakeGold(IReadOnlyList<uint> piles)
+    {
+        var sent = new List<byte[]>();
+        var popups = new List<byte[]>();
+        foreach (uint id in piles)
+        {
+            if (!_groundItems.Remove(id, out var ground)) continue;
+            _goldSeen.Remove(id);
+            _gold = (uint)Math.Min(uint.MaxValue, (ulong)_gold + ground.Item.StackSize);
+            sent.Add(InstanceProtocolPoe2.RemoveObject(id));
+            // One per pile, as PoE1's retail server sends them: the client adds up those near each other itself.
+            if (Poe2Build.Is101)
+                popups.Add(InstanceProtocolPoe2.WorldPopupIcon(ground.GridX, ground.GridY, InstanceProtocolPoe2.GoldCoinPopup, ground.Item.StackSize));
+        }
+        if (sent.Count == 0) return sent;
+        sent.Add(GoldMessage());
+        sent.AddRange(popups);
+        ProgressChanged();
+        return sent;
     }
 
     /// <summary>The unique items monster drops can give (wave 71; null: none). The unique tables set it.</summary>

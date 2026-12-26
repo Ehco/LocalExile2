@@ -37,7 +37,8 @@ public static class Poe2ClientMessages
 
     /// <summary>C→S 0xec (builder 0x142102db0 from the stash panel 0x140b31830, writer 0x141f4caf0): the stash tabs'
     /// order. u8 route, u8 stash kind, u8 n, n × (u16 BE tab index, u16 BE position); the builder writes each position
-    /// into its own tab record (+0x38, the record's Position) before sending, so no answer is due. Live after folder
+    /// into its own tab record (+0x38, the record's Position) before sending, so no answer is due, and sends only the
+    /// records whose position changed, 255 at most in one message (1.0.1: 0x1424eb080 from 0x140c9c7d0). Live after folder
     /// changes: <c>00EC 00 00 04 0000 0001 0001 0002 0002 0003 0003 0004</c>.</summary>
     public const ushort StashTabOrderId = 0xec;
 
@@ -138,7 +139,12 @@ public static class Poe2ClientMessages
     public static readonly IReadOnlyList<Entry> Framed =
     [
         new(InputModeId, "InputMode", "u8 route, u8 mode, [u32, u32 for mode 2 | u32 for mode 3]", Handling.Ignored),
-        new(StashTabOrderId, "StashTabOrder", "u8 route, u8 stash kind, u8 n, n × (u16 tab, u16 position)", Handling.Recorded),
+        new(StashTabOrderId, "StashTabOrder", "u8 route, u8 stash kind, u8 n, n × (u16 tab, u16 position)", Handling.Handled),
+        // The tab settings beside name and colour (InstanceStashSettingsPoe2; InstanceSessionPoe2.StashSettings.cs).
+        new(InstanceStashSettingsPoe2.PublicId, "StashTabPublic", "u8 route, u8 stash kind, u16 tab, u64 sub-stash, u8 on", Handling.Handled),
+        new(InstanceStashSettingsPoe2.DeleteFolderId, "StashFolderDelete", "u8 route, u8 stash kind, u16 folder", Handling.Handled),
+        new(InstanceStashSettingsPoe2.NamedFolderId, "StashFolderCreate", "u8 route, u8 stash kind, wstr name, u16 n, n × u16 tab", Handling.Handled),
+        new(InstanceStashSettingsPoe2.AffinitiesId, "StashTabAffinities", "u8 route, u8 stash kind, u16 tab, u8 n, n × (u8 affinity, u8 on)", Handling.Handled),
         new(JoinChannelId, "JoinChatChannel", "u8 route, u16 channel, u8 kind, u8, u8", Handling.Ignored),
         new(PointPackagesId, "ShopPointPackages", "u8 route", Handling.Ignored),
         new(TargetLockId, "TargetLock", "u8 route, u8 flags, [u32 object unless flags bit 0]", Handling.Ignored),
@@ -179,6 +185,10 @@ public static class Poe2ClientMessages
         {
             InputModeId => data.Length < 4 ? More : data[3] switch { 2 => 12, 3 => 8, _ => 4 },
             StashTabOrderId => data.Length < 5 ? More : 5 + 4 * data[4],
+            InstanceStashSettingsPoe2.PublicId => InstanceStashSettingsPoe2.PublicLength,
+            InstanceStashSettingsPoe2.DeleteFolderId => InstanceStashSettingsPoe2.DeleteFolderLength,
+            InstanceStashSettingsPoe2.NamedFolderId => InstanceStashSettingsPoe2.NamedFolderLength(data),
+            InstanceStashSettingsPoe2.AffinitiesId => InstanceStashSettingsPoe2.AffinitiesLength(data),
             JoinChannelId => 8,
             TargetLockId => data.Length < 4 ? More : (data[3] & 1) != 0 ? 4 : 8,
             AimAbsoluteId => AimAbsoluteLength,

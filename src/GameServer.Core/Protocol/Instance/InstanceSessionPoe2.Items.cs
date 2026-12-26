@@ -162,6 +162,14 @@ public sealed partial class InstanceSessionPoe2
     private int ItemStack(Poe2Inventory.Entry entry) =>
         Math.Max(1, _itemTypesByHash.GetValueOrDefault(entry.Item.TypeHash)?.MaxStack ?? entry.MaxStack);
 
+    // C→S 0x2d: as a drop on the sub-stash's inventory; the key 0 is the tab itself.
+    private IReadOnlyList<byte[]> PlaceOnSubStash((byte Kind, ushort Tab, ulong Key, uint X, uint Y) p)
+    {
+        if (StorageOf(p.Kind, p.Tab) is not int storage) return [];
+        var into = p.Key == 0 ? _stashTabs[storage] : _subStashes.FirstOrDefault(s => s.Storage == storage && s.Key == p.Key)?.Inventory;
+        return into is null ? [] : PlaceItem(new(into.InventoryId, p.X, p.Y, false));
+    }
+
     // C→S 0x38: the held item goes to the cell clicked: into a free place, onto a stack of its type (what does not fit
     // stays held), or in exchange for the item there (now held). With Shift, one of the held stack.
     // Everything the cursor has to take back — the item a swap pushes out AND/OR the rest of the stack — is checked to
@@ -179,6 +187,9 @@ public sealed partial class InstanceSessionPoe2
         if (worn) place = place with { X = 0, Y = 0, One = false };
         // The flask bar (wave 92): a life flask at x 0, a mana flask at x 1, charms in the open charm cells.
         if (into == _flasks && !FlaskBarAccepts(_itemTypesByHash.GetValueOrDefault(held.Item.TypeHash), place.X, place.Y)) return [];
+        // An item of a Fragment, Breach or Relic tab's pages dropped on the tab itself: the first page with room for it.
+        if (DroppedOnTab(into, held) is { } page && page.Inventory.FreeCell(held.Width, held.Height) is { } free)
+            (into, place) = (page.Inventory, place with { InventoryId = page.Inventory.InventoryId, X = free.X, Y = free.Y });
         if (StashPlacement(into, held, place.X, place.Y) is not { } cell) return [];   // a Currency tab's slots (wave 57)
         place = place with { X = cell.X, Y = cell.Y };
         if (place.X > byte.MaxValue || place.Y > byte.MaxValue

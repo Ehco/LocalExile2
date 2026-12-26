@@ -28,14 +28,16 @@ public sealed class Poe2Quests
     /// points; column _7, +0x5c: weapon set passive skill points). The twelve skill books give 2 and 2 (PoE2's 24 quest
     /// points), G5_6_7_FishCaught 1 and 0. <paramref name="Stats"/>: the row's permanent stats (RewardStats /
     /// RewardStatsValues: base_spirit 30 for a Spirit Draught, base_maximum_life 20 ...) as (Stats Id, client key, value),
-    /// like a passive node's.</summary>
+    /// like a passive node's. On 1.0 they come from the hidden passives QuestFlagRewardPassive... (quests.py).</summary>
     public sealed record PassiveReward(int Points, int WeaponSetPoints, IReadOnlyList<(string Id, uint Key, int Value)>? Stats = null);
 
     /// <summary>A quest item (QuestItems; wave 50): the flag the character has while carrying it (TriggeredQuestFlag:
     /// UnaSkillBookHeld) and the flag using it sets (UnaSkillBookUsed, whose QuestStaticRewards row grants the points),
     /// or null for an item that is not used (a key, the lute); <paramref name="Script"/> the row's Script
-    /// ("skill_book", "consume_quest_item_create_item" ...).</summary>
-    public sealed record QuestItem(string Held, string? Used, string Script = "");
+    /// ("skill_book", "consume_quest_item_create_item" ...). <paramref name="Choice"/>: the item's own flag where several
+    /// share one "used" flag (QuestFlagUsed: SnakeLadyPotionUsed2 beside SnakeLadyPotionUsedMaster), set with it: the
+    /// chosen reward's stats hang on it.</summary>
+    public sealed record QuestItem(string Held, string? Used, string Script = "", string? Choice = null);
 
     /// <summary>A quest reward (QuestRewardOffers and its QuestRewards rows; wave 50): the flag taking it sets (null when
     /// the offer has none: UnaLute), the items it offers (BaseItemTypes Id, level, stack; in RewardOrder) and its gold
@@ -122,7 +124,8 @@ public sealed class Poe2Quests
             foreach (var item in items.EnumerateObject())
                 questItems[item.Name] = new(item.Value.GetProperty("held").GetString() ?? "",
                     item.Value.TryGetProperty("used", out var used) && used.ValueKind == JsonValueKind.String ? used.GetString() : null,
-                    item.Value.TryGetProperty("script", out var script) ? script.GetString() ?? "" : "");
+                    item.Value.TryGetProperty("script", out var script) ? script.GetString() ?? "" : "",
+                    item.Value.TryGetProperty("choice", out var choice) ? choice.GetString() : null);
         var offers = new List<RewardOffer>();
         if (root.TryGetProperty("rewardOffers", out var offered))
             foreach (var offer in offered.EnumerateObject())

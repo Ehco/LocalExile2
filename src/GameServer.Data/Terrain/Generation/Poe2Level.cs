@@ -101,7 +101,7 @@ public sealed record Poe2Level(string Area, uint Seed, int Width, int Height, by
           // type (StoryGlyphBase) has none of its own, so without it the glyph is clickable but not drawn (live
           // 2026-12-01), and the record's .ao alone is no file (the client stops: "… is non-virtual and does not have a
           // physical file").
-          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(o => new Poe2PlacedObject(o.Type, o.Model, null, o.X, o.Y, o.Rotation))],
+          TileNpcs = [.. AreaObjects.Poe2TileNpcs(files, result).Select(Poe2PlacedObject.OfTileNpc)],
           TileSetNpcTypes = tileSetNpcs ? AreaObjects.Poe2TileSetNpcTypes(files, result) : [] };
     }
 

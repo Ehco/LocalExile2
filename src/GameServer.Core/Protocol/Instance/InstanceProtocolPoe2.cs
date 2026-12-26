@@ -204,6 +204,20 @@ public static class InstanceProtocolPoe2
     /// <summary>S→C 0x2fa (world group, read 0x141f4b800: the object header only): PoE1's remove object 0x2bb.</summary>
     public static byte[] RemoveObject(uint entityId) => new LoginWriter().U16(RemoveObjectId).U32(entityId).U32(0).U8(0).U16(0).ToArray();
 
+    public const ushort WorldPopupIconId = 0x2ad;
+
+    /// <summary>WorldPopupIconTypes row GoldCoin (3 in 1.0.1) + 1: the coin icon and "Gold", for 2.3 s.</summary>
+    public const byte GoldCoinPopup = 4;
+
+    /// <summary>
+    /// S→C 0x2ad (1.0.1 wire 0x2cd, reader 0x142563f80; dispatcher 0x1424ffb40, case 0x142503893): u8 route, i32 x, i32 y,
+    /// u32 entity, u8 icon, i32 amount, all BE. The icon and amount show at the grid cell (the client drops the cell for an
+    /// entity other than 0). For a type that merges, as GoldCoin does, the amount joins a live popup within 100 screen units
+    /// (0x14100a2d0). PoE1's 0x278 plus the route; seen live on 1.0.1, not read in another build.
+    /// </summary>
+    public static byte[] WorldPopupIcon(int x, int y, byte icon, uint amount) =>
+        new LoginWriter().U16(WorldPopupIconId).U8(0).U32((uint)x).U32((uint)y).U32(0).U8(icon).U32(amount).ToArray();
+
     public static byte[] CreateObject(uint entityId, uint objectType, ReadOnlySpan<byte> blob)
     {
         var w = new LoginWriter().U16(CreateObjectId).U32(entityId).U32(0).U8(0).U16(0).U32(objectType);

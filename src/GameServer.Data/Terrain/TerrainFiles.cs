@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
@@ -157,7 +158,11 @@ public sealed record NamedPoint(float X, float Y, float Angle, string Name, int 
 /// (+0x10, null without one) and the value of the line's <c>transition="…"</c> (an area transition's destination,
 /// <see cref="Generation.Poe2Teleports"/>; null without one).</summary>
 public sealed record RoomDoodad(float X, float Y, string Model, string Type, float Angle = 0, float Scale = 1, bool Flip = false,
-    float? FixedHeight = null, string? Transition = null);
+    float? FixedHeight = null, string? Transition = null)
+{
+    /// <summary>The line's lean, size and mirroring (its quaternion, scale and flip), or null for none.</summary>
+    public Poe2Pose? Pose { get; init; }
+}
 
 /// <summary>A room (.arm): string dictionary, tag, size (from its own key line), named points (room cells), the tile
 /// slot grid (one row per line; k = tile key at its top-left slot, n = covered/none, s, f N) and doodads.</summary>
@@ -247,7 +252,12 @@ public sealed record RoomFile(int Version, IReadOnlyList<string> Dictionary, str
             int i = 2;
             if (version >= 34 && t[i++].Int != 0) i += 2;
             float angle = t[i++].Float;
-            if (version >= 17) i += 4;
+            System.Numerics.Quaternion? rotation = null;
+            if (version >= 17)
+            {
+                if (i + 3 < t.Count) rotation = new(t[i].Float, t[i + 1].Float, t[i + 2].Float, t[i + 3].Float);
+                i += 4;
+            }
             bool flip = t[i++].Int != 0;
             if (version > 24) i++;
             float? height = t[i++].Int != 0 ? t[i++].Float : null;
@@ -259,7 +269,8 @@ public sealed record RoomFile(int Version, IReadOnlyList<string> Dictionary, str
             }
             string? transition = t.Skip(q + 2).Where(x => !x.Quoted && x.Text.StartsWith(TransitionKey, StringComparison.Ordinal))
                 .Select(x => x.Text[TransitionKey.Length..].TrimEnd('"')).FirstOrDefault();
-            doodads.Add(new RoomDoodad(t[0].Float, t[1].Float, t[q].Text, t[q + 1].Text, angle, scale, flip, height, transition));
+            doodads.Add(new RoomDoodad(t[0].Float, t[1].Float, t[q].Text, t[q + 1].Text, angle, scale, flip, height, transition)
+                { Pose = Poe2Pose.Of(angle, rotation, scale, flip) });
         }
         return new RoomFile(version, dict, tag, roomKey, points, slots ?? [], doodads, problem);
     }

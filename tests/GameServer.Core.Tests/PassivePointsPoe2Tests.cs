@@ -191,7 +191,10 @@ public class PassivePointsPoe2Tests
         session.Tick(1);
         var picked = session.Handle(Option(0), 1).Concat(session.Handle(Goodbye, 2)).ToList();
 
-        Assert.Contains(InstanceCombatPoe2.StatsUpdate(session.PlayerId, session.Sheet.Stats), picked);
+        // As after an equipment change: the sheet's stats with the hands' and the defences', and the pools after them.
+        byte[] spirit = InstanceCombatPoe2.StatsUpdate(session.PlayerId, [(SpiritKey, 30)])[15..];
+        Assert.Equal(3, picked.Count(m => m[0] == 0x01 && m[1] == 0xd3 && m.AsSpan().IndexOf(spirit) >= 0));
+        Assert.Contains(InstanceCombatPoe2.LifeUpdate(session.PlayerId, session.PlayerLife), picked);
         Assert.Contains((SpiritKey, 30), session.Sheet.Stats);
         Assert.DoesNotContain(picked, m => m[1] == InstancePassivesPoe2.CharacterPassivesId && m[0] == 0);
     }

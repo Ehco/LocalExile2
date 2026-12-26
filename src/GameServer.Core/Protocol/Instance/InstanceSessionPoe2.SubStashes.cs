@@ -3,7 +3,8 @@ using GameServer.Core.World;
 namespace GameServer.Core.Protocol.Instance;
 
 /// <summary>
-/// The Map and Unique tabs' sub-stashes (PORTING-POE2.md, "Special stash tabs: sub-stashes"). Their pages keep no item in
+/// The Map and Unique tabs' sub-stashes, and the Fragment (tablets, trial keys), Breach (wombgifts) and Relic tabs' pages
+/// (PORTING-POE2.md, "Special stash tabs: sub-stashes"; "Fragment, Breach and Relic pages"). Their pages keep no item in
 /// the tab's own inventory: each sub-stash is a tab record of the same list with flag 0x20, its u64 key (+0x00) and its
 /// tab's index as parent (<see cref="InstanceStashPoe2.SubStashRecords"/>), and an inventory of its own whose 0xdf carries
 /// the same key (<see cref="InstanceInventoriesPoe2.SubStashFlag"/>). A Map tab has a sub-stash per tier
@@ -41,7 +42,7 @@ public sealed partial class InstanceSessionPoe2
     // Unique category 146 × 4, which every category's UniqueStashLayout cells fit).
     private IEnumerable<SubStashTab> AppendSubStashes(int storage, byte type)
     {
-        var (w, h) = InstanceStashTabsPoe2.Size(_stashLayouts, type);
+        var (w, h) = _stashLayouts.SubStashSize(type);
         var added = new List<SubStashTab>();
         foreach (var (key, name, sub) in _stashLayouts.SubStashKeys(type))
         {
@@ -58,7 +59,7 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The 0xdf of each sub-stash (the key in the inventory, flag bit 3), of one tab or all.</summary>
     private IEnumerable<byte[]> SubStashInventories(int? storage = null) =>
         _subStashes.Where(s => storage is null || s.Storage == storage).Select(s => InstanceInventoriesPoe2.AddInventory(s.Inventory.InventoryId,
-            InstanceStashTabsPoe2.Slot(_stashLayouts, StashTypeOf(s.Storage)), subStash: s.Key));
+            InstanceStashTabsPoe2.SubStashSlot(_stashLayouts, StashTypeOf(s.Storage)), subStash: s.Key));
 
     private IReadOnlyList<InstanceStashPoe2.SubStash> SubStashRecords() => [.. _subStashes.Select(s => s.Record)];
 
@@ -101,15 +102,34 @@ public sealed partial class InstanceSessionPoe2
         if (tabType == Poe2StashLayouts.UniqueStash && UniqueSlotOf(item) is { } slot
             && Poe2StashLayouts.UniqueKey(slot.Type) == sub.Key && width <= slot.Width && height <= slot.Height)
             return new SubStashCell(false, slot.X, slot.Y);
-        return null;
+        // A Fragment, Breach or Relic page: any cell for its group's items.
+        return _stashLayouts.SubGroupOf(tabType, type.Id, item.Rarity == ItemRarity.Unique) is { } group
+            && Poe2StashLayouts.GroupKey(group.Kind, group.Group, (int)(sub.Key >> 56)) == sub.Key ? new SubStashCell(true) : null;
     }
+
+    // Whether a tab of this type keeps the item on a sub-stash and never in its own inventory: everything of a Map or
+    // Unique tab, a Fragment or Breach tab's items without a slot, and everything of a Relic tab (its front page shows the
+    // character's relic locker, so what lay in the tab's own inventory would not be seen).
+    private bool BelongsInSubStash(byte tabType, Item item)
+    {
+        if (Poe2StashLayouts.NotLaidOut(tabType)) return true;
+        if (_stashLayouts.SubGroups(tabType).Count == 0) return false;
+        return !_stashLayouts.IsSlotted(tabType) || _itemTypesByHash.GetValueOrDefault(item.TypeHash) is { } type
+            && _stashLayouts.SubGroupOf(tabType, type.Id, item.Rarity == ItemRarity.Unique) is not null;
+    }
+
+    // The sub-stash of a Fragment, Breach or Relic tab a held item dropped on the tab itself goes to: the first page of its
+    // group with room. Null: any other inventory or item, or no room.
+    private SubStashTab? DroppedOnTab(Poe2Inventory into, Poe2Inventory.Entry held) =>
+        StashTypeOf(into) is byte type && !Poe2StashLayouts.NotLaidOut(type) && BelongsInSubStash(type, held.Item)
+        && InstanceStashPoe2.TabIndex(into.InventoryId, _stashTabs.Count) is int storage ? SubStashTarget(storage, held) : null;
 
     /// <summary>A unique item's UniqueStashLayout cell: by its name word (the item's first name word, a Words HASH32) and
     /// its art.</summary>
     private Poe2StashLayouts.UniqueSlot? UniqueSlotOf(Item item) =>
         item.Rarity == ItemRarity.Unique && item.NameWords.Count > 0 ? _stashLayouts.UniqueSlotOf(item.NameWords[0], item.VisualIdentity) : null;
 
-    // Ctrl + click into a Map or Unique tab: the sub-stash the item belongs to, with room for it. A Map tab: the page
+    // Ctrl + click into a tab with sub-stashes: the sub-stash the item belongs to, with room for it. A Map tab: the page
     // C→S 0x101's u64 names (the page's own, 0 from another page) when it is of the waystone's tier and has a free cell,
     // else the tier's pages in order; a Unique tab: the unique's category when its cell is free. Null: no room, or not an
     // item the tab takes.
@@ -133,13 +153,26 @@ public sealed partial class InstanceSessionPoe2
 
     // Where a whole stack goes in a sub-stash (Ctrl + click), or null: a free cell of a Map page of its tier, a unique's
     // own free cell.
-    private (byte X, byte Y)? SubStashFree(SubStashTab sub, Poe2Inventory.Entry entry) =>
-        SubStashCellOf(sub, entry.Item, entry.Width, entry.Height) switch
+    private (byte X, byte Y)? SubStashFree(SubStashTab sub, Poe2Inventory.Entry entry) => SubStashFree(sub, entry.Item, entry.Width, entry.Height);
+
+    private (byte X, byte Y)? SubStashFree(SubStashTab sub, Item item, byte width, byte height) =>
+        SubStashCellOf(sub, item, width, height) switch
         {
             null => null,
-            { Any: true } => sub.Inventory.FreeCell(entry.Width, entry.Height),
-            { X: var x, Y: var y } => sub.Inventory.Overlaps(x, y, entry.Width, entry.Height).Count == 0 ? (x, y) : null,
+            { Any: true } => sub.Inventory.FreeCell(width, height),
+            { X: var x, Y: var y } => sub.Inventory.Overlaps(x, y, width, height).Count == 0 ? (x, y) : null,
         };
+
+    // Where a saved item of a tab's own inventory goes when the tab keeps it on a page now (a relic saved before the Relic
+    // tab had its pages): the first page with room, or null to leave it where it was.
+    private (SubStashTab Sub, byte X, byte Y)? PageFor(Poe2Inventory tab, Item item, byte width, byte height)
+    {
+        if (StashTypeOf(tab) is not byte type || Poe2StashLayouts.NotLaidOut(type) || !BelongsInSubStash(type, item)
+            || InstanceStashPoe2.TabIndex(tab.InventoryId, _stashTabs.Count) is not int storage) return null;
+        foreach (var sub in _subStashes)
+            if (sub.Storage == storage && SubStashFree(sub, item, width, height) is { } cell) return (sub, cell.X, cell.Y);
+        return null;
+    }
 
     // C→S 0xe7 for a sub-stash record: S→C 0xe8 with its inventory (sent on entering already, so the record is loaded:
     // a request is not expected). The page's +0x420 builds no second grid for a page that has one (0x140cfb05d).

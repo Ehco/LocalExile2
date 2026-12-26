@@ -23,6 +23,13 @@ and the later waves it names; the code is `InstanceSessionPoe2.Npcs.cs`, `Server
   RisuCaravan → RisuCouncil), and a row with neither has no option. An option shows when the player has every flag of
   NPCTalk `_3` and none of `_4`; the server refuses an option the flags exclude. `server_objects.py` copies the base's
   rows into the variant and names the source (`"talkFrom"`: the own Id, the base's, or null for none).
+- **What a click starts at once** (1.0.1; `InstanceSessionPoe2.DirectTalk`). The client's dialogue (`0x1424ff590`) also takes an
+  option's index with no list open: the first voiced talk still to be heard, one with a QuestFlags1 flag the player lacks
+  (`NpcTalk.Unheard`; the client's search is `0x142207490`). The client's "has a quest" marker (`0x1418ed0f0`) follows the
+  same rule, so an Introduction the server left in the list kept Una's marker up after her quest was taken. Continue then
+  opens the option list. A posting's or story glyph's text (category Glyph) plays at every click and its end closes the
+  dialogue; a glyph with several texts keeps its list. A talk whose script ends the chat (Finn leaves after his) comes
+  after the others. Confirmed in game 2026-12-25: the marker goes, and Clearfell's Proclamation opens without a prompt.
   - Live 2026-12-01: the Grelwood's Hooded One in the Tree of Souls (`HoodedMentorOldForestInTree`, row 300: no NPCTalk
     rows, no `_10`, no NPCAudios) opened with no option. The client is right: he has none in the data. The server
     gave him the camp Hooded One's options by the earlier rule (the longest type Id prefixing his), which the client
@@ -237,6 +244,17 @@ What places them, searched 2026-12-01 over every `.arm`, `.tmd`, `.tgt`, `.tgr`,
     CanopyGlyph1, VillageGlyph1, ManorGlyph2/3), `PrisonIsland/StatueofJustice_Plaque_01.ao` (the Cemetery's four),
     `HuntingGrounds/MainPost01.ao`, `Manor/CaptainNote.ao`, `WardenOffice/LoreObject01.ao`, `Manor/ReadingStand_05.ao`.
 
+  Their height is the record's z plus the tile's height (`Poe2PlacedObject.OfTileNpc`; 0 stands on the terrain). Without it the
+  camp's notice lay at the foot of its post (live 2026-12-25); its record has z −151.711.
+
+  Their lean, size and mirroring (`Poe2Pose`, `PositionedPoe2`): a line's quaternion holds its whole rotation, its scale and flip
+  follow. Clearfell's ClearfellPosting3 is a sheet lying flat in its model, stood up by the quaternion and drawn at 0.5; without
+  them a big one lay askew (live 2026-12-26). The client's own placement (1.0.1 `0x14245fe20`) sets angle, scale (+0x47c),
+  mirror, height and, when the quaternion's x or y is not 0, rotz(−angle) · quaternion (+0x4d4); a mirroring room or tile
+  negates its y and z (`0x142452e50`). Positioned's creation data has all of them. Of the 16 808 server objects the campaign's
+  areas place (seed 1), 337 lean, 887 have a size of their own and 6 328 are mirrored. Whether retail's server sends the mirror
+  bit is not known; the client applies it to what it places itself.
+
   The tile glyphs:
   - ClearfellPosting1 "Proclamation" (304, NPCTextAudio 7618 IronCountStory3Glyph): `Woods/Lumbermill/Encampment_01.tmd`
     cell (277, 203), a tile of `1_town_ExileEncampment/tiles.tst` (`"…/Encampment_01.tdt" FI R270`): the camp. Seed 1
@@ -250,7 +268,10 @@ What places them, searched 2026-12-01 over every `.arm`, `.tmd`, `.tgt`, `.tgr`,
 - **A pre-unique room**: VillageGlyph1 "Count's Decree" (325, 7624) is a line of `1_13/Rooms/Unique/story_glyph_01.arm`,
   tagged `preunique` and listed in 1_13's `generate.rs` (`… story_glyph_01.arm" I`). Ogham Village (G1_13_2) uses the
   1_13 graphs (Topologies 316–327, WorldAreas row 125); they are dungeon graphs, whose pre-unique stage (PoE2
-  `0x1420cdf30`, called from `0x1420ce230` after the shrines) was not ported, so nothing placed the room. Ported
+  `0x1420cdf30`, called from `0x1420ce230` after the shrines) was not ported, so nothing placed the room. (Corrected
+  2026-12-26: the first port tried the view's openings, as the tile graphs do, and the Decree hung in the air 70 cells from
+  its post. The dungeon stage, 1.0.1 `0x14248eeb0`, shuffles the fill records and takes the first that fits; seed 1's tile
+  hash is now the client's, 285288087.) Ported
   2026-12-01 ([re/011](re/011-level-generation.md) §3c2); seeds 1–3 place the glyph. The only other pre-unique room of
   the build is Holten's (`P1_4/Rooms/Unique/story_glyph_01.arm`, HoltenGlyph).
 
@@ -266,6 +287,26 @@ other tiles, `feature/boss_01.tdt` (tag `bosstile`; the Grim Tangle boss room as
 `feature/GrimTangle_RootShadow_glyph_1.tdt` (tag `bossglyph`), are asked for by nothing. `server-objects.json` has rows
 for Glyph2 and Glyph3 (they are in the tile sets, `"tileset npc"`), so a tile placing them is served.
 
+## Lore objects
+
+The list of every lore object is the client's own: the NPCs rows with an NPCTalk row of the category `Glyph` (5). Build
+1.0.1 has 164 with a text (161 that can be built: `GargoyleGlyphInterlude`, `GrottoGlyph` and `GraveyardGlyph` have no `.ot`);
+`server_objects.py` with `POE2_EXTRA_OBJECTS=campaign-npcs` writes a row for each. The staged test `Every_lore_object_can_be_read`
+clicks every one of them, so a new build's additions are checked. What is not in the option rows is in `Poe2LoreObjects`
+(2026-12-25):
+
+- **Gates.** A shared state `unlocked`, `targetable` or `conquerors` whose 0 is `DisableTargetable(); HideMinimapIcon();`: the
+  encounter beside the object sets it to 1 (VampireGlyphAct1-5 "Sanguar Codex", FlameWraithGlyph, RashidaGlyph,
+  LocustmasterGlyph, BathysphereGlyph_, ChattersawBook, SinBook, NunLandmarkGlyph, GardensPainterGlyph_,
+  GraveyardCaretakerLandmark, PietyLetterGlyph, the Conquerors ones). Those encounters are not served, so the objects could
+  never be clicked: they start open. **If an encounter is built, close its object's gate again and open it at the end.**
+  A state with a quest flag rule stays the flag's (FaustusBoatGlyph's `reveal`, HarbourBoatshedKeyUsed).
+- **Glyph walls** (a Transitionable: Wayfarer's Stones, Varashta's Etchings, Testament of Keth ...): `on_transition` lights
+  the wall. The server transitions it in place with the flag its text sets when read (that this is the real trigger is an
+  assumption). The Architect's diaries are clickable only when transitioned, so they are created so.
+- **Nothing to read**: the Hunting Grounds' signpost's one text requires NEVER_SET, and the Abandoned Rhoa's are used up. A
+  click opens no window (before: an empty one).
+
 ## What an option does
 
 By NPCTalkCategory and the row's Script (`ChooseTalk`):
@@ -274,7 +315,7 @@ By NPCTalkCategory and the row's Script (`ChooseTalk`):
 |---|---|
 | Gossip | sets the start flags, plays the talk (`0xa3` with the index); Continue (`0xa4`) sets the finish flag (and the row's other `_5` flags, below) and lists the options |
 | Quests | as Gossip, but the start flags are set when the talk is accepted (`0xa4` at its end); a Script with `FinishNPCChat()` ends the chat with both flags and runs `EnableWaypoint`, `AreaTransitionTo` (`Game_POE2_QUEST_TRAVEL=1`) and `ForceInteractWithNPC`: after its talk (on Continue) when the row has NPCTextAudio (as for a Gossip row), else at once |
-| QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); the quest waves |
+| QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); offered without a pick after the finishing speech (`poe2-quests.md`, "The quest reward window") |
 | BuyItems | the buy window (`0xaf`) on the NPCShop's stock (waves 41, 71) |
 | SellItems | "Disenchant Items": the NPC sale (`0xd9`), paid in shards (wave 71) |
 | IdentifyItems | `triggerer.IdentifyItems()`: every unidentified magic, rare or unique item of the main inventory is identified (replaced, `0xde`), free, then the options again (`0xa3` `0xff`, as PoE1's server answers the same row). The script's `SendSoundEffect(IdentifyAll)` is not sent (its PoE2 message is not known) |
@@ -343,7 +384,7 @@ Act 1 area; a type counts when it is under `Metadata/NPC/` or `Metadata/Miscella
 | CanopyGlyph1 "Notice of Amnesty", HuntingGroundsSignpostGlyph "Ogham Village" | Hunting Grounds (G1_11) | 313, 964 | own | Gossip 1 each | always | as the Cemetery's glyphs |
 | ManorGlyph1–3, ManorJournalGlyph1–2 ("Count's Orders", "Count's Decree", "Brutal Orders", "Geonor's Journal" ×2) | G1_14 (glyphs), Ogham Manor G1_15 (journals) | 320–324 | own | Gossip 1 each | always | as the Cemetery's glyphs |
 | Tile glyphs: ClearfellPosting1 "Proclamation", OldForestGlyph1 "Count's Sentencing", GrimTangleGlyph1 "The Way Out" | camp (G1_town), Grelwood (G1_4), Root Hollow (G1_10) | 304, 307, 309 | own | Gossip 1 each (7618, 7621, 7731) | always | placed since 2026-12-01 ("Tile NPCs" below; regenerate `server-objects.json`); not seen live |
-| VillageGlyph1 "Count's Decree" | Ogham Village (G1_13_2) | 325 | own | Gossip 1 (7624) | always | placed since 2026-12-01: its room is a pre-unique room, which the dungeon generation now places ("Tile NPCs" below); not seen live |
+| VillageGlyph1 "Count's Decree" | Ogham Village (G1_13_2) | 325 | own | Gossip 1 (7624) | always | placed since 2026-12-01: its room is a pre-unique room, which the dungeon generation now places ("Tile NPCs" below); seen on its post 2026-12-26 |
 | UnaGrimTangleSummon | Grim Tangle (G1_6), summoned at the 1_6 SummonAlly | 288 | own | Quests 2, Gossip 4 | summoned by the point (UnaGrimTangleSummonAllySummoned keeps her there on a later entry), out of the portal as the Tree's Una; before 2026-12-03 she stood at the point from the area's start in spawned 0 | quest object; created under her NPCs Id since 2026-12-01 (before: the `.ot` path, no NPCs Id, so no option); regenerate `quest-objects.json`. Her song ("Fey Spirits", DirtyStateMachine) is sent in place since 2026-12-03 |
 | BitterGuy ("Lachlann the Lost") | Cemetery (G1_7) | 299 (Id `Metadata/Monsters/NPC/BitterGuy`) | own | Gossip 9, Quests 4 (incl. "Family Reunion", "The Gate") | `visible` 1 | served since 2026-12-01 as a monster-shaped NPC (above: MonsterVarieties row 198 at the area's level, the player's team, his shared timer); regenerate `server-objects.json`; not seen live. Since 2026-12-04 his dialogue opens with his `bitterguy_interaction_start` (S→C `0x2ba`; "The interaction start"). "The Gate" (option 12) sets BitterGuyGraveyardGateOpened; option 7's transformation is the boss framework's. His idle bark (`LachlannWildGetOnWithIt_Random`) is his client timer `idle_talking_timer` while `idle_talking` is 1: when the server starts either is not in the client files, so neither is sent |
 | TormentNPC ("Delwyn") | Hunting Grounds (G1_11) | 693 (Id `Metadata/Monsters/NPC/Torment/TormentNPC`) | own | Gossip 14, Quests 2 | – | served since 2026-12-01, as Lachlann (MonsterVarieties row 2274; no model in his `.ot`); not seen live. His lines (Delwyn_Wild_FirstCallout_* by ascendancy, SubsequentCallout, MapsCallout*, SacredWisp*, PlayerDies) are client Functions (`PlayFirstEncounterLineStory`, `PlaySubsequentEncounterLineStory`, `PlayFirstKillLine`, `PlayFightAudio`, `PlayerDeathAudio` …, `arg1` the player, each played only on that player's client) the server calls with GEAL `CallOnClient`, S→C `0x2ba` ("The server's call of a client Function"). They belong to his hunt (the Delwyn* quest flags), which is not served, so nothing sends them on its own; `/geal <Function>` calls one on him (test aid) |

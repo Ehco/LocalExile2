@@ -38,6 +38,11 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
     public static bool CanSerialize(IReadOnlyList<string> components) => components.Count > 0 && components[0] == "Positioned" &&
         components.Contains("Chest") && components.All(Supported.Contains);
 
+    /// <summary>Its level line's height, lean, size and mirroring (<see cref="PositionedPoe2"/>), or null for none.</summary>
+    public float? Height { get; init; }
+    /// <inheritdoc cref="Height"/>
+    public World.Poe2Pose? Pose { get; init; }
+
     /// <summary>The Chest component's bit 0: the chest has been opened (or the breakable broken).</summary>
     public bool Opened { get; init; }
 
@@ -147,7 +152,7 @@ public sealed record ChestObjectPoe2(string TypePath, int GridX, int GridY, IRea
         {
             switch (c)
             {
-                case "Positioned": w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0); break;
+                case "Positioned": PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose); break;
                 case "Animated": if (Model is null) w.U8(0); else w.U8(1).WStr32(Model); break;
                 case "Chest": w.Bytes(ChestData()); break;
                 case "Stats": w.Stats(null).U32(0).U8(0).U8(0); break;

@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -50,6 +51,39 @@ public static class Poe2CharacterStats
     /// movement_velocity_cap; base_movement_velocity_+% alone left the client at 36 cells/s (live 2026-11-29).</summary>
     public static uint MovementVelocityPermyriad => Poe2Build.Is100 ? Poe2Build.Stat(0xedu) : 0xecu;
 
+    /// <summary>The final resistances the character panel shows (0x1407c6ec9 and 0x1407c0ad0 on 1.0.1):
+    /// (element)_damage_resistance_% and, beside it, uncapped_(element)_damage_resistance_%, both virtual. As for life,
+    /// the server sends the result: base_cold_damage_resistance_% alone leaves the panel as it was. 0.5.5's keys are not
+    /// known: none are sent. In the order fire, cold, lightning, chaos.</summary>
+    static readonly (string Name, uint Key, uint Uncapped)[] Resistances = !Poe2Build.Is100 ? [] :
+    [
+        ("fire", Poe2Build.Stat(0x12cu), Poe2Build.Stat(0x7dfu)), ("cold", Poe2Build.Stat(0x12bu), Poe2Build.Stat(0x7e0u)),
+        ("lightning", Poe2Build.Stat(0x12du), Poe2Build.Stat(0x7e1u)), ("chaos", Poe2Build.Stat(0x12eu), Poe2Build.Stat(0x7e2u)),
+    ];
+
+    /// <summary>Every key of the resistances: an update sends 0 for one no longer there.</summary>
+    public static IEnumerable<uint> ResistanceKeys => Resistances.SelectMany(r => new[] { r.Key, r.Uncapped });
+
+    // The final resistances of these summed stats, as InstanceSessionPoe2.PlayerResistance counts a hit (without what
+    // comes and goes: a charm, a curse); one that is 0 is left out, null for none.
+    static List<(uint Key, int Value)>? FinalResistances(Dictionary<string, int> sums, int penalty)
+    {
+        var result = new List<(uint Key, int Value)>();
+        foreach (var (name, key, uncappedKey) in Resistances)
+        {
+            bool elemental = name != "chaos";
+            int uncapped = sums.GetValueOrDefault($"base_{name}_damage_resistance_%")
+                + (elemental ? sums.GetValueOrDefault("base_resist_all_elements_%") + penalty : 0);
+            int maximum = Poe2CombatRules.BaseMaxResistance + sums.GetValueOrDefault($"base_maximum_{name}_damage_resistance_%")
+                + sums.GetValueOrDefault("additional_maximum_all_resistances_%")
+                + (elemental ? sums.GetValueOrDefault("additional_maximum_all_elemental_resistances_%") : 0);
+            int capped = Poe2CombatRules.CappedResistance(uncapped, maximum);
+            if (capped != 0) result.Add((key, capped));
+            if (uncapped != 0) result.Add((uncappedKey, uncapped));
+        }
+        return result.Count == 0 ? null : result;
+    }
+
     public const int BaseLife = 16, BaseMana = 30, LifePerLevel = 12, ManaPerLevel = 4;
     public const int LifePerStrength = 2, ManaPerIntelligence = 2;
 
@@ -57,9 +91,11 @@ public static class Poe2CharacterStats
     /// key and sent as they are.</param>
     /// <param name="MovementPercent">The walk speed's increase (base_movement_velocity_+% summed), sent as the final
     /// <see cref="MovementVelocityPermyriad"/>; the server's walk estimate goes as much faster.</param>
+    /// <param name="Resistances">The final resistances by client key (see <see cref="ResistanceKeys"/>).</param>
     /// <param name="GemsTakeHighest">gem_requirements_can_be_satisfied_by_highest_attribute (Adaptive Capability).</param>
     public sealed record Sheet(int MaximumLife, int MaximumMana, int Strength, int Dexterity, int Intelligence,
-        IReadOnlyList<(uint Key, int Value)>? Extra = null, int MovementPercent = 0, int MaximumEnergyShield = 0, bool GemsTakeHighest = false)
+        IReadOnlyList<(uint Key, int Value)>? Extra = null, int MovementPercent = 0, int MaximumEnergyShield = 0, bool GemsTakeHighest = false,
+        IReadOnlyList<(uint Key, int Value)>? Resistances = null)
     {
         /// <summary>The attributes a gem's requirements are checked against, here and by the client.</summary>
         public (int Strength, int Dexterity, int Intelligence) ForGems
@@ -86,6 +122,7 @@ public static class Poe2CharacterStats
             // As life: the client shows the maximum sent; base_maximum_energy_shield alone left the HUD at 0/0 (live
             // 2026-11-29, a +10 energy shield passive).
             .. MaximumEnergyShield != 0 ? new[] { (Poe2CharacterStats.MaximumEnergyShield, MaximumEnergyShield) } : [],
+            .. Resistances ?? [],
         ];
     }
 
@@ -101,20 +138,32 @@ public static class Poe2CharacterStats
 
     /// <summary>The class's sheet at a level with <paramref name="modifiers"/> (Stats Id, client key, value) added:
     /// the attribute flats, the flat and percent life and mana (life = (base + per level + 2 × strength + flats) ×
-    /// (100 + %) / 100, mana likewise with intelligence), and every other stat summed by key in <see cref="Sheet.Extra"/>.</summary>
-    public static Sheet For(Poe2Classes.Row row, int level, IEnumerable<(string Id, uint Key, int Value)>? modifiers)
+    /// (100 + %) / 100, mana likewise with intelligence), the final resistances with the area's
+    /// <paramref name="resistancePenalty"/>, and every other stat summed by key in <see cref="Sheet.Extra"/>.</summary>
+    public static Sheet For(Poe2Classes.Row row, int level, IEnumerable<(string Id, uint Key, int Value)>? modifiers, int resistancePenalty = 0)
     {
         level = Math.Max(1, level);
         var sums = new Dictionary<string, int>();
         var extra = new Dictionary<uint, int>();
         bool gemsTakeHighest = false;
-        foreach (var (id, key, value) in modifiers ?? [])
+        foreach (var (given, key, value) in modifiers ?? [])
         {
+            // The quest rewards' attributes (a tattoo's additional_dexterity) are the sheet's flats, as an item's.
+            string id = given switch
+            {
+                "additional_strength" => BaseStrength, "additional_dexterity" => BaseDexterity,
+                "additional_intelligence" => BaseIntelligence, "base_all_attributes" => AllAttributes, _ => given,
+            };
             gemsTakeHighest |= id == GemsHighest && value != 0;   // sent as it is too, as any other
             if (id is BaseStrength or BaseDexterity or BaseIntelligence or AllAttributes or BaseLifeStat or LifePercent or BaseManaStat
                 or ManaPercent or MovementPercentStat or BaseEnergyShieldStat or EnergyShieldPercent)
                 sums[id] = sums.GetValueOrDefault(id) + value;
-            else if (id != AttributeText) extra[key] = extra.GetValueOrDefault(key) + value;
+            else if (id != AttributeText)
+            {
+                // A resistance counts in the final ones; a worn item's comes without a key (Poe2Currency.SheetStats).
+                sums[id] = sums.GetValueOrDefault(id) + value;
+                if (key != 0) extra[key] = extra.GetValueOrDefault(key) + value;
+            }
         }
         int all = sums.GetValueOrDefault(AllAttributes);
         int strength = row.Strength + sums.GetValueOrDefault(BaseStrength) + all;
@@ -126,6 +175,7 @@ public static class Poe2CharacterStats
             * (100 + sums.GetValueOrDefault(ManaPercent)) / 100;
         int energyShield = Math.Max(0, sums.GetValueOrDefault(BaseEnergyShieldStat) * (100 + sums.GetValueOrDefault(EnergyShieldPercent)) / 100);
         return new Sheet(life, mana, strength, dexterity, intelligence, extra.Count == 0 ? null : [.. extra.Select(e => (e.Key, e.Value))],
-            Math.Max(-90, sums.GetValueOrDefault(MovementPercentStat)), energyShield, gemsTakeHighest);
+            Math.Max(-90, sums.GetValueOrDefault(MovementPercentStat)), energyShield, gemsTakeHighest,
+            FinalResistances(sums, resistancePenalty));
     }
 }

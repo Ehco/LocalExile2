@@ -145,8 +145,8 @@ public class FinnSummonPoe2Tests
         Assert.DoesNotContain(Created(session, 1), emerged);
         Assert.Empty(Use(session, 0x1001, 12));                            // used: no second Finn
 
-        Assert.Contains(InstanceNpcsPoe2.Talk(finn), Use(session, finn, 15));
-        var talk = session.Handle(Option(0), 20);                          // "Ominous Altars"
+        var talk = Use(session, finn, 15);                                 // "Ominous Altars", unheard: starts at the click
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(finn), talk);
         Assert.Contains(InstanceNpcsPoe2.Talk(finn, 0), talk);             // his lines (NPCTextAudio 7638) play
         Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0), talk);
         Assert.Equal(0, session.ServerObjects[1].State("depart"));

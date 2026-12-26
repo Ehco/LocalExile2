@@ -377,8 +377,11 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
                 Walk(session, excursion, ref now);
                 var click = Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{npc.GridX:X8}{npc.GridY:X8}");
                 session.Handle(click, now);
-                Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+                var opened = session.Tick(now += 0.2);
                 Assert.Equal(id, session.TalkingTo);
+                // An unheard talk (an Introduction) starts at the click; Continue brings the options.
+                if (!opened.Any(m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id))))
+                    Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
                 session.Handle(Convert.FromHexString("00A400"), now += 0.1);
                 Assert.Equal(0u, session.TalkingTo);
                 output.WriteLine($"Opened and closed dialogue with {npc.TypePath} ({npc.Talks.Count} options).");
@@ -633,7 +636,8 @@ public sealed partial class RealWorldPoe2Tests(ITestOutputHelper output, LocalBu
             Walk(session, path, ref now);
             uint id = session.ServerObjectId(index);
             session.Handle(Convert.FromHexString($"01A5002000C2660400FF08{id:X8}{una.GridX:X8}{una.GridY:X8}"), now);
-            Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
+            Assert.Contains(session.Tick(now += 0.2), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id, 0)));      // her unheard Introduction
+            Assert.Contains(session.Handle(Convert.FromHexString("00A400"), now += 0.1), m => m.SequenceEqual(InstanceNpcsPoe2.Talk(id)));
             session.Handle(Convert.FromHexString("00A10001"), now += 0.1);
             session.Handle(Convert.FromHexString("00A400"), now += 0.1);
             Assert.Contains("UnaTreeQuestGiveSeen", session.QuestFlags);

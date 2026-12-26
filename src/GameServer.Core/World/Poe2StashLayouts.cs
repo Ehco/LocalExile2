@@ -25,8 +25,16 @@ public sealed class Poe2StashLayouts
         public bool Covers(uint x, uint y) => x >= X && x < X + Width && y >= Y && y < Y + Height;
     }
 
-    /// <summary>A StashType row: its Id and its inventory's size.</summary>
-    public sealed record TabType(byte Row, string Id, byte Width, byte Height);
+    /// <summary>The InventoryType of a tab whose StashType row names none (Normal, Premium, Quad ...).</summary>
+    public const byte GeneralInventory = 17;
+
+    /// <summary>A StashType row: its Id, its inventory's size and its InventoryType (column 5: Currency 18, Unique 24, Map
+    /// 23, Fragment 22 ...; the general tabs name none and get <see cref="GeneralInventory"/>).</summary>
+    public sealed record TabType(byte Row, string Id, byte Width, byte Height, byte Inventory = GeneralInventory);
+
+    /// <summary>A group of sub-stash pages of a tab (<see cref="SubStashPages"/> each): its key's low nibble and its number
+    /// (<see cref="GroupKey"/>), and the item types it takes, or every unique of the tab's groups of the same kind.</summary>
+    public sealed record SubGroup(byte Kind, byte Group, string Name, IReadOnlySet<string> Items, bool Unique = false);
 
     public const string DefaultPath = "data/poe2/stash-layouts.json";
 
@@ -35,7 +43,35 @@ public sealed class Poe2StashLayouts
 
     /// <summary>StashType rows.</summary>
     public const byte NormalStash = 0, PremiumStash = 1, TradeStash = 2, CurrencyStash = 3, UniqueStash = 4, MapStash = 5,
-        QuadStash = 7, PCBangPremiumStash = 10, Folder = 16;
+        QuadStash = 7, FragmentStash = 9, PCBangPremiumStash = 10, Folder = 16, BreachStash = 22, RelicStash = 24;
+
+    /// <summary>The special tabs an account can be given (<see cref="GivenTabs"/>), in the order they are listed. Without the ones the client
+    /// marks unsupported (StashAvailabilities `_1` = 1: Divination Card, Delve, Blight, Ultimatum), the PC-bang ones, and
+    /// the general and Merchant's tabs.</summary>
+    public static readonly IReadOnlyList<byte> SpecialTabs =
+        [CurrencyStash, 8 /* Essence */, 18 /* Gem */, 19 /* Augment */, FragmentStash, MapStash, UniqueStash, 17 /* Flask */,
+            BreachStash, 15 /* Delirium */, 21 /* Ritual */, 20 /* Expedition */, 23 /* Abyss */, RelicStash];
+
+    static readonly IReadOnlyDictionary<string, byte> SpecialTabNames = new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Currency"] = CurrencyStash, ["Essence"] = 8, ["Gem"] = 18, ["Augment"] = 19, ["Fragment"] = FragmentStash,
+        ["Map"] = MapStash, ["Unique"] = UniqueStash, ["Flask"] = 17, ["Breach"] = BreachStash, ["Delirium"] = 15,
+        ["Ritual"] = 21, ["Expedition"] = 20, ["Abyss"] = 23, ["Relic"] = RelicStash,
+    };
+
+    /// <summary>Reads Game_POE2_ALL_STASH_TABS: "1" every one of <see cref="SpecialTabs"/>, a list of their names
+    /// ("Currency,Essence") those, nothing or "0" none. Names that are no special tab come back in
+    /// <paramref name="unknown"/>.</summary>
+    public static IReadOnlyList<byte> ParseGivenTabs(string? text, out IReadOnlyList<string> unknown)
+    {
+        unknown = [];
+        if (text?.Trim() is not { Length: > 0 } list || list == "0") return [];
+        if (list == "1") return SpecialTabs;
+        var names = list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        unknown = [.. names.Where(n => !SpecialTabNames.ContainsKey(n))];
+        var chosen = names.Where(SpecialTabNames.ContainsKey).Select(n => SpecialTabNames[n]).ToHashSet();
+        return [.. SpecialTabs.Where(chosen.Contains)];
+    }
 
     /// <summary>The general tabs: every StashTabAffinities row lists them in ShowInStashes, so they hold any item.</summary>
     public static bool IsGeneral(byte type) => type is NormalStash or PremiumStash or QuadStash or PCBangPremiumStash;
@@ -50,6 +86,15 @@ public sealed class Poe2StashLayouts
     /// <summary>The pages each Map tab tier has: the map page's init (0x140cfc110) creates, for each tier panel, six page
     /// entries (index 0 … 5, labelled index + 1 by 0x140255c60) and looks a sub-stash record up by (tier, page).</summary>
     public const int MapPages = 6;
+
+    /// <summary>The pages of every other sub-stash group (0x142b6eef0 on 1.0.1: 0 ... 5), and a page's size (0x142b6ed00: any
+    /// key with a kind in a Fragment, Breach or Relic tab; the tab's own size otherwise).</summary>
+    public const int SubStashPages = 6;
+    public const byte SubStashPageWidth = 12, SubStashPageHeight = 8;
+
+    /// <summary>A Fragment, Breach or Relic tab sub-stash key (0x142b6e220 on 1.0.1 makes an item's): the kind in the low
+    /// nibble, the group above it, the page in the top byte (0xff there, an item's own key, is any page).</summary>
+    public static ulong GroupKey(byte kind, byte group, int page) => (ulong)(uint)(kind & 0xf) | (ulong)group << 4 | (ulong)(byte)page << 56;
 
     /// <summary>A Map tab tier (WaystoneStashTabSubgroups: Tier, Text, ItemClass Id).</summary>
     public sealed record MapTier(int Tier, string Text, string? ItemClass);
@@ -82,6 +127,11 @@ public sealed class Poe2StashLayouts
     readonly Dictionary<string, int> _waystones = new(StringComparer.Ordinal);
     readonly List<UniqueType> _uniqueTypes = [];
     readonly Dictionary<uint, List<UniqueSlot>> _uniqueSlots = [];
+    readonly Dictionary<byte, IReadOnlyList<SubGroup>> _subGroups = [];
+
+    /// <summary>The special types an account gets one tab of when it enters without one (Game_POE2_ALL_STASH_TABS,
+    /// <see cref="ParseGivenTabs"/>; default none).</summary>
+    public IReadOnlyList<byte> GivenTabs { get; set; } = [];
 
     /// <summary>Whether the Map and Unique tabs get their sub-stashes (Game_POE2_STASH_SUBSTASHES, default on): off, they
     /// take nothing, as before.</summary>
@@ -95,9 +145,10 @@ public sealed class Poe2StashLayouts
         IReadOnlyDictionary<byte, IReadOnlyList<Slot>> slots, IReadOnlyDictionary<byte, IReadOnlySet<string>>? holds = null,
         IReadOnlyDictionary<string, int>? tabStacks = null, IEnumerable<MapTier>? mapTiers = null,
         IReadOnlyDictionary<string, int>? waystones = null, IEnumerable<UniqueType>? uniqueTypes = null,
-        IEnumerable<UniqueSlot>? uniqueSlots = null)
+        IEnumerable<UniqueSlot>? uniqueSlots = null, IReadOnlyDictionary<byte, IReadOnlyList<SubGroup>>? subGroups = null)
         : this(types, shop, slots, holds)
     {
+        foreach (var (type, groups) in subGroups ?? new Dictionary<byte, IReadOnlyList<SubGroup>>()) _subGroups[type] = groups;
         foreach (var (id, n) in tabStacks ?? new Dictionary<string, int>()) if (n > 0) _tabStacks[id] = n;
         _mapTiers.AddRange(mapTiers ?? []);
         foreach (var (id, tier) in waystones ?? new Dictionary<string, int>()) _waystones[id] = tier;
@@ -139,6 +190,35 @@ public sealed class Poe2StashLayouts
     /// 12 × 12 grid, the Normal tab's).</summary>
     public (byte Width, byte Height) Size(byte type) =>
         _types.TryGetValue(type, out var t) && t.Width > 0 && t.Height > 0 ? (t.Width, t.Height) : ((byte)12, (byte)12);
+
+    /// <summary>A tab type's InventoryType (the 0xdf's kind), also its sub-stashes'.</summary>
+    public byte Inventory(byte type) => _types.GetValueOrDefault(type)?.Inventory ?? GeneralInventory;
+
+    /// <summary>The size of a tab type's sub-stashes: 12 × 8 for the pages of <see cref="SubGroups"/>, else the type's own
+    /// (a Map page 12 × 8, a Unique category 154 × 4).</summary>
+    public (byte Width, byte Height) SubStashSize(byte type) =>
+        _subGroups.ContainsKey(type) ? (SubStashPageWidth, SubStashPageHeight) : Size(type);
+
+    /// <summary>The groups of a Fragment, Breach or Relic tab's sub-stash pages, in order; none for any other type and with
+    /// <see cref="SubStashesOn"/> off.</summary>
+    public IReadOnlyList<SubGroup> SubGroups(byte type) => SubStashesOn ? _subGroups.GetValueOrDefault(type) ?? [] : [];
+
+    /// <summary>The group whose pages take an item (its metadata Id; a unique has its kind's own group), or null for one the
+    /// tab keeps in its own slots or not at all.</summary>
+    public SubGroup? SubGroupOf(byte type, string itemId, bool unique)
+    {
+        var groups = SubGroups(type);
+        if (groups.FirstOrDefault(g => g.Items.Contains(itemId)) is not { } own) return null;
+        return unique && groups.FirstOrDefault(g => g.Unique && g.Kind == own.Kind) is { } uniques ? uniques : own;
+    }
+
+    /// <summary>The special types an account with these tabs is given (<see cref="GivenTabs"/>): those the data has and
+    /// it has no tab of, in <see cref="SpecialTabs"/> order.</summary>
+    public IReadOnlyList<byte> MissingSpecialTabs(IEnumerable<byte> owned)
+    {
+        var has = owned.ToHashSet();
+        return [.. GivenTabs.Where(t => !has.Contains(t) && _types.ContainsKey(t))];
+    }
 
     /// <summary>The StashType a shop item adds (ShopItemToStashId), or null for an item that is not a stash tab.</summary>
     public byte? ShopType(string shopId) => _shop.TryGetValue(shopId, out byte t) ? t : null;
@@ -202,7 +282,8 @@ public sealed class Poe2StashLayouts
     /// The sub-stashes of a tab type, in order: their keys (the record's u64), names and a stable index (it makes the
     /// sub-stash's inventory id, so saved items find it again): a Map tab has <see cref="MapPages"/> pages per tier (index
     /// tier row × 6 + page; named "1" … "6", the page's own label, so the record renames nothing); a Unique tab one per
-    /// category that is not IsDisabled (index its UniqueStashTypes row; named by the category). Other types, and with
+    /// category that is not IsDisabled (index its UniqueStashTypes row; named by the category); a Fragment, Breach or Relic
+    /// tab <see cref="SubStashPages"/> per group (index group × 6 + page, named as a Map page). Other types, and with
     /// <see cref="SubStashesOn"/> off, none.
     /// </summary>
     public IReadOnlyList<(ulong Key, string Name, int Sub)> SubStashKeys(byte type) =>
@@ -210,7 +291,8 @@ public sealed class Poe2StashLayouts
         : type == MapStash ? [.. _mapTiers.SelectMany((t, row) => Enumerable.Range(0, MapPages)
             .Select(p => (MapKey(t.Tier, p), $"{p + 1}", row * MapPages + p)))]
         : type == UniqueStash ? [.. _uniqueTypes.Where(t => !t.Disabled).Select(t => (UniqueKey(t.Row), t.Name, t.Row))]
-        : [];
+        : [.. SubGroups(type).SelectMany((g, i) => Enumerable.Range(0, SubStashPages)
+            .Select(p => (GroupKey(g.Kind, g.Group, p), $"{p + 1}", i * SubStashPages + p)))];
 
     // Wave 57's names, the Currency tab's.
     public IReadOnlyList<Slot> Currency => Slots(CurrencyStash);
@@ -228,7 +310,8 @@ public sealed class Poe2StashLayouts
         if (root.TryGetProperty("types", out var t))
             foreach (var e in t.EnumerateArray())
                 types.Add(new((byte)e.GetProperty("row").GetInt32(), e.GetProperty("id").GetString() ?? "",
-                    (byte)Math.Clamp(e.GetProperty("width").GetInt32(), 0, 255), (byte)Math.Clamp(e.GetProperty("height").GetInt32(), 0, 255)));
+                    (byte)Math.Clamp(e.GetProperty("width").GetInt32(), 0, 255), (byte)Math.Clamp(e.GetProperty("height").GetInt32(), 0, 255),
+                    e.TryGetProperty("inventory", out var inv) && inv.ValueKind == JsonValueKind.Number ? (byte)inv.GetInt32() : GeneralInventory));
         var shop = new List<(string, byte)>();
         if (root.TryGetProperty("shop", out var s))
             foreach (var e in s.EnumerateArray())
@@ -269,7 +352,14 @@ public sealed class Poe2StashLayouts
                     e.GetProperty("type").GetInt32(), (byte)e.GetProperty("x").GetInt32(), (byte)e.GetProperty("y").GetInt32(),
                     (byte)e.GetProperty("width").GetInt32(), (byte)e.GetProperty("height").GetInt32(),
                     e.TryGetProperty("alternate", out var a) && a.GetBoolean()));
-        return new(types, shop, slots, holds, Numbers(root, "tabStacks"), mapTiers, Numbers(root, "waystones"), uniqueTypes, uniqueSlots);
+        var subGroups = new Dictionary<byte, IReadOnlyList<SubGroup>>();
+        if (root.TryGetProperty("subStashes", out var ss))
+            foreach (var p in ss.EnumerateObject())
+                subGroups[byte.Parse(p.Name)] = [.. p.Value.EnumerateArray().Select(e => new SubGroup((byte)e.GetProperty("kind").GetInt32(),
+                    (byte)e.GetProperty("group").GetInt32(), e.GetProperty("name").GetString() ?? "",
+                    new HashSet<string>(e.GetProperty("items").EnumerateArray().Select(i => i.GetString() ?? ""), StringComparer.Ordinal),
+                    e.TryGetProperty("unique", out var u) && u.GetBoolean()))];
+        return new(types, shop, slots, holds, Numbers(root, "tabStacks"), mapTiers, Numbers(root, "waystones"), uniqueTypes, uniqueSlots, subGroups);
     }
 
     static Slot ReadSlot(JsonElement e) =>

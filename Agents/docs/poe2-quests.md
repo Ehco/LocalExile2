@@ -37,6 +37,14 @@ the items, in RewardOrder.
   several quest items (CleanseTheSnakePit's three Venom Draughts, Act4RescueMedicineWoman's two totems) is a choice of
   one, so it opens the window too (not seen live). The client's window code reads the row's `+0x2c` (take button),
   `+0x3c`, `+0x3e` (title) and `+0x52` but not `+0x3d`: the choice is the server's.
+- **Offered by the NPC itself** (2026-12-26; `InstanceSessionPoe2.UnseenReward`). Continue at the end of a talk opens the
+  first reward the player may take whose QuestFlags1 flag ("…RewardSeen") is unset, and a click does the same when the
+  speech has been heard already; so each is offered once, and one closed without a pick stays in the option list.
+  Evidence: the client's search for an NPC's next talk (`0x142207490`, build 1.0.1) leaves out only AtlasTalk, not
+  QuestReward; PoE1's official server sends the reward window right after the speech, with no option request between
+  (LocalExile `Agents/docs/protocol/17-npcs.md`, capture 20261105-222849). No official PoE2 capture shows it yet.
+  On `0xa8` the client's window hides the dialogue (`0x14115da10`) and reads the NPC of the last `0xa3`, so a reward
+  offered at the click is sent after the option list.
 - **S→C.** The choices go into the reward inventory `0x600` (manager 1: `0xdf` then `0xde`), then `0xa8`: u8 route,
   u32 BE inventory, u16 BE QuestRewardOffers row (bit 15 a flag, sent 0). Reader `0x1421662e0`; the local player's
   dispatcher `0x1421160a0` (case `0x142116d6a`) sets the dialogue state `+0x81d0` = 2 and calls the listeners at
@@ -74,7 +82,7 @@ O = `Game_POE2_QUEST_OBJECTS=1`. Without B no Act 1 boss exists; without O the q
 | Ominous Altars (8, TheOutcast) | works; reward fixed | B | Finn 15 gives the quest, or the Finn the Hunting Grounds' "Summon Finn" point brings (NPCTalk 208, its `_5` CanopyQuestReceived; poe2-npcs.md); the King in the Mists' fight and death set the altar seen and boss defeated flags; Finn 16, then 17: the reward window with the Ruby, Sapphire and Topaz Charms (one is taken) | Not implemented: the ritual altars (Buffs and Life components) |
 | The Trail of Corruption (9, TheExecutioner) | works; reward fixed | B, O | The Executioner's fight and death; Leitis in Ogham Village is released, her options set ExecutionerFemaleNPCIntroduction and ReturnToClearfell (she leaves); the camp's Leitis 1 opens the reward window (Uncut Skill Gem at iLv15) | Not derivable: ExecutionerFemaleNPCFreed |
 | The Mad Wolf of Ogham (10, TheIronCount) | partial | B | Leitis 2 gives the quest; the Count's arena and fight set IronCountArenaEntered / IronCountSeen, his death IronCountKilled; the Hooded One 6 / 7 / 8 end the act (G2_1's waypoint; travel with `Game_POE2_QUEST_TRAVEL=1`) | Not derivable: ManorSeenCountBelow (the client only plays its audio); the reward (offer TheIronCount): no NPCTalk row offers it |
-| Side drops (Crowbell, Beira, Candlemass, the King in the Mists) | works | B | Each boss drops its quest item once (book, Beira's head, Candlemass' essence, Gembloom Skull); using it sets its used flag, whose QuestStaticRewards row grants points or stats | none |
+| Side drops (Crowbell, Beira, Candlemass, the King in the Mists) | works | B | Each boss drops its quest item once (book, Beira's head, Candlemass' essence, Gembloom Skull); using it sets its used flag, whose QuestStaticRewards row grants the points, and whose hidden PassiveSkills row (`QuestFlagRewardPassive<flag>`, 1.0 and later) grants the stats | none |
 | League quests in Act 1 (The Runeseeker, Grim Portents, Grave Tidings, Ancient Beacons, The Hunt Begins) | not implemented | | Entering their areas sets the Visited flags | The league mechanics (Expedition, Ritual, Incursion, Tormented Spirits) are not served |
 
 ## Acts 2 and 3 (`Game_POE2_LATER_ACTS=1`, not seen live)

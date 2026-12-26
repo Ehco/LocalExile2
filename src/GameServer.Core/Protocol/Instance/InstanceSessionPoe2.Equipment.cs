@@ -225,7 +225,7 @@ public sealed partial class InstanceSessionPoe2
             Poe2StartingSkills.MainHandWeaponType, .. Poe2StartingSkills.OffHandKeys,
             .. InstanceGemsPoe2.DamageKeys.Where(d => d.Key != DamageType.Physical).SelectMany(d => new[] { d.Value.Min, d.Value.Max })];
     private static readonly uint[] DefenceKeys = [Poe2CharacterStats.Armour, Poe2CharacterStats.EvasionRating, Poe2CharacterStats.MaximumEnergyShield,
-        BaseSpiritKey];
+        BaseSpiritKey, .. Poe2CharacterStats.ResistanceKeys];
 
     // The player's skills for the main hand worn: the attack (Punch unarmed, Default Attack with a weapon), the dodge roll,
     // the weapon's own attack and the skill it grants (Poe2StartingSkills.For), the socketed gems' skills with the new hand

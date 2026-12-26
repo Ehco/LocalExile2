@@ -665,15 +665,14 @@ public class Act1QuestObjectsPoe2Tests
         walker.TakeDrop();
         Assert.Equal(Poe2QuestObjects.Runes, walker.Backpack);
 
-        // Each of the three leaves once; the spikes come once.
+        // Each of the three leaves once; the spikes come once, by themselves at the end of Renly's speech.
         walker.EnterCamp();
         uint[] carried = [.. walker.Session.MainInventory.Select(e => e.Id)];
         Assert.Equal(carried.Order(), Removed(walker.Ask(19)).Order());
-        Assert.Empty(walker.Backpack);
         Assert.True(walker.Has(Forged));
         Assert.DoesNotContain(ArtifactHeld, walker.Has);
+        Assert.Equal([Spikes], walker.Backpack);
         Assert.Equal(0, InventoryChanges(walker.Ask(19)));
-        Assert.Equal(1, InventoryChanges(walker.Ask(20)));
         Assert.Equal([Spikes], walker.Backpack);
         Assert.Equal(0, InventoryChanges(walker.Ask(20)));
         Assert.Equal([Spikes], walker.Backpack);

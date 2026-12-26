@@ -2030,6 +2030,13 @@ only, to be checked in game first thing. Code: `Character.Experience` /
   (`0x2db`), not to the inventory. Nothing drops without the item type in
   `data/poe2/item-types.json`.
 
+- **Gold without a click** (2026-12-25; `InstanceSessionPoe2.Loot.cs`, `GoldTick`, `TakeGold`). A pile goes to the
+  character's gold when the player comes near it, as in the game. Ours, not measured: the distance (`GoldReach`, a
+  click's reach, about 2 m) and the 0.4 s a pile lies first so that it is seen to drop (`GoldRestSeconds`). Each pile taken
+  shows the client's coin and "+N Gold" at its cell: S→C `0x2ad` (1.0.1 wire `0x2cd`, reader `0x142563f80`): u8 route, i32 x,
+  i32 y, u32 entity, u8 icon (WorldPopupIconTypes row + 1: GoldCoin 4), i32 amount, all big-endian; the client adds up
+  piles near each other. Only 1.0.1 gets it: the message was not read in another build. Seen live on 1.0.1.
+
 To check live: the gold pile's look on the ground (the client may draw gold
 with its own object type rather than a WorldItem), the pickup (PoE2 picks gold
 up by walking over it: the client may send something other than the item
@@ -2786,7 +2793,7 @@ settings. Charms have no use message: they trigger on the player's own ailments,
 - *`0x173`.* Exit to Character Selection: the session sets `ExitRequested` and the Gateway closes the connection, as
   PoE1 answers `0x153`. On by default; `Game_POE2_EXIT_TO_SELECT=0` leaves the client waiting as before.
 - *`0x2e8`.* With the option on, letting the dodge roll's key go keeps a sprint while the player walks.
-- *`0xec`.* The personal stash tabs' positions are kept for the session (`StashTabPositions`), not saved.
+- *`0xec`.* The stash tabs' positions are saved with the account ("Stash tab order, affinities and folders", after wave 53).
 - *Flasks in town.* Their charges refill every tick in a town (`RefillFlaskCharges`, an `0xde` per flask). Since the
   healing well fix only with `Game_POE2_TOWN_REFILL=1` (life, mana and energy shield too): see "The healing well".
 - **The healing well** (2026-12-01). `Metadata/MiscellaneousObjects/HealingWell` (HealingWell.ot: Positioned
@@ -5137,13 +5144,49 @@ now appears). Code: `InstanceStashPoe2` (`MoveTabId`, `ReadMoveTab`, `TabList`, 
   folder or `0xffff` the client moves the tab itself; for a new folder it disables the panel's button and waits.
 - **S→C `0x14e`** (the tab list again, PoE1's `0x136`; reader `0x142168370`, handled in the local player's pre-filter
   `0x1420fd9b0`): u8 route, u8 kind, then the same list as the `0x23` entry. The button is enabled again only where the
-  panel builds a new folder button from that list (`0x140b3aa78`), so every `0xf1` is answered with the whole list.
+  panel builds a new folder button from that list (`0x140b3aa78`), so a new folder (and a refused move) is answered with
+  the whole list; a move the client made itself is not (next section).
 - **A folder** is a tab record of StashType 16 (`Folder`) after the normal tabs (index = tab count + folder), with
   inventory id 0 and not loaded; each normal tab's parent (+0x3a) names its folder. The panel shows a folder only
   while a tab is in it, so an emptied folder is removed and the later folders move down one index.
 - **Saved** per account as the folders' names and their tabs' indices; a folder's `0xed` renames it (wave 57).
 
-Not done: dragging a tab onto a normal tab (answered with the list unchanged), the tab order `0xec`, `0xef`.
+### Stash tab order, affinities and folders (client 1.0.1, 2026-12-25)
+
+Read in build 27643583. The kept order and affinities were confirmed in a 1.0.1 client on 2026-12-25; the public box,
+`0xf2` and `0xf3` were not tried there. Before this the order was forgotten at the next tab list and `0xef`,
+`0xf2`, `0xf3`, `0xf4` had no length, so one of them also dropped the rest of its read. Code: `InstanceStashSettingsPoe2`
+(the messages, the numbering), `InstanceSessionPoe2.StashSettings.cs`, `Account.Poe2StashSettings` and the folders'
+`Colour` and `Position` (Auth `"set_stash_settings"`, `resolve`), tests in `SubStashesPoe2TestsSettings.cs` (with a model of
+the client's side).
+
+| Code id (wire) | Bytes | Builder | Layout | Answer |
+|---|---|---|---|---|
+| `0xec` (`0xfa`) | 5 + 4n | `0x1424eb080` | u8 route, u8 kind, u8 n, n × (u16 BE tab, u16 BE position) | none |
+| `0xef` (`0xfd`) | 15 | `0x1424ebb00` | u8 route, u8 kind, u16 BE tab, u64 raw sub-stash, u8 on (record `+0x3d` bit 0x08) | the list |
+| `0xf2` (`0x100`) | 6 | `0x140301b20` | u8 route, u8 kind, u16 BE folder: delete the folder | none |
+| `0xf3` (`0x101`) | 7 + name + 2n | `0x1424eb380` (writer `0x142172720`) | u8 route, u8 kind, wstr name, u16 BE n, n × u16 BE tab: a new folder with these tabs | the list |
+| `0xf4` (`0x102`) | 7 + 2n | `0x1424eb5a0` (writer `0x142172970`) | u8 route, u8 kind, u16 BE tab, u8 n, n × (u8 affinity, u8 on) | none |
+
+- **The order** is the record's position (`+0x38`), never its index: list index, inventory id (`0x800` + storage index,
+  a sub-stash's `0x10000` + storage index × `0x100`) and saved items do not change with it. The panel (`0x140c9c7d0`)
+  numbers its buttons with one count, a folder taking a number before its tabs, and sends only the records whose number
+  changed, after a drag and after every rebuild (`0x140ca39f0`: each list, each change of a folder). The server sends the
+  same numbering, so the client has nothing to put right, and applies a `0xec` onto the positions it sent last.
+- **The settings window** (confirm `0x140300cc0`) sends what changed: affinities, name, colour, the public box, the
+  folder. That `0xef` is the public box is inferred from the window's label.
+- **Affinities** are a bitset by StashTabAffinities id (record `+0x3f`, flag 0x40). Each has one tab: for one another tab
+  has, the window sends "off" for that tab first. The client's map (`0x1424ebdb0`, built from every list) takes the tabs
+  in list order, a later one over an earlier one; a save with two owners is loaded the same way. Ctrl + click (`0x102`)
+  names up to three tabs of that map; the first with room gets the item (trying the next one is the server's choice).
+  A tab index `0xffff` is a global switch (affinities 0x16 to 0x18, `0x1402f53d0`), which has no row in PoE2: ignored.
+- **`0xf1` and `0xf2` are not answered** when the client made the change itself: the drag's `0xec` comes right after it,
+  and a list between them would put the tabs back. Within 0.5 s after a list they are, because that list may reach the
+  client after its own move (a name and a folder confirmed together). A folder the client emptied keeps its index until the
+  next list, as in the client's records.
+- **Saved** by storage index, whole lists, in the session's line of writes (`Poe2InventorySaves.SaveStashList`), as the
+  folders and bought tabs now are: a zone change waits for them. An old save has none (no affinities, storage order); a
+  build before this reads a new save and drops these fields at its next write of the account.
 
 ## Wave 56 — the microtransaction shop: points, purchases, owned cosmetics, equipping (2026-11-29)
 
@@ -5490,19 +5533,19 @@ saved stash.
 | Map (`MapTab`) | 5 | 12 × 8 | granted | 16 tiers × 6 pages of sub-stashes, waystones by Maps.Tier ("Special stash tabs") | page rename / colour |
 | Quad (`PremiumQuadTab`, bundle ×4) | 7 | 24 × 24 | granted | any item | — |
 | Essence (`EssenceTab`) | 8 | 88 × 4 | granted | 82 essence slots, 4 spare, crafting slot; CurrencyTab_StackSize stacks | — |
-| Fragment (`FragmentTab`) | 9 | 18 × 6 | granted | 22 slots over its 6 rows (2 × 2 keys) | — |
+| Fragment (`FragmentTab`) | 9 | 18 × 6 | granted | 22 slots over its 6 rows (2 × 2 keys); tablets and trial keys on pages ("Fragment, Breach and Relic pages") | — |
 | Delirium (`DeliriumTab`) | 15 | 60 × 1 | granted | 29 item slots, 31 spare (its map slots) | — |
 | Flask (`FlaskTab`) | 17 | 250 × 4 | granted | flasks and charms, any cell | the client's ordering (FlaskStashBaseTypeOrdering) |
 | Gem (`GemTab`) | 18 | 250 × 2 | granted | gems, any cell | the client's sub-tabs |
 | Augment (`SocketableTab`) | 19 | 232 × 1 | granted | 223 rune / soul core slots | its sub-groups' pages |
 | Expedition (`ExpeditionTab`) | 20 | 24 × 4 | granted | 32 slots in 3 rows | — |
 | Ritual / Omens (`RitualTab`) | 21 | 42 × 1 | granted | 40 slots | — |
-| Breach (`BreachTab`) | 22 | 13 × 5 | granted | 29 slots in 4 rows | — |
+| Breach (`BreachTab`) | 22 | 13 × 5 | granted | 29 slots in 4 rows; wombgifts on pages ("Fragment, Breach and Relic pages") | — |
 | Abyss (`AbyssTab`) | 23 | 12 × 3 | granted | 21 slots in 3 rows | — |
-| Relic (`RelicTab`, no table row) | 24 | 12 × 12 | granted | relics, any cell | its sub-groups (RelicStashTabSubGroup) |
+| Relic (`RelicTab`, no table row) | 24 | 12 × 12 | granted | relics on pages by size ("Fragment, Breach and Relic pages") | the front page's locker |
 | Upgrade to Premium (`UpgradeToPremiumStashTab`) | — | — | refused (DoesNotExist) | — | which tab the cart names |
 
-Not seen live: none of the special pages. Each "granted" row is covered by `StashTabsPoe2Tests` (bought, listed with its
+Seen live on 1.0.1 (2026-12-25): the 14 special tabs of `Game_POE2_ALL_STASH_TABS`; not a purchase of one. Each "granted" row is covered by `StashTabsPoe2Tests` (bought, listed with its
 type and size, saved, back after a relog); the slot cells are the data's in the client's own columns (above), the
 affinities the data's, the page drawing the client's.
 
@@ -5554,8 +5597,8 @@ the same way (`(kind + 0x276) × 0x18`, records 0x68):
 |---|---|---|---|---|
 | `0xed` | 16 + name | `0x142103490` (`0x1434fc048` / `0x141f4cec0`) | u8 route, u8 kind (+0x18), u16 BE tab (+0x1a), u64 raw sub-stash (+0x20, a map tab's), compact wstr name (+0x28, `0x141d08330`) | `0xcd` rename |
 | `0xee` | 18 | inline in the tab settings at `0x1402ac07c` (`0x1434fb5c8` / `0x141f4d2f0`) | u8 route, u8 kind, u16 BE tab, u64 raw sub-stash, u32 BE colour (htonl `0x142e9dea8`) | `0xce` colour |
-| `0xef` | 15 | `0x142103890` (`0x1434fc228` / `0x141f4d520`) | u8 route, u8 kind, u16 BE tab, u64 raw, u8 on (sets or clears record `+0x3d` bit 0x08) | not handled |
-| `0xec` | 5 + 4n | `0x142102db0` (`0x1434fc438` / `0x141f4caf0`) | u8 route, u8 kind, u8 n, n × (u16 BE tab, u16 BE position) | `0xcc` order, not handled |
+| `0xef` | 15 | `0x142103890` (`0x1434fc228` / `0x141f4d520`) | u8 route, u8 kind, u16 BE tab, u64 raw, u8 on (sets or clears record `+0x3d` bit 0x08) | public (after wave 53) |
+| `0xec` | 5 + 4n | `0x142102db0` (`0x1434fc438` / `0x141f4caf0`) | u8 route, u8 kind, u8 n, n × (u16 BE tab, u16 BE position) | `0xcc` order (after wave 53) |
 
 `0xed`'s builder sends nothing for a name over 0x1f characters and renames the record itself before sending; `0xee`'s
 caller stores the colour in the record's `+0x2c` (the tab record's second u32). The server keeps a bought premium tab's
@@ -5690,6 +5733,49 @@ is the client's.
    cell; note whether the category shows it at that cell (the view's layout).
 4. A Currency tab with 120 Scrolls of Wisdom in their slot (three Ctrl + clicks): a plain click sends `0099 … 00000028`
    (40), the cursor gets 40 and 80 stay; Ctrl + click out: 40; Ctrl + right click: the rest as stacks of 40.
+
+## Fragment, Breach and Relic pages, and every special tab at once (2026-12-25)
+
+Read in client 1.0.1 (build 27643583), which entered with all 14 special tabs on 2026-12-25 and used them. Code: `Poe2StashLayouts` (`SubGroup`,
+`GroupKey`, `Inventory`, `MissingSpecialTabs`), `InstanceSessionPoe2.SubStashes.cs`, `.Stash.cs`, `.Items.cs`,
+`InstanceItemsPoe2.ReadSubStashPlace`, `scripts/re/poe2/stash_layouts.py`; tests in `SubStashesPoe2TestsPages.cs`.
+
+- **`Game_POE2_ALL_STASH_TABS=1`** (off): on entering, an account gets one tab of each special type it has none of
+  (`Poe2StashLayouts.SpecialTabs`), after its own tabs, saved at once; its points do not change. Left out: the types that
+  StashAvailabilities marks unsupported (`_1` = 1: Divination Card, Delve, Blight, Ultimatum; read at `0x140cacc20`), the
+  PC-bang types, Premium, Quad and the Merchant's tab (all three in the shop).
+- **InventoryType.** StashType column 5 is the kind of each tab's inventory (Currency 18, Essence 21, Fragment 22, Map 23,
+  Unique 24, Delirium 30, Flask 46, Gem 47, Augment 60, Expedition 61, Ritual 62, Breach 69, Abyss 71, Relic 72). The
+  server sent 17 for all. On PoE1, live, a page with the general kind refuses a manual drop and hides its stack counts,
+  so a tab and its sub-stashes now carry the type's own. The Merchant's (64) is not used: the tab works with 17.
+- **The key** (`0x142b6e220`, tab type and item): kind in the low nibble, group << 4, page << 56 (`0xff`, an item's own
+  key: any page). `0x142b6eef0` gives every group pages 0–5; `0x142b6ed00` makes them 12 × 8. Fragment (9), kind 1:
+  tablets by base (Generic 0, Map Boss 1, Breach 3, Expedition 4, Delirium 5, Ritual 6, Abyss 7, Incursion 8), any
+  unique one 2; kind 2: the ItemisedSanctum class 0, the UltimatumKey class 1. Breach (22), kind 1: wombgifts, Currency 0,
+  Amulet 1, Belt 2, Ring 3, Breachstone 4. Relic (24), kind 1: 1x2, 1x3, 1x4, 2x1, 2x2, 3x1, 4x1 as 0–6, unique ones 7.
+  Everything else has the key 0, the tab itself.
+- **Moves.** A page takes its group's items at any cell. Ctrl + click goes to the page shown when it is of the group, else
+  the first with room; so does a drop on the tab itself. An item with no page and no slot is refused.
+- **The Relic tab's front page** draws the character's own relic locker (inventory id 78, Inventories row 77), not the
+  tab's inventory, so nothing is put in the latter (a relic saved there moves to a page). Placing into the locker is not
+  handled. SanctumSpecialRelic1–3 have no key and are refused.
+- **C→S `0x2d`** (22 bytes) is handled as a drop on the sub-stash its key names. Its field sizes are the writer's, their
+  meaning PoE1's `0x2b`. Confirmed in 1.0.1 (below), not seen live.
+- **First login with the tabs, 2026-12-25: the client stopped** with "Unable to deserialise packet with pid 223. Last PID
+  was 236". The error (`0x142625db0`) names wire ids: 236 is `0xec`, our `0xdf` on 1.0, read well; 223 is wire `0xdf`,
+  which the 1.0.1 factory (`0x14256efc0`, table `0x142571da0`) does not make: one of our `0xdf` sent with its id not
+  renumbered. The entry's inventories are one buffer, and the Gateway renumbered it every 14 bytes, while a sub-stash's
+  message has 22. `Poe2WireIds.ToWire` now walks the messages by their own lengths. Any tab with sub-stashes (Map,
+  Unique, Fragment, Breach, Relic), a bought one too, stopped every entry after it was saved.
+- **Checked against 1.0.1's readers** (`SubStashesPoe2TestsWire.cs` holds their models): `0xdf` (wire `0xec`,
+  `0x140e43660` → `0x1429364a0`: flags, the raw u64 for bit 3, four u32 for bit 4, the count; no limit on ids or number,
+  `0x142145c00`), `0xde` (`0xeb`, `0x142556d30` → `0x142bb31c0`; an unknown inventory throws, `0x142145b60`), the tab
+  records in `0x23` (`0x28`, `0x142556490`) and `0x14e` (`0x160`, `0x142556b20`), both through `0x1421375d0`, and the
+  client's `0x2d` (`0x32`). **`0xe8` went out as wire `0xf6`, which is another message**: tab loaded is `0xf5`
+  (`0x1421737a0`, handler `0x1424e588e`), so the shift of 14 starts after it.
+- **The switch takes a list**: `Game_POE2_ALL_STASH_TABS=Currency,Essence` gives those only. Without sub-stashes: Currency,
+  Essence, Gem, Augment, Flask, Delirium, Ritual, Expedition, Abyss. A tab once given is saved and sent with the switch off.
+  Only the 1.0.1 client has been seen to accept a sub-stash.
 
 ## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
 
@@ -6616,8 +6702,8 @@ says 4), accuracy, evasion and armour multipliers per variety, and the 50 % mons
 (`Game_POE2_MONSTER_DAMAGE`; consider 100 once the rules are live).
 
 **To check live.** A missed attack: whether the client wants a miss flag in `0x1cd` or nothing (what is sent), and an
-evade text on an evaded monster hit. Whether the character panel's resistances include the area penalty (no resist stat
-is sent). ES recharging 4 s after damage on the HUD. The monster ailment durations. Dexterity's +8 accuracy against the
+evade text on an evaded monster hit. The character panel's resistances: the server sends the final and uncapped ones
+since 2026-12-25 (`Poe2CharacterStats.FinalResistances`: quest rewards, passives and gear less the area penalty). ES recharging 4 s after damage on the HUD. The monster ailment durations. Dexterity's +8 accuracy against the
 panel.
 
 ## Wave 83 — skill cooldowns, stored uses and charges (2026-11-30)
@@ -8142,7 +8228,7 @@ Grimtangle's master sets it. PoE2 only in the port.
 | G1_10 | `RootHollow_3.dgr`, 6 (one node) | turn: its level changed (3124417920 → 4118416472) | no |
 | G1_11 | `HuntingGroundsS_W.dgr`, 5 (mirrored) | turn | no (3478871457) |
 | G1_12 | `CanopyW_S.dgr`, 3, + `_CanopyW_S.dgr`, `Trees_Subscene.dgr` | turn, turned subgraphs | no (1182573276) |
-| G1_13_2 | `village_EW.dgr`, 5 (mirrored) | turn | no (1479620283) |
+| G1_13_2 | `village_EW.dgr`, 5 (mirrored) | turn | the client's tile hash, 285288087 (1.0.1, 2026-12-26, after the pre-unique room's rule was corrected) |
 
 G1_1, G1_5, G1_13_1, G1_14 and G1_15 are unchanged (orientation 0); the captured G1_town, G1_2 and G1_4 still match.
 
@@ -9905,6 +9991,11 @@ It replaces the invented constants of waves 25, 29, 30, 33, 42 and 49's drop rol
 - *UniqueStashTypes*: Claw, Dagger, Sword, Axe, Flail, Trap and the two-handed sword and axe have no unique
   (TotalCount 0): PoE2 has their "Four" bases but not the weapons. They no longer drop (`UnreleasedClasses`, with the
   fishing rod); nor do the unsellable bases (the gamble placeholders, the ascendancy gloves).
+  Out of date since 1.0, which released the swords, daggers and traps. The pool is now `Poe2DropBases`, which also leaves
+  out the runeforged bases (the Verisium Anvil makes them), the bases of special sources (Fractured Lake, Genesis Tree,
+  Delirium, Breach), the uniques' own bases, the event prizes and the bases the game no longer has (the "...Cruel" tier),
+  and has the wands, staves, sceptres, quivers and talismans that `IsGearBase` missed. Traps stay out until the server can
+  equip them. Until the special sources exist here their bases do not drop at all.
 - *Not in the bundles* although the schema has them: DropPool, GoldActScaling, GoldConstants, GoldPriceFromItemLevel,
   BossKillEvent, ItemisedCorpse. `MonsterMapDifficulty` / `MonsterMapBossDifficulty` are there but every
   quantity / rarity / life / damage value is 0. BaseItemTypes' unnamed bool after FragmentBaseItemType (`_22`) is set on
@@ -10286,7 +10377,9 @@ here is already in `item-types.json`, `quests.json` and `mods.json`, or is a con
   Augments (`Poe2Shops.GambleTabs`, in that order, an empty tab left out). The client never names those rows in code
   (no immediate `0x2322`–`0x2327` near the buy window); they reach the window only as the `0xaf` tab element's u32
   ClientStrings **row** (reader `0x1426faa40`, row lookup `0x142567f30`: index × 0x34), whose text the setup shows when
-  the tab's name is empty, so the server sends the row and an empty name. Which base goes in which tab is in no table
+  the tab's name is empty. The server sent the row and an empty name until 2026-12-25; the rows move between builds (1.0.1
+  has these at 9001–9005 and showed the ailment tooltip "Electrocution Buildup" on the Armour tab), so it now sends the
+  name as text and no row. Which base goes in which tab is in no table
   of this build: GamblePrices (schema: BaseItemType, BaseCost, BaseCostPerlevel, CostExponentPerLevel, NewTab, TabName
   → ClientStrings, InShop / NotInShop → NPCShop, QuestFlag) is not in the bundles, and every gamble base is ItemClass
   HiddenItem. The tabs follow the bases' own folders, which NPCShopGamblerVisualIdentity (rows 0–51, the 52 gamble

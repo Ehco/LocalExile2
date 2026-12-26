@@ -152,18 +152,20 @@ public static class Poe2ServerObjects
     /// the server's value, <see cref="Poe2QuestObjects.ServerDefaults"/>).</summary>
     public static ServerObjectPoe2 Of(ObjectType type, int x, int y, float rotation = 0, string? model = null)
     {
-        var defaults = Poe2QuestObjects.StatesWithServerDefaults(type.Id, type.States);
-        return new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. defaults.Select(s => s.Default)])
+        var defaults = Poe2LoreObjects.Open(type, Poe2QuestObjects.StatesWithServerDefaults(type.Id, type.States));
+        var readFlag = Poe2LoreObjects.ReadFlag(type);
+        return new(type.Id, x, y, type.Components, rotation, model ?? type.Model, [.. defaults.Select(s => s.Default)],
+            TransitionState: (byte)(Poe2LoreObjects.StartsTransitioned(type) ? 2 : 1))
             {
                 StateDefaults = defaults, StateRules = [.. type.Rules, .. Poe2QuestObjects.ServerRulesFor(type.Id)], Talks = type.Talks, NpcRow = type.NpcRow,
                 SharedTimers = type.SharedTimers,
                 AppearFlag = Poe2QuestObjects.AppearFlags.GetValueOrDefault(type.Id) ?? type.BaseEvents?.SerialisationStartFlag,
-                InPlaceParts = Poe2QuestTriggers.PlayedInPlace.GetValueOrDefault(type.Id) ?? [],
+                InPlaceParts = Poe2QuestTriggers.PlayedInPlace.GetValueOrDefault(type.Id) ?? (readFlag is null ? [] : [Poe2QuestTriggers.Transition]),
                 DirtyFlags = DirtyFlagsOf(type.Talk),
                 GoneFlags = Poe2QuestObjects.GoneFlags.GetValueOrDefault(type.Id) ?? [],
                 AwaitsSummon = Poe2QuestObjects.IsSummoned(type.Id),
                 // Only a type with a Transitionable (wave 97: Renly, RenlyIntro, Una ...).
-                TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) : null,
+                TransitionFlag = type.Components.Contains("Transitionable") ? Poe2QuestTriggers.TransitionFlags.GetValueOrDefault(type.Id) ?? readFlag : null,
                 Blocking = type.Blocking,
                 IsBossCheckpoint = type.BaseEvents?.BossCheckpoint ?? false,
             };
@@ -201,7 +203,7 @@ public static class Poe2ServerObjects
                                                  "(rerun python scripts/re/poe2/server_objects.py)");
                 continue;
             }
-            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height };
+            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height, Pose = o.Pose };
             placed.Add(t.Monster is { } m ? obj with { Monster = MonsterPart(m, level, levels) } : obj);
         }
         return placed;

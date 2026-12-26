@@ -15,7 +15,9 @@ public class Poe2WireIdsTests
     [InlineData(0xaa, 0xb9)]
     [InlineData(0xad, 0xba)]
     [InlineData(0xae, 0xbb)]
-    [InlineData(0xe8, 0xf6)]
+    [InlineData(InstanceStashPoe2.RequestTabId, 0xf4)]
+    [InlineData(InstanceStashPoe2.TabLoadedId, 0xf5)]   // 0xf6 is another message with the same fields
+    [InlineData(InstanceStashTabsPoe2.RenameTabId, 0xfb)]
     [InlineData(0x14a, 0x15c)]
     [InlineData(0x2db, 0x2fc)]
     [InlineData(0x2f4, 0x318)]
@@ -261,7 +263,7 @@ public class Poe2WireIdsTests
         byte[] three = [.. Enumerable.Repeat(InstanceInventoriesPoe2.AddInventory(1, InstanceInventoriesPoe2.PlayerDefaults[0]), 3).SelectMany(m => m)];
         Assert.Equal(3 * InstanceInventoriesPoe2.AddInventoryLength, three.Length);
 
-        byte[] wire = Shifted.ToWire(three, InstanceInventoriesPoe2.AddInventoryLength);
+        byte[] wire = Shifted.ToWire(three);
 
         ushort expected = Shifted.ToWire(InstanceInventoriesPoe2.AddInventoryId);
         for (int at = 0; at < wire.Length; at += InstanceInventoriesPoe2.AddInventoryLength)

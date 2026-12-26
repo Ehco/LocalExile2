@@ -138,18 +138,23 @@ public static class Poe2Areas
     /// for none or unknown (a capture does not record it: <see cref="WithHeights"/>); <paramref name="Placement"/> tells
     /// a boss from the others of its variety in the area (<see cref="Poe2Bosses.Place"/>), null for everything else.</summary>
     public sealed record PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null,
-        string? Placement = null);
+        string? Placement = null)
+    {
+        /// <summary>Its line's lean, size and mirroring, or null for none or unknown (as the height).</summary>
+        public Poe2Pose? Pose { get; init; }
+    }
 
-    /// <summary>The objects with the fixed heights of <paramref name="generated"/> (the level generated at the same seed):
-    /// each object takes the height of the generated one of its type at its cell. A walk-map capture records no height,
+    /// <summary>The objects with the fixed heights and poses of <paramref name="generated"/> (the level generated at the same
+    /// seed): each object takes those of the generated one of its type at its cell. A walk-map capture records neither,
     /// but the room line has one (the Grelwood's Hooded One in the Tree of Souls, 192 units up the trunk).</summary>
     public static IReadOnlyList<PlacedObject> WithHeights(IReadOnlyList<PlacedObject> objects, IReadOnlyList<PlacedObject> generated)
     {
-        var heights = new Dictionary<(string, int, int), float>();
+        var lines = new Dictionary<(string, int, int), PlacedObject>();
         foreach (var g in generated)
-            if (g.Height is float z) heights.TryAdd((g.Type, g.X, g.Y), z);
-        if (heights.Count == 0) return objects;
-        return [.. objects.Select(o => o.Height is null && heights.TryGetValue((o.Type, o.X, o.Y), out float z) ? o with { Height = z } : o)];
+            if (g.Height is not null || g.Pose is not null) lines.TryAdd((g.Type, g.X, g.Y), g);
+        if (lines.Count == 0) return objects;
+        return [.. objects.Select(o => lines.TryGetValue((o.Type, o.X, o.Y), out var line)
+            ? o with { Height = o.Height ?? line.Height, Pose = o.Pose ?? line.Pose } : o)];
     }
 
     /// <summary>The objects followed by the level's tile NPCs (the story glyphs a tile's .tmd places,
@@ -226,7 +231,7 @@ public static class Poe2Areas
             if (ById(destination) is not { } to) { notes.Add($"{where}: {destination} is not served, not created"); continue; }
             // The client reads an exit's index only in some areas (AreaTransitionObjectPoe2.Index): in the town, not in Clearfell.
             exits.Add(new AreaTransitionObjectPoe2(o.X, o.Y, to.Hash, Index: area.Town ? exits.Count : null, Rotation: o.Rotation,
-                Model: o.Model));
+                Model: o.Model) { Height = o.Height, Pose = o.Pose });
         }
         // The client's exit index stays the one it had among all the ways out, the unused ones included.
         foreach (var ((areaId, destination), (x, y)) in MainExit)

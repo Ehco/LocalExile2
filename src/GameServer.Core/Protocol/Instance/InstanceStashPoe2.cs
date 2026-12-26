@@ -74,7 +74,8 @@ public static class InstanceStashPoe2
     /// tab loaded 0xc8. u8 route, u8 kind (+0x18), u16 BE tab (+0x1a), u32 BE inventory (+0x1c). The handler (kind &lt; 3)
     /// writes the inventory into the record's +0x28, sets its loaded bit (+0x3d word bit 9) and tells the listeners at
     /// stash manager +0x330 (kind, tab): the panel's 0x140b13560, which builds the tab's page, or for a sub-stash record
-    /// (flag 0x20) hands it to its parent's page (vtable +0x420).
+    /// (flag 0x20) hands it to its parent's page (vtable +0x420). On 1.0.1: wire 0xf5, reader 0x1421737a0, handler
+    /// 0x1424e588e, the same fields.
     /// </summary>
     public static byte[] TabLoaded(byte kind, ushort tab, uint inventory) =>
         new LoginWriter().U16(TabLoadedId).U8(0).U8(kind).U16(tab).U32(inventory).ToArray();
@@ -121,17 +122,20 @@ public static class InstanceStashPoe2
     /// <summary>The tab records the 0x23 entry's first list and S→C 0x14e kind 0 carry: the normal tabs loaded (+0x3e bit
     /// 1), so the panel builds each page on the inventory it already has, each with its folder's index as parent; then the
     /// tabs bought in the shop but the Merchant's (<see cref="InstanceStashTabsPoe2.Record"/>, wave 57); then one Folder
-    /// record per folder (no inventory, not loaded: the panel asks no contents for a folder), placed where its first tab
-    /// was. Folders hold storage indices (<see cref="ListedTabs"/>), which are the list's while no Merchant's tab was
+    /// record per folder (no inventory, not loaded: the panel asks no contents for a folder). Positions (+0x38) are the
+    /// panel's own numbering (<see cref="InstanceStashSettingsPoe2.Number"/>); a position never moves an index.
+    /// Folders and settings name storage indices (<see cref="ListedTabs"/>), which are the list's while no Merchant's tab was
     /// bought.</summary>
     public static IReadOnlyList<InstanceStash.Tab> Tabs(IReadOnlyList<SavedStashFolder>? folders = null,
-        IReadOnlyList<SavedStashTab>? bought = null, IReadOnlyList<SubStash>? subStashes = null)
+        IReadOnlyList<SavedStashTab>? bought = null, IReadOnlyList<SubStash>? subStashes = null, IReadOnlyList<SavedStashTabSettings>? settings = null)
     {
         folders ??= [];
         bought ??= [];
         subStashes ??= [];
         List<int> listed = [.. ListedTabs(bought, InstanceStash.Personal)];
         int tabCount = listed.Count;
+        var (positions, folderPositions) = InstanceStashSettingsPoe2.Number(folders, bought, settings, InstanceStash.Personal);
+        SavedStashTabSettings? SettingsOf(int tab) => settings?.FirstOrDefault(s => s.Tab == tab);
         ushort ParentOf(int tab)
         {
             for (int f = 0; f < folders.Count; f++)
@@ -139,11 +143,12 @@ public static class InstanceStashPoe2
             return NoFolder;
         }
         return [.. listed.Select((s, i) => s < TabCount
-                ? new InstanceStash.Tab((ushort)i, $"{s + 1}", TabInventoryId(s), NormalStash, 0x7c, 0x54, 0x36, Position: (ushort)i,
-                    Parent: ParentOf(s), Loaded: true)
-                : InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], ParentOf(s))),
+                ? new InstanceStash.Tab((ushort)i, $"{s + 1}", TabInventoryId(s), NormalStash, 0x7c, 0x54, 0x36,
+                    Flags: InstanceStashSettingsPoe2.FlagsOf(SettingsOf(s)), Position: positions[s], Parent: ParentOf(s),
+                    Affinities: SettingsOf(s)?.Affinities ?? 0, Loaded: true)
+                : InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], ParentOf(s), positions[s], SettingsOf(s))),
             .. folders.Select((f, i) => new InstanceStash.Tab(FolderIndex(i, tabCount), f.Name, 0, Folder, 0x7c, 0x54, 0x36,
-                Position: (ushort)f.Tabs.Select(t => listed.IndexOf(t)).Where(t => t >= 0).DefaultIfEmpty(0).Min())),
+                Position: folderPositions[i], U2c: f.Colour)),
             .. SubStashRecords(subStashes, listed, bought, tabCount + folders.Count)];
     }
 
@@ -187,10 +192,12 @@ public static class InstanceStashPoe2
     /// kind 0x49 (local player listeners +0x1050 → 0x140ff1820), the "Manage Shop" talk option's
     /// <c>SendOpenScreen( AsyncTradeStashWindow )</c> (NPCTalk rows 1649 Ange, 1984 Man In The Box).
     /// </summary>
-    public static IReadOnlyList<InstanceStash.Tab> TradeTabs(IReadOnlyList<SavedStashTab>? bought)
+    public static IReadOnlyList<InstanceStash.Tab> TradeTabs(IReadOnlyList<SavedStashTab>? bought, IReadOnlyList<SavedStashTabSettings>? settings = null)
     {
         bought ??= [];
-        return [.. ListedTabs(bought, TradeKind).Select((s, i) => InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], NoFolder))];
+        var positions = InstanceStashSettingsPoe2.Number([], bought, settings, TradeKind).Tabs;
+        return [.. ListedTabs(bought, TradeKind).Select((s, i) => InstanceStashTabsPoe2.Record(i, s, bought[s - TabCount], NoFolder, positions[s],
+            settings?.FirstOrDefault(t => t.Tab == s)))];
     }
 
     public const ushort TabListId = 0x14e;

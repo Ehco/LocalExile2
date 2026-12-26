@@ -27,9 +27,10 @@ public static class Poe2Shops
     /// supplies) or goes (a rolled item, a gamble base).</summary>
     public sealed record Offer(string TypeId, int Stack, int Gold, Item? Item = null, bool Restock = true);
 
-    /// <summary>A tab of a vendor's buy window: its name and its lines. A tab with a ClientStrings row is named by the
-    /// client from that row (0xaf's tab element: the row's text when the name sent is empty, reader 0x1426faa40 → row
-    /// lookup 0x142567f30, rows of 0x34 bytes); <paramref name="Name"/> then only tells the server's tabs apart.</summary>
+    /// <summary>A tab of a vendor's buy window: its name, as the window shows it, and its lines.
+    /// <paramref name="ClientString"/> is the name's ClientStrings row on build 26744644 and is not sent: the client would
+    /// show that row's text for an empty name (0xaf's tab element, reader 0x1426faa40 → row lookup 0x142567f30, rows of
+    /// 0x34 bytes), but the rows move between builds.</summary>
     public sealed record Tab(string Name, IReadOnlyList<Offer> Offers, uint? ClientString = null);
 
     /// <summary>The vendors of the Act 1 camp, by what they sell.</summary>
@@ -197,7 +198,7 @@ public static class Poe2Shops
     /// "Weapons", 8995 GambleTabNameArmour "Armour", 8996 GambleTabNameOffHands "Off-Hands", 8997 GambleTabNameJewellery
     /// "Jewellery", 8998 GambleTabNameAugments "Augments" (build 26744644). The client code never names these rows (no
     /// immediate 0x2322 … 0x2327 near the buy window): they reach the window only as the 0xaf tab element's
-    /// ClientStrings row, so the server picks them, as it picks the window's lines.
+    /// ClientStrings row, or as the name itself, which is what the server sends.
     /// <para>Which base goes in which tab: GamblePrices, whose schema has each base's TabName (ClientStrings) and NewTab,
     /// is not in this build's bundles, and every gamble base's ItemClass is HiddenItem, so no table says it. The tabs
     /// follow the gamble bases' own folders (BaseItemTypes Id, NPCShopGamblerVisualIdentity rows 0–51 list them in this
@@ -209,7 +210,8 @@ public static class Poe2Shops
         [.. lines.GroupBy(o => GambleTabOf(o.TypeId)).OrderBy(g => g.Key.Row)
             .Select(g => new Tab(g.Key.Name, [.. g], g.Key.Row))];
 
-    /// <summary>ClientStrings rows of the gamble tabs (see <see cref="GambleTabs"/>).</summary>
+    /// <summary>ClientStrings rows of the gamble tabs on build 26744644 (see <see cref="GambleTabs"/>), here only the tabs'
+    /// order: 1.0.1 has the same strings at 9001–9005.</summary>
     public const uint GambleTabWeapons = 8994, GambleTabArmour = 8995, GambleTabOffHands = 8996, GambleTabJewellery = 8997,
         GambleTabAugments = 8998;
 
@@ -400,7 +402,7 @@ public static class Poe2Shops
     public static Item Create(Poe2Items.ItemType type, Offer offer) =>
         offer.Item is { } rolled ? rolled with { Price = [] }
         : type.Flask is not null ? Poe2Items.CreateFlask(type)
-        : Poe2Items.IsGearBase(type) ? Poe2Items.Create(type) with { ItemLevel = (byte)Math.Max(1, type.DropLevel), RequiredLevel = type.DropLevel }
+        : Poe2Equipment.KindOf(type) != Poe2Equipment.Kind.None ? Poe2Items.Create(type) with { ItemLevel = (byte)Math.Max(1, type.DropLevel), RequiredLevel = type.DropLevel }
         : Poe2Items.Create(type, offer.Stack);
 
     /// <summary>The item a line puts in the shop tab: <see cref="Create"/> with its price in gold.</summary>

@@ -19,6 +19,9 @@ public sealed partial class InstanceSessionPoe2
     // once heard (Continue).
     private uint _talkingTo;
     private bool _inNpcTalk;
+
+    // The open dialogue is a posting's or a glyph's text, started without the option list (DirectTalk): its end ends it.
+    private bool _directTalk;
     private IReadOnlyList<string>? _finishFlag;
 
     // A voiced option whose script ends the chat (NpcTalk.TalksBeforeFinishing): its finish runs at the end of its talk.
@@ -113,14 +116,70 @@ public sealed partial class InstanceSessionPoe2
             foreach (var m in UseQuestObject(ServerObjectIndex(t.Npc)!.Value, now)) yield return m;   // wave 102
             yield break;
         }
-        (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk) = (t.Npc, false, null, null);
+        // A lore object with nothing this character may read (the Hunting Grounds' signpost, whose one text needs NEVER_SET;
+        // the Abandoned Rhoa once read): an empty dialogue would open.
+        if (_objects[ServerObjectIndex(t.Npc)!.Value].Talks.Values is var texts && Poe2LoreObjects.IsLore(texts) && !texts.Any(x => x.Available(_questFlags)))
+            yield break;
+        (_talkingTo, _inNpcTalk, _finishFlag, _finishAfterTalk, _directTalk) = (t.Npc, false, null, null, false);
         // The NPC's own "interaction start" client Function (S→C 0x2ba): Lachlann's bitterguy_interaction_start and
         // Shambrin's shambrin_interaction_start turn them to the player (talking 1, ControlZone 15) until the player
         // walks off (their ControlZone's on_exit). Poe2ClientFunctions.InteractionStart.
         if (Poe2ClientFunctions.InteractionStartOn && Poe2ClientFunctions.InteractionStart(_objects[ServerObjectIndex(t.Npc)!.Value].TypePath) is { } start)
             foreach (var m in CallClientFunction(t.Npc, start)) yield return m;
+        byte? first = DirectTalk(ServerObjectIndex(t.Npc)!.Value);
+        if (UnseenReward(ServerObjectIndex(t.Npc)!.Value) is { } reward && RewardComesFirst(ServerObjectIndex(t.Npc)!.Value, reward, first))
+        {
+            // The dialogue first: only 0xa3 tells the client whose it is (+0x84cc), and the reward window reads the NPC there.
+            yield return InstanceNpcsPoe2.Talk(t.Npc);
+            foreach (var m in ChooseTalk((byte)reward.Index)) yield return m;
+            yield break;
+        }
+        if (first is byte text)
+        {
+            _directTalk = _objects[ServerObjectIndex(t.Npc)!.Value].Talks[text].Category == "Glyph";
+            foreach (var m in ChooseTalk(text)) yield return m;
+            yield break;
+        }
         yield return InstanceNpcsPoe2.Talk(t.Npc);
     }
+
+    // The talk a click starts at once, without the option list first (the client's dialogue 0x1424ff590 takes an option's
+    // index with none open): the first voiced one still to be heard, i.e. with a QuestFlags1 flag the player lacks
+    // (NpcTalk.Unheard). The client's search for it is 0x142207490 (build 1.0.1), and its "has a quest" marker
+    // (0x1418ed0f0) is the same rule, so an NPC's Introduction left in the list kept the marker after its quest was
+    // taken (live 2026-12-25, Una). After it the options are listed; a glyph's end ends the dialogue. One whose script
+    // ends the chat (Finn leaves after his) comes after the others. Null for none, and for a glyph with several texts.
+    private byte? DirectTalk(int i)
+    {
+        var unheard = _objects[i].Talks.Values.Where(t => t.Voiced && t.Available(_questFlags) && t.Unheard(_questFlags))
+            .OrderBy(t => t.FinishesChat).ThenBy(t => t.Index).ToList();
+        return unheard.Count == 0 || unheard.Count > 1 && unheard[0].Category == "Glyph" ? null : (byte)unheard[0].Index;
+    }
+
+    // The quest reward the NPC offers by itself: the first QuestReward option the player may take whose QuestFlags1 flag
+    // ("...RewardSeen") is not set, so each is offered once; closed without a pick, it stays in the list. The client's
+    // search 0x142207490 (build 1.0.1) skips only the category AtlasTalk, so a reward row is found as a talk is. PoE1's
+    // official server does it: its Tarkleigh says his introduction and Continue brings the reward window, without an option
+    // sent (LocalExile, Agents/docs/protocol/17-npcs.md, capture 20261105-222849). Null for none.
+    private NpcTalk? UnseenReward(int i)
+    {
+        NpcTalk? first = null;
+        foreach (var t in _objects[i].Talks.Values)
+        {
+            if (t.Category != "QuestReward" || first is not null && first.Index < t.Index || !t.Available(_questFlags)) continue;
+            if (_quests.Offer(t.Offer) is not { Rewards.Count: > 0 } offer || offer.Taken is { } taken && _questFlags.Contains(taken)) continue;
+            // Without the reward window the first item of the offer is given: only for the option the player picks himself.
+            if (!RewardWindow && !offer.Direct) continue;
+            foreach (string flag in t.Start ?? [])
+                if (flag != NpcTalk.NeverSet && !_questFlags.Contains(flag)) first = t;
+        }
+        return first;
+    }
+
+    // Whether a click offers the reward before the talk it would start: the earlier row goes first, as in the client's
+    // search, and a talk whose script ends the chat last (DirectTalk).
+    private bool RewardComesFirst(int i, NpcTalk reward, byte? talk) =>
+        talk is not byte index || reward.Index < index || _objects[i].Talks[index].FinishesChat;
 
     // C→S 0xa1: an option of the open dialogue, an NPCTalk row the client offered for the player's flags. As PoE1's
     // server answers 0x82: the option's start flags are set (0x2f9; the NPCs whose states they change are created again),
@@ -143,6 +202,7 @@ public sealed partial class InstanceSessionPoe2
             return sent;
         }
         if (!talk.Available(_questFlags)) return [];
+        _finishAfterTalk = null;
         // A QuestReward option gives its offer's quest item first (InstanceSessionPoe2.QuestItems.cs), then plays as any.
         // Every offer that is not a direct hand-over opens the reward window instead (RewardWindow; wave 102, and since 2026-12-01 one item too).
         var rewardWindow = talk.Category == "QuestReward" ? OpenRewardWindow(talk) : null;
@@ -154,6 +214,8 @@ public sealed partial class InstanceSessionPoe2
         {
             (_inNpcTalk, _finishFlag) = (false, null);
             sent.AddRange(rewardWindow);
+            // No window (taken already, or no item of it known): the options, for the client waits for an answer.
+            if (rewardWindow.Count == 0) sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
             return sent;
         }
         if (talk.Category == "BuyItems")
@@ -197,6 +259,16 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(FinishChat(talk, i));
             return sent;
         }
+        else if (talk.Category == "QuestReward" && !talk.Voiced)
+        {
+            // A quest item handed over (Una's book, the Runed Spikes): the row has no text to play (the client logs "NPCTalk
+            // resulted in 0-step empty conversation" for one), so the options are listed again.
+            (_inNpcTalk, _finishFlag) = (false, null);
+            sent.AddRange(SetQuestFlags(talk.FinishFlags));
+            sent.AddRange(RunTalkScript(talk, i));
+            sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
+            return sent;
+        }
         else
         {
             (_inNpcTalk, _finishFlag) = (true, talk.FinishFlags);
@@ -220,7 +292,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // C→S 0xa4: Goodbye, Esc or Continue at the end of a talk. As PoE1's server answers 0x85: after a talk, its finish
-    // flag is set and the window goes back to the option list; otherwise the dialogue ends (object id 0).
+    // flag is set and the NPC offers the quest's reward (UnseenReward) or the window goes back to the option list;
+    // otherwise the dialogue ends (object id 0).
     private IReadOnlyList<byte[]> CloseTalk()
     {
         if (_talkingTo == 0 || !_inNpcTalk) return [.. EndDialogue()];
@@ -236,7 +309,11 @@ public sealed partial class InstanceSessionPoe2
         }
         if (_finishFlag is { } finish) sent.AddRange(SetQuestFlags(finish));
         _finishFlag = null;
-        sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
+        if (_directTalk) sent.AddRange(EndDialogue());
+        // The finishing speech's flag (Renly's "Devourer Slain": MudBurrowerQuestCompleted) opens the reward: offered at
+        // once. The client's reward window hides the dialogue itself (0x14115da10) and keeps its NPC.
+        else if (ServerObjectIndex(_talkingTo) is int i && UnseenReward(i) is { } reward) sent.AddRange(ChooseTalk((byte)reward.Index));
+        else sent.Add(InstanceNpcsPoe2.Talk(_talkingTo));
         return sent;
     }
 
@@ -258,7 +335,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> EndDialogue()
     {
         uint npc = _talkingTo;
-        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk) = (0, false, null, [], null);
+        (_talkingTo, _inNpcTalk, _finishFlag, _acceptFlags, _finishAfterTalk, _directTalk) = (0, false, null, [], null, false);
         CloseShop();
         CloseRewardWindow();
         foreach (var m in CloseSale()) yield return m;

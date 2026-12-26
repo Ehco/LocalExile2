@@ -168,11 +168,13 @@ public sealed partial class InstanceSessionPoe2
     // The flask bar as an inventory the player moves items into and out of.
     private Poe2Inventory? FlaskBarOf(uint id) => id == _flasks.InventoryId ? _flasks : null;
 
-    /// <summary>The charm cells the worn items open (local_charm_slots on the belt, num_charm_slots), at most three; a
-    /// worn belt opens one at least (ours: not every belt base has the implicit).</summary>
+    /// <summary>The charm cells the worn items open (local_charm_slots on the belt, num_charm_slots) with the quest
+    /// rewards' (a clan relic's num_charm_slots), at most three; a worn belt opens one at least (ours: not every belt
+    /// base has the implicit).</summary>
     private int CharmSlots()
     {
         int slots = 0;
+        foreach (var (id, _, value) in _quests.RewardStats(_questFlags)) if (id == "num_charm_slots") slots += value;
         bool belt = false;
         foreach (byte row in ActiveRows)
             foreach (var worn in Equipment[row].Items)

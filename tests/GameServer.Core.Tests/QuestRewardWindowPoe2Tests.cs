@@ -194,6 +194,105 @@ public class QuestRewardWindowPoe2Tests
         Assert.Contains("MillerRewardTaken", session.QuestFlags);
     }
 
+    static readonly byte[] Release = InstanceCombatPoe2Tests.Release;
+    static bool OpensWindow(IEnumerable<byte[]> sent) => sent.Any(m => m[0] == 0 && m[1] == InstanceNpcsPoe2.QuestRewardWindowId);
+
+    // Renly's NPCTalk rows 16-18 of build 1.0.1 (Treacherous Ground) and his shop.
+    static readonly Poe2ServerObjects.ObjectType RenlyOfTheDevourer = new("Metadata/NPC/Four_Act1/Renly", NpcComponents,
+        Talk:
+        [
+            new(16, "Quests", Excludes: ["BurrowerCompleted"], Start: ["BurrowerReceived"], Finish: "BurrowerReceived", Voiced: true),
+            new(17, "Quests", Requires: ["BurrowerDefeated"], Excludes: ["MillerRewardTaken"], Start: ["BurrowerCompleted"], Finish: NpcTalk.NeverSet, Voiced: true),
+            new(18, "QuestReward", Requires: ["BurrowerCompleted"], Excludes: ["MillerRewardTaken"], Start: ["MillerRewardSeen"], Finish: NpcTalk.NeverSet, Offer: "TheMiller"),
+            new(25, "BuyItems"),
+        ], NpcRow: 275);
+
+    [Fact]
+    public void The_reward_is_offered_at_the_end_of_the_finishing_speech()
+    {
+        // Live 2026-12-26: after "Devourer Slain" Renly listed his options, and the reward had to be picked there.
+        var session = Session(["BurrowerReceived", "BurrowerDefeated"], RenlyOfTheDevourer);
+        Assert.True(session.TalkingTo != 0);
+        Assert.Empty(session.RewardChoices);                                      // the speech first
+        Assert.DoesNotContain("BurrowerCompleted", session.QuestFlags);
+
+        var sent = session.Handle(Goodbye, 4);                                    // Continue
+
+        Assert.Contains(InstanceNpcsPoe2.QuestRewardWindow(InstanceNpcsPoe2.RewardInventoryId, 0), sent);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001), sent);               // not the list
+        Assert.Superset(new HashSet<string> { "BurrowerCompleted", "MillerRewardSeen" }, session.QuestFlags.ToHashSet());
+        session.Handle(Buy(Assert.Single(session.RewardChoices), MainInventoryId, 0, 0), 5);
+        Assert.Single(session.MainInventory);
+        Assert.Contains("MillerRewardTaken", session.QuestFlags);
+        Assert.Equal(0u, session.TalkingTo);
+    }
+
+    [Fact]
+    public void A_waiting_reward_without_a_speech_is_offered_at_the_click_once()
+    {
+        var session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100, Mana: 30, ClassRow: 6), walkSpeed: 10,
+            levelStarts: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], itemTypes: Types, serverObjects: [Poe2ServerObjects.Of(RenlyType, 210, 200)],
+            questFlags: ["MillerDefeated"], quests: Quests, area: Poe2Areas.ById("G1_town"))
+        { RewardWindow = true };
+        session.Handle(AreaGenerated, 0);
+        session.Handle(Click(0x1001), 0);
+        session.Handle(Release, 0);
+        var opened = session.Tick(3).ToList();
+
+        // The dialogue names the NPC to the client before the window opens over it.
+        int talk = opened.FindIndex(m => m.SequenceEqual(InstanceNpcsPoe2.Talk(0x1001)));
+        int window = opened.FindIndex(m => m.SequenceEqual(InstanceNpcsPoe2.QuestRewardWindow(InstanceNpcsPoe2.RewardInventoryId, 0)));
+        Assert.True(talk >= 0 && window > talk);
+
+        // "Choose Later": the next click lists the options (MillerRewardSeen), the reward among them.
+        session.Handle(Goodbye, 4);
+        session.Handle(Click(0x1001), 5);
+        session.Handle(Release, 5);
+        var again = session.Tick(8).ToList();
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), again);
+        Assert.False(OpensWindow(again));
+        Assert.True(OpensWindow(session.Handle(Option(1), 9)));
+    }
+
+    [Fact]
+    public void A_quest_item_is_handed_over_at_the_end_of_the_speech_and_the_options_follow()
+    {
+        // Una's rows 16 and 17: she takes the lute, then gives the Book of Specialisation (direct: no window).
+        Poe2ServerObjects.ObjectType una = new("Metadata/NPC/Four_Act1/Una", NpcComponents,
+            Talk:
+            [
+                new(16, "Quests", Requires: ["LuteHeld"], Excludes: ["UnaLuteQuestDeliveredLute"], Start: ["UnaLuteQuestDeliveredLute"], Voiced: true),
+                new(17, "QuestReward", Requires: ["UnaLuteQuestDeliveredLute"], Excludes: ["UnaLuteQuestRewardTaken"], Start: ["UnasLuteRewardSeen"], Offer: "UnaLute"),
+            ], NpcRow: 283);
+        var session = Session(["LuteHeld"], una);
+        Assert.Empty(session.MainInventory);
+
+        var sent = session.Handle(Goodbye, 4);
+
+        Assert.Equal(Types[Book].Hash, Assert.Single(session.MainInventory).Item.TypeHash);
+        Assert.False(OpensWindow(sent));
+        Assert.Equal(InstanceNpcsPoe2.Talk(0x1001), sent[^1]);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001, 17), sent);           // no text to play
+    }
+
+    [Fact]
+    public void A_reward_taken_already_or_without_an_offer_is_not_offered()
+    {
+        Poe2ServerObjects.ObjectType npc = new("Metadata/NPC/Four_Act1/Renly", NpcComponents,
+            Talk:
+            [
+                new(1, "QuestReward", Start: ["MillerRewardSeen"], Offer: "TheMiller"),
+                new(2, "QuestReward", Start: ["SomethingSeen"], Offer: "NoSuchOffer"),
+                new(3, "QuestReward", Start: [NpcTalk.NeverSet], Offer: "CleanseTheSnakePit"),
+            ], NpcRow: 275);
+        var session = Session(["MillerRewardTaken"], npc);
+
+        Assert.Empty(session.RewardChoices);
+        Assert.DoesNotContain("MillerRewardSeen", session.QuestFlags);
+        // Picked all the same (an old option list), it answers with the options: the client waits for an answer.
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), session.Handle(Option(1), 4));
+    }
+
     [Fact]
     public void Quest_table_reads_the_offers_direct_column()
     {

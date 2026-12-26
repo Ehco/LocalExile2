@@ -38,6 +38,12 @@ public sealed partial class InstanceSessionPoe2
         _onStashTabs = onStashTabs;
         foreach (var tab in bought ?? [])
             AppendStashTab(tab with { Name = string.IsNullOrEmpty(tab.Name) ? InstanceStashTabsPoe2.DefaultName(_stashLayouts, tab.Type, _stashTabs.Count) : tab.Name });
+        // Game_POE2_ALL_STASH_TABS: the special tabs the account lacks, after the saved ones (whose storage indices the
+        // saved items and folders name), saved at once so that they are its own from now on. The points stay as they are.
+        var missing = _stashLayouts.MissingSpecialTabs(_boughtTabs.Select(t => t.Type));
+        foreach (byte type in missing)
+            AppendStashTab(new(type, InstanceStashTabsPoe2.DefaultName(_stashLayouts, type, _stashTabs.Count)));
+        if (missing.Count > 0) _onStashTabs?.Invoke([.. _boughtTabs], null);
     }
 
     private Poe2Inventory AppendStashTab(SavedStashTab tab)
@@ -128,7 +134,9 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_stashFolders.Count > 0)
                 messages.Add(InstanceStashPoe2.TabList(InstanceStashPoe2.Tabs(bought: [.. _boughtTabs.Take(boughtBefore)],
-                    subStashes: [.. SubStashRecords().Where(s => s.Storage < InstanceStashPoe2.TabCount + boughtBefore)])));
+                    subStashes: [.. SubStashRecords().Where(s => s.Storage < InstanceStashPoe2.TabCount + boughtBefore)],
+                    // The order and affinities stay on this passing list too; its numbers are not kept (TakeNumbering).
+                    settings: KeptTabSettings())));
             messages.Add(InstanceStashPoe2.TabList(StashTabs()));
         }
         if (added.Any(t => t.Type == InstanceStashPoe2.TradeStash))
@@ -139,7 +147,7 @@ public sealed partial class InstanceSessionPoe2
     // C→S 0xed: a premium tab's name (a bought tab but a normal one), or a folder's; kind 2 a Merchant's tab's. The client
     // renamed its record already; the list (0x14e) of that kind answers every rename, which puts a refused one back and
     // closes the settings (PoE1, 18 §5).
-    private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, string name)
+    private IReadOnlyList<byte[]> RenameStashTab(byte kind, ushort tab, string name, double now)
     {
         if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
         name = name.Trim();
@@ -158,18 +166,22 @@ public sealed partial class InstanceSessionPoe2
             else if (folder >= 0 && folder < _stashFolders.Count && _stashFolders[folder].Name != name)
             {
                 _stashFolders[folder] = _stashFolders[folder] with { Name = name };
-                _onStashFolders?.Invoke([.. _stashFolders]);
+                SaveStashLayout();
             }
         }
-        return [StashList(kind)];
+        return [StashList(kind, now)];
     }
 
     /// <summary>The list of a kind (0x14e): the personal tabs, or the Merchant's (kind 2).</summary>
-    private byte[] StashList(byte kind) => kind == InstanceStashPoe2.TradeKind
-        ? InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind) : InstanceStashPoe2.TabList(StashTabs());
+    private byte[] StashList(byte kind, double now)
+    {
+        _stashListSentAt = now;
+        return kind == InstanceStashPoe2.TradeKind
+            ? InstanceStashPoe2.TabList(TradeStashTabs(), InstanceStashPoe2.TradeKind) : InstanceStashPoe2.TabList(StashTabs());
+    }
 
-    // C→S 0xee: a premium tab's colour, the u32 the client keeps at the record's +0x2c and is sent back there.
-    private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, uint colour)
+    // C→S 0xee: a premium tab's or a folder's colour, the u32 the client keeps at the record's +0x2c and is sent back there.
+    private IReadOnlyList<byte[]> ColourStashTab(byte kind, ushort tab, uint colour, double now)
     {
         if (kind is not (InstanceStash.Personal or InstanceStashPoe2.TradeKind)) return [];
         int bought = (StorageOf(kind, tab) ?? -1) - InstanceStashPoe2.TabCount;
@@ -179,7 +191,12 @@ public sealed partial class InstanceSessionPoe2
             _boughtTabs[bought] = _boughtTabs[bought] with { Colour = colour };
             _onStashTabs?.Invoke([.. _boughtTabs], null);
         }
-        return [StashList(kind)];
+        else if (FolderOf(kind, tab) is int folder && _stashFolders[folder].Colour != colour)
+        {
+            _stashFolders[folder] = _stashFolders[folder] with { Colour = colour };
+            SaveStashLayout();
+        }
+        return [StashList(kind, now)];
     }
 
     /// <summary>S→C 0x98 kind 0x49: the async trade stash panel (local player listeners +0x1050 → 0x140ff1820), what
@@ -206,6 +223,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (SubStashOf(into) is { } sub) return SubStashPlacement(sub, held, x, y);   // a Map page, a Unique category
         if (StashTypeOf(into) is not byte type) return (x, y);
+        if (BelongsInSubStash(type, held.Item)) return null;   // a page's item with no page to take it (PlaceItem redirects)
         if (!_stashLayouts.IsSlotted(type)) return TabHolds(into, held.Item.TypeHash) ? (x, y) : null;
         var at = _stashLayouts.SlotAt(type, x, y);
         bool Fits(Poe2StashLayouts.Slot s) => held.Width <= s.Width && held.Height <= s.Height;

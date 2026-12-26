@@ -107,7 +107,8 @@ public static class InstanceInventoriesPoe2
     /// (0x1425aa790): u8 kind (+0x140), u8 row (+0x144), u8 width, u8 height, u8 flags, compact item count (0x1425aaa50).
     /// Flags bit 0: single item, bit 1: equipment; bits 3 and 4 add a u64 (a sub-stash key, <see cref="SubStashFlag"/>) and
     /// four u32 (off here). PoE1's two trailing
-    /// bytes are gone. Neighbours: 0xde changes an inventory (PoE1 0xbf), 0xe0 removes one (PoE1 0xc1).
+    /// bytes are gone. The same on 1.0.1 (wire 0xec, 0x140e43660 → 0x1429364a0; bits 2, 5 and 6 are plain flags, not sent).
+    /// Neighbours: 0xde changes an inventory (PoE1 0xbf), 0xe0 removes one (PoE1 0xc1).
     /// </summary>
     /// <summary>
     /// S→C 0xde (read 0x142158b20, body 0x1427174f0): PoE1's change one inventory 0xbf with the route byte. u8 route, u8
@@ -125,7 +126,7 @@ public static class InstanceInventoriesPoe2
         return w.U8(0).ToArray();
     }
 
-    /// <summary>The length of one <see cref="AddInventory"/> message (the entry sends them as one buffer).</summary>
+    /// <summary>The length of one <see cref="AddInventory"/> message without a sub-stash key.</summary>
     public const int AddInventoryLength = 14;
 
     /// <summary>The 0xdf inventory flag that adds the sub-stash key: build 26744644's inventory reader (0x1425bb0f0, from
@@ -135,6 +136,26 @@ public static class InstanceInventoriesPoe2
 
     /// <summary>The length of an <see cref="AddInventory"/> with a sub-stash key.</summary>
     public const int AddSubStashInventoryLength = AddInventoryLength + 8;
+
+    /// <summary>The length of the <see cref="AddInventory"/> message <paramref name="data"/> starts with. The entry sends its
+    /// inventories as one buffer, and they are not all of one length. Throws when the data does not start with one.</summary>
+    public static int FirstAddInventoryLength(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= AddInventoryLength && (data[0] << 8 | data[1]) == AddInventoryId)
+        {
+            int length = (data[12] & SubStashFlag) != 0 ? AddSubStashInventoryLength : AddInventoryLength;
+            if (data.Length >= length && data[length - 1] == 0) return length;   // the item count: always empty
+        }
+        throw new InvalidDataException($"No 0x{AddInventoryId:x} message with {data.Length} bytes left.");
+    }
+
+    /// <summary>How many <see cref="AddInventory"/> messages a buffer of them holds.</summary>
+    public static int CountAddInventories(ReadOnlySpan<byte> data)
+    {
+        int count = 0;
+        for (; data.Length > 0; count++) data = data[FirstAddInventoryLength(data)..];
+        return count;
+    }
 
     /// <summary>S→C 0xdf for an inventory; with <paramref name="subStash"/>, a stash sub-stash's (a Map tab's page, a
     /// Unique tab's category): flag bit 3 and the key, raw little-endian, as the tab record's u64.</summary>
