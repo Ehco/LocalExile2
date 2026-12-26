@@ -82,7 +82,15 @@ public sealed partial class InstanceSessionPoe2
             switch (m.Kind)
             {
                 case MonsterMoveKind.Projectile: return toPlayer <= m.MaxCells && clear;
-                case MonsterMoveKind.Mortar or MonsterMoveKind.Area or MonsterMoveKind.Curse: return toPlayer >= m.MinCells && toPlayer <= m.MaxCells;
+                case MonsterMoveKind.Area:
+                    if (toPlayer < m.MinCells || toPlayer > m.MaxCells) return false;
+                    // A cast range is not a blast radius. A caster-centred circle cannot land on
+                    // a distant target. Leave target-centred, delayed and non-circular attacks alone.
+                    if (m.Released is null && m.Geometry is { Data.Shape: 1, Data.Origin: 2 or 3 or 10 or 12 } geometry
+                        && geometry.Place(at, player, m.ActorScale) is { } circle)
+                        return Poe2GeometryAttack.Contains(circle, player, Poe2ClientReach.Player.TargetingSize);
+                    return true;
+                case MonsterMoveKind.Mortar or MonsterMoveKind.Curse: return toPlayer >= m.MinCells && toPlayer <= m.MaxCells;
                 case MonsterMoveKind.Dash: return !immobile && toPlayer >= m.MinCells && toPlayer <= m.MaxCells && clear;
                 case MonsterMoveKind.Teleport: return !immobile && toPlayer <= m.MaxCells;
                 case MonsterMoveKind.Summon: return toPlayer <= m.MaxCells && DormantOf(m.SummonVariety).Count > 0;
@@ -300,7 +308,12 @@ public sealed partial class InstanceSessionPoe2
                 break;
             case MonsterMoveKind.Dash:
             {
-                var landing = BossToward(player, at, Math.Max(1, MonsterReach(i) - 1));
+                // A long melee reach can leave a charge outside its own impact circle.
+                // Keep the original stand-off for geometric slams and movement-only skills.
+                double stopDistance = Math.Max(1, MonsterReach(i) - 1);
+                if (damage.Item2 > 0 && move.Geometry is null)
+                    stopDistance = Math.Min(stopDistance, Math.Max(2, move.RadiusCells));
+                var landing = BossToward(player, at, stopDistance);
                 if (_walkable is { } walkable && !walkable(landing.X, landing.Y)) landing = player;
                 aim = landing;
                 ScheduleAction(now + delay, t => { if (MonsterAlive(i)) _monsterStates[i].Walk.Place(landing, t); });
