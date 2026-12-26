@@ -278,6 +278,12 @@ catalogue there alongside the matching staged data before starting the server. K
 intact when trying the one-item version in a separate setup. Run `python -B scripts/re/poe2/test_echo_catalog.py`
 to check the lookup and overwrite guards with synthetic tables.
 
+## Spell effect duration
+
+For ground damage, walls, storms, orbs and timed bombs, the duration multiplier applies once to the
+lifetime. The pulse interval and the orb hit cap stay independent. The duration cases in
+`SpellsPoe2Tests` compare shorter and longer lifetimes in simulated sessions.
+
 ## Compare quest and skill data with the client
 
 Run the normal private stage with `--later-acts --client-tables` for a full data comparison.
