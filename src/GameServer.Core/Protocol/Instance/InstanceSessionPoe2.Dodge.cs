@@ -104,6 +104,7 @@ public sealed partial class InstanceSessionPoe2
             path = RollPath(from, (way.X / length, way.Y / length), distance);
             _actionFacing = ((int)Math.Round(way.X / length * 100), (int)Math.Round(way.Y / length * 100));
         }
+        _lastTravel = now;
         _roll = new DodgeRollMove(from, path[^1], now, now + DodgeRollSeconds, distance,
             Walk.Walking && EightWay(walk.X, walk.Y) ? walk : null, path);
         Walk.SetCell(from.X, from.Y, now);

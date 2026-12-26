@@ -32,7 +32,7 @@ public sealed class Poe2Gems
     /// "lightning", "chaos"; the tooltip's numbers), its damage over time per minute by element and its BaseMultiplier
     /// (1/10000: an attack's share of the weapon hit).</summary>
     public sealed record LevelSet(int Set, IReadOnlyDictionary<string, int> Stats,
-        IReadOnlyDictionary<string, (int Min, int Max)> Damage, IReadOnlyDictionary<string, int> Dot, int Multiplier = 0);
+        IReadOnlyDictionary<string, (int Min, int Max)> Damage, IReadOnlyDictionary<string, int> Dot, int Multiplier = 0, int SpellCrit = 0);
 
     /// <summary>One gem level: the GEPL row and the GESSPL rows (the effect's StatSet first, then its AdditionalStatSets),
     /// and its <see cref="Combat"/> values when gems.json has them.</summary>
@@ -59,6 +59,9 @@ public sealed class Poe2Gems
         /// channels), beside <see cref="Mana"/> a use; 0 without, and with a gems.json older than the value. Only Cyclone's is
         /// charged.</summary>
         public int ManaPerMinute { get; init; }
+
+        /// <summary>Secondary effect used by a placed totem, distinct from a crossbow clip.</summary>
+        public Shot? Totem { get; init; }
 
         /// <summary>A spell's (or a warcry's secondary) base damage at this level, the two BaseResolvedValues of its
         /// minimum / maximum base damage stats (gems.py "baseDamage": Detonate Dead 19–28 at level 1); 0 without.</summary>
@@ -110,6 +113,7 @@ public sealed class Poe2Gems
     {
         /// <summary>Whether the gem's skill has the ActiveSkillTypes Id (gems.json "skillTypes"; false without them).</summary>
         public bool Is(string skillType) => SkillTypes?.Contains(skillType) == true;
+        internal IReadOnlyDictionary<string, int>? RecordKeys { get; init; }
 
         /// <summary>A support gem's supports.json entry (its type expressions and level stats, wave 46 follow-up); null without it.</summary>
         public Poe2Supports.Support? SupportData { get; init; }
@@ -187,7 +191,7 @@ public sealed class Poe2Gems
     public IReadOnlyList<int> Tags(Gem gem) => _tags.GetValueOrDefault(gem.Row) ?? [];
 
     /// <summary>The same table with these tags (tests).</summary>
-    public Poe2Gems WithTags(IReadOnlyDictionary<int, IReadOnlyList<int>> tags) => new(_byRow.Values.ToList(), _uncut, _starting) { _tags = tags };
+    public Poe2Gems WithTags(IReadOnlyDictionary<int, IReadOnlyList<int>> tags) => new(_byRow.Values.ToList(), _uncut, _starting) { _tags = tags, Triggers = Triggers };
 
     /// <summary>The gem a new character of a class (its object type, Characters Id) starts with, or null.</summary>
     public Gem? StartingGem(string characterId) => _starting.TryGetValue(characterId, out int row) ? FindRow(row) : null;
@@ -246,7 +250,29 @@ public sealed class Poe2Gems
     {
         if (ReferenceEquals(supports, Poe2Supports.Empty)) return gems;
         return new([.. gems.Gems.Select(g => g with { SupportData = supports.SupportOf(g.Row), SkillData = supports.SkillOf(g.Row) })],
-            gems._uncut, gems._starting) { _tags = gems._tags };
+            gems._uncut, gems._starting) { _tags = gems._tags, Triggers = gems.Triggers };
+    }
+
+    internal readonly record struct TriggerDamage(int Scale, int Min, int Max);
+    internal IReadOnlyDictionary<(string Id, int Level), TriggerDamage> Triggers { get; init; }
+        = new Dictionary<(string, int), TriggerDamage>();
+
+    internal static Dictionary<(string, int), TriggerDamage> ReadTriggers(JsonElement root)
+    {
+        var table = new Dictionary<(string, int), TriggerDamage>();
+        if (!root.TryGetProperty("triggerDamage", out var triggers)) return table;
+        foreach (var effect in triggers.EnumerateObject())
+            foreach (var row in effect.Value.EnumerateObject())
+            {
+                if (!int.TryParse(row.Name, out int level) || level <= 0) continue;
+                var values = row.Value;
+                if (values.TryGetProperty("scale", out var scale) && scale.GetInt32() > 0)
+                    table[(effect.Name, level)] = new(scale.GetInt32(), 0, 0);
+                else if (values.TryGetProperty("min", out var min) && values.TryGetProperty("max", out var max)
+                    && min.GetInt32() >= 0 && max.GetInt32() >= min.GetInt32() && max.GetInt32() < int.MaxValue)
+                    table[(effect.Name, level)] = new(0, min.GetInt32(), max.GetInt32());
+            }
+        return table;
     }
 
     static Poe2Gems LoadGems(string path)
@@ -255,6 +281,7 @@ public sealed class Poe2Gems
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var gems = new List<Gem>();
         var tagsOf = new Dictionary<int, IReadOnlyList<int>>();
+        var recordKeys = IntMap(doc.RootElement, "supportRecordKeys");
         foreach (var e in doc.RootElement.GetProperty("skills").EnumerateArray())
         {
             var fx = e.GetProperty("effect");
@@ -284,6 +311,7 @@ public sealed class Poe2Gems
                 e.TryGetProperty("weapons", out var weapons) && weapons.ValueKind == JsonValueKind.Array
                     ? weapons.EnumerateArray().Select(w => w.GetInt32()).ToList() : null)
             {
+                RecordKeys = recordKeys.Count > 0 ? recordKeys : null,
                 RequiredLevels = e.TryGetProperty("requiredLevels", out var required) && required.ValueKind == JsonValueKind.Array
                     ? [.. required.EnumerateArray().Select(r => (r[0].GetInt32(), r[1].GetInt32())).OrderBy(r => r.Item1)] : [],
             });
@@ -295,8 +323,15 @@ public sealed class Poe2Gems
         var starting = new Dictionary<string, int>();
         if (doc.RootElement.TryGetProperty("starting", out var list))
             foreach (var s in list.EnumerateArray()) starting.TryAdd(Str(s, "character"), Int(s, "gem"));
-        return new(gems, uncut, starting) { _tags = tagsOf };
+        return new(gems, uncut, starting) { _tags = tagsOf, Triggers = ReadTriggers(doc.RootElement) };
     }
+
+    static Shot? ReadChild(JsonElement c, string key) =>
+        c.TryGetProperty(key, out var shot) && shot.ValueKind == JsonValueKind.Object
+            ? new Shot(Int(shot, "effect"), Str(shot, "id"), shot.GetProperty("gepl").GetUInt32(),
+                [.. shot.GetProperty("rows").EnumerateArray().Select(r => r.GetUInt32())], ReadCombat(shot), Int(shot, "bolts"),
+                Int(shot, "loadMs"))
+            : null;
 
     static Combat ReadCombat(JsonElement c) => new(Int(c, "attackMs"), Int(c, "reach"),
         c.TryGetProperty("hits", out var hits)
@@ -312,19 +347,16 @@ public sealed class Poe2Gems
                 l.TryGetProperty("damage", out var d) && d.ValueKind == JsonValueKind.Object
                     ? d.EnumerateObject().ToDictionary(p => p.Name, p => (p.Value[0].GetInt32(), p.Value[1].GetInt32()))
                     : new Dictionary<string, (int, int)>(),
-                IntMap(l, "dot"), Int(l, "multiplier")))]
+                IntMap(l, "dot"), Int(l, "multiplier"), Int(l, "spellCrit")))]
             : null,
-        c.TryGetProperty("shot", out var shot) && shot.ValueKind == JsonValueKind.Object
-            ? new Shot(Int(shot, "effect"), Str(shot, "id"), shot.GetProperty("gepl").GetUInt32(),
-                [.. shot.GetProperty("rows").EnumerateArray().Select(r => r.GetUInt32())], ReadCombat(shot), Int(shot, "bolts"),
-                Int(shot, "loadMs"))
-            : null)
+        ReadChild(c, "shot"))
     {
         // K3: a spell's base damage and the stats the minion, curse and persistent skills read.
         BaseMinimum = c.TryGetProperty("baseDamage", out var bd) && bd.ValueKind == JsonValueKind.Array && bd.GetArrayLength() >= 2 ? bd[0].GetInt32() : 0,
         BaseMaximum = c.TryGetProperty("baseDamage", out var bx) && bx.ValueKind == JsonValueKind.Array && bx.GetArrayLength() >= 2 ? bx[1].GetInt32() : 0,
         Stats = IntMap(c, "stats"),
         ManaPerMinute = Int(c, "manaPerMinute"),
+        Totem = ReadChild(c, "totem"),
     };
 
     // [multiplier, radius] (wave 30), then (K2) projectiles, pierce, chains, stun, flags when gems.json has them.

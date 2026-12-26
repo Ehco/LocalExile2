@@ -29,6 +29,11 @@ public sealed record SkillCastPoe2(uint SkillId, string Key, GrantedSkillPoe2 Sk
     double Now, double Start, double Seconds, bool Repeat = false,
     double DamageMore = 1, double AreaMore = 1, int ExtraProjectiles = 0)
 {
+    // The generic damage projection is useful to scalar behaviours. Spells have actual rolled
+    // damage types, so they apply the captured modifiers to those rolls instead of the projection.
+    internal SkillModifiers? ResolvedSupports { get; init; }
+    internal double? DamageBeforeProjection { get; init; }
+
     /// <summary>The aimed cell (absolute).</summary>
     public (int X, int Y) AimCell => (From.X + Aim.X, From.Y + Aim.Y);
 

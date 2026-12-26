@@ -24,6 +24,14 @@ public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint Sta
     bool Minion = false, AttackPoe2? Spell = null, IReadOnlyList<SkillSupportPoe2>? Supports = null, uint CooldownMs = 0,
     IReadOnlyList<(uint Key, int Value)>? SkillStats = null)
 {
+    // The client receives the projected hand in Stats. A gem hit must use the weapon before
+    // supports so that its own conversion comes first, including on delayed secondary hits.
+    internal InstanceGemsPoe2.RawHand? UnmodifiedHand { get; init; }
+
+    // Server-side gem record only. A hidden cooldown bar must not disable the cooldown itself.
+    // Null on records built by older or non-gem paths, where the handler must resolve it.
+    internal bool? HasResolvedCooldown { get; init; }
+
     /// <summary>The record's stats list: <see cref="Stats"/>, then each <see cref="SkillStats"/> entry whose key is not in
     /// it.</summary>
     public IReadOnlyList<(uint Key, int Value)>? RecordStats =>

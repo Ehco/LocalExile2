@@ -76,16 +76,57 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The active persistent skills' ids.</summary>
     public IReadOnlyList<uint> ActivePersistent { get { lock (_lock) return [.. _activePersistent.Values.Select(a => a.SkillId)]; } }
 
-    private sealed record Active(uint SkillId, Poe2SkillKinds.Info Info, int Reservation, Poe2Monster? Summon, int Count);
+    private sealed record Active(uint SkillId, Poe2SkillKinds.Info Info, int Reservation, Poe2Monster? Summon, int Count,
+        SkillModifiers.Persistent Bonuses);
+
+    private SkillModifiers.Persistent _persistentBonuses;
+
+    // Rebuild on slot changes only. A disabled or unfunded slot cannot affect the next tick.
+    private void RefreshPersistentBonuses()
+    {
+        int life = 0, mana = 0, accuracy = 0, flasks = 0, onKill = 0, mystic = 0, linger = 0, dire = 0, puppet = 0;
+        int thorns = 0, mysticEffect = 0, minion = 0, freeze = 0, ignite = 0, shock = 0;
+        int seraph = 0, declaration = 0, atmosphere = 0;
+        foreach (var active in _activePersistent.Values)
+        {
+            var b = active.Bonuses;
+            seraph += b.Seraph;
+            declaration = Math.Max(declaration, b.DeclarationMs);
+            atmosphere = Math.Max(atmosphere, b.AtmosphereMs);
+            thorns += b.Thorns;
+            mysticEffect += b.MysticEffect;
+            minion += b.MinionWhileMissing;
+            freeze += b.FreezeSelf;
+            ignite += b.IgniteSelf;
+            shock += b.ShockSelf;
+            life += b.LifePerMinute;
+            mana += b.ManaRate;
+            accuracy += b.Accuracy;
+            flasks += b.LifeFlasks;
+            onKill += b.LifeOnKill;
+            mystic = Math.Max(mystic, b.Mystic);
+            linger = Math.Max(linger, b.Linger);
+            dire += b.Dire;
+            puppet += b.Puppeteer;
+        }
+        _persistentBonuses = new(life, mana, accuracy, flasks, onKill, mystic, linger, dire, puppet,
+            thorns, mysticEffect, minion, freeze, ignite, shock, seraph, declaration, atmosphere);
+        if (declaration == 0) _presence.Clear();
+        if (atmosphere == 0) _atmosphereUntil = 0;
+        if (mystic == 0) _mysticUntil = 0;
+    }
 
     // A persistent summon cannot reserve Spirit without the exact monster the gem now calls for.
     private Active? PersistentSkill(uint skillId)
     {
         if (SkillKind(skillId) is not { } k || !IsPersistent(k.Info)) return null;
-        int cost = Reservation(k.Info, k.Combat);
-        if (k.Info.Kind != Poe2SkillKinds.Kind.PersistentMinion) return new(skillId, k.Info, cost, null, 0);
+        var mods = _supports.Count > 0 ? GemModifiers(skillId) : null;
+        // A support's own flat reservation is paid once per active gem, outside the minion count.
+        int cost = Reservation(k.Info, k.Combat) + (mods?.ReservedSpirit ?? 0);
+        var bonuses = mods?.WhileActive ?? default;
+        if (k.Info.Kind != Poe2SkillKinds.Kind.PersistentMinion) return new(skillId, k.Info, cost, null, 0, bonuses);
         if (k.Info.Variety is not { } variety || SkillMinionType(variety, k.Combat) is not { } type) return null;
-        return new(skillId, k.Info, cost, type, MinionCount(k.Combat));
+        return new(skillId, k.Info, cost, type, MinionCount(k.Combat), bonuses);
     }
 
     // By skill slot; the slots the player switched off stay off until the gem leaves.
@@ -136,7 +177,11 @@ public sealed partial class InstanceSessionPoe2
                     foreach (var m in Deactivate(slot, now)) yield return m;
                     foreach (var m in StartPersistent(slot, current, now)) yield return m;
                 }
-                else _activePersistent[slot] = current;
+                else
+                {
+                    _activePersistent[slot] = current;
+                    if (active.Bonuses != current.Bonuses) RefreshPersistentBonuses();
+                }
             }
             changed = true;
         }
@@ -166,6 +211,7 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> StartPersistent(byte slot, Active active, double now)
     {
         _activePersistent[slot] = active;
+        RefreshPersistentBonuses();
         for (int n = 0; n < active.Count; n++) _resummons.Add((active.SkillId, now + MinionRiseSeconds * n));
         return [.. ShowBuff(PlayerId, active.Info.Buff, double.PositiveInfinity, now)];
     }
@@ -174,6 +220,7 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> Deactivate(byte slot, double now)
     {
         if (!_activePersistent.Remove(slot, out var active)) yield break;
+        RefreshPersistentBonuses();
         _resummons.RemoveAll(r => r.SkillId == active.SkillId);
         for (int k = 0; k < _minions.Count; k++)
             if (_minions[k].SkillId == active.SkillId)
@@ -215,7 +262,11 @@ public sealed partial class InstanceSessionPoe2
             : skill is not null && AttackPoe2.Of(skill) is { Projectile: true } ? Poe2SkillKinds.Element.Chaos : Poe2SkillKinds.Element.Physical;
         bool attack = gem is null ? skill is not null && AttackPoe2.Of(skill) is not null : _gemTable.Tags(gem).Contains(Poe2SkillKinds.AttackTag);
         _empoweredUse = attack && _empowered > 0;
-        if (_empoweredUse) _empowered--;
+        if (_empoweredUse)
+        {
+            _empowered--;
+            GainVolatility(GemModifiers(skillId).EmpoweredVolatility, now);
+        }
         if (gem is not null && _gemTable.Tags(gem).Contains(Poe2SkillKinds.FireTag) && _gemTable.Tags(gem).Contains(Poe2SkillKinds.SpellTag)
             && !_gemTable.Tags(gem).Contains(Poe2SkillKinds.MinionTag))
             foreach (var m in SummonRagingSpirits(now)) yield return m;
@@ -244,10 +295,13 @@ public sealed partial class InstanceSessionPoe2
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
         if (!_hitSourceSet && _empoweredUse) more *= _empowerMore;
+        if (Intimidated(i, now)) more *= 1.1;
+        if (_wolfMark.Target == i && _wolfMark.Until > now)
+            more *= 1 + .03 * Math.Min(15, MonstersInRadius(MonsterCell(i, now), AreaCells(40), now).Count(other => other != i));
         return more == 1 ? damage : Math.Max(1, (int)Math.Round(damage * more, MidpointRounding.AwayFromZero));
     }
 
-    private IEnumerable<byte[]> Warcry(string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, double now)
+    private IEnumerable<byte[]> Warcry(uint skillId, string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, double now, SkillModifiers? mods)
     {
         var at = Walk.Cell(now);
         double radius = AreaCells(c.Stat("active_skill_base_area_of_effect_radius", 40)) + AreaSlack;
@@ -262,6 +316,13 @@ public sealed partial class InstanceSessionPoe2
         }
         int per = Math.Max(1, c.Stat("warcry_empowers_per_X_monster_power", 10)), cap = c.Stat("warcry_empowers_per_X_monster_power_mp_cap", 50);
         int empowered = power == 0 ? 0 : Math.Max(1, Math.Min(power, cap > 0 ? cap : power) / per);
+        if (mods is { DazeCry: true, NoDaze: false })
+        {
+            var updates = inRange.SelectMany(i => Daze(i, now, mods.DazeCryMs / 1000d, skillId)).ToList();
+            if (updates.Count > 0) Schedule(now, _ => updates);
+        }
+        if (effectId is "WolfArcticHowlPlayer" or "IntimidatePlayer" or "WhispersOfTheDamnedPlayer")
+            return NewCry(skillId, effectId, c, inRange, empowered, now);
         if (c.Stat("infernal_cry_exerted_attack_all_damage_%_to_gain_as_fire_%") is int fire and > 0)
             (_empowered, _empowerMore) = (empowered, 1 + fire / 100.0);
         else if (empowered > 0) (_empowered, _empowerMore) = (empowered, 1);
@@ -270,14 +331,25 @@ public sealed partial class InstanceSessionPoe2
         // Seismic Cry: its secondary damage on the area at once.
         if (c.BaseMaximum > 0)
             foreach (int i in inRange)
+            {
+                int prior = _monsterLife[i];
                 sent.AddRange(HitWith(Poe2SkillKinds.Element.Physical, null,
                     () => DamageMonster(i, _random.Next(c.BaseMinimum, Math.Max(c.BaseMinimum, c.BaseMaximum) + 1), now)));
+                if (_monsterLife[i] >= prior || mods is not { ExposeAllOnHitMs: > 0 }) continue;
+                Expose(i, Poe2DamageType.Fire, mods, mods.ExposeAllOnHitMs, now);
+                Expose(i, Poe2DamageType.Cold, mods, mods.ExposeAllOnHitMs, now);
+                Expose(i, Poe2DamageType.Lightning, mods, mods.ExposeAllOnHitMs, now);
+            }
         return sent;
     }
 
     // A monster died of a hit that went `overkill` past its life: Herald of Ash's burning round it.
     private void OnMonsterKilled(int i, int overkill, double now)
     {
+        _impales.Remove(i);
+        _wounds.Remove(i);
+        BurstPlague(i, now);
+        FieryDeath(i, now);
         MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)
         if (overkill <= 0 || !PersistentOn("HeraldOfAshPlayer")) return;
         var slot = _activePersistent.First(a => SkillKind(a.Value.SkillId)?.Gem.Effect.Id == "HeraldOfAshPlayer");
@@ -344,6 +416,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_pausedAt is not null) yield break;
         foreach (var m in PersistentTick(now)) yield return m;
+        if (_persistentBonuses.DeclarationMs > 0) PresenceTick(now);
         foreach (var m in ResummonTick(now)) yield return m;
         foreach (var m in CorpseSkillsTick(now)) yield return m;
         foreach (var m in CurseTick(now)) yield return m;

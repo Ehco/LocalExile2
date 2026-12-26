@@ -85,6 +85,7 @@ public sealed class DirectionWalk
     /// <summary>Puts the walker in a cell, standing (e.g. the client reported where it is).</summary>
     public void Place(int x, int y, double now)
     {
+        if ((int)_x != x || (int)_y != y) _lastDisplacement = now;
         (_x, _y, _since, _dx, _dy) = (x + 0.5, y + 0.5, now, 0, 0);
     }
 
@@ -98,6 +99,23 @@ public sealed class DirectionWalk
     }
 
     private (int X, int Y) Here => ((int)Math.Floor(_x), (int)Math.Floor(_y));
+
+    // Measure real steps only. A skill may ask before the action queue has applied its walk hold.
+    // Advancing the live walk here would move a player who is still locked in an action.
+    private double _travelled;
+    private double _lastDisplacement;
+
+    // Speed updates can happen without any movement. A stillness condition
+    // needs the last displacement, not the time of the most recent update.
+    internal double StationarySeconds(double now) =>
+        Walking ? 0 : Math.Max(0, now - _lastDisplacement);
+    internal double DistanceAt(double now)
+    {
+        if (!Walking || now <= Math.Max(_since, _pausedUntil)) return _travelled;
+        var preview = (DirectionWalk)MemberwiseClone();
+        preview.Advance(now);
+        return preview._travelled;
+    }
 
     private void Advance(double now)
     {
@@ -116,6 +134,8 @@ public sealed class DirectionWalk
     {
         if (_walkable is null)
         {
+            _travelled += distance;
+            if (distance > 0) _lastDisplacement = _since;
             (_x, _y) = (_x + _dx * distance, _y + _dy * distance);
             return;
         }
@@ -130,6 +150,8 @@ public sealed class DirectionWalk
                 if (double.IsFinite(_remaining)) _remaining = 0;
                 return;
             }
+            _travelled += step;
+            if (step > 0) _lastDisplacement = _since;
         }
     }
 

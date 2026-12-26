@@ -17,8 +17,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's charges of a type at <paramref name="now"/>.</summary>
     public int Charges(ChargeTypePoe2 type, double now) { lock (_lock) return _charges.Count(type, now); }
 
-    /// <summary>How many charges of a type the use being played consumed (0 when it took none): for the behaviours
-    /// whose effect scales with them.</summary>
+    /// <summary>Effective charge count for this use, including saved charges and doubled benefits.
+    /// The actual balance is always read from Charges.</summary>
     internal int ConsumedCharges(ChargeTypePoe2 type) => _consumedCharges[(int)type];
 
     /// <summary>Gives the player <paramref name="amount"/> charges of a type (up to the maximum; the timer is refreshed)
@@ -50,12 +50,53 @@ public sealed partial class InstanceSessionPoe2
         var own = new HashSet<string>(StringComparer.Ordinal);
         foreach (var set in cast.Effect?.Sets ?? []) { own.UnionWith(set.Stats.Keys); own.UnionWith(set.Flags); }
         foreach (var set in cast.Combat?.Sets ?? []) own.UnionWith(set.Stats.Keys);
-        IEnumerable<string> supports = cast.Supports.Count > 0 ? ModifiersOf(cast).Stats.Keys : [];
-        foreach (var (type, most) in SkillChargesPoe2.ConsumedBy(own, supports))
-        {
-            sent.AddRange(ConsumeCharges(type, most, now, out int taken));
-            _consumedCharges[(int)type] = taken;
-        }
+        // Barrage may lack its per-charge stat on older extracts. Use the same plan so
+        // Inhibitor cannot be bypassed by a second debit in the behaviour.
+        if (cast.Key == "BarragePlayer") own.Add("empower_barrage_number_of_barrage_repeats_per_frenzy_charge");
+        SpendCharges(own, cast.ResolvedSupports, now, sent);
         return sent;
+    }
+
+    private void SpendCharges(IEnumerable<string> own, SkillModifiers? m, double now, List<byte[]> sent)
+    {
+        var stats = m?.Stats;
+        int keep = stats?.GetValueOrDefault("charge_skip_consume_chance_%") ?? 0;
+        int twice = stats?.GetValueOrDefault("chance_%_to_double_effect_of_removing_charges") ?? 0;
+        foreach (var (type, most) in SkillChargesPoe2.ConsumedBy(own, stats?.Keys))
+        {
+            int count = Math.Min(most, _charges.Count(type, now));
+            if (count <= 0) continue;
+            int remove = count;
+            if (keep > 0)
+                for (int n = 0; n < count; n++)
+                    if (Roll(keep)) remove--;
+            if (remove > 0) sent.AddRange(ConsumeCharges(type, remove, now, out _));
+            int effective = _consumedCharges[(int)type] = Roll(twice) ? count * 2 : count;
+            if (type == ChargeTypePoe2.Endurance && m?.Rally > 0)
+                sent.AddRange(RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * (m.Rally / 100d) * effective));
+        }
+    }
+
+    // Resolve once at payment. A saved charge still powers the use, and two
+    // supports asking for a single frenzy charge share the same debit.
+    private double ChargedSupportSpeed(SkillModifiers m, bool channel)
+    {
+        var benefit = (Power: ConsumedCharges(ChargeTypePoe2.Power), Frenzy: ConsumedCharges(ChargeTypePoe2.Frenzy));
+        if (channel) benefit = _channelCharges ??= benefit;
+        var (power, frenzy) = benefit;
+        m.CriticalChanceMore *= 1 + m.PowerCrit * power / 100d;
+        m.ChargedBreak = frenzy * m.FrenzyBreak;
+        return 1 + m.FrenzySpeed * frenzy / 100d;
+    }
+
+    private double SpendAttackCharges(SkillModifiers m, double now, bool channel)
+    {
+        if (m.PowerCrit == 0 && m.FrenzySpeed == 0 && m.FrenzyBreak == 0 && m.Rally == 0) return 1;
+        if (channel && _channelCharges.HasValue) return ChargedSupportSpeed(m, true);
+        Array.Clear(_consumedCharges);
+        var sent = new List<byte[]>();
+        SpendCharges([], m, now, sent);
+        if (sent.Count > 0) Schedule(now, _ => sent);
+        return ChargedSupportSpeed(m, channel);
     }
 }

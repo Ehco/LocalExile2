@@ -18,7 +18,14 @@ public sealed partial class InstanceSessionPoe2
     private sealed record AttackUse(uint SkillId, Poe2Gems.Gem Gem, Poe2Gems.Combat? Combat, AttackPoe2 Weapon, SkillModifiers Modifiers, bool Ammo)
     {
         // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
+        public int SourceLevel { get; init; }
+        public byte WeaponSet { get; init; }
+        public int Empowered { get; init; }
+        public int AftershockChance { get; init; }
+        public bool AftershockRolled { get; set; }
         public int PassiveIncrease { get; init; }
+        public InstanceGemsPoe2.RawHand? BaseHand { get; init; }
+        public bool Lucky { get; init; }
 
         // An ammo gem's sets are the loading action's, not its bolt's.
         private IReadOnlyList<Poe2Gems.StatSet> Sets => Ammo ? [] : Gem.Effect.Sets ?? [];
@@ -29,8 +36,18 @@ public sealed partial class InstanceSessionPoe2
         // The stat set of the k-th hit (gems.py): the main one, or the further ones in order when the main deals no damage.
         public int SetOfHit(int k) => Sets is [var main, ..] && main.Flags.Contains("base_deal_no_damage") ? k + 1 : 0;
 
+        // The same hit asks for many different stats. Index the short level array without
+        // building a captured predicate and a LINQ enumerator for every stat lookup.
+        private Poe2Gems.LevelSet? LevelSet(int set)
+        {
+            if (Combat?.Sets is not { } levels) return null;
+            for (int n = 0; n < levels.Count; n++)
+                if (levels[n].Set == set) return levels[n];
+            return null;
+        }
+
         public int? Own(int set, string stat) =>
-            !Ammo && Combat?.Sets?.FirstOrDefault(s => s.Set == set)?.Stats is { } level && level.TryGetValue(stat, out int l) ? l
+            !Ammo && LevelSet(set)?.Stats is { } level && level.TryGetValue(stat, out int l) ? l
             : set < Sets.Count && Sets[set].Stats.TryGetValue(stat, out int v) ? v : null;
 
         // A value of a set, else the main set's (a duration, a radius).
@@ -50,8 +67,8 @@ public sealed partial class InstanceSessionPoe2
         // The set's share of the weapon's damage: its own BaseMultiplier, else the main set's.
         private int Multiplier(int set)
         {
-            int own = Combat?.Sets?.FirstOrDefault(s => s.Set == set)?.Multiplier ?? 0;
-            return own != 0 || set == 0 ? own : Combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Multiplier ?? 0;
+            int own = LevelSet(set)?.Multiplier ?? 0;
+            return own != 0 || set == 0 ? own : LevelSet(0)?.Multiplier ?? 0;
         }
 
         public (int Minimum, int Maximum) Damage(int set) => AttacksPoe2.Damage(Weapon, new Poe2Gems.Hit(Multiplier(set), 0));
@@ -60,7 +77,7 @@ public sealed partial class InstanceSessionPoe2
         public int? ExtraTargets()
         {
             if (Count == 0) return null;
-            var names = Sets[0].Stats.Keys.Concat(Combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.Keys ?? []);
+            var names = Sets[0].Stats.Keys.Concat(LevelSet(0)?.Stats.Keys ?? []);
             return names.FirstOrDefault(k => k.EndsWith("_maximum_number_of_extra_targets", StringComparison.Ordinal)) is { } name ? Value(0, name) : null;
         }
 
@@ -83,32 +100,53 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // An attack's damage by type: the weapon's is physical (its own elemental damage is not told apart), the skill's
-    // conversion first, then the supports'; scaled to the damage dealt, which has the supports' multipliers already.
-    private static DamagePoe2 AttackDamageTypes(AttackUse use, int set, double damage)
+    // A gem's raw weapon roll is split by type, then the skill converts physical damage.
+    // Apply the supports to that result once, before armour and resistance.
+    private DamagePoe2 AttackDamageTypes(AttackUse use, int set, double damage, int roll, int min, int max, int i, double now,
+        SkillProjectile? shot = null)
     {
+        var basis = use.BaseHand?.Split(roll, min, max, damage) ?? new DamagePoe2(damage, 0, 0, 0, 0);
         double fire = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_fire"),
             cold = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_cold"),
             lightning = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_lightning"),
             chaos = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_chaos");
-        double total = fire + cold + lightning + chaos, share = damage / Math.Max(100, total);
-        var split = new DamagePoe2(damage - total * share, fire * share, cold * share, lightning * share, chaos * share);
-        if (use.Modifiers.IsEmpty) return split;
-        var supported = use.Modifiers.Apply(split);
-        return supported.Total <= 0 ? split : DamagePoe2.From(t => damage * (supported[t] / supported.Total));
+        double total = fire + cold + lightning + chaos, share = basis.Physical / Math.Max(100, total);
+        var split = new DamagePoe2(total >= 100 ? 0 : basis.Physical - total * share, basis.Fire + fire * share,
+            basis.Cold + cold * share, basis.Lightning + lightning * share, basis.Chaos + chaos * share);
+        if (use.Modifiers.IsEmpty && use.Modifiers.More.Count == 0 && use.Modifiers.Gain.Count == 0) return split;
+        var supported = use.Modifiers.Apply(split, conditions: HitConditions(use.Modifiers, i, now, shot));
+        // Only an older skill record without the raw hand has already rolled the supported total.
+        // Preserve integer hits before armour. Floating point factors such as 1.14 can otherwise
+        // push an exact half below the rounding boundary after physical mitigation.
+        if (use.BaseHand is not null && supported.Total == supported.Physical)
+            return supported with { Physical = WholeHit(supported.Physical) };
+        if (use.BaseHand is not null || supported.Total <= 0) return supported;
+        return DamagePoe2.From(t => damage * (supported[t] / supported.Total));
     }
 
-    // Whether the damage over time being applied has met the monster's defences: an attack's under the combat rules, whose
-    // ailments come from the parts the hit left (MitigateAttack), so its ticks do not meet them again.
+    // Only the legacy attack rules bake defences into the damage over time. For 1.0.1, damaging
+    // ailments use pre-mitigation damage and take their own type's resistance once per tick.
     private bool _dotsMitigated;
 
-    // Ailments of the attack gem's hit on the i-th monster, using the same damage split as leech.
-    private IEnumerable<byte[]> AttackAilments(AttackUse use, int set, int i, DamagePoe2 types, double now)
+    private IEnumerable<byte[]> AttackAilments(AttackUse use, int set, int i, DamagePoe2 types, DamagePoe2 beforeDefence, double now, bool fullLife, double physicalFactor)
     {
-        var rolled = DamagePoe2.Types.Where(t => types[t] >= 0.5).Select(t => (SpellType(t), (int)Math.Round(types[t]))).ToList();
-        _dotsMitigated = CombatRules;
-        try { return ApplyHitAilments(use.SkillId, s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, rolled, now, attack: true); }
-        finally { _dotsMitigated = false; }
+        var rolled = new List<(Poe2DamageType, int)>(5);
+        foreach (var t in DamagePoe2.Types)
+            if (types[t] >= 0.5) rolled.Add((SpellType(t), (int)Math.Round(types[t])));
+        var damaging = beforeDefence;
+        bool previous = _dotsMitigated;
+        _dotsMitigated = CombatRules && !Poe2Build.Is101;
+        if (_dotsMitigated)
+        {
+            // Legacy mitigation still excludes the new hit-only modifiers.
+            damaging = types;
+            if (types.Physical > 0 && physicalFactor != 1) damaging = damaging with { Physical = types.Physical / physicalFactor };
+            if (beforeDefence.Fire > 0 && (use.Modifiers.ElementalPenetration > 0 || use.Modifiers.InvertResistance > 0 || use.Modifiers.IgnoreFireResistance))
+                damaging = damaging with { Fire = beforeDefence.Fire * RulesTaken(i, Poe2DamageType.Fire, now, byPlayer: false) };
+        }
+        try { return ApplyHitAilments(use.SkillId, s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, rolled, now,
+            attack: true, damaging: damaging, fullLife: fullLife); }
+        finally { _dotsMitigated = previous; }
     }
 
     private static Poe2DamageType SpellType(DamageType t) => t switch
@@ -123,26 +161,44 @@ public sealed partial class InstanceSessionPoe2
     // Poison (of a hit's physical and chaos damage) and bleeding (of its physical damage): the chance is the skill's, the
     // supports' and the player's; the amounts are GameConstants' (Poe2AilmentConstants).
     private IEnumerable<byte[]> ApplyPoisonAndBleeding(Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
-        double physical, double chaos, bool attack, double now)
+        double physical, double chaos, bool attack, double now, bool fullLife)
     {
         var sent = new List<byte[]>();
-        if (physical + chaos <= 0) return sent;
+        if (physical + chaos <= 0) return mods.Incision > 0 ? AddIncision(i, mods.Incision, now) : sent;
+        bool bled = false;
         var player = CombatStatsLocked(now);
+        // Conditions are sampled before either application. A hit causing both cannot boost itself.
+        bool poisoned = mods.BleedAgainstPoison != 1 && _spellDots.Any(d => d.Monster == i && d.Until > now
+            && d.Key.StartsWith(PoisonDotKey, StringComparison.Ordinal) && d.PerSecond > 0);
+        double poisonBase = stat("base_chance_to_poison_on_hit_%") + S(player, "base_chance_to_poison_on_hit_%")
+            + mods.AilmentChance.GetValueOrDefault(AilmentPoe2.Poison);
+        double bleedBase = stat("base_chance_to_inflict_bleeding_%") + S(player, "base_chance_to_inflict_bleeding_%")
+            + mods.AilmentChance.GetValueOrDefault(AilmentPoe2.Bleed);
+        double poisonChance = (mods.PoisonChanceToBleed ? 0 : poisonBase) + (mods.BleedChanceToPoison ? bleedBase : 0);
+        double bleedChance = 10 * _incisions.GetValueOrDefault(i) + (mods.BleedChanceToPoison ? 0 : bleedBase) + (mods.PoisonChanceToBleed ? poisonBase : 0);
         if (!flag("cannot_poison") && !mods.NeverInflicts.Contains(AilmentPoe2.Poison))
         {
             double chance = flag("global_poison_on_hit") ? 100
-                : mods.AilmentChanceOf(AilmentPoe2.Poison, stat("base_chance_to_poison_on_hit_%") + S(player, "base_chance_to_poison_on_hit_%"));
+                : poisonChance * mods.AilmentChanceMore.GetValueOrDefault(AilmentPoe2.Poison, 1);
             if (Rolled(chance / 100)) sent.AddRange(AddPoison(stat, flag, mods, i, physical + chaos, null, now));
         }
         if (physical > 0 && !flag("cannot_cause_bleeding") && !mods.NeverInflicts.Contains(AilmentPoe2.Bleed))
         {
             double chance = flag("global_bleed_on_hit") || attack && flag("attacks_inflict_bleeding_on_hit") ? 100
-                : mods.AilmentChanceOf(AilmentPoe2.Bleed, stat("base_chance_to_inflict_bleeding_%") + S(player, "base_chance_to_inflict_bleeding_%"));
+                : bleedChance * (fullLife ? 1 + mods.FullLifeBleed / 100d : 1) * mods.AilmentChanceMore.GetValueOrDefault(AilmentPoe2.Bleed, 1);
             if (Rolled(chance / 100))
-                sent.AddRange(SpellAddDot(i, "bleeding", physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100 / 60
-                        * (1 + stat("active_skill_bleeding_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Bleed),
-                    now + Poe2AilmentConstants.BleedingSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding"));
+            {
+                bled = true;
+                double incision = SpendIncisions(i, mods, now, sent);
+                Gouge(i, mods, now);
+                sent.AddRange(SpellAddDot(i, "bleeding", Poe2DamageType.Physical, physical * Poe2AilmentConstants.MonsterBleedPerMinute / 100 / 60
+                        * (1 + stat("active_skill_bleeding_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Bleed) * MatchingEffect(mods, PlayerAilmentPoe2.Bleed, now)
+                        * incision * (poisoned ? mods.BleedAgainstPoison : 1),
+                    now + Poe2AilmentConstants.MonsterBleedSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding", openWound: mods.OpenWound, bleeding: mods));
+                Transfer(mods, PlayerAilmentPoe2.Bleed, now, sent);
+            }
         }
+        if (!bled && mods.Incision > 0) sent.AddRange(AddIncision(i, mods.Incision, now));
         return sent;
     }
 
@@ -150,9 +206,17 @@ public sealed partial class InstanceSessionPoe2
     // strongest ones; a weaker one than all of them adds nothing.
     private IEnumerable<byte[]> AddPoison(Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i, double damage, double? seconds, double now)
     {
+        if (mods.PoisonAgainstBleeding != 1 && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now && d.PerSecond > 0))
+            damage *= mods.PoisonAgainstBleeding;
         double perSecond = damage * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60
-            * (1 + stat("active_skill_poison_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Poison);
-        double until = now + (seconds ?? Poe2AilmentConstants.PoisonSeconds) * mods.AilmentDurationOf(AilmentPoe2.Poison);
+            * (1 + stat("active_skill_poison_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Poison) * MatchingEffect(mods, PlayerAilmentPoe2.Poison, now);
+        double until = now + (seconds ?? Poe2AilmentConstants.MonsterPoisonSeconds) * mods.AilmentDurationOf(AilmentPoe2.Poison);
+        if (mods.PoisonSpeedPerRage > 0)
+        {
+            double speed = 1 + RageAt(now) * mods.PoisonSpeedPerRage / 100d;
+            perSecond *= speed;
+            until = now + (until - now) / speed;
+        }
         int limit = flag("poisons_you_inflict_can_stack_infintely") ? 50 : 1 + Math.Max(0, mods.AdditionalPoisonStacks);
         string key = "";
         double weakest = double.MaxValue;
@@ -163,7 +227,18 @@ public sealed partial class InstanceSessionPoe2
             if (rate < weakest) (key, weakest) = (slot, rate);
             if (rate == 0) break;
         }
-        return perSecond <= 0 || perSecond < weakest ? [] : SpellAddDot(i, key, perSecond, until, now, "poison");
+        if (perSecond <= 0 || perSecond < weakest || until <= now) return [];
+        var poison = SpellAddDot(i, key, Poe2DamageType.Chaos, perSecond, until, now, "poison", plague: mods);
+        if (mods.TransferAilment)
+        {
+            var sent = poison.ToList();
+            Transfer(mods, PlayerAilmentPoe2.Poison, now, sent);
+            poison = sent;
+        }
+        if (mods.Corrosion <= 0) return poison;
+        int total = WholeHit(perSecond * (until - now));
+        return [.. poison, .. BreakMonsterArmour(i, total, DamagePoe2.Of(DamageType.Chaos, total),
+            new(0, 0, 0, mods.Corrosion), mods, now)];
     }
 
     // ---- the gem's further stat sets ----
@@ -194,8 +269,9 @@ public sealed partial class InstanceSessionPoe2
                     sent.AddRange(AttackArea(use, set, point, SetRadius(use, set, rule.AddsRadius), now));
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Delayed:
-                    int ms = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse ? fuse : use.Value(set, "base_skill_effect_duration");
-                    Schedule(now + Math.Max(0, ms) / 1000.0, t => AttackArea(use, set,
+                    double delay = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse
+                        ? use.Modifiers.FuseSeconds(fuse) : Math.Max(0, use.Value(set, "base_skill_effect_duration")) / 1000d;
+                    Schedule(now + delay, t => AttackArea(use, set,
                         struck is int m && _monsterLife[m] > 0 ? MonsterCell(m, t) : point, SetRadius(use, set, rule.AddsRadius), t));
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Shards:
@@ -258,9 +334,10 @@ public sealed partial class InstanceSessionPoe2
         if (use.Has(set, "poison_duration_is_skill_duration")) return PoisonArea(use, set, centre, radius, seconds, now);
         double grows = use.Value(set, "active_skill_ground_effect_radius_+%_final_per_second") / 100.0,
             most = use.Value(set, "active_skill_ground_effect_radius_+%_final_per_second_max") / 100.0;
-        for (double after = PoisonCloudTickSeconds; after <= seconds + 1e-6; after += PoisonCloudTickSeconds)
+        double duration = use.Modifiers.GroundSeconds(seconds);
+        for (double after = PoisonCloudTickSeconds; after <= duration + 1e-6; after += PoisonCloudTickSeconds)
         {
-            double at = radius * (1 + Math.Min(most, grows * after));
+            double at = radius * (1 + Math.Min(most, grows * after)) * use.Modifiers.GroundRadius(after);
             Schedule(now + after, t => PoisonArea(use, set, centre, at, null, t));
         }
         return PoisonArea(use, set, centre, radius, null, now);
@@ -275,7 +352,8 @@ public sealed partial class InstanceSessionPoe2
             if (_monsterLife[i] <= 0 || Distance(MonsterCell(i, now), centre) > radius + AreaSlack) continue;
             Provoke(i);
             NoteHitSkill(i, use.SkillId);
-            var types = AttackDamageTypes(use, set, Increased(AilmentRandom.Next(min, Math.Max(min, max) + 1), use.PassiveIncrease));
+            int roll = AilmentRandom.Next(min, Math.Max(min, max) + 1);
+            var types = AttackDamageTypes(use, set, Increased(roll, use.PassiveIncrease), roll, min, max, i, now);
             sent.AddRange(AddPoison(s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, types.Physical + types.Chaos, seconds, now));
         }
         return sent;

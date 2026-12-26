@@ -111,7 +111,7 @@ public sealed partial class InstanceSessionPoe2
     // A spell hit's cold and lightning on the i-th monster (with the bar): freeze and electrocute build-up, their bytes,
     // and a full bar's freeze or electrocution.
     private IEnumerable<byte[]> BarColdLightning(int i, int cold, int lightning, double freezeMore, bool canElectrocute,
-        double electrocuteMore, uint skillId, double now)
+        double electrocuteMore, uint skillId, double now, SkillModifiers mods)
     {
         if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         double threshold = MonsterBarThreshold(i);
@@ -132,16 +132,35 @@ public sealed partial class InstanceSessionPoe2
             StampBuildup(i, HitBuildupPoe2.Electrocute, share, now);
             var bar = _electrocuteBars.TryGetValue(i, out var e) ? e : _electrocuteBars[i] = new Bar();
             if (bar.Add(share * threshold * Poe2AilmentConstants.ElectrocuteDamageScale, threshold, now))
-                foreach (var m in Electrocute(i, now)) yield return m;
+                foreach (var m in Electrocute(i, now, mods)) yield return m;
         }
     }
 
-    // Electrocuted: held as by a heavy stun (the swing lost, the walk stopped) for ElectrocuteDuration; is_electrocuted on.
-    private IEnumerable<byte[]> Electrocute(int i, double now)
+    private readonly Dictionary<int, (double Start, int PerSecond)> _jolts = [];
+
+    private double JoltFactor(int i, double now)
     {
-        double until = now + Poe2AilmentConstants.ElectrocuteSeconds;
+        if (!_jolts.TryGetValue(i, out var j) || now >= _electrocutedUntil.GetValueOrDefault(i)) return 1;
+        return 1 + Math.Floor(Math.Max(0, now - j.Start)) * j.PerSecond / 100d;
+    }
+
+    // Control and animation use the same supported duration. A new window starts with zero Jolts.
+    private IEnumerable<byte[]> Electrocute(int i, double now, SkillModifiers mods)
+    {
+        double duration = Poe2AilmentConstants.ElectrocuteSeconds * mods.AilmentDurationOf(AilmentPoe2.Electrocute);
+        if (duration <= 0) yield break;
+        double until = now + duration;
+        if (mods.JoltsPerSecond > 0 && mods.LightningTakenPerJolt > 0)
+            _jolts[i] = (now, mods.JoltsPerSecond * mods.LightningTakenPerJolt);
+        else _jolts.Remove(i);
         bool shown = _electrocutedUntil.ContainsKey(i);
         _electrocutedUntil[i] = until;
+        if (mods.GroundingRod && mods.SecondaryWeapon is { } weapon
+            && _gemTable.Triggers.TryGetValue(("TriggeredLightningBurstPlayer", mods.SecondaryLevel), out var burst))
+            _rods[i] = (weapon, burst.Scale);
+        else _rods.Remove(i);
+        if (mods.Thunder) _thunder.Add(i);
+        else _thunder.Remove(i);
         if (i < _monsterStates.Length)
         {
             var s = _monsterStates[i];
@@ -151,7 +170,7 @@ public sealed partial class InstanceSessionPoe2
             if (s.Walk.Stop(now) is { } stop) yield return SendWalk(MonsterId(i), s.Walk, stop, now);
         }
         if (StunMessages)
-            yield return StunPoe2.ActorAnimation(MonsterId(i), (float)Poe2AilmentConstants.ElectrocuteSeconds, ElectrocuteAnimation);
+            yield return StunPoe2.ActorAnimation(MonsterId(i), (float)duration, ElectrocuteAnimation);
         if (!shown) yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(IsElectrocutedKey, 1)]);
     }
 
@@ -163,6 +182,9 @@ public sealed partial class InstanceSessionPoe2
         {
             if (now < until) continue;
             _electrocutedUntil.Remove(i);
+            _jolts.Remove(i);
+            _thunder.Remove(i);
+            _rods.Remove(i);
             if (i < _monsters.Count) yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(IsElectrocutedKey, 0)]);
         }
     }

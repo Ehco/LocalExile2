@@ -220,6 +220,8 @@ def level_sets(stat_sets, stat_ids, gesspl, set_ids, set_rows):
             entry["dot"] = dot
         if row["BaseMultiplier"]:
             entry["multiplier"] = row["BaseMultiplier"]
+        if row.get("SpellCritChance", 0) > 0:
+            entry["spellCrit"] = row["SpellCritChance"]
         out.append(entry)
     return out
 
@@ -234,11 +236,65 @@ def gem_sets(stat_sets, stat_ids, set_ids):
     return out
 
 
+# These effects fire from a parent skill, so they have no socketable gem of their own.
+# Resolve by effect name each time the existing private gems.json is built.
+TOTEM_SKILLS = {
+    "ShockwaveTotemPlayer": "ShockwaveTotemQuakePlayer",
+    "SiegeBallistaPlayer": "SiegeBallistaProjectilePlayer",
+    "ArtilleryBallistaPlayer": "ArtilleryBallistaProjectilePlayer",
+    "DarkEffigyPlayer": "DarkEffigyProjectilePlayer",
+}
+TRIGGER_ATTACKS = {
+    "TriggeredSupportDismemberPlayer", "ConcussiveRunesPlayer",
+    "TriggeredDeadlyCurrentAttackPlayer", "TriggeredArmourExplosionPlayer", "TriggeredArmourImplosionPlayer",
+    "TriggeredIntimidateShockwavePlayer", "TriggeredImpalingBladePlayer", "TriggeredSupportGougePlayer",
+    "TriggeredShockingRiftAttackPlayer", "TriggeredLightningBurstPlayer",
+    "TriggeredVolcanicEruptionPlayer", "LivingLightningZapAttack", "LivingLightningZapAttackTwo",
+}
+TRIGGER_SPELLS = {
+    "TriggeredStaticShocksPlayer", "TriggeredStaticShocksAttackPlayer", "TriggeredShockingRiftPlayer",
+    "TriggeredBoneSpirePlayer", "TriggeredDeadlyCurrentPlayer", "LivingLightningZapSpell", "LivingLightningZapSpellTwo"}
+
+
+def trigger_damage(effects, rows, stat_ids):
+    """Exact child levels only. An attack uses basis points, a spell uses its resolved damage range."""
+    wanted = {e["StatSet"]: e["Id"] for e in effects if e["Id"] in TRIGGER_ATTACKS | TRIGGER_SPELLS}
+    result = {}
+    for row in rows:
+        effect = wanted.get(row["StatSet"])
+        if not effect or row["GemLevel"] < 1:
+            continue
+        if effect in TRIGGER_ATTACKS:
+            entry = {"scale": 10000 + row["BaseMultiplier"]}
+            if entry["scale"] <= 0:
+                continue
+        else:
+            stats = {stat_ids[i]: v for i, v in zip(row["FloatStats"] or [], row["BaseResolvedValues"] or [])}
+            element = "physical" if effect == "TriggeredBoneSpirePlayer" else "lightning"
+            lo = stats.get(f"spell_minimum_base_{element}_damage")
+            hi = stats.get(f"spell_maximum_base_{element}_damage")
+            if effect == "TriggeredStaticShocksAttackPlayer":
+                lo = stats.get("main_hand_weapon_minimum_lightning_damage")
+                hi = stats.get("main_hand_weapon_maximum_lightning_damage")
+            if lo is None or hi is None or not 0 <= lo <= hi:
+                continue
+            entry = {"min": lo, "max": hi}
+        result.setdefault(effect, {})[row["GemLevel"]] = entry
+    return result
+
+
 def required_levels(progression, actor_levels):
     """The character level a gem needs at each level its item may have, [[gem level, character level], ...]: the
     ItemExperiencePerLevel Level of its ItemExperienceType, or where that is 0 the granted effect's ActorLevel at that
     level, cut to a whole number (the client's 0x14290a450 on build 27491293)."""
     return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
+
+
+def support_record_keys(stat_ids):
+    """One-based keys from this exact client table. No cross-build constants."""
+    names = {"virtual_pinned_art_variation", "terrain_arrow_attachment_chance_reduction_+%",
+             "active_skill_show_overload_range", "virtual_movement_speed_penalty_+%_final_while_performing_action"}
+    return {name: i + 1 for i, name in enumerate(stat_ids) if name in names}
 
 
 def main():
@@ -262,7 +318,9 @@ def main():
     minion_levels = {r["GemLevel"]: r["MinionLevel"] for r in dat.table("MinionGemLevelScaling")}
     requirements = dat.table("ActiveSkillWeaponRequirement")
 
-    def shot(row, level):
+    totem_rows = {e["Id"]: e["_row"] for e in effects if e["Id"] in TOTEM_SKILLS.values()}
+
+    def shot(row, level, *, totem=False):
         """A crossbow ammo gem's shot (GemEffects AdditionalGrantedEffects: Load Fragmentation Rounds loads, the
         FragmentationRoundsPlayer effect fires) at a level: its GrantedEffects row and Id, GEPL row, GESSPL rows and
         combat values, with the shot's "speed"; and the bolts a load gives (the load's base_number_of_crossbow_bolts) and
@@ -274,6 +332,10 @@ def main():
             return None
         v = combat(stat_sets, stat_ids, multipliers, [e2["StatSet"], *(e2["AdditionalStatSets"] or [])], sets2, level_stats)
         v.update(attack_skill(e2, None, gepl_rows[gepl2], skill_types, requirements)[0])
+        if totem:
+            v["loadMs"] = e2["CastTime"] or 0
+            v["sets"] = level_sets(stat_sets, stat_ids, gesspl,
+                                   [e2["StatSet"], *(e2["AdditionalStatSets"] or [])], sets2)
         return {"effect": row, "id": e2["Id"], "gepl": gepl2, "rows": [s for s in sets2 if s is not None], **v}
 
     # A fixed-level effect can have one stat row keyed at a different level (Hydra).
@@ -308,6 +370,9 @@ def main():
             bolts = level_stats.get(sets[0], {}).get("base_number_of_crossbow_bolts") or next(
                 (v for k, v in zip(stat_sets[e["StatSet"]]["ConstantStats"] or [], stat_sets[e["StatSet"]]["ConstantStatsValues"] or [])
                  if stat_ids[k] == "base_number_of_crossbow_bolts"), 0)
+            device = totem_rows.get(TOTEM_SKILLS.get(e["Id"]))
+            if device is not None and (child := shot(device, level, totem=True)) is not None:
+                values["totem"] = child
             for extra in fx["AdditionalGrantedEffects"] or []:
                 if bolts and (s := shot(extra, level)) is not None:
                     values["shot"] = {**s, "bolts": bolts, "loadMs": e["CastTime"]}
@@ -366,11 +431,14 @@ def main():
         uncut.append({"id": b["Id"], "row": b["_row"], "name": b["Name"], "hash": b["HASH32"], "tier": tiers.get(b["_row"], 0), "kind": kind})
     starting = [{"character": c["Id"], "gem": c["StartSkillGem"], "gemId": bases[c["StartSkillGem"]]["Id"]}
                 for c in dat.table("Characters") if c["StartSkillGem"] is not None]
+    triggers = trigger_damage(effects, gesspl, stat_ids)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write('{"skills":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":"), ensure_ascii=False) for s in skills)
                 + '\n],"uncut":[\n' + ",\n".join(" " + json.dumps(u, separators=(",", ":"), ensure_ascii=False) for u in uncut)
-                + '\n],"starting":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in starting) + "\n]}\n")
+                + '\n],"starting":[\n' + ",\n".join(" " + json.dumps(s, separators=(",", ":")) for s in starting)
+                + '\n],"triggerDamage":' + json.dumps(triggers, separators=(",", ":"))
+                + ',"supportRecordKeys":' + json.dumps(support_record_keys(stat_ids), separators=(",", ":")) + "}\n")
     print(f"{len(skills)} gems, {len(uncut)} uncut, {len(starting)} starting -> {OUT}", file=sys.stderr)
 
 

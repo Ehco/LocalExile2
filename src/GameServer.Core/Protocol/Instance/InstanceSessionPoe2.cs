@@ -494,7 +494,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: { } corpse } raiseAt &&
             _player.Skills?.FirstOrDefault(s => s.Id == raiseAt.SkillId) is { Minion: true })
         {
-            if (!SpendMana(raiseAt.SkillId, out var spent)) return [];
+            if (!PayNativeUse(raiseAt.SkillId, now, out var spent)) return [];
             (int X, int Y) from = Walk.Cell(now);
             long i = (long)corpse - MonsterId(0);
             (int X, int Y) cell = i >= 0 && i < _monsters.Count ? MonsterCell((int)i, now) : (from.X + raiseAt.X, from.Y + raiseAt.Y);
@@ -506,7 +506,7 @@ public sealed partial class InstanceSessionPoe2
             // A gem attack the hand cannot use (InstanceSessionPoe2.Attacks.cs) gets nothing; on a monster it costs its mana.
             if (AttackRefused(use.SkillId)) return [];
             byte[][] spentOnTarget = [];
-            if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null && !SpendMana(use.SkillId, out spentOnTarget)) return [];
+            if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null && !PayNativeUse(use.SkillId, now, out spentOnTarget)) return [];
             // An attack on an object waits for the server, as in PoE1: start it from where the player is; the action
             // walks into range itself.
             if (MonsterIndex(target) is not null && AttackPoe2.Of(skill) is not null) _held = new(use.SkillId, use.Flags, target, (use.X, use.Y));
@@ -526,12 +526,12 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && _approach is not null) ApproachTick(now);
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: null } raise &&
             _player.Skills?.FirstOrDefault(s => s.Id == raise.SkillId) is { Minion: true })
-            return SpendMana(raise.SkillId, out var spentOnRaise)
+            return PayNativeUse(raise.SkillId, now, out var spentOnRaise)
                 ? [UseMinionSkill(raise.SkillId, raise.Flags, (raise.X, raise.Y), now), .. spentOnRaise] : [];
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { TargetId: null } ground &&
             _player.Skills?.FirstOrDefault(s => s.Id == ground.SkillId) is { } groundSkill && AttackPoe2.Of(groundSkill) is { } groundAttack)
         {
-            if (AttackRefused(ground.SkillId) || !SpendMana(ground.SkillId, out var spentOnGround)) return [];
+            if (AttackRefused(ground.SkillId) || !PayNativeUse(ground.SkillId, now, out var spentOnGround)) return [];
             _held = new(ground.SkillId, ground.Flags, null, (ground.X, ground.Y));
             return [UseAtGround(ground.SkillId, ground.Flags, groundAttack, (ground.X, ground.Y), now), .. spentOnGround];
         }
@@ -591,7 +591,7 @@ public sealed partial class InstanceSessionPoe2
         if (_playerLife <= 0 || _player.Skills?.FirstOrDefault(s => s.Id == held.SkillId) is not { } skill ||
             AttackPoe2.Of(skill) is not { } attack) { _held = null; yield break; }
         // Each swing of a held gem attack costs its mana; without it the hold ends. A hand that no longer takes it too.
-        if (AttackRefused(held.SkillId) || !SpendMana(held.SkillId, out var paid)) { _held = null; yield break; }
+        if (AttackRefused(held.SkillId) || !PayNativeUse(held.SkillId, now, out var paid, heldPulse: true)) { _held = null; yield break; }
         foreach (var m in paid) yield return m;
         if (held.Target is uint target)
         {
@@ -876,32 +876,60 @@ public sealed partial class InstanceSessionPoe2
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
     // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs). `mitigated`: the monster's
     // resistances are in `damage` already (MitigateAttack). `kill`: `damage` is all the life it has left (Culling Strike).
-    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false)
+    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false, bool overTime = false, double stunScale = 1, bool buildOnly = false, SkillModifiers? hitMods = null)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
         damage = (int)Math.Round(damage * MonsterShockFactor(i, now), MidpointRounding.AwayFromZero);
         int afterShock = damage;
         // Its curses and a warcry's empowerment (InstanceSessionPoe2.Buffs.cs); a kill's overkill feeds Herald of Ash.
-        damage = AdjustHit(i, damage, now, mitigated);
+        if (!overTime) damage = AdjustHit(i, damage, now, mitigated);
         if (!kill) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
         int afterModifiers = damage;
-        damage = BossAdjustDamage(i, damage, now);
+        // Apply the phase floor once. Only life actually lost beyond the hit
+        // spends stored blood. It cannot increase stun or overkill damage.
+        int extra = hitMods?.KeepBlood == true || kill || damage <= 0 || damage >= before ? 0
+            : Math.Min(_blood.GetValueOrDefault(i), Math.Min(damage, before - damage));
+        damage = BossAdjustDamage(i, damage + extra, now);
+        int loss = Math.Max(0, damage - afterModifiers);
+        if (loss > 0) SpendBlood(i, loss);
         int overkill = damage - _monsterLife[i];
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
         measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
             maximum = _monsters[i].Object.Life, input, afterShock, afterModifiers, afterBoss = damage, owner = _hitBy is null ? (uint?)null : PlayerId,
             elements_used_by_adjust_hit = (mitigated ? Poe2SkillKinds.Element.None : _hitSourceSet ? _hitElements : _playerHitElements).ToString() });
-        if (_monsterLife[i] == 0 && overkill < damage) OnMonsterKilled(i, overkill, now);
+        if (!_sharing && _linkedUntil > now && _linked.Contains(i) && before > _monsterLife[i])
+            QueueSharedDamage(i, before - _monsterLife[i], now);
+        bool repeatKill = before > 0 && _monsterLife[i] == 0 && !overTime && hitMods is { RepeatKill: > 0 }
+            && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now)
+            && Roll(hitMods.RepeatKill);
+        if (_monsterLife[i] == 0 && overkill < damage)
+        {
+            _brokenArmour.Remove(i);
+            _breakVulnerability.Remove(i);
+            _witheredUntil.Remove(i);
+            if (hitMods?.FrozenVortex == true && IsMonsterFrozen(i, now))
+                MakeFrozenVortex(i, overkill, now);
+            CorpseBurst(i, now);
+            _dazed.Remove(i);
+            _parried.Remove(i);
+            _easyTargets.Remove(i);
+            _incisions.Remove(i);
+            _blood.Remove(i);
+            _wind.Remove(i);
+            _bleedHaste.Remove(i);
+            OnMonsterKilled(i, overkill, now);
+        }
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
         if (_monsterLife[i] == 0)
             yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(InstanceCombatPoe2.HideMiniLifeBar, 1)]);
         yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i]);
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
-        foreach (var m in StunMonster(i, damage, stun, now)) yield return m;
+        if (!overTime && stunScale > 0)
+            foreach (var m in StunMonster(i, damage - loss, stun, now, stunScale, buildOnly)) yield return m;
         if (_monsterLife[i] == 0)
-            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
+            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now, repeatKill)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
         foreach (var m in KitAfterDamage(i, now)) yield return m;   // wave 96: on-death skills
     }
@@ -979,6 +1007,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
+            if (_recoup.Count > 0) sent.AddRange(RecoupTick(now));
             sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now));
             sent.AddRange(AsPlayer(() => AreaHitTick(now)));

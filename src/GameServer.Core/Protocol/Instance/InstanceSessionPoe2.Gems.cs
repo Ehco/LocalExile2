@@ -45,7 +45,11 @@ public sealed partial class InstanceSessionPoe2
         {
             if (_gemTable.FindRow(row) is not { } gem || _gems.ContainsKey((byte)slot) || slot >= InstanceGemsPoe2.SkillSlotCount) continue;
             _gems[(byte)slot] = (gem, Math.Max(1, level));
-            if (supports.TryGetValue(slot, out var sockets)) _supports[(byte)slot] = sockets;
+            if (supports.TryGetValue(slot, out var sockets))
+            {
+                _supports[(byte)slot] = sockets;
+                RefreshStrikeBonus((byte)slot);
+            }
             if (SocketItem((byte)slot) is { } change) _gemChanges.Add(change);
         }
         // InitEquipment runs before the saved gems and their supports are available: with any worn equipment it gave their
@@ -158,6 +162,7 @@ public sealed partial class InstanceSessionPoe2
         _gems[slot] = (gem, level);
         _nextPersistentCheck = 0;
         _supports.Remove(slot);
+        _strikeBonuses.Remove(InstanceGemsPoe2.FirstGemSkillId + slot);
         if (SocketItem(slot) is { } socketed) messages.Add(socketed);
         _player = _player with { Skills = [.. (_player.Skills ?? []).Where(s => s.Id != skill.Id), skill] };
         messages.Add(InstanceGemsPoe2.ActorSkills(PlayerId, [skill]));
@@ -248,6 +253,7 @@ public sealed partial class InstanceSessionPoe2
             messages.Add(held);
             sockets.Remove(socket);
         }
+        RefreshStrikeBonus(slot);
         if (_skillSlots.Replace(entry.Id, SlotItem(slot)) is { } renewed) messages.Add(renewed);
         if (GemSkill(InstanceGemsPoe2.FirstGemSkillId + slot, InstanceGemsPoe2.HandOf(_player.Skills)) is { } skill)
         {

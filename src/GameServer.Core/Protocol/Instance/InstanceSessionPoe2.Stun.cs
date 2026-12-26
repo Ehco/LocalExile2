@@ -102,11 +102,11 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
-    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
+    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool buildOnly = false)
     {
         if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
-        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true);
+        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale * (Dazed(i, now) ? 1.5 : 1);
         var poise = PoiseOf(i);
         double threshold = MonsterStunThreshold(i);
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's base threshold (the client
@@ -114,7 +114,7 @@ public sealed partial class InstanceSessionPoe2
         if (!poise.HeavyStunned(now)) StampBuildup(i, HitBuildupPoe2.HeavyStun, stunDamage / MonsterBarThreshold(i), now);
         var outcome = poise.Hit(stunDamage, threshold, _monsters[i].Object.Rarity, stunPercent, StunRandom.NextDouble, now,
             canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
-            buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1);
+            buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1, buildOnly: buildOnly);
         if (outcome == StunPoe2.Outcome.None) yield break;
         // Unlike a regular swing, a scripted charge has its contact queued in the boss scheduler.
         if (outcome == StunPoe2.Outcome.Heavy && _bosses.TryGetValue(i, out var boss) && boss.Current?.Move.ChargeLine == true)
@@ -203,21 +203,33 @@ public sealed partial class InstanceSessionPoe2
     private double DecayHeldUntil() => _decayHold is { } h ? (h.Cut ? h.End : Math.Min(h.End, _attackFreeAt)) + h.Delay
         : double.NegativeInfinity;
 
+    private double _barrierUntil;
+
     // A monster's hit of `damage` on the player (alive after it): physical, melee unless it is a projectile. The stun is
     // kept for the hit's action hit (CarryPlayerStun); here only the server's side of it.
     private IEnumerable<byte[]> StunPlayer(int damage, Poe2Monsters.Attack attack, double now)
     {
         if (!StunMessages || _playerLife <= 0) yield break;
         if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
-        double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
+        double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false) * (now < _selfDazeUntil ? 1.5 : 1);
         double threshold = Math.Max(1, _maximumLife);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
         _playerPoise.NoDecayUntil = DecayHeldUntil();
-        var outcome = _playerPoise.Hit(stunDamage, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
+        var active = _playerAction is { } action && action.Start <= now && now < action.End
+            ? GemModifiers(action.SkillId) : null;
+        threshold *= ChannelSupport(now)?.ChannelStun ?? 1;
+        var outcome = _playerPoise.Hit(stunDamage, threshold * (active?.HeavyThreshold ?? 1), MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
             canHeavyStun: PlayerHeavyStunnableLocked(now), heavySeconds: StunPoe2.PlayerHeavyStunSeconds,
             lightSeconds: StunPoe2.PlayerLightStunSeconds,
-            lightThreshold: threshold * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));
+            lightThreshold: threshold * (active?.LightThreshold ?? 1) * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));
         if (outcome == StunPoe2.Outcome.None) yield break;
+        if (active?.BarrierMs > 0)
+        {
+            _barrierUntil = Math.Max(_barrierUntil, now + active.BarrierMs / 1000d);
+            _rechargeFrom = now;
+        }
+        if (active?.WindWave == true)
+            foreach (var msg in WindWave(now)) yield return msg;
         _playerStunTimes.Add(now);
         _playerHitStun = outcome;
         // Both stuns go through the client's InterruptActionsForDuration (0x141e601a0): the queued actions are dropped and

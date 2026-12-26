@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit.Abstractions;
@@ -175,7 +176,7 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
     public void A_strike_that_always_bleeds_or_poisons_does_and_a_plain_one_does_not()
     {
         string[] types = ["Attack", "Melee", "MeleeSingleTarget"];
-        foreach (var (flag, dot) in new[] { ("global_poison_on_hit", 20.0), ("global_bleed_on_hit", 15.0), ("is_area_damage", 0.0) })
+        foreach (var (flag, dot) in new[] { ("global_poison_on_hit", 20.0), ("global_bleed_on_hit", Poe2Build.Is101 ? 30.0 : 15.0), ("is_area_damage", 0.0) })
         {
             var session = InWorld(Club, Gem("Strike", types, new(0, 0), Set("Strike", [flag])), 5000, (204, 200));
             session.Handle(UseAt(4, 0), 0);
@@ -320,30 +321,31 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
     [InlineData(0, 50, 0)]
     [InlineData(80, 5, 40)]
     [InlineData(100, 0, 50)]
-    public void Leech_and_ailments_take_the_parts_the_monster_took(int converted, int physical, int cold)
+    public void Leech_and_chill_use_landed_parts_while_101_bleed_uses_pre_mitigation(int converted, int physical, int cold)
     {
         var session = RulesStrike(converted, armour: 1000, resistance: 50, flags: ["global_bleed_on_hit"],
             support: new() { ["base_mana_leech_from_physical_attack_damage_permyriad"] = 1000 });
         Assert.Equal(physical + cold, Lost(session, 0, 500));
         Assert.Equal(physical * 0.1, session.LeechLeft.Mana, 9);
-        Assert.Equal(physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100.0 / 60, session.MonsterSpellDot(0), 9);
+        Assert.Equal(Poe2Build.Is101 ? (100 - converted) * 0.30 : physical * Poe2AilmentConstants.BleedingPercentPerMinute / 100.0 / 60, session.MonsterSpellDot(0), 9);
         Assert.Equal(cold / 500.0, session.MonsterChillSlow(0, 1), 9);
     }
 
     [Fact]
     public void An_attacks_damage_over_time_does_not_meet_the_defences_again()
     {
-        // 80 physical of 100 and 20 cold: the bleeding, 12 a second, is physical and the zombie's cold resistance is not its.
+        // 80 physical of 100 and 20 cold: the bleed (24/s in 1.0.1, 12/s in 1.0) is physical and the zombie's cold resistance is not its.
         int Bled(int resistance)
         {
             var session = RulesStrike(20, resistance: resistance, flags: ["global_bleed_on_hit"]);
             int after = session.MonsterLife(0);
-            Assert.Equal(12, session.MonsterSpellDot(0), 9);
+            Assert.Equal(Poe2Build.Is101 ? 24 : 12, session.MonsterSpellDot(0), 9);
             for (double t = 2; t < 5; t += 0.05) session.Tick(t);
             return after - session.MonsterLife(0);
         }
         int bled = Bled(0);
-        Assert.InRange(bled, 30, 60);
+        int factor = Poe2Build.Is101 ? 2 : 1;
+        Assert.InRange(bled, 30 * factor, 60 * factor);
         Assert.Equal(bled, Bled(50));
     }
 

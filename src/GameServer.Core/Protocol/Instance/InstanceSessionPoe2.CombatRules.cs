@@ -1,4 +1,4 @@
-﻿using GameServer.Core.World;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -106,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
             var s = CombatStatsLocked(now);
             double flat = SheetStat(Poe2CharacterStats.Armour) + S(s, "base_physical_damage_reduction_rating")
                 + S(s, "base_physical_damage_reduction_rating_no_display");
-            return Math.Max(0, flat * (1 + (S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * (1 + (ActionDefenceIncrease(true, now) + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -119,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating");
-            return Math.Max(0, flat * (1 + (S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * (1 + (ActionDefenceIncrease(false, now) + S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -166,7 +166,7 @@ public sealed partial class InstanceSessionPoe2
     private DefenceOutcome AvoidHit(int monster, double now)
     {
         if (monster < 0 || monster >= _monsters.Count) return DefenceOutcome.Hit;
-        int accuracy = _monsters[monster].LevelStats?.Accuracy ?? 0;
+        double accuracy = (_monsters[monster].LevelStats?.Accuracy ?? 0) * MonsterSight(monster, now);
         if (accuracy > 0)
         {
             double evasion = PlayerEvasion(now);
@@ -183,12 +183,12 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A part of a hit on the player after its mitigation: armour on the physical part, resistance on the others.
-    private int MitigatePart(Poe2DamageType type, int amount, double now)
+    private int MitigatePart(Poe2DamageType type, int amount, double now, bool seraph)
     {
         if (amount <= 0) return 0;
         double left = type == Poe2DamageType.Physical
             ? amount * (1 - Poe2CombatRules.ArmourReduction(PlayerArmour(now), amount))
-            : amount * Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now));
+            : amount * (seraph ? .10 : Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now)));
         return Math.Max(0, (int)Math.Round(left, MidpointRounding.AwayFromZero));
     }
 
@@ -206,7 +206,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             int local = MainHandLocal("local_accuracy_rating");
-            return Poe2CombatRules.PlayerAccuracy(_level, CurrentSheet().Dexterity, S(s, "accuracy_rating") + local, S(s, "accuracy_rating_+%"));
+            return Poe2CombatRules.PlayerAccuracy(_level, CurrentSheet().Dexterity, S(s, "accuracy_rating") + local, S(s, "accuracy_rating_+%") + _persistentBonuses.Accuracy);
         }
     }
 
@@ -214,13 +214,13 @@ public sealed partial class InstanceSessionPoe2
     /// monster this many cells from the player, before the distance falloff.</summary>
     public double PlayerAttackAccuracy(uint skillId, double cells, double now)
     {
-        lock (_lock)
-        {
-            double accuracy = PlayerAccuracy(now);
-            if (skillId == 0) return accuracy;
-            var m = GemModifiers(skillId);
-            return accuracy * m.AccuracyMore * (cells <= CloseAccuracyCells ? m.CloseAccuracyMore : 1);
-        }
+        lock (_lock) return AttackAccuracy(skillId == 0 ? null : GemModifiers(skillId), cells, now);
+    }
+
+    private double AttackAccuracy(SkillModifiers? m, double cells, double now)
+    {
+        double accuracy = PlayerAccuracy(now);
+        return m is null ? accuracy : accuracy * m.AccuracyMore * (cells <= CloseAccuracyCells ? m.CloseAccuracyMore : 1);
     }
 
     // Two metres: a radius of 20 (AreaCells).
@@ -237,15 +237,66 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's attack critical chance (percent) with a skill's supports.</summary>
     public double PlayerAttackCriticalChance(uint skillId, double now)
     {
-        lock (_lock)
+        lock (_lock) return AttackCriticalChance(skillId == 0 ? null : GemModifiers(skillId), now);
+    }
+
+    private double AttackCriticalChance(SkillModifiers? m, double now) =>
+        HitCriticalChance(m, now, MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance, false, null, 0);
+
+    // Both attack and spell base chances are in hundredths. Target conditions
+    // are evaluated on impact, while a charge is committed at skill use.
+    private double HitCriticalChance(SkillModifiers? m, double now, int basis, bool spell, int? target, uint skill)
+    {
+        if (m?.CannotCrit == true || basis <= 0) return 0;
+        var stats = CombatStatsLocked(now);
+        int increased = S(stats, "critical_strike_chance_+%")
+            + S(stats, spell ? "spell_critical_strike_chance_+%" : "attack_critical_strike_chance_+%")
+            + (m?.CriticalChanceIncrease ?? 0);
+        double more = m?.CriticalChanceMore ?? 1;
+        if (m != null)
         {
-            var s = CombatStatsLocked(now);
-            var m = skillId == 0 ? null : GemModifiers(skillId);
-            int weapon = MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance;
-            return Poe2CombatRules.CriticalChance(weapon, 0,
-                S(s, "critical_strike_chance_+%") + S(s, "attack_critical_strike_chance_+%") + (m?.CriticalChanceIncrease ?? 0),
-                m?.CriticalChanceMore ?? 1);
+            if (m.RageCrit > 0) increased += RageAt(now) / 5 * m.RageCrit;
+            if (m.Inevitable) increased += Math.Min(m.CritLimit, SecondsSinceCritical(skill, now) * m.CritPerSecond);
+            if (target is int i)
+            {
+                if (m.ImmobilisedCrit > 0 && (Pinned(i, now) || IsMonsterFrozen(i, now)
+                    || MonsterElectrocuted(i, now) || MonsterHeavyStunned(i, now))) increased += m.ImmobilisedCrit;
+                if (m.BlindCritMore != 1 && MonsterSight(i, now) < 1) more *= m.BlindCritMore;
+            }
         }
+        double chance = Poe2CombatRules.CriticalChance(basis, 0, increased, more);
+        if (target is int k)
+            chance = Math.Clamp(chance * (1 + (ActivePin(k, now)?.Critical ?? 0) / 100.0) + CriticalWeakness(k, now), 0, 100);
+        return !spell && m is { CritCap: > 0 } ? Math.Min(m.CritCap, chance) : chance;
+    }
+
+    private int SecondsSinceCritical(uint skill, double now) => GemOf(skill) is { } g
+        ? (int)Math.Clamp(Math.Floor(now - ClockFor(skill, g.Gem.Row).LastCritical), 0, 3600) : 0;
+
+    private double HitCriticalMultiplier(SkillModifiers? m, uint skill, int i, double now, bool spell)
+    {
+        int bonus = spell ? Poe2CombatRules.PlayerCriticalBonus + S(CombatStatsLocked(now), "base_critical_strike_multiplier_+")
+            + S(CombatStatsLocked(now), "spell_critical_strike_multiplier_+") : PlayerAttackCriticalBonus(now);
+        double factor = m?.CriticalBonusMore ?? 1;
+        if (m is { BlindBonusMore: not 1 } && MonsterSight(i, now) < 1) factor *= m.BlindBonusMore;
+        if (m?.Inevitable == true)
+            factor *= 1 + Math.Max(m.BonusLimit, SecondsSinceCritical(skill, now) * m.BonusPerSecond) / 100d;
+        return Poe2CombatRules.CriticalMultiplier((int)Math.Round((bonus + (m?.BonusCriticalDamage ?? 0)) * factor));
+    }
+
+    private void OnCriticalHit(SkillModifiers? m, uint skill, double now)
+    {
+        if (m is null) return;
+        if (m.Inevitable && GemOf(skill) is { } g) ClockFor(skill, g.Gem.Row).LastCritical = now;
+        if (Roll(m.CriticalVolatility)) GainVolatility(1, now);
+        if (m.SelfDazeMs > 0)
+        {
+            _selfDazeUntil = now + m.SelfDazeMs / 1000d;
+            Schedule(now, t => ApplyBuff(PlayerId, "dazed", m.SelfDazeMs / 1000d, t, skill, values: [-3333]));
+        }
+        if (m.RageLoss > 0) _rage.Adjust(-RagePool.Maximum * m.RageLoss / 100, now);
+        if (m is { BlazingMs: > 0, BlazingFire: > 0 })
+            (_blazingFire, _blazingUntil) = (m.BlazingFire, now + m.BlazingMs / 1000d);
     }
 
     /// <summary>The player's attack critical damage bonus (percent).</summary>
@@ -263,15 +314,17 @@ public sealed partial class InstanceSessionPoe2
     private readonly record struct AttackRoll(int Damage, double CriticalChance, double? CriticalRoll);
 
     // A player attack's roll of `damage` on the i-th monster from `from`: null when it misses.
-    private AttackRoll? PlayerAttackRoll(int i, uint skillId, (int X, int Y) from, double now, int damage)
+    private AttackRoll? PlayerAttackRoll(int i, uint skillId, (int X, int Y) from, double now, int damage, SkillModifiers? snapshot = null)
     {
         (LastAttackMissed, LastAttackCritical) = (false, false);
-        int evasion = _monsters[i].LevelStats?.Evasion ?? 0;
-        if (evasion > 0)
+        var mods = snapshot ?? (skillId != 0 && _supports.Count > 0 ? GemModifiers(skillId) : null);
+        double evasion = (_monsters[i].LevelStats?.Evasion ?? 0) * MonsterSight(i, now) * (Maimed(i, now) ? 0.85 : 1);
+        if (evasion > 0 && !Pinned(i, now) && !Parried(i, now) && !(mods?.SpendDaze == true && Dazed(i, now))
+            && !(mods?.CannotMissFullLife == true && _monsterLife[i] >= _monsters[i].Object.Life))
         {
             double units = Distance(from, MonsterCell(i, now)) * UnitsPerCell;
             double accuracy = Poe2CombatRules.AccuracyAtDistance(
-                PlayerAttackAccuracy(skillId, Distance(Walk.Cell(now), MonsterCell(i, now)), now), units);
+                AttackAccuracy(mods, Distance(Walk.Cell(now), MonsterCell(i, now)), now), units);
             var entropy = _monsterEvasion.TryGetValue(i, out var e) ? e : _monsterEvasion[i] = new EvasionEntropy();
             if (!entropy.Hits(Poe2CombatRules.HitChance(accuracy, evasion), now, CombatRandom))
             {
@@ -280,28 +333,57 @@ public sealed partial class InstanceSessionPoe2
                 return null;
             }
         }
-        double chance = PlayerAttackCriticalChance(skillId, now);
+        double chance = HitCriticalChance(mods, now, MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance,
+            false, i, skillId);
         double? critRoll = chance > 0 ? CombatRandom.NextDouble() * 100 : null;
-        if (critRoll < chance)
+        bool second = mods?.Bifurcate == true && chance > 0 && CombatRandom.NextDouble() * 100 < chance;
+        if (critRoll < chance || second)
         {
             LastAttackCritical = true;
-            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(PlayerAttackCriticalBonus(now)), MidpointRounding.AwayFromZero);
+            double multiplier = HitCriticalMultiplier(mods, skillId, i, now, false);
+            if (second && critRoll < chance) multiplier += multiplier - 1;
+            damage = (int)Math.Round(damage * multiplier, MidpointRounding.AwayFromZero);
         }
         return new(damage, chance, critRoll);
     }
 
     // What the i-th monster takes of each part of a landed player attack: the physical part less its armour, each other
     // part less that type's resistance (with the curses and the player's penetration). DamageMonster takes the sum as mitigated.
-    private DamagePoe2 MitigateAttack(int i, uint skillId, AttackRoll roll, DamagePoe2 parts, double now)
+    private DamagePoe2 MitigateAttack(int i, uint skillId, AttackRoll roll, DamagePoe2 parts, double now, SkillModifiers? mods = null)
     {
-        int armour = _monsters[i].LevelStats?.Armour ?? 0;
-        double physical = parts.Physical
+        double armour = EffectiveMonsterArmour(i, now);
+        double physical = parts.Physical * PinDamageTaken(i, now) * WoundFactor(i, now) * BrokenHitFactor(i, DamageType.Physical, now)
             * (1 - Poe2CombatRules.ArmourReduction(armour, parts.Physical, Poe2CombatRules.MonsterMaxPhysicalReduction));
-        measure?.Emit("attack_defence", now, PlayerId, MonsterId(i), new { armour, evasion = _monsters[i].LevelStats?.Evasion ?? 0,
+        measure?.Emit("attack_defence", now, PlayerId, MonsterId(i), new { armour, evasion = (_monsters[i].LevelStats?.Evasion ?? 0) * MonsterSight(i, now),
             critical = LastAttackCritical, chance_percent = roll.CriticalChance, roll_percent = roll.CriticalRoll,
             afterCritical = roll.Damage, afterArmour = WholeHit(parts.Total - parts.Physical + physical), parts }, skillId);
         return DamagePoe2.From(t => t == DamageType.Physical ? physical
-            : parts[t] <= 0 ? 0 : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: true));
+            : parts[t] <= 0 ? 0 : parts[t] * BrokenHitFactor(i, t, now) * RulesTaken(i, SpellType(t), now, byPlayer: true, mods));
+    }
+
+    // Use the actual proportions of this hit. MonsterTakenMore without a skill context remains
+    // unchanged for minions and other sources. Penetration is never passed to damage over time.
+    private int TypedHitDamage(int i, int damage, DamagePoe2 parts, double now, SkillModifiers? mods, out DamagePoe2 taken)
+    {
+        taken = default;
+        if (damage <= 0 || parts.Total <= 0) return 0;
+        Span<double> result = stackalloc double[5];
+        result.Clear();
+        foreach (var type in DamagePoe2.Types)
+        {
+            if (parts[type] <= 0) continue;
+            var element = SpellType(type);
+            double factor = CombatRules || (mods?.ElementalPenetration > 0 && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)
+                    || mods?.InvertResistance > 0 || (mods?.IgnoreFireResistance == true && type == DamageType.Fire)
+                ? RulesTaken(i, element, now, byPlayer: true, mods)
+                : MonsterTakenMore(i, (Poe2SkillKinds.Element)(1 << (int)element), now);
+            if (type == DamageType.Physical) factor *= PinDamageTaken(i, now) * WoundFactor(i, now);
+            factor *= BrokenHitFactor(i, type, now);
+            result[(int)type] = parts[type] * factor;
+        }
+        taken = new(result[(int)DamageType.Physical], result[(int)DamageType.Fire], result[(int)DamageType.Cold],
+            result[(int)DamageType.Lightning], result[(int)DamageType.Chaos]);
+        return WholeHit(damage * taken.Total / parts.Total);
     }
 
     // The whole points of a hit's damage: a hit that deals any deals at least 1.
@@ -331,21 +413,28 @@ public sealed partial class InstanceSessionPoe2
 
     // The factor the i-th monster's resistance leaves of damage of one type: its mods' and auras' resistance (capped) plus the
     // largest curse lowering of that type (× the curse share), then the player's penetration (not a minion's).
-    private double RulesTaken(int i, Poe2DamageType t, double now, bool byPlayer)
+    private double RulesTaken(int i, Poe2DamageType t, double now, bool byPlayer, SkillModifiers? mods = null)
     {
         double share = MonsterCurseShare(i);
-        int resistance = Poe2MonsterModEffects.Resistance(s => ModAndAuraStat(i, s), t);
+        int exposure = ExposurePoints(i, t, now);
+        int resistance = Poe2MonsterModEffects.Resistance(s => ModAndAuraStat(i, s), t, exposure);
         int lowered = 0;
         foreach (var d in DebuffsOn(i, now))
             foreach (var (element, value) in d.Resist)
                 if (Poe2MonsterModEffects.Types(element).Contains(t) && element != Poe2SkillKinds.Element.Physical) lowered = Math.Min(lowered, value);
         resistance = Math.Max(Poe2CombatRules.ResistanceFloor, resistance + (int)Math.Round(lowered * share, MidpointRounding.AwayFromZero));
         int afterCurse = resistance;
-        int penetration = byPlayer ? PlayerPenetration(t, now) : 0;
-        if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
+        int penetration = byPlayer && CombatRules ? PlayerPenetration(t, now) : 0;
+        if (byPlayer && t is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning)
+        {
+            if (Roll(mods?.InvertResistance ?? 0)) resistance = Math.Max(Poe2CombatRules.ResistanceFloor, -resistance);
+            penetration += mods?.ElementalPenetration ?? 0;
+        }
+        if (byPlayer && t == Poe2DamageType.Fire && mods?.IgnoreFireResistance == true) resistance = 0;
+        else if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
         measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = lowered,
-            curse_share = share, afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });
-        return Poe2CombatRules.ResistFactor(resistance);
+            curse_share = share, exposure, afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });
+        return Poe2CombatRules.ResistFactor(resistance) * (t == Poe2DamageType.Lightning ? JoltFactor(i, now) : 1);
     }
 
     // ---- Recovery --------------------------------------------------------------------------------------------------
@@ -357,10 +446,14 @@ public sealed partial class InstanceSessionPoe2
     {
         double from = double.IsNaN(_lifeRegenFrom) ? now : _lifeRegenFrom;
         _lifeRegenFrom = now;
-        if (!CombatRules || _playerLife <= 0 || _playerLife >= _maximumLife) { _lifeRegenFraction = 0; yield break; }
-        var s = CombatStatsLocked(now);
-        double perSecond = (_maximumLife * S(s, "life_regeneration_rate_per_minute_%") / 100.0 + S(s, "base_life_regeneration_rate_per_minute")) / 60
-            * (1 + S(s, "life_regeneration_rate_+%") / 100.0);
+        if (_playerLife <= 0 || _playerLife >= _maximumLife) { _lifeRegenFraction = 0; yield break; }
+        double perSecond = _maximumLife * _persistentBonuses.LifePerMinute / 6000.0;
+        if (CombatRules)
+        {
+            var s = CombatStatsLocked(now);
+            perSecond += (_maximumLife * S(s, "life_regeneration_rate_per_minute_%") / 100.0 + S(s, "base_life_regeneration_rate_per_minute")) / 60;
+            perSecond *= 1 + S(s, "life_regeneration_rate_+%") / 100.0;
+        }
         if (perSecond <= 0) yield break;
         _lifeRegenFraction += Math.Max(0, now - from) * perSecond;
         int gain = (int)_lifeRegenFraction;
@@ -373,7 +466,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // The mana regeneration's factor (mana_regeneration_rate_+%).
-    private double ManaRegenFactor(double now) => CombatRules ? Math.Max(0, 1 + S(CombatStatsLocked(now), "mana_regeneration_rate_+%") / 100.0) : 1;
+    private double ManaRegenFactor(double now) => (Surging(now) ? 1.2 : 1) * Math.Max(0, 1 + (_persistentBonuses.ManaRate
+        + (CombatRules ? S(CombatStatsLocked(now), "mana_regeneration_rate_+%") : 0)) / 100.0);
 
     // The energy shield's recharge delay and rate factor.
     private double RechargeDelay(double now) => CombatRules
@@ -387,6 +481,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public required byte Pool;
         public double Left;
+        public bool KeepAtFull;
         /// <summary>When its hit landed, which may be between two frames (<see cref="DueTick"/>).</summary>
         public double Start;
         public CombatMeasurementPoe2.Link? Trace;
@@ -407,11 +502,11 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A hit's leech: at once without the rules, else an instance recovering over time.
-    private IEnumerable<byte[]> Leech(byte pool, double amount)
+    private IEnumerable<byte[]> Leech(byte pool, double amount, bool keepAtFull = false)
     {
         if (amount <= 0) return [];
         if (!CombatRules) return RecoverPlayer(pool, amount);
-        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime,
+        _leech.Add(new LeechInstance { Pool = pool, Left = amount, Start = observationTime, KeepAtFull = keepAtFull,
             Trace = measure?.Emit("leech_start", observationTime, null, PlayerId, new { pool_id = pool, amount }) });
         return [];
     }
@@ -436,12 +531,19 @@ public sealed partial class InstanceSessionPoe2
         }
         byte[][] recovered = [.. RecoverPlayer(InstanceCombatPoe2.LifePool, life), .. RecoverPlayer(InstanceCombatPoe2.ManaPool, mana)];
         // After the recovery: the step that fills a pool ends its leech, however long the step was.
-        if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool);
+        if (_playerLife >= _maximumLife) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.LifePool && !l.KeepAtFull);
         if (_playerMana >= _maximumMana) _leech.RemoveAll(l => l.Pool == InstanceCombatPoe2.ManaPool);
         _leech.RemoveAll(l => l.Left <= 1e-9);
         foreach (var m in recovered) yield return m;
     }
 
     // The rules' per-frame work: life regeneration and leech.
-    private IEnumerable<byte[]> CombatRulesTick(double now) => CombatRules ? [.. LifeRegenTick(now), .. LeechTick(now)] : [];
+    private IEnumerable<byte[]> CombatRulesTick(double now)
+    {
+        if (CombatRules) return [.. LifeRegenTick(now), .. LeechTick(now)];
+        if (_persistentBonuses.LifePerMinute > 0) return LifeRegenTick(now);
+        _lifeRegenFrom = now;
+        _lifeRegenFraction = 0;
+        return [];
+    }
 }

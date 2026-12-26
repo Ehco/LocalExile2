@@ -47,7 +47,7 @@ public sealed partial class InstanceSessionPoe2
     private int MinionLevelOf(Poe2Gems.Combat combat) => combat.MinionLevel is > 0 and <= 100 ? combat.MinionLevel : Math.Clamp(_level, 1, 100);
 
     private static string? SummonedVariety(Poe2Gems.Gem gem) => Poe2SkillKinds.Of(gem.Effect.Id) is { } info
-        ? info.Variety : gem.Effect.Minion ? Poe2Monsters.UnearthMinion : null;
+        ? info.TotemTemplate ?? info.Variety : gem.Effect.Minion ? Poe2Monsters.UnearthMinion : null;
 
     private Poe2Monster? MakeSkillMinion(string variety, byte level) =>
         variety != Poe2Monsters.UnearthMinion ? MinionOf?.Invoke(variety, level)
@@ -129,6 +129,10 @@ public sealed partial class InstanceSessionPoe2
         var at = (x + aim.X, y + aim.Y);
         switch (kind.Info.Kind)
         {
+            case Poe2SkillKinds.Kind.Totem:
+                return PlaceTotem(use.SkillId, kind.Gem, kind.Level, kind.Combat, kind.Info, at, echo, now);
+            case Poe2SkillKinds.Kind.Reload:
+                return EmergencyReload(use.SkillId, kind.Gem, kind.Level, echo, now);
             case Poe2SkillKinds.Kind.PersistentMinion:
                 // Persistent: no cost; a use commands the skill's minions (PoE2's "on Command").
                 CancelAttack(now);
@@ -145,28 +149,28 @@ public sealed partial class InstanceSessionPoe2
         {
             case Poe2SkillKinds.Kind.CorpseMinion:
                 if (PickCorpse(use.TargetId, at, now) is not { } corpse) return [echo];
-                if (!SpendMana(use.SkillId, out var spentRaise)) return [];
+                if (!PayNativeUse(use.SkillId, now, out var spentRaise)) return [];
                 _skillRaises.Add(new(now + SkillCastDelay, corpse, use.SkillId));
                 effect = spentRaise;
                 break;
             case Poe2SkillKinds.Kind.DetonateDead:
                 if (PickCorpse(use.TargetId, at, now) is not { } dead) return [echo];
-                if (!SpendMana(use.SkillId, out var spentDetonate)) return [];
+                if (!PayNativeUse(use.SkillId, now, out var spentDetonate)) return [];
                 _detonations.Add(new(now + Math.Max(SkillCastDelay, kind.Combat.Stat("explosion_delay_ms", 400) / 1000.0), dead, use.SkillId));
                 effect = spentDetonate;
                 break;
             case Poe2SkillKinds.Kind.Offering:
                 if (PickSkeleton(at, now) is not { } skeleton) return [echo];
-                if (!SpendMana(use.SkillId, out var spentOffering)) return [];
+                if (!PayNativeUse(use.SkillId, now, out var spentOffering)) return [];
                 effect = [.. spentOffering, .. Offer(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, skeleton, now)];
                 break;
             case Poe2SkillKinds.Kind.Curse or Poe2SkillKinds.Kind.Mark:
-                if (!SpendMana(use.SkillId, out var spentCurse)) return [];
-                effect = [.. spentCurse, .. Curse(kind.Gem.Effect.Id, kind.Info, kind.Combat, at, use.TargetId, now)];
+                if (!PayNativeUse(use.SkillId, now, out var spentCurse)) return [];
+                effect = [.. spentCurse, .. Curse(kind.Gem.Effect.Id, kind.Info, kind.Combat, at, use.TargetId, now, _supports.Count > 0 ? GemModifiers(use.SkillId) : null)];
                 break;
             case Poe2SkillKinds.Kind.Warcry:
-                if (!SpendMana(use.SkillId, out var spentCry)) return [];
-                effect = [.. spentCry, .. Warcry(kind.Gem.Effect.Id, kind.Info, kind.Combat, now)];
+                if (!PayNativeUse(use.SkillId, now, out var spentCry)) return [];
+                effect = [.. spentCry, .. Warcry(use.SkillId, kind.Gem.Effect.Id, kind.Info, kind.Combat, now, _supports.Count > 0 ? GemModifiers(use.SkillId) : null)];
                 break;
             default: return null;
         }
@@ -198,11 +202,18 @@ public sealed partial class InstanceSessionPoe2
     // −1 a minion's (Id its object).
     private sealed record Corpse(int Index, uint Id, (int X, int Y) Cell, int Life);
 
+    // KeywordPopups Corpse: a unique body cannot be destroyed or consumed.
+    private bool UsableMonsterCorpse(int i) => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i)
+        && _monsters[i].Object.Rarity != MonsterRarity.Unique && _monsters[i].Rolled?.Rarity != MonsterRarity.Unique;
+
+    private IEnumerable<Corpse> AvailableCorpses(double now) =>
+        Enumerable.Range(0, _monsters.Count).Where(UsableMonsterCorpse)
+            .Select(i => new Corpse(i, MonsterId(i), MonsterCell(i, now), (int)_monsters[i].Object.Life))
+            .Concat(_minionCorpses.Select(c => new Corpse(-1, c.Id, c.Cell, 0)));
+
     private Corpse? PickCorpse(uint? target, (int X, int Y) at, double now)
     {
-        var all = Enumerable.Range(0, _monsters.Count).Where(i => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i))
-            .Select(i => new Corpse(i, MonsterId(i), MonsterCell(i, now), (int)_monsters[i].Object.Life))
-            .Concat(_minionCorpses.Select(c => new Corpse(-1, c.Id, c.Cell, 0))).ToList();
+        var all = AvailableCorpses(now).ToList();
         if (target is uint id && all.Find(c => c.Id == id) is { } clicked) return clicked;
         return all.Where(c => Distance(c.Cell, at) <= CorpsePickCells).OrderBy(c => Distance(c.Cell, at)).FirstOrDefault();
     }
@@ -283,6 +294,8 @@ public sealed partial class InstanceSessionPoe2
     private void MinionDied(Minion m, double now)
     {
         if (!m.Persistent || !_activePersistent.Values.Any(a => a.SkillId == m.SkillId)) return;
+        if (m.Life <= 0 && _playerLife > 0 && GemModifiers(m.SkillId).DeathRecoup is > 0 and var recover)
+            StartRecoup(0, _maximumMana * (recover / 100d), now);
         double delay = SkillKind(m.SkillId)?.Combat.Stat("minion_base_resummon_time_ms", (int)(DefaultResummonSeconds * 1000)) / 1000.0
             ?? DefaultResummonSeconds;
         _resummons.Add((m.SkillId, now + delay));
@@ -309,8 +322,10 @@ public sealed partial class InstanceSessionPoe2
             if (!_activePersistent.Values.Any(a => a.SkillId == skillId)) continue;
             int count = MinionCount(kind.Combat);
             if (_minions.Count(m => m.SkillId == skillId) >= count) continue;
+            int before = _minions.Count;
             foreach (var m in SpawnMinion(type, BesidePlayer(now), double.PositiveInfinity, skillId, count, now,
                          p => (p.Persistent, p.Elements) = (true, kind.Info.Elements))) yield return m;
+            if (_minions.Count > before) RevivedMinion(now);
         }
     }
 
@@ -350,7 +365,7 @@ public sealed partial class InstanceSessionPoe2
     // ClericHealFactor; ours) within reach, else follows the player.
     private IEnumerable<byte[]> DecideHealer(Minion m, Poe2Monsters.Attack attack, (int X, int Y) at, (int X, int Y) player, double now)
     {
-        var hurt = _minions.Where(o => o != m && o.Life < o.MaximumLife && !o.Untargetable).OrderBy(o => (double)o.Life / o.MaximumLife).FirstOrDefault();
+        var hurt = _minions.Where(o => o != m && o.Device is null && o.Life < o.MaximumLife && !o.Untargetable).OrderBy(o => (double)o.Life / o.MaximumLife).FirstOrDefault();
         if (hurt is not null)
         {
             var c = MinionCell(hurt, now);
@@ -471,7 +486,7 @@ public sealed partial class InstanceSessionPoe2
         // The buff shown: on the player for Soul Offering, on each minion in its area for the others.
         if (offering.SpellMore != 1) foreach (var m in ShowBuff(PlayerId, info.Buff, seconds, now)) yield return m;
         else
-            foreach (var minion in _minions.Where(m => Distance(MinionCell(m, now), centre) <= offering.Radius).ToList())
+            foreach (var minion in _minions.Where(m => m.Device is null && Distance(MinionCell(m, now), centre) <= offering.Radius).ToList())
                 foreach (var m in ShowBuff(minion.Id, info.Buff, seconds, now)) yield return m;
     }
 
@@ -479,8 +494,11 @@ public sealed partial class InstanceSessionPoe2
         _offerings.Where(o => now < o.Until && (double.IsPositiveInfinity(o.Radius) || Distance(MinionCell(m, now), o.Centre) <= o.Radius));
 
     // Its skill's supports and the offerings on it, each once.
-    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore);
-    private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore);
+    private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore)
+        * (_playerMana < _maximumMana ? 1 + _persistentBonuses.MinionWhileMissing / 100d : 1)
+        * (m.Focus >= 0 && now < m.FocusUntil ? 1 + .1 * PuppetStacks(now) : 1);
+    private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore)
+        * (1 + .03 * PuppetStacks(now));
     private double MinionTakenMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageTakenMore, (a, o) => a * o.TakenMore);
 
     /// <summary>Soul Offering's more spell damage for the player's spells while it lasts (1 without it).</summary>
