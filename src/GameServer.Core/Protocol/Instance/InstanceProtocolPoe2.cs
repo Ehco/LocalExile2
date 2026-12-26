@@ -43,7 +43,7 @@ public static class InstanceProtocolPoe2
     /// (<see cref="ActorSkillsPoe2"/>), so a granted skill is not selectable without it. u8 route, u8 merge (0 = replace
     /// the list, 0x1421386c0; else update entries, 0x142138af0), u8 count, then per entry: u32 skill id (big-endian),
     /// u8 (+4), 5 bytes (+5: the skill bar slots holding the skill, bit n = slot n, as the client's own bind 0x142138c90
-    /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 (+0xa), 3 bytes (+0xb; the client toggles them
+    /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 weapon set mask (+0xa), 3 bytes (+0xb; the client toggles them
     /// through C→S 0x67), 24 bytes (+0x26), 24 bytes (+0xe). The rest is written as 0.
     /// On build 26744644 (case 0x142116218) the full list goes to 0x142148000 and a merge to 0x142148430, which only
     /// overwrites entries it finds by id: a merge cannot add a skill to the list (InstanceSessionPoe2.SkillListUpdate).
@@ -54,9 +54,14 @@ public static class InstanceProtocolPoe2
         // A panel id sorts after movement and pad actions even though its saved id sorts before them.
         foreach (var (id, slots) in skills.OrderBy(s => InstanceGemsPoe2.ClientSkillId(s.Id)))
         {
-            w.U32(InstanceGemsPoe2.ClientSkillId(id)).U8(0);
+            uint clientId = InstanceGemsPoe2.ClientSkillId(id);
+            w.U32(clientId).U8(0);
             for (int i = 0; i < SkillBarSlotBytes; i++) w.U8((byte)(slots >> (8 * i)));
-            w.U8(0).U8(0).U8(0).Bytes(new byte[3]).Bytes(new byte[24]).Bytes(new byte[24]);
+            // The two optional fields are absent. The next byte selects allowed sets
+            // before the client checks each hand against the skill's weapon requirements.
+            // A zero mask makes even a compatible quarterstaff unusable in both sets.
+            bool gem = InstanceGemsPoe2.ServerSkillId(clientId) != clientId;
+            w.U8(0).U8(0).U8(gem ? (byte)0b11 : (byte)0).Bytes(new byte[3]).Bytes(new byte[24]).Bytes(new byte[24]);
         }
         return w.ToArray();
     }

@@ -647,3 +647,11 @@ keep their 24-bit skill field. Monster skills do not use this mapping.
 For a live check in an isolated session, compare a damaging gem's number and expanded
 details before and after moving it to another column. Rebind, cast, re-enter and remove
 the gem. Offline tests check serialization and routing only.
+
+For 1.0 gem entries in the skill list, the byte after the two optional fields selects
+weapon sets. The default enables I and II (mask 3). A zero mask disables a gem even
+with a matching weapon. This is independent of the bar bindings, the hand records
+and the skill's actual weapon requirement. Per-skill set choices are not persisted.
+Check both a full list and a bind merge. The detail view uses final duration and
+average damage per hit in addition to the per-use average. Check projectile tabs
+against their own stat sets. Conditional and target-specific estimates remain partial.

@@ -144,7 +144,22 @@ public sealed partial class InstanceSessionPoe2
                 values[a] = Display(low[type]);
                 values[b] = Display(high[type]);
             }
+            // The detail panel reads the average hit and final duration separately
+            // from the skill list's average per use and damage per second.
             double average100 = (min + (double)max) * 50;
+            values[Poe2Build.Stat(0x7ac)] = Display(average100);
+            values[Poe2Build.Stat(attack ? 0x1bbfu : 0x1bbdu)] = Display(average100);
+            values[Poe2Build.Stat(attack ? 0x44eu : 0x450u)] = Display(seconds * 1000);
+            if (part > 0 && gem.Effect.Sets is { } definitions && part < definitions.Count)
+            {
+                var definition = definitions[part];
+                var inputs = new Dictionary<string, int>(definition.Stats);
+                if (set is not null)
+                    foreach (var (name, value) in set.Stats) inputs[name] = value;
+                foreach (var (key, value) in Poe2SkillRecordStats.PlayerProjectileStats(inputs,
+                    definition.Flags, gem.Effect.Types, modifiers.AdditionalProjectiles))
+                    values[key] = value;
+            }
             values[Poe2Build.Stat(0x7ad)] = values[Poe2StartingSkills.DisplayHundredTimesDamagePerSkillUse] = Display(average100);
             values[Poe2StartingSkills.HundredTimesDamagePerSecond] = Display(average100 / seconds);
         }
