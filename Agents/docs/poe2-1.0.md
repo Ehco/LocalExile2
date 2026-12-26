@@ -59,6 +59,13 @@ The client exe that ships to an install must carry those patches: run
 action-lockstep, action-distance, action-never, stance) before copying it into the Steam install as
 `PathOfExileSteam_le2.exe`. An unpatched copy rubber-bands on walks and rolls in a straight line.
 
+## Ordinary gear candidates
+
+`Poe2Drops.GearBases` reuses a read-only list for the same loaded item table and level through 100.
+Higher levels are filtered on demand. Loading a new table gives it independent lists. Eligibility,
+row order and random selection stay the same. The pool test in `DropsPoe2Tests` checks level
+boundaries, order, sharing and table isolation.
+
 ## Equipment quality (ITEM-05)
 
 See the [weapon and listed-item checks](poe2-weapon-quality.md) for build 27643583.

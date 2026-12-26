@@ -69,6 +69,21 @@ public class DropsPoe2Tests
     static bool IsGold(Item i) => i.TypeHash == Gold.Hash;
 
     [Fact]
+    public void Gear_pools_are_shared_by_table_and_level_without_changing_row_order()
+    {
+        var ring = Ring with { DropLevel = 6 };
+        var types = new[] { ring, Club }.ToDictionary(t => t.Id);
+        var pool = Poe2Drops.GearBases(types, 6);
+        Assert.Equal([Club, ring], pool);
+        Assert.Equal([Club], Poe2Drops.GearBases(types, 5));
+        Assert.Same(pool, Poe2Drops.GearBases(types, 6));
+        Assert.Same(Poe2Drops.GearBases(types, 0), Poe2Drops.GearBases(types, 1));
+        Assert.Empty(Poe2Drops.GearBases(new Dictionary<string, Poe2Items.ItemType>(), 6));
+        Assert.Throws<NotSupportedException>(() => ((IList<Poe2Items.ItemType>)pool).Clear());
+        Assert.Equal([Club, ring], Poe2Drops.GearBases(types, 101));
+    }
+
+    [Fact]
     public void A_normal_monster_drops_an_item_a_tenth_of_the_time_and_quantity_multiplies_it()
     {
         double Items(MonsterRarity rarity) => Many(Poe2Drops.ForMonster(10, rarity), 4000).Count(i => !IsGold(i)) / 4000.0;
