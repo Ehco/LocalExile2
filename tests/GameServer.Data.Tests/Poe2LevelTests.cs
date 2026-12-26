@@ -132,6 +132,12 @@ public class Poe2LevelTests
     [InlineData("Metadata/MiscellaneousObjects/DoodadNoBlocking", false)]
     public void A_tiles_npc_is_an_npc_type_of_its_tmd(string type, bool npc) => Assert.Equal(npc, AreaObjects.IsPoe2TileNpc(type));
 
+    [Theory]
+    [InlineData(-151.711f, -151.711f)]   // the camp's "Proclamation" on its post
+    [InlineData(0f, null)]               // Root Hollow's "The Way Out": on the ground
+    public void A_tile_npc_hangs_at_its_records_height(float z, float? height) =>
+        Assert.Equal(height, Poe2PlacedObject.OfTileNpc(new PlacedTileObject("Metadata/NPC/Four_Act1/ClearfellPosting1", "a.ao", 272, 205, 1.5f, z)).Height);
+
     [Fact]
     public void The_story_glyph_tiles_name_their_npc_in_a_version_8_tmd()
     {
@@ -152,6 +158,26 @@ public class Poe2LevelTests
         Assert.Equal((277, 203), (objects[0].CellX, objects[0].CellY));
         Assert.Equal((24, 46), (objects[1].CellX, objects[1].CellY));
         Assert.All(objects, o => Assert.True(AreaObjects.IsPoe2TileNpc(o.Type)));
+        Assert.Null(objects[0].Pose);       // upright: its quaternion is its angle
+        Assert.InRange(objects[1].Pose!.Tilt.X, 0.43f, 0.44f);
+    }
+
+    [Fact]
+    public void A_room_line_carries_its_tilt_size_and_mirroring()
+    {
+        // Clearfell's "Notice of Criminality" (campsite_01.arm, version 36) in a room of one tile, and an upright line.
+        string key = "k 1 1 " + string.Join(' ', Enumerable.Repeat("0", 27));
+        var room = RoomFile.Parse("version 36\r\n0\r\n\"\"\r\n" + key + "\r\n-1\r\n" + key + "\r\n" +
+            "5 9 0 -2.21976 0.507858 0.53393 0.497902 0.457266 0 0 1 -41.71 0.5 \"a.ao\" \"Metadata/NPC/Four_Act1/ClearfellPosting3\" 0\r\n" +
+            "5 9 0 -1.30899 0 0 -0.608758 0.793356 0 0 0 1 \"b.ao\" \"Metadata/X\" 0\r\n" +
+            "5 9 0 0 0 0 0 1 1 0 0 1 \"c.ao\" \"Metadata/X\" 0\r\n");
+
+        Assert.Equal(3, room.Doodads.Count);
+        var notice = room.Doodads[0];
+        Assert.Equal((-41.71f, 0.5f, false), (notice.FixedHeight, notice.Pose!.Scale, notice.Pose.Mirror));
+        Assert.False(notice.Pose.Tilt.IsIdentity);
+        Assert.Null(room.Doodads[1].Pose);
+        Assert.Equal((1f, true, true), (room.Doodads[2].Pose!.Scale, room.Doodads[2].Pose!.Mirror, room.Doodads[2].Pose!.Tilt.IsIdentity));
     }
 
     [Fact]

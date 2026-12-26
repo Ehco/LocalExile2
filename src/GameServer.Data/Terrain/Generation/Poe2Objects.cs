@@ -1,3 +1,4 @@
+using GameServer.Core.World;
 using System.Text.RegularExpressions;
 
 namespace GameServer.Data.Terrain.Generation;
@@ -7,7 +8,16 @@ namespace GameServer.Data.Terrain.Generation;
 /// (.ao), the .arm room whose line placed it (null for a tile object), grid cell and angle (radians). <paramref name="Height"/>
 /// is the room line's fixed height (world z, negative is up; <see cref="RoomDoodad.FixedHeight"/>), null for none; a
 /// capture does not record it.</summary>
-public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null);
+public sealed record Poe2PlacedObject(string Type, string? Model, string? Room, int X, int Y, float Rotation, float? Height = null)
+{
+    /// <summary>The object's lean, size and mirroring, or null for none (or unknown: a capture records none).</summary>
+    public Poe2Pose? Pose { get; init; }
+
+    /// <summary>A tile's NPC with its record's height: the camp's "Proclamation" is pinned 151.7 units up a post, and lay at
+    /// its foot without it (live 2026-12-25). A record at 0 names no height of its own and stands on the terrain.</summary>
+    public static Poe2PlacedObject OfTileNpc(PlacedTileObject o) =>
+        new(o.Type, o.Model, null, o.X, o.Y, o.Rotation, MathF.Abs(o.Z) < 1 ? null : o.Z) { Pose = o.Pose };
+}
 
 /// <summary>The server objects of a generated PoE2 level (Agents/docs/re/011-level-generation.md §7, PoE2): every typed
 /// line of the placed rooms, in the order the doodad stage visits them (record by record, room by room, line by line:
@@ -73,7 +83,7 @@ public static class Poe2Objects
                     float angle = code >= 4 ? MathF.PI * 2 - d.Angle : d.Angle;
                     angle = (angle + (code & 3) * (MathF.PI / 2)) % (MathF.PI * 2);
                     placed.Add((new PlacedTileObject(d.Type, d.Model, room.X * 23 + cx, room.Y * 23 + cy, angle, d.FixedHeight ?? float.NaN, code,
-                        d.Transition), room.Room.Path));
+                        d.Transition) { Pose = Poe2Pose.Placed(code, d.Pose) }, room.Room.Path));
                 }
             }
         return placed;
@@ -85,10 +95,10 @@ public static class Poe2Objects
         var objects = new List<Poe2PlacedObject>();
         foreach (var (o, room) in RoomLines(result))
             if (IsServerType(o.Type, files.Text))
-                objects.Add(new(Bare(o.Type), o.Model, room, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z));
+                objects.Add(new(Bare(o.Type), o.Model, room, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z) { Pose = o.Pose });
         foreach (var o in AreaObjects.Transitions(files, result))
             if (IsServerType(o.Type, files.Text) && !objects.Any(p => p.Type == o.Type && p.X == o.X && p.Y == o.Y))
-                objects.Add(new(o.Type, o.Model, null, o.X, o.Y, o.Rotation));
+                objects.Add(new(o.Type, o.Model, null, o.X, o.Y, o.Rotation) { Pose = o.Pose });
         return objects;
     }
 

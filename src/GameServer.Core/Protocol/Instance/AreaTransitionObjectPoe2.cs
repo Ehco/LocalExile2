@@ -21,6 +21,11 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
     /// <summary>The ride of an in-area transition with an object type of its own (Ogham Manor's lift), or null.</summary>
     public InAreaLiftPoe2? Lift { get; init; }
 
+    /// <summary>Its level line's height, lean, size and mirroring (<see cref="PositionedPoe2"/>), or null for none.</summary>
+    public float? Height { get; init; }
+    /// <inheritdoc cref="Height"/>
+    public World.Poe2Pose? Pose { get; init; }
+
     /// <summary>The path whose hash the 0x2f7 names.</summary>
     public string TypePath => Lift?.TypePath ?? MetadataPath;
 
@@ -31,7 +36,7 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         // (0x141e73d70, PoE1's separate 0x1a9); without it the exit is neither drawn, targetable nor on the map.
         w.U8(0x02);
         w.U8(0);            // base data entry count
-        w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8(0).U8(0).U8(0);   // Positioned
+        PositionedPoe2.Write(w, GridX, GridY, Rotation, Height, Pose);
         if (Model is null) w.U8(0); else w.U8(1).WStr32(Model);          // Animated: bit0 + .ao path
         if (Lift is { } lift) lift.WriteTransition(w, DestinationHash16);
         else w.U8(0).U8(2).U16(DestinationHash16);                       // AreaTransition: state, HASH16 variant

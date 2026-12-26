@@ -203,7 +203,7 @@ public static class Poe2ServerObjects
                                                  "(rerun python scripts/re/poe2/server_objects.py)");
                 continue;
             }
-            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height };
+            var obj = Of(t, o.X, o.Y, o.Rotation, o.Model) with { Height = o.Height, Pose = o.Pose };
             placed.Add(t.Monster is { } m ? obj with { Monster = MonsterPart(m, level, levels) } : obj);
         }
         return placed;

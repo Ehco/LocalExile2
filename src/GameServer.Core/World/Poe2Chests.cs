@@ -114,7 +114,7 @@ public static class Poe2Chests
                     : $"{t.Id}: components {string.Join(", ", t.Components)} not written");
                 continue;
             }
-            placed.Add(Of(t, o.X, o.Y, o.Rotation, o.Model, RarityOf(t, random)));
+            placed.Add(Of(t, o.X, o.Y, o.Rotation, o.Model, RarityOf(t, random)) with { Height = o.Height, Pose = o.Pose });
         }
         return placed;
     }

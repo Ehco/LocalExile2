@@ -1,9 +1,15 @@
+using GameServer.Core.World;
+
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A tile object the server creates itself: an area transition or a waypoint, at a grid cell, with its
 /// object type (.ot), its virtual model, its angle, its height (the record's z, negative is up), its tile's
 /// orientation code and a room line's <c>transition</c> value (<see cref="Poe2Teleports"/>).</summary>
-public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, string? Transition = null);
+public sealed record PlacedTileObject(string Type, string Model, int X, int Y, float Rotation, float Z, int Code = 0, string? Transition = null)
+{
+    /// <summary>The object's lean, size and mirroring as placed, or null for none.</summary>
+    public Poe2Pose? Pose { get; init; }
+}
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room
 /// loop of the doodad stage <c>0x142040770</c>): its origin and its unturned size (room data +0x138 / +0x139) in grid
@@ -197,7 +203,8 @@ public static class AreaObjects
                     string ao = IsEffect(o.Type) && EffectModel(files, o.Type) is { } own ? own
                         : model is not null ? model(o, tile.Path) : o.OwnModel(tile.Path);
                     placed.Add(new PlacedTileObject(o.Type, ao, x * 23 + cx, y * 23 + cy,
-                        TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
+                        TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation)
+                        { Pose = Poe2Pose.Placed(e.Orientation, o.Pose) });
                 }
 
                 var objects = files.TileObjects(tile);
@@ -241,7 +248,7 @@ public static class AreaObjects
                 {
                     Span<float> a = [w * 250 - o.X, o.X, h * 250 - o.Y, o.Y];
                     float px = u * 250f + a[t1 + 2 * t0], py = v * 250f + a[(t0 == 0 ? 2 : 0) + t2];
-                    line(o, (int)MathF.Floor(px * 0.092f), (int)MathF.Floor(py * 0.092f), TilePlacement.Angle(code, o.Angle));
+                    line(o with { Pose = Poe2Pose.Placed(code, o.Pose) }, (int)MathF.Floor(px * 0.092f), (int)MathF.Floor(py * 0.092f), TilePlacement.Angle(code, o.Angle));
                 }
             }
     }

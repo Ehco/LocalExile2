@@ -244,6 +244,17 @@ What places them, searched 2026-12-01 over every `.arm`, `.tmd`, `.tgt`, `.tgr`,
     CanopyGlyph1, VillageGlyph1, ManorGlyph2/3), `PrisonIsland/StatueofJustice_Plaque_01.ao` (the Cemetery's four),
     `HuntingGrounds/MainPost01.ao`, `Manor/CaptainNote.ao`, `WardenOffice/LoreObject01.ao`, `Manor/ReadingStand_05.ao`.
 
+  Their height is the record's z plus the tile's height (`Poe2PlacedObject.OfTileNpc`; 0 stands on the terrain). Without it the
+  camp's notice lay at the foot of its post (live 2026-12-25); its record has z −151.711.
+
+  Their lean, size and mirroring (`Poe2Pose`, `PositionedPoe2`): a line's quaternion holds its whole rotation, its scale and flip
+  follow. Clearfell's ClearfellPosting3 is a sheet lying flat in its model, stood up by the quaternion and drawn at 0.5; without
+  them a big one lay askew (live 2026-12-26). The client's own placement (1.0.1 `0x14245fe20`) sets angle, scale (+0x47c),
+  mirror, height and, when the quaternion's x or y is not 0, rotz(−angle) · quaternion (+0x4d4); a mirroring room or tile
+  negates its y and z (`0x142452e50`). Positioned's creation data has all of them. Of the 16 808 server objects the campaign's
+  areas place (seed 1), 337 lean, 887 have a size of their own and 6 328 are mirrored. Whether retail's server sends the mirror
+  bit is not known; the client applies it to what it places itself.
+
   The tile glyphs:
   - ClearfellPosting1 "Proclamation" (304, NPCTextAudio 7618 IronCountStory3Glyph): `Woods/Lumbermill/Encampment_01.tmd`
     cell (277, 203), a tile of `1_town_ExileEncampment/tiles.tst` (`"…/Encampment_01.tdt" FI R270`): the camp. Seed 1

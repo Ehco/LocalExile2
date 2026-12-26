@@ -208,7 +208,7 @@ static class Poe2
                     // created with and whether the bundles have it as a file ("virtual": a tile record's "<mesh>;<.ao>").
                     if (Environment.GetEnvironmentVariable("LEVELGEN_OBJECTS_OF") is { Length: > 0 } of)
                         foreach (var (o, i) in level.Objects.Concat(level.TileNpcs).Where(o => System.Text.RegularExpressions.Regex.IsMatch(o.Type, of)).Select((o, i) => (o, i)))
-                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}) {o.Model ?? "(type's model)"}" +
+                            Console.WriteLine($"  {i,3} {o.Type} ({o.X}, {o.Y}{(o.Height is { } z ? $", z {z}" : "")}){(o.Pose is { } p ? $" tilt {p.Tilt} x{p.Scale}{(p.Mirror ? " mirrored" : "")}" : "")} {o.Model ?? "(type's model)"}" +
                                 (o.Model is { } m && Open().Read(m) is null ? " (no file)" : ""));
                     // Wave 102: the quest objects tiles place (Leitis, the rune stakes), kept apart from the objects.
                     foreach (var o in level.QuestTiles) Console.WriteLine($"   quest tile {o.Type} ({o.X}, {o.Y})");
