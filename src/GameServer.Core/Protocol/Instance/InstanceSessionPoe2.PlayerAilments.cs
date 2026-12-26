@@ -101,7 +101,8 @@ public sealed partial class InstanceSessionPoe2
         int Part(Poe2DamageType t) => _playerHitParts.Where(p => p.Type == t).Sum(p => p.Amount);
         int physical = Part(Poe2DamageType.Physical), fire = Part(Poe2DamageType.Fire), cold = Part(Poe2DamageType.Cold),
             lightning = Part(Poe2DamageType.Lightning), chaos = Part(Poe2DamageType.Chaos);
-        double threshold = Math.Max(1, _maximumLife * Poe2AilmentConstants.PlayerAilmentThresholdLifeFactor);
+        double threshold = Math.Max(1, _maximumLife * Poe2AilmentConstants.PlayerAilmentThresholdLifeFactor)
+            * (ChannelSupport(now)?.ChannelAilment ?? 1);
         var sent = new List<byte[]>();
         // Damage taken of a type: the resistance charms (wave 95).
         foreach (var (type, amount) in new[] { (DamageType.Fire, fire), (DamageType.Cold, cold), (DamageType.Lightning, lightning),

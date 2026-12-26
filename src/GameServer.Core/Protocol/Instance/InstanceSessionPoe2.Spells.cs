@@ -152,7 +152,8 @@ public sealed partial class InstanceSessionPoe2
         var recovered = StartCooldown(channel.Cast with { Start = cast.Now });
         if (channel.Def.First.Stat("flameblast_maximum_stages") <= 0) return recovered;
         double radius = (20 + stages * channel.Def.First.Stat("vaal_flameblast_radius_+_per_stage", 6)) * CellsPerRadiusUnit * channel.Area + SpellSlack;
-        double more = channel.More * (1 + stages * channel.Def.First.Stat("charged_blast_spell_damage_+%_final_per_stack") / 100.0);
+        double more = channel.More * ChannelFactor(channel.Cast.ResolvedSupports, cast.Now - channel.Cast.Start)
+            * (1 + stages * channel.Def.First.Stat("charged_blast_spell_damage_+%_final_per_stack") / 100.0);
         return [.. recovered, .. SpellHitArea(channel with { More = more }, channel.Def.Main!, Walk.Cell(cast.Now), radius, cast.Now)];
     }
 
@@ -1148,11 +1149,23 @@ public sealed partial class InstanceSessionPoe2
         }
         var hit = c.Cast.ResolvedSupports is { } mods ? mods.Apply(basis, conditions: HitConditions(mods, i, now)) : basis;
         if (hit.Total <= 0) return [];
+        bool critical = false;
+        if (CombatRules && part.SpellCrit > 0)
+        {
+            var support = c.Cast.ResolvedSupports;
+            double chance = HitCriticalChance(support, now, part.SpellCrit, true, i, c.SkillId);
+            if (chance > 0 && CombatRandom.NextDouble() * 100 < chance)
+            {
+                critical = true;
+                double multiplier = HitCriticalMultiplier(support, c.SkillId, i, now, true);
+                hit = DamagePoe2.From(t => hit[t] * multiplier);
+            }
+        }
         var rolled = new List<(Poe2DamageType Type, int Amount)>(5);
         foreach (var t in DamagePoe2.Types)
             if (hit[t] > 0) rolled.Add((SpellType(t), (int)Math.Round(hit[t], MidpointRounding.AwayFromZero)));
         var sent = new List<byte[]>(HitMonster(c.Cast, i, WholeHit(hit.Total), now,
-            flags: SpellHitFlags(rolled.Select(h => h.Type)), projectile: projectile, typedHit: hit));
+            flags: SpellHitFlags(rolled.Select(h => h.Type)), projectile: projectile, typedHit: hit, critical: critical));
         if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
             || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
             && _monsterLife[i] * 10 <= SpellMaximumLife(i))

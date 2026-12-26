@@ -120,7 +120,7 @@ public sealed partial class InstanceSessionPoe2
     // The energy shield's recharge since the last tick: S→C 0x1cf on the shield pool, in whole points.
     private IEnumerable<byte[]> EnergyShieldTick(double now)
     {
-        double start = _lastHitAt + RechargeDelay(now);
+        double start = _lastHitAt + (now < _barrierUntil ? 0 : RechargeDelay(now));
         if (_playerLife <= 0 || _playerEnergyShield >= _maximumEnergyShield || now < start) { _rechargeFrom = now; yield break; }
         double from = Math.Max(_rechargeFrom, start), rate = _maximumEnergyShield * EnergyShieldRechargePerSecond * RechargeFactor(now);
         if (rate <= 0) yield break;
@@ -711,7 +711,7 @@ public sealed partial class InstanceSessionPoe2
         }
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
-        if (_playerLife == 0) _rage.Clear();
+        if (_playerLife == 0) { _rage.Clear(); _spentRage = 0; }
         measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)

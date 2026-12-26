@@ -898,6 +898,7 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] == 0 && overkill < damage)
         {
             _brokenArmour.Remove(i);
+            _breakVulnerability.Remove(i);
             _witheredUntil.Remove(i);
             OnMonsterKilled(i, overkill, now);
         }

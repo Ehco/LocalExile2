@@ -175,6 +175,9 @@ public partial class SkillSupportRegressionTests
     }
 
     static InstanceSessionPoe2 TwoSpells(Poe2Gems.Gem first, Poe2Gems.Gem second, Poe2Gems.Gem boost, params Poe2Monster[] targets)
+        => TwoSpells(first, second, boost, targets, false);
+
+    static InstanceSessionPoe2 TwoSpells(Poe2Gems.Gem first, Poe2Gems.Gem second, Poe2Gems.Gem boost, Poe2Monster[] targets, bool supportFirst)
     {
         second = second with
         {
@@ -184,7 +187,7 @@ public partial class SkillSupportRegressionTests
         };
         var table = new Poe2Gems([first, second, boost], []) { Triggers = SyntheticTriggers() };
         int[] saved = [Poe2Gems.Encode(first.Row, 1, 0), Poe2Gems.Encode(second.Row, 1, 1),
-            Poe2Gems.EncodeSupport(boost.Row, 1, 1, 0)];
+            Poe2Gems.EncodeSupport(boost.Row, 1, supportFirst ? (byte)0 : (byte)1, 0)];
         var witch = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Witch));
         var player = new PlayerObjectPoe2(200, 200, Life: 500, Mana: 1000, ClassRow: 1,
             Skills: [.. witch, .. InstanceGemsPoe2.Skills(table, saved, InstanceGemsPoe2.HandOf(witch))]);

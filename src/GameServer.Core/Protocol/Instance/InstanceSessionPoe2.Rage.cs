@@ -36,12 +36,19 @@ internal sealed class RagePool
         return true;
     }
 
+    internal void Adjust(int delta, double now)
+    {
+        _balance = Math.Clamp(At(now) + delta, 0, Maximum);
+        _decayFrom = now + 4;
+    }
+
     internal void Clear() => (_balance, _nextGain) = (0, double.NegativeInfinity);
 }
 
 public sealed partial class InstanceSessionPoe2
 {
     private readonly RagePool _rage = new();
+    private int _spentRage;
     internal int RageAt(double now) => _rage.At(now);
 
     private void MeleeRage(SkillModifiers mods, int i, double now)
@@ -55,8 +62,15 @@ public sealed partial class InstanceSessionPoe2
     // Capture the post-payment damage once. A volley cannot pay once per projectile.
     private void ResolveRage(SkillModifiers mods, bool attack, double now)
     {
+        if (mods.SpendThreshold > 0 && mods.RefundRage > 0 && _spentRage >= mods.SpendThreshold)
+        {
+            _spentRage = 0;
+            _rage.Adjust(mods.RefundRage, now);
+        }
+        int before = RageAt(now);
         if (mods.RageBonus > 0 && _rage.Spend(mods.RageCost, mods.RageSkip, now, Roll))
             mods.More.Add(new(mods.RageBonus));
+        _spentRage += before - RageAt(now);
         if (attack && _rage.At(now) is > 0 and var remaining) mods.More.Add(new(remaining));
     }
 

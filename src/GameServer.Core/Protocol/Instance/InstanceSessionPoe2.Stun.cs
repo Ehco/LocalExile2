@@ -203,6 +203,8 @@ public sealed partial class InstanceSessionPoe2
     private double DecayHeldUntil() => _decayHold is { } h ? (h.Cut ? h.End : Math.Min(h.End, _attackFreeAt)) + h.Delay
         : double.NegativeInfinity;
 
+    private double _barrierUntil;
+
     // A monster's hit of `damage` on the player (alive after it): physical, melee unless it is a projectile. The stun is
     // kept for the hit's action hit (CarryPlayerStun); here only the server's side of it.
     private IEnumerable<byte[]> StunPlayer(int damage, Poe2Monsters.Attack attack, double now)
@@ -213,11 +215,19 @@ public sealed partial class InstanceSessionPoe2
         double threshold = Math.Max(1, _maximumLife);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
         _playerPoise.NoDecayUntil = DecayHeldUntil();
-        var outcome = _playerPoise.Hit(stunDamage, threshold, MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
+        var active = _playerAction is { } action && action.Start <= now && now < action.End
+            ? GemModifiers(action.SkillId) : null;
+        threshold *= ChannelSupport(now)?.ChannelStun ?? 1;
+        var outcome = _playerPoise.Hit(stunDamage, threshold * (active?.HeavyThreshold ?? 1), MonsterRarity.Normal, 0, StunRandom.NextDouble, now,
             canHeavyStun: PlayerHeavyStunnableLocked(now), heavySeconds: StunPoe2.PlayerHeavyStunSeconds,
             lightSeconds: StunPoe2.PlayerLightStunSeconds,
-            lightThreshold: threshold * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));
+            lightThreshold: threshold * (active?.LightThreshold ?? 1) * (1 + StunPoe2.PlayerLightThresholdMorePerStun * _playerStunTimes.Count));
         if (outcome == StunPoe2.Outcome.None) yield break;
+        if (active?.BarrierMs > 0)
+        {
+            _barrierUntil = Math.Max(_barrierUntil, now + active.BarrierMs / 1000d);
+            _rechargeFrom = now;
+        }
         _playerStunTimes.Add(now);
         _playerHitStun = outcome;
         // Both stuns go through the client's InterruptActionsForDuration (0x141e601a0): the queued actions are dropped and

@@ -21,6 +21,8 @@ public sealed partial class InstanceSessionPoe2
         public int SourceLevel { get; init; }
         public byte WeaponSet { get; init; }
         public int Empowered { get; init; }
+        public int AftershockChance { get; init; }
+        public bool AftershockRolled { get; set; }
         public int PassiveIncrease { get; init; }
         public InstanceGemsPoe2.RawHand? BaseHand { get; init; }
         public bool Lucky { get; init; }
@@ -126,7 +128,7 @@ public sealed partial class InstanceSessionPoe2
     // ailments use pre-mitigation damage and take their own type's resistance once per tick.
     private bool _dotsMitigated;
 
-    private IEnumerable<byte[]> AttackAilments(AttackUse use, int set, int i, DamagePoe2 types, DamagePoe2 beforeDefence, double now)
+    private IEnumerable<byte[]> AttackAilments(AttackUse use, int set, int i, DamagePoe2 types, DamagePoe2 beforeDefence, double now, bool fullLife, double physicalFactor)
     {
         var rolled = new List<(Poe2DamageType, int)>(5);
         foreach (var t in DamagePoe2.Types)
@@ -138,12 +140,12 @@ public sealed partial class InstanceSessionPoe2
         {
             // Legacy mitigation still excludes the new hit-only modifiers.
             damaging = types;
-            if (types.Physical > 0 && FullyBroken(i, now)) damaging = damaging with { Physical = types.Physical / 1.25 };
-            if (beforeDefence.Fire > 0 && (use.Modifiers.ElementalPenetration > 0 || use.Modifiers.IgnoreFireResistance))
+            if (types.Physical > 0 && physicalFactor != 1) damaging = damaging with { Physical = types.Physical / physicalFactor };
+            if (beforeDefence.Fire > 0 && (use.Modifiers.ElementalPenetration > 0 || use.Modifiers.InvertResistance > 0 || use.Modifiers.IgnoreFireResistance))
                 damaging = damaging with { Fire = beforeDefence.Fire * RulesTaken(i, Poe2DamageType.Fire, now, byPlayer: false) };
         }
         try { return ApplyHitAilments(use.SkillId, s => use.Value(set, s), f => use.Has(set, f), use.Modifiers, i, rolled, now,
-            attack: true, damaging: damaging); }
+            attack: true, damaging: damaging, fullLife: fullLife); }
         finally { _dotsMitigated = previous; }
     }
 
@@ -159,7 +161,7 @@ public sealed partial class InstanceSessionPoe2
     // Poison (of a hit's physical and chaos damage) and bleeding (of its physical damage): the chance is the skill's, the
     // supports' and the player's; the amounts are GameConstants' (Poe2AilmentConstants).
     private IEnumerable<byte[]> ApplyPoisonAndBleeding(Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
-        double physical, double chaos, bool attack, double now)
+        double physical, double chaos, bool attack, double now, bool fullLife)
     {
         var sent = new List<byte[]>();
         if (physical + chaos <= 0) return sent;
@@ -182,7 +184,7 @@ public sealed partial class InstanceSessionPoe2
         if (physical > 0 && !flag("cannot_cause_bleeding") && !mods.NeverInflicts.Contains(AilmentPoe2.Bleed))
         {
             double chance = flag("global_bleed_on_hit") || attack && flag("attacks_inflict_bleeding_on_hit") ? 100
-                : bleedChance * mods.AilmentChanceMore.GetValueOrDefault(AilmentPoe2.Bleed, 1);
+                : bleedChance * (fullLife ? 1 + mods.FullLifeBleed / 100d : 1) * mods.AilmentChanceMore.GetValueOrDefault(AilmentPoe2.Bleed, 1);
             if (Rolled(chance / 100))
                 {
                 Gouge(i, mods, now);
@@ -204,6 +206,12 @@ public sealed partial class InstanceSessionPoe2
         double perSecond = damage * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60
             * (1 + stat("active_skill_poison_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Poison);
         double until = now + (seconds ?? Poe2AilmentConstants.MonsterPoisonSeconds) * mods.AilmentDurationOf(AilmentPoe2.Poison);
+        if (mods.PoisonSpeedPerRage > 0)
+        {
+            double speed = 1 + RageAt(now) * mods.PoisonSpeedPerRage / 100d;
+            perSecond *= speed;
+            until = now + (until - now) / speed;
+        }
         int limit = flag("poisons_you_inflict_can_stack_infintely") ? 50 : 1 + Math.Max(0, mods.AdditionalPoisonStacks);
         string key = "";
         double weakest = double.MaxValue;

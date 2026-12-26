@@ -10,6 +10,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gems  # noqa: E402
 
 
+class SpellCritTest(unittest.TestCase):
+    def test_crit_is_per_payload_and_optional_on_old_tables(self):
+        row = dict(AdditionalStats=[], AdditionalStatsValues=[], FloatStats=[], BaseResolvedValues=[], BaseMultiplier=0)
+        sets = gems.level_sets([], [], [row, dict(row, SpellCritChance=750)], [1, 2], [0, 1])
+        self.assertNotIn("spellCrit", sets[0])
+        self.assertEqual(750, sets[1]["spellCrit"])
+
+
 class TriggerTest(unittest.TestCase):
     def test_children_read_exact_levels_and_named_damage_in_either_order(self):
         effects = [{"Id": "LivingLightningZapSpell", "StatSet": 7},

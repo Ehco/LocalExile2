@@ -21,7 +21,7 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] >= before || !MonsterAlive(i) || BossUntargetable(i, now)) yield break;
         var pin = ActivePin(i, now);
         if (pin is { Break: > 0 })
-            foreach (var msg in BreakMonsterArmour(i, before - _monsterLife[i], hit, new(pin.Break, 0, 0, 0), mods, now))
+            foreach (var msg in BreakMonsterArmour(i, before - _monsterLife[i], hit, new(pin.Break, 0, 0, 0), mods, now, flatOnly: true))
                 yield return msg;
         if (mods is null) yield break;
         if (mods.ConsumesFreeze && IsMonsterFrozen(i, now))
@@ -41,7 +41,15 @@ public sealed partial class InstanceSessionPoe2
                 }
             }
         }
-        if (mods.MaimChance > 0 && Rolled(mods.MaimChance / 100.0))
+        if (mods.Devastate && !heavyBefore && MonsterHeavyStunned(i, now))
+            foreach (var msg in BreakArmourPercent(i, 100, mods, now)) yield return msg;
+        if (mods.ConsumeMaim > 0 && Maimed(i, now))
+        {
+            SpellAilmentOf(i).MaimUntil = now;
+            foreach (var msg in RemoveBuff(MonsterId(i), "maim")) yield return msg;
+            foreach (var msg in BreakArmourPercent(i, mods.ConsumeMaim, mods, now)) yield return msg;
+        }
+        if (!mods.CannotMaim && mods.MaimChance > 0 && Rolled(mods.MaimChance / 100.0))
         {
             SpellAilmentOf(i).MaimUntil = now + 4;
             foreach (var msg in ApplyBuff(MonsterId(i), "maim", 4, now, skill, values: [-30, -15])) yield return msg;

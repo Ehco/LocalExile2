@@ -82,7 +82,7 @@ public sealed partial class InstanceSessionPoe2
     // After a supported hit took the i-th monster from `before`: Culling Strike (the rest of its life when it is left at
     // or under the threshold), the leech of the physical attack damage dealt (the culled rest does not count), and the
     // life / mana on a cull. `mitigated`: the hit met the monster's defences by type, so the cull does not meet them again.
-    private IEnumerable<byte[]> AfterSupportedHit(SkillModifiers m, int i, int before, double now, double physicalShare = 1, bool mitigated = false)
+    private IEnumerable<byte[]> AfterSupportedHit(SkillModifiers m, int i, int before, double now, DamagePoe2 taken = default, bool mitigated = false)
     {
         int full = Math.Max(1, (int)_monsters[i].Object.Life);
         int after = _monsterLife[i], dealt = Math.Max(0, before - after);
@@ -112,8 +112,20 @@ public sealed partial class InstanceSessionPoe2
             FrozenFragments(i, now);
         bool attack = m.SkillTypes.Count == 0 || m.SkillTypes.Contains("Attack");
         // Wave 104: at most EffectiveMaxDamageForLeech counts; with Game_POE2_COMBAT_RULES the leech comes over time.
+        if (m.SiphonShield > 0 && before > 0 && _monsterLife[i] == 0 && MonsterShockFactor(i, now) > 1
+            && _playerLife > 0 && _playerEnergyShield < _maximumEnergyShield)
+        {
+            _playerEnergyShield = Math.Min(_maximumEnergyShield, _playerEnergyShield + _maximumEnergyShield * m.SiphonShield / 100);
+            yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
+        }
+        double physicalShare = taken.Total > 0 ? taken.Physical / taken.Total : 1;
         int leeched = Poe2CombatRules.LeechDamage((int)Math.Round(dealt * physicalShare));
         if (attack && m.LifeLeechPermyriad > 0) foreach (var msg in Leech(InstanceCombatPoe2.LifePool, leeched * m.LifeLeechPermyriad / 10_000.0, m.KeepLifeLeech)) yield return msg;
+        if (m.ElementalManaLeech && m.ManaLeechPermyriad > 0)
+        {
+            double elemental = taken.Fire + taken.Cold + taken.Lightning;
+            leeched = taken.Total > 0 ? Poe2CombatRules.LeechDamage((int)Math.Round(dealt * elemental / taken.Total)) : 0;
+        }
         if (attack && m.ManaLeechPermyriad > 0) foreach (var msg in Leech(InstanceCombatPoe2.ManaPool, leeched * m.ManaLeechPermyriad / 10_000.0)) yield return msg;
         if (culled && m.LifeOnCullPercent > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * m.LifeOnCullPercent / 100.0)) yield return msg;
         if (culled && m.ManaOnCullPercent > 0) foreach (var msg in RecoverPlayer(InstanceCombatPoe2.ManaPool, _maximumMana * m.ManaOnCullPercent / 100.0)) yield return msg;
@@ -225,16 +237,16 @@ public sealed partial class InstanceSessionPoe2
         if (!typed) damage = SupportsDamage(cast, monster, damage, now);
     }
 
-    partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int before, double now, List<byte[]> sent) =>
-        sent.AddRange(SupportsAfterHit(cast, monster, before, now));
+    partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int before, double now, List<byte[]> sent, DamagePoe2 taken) =>
+        sent.AddRange(SupportsAfterHit(cast, monster, before, now, taken));
 
     // K0's engine hook in HitMonster before the hit lands: the conditional "more" (Execute ...).
     private int SupportsDamage(SkillCastPoe2 cast, int monster, int damage, double now) =>
         ModifiersOf(cast) is { IsEmpty: false } m ? ConditionalDamage(m, MainType(cast), monster, damage, now) : damage;
 
     // K0's engine hook in HitMonster after the damage: culling, leech, recovery on cull.
-    private IEnumerable<byte[]> SupportsAfterHit(SkillCastPoe2 cast, int monster, int before, double now) =>
-        ModifiersOf(cast) is { IsEmpty: false } m ? AfterSupportedHit(m, monster, before, now) : [];
+    private IEnumerable<byte[]> SupportsAfterHit(SkillCastPoe2 cast, int monster, int before, double now, DamagePoe2 taken) =>
+        ModifiersOf(cast) is { IsEmpty: false } m ? AfterSupportedHit(m, monster, before, now, taken) : [];
 
     // The fractions of a point of life and mana recovered but not given yet (a hit's leech is often under a point).
     private double _lifeRecovered, _manaRecovered;

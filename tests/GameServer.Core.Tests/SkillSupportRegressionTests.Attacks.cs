@@ -11,9 +11,10 @@ public partial class SkillSupportRegressionTests
         int evasion = 0, int nativeFire = 0, int life = 10000, int phys = 100, int rarity = 0,
         int neighbours = 0, int manaCost = 0, int? maxPhys = null, Random? dice = null, int chaos = 0, int corpses = 0, int armour = 0, int breakAmount = 0, int cooldown = 0, int uses = 1,
         Dictionary<string, int>? resistance = null, (string Key, int Value)? ownCooldown = null, bool channel = false,
-        Dictionary<string, int>? second = null, bool includeTriggers = true)
+        Dictionary<string, int>? second = null, bool includeTriggers = true, bool slam = false)
     {
         string[] types = ["Attack", "Melee", "Strike", "Hit"];
+        if (slam) types = ["Attack", "Melee", "Slam", "Area", "Hit"];
         if (channel) types = [.. types, "Channel"];
         var statsOfSet = new Dictionary<string, int>
             { ["active_skill_base_physical_damage_%_to_convert_to_fire"] = fire,

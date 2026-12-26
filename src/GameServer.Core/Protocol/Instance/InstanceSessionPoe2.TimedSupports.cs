@@ -8,7 +8,8 @@ public sealed partial class InstanceSessionPoe2
     private sealed class SupportClock
     {
         public readonly Queue<double> Cadence = new();
-        public double LockedUntil, VampiricReady;
+        public double LockedUntil, VampiricReady, LastCritical;
+        public int RuthlessUses;
         public double? LastSeal, WalkedAtUse;
     }
 
@@ -19,6 +20,27 @@ public sealed partial class InstanceSessionPoe2
             _supportClocks[(slot, row)] = state = new();
         return state;
     }
+
+    private double _lastTravel, _channelSince;
+    private (int Power, int Frenzy)? _channelCharges;
+
+    private void BeginSupportChannel(double now)
+    {
+        _channelSince = Math.Max(now, _attackFreeAt);
+        _channelCharges = null;
+    }
+
+    private SkillModifiers? ChannelSupport(double now)
+    {
+        if (_held is not { } held || now < _channelSince) return null;
+        if (_heldCast is { } c && c.SkillId == held.SkillId && c.Is("Channel")) return c.ResolvedSupports;
+        return GemOf(held.SkillId) is { } g && g.Gem.Is("Channel") ? GemModifiers(held.SkillId) : null;
+    }
+
+    private static int ChannelBonus(SkillModifiers? m, double elapsed) => m is { ChannelDamage: > 0, ChannelCap: > 0 }
+        ? (int)Math.Min(m.ChannelCap, Math.Floor(Math.Max(0, elapsed)) * m.ChannelDamage) : 0;
+
+    private static double ChannelFactor(SkillModifiers? m, double elapsed) => 1 + ChannelBonus(m, elapsed) / 100d;
 
     private int _blazingFire;
     private double _blazingUntil;
@@ -40,6 +62,27 @@ public sealed partial class InstanceSessionPoe2
         if (m.CadenceCap > 0 && now < state.LockedUntil) return false;
         return m.MoveBeforeReuse <= 0 || state.WalkedAtUse is not double start
             || (Walk.DistanceAt(now) - start) * UnitsPerCell >= m.MoveBeforeReuse;
+    }
+
+    private double AttackCycle(uint id, Poe2Gems.Gem gem, SkillModifiers m, double now)
+    {
+        if (gem.Is("Travel")) _lastTravel = now;
+        if (m.NoFear && m.SteadyDamage > 0)
+            m.More.Add(new((int)Math.Min(30, Math.Floor(Math.Max(0, now - _lastTravel)) * m.SteadyDamage)));
+        if (m.RuthlessCount > 0)
+        {
+            var clock = ClockFor(id, gem.Row);
+            if (++clock.RuthlessUses >= m.RuthlessCount)
+            {
+                m.HitStunMore *= 1 + m.RuthlessStun / 100d;
+                clock.RuthlessUses = 0;
+            }
+        }
+        int damage = _weaponSet == 0 ? m.FirstDamage : m.SecondDamage;
+        if (damage != 0) m.More.Add(new(damage));
+        int speed = _weaponSet == 0 ? m.FirstSpeed : m.SecondSpeed;
+        double basis = Math.Max(1, 100 + m.AttackSpeedIncrease);
+        return Math.Max(1, basis + speed) / basis;
     }
 
     private double PrepareStrike(uint id, Poe2Gems.Gem gem, SkillModifiers m, double now)

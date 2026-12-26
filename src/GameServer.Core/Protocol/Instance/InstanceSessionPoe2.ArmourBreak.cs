@@ -4,7 +4,21 @@ namespace GameServer.Core.Protocol.Instance;
 
 public sealed partial class InstanceSessionPoe2
 {
-    private readonly record struct BrokenArmour(double Amount, double Until);
+    private readonly record struct BrokenArmour(double Amount, double Until, bool Cold = false, bool Lightning = false);
+    private readonly Dictionary<int, int> _breakVulnerability = [];
+
+    private double BrokenHitFactor(int i, DamageType type, double now)
+    {
+        bool broken = _brokenArmour.TryGetValue(i, out var b) && b.Until > now;
+        return type switch
+        {
+            DamageType.Physical => 1 + (_breakVulnerability.GetValueOrDefault(i) + (broken ? 25 : 0)) / 100d,
+            DamageType.Cold when broken && b.Cold => 1.25,
+            DamageType.Lightning when broken && b.Lightning => 1.25,
+            _ => 1,
+        };
+    }
+
     private readonly Dictionary<int, BrokenArmour> _brokenArmour = [];
     private readonly Dictionary<int, double> _breakImmune = [];
 
@@ -32,24 +46,36 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // KeywordPopups ArmourBreak. A completed break lasts 15 s without retriggering. Only
-    // later physical hits benefit, never the hit which finished the break or an ailment.
+    // later hits benefit, never the hit which finished the break or an ailment.
     private IEnumerable<byte[]> BreakMonsterArmour(int i, int dealt, DamagePoe2 damage, BreakSource source,
-        SkillModifiers? mods, double now)
+        SkillModifiers? mods, double now, bool flatOnly = false)
     {
-        if (source == default || dealt <= 0 || !MonsterAlive(i) || damage.Total <= 0
-            || mods?.CannotBreakArmour == true || FullyBroken(i, now)
-            || (_breakImmune.TryGetValue(i, out double until) && now < until)) return [];
-        int armour = _monsters[i].LevelStats?.Armour ?? 0;
-        if (armour <= 0) return [];
-        double weighted = source.Physical * damage.Physical + source.Fire * damage.Fire + source.Chaos * damage.Chaos;
+        if (dealt <= 0 || damage.Total <= 0) return [];
+        int extra = flatOnly ? 0 : (mods?.ChargedBreak ?? 0) + (IsMonsterFrozen(i, now) ? SpellAilmentOf(i).FreezeBreak : 0);
+        if (source == default && extra == 0) return [];
+        double weighted = (source.Physical + extra) * damage.Physical + source.Fire * damage.Fire + source.Chaos * damage.Chaos;
         int multiplier = (_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity) switch { MonsterRarity.Normal => 3, MonsterRarity.Magic => 2, _ => 1 };
-        double amount = (source.Flat + weighted / damage.Total * dealt / 100) * multiplier * (mods?.ArmourBreakMore ?? 1);
-        if (amount <= 0) return [];
+        double amount = (source.Flat + weighted / damage.Total * dealt / 100) * multiplier;
+        return ApplyArmourBreak(i, amount, mods, now);
+    }
+
+    // A percentage of the target's armour is independent of the hit amount and rarity.
+    private IEnumerable<byte[]> BreakArmourPercent(int i, int percent, SkillModifiers mods, double now) =>
+        ApplyArmourBreak(i, (_monsters[i].LevelStats?.Armour ?? 0) * (percent / 100d), mods, now);
+
+    private IEnumerable<byte[]> ApplyArmourBreak(int i, double amount, SkillModifiers? mods, double now)
+    {
+        amount *= mods?.ArmourBreakMore ?? 1;
+        int armour = _monsters[i].LevelStats?.Armour ?? 0;
+        if (amount <= 0 || armour <= 0 || !MonsterAlive(i) || mods?.CannotBreakArmour == true || FullyBroken(i, now)
+            || (_breakImmune.TryGetValue(i, out double until) && now < until)) return [];
         double left = EffectiveMonsterArmour(i, now);
         bool full = amount + 1e-9 >= left;
-        _brokenArmour[i] = full ? new(armour, now + 15) : new(armour - left + amount, 0);
+        _brokenArmour[i] = full ? new(armour, now + 15, mods?.BreakCold == true || mods?.BreakElements == true, mods?.BreakElements == true) : new(armour - left + amount, 0);
         measure?.Emit("armour_break", now, PlayerId, MonsterId(i), new { amount, before = left, after = Math.Max(0, left - amount), full });
         if (!full) return [];
+        if (mods?.BreakVulnerability > 0)
+            _breakVulnerability[i] = Math.Min(20, _breakVulnerability.GetValueOrDefault(i) + mods.BreakVulnerability);
         if (mods?.ArmourExplosion == true) ArmourBurst(i, mods, false, now);
         return OnMonsterArmourBroken(i, now);
     }

@@ -220,6 +220,8 @@ def level_sets(stat_sets, stat_ids, gesspl, set_ids, set_rows):
             entry["dot"] = dot
         if row["BaseMultiplier"]:
             entry["multiplier"] = row["BaseMultiplier"]
+        if row.get("SpellCritChance", 0) > 0:
+            entry["spellCrit"] = row["SpellCritChance"]
         out.append(entry)
     return out
 

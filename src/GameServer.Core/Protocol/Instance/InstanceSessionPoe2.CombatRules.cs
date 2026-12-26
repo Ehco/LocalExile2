@@ -240,14 +240,57 @@ public sealed partial class InstanceSessionPoe2
         lock (_lock) return AttackCriticalChance(skillId == 0 ? null : GemModifiers(skillId), now);
     }
 
-    private double AttackCriticalChance(SkillModifiers? m, double now)
+    private double AttackCriticalChance(SkillModifiers? m, double now) =>
+        HitCriticalChance(m, now, MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance, false, null, 0);
+
+    // Both attack and spell base chances are in hundredths. Target conditions
+    // are evaluated on impact, while a charge is committed at skill use.
+    private double HitCriticalChance(SkillModifiers? m, double now, int basis, bool spell, int? target, uint skill)
     {
-        if (m?.CannotCrit == true) return 0;
-        var s = CombatStatsLocked(now);
-        int weapon = MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance;
-        return Poe2CombatRules.CriticalChance(weapon, 0,
-            S(s, "critical_strike_chance_+%") + S(s, "attack_critical_strike_chance_+%") + (m?.CriticalChanceIncrease ?? 0),
-            m?.CriticalChanceMore ?? 1);
+        if (m?.CannotCrit == true || basis <= 0) return 0;
+        var stats = CombatStatsLocked(now);
+        int increased = S(stats, "critical_strike_chance_+%")
+            + S(stats, spell ? "spell_critical_strike_chance_+%" : "attack_critical_strike_chance_+%")
+            + (m?.CriticalChanceIncrease ?? 0);
+        double more = m?.CriticalChanceMore ?? 1;
+        if (m != null)
+        {
+            if (m.RageCrit > 0) increased += RageAt(now) / 5 * m.RageCrit;
+            if (m.Inevitable) increased += Math.Min(m.CritLimit, SecondsSinceCritical(skill, now) * m.CritPerSecond);
+            if (target is int i)
+            {
+                if (m.ImmobilisedCrit > 0 && (Pinned(i, now) || IsMonsterFrozen(i, now)
+                    || MonsterElectrocuted(i, now) || MonsterHeavyStunned(i, now))) increased += m.ImmobilisedCrit;
+                if (m.BlindCritMore != 1 && MonsterSight(i, now) < 1) more *= m.BlindCritMore;
+            }
+        }
+        double chance = Poe2CombatRules.CriticalChance(basis, 0, increased, more);
+        return target is int k
+            ? Math.Clamp(chance * (1 + (ActivePin(k, now)?.Critical ?? 0) / 100.0) + CriticalWeakness(k, now), 0, 100)
+            : chance;
+    }
+
+    private int SecondsSinceCritical(uint skill, double now) => GemOf(skill) is { } g
+        ? (int)Math.Clamp(Math.Floor(now - ClockFor(skill, g.Gem.Row).LastCritical), 0, 3600) : 0;
+
+    private double HitCriticalMultiplier(SkillModifiers? m, uint skill, int i, double now, bool spell)
+    {
+        int bonus = spell ? Poe2CombatRules.PlayerCriticalBonus + S(CombatStatsLocked(now), "base_critical_strike_multiplier_+")
+            + S(CombatStatsLocked(now), "spell_critical_strike_multiplier_+") : PlayerAttackCriticalBonus(now);
+        double factor = m?.CriticalBonusMore ?? 1;
+        if (m is { BlindBonusMore: not 1 } && MonsterSight(i, now) < 1) factor *= m.BlindBonusMore;
+        if (m?.Inevitable == true)
+            factor *= 1 + Math.Max(m.BonusLimit, SecondsSinceCritical(skill, now) * m.BonusPerSecond) / 100d;
+        return Poe2CombatRules.CriticalMultiplier((int)Math.Round((bonus + (m?.BonusCriticalDamage ?? 0)) * factor));
+    }
+
+    private void OnCriticalHit(SkillModifiers? m, uint skill, double now)
+    {
+        if (m is null) return;
+        if (m.Inevitable && GemOf(skill) is { } g) ClockFor(skill, g.Gem.Row).LastCritical = now;
+        if (m.RageLoss > 0) _rage.Adjust(-RagePool.Maximum * m.RageLoss / 100, now);
+        if (m is { BlazingMs: > 0, BlazingFire: > 0 })
+            (_blazingFire, _blazingUntil) = (m.BlazingFire, now + m.BlazingMs / 1000d);
     }
 
     /// <summary>The player's attack critical damage bonus (percent).</summary>
@@ -283,14 +326,13 @@ public sealed partial class InstanceSessionPoe2
                 return null;
             }
         }
-        double chance = AttackCriticalChance(mods, now);
-        if (mods?.CannotCrit != true)
-            chance = Math.Clamp(chance * (1 + (ActivePin(i, now)?.Critical ?? 0) / 100.0) + CriticalWeakness(i, now), 0, 100);
+        double chance = HitCriticalChance(mods, now, MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance,
+            false, i, skillId);
         double? critRoll = chance > 0 ? CombatRandom.NextDouble() * 100 : null;
         if (critRoll < chance)
         {
             LastAttackCritical = true;
-            damage = (int)Math.Round(damage * Poe2CombatRules.CriticalMultiplier(PlayerAttackCriticalBonus(now) + (mods?.BonusCriticalDamage ?? 0)), MidpointRounding.AwayFromZero);
+            damage = (int)Math.Round(damage * HitCriticalMultiplier(mods, skillId, i, now, false), MidpointRounding.AwayFromZero);
         }
         return new(damage, chance, critRoll);
     }
@@ -300,13 +342,13 @@ public sealed partial class InstanceSessionPoe2
     private DamagePoe2 MitigateAttack(int i, uint skillId, AttackRoll roll, DamagePoe2 parts, double now, SkillModifiers? mods = null)
     {
         double armour = EffectiveMonsterArmour(i, now);
-        double physical = parts.Physical * PinDamageTaken(i, now) * WoundFactor(i, now) * (FullyBroken(i, now) ? 1.25 : 1)
+        double physical = parts.Physical * PinDamageTaken(i, now) * WoundFactor(i, now) * BrokenHitFactor(i, DamageType.Physical, now)
             * (1 - Poe2CombatRules.ArmourReduction(armour, parts.Physical, Poe2CombatRules.MonsterMaxPhysicalReduction));
         measure?.Emit("attack_defence", now, PlayerId, MonsterId(i), new { armour, evasion = (_monsters[i].LevelStats?.Evasion ?? 0) * MonsterSight(i, now),
             critical = LastAttackCritical, chance_percent = roll.CriticalChance, roll_percent = roll.CriticalRoll,
             afterCritical = roll.Damage, afterArmour = WholeHit(parts.Total - parts.Physical + physical), parts }, skillId);
         return DamagePoe2.From(t => t == DamageType.Physical ? physical
-            : parts[t] <= 0 ? 0 : parts[t] * RulesTaken(i, SpellType(t), now, byPlayer: true, mods));
+            : parts[t] <= 0 ? 0 : parts[t] * BrokenHitFactor(i, t, now) * RulesTaken(i, SpellType(t), now, byPlayer: true, mods));
     }
 
     // Use the actual proportions of this hit. MonsterTakenMore without a skill context remains
@@ -322,10 +364,11 @@ public sealed partial class InstanceSessionPoe2
             if (parts[type] <= 0) continue;
             var element = SpellType(type);
             double factor = CombatRules || (mods?.ElementalPenetration > 0 && type is DamageType.Fire or DamageType.Cold or DamageType.Lightning)
-                    || (mods?.IgnoreFireResistance == true && type == DamageType.Fire)
+                    || mods?.InvertResistance > 0 || (mods?.IgnoreFireResistance == true && type == DamageType.Fire)
                 ? RulesTaken(i, element, now, byPlayer: true, mods)
                 : MonsterTakenMore(i, (Poe2SkillKinds.Element)(1 << (int)element), now);
-            if (type == DamageType.Physical) factor *= PinDamageTaken(i, now) * WoundFactor(i, now) * (FullyBroken(i, now) ? 1.25 : 1);
+            if (type == DamageType.Physical) factor *= PinDamageTaken(i, now) * WoundFactor(i, now);
+            factor *= BrokenHitFactor(i, type, now);
             result[(int)type] = parts[type] * factor;
         }
         taken = new(result[(int)DamageType.Physical], result[(int)DamageType.Fire], result[(int)DamageType.Cold],
@@ -373,7 +416,10 @@ public sealed partial class InstanceSessionPoe2
         int afterCurse = resistance;
         int penetration = byPlayer && CombatRules ? PlayerPenetration(t, now) : 0;
         if (byPlayer && t is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning)
+        {
+            if (Roll(mods?.InvertResistance ?? 0)) resistance = Math.Max(Poe2CombatRules.ResistanceFloor, -resistance);
             penetration += mods?.ElementalPenetration ?? 0;
+        }
         if (byPlayer && t == Poe2DamageType.Fire && mods?.IgnoreFireResistance == true) resistance = 0;
         else if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
         measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = lowered,

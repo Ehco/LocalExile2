@@ -38,7 +38,7 @@ public sealed partial class InstanceSessionPoe2
         public double FlammabilityPercent;
         public double BlindUntil, BlindPenalty;
         public double MaimUntil = double.NegativeInfinity, ReprieveUntil = double.NegativeInfinity;
-        public int FreezeCharges;
+        public int FreezeCharges, FreezeBreak;
         public double WetUntil = double.NegativeInfinity, WetVisualUntil = double.NegativeInfinity;
         public double CannotFreezeUntil = double.NegativeInfinity;
         public int Stormfire;
@@ -85,7 +85,7 @@ public sealed partial class InstanceSessionPoe2
     // The ailments of a player skill's hit, a spell's or an attack's: `stat` and `flag` read the skill's stat set, `mods`
     // are its supports'.
     private IEnumerable<byte[]> ApplyHitAilments(uint skillId, Func<string, int> stat, Func<string, bool> flag, SkillModifiers mods, int i,
-        IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now, bool attack, DamagePoe2? damaging = null)
+        IReadOnlyList<(Poe2DamageType Type, int Amount)> rolled, double now, bool attack, DamagePoe2? damaging = null, bool fullLife = false)
     {
         if (BossUntargetable(i, now)) return [];   // the hit did nothing: no burn or poison that outlasts the intermission
         double threshold = SpellMaximumLife(i);
@@ -149,6 +149,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (!frozenBefore && now < a.FrozenUntil)
         {
+            a.FreezeBreak = mods.FreezeBreak;
             if (mods.FrostGroundRadius > 0 && mods.FrostGroundMs > 0)
                 sent.AddRange(AddGround(new("ChilledGround", 0, MonsterCell(i, now), AreaCells(mods.FrostGroundRadius) * mods.RadiusMultiplier,
                     mods.FrostGroundMs * mods.DurationMultiplier / 1000, false, Key: $"nexus:{skillId}"), now, mods));
@@ -157,6 +158,8 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(GrantInfusion("ice_bite", mods.IceBite, mods.IceBiteMs * (unique ? 1 + mods.IceBiteUnique / 100.0 : 1), now));
         }
         bool innervate = !electrocutedBefore && MonsterElectrocuted(i, now);
+        if (mods.BreakOnDisable > 0 && (innervate || (!frozenBefore && now < a.FrozenUntil)))
+            sent.AddRange(BreakArmourPercent(i, mods.BreakOnDisable, mods, now));
         // Spread once, from the original victim only. Secondary targets receive an ailment, never a hit.
         if (!frozenBefore && now < a.FrozenUntil && mods.ChillOnFreezeRadius > 0 && now < a.ChillUntil
             && cold > 0 && !flag("cold_damage_cannot_chill") && !mods.NeverInflicts.Contains(AilmentPoe2.Chill))
@@ -176,10 +179,18 @@ public sealed partial class InstanceSessionPoe2
                 * mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(shocking, threshold, Poe2CombatRules.ShockChanceMultiplier)
                 * (1 + stat("active_skill_shock_chance_+%_final") / 100.0)) / 100))
         {
-            a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock));
+            double magnitude = ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock);
+            a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, magnitude);
             double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
             a.ShockUntil = now + shocks;
             (a.Stormfire, a.StormfireUntil) = (mods.Stormfire, a.ShockUntil);
+            if (mods.ReflectShock && shocks > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Shock, now))
+            {
+                _playerShock = Math.Max(now < _playerShockUntil ? _playerShock : 0, magnitude);
+                _playerShockUntil = Math.Max(_playerShockUntil, now + shocks);
+                sent.AddRange(ApplyBuff(PlayerId, "shocked", _playerShockUntil - now, now, values: [(int)Math.Round(_playerShock * 100)]));
+                sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Shock, now));
+            }
             innervate |= shocks > 0;
             if (shocks > 0) Expose(i, Poe2DamageType.Lightning, mods, mods.ExposeOnShockMs, now);
             sent.AddRange(ApplyBuff(id, "shocked", shocks, now, skillId, values: [(int)Math.Round(a.Shock * 100)]));
@@ -215,11 +226,22 @@ public sealed partial class InstanceSessionPoe2
             double seconds = IgniteSeconds * (1 + stat("active_skill_ignite_duration_+%_final") / 100.0) * mods.AilmentDurationOf(AilmentPoe2.Ignite);
             if (rate > 0 && seconds > 0)
             {
+                if (frozenBefore && now < a.FrozenUntil)
+                {
+                    // The first charge is the frozen-target bonus. Further charges count once each.
+                    int extra = mods.BurnFreeze ? Math.Max(0, a.FreezeCharges - 1) : 0;
+                    rate *= 1 + (mods.FrozenIgnite + extra * mods.ExtraFreezeIgnite) / 100d;
+                    if (mods.BurnFreeze)
+                    {
+                        a.FreezeCharges = 1;
+                        sent.AddRange(ConsumeFreeze(i, false, skillId, now));
+                    }
+                }
                 sent.AddRange(SpellAddDot(i, "ignite", Poe2DamageType.Fire, rate, now + seconds, now, "ignited", fieryDeathChance: mods.FieryDeathChance, spreadRadius: mods.IgniteSpreadRadius));
                 Expose(i, Poe2DamageType.Fire, mods, mods.ExposeOnIgniteMs, now);
             }
         }
-        sent.AddRange(ApplyPoisonAndBleeding(stat, flag, mods, i, physical, poisonChaos, attack, now));
+        sent.AddRange(ApplyPoisonAndBleeding(stat, flag, mods, i, physical, poisonChaos, attack, now, fullLife));
         return sent;
     }
 
@@ -281,6 +303,7 @@ public sealed partial class InstanceSessionPoe2
     private void SpellFreeze(int i, double until)
     {
         var a = SpellAilmentOf(i);
+        a.FreezeBreak = 0;
         a.FreezeCharges = (_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity) switch
         {
             MonsterRarity.Unique => 3, MonsterRarity.Rare => 2, _ => 1

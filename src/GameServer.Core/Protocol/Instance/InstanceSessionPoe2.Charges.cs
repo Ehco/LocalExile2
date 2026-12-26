@@ -53,7 +53,13 @@ public sealed partial class InstanceSessionPoe2
         // Barrage may lack its per-charge stat on older extracts. Use the same plan so
         // Inhibitor cannot be bypassed by a second debit in the behaviour.
         if (cast.Key == "BarragePlayer") own.Add("empower_barrage_number_of_barrage_repeats_per_frenzy_charge");
-        var stats = cast.ResolvedSupports?.Stats;
+        SpendCharges(own, cast.ResolvedSupports, now, sent);
+        return sent;
+    }
+
+    private void SpendCharges(IEnumerable<string> own, SkillModifiers? m, double now, List<byte[]> sent)
+    {
+        var stats = m?.Stats;
         int keep = stats?.GetValueOrDefault("charge_skip_consume_chance_%") ?? 0;
         int twice = stats?.GetValueOrDefault("chance_%_to_double_effect_of_removing_charges") ?? 0;
         foreach (var (type, most) in SkillChargesPoe2.ConsumedBy(own, stats?.Keys))
@@ -67,6 +73,28 @@ public sealed partial class InstanceSessionPoe2
             if (remove > 0) sent.AddRange(ConsumeCharges(type, remove, now, out _));
             _consumedCharges[(int)type] = Roll(twice) ? count * 2 : count;
         }
-        return sent;
+    }
+
+    // Resolve once at payment. A saved charge still powers the use, and two
+    // supports asking for a single frenzy charge share the same debit.
+    private double ChargedSupportSpeed(SkillModifiers m, bool channel)
+    {
+        var benefit = (Power: ConsumedCharges(ChargeTypePoe2.Power), Frenzy: ConsumedCharges(ChargeTypePoe2.Frenzy));
+        if (channel) benefit = _channelCharges ??= benefit;
+        var (power, frenzy) = benefit;
+        m.CriticalChanceMore *= 1 + m.PowerCrit * power / 100d;
+        m.ChargedBreak = frenzy * m.FrenzyBreak;
+        return 1 + m.FrenzySpeed * frenzy / 100d;
+    }
+
+    private double SpendAttackCharges(SkillModifiers m, double now, bool channel)
+    {
+        if (m.PowerCrit == 0 && m.FrenzySpeed == 0 && m.FrenzyBreak == 0) return 1;
+        if (channel && _channelCharges.HasValue) return ChargedSupportSpeed(m, true);
+        Array.Clear(_consumedCharges);
+        var sent = new List<byte[]>();
+        SpendCharges([], m, now, sent);
+        if (sent.Count > 0) Schedule(now, _ => sent);
+        return ChargedSupportSpeed(m, channel);
     }
 }

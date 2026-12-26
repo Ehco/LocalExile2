@@ -32,7 +32,7 @@ public sealed class Poe2Gems
     /// "lightning", "chaos"; the tooltip's numbers), its damage over time per minute by element and its BaseMultiplier
     /// (1/10000: an attack's share of the weapon hit).</summary>
     public sealed record LevelSet(int Set, IReadOnlyDictionary<string, int> Stats,
-        IReadOnlyDictionary<string, (int Min, int Max)> Damage, IReadOnlyDictionary<string, int> Dot, int Multiplier = 0);
+        IReadOnlyDictionary<string, (int Min, int Max)> Damage, IReadOnlyDictionary<string, int> Dot, int Multiplier = 0, int SpellCrit = 0);
 
     /// <summary>One gem level: the GEPL row and the GESSPL rows (the effect's StatSet first, then its AdditionalStatSets),
     /// and its <see cref="Combat"/> values when gems.json has them.</summary>
@@ -344,7 +344,7 @@ public sealed class Poe2Gems
                 l.TryGetProperty("damage", out var d) && d.ValueKind == JsonValueKind.Object
                     ? d.EnumerateObject().ToDictionary(p => p.Name, p => (p.Value[0].GetInt32(), p.Value[1].GetInt32()))
                     : new Dictionary<string, (int, int)>(),
-                IntMap(l, "dot"), Int(l, "multiplier")))]
+                IntMap(l, "dot"), Int(l, "multiplier"), Int(l, "spellCrit")))]
             : null,
         ReadChild(c, "shot"))
     {

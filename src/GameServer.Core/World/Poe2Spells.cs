@@ -47,6 +47,7 @@ public sealed record SpellPayload(string Id, IReadOnlySet<string> Flags, IReadOn
 {
     public int Stat(string name, int fallback = 0) => Stats.TryGetValue(name, out int v) ? v : fallback;
     public bool Has(string flag) => Flags.Contains(flag);
+    public int SpellCrit { get; init; } // Hundredths of a percent, per level and payload.
     public bool Damaging => Hit.Count > 0 || Dot.Count > 0;
     public int Radius => Stat("active_skill_base_area_of_effect_radius");
     public int SecondaryRadius => Stat("active_skill_base_secondary_area_of_effect_radius");
@@ -207,7 +208,8 @@ public static class Poe2Spells
             // A stat in both adds up: Frost Bomb's radius is 24 + 0 at level 1 and 24 + 7 at level 20.
             foreach (var (k, v) in level?.Stats ?? new Dictionary<string, int>()) stats[k] = stats.GetValueOrDefault(k) + v;
             parts.Add(Payload(sets[i].Id, sets[i].Flags.ToHashSet(), stats,
-                level?.Damage ?? new Dictionary<string, (int Min, int Max)>(), level?.Dot ?? new Dictionary<string, int>()));
+                level?.Damage ?? new Dictionary<string, (int Min, int Max)>(), level?.Dot ?? new Dictionary<string, int>())
+                with { SpellCrit = level?.SpellCrit ?? 0 });
         }
         var types = (effect.Types ?? []).ToHashSet();
         return new SpellDef(effect.Id, KindOf(effect.Id, types, parts), types, effect.CastMs, combat?.CooldownMs ?? 0, combat?.Uses ?? 0, parts);

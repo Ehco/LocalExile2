@@ -58,7 +58,7 @@ public sealed partial class InstanceSessionPoe2
     // of the player (a strike on a target), else on the monsters within Radius cells of Centre (the nearest one only when
     // Single). Carry, when set, is where the action has taken the player by then.
     private sealed record SkillHit(double At, (int X, int Y) Centre, int? Target, double Radius, bool Single, int Minimum,
-        int Maximum, int Stun, (int X, int Y)? Carry, double Reach, double? Released = null, AttackUse? Use = null, int Set = 0);
+        int Maximum, int Stun, (int X, int Y)? Carry, double Reach, double? Released = null, AttackUse? Use = null, int Set = 0, bool Aftershock = false);
 
     private readonly List<SkillHit> _skillHits = [];
 
@@ -221,9 +221,12 @@ public sealed partial class InstanceSessionPoe2
         ApplyStrikeBonus(skillId, modifiers, ref combat, now);
         if (now < _blazingUntil) GainElement(modifiers, DamageType.Fire, _blazingFire);
         SnapshotInfusions(modifiers, now, false);
+        if (g.Gem.Is("Channel") && modifiers.ChannelDamage > 0)
+            modifiers.More.Add(new(ChannelBonus(modifiers, now - _channelSince)));
         ResolveRage(modifiers, true, now);
         combat = RageSpeed(combat, modifiers, now);
-        double cadence = PrepareStrike(skillId, g.Gem, modifiers, now);
+        double cadence = PrepareStrike(skillId, g.Gem, modifiers, now) * AttackCycle(skillId, g.Gem, modifiers, now)
+            * SpendAttackCharges(modifiers, now, g.Gem.Is("Channel"));
         if (combat != null && cadence != 1)
             combat = combat with { ActionTimeMultiplier = combat.ActionTimeMultiplier / cadence };
         PrepareCryAttack(g.Gem, modifiers);
@@ -254,6 +257,14 @@ public sealed partial class InstanceSessionPoe2
         // (InstanceSessionPoe2.PlayerAttackTime.cs).
         var clock = PlayerAttackClock(skillId, weapon, combat);
         double seconds = clock.Seconds;
+        if (g.Gem.Is("Slam") && (modifiers.AftershockChance > 0 || modifiers.AftershockPerQuarter > 0))
+        {
+            // Reverberate only increases an existing chance. It cannot create an aftershock by itself.
+            const string chance = "slam_aftershock_chance_%";
+            int basis = modifiers.AftershockChance + use.Value(0, chance) + S(CombatStatsLocked(now), chance);
+            if (basis > 0)
+                use = use with { AftershockChance = basis + modifiers.AftershockPerQuarter * (int)Math.Floor(seconds * 4) };
+        }
         double reach = weapon.Projectile ? 0 : (weapon.Range + Math.Max(0, combat?.AddedReach ?? 0)) / UnitsPerCell;
         // On a monster, the reach is where the client's range test holds (PlayerMeleeReach): it walks until then.
         double hitReach = reach + ReachSlack;
@@ -448,6 +459,15 @@ public sealed partial class InstanceSessionPoe2
             var player = Walk.Cell(now);
             foreach (int i in Struck(hit, player, now))
                 foreach (var msg in HitMonster(i, hit.Minimum, hit.Maximum, hit.Stun, player, melee: true, now, hit.Use, hit.Set)) yield return msg;
+            // One roll per paid slam, independent of the number of victims.
+            // Keep the area where it landed. Never replay travel, native follow-ups or the proc itself.
+            if (hit.Aftershock) continue;
+            if (hit.Use is { AftershockChance: > 0, AftershockRolled: false } slam)
+            {
+                slam.AftershockRolled = true;
+                if (Roll(slam.AftershockChance))
+                    _skillHits.Add(hit with { At = now + 0.3, Released = now, Carry = null, Target = null, Single = false, Aftershock = true });
+            }
             if (hit.Use is { } use && hit.Set == use.SetOfHit(0))
                 foreach (var msg in AttackFollowUps(use, hit.Centre, null, (hit.Centre.X - player.X, hit.Centre.Y - player.Y), now)) yield return msg;
         }
@@ -517,7 +537,9 @@ public sealed partial class InstanceSessionPoe2
         // Under the rules each part then meets its own defence, and what follows the hit gets the parts that are left.
         var beforeDefence = types;
         var taken = types;
-        bool supportedResistance = use?.BaseHand is not null || Pinned(i, now) || WoundFactor(i, now) != 1 || FullyBroken(i, now) || use?.Modifiers is { ElementalPenetration: > 0 } or { IgnoreFireResistance: true };
+        double physicalFactor = BrokenHitFactor(i, DamageType.Physical, now);
+        bool supportedResistance = use?.BaseHand is not null || Pinned(i, now) || WoundFactor(i, now) != 1 || FullyBroken(i, now)
+            || _breakVulnerability.ContainsKey(i) || use?.Modifiers is { InvertResistance: > 0 } or { ElementalPenetration: > 0 } or { IgnoreFireResistance: true };
         if (roll is { } landed)
         {
             taken = types = MitigateAttack(i, skill, landed, types, now, use?.Modifiers);
@@ -526,15 +548,14 @@ public sealed partial class InstanceSessionPoe2
         }
         else if (supportedResistance) damage = TypedHitDamage(i, damage, types, now, use?.Modifiers, out taken);
         int before = _monsterLife[i];
-        bool heavyBefore = (use?.Modifiers is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 }) && MonsterHeavyStunned(i, now);
+        bool heavyBefore = (use?.Modifiers is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 } or { Devastate: true }) && MonsterHeavyStunned(i, now);
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null || supportedResistance, stunScale: use?.Modifiers.HitStunMore ?? 1, buildOnly: use?.Modifiers.BuildOnly > 0)) yield return m; }
         finally { _stunHitMelee = false; }
         if (before > _monsterLife[i])
         {
             CommitImpale(i, impale, now);
-            if (critical && use?.Modifiers is { BlazingMs: > 0, BlazingFire: > 0 } blaze)
-                (_blazingFire, _blazingUntil) = (blaze.BlazingFire, now + blaze.BlazingMs / 1000d);
+            if (critical) OnCriticalHit(use?.Modifiers, skill, now);
         }
         foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, critical, heavyBefore))
             yield return msg;
@@ -554,10 +575,9 @@ public sealed partial class InstanceSessionPoe2
                 yield return msg;
         if (!use.Modifiers.IsEmpty)
         {
-            double physicalShare = whole > 0 ? Math.Clamp(types.Physical / whole, 0, 1) : 0;
-            foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, physicalShare, mitigated: roll is not null)) yield return m;
+            foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, taken, mitigated: roll is not null)) yield return m;
         }
-        if (_monsterLife[i] > 0) foreach (var m in AttackAilments(use, set, i, types, beforeDefence, now)) yield return m;
+        if (_monsterLife[i] > 0) foreach (var m in AttackAilments(use, set, i, types, beforeDefence, now, before >= _monsters[i].Object.Life, physicalFactor)) yield return m;
     }
 
     // The projectiles' flight since the last tick (as the monsters' shots: FlightStep cells at a time, stopped by walls).

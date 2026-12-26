@@ -200,14 +200,30 @@ public sealed partial class InstanceSessionPoe2
             _recentSpells[spell.Id] = now;
         CancelAttack(now);
         _approach = null;
+        bool channelling = channel || cast.Is("Channel");
+        bool pulse = channelling && repeat;
+        if (channelling && !repeat) BeginSupportChannel(now);
+        var charges = pulse ? [] : ConsumeSkillCharges(cast, now);
+        if (!pulse && cast.Is("Travel")) _lastTravel = now;
+        if (cast.ResolvedSupports is { } paid)
+        {
+            double speed = ChargedSupportSpeed(paid, channelling);
+            if (!pulse && cast.Is("Attack") && cast.Gem is { } attack) speed *= AttackCycle(skillId, attack, paid, now);
+            if (speed != 1) cast = cast with { Seconds = cast.Seconds / speed };
+        }
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
+        if (pulse)
+        {
+            double channelMore = ChannelFactor(cast.ResolvedSupports, cast.Start - _channelSince);
+            if (channelMore != 1)
+                cast = cast with { DamageMore = cast.DamageMore * channelMore, DamageBeforeProjection = cast.DamageBeforeProjection * channelMore };
+        }
         byte[][] recovery = channel ? [] : StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
         if (!repeat || key != "CyclonePlayer") NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();
-        var charges = ConsumeSkillCharges(cast, now);   // wave 83: before the behaviour, which reads ConsumedCharges
         if (behaviour.Echo)
         {
             var at = cast.AimCell;
@@ -366,7 +382,7 @@ public sealed partial class InstanceSessionPoe2
     /// after-hit messages; the monster turns on the player. Nothing when it is already dead.
     /// </summary>
     internal List<byte[]> HitMonster(SkillCastPoe2 cast, int monster, int damage, double now, bool withAction = false,
-        ushort? flags = null, bool projectile = false, DamagePoe2? typedHit = null)
+        ushort? flags = null, bool projectile = false, DamagePoe2? typedHit = null, bool critical = false)
     {
         var sent = new List<byte[]>();
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
@@ -408,22 +424,23 @@ public sealed partial class InstanceSessionPoe2
         }
         if (typedHit is { Total: > 0 } parts)
             damage = TypedHitDamage(monster, damage, parts, now, mods, out taken);
-        bool heavyBefore = (mods is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 }) && MonsterHeavyStunned(monster, now);
+        bool heavyBefore = (mods is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 } or { Devastate: true }) && MonsterHeavyStunned(monster, now);
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now,
             mitigated: typedHit.HasValue, stunScale: mods?.HitStunMore ?? 1, buildOnly: mods?.BuildOnly > 0));
         if (before > _monsterLife[monster])
         {
             CommitImpale(monster, impale, now);
             if (!projectile && (cast.Is("Strike") || cast.Is("MeleeSingleTarget"))) BuildStrikeBonus(cast.SkillId, now);
+            if (critical) OnCriticalHit(mods, cast.SkillId, now);
         }
         if (mods is { LivingLimit: > 0 } && before > _monsterLife[monster] && taken.Lightning > 0)
             TriggerLivingBolt(monster, mods.LivingLimit, cast.Level, cast.Is("Attack") ? cast.Weapon : null, now);
-        sent.AddRange(HitDebuffs(monster, before, taken, mods, cast.SkillId, now, false, heavyBefore));
+        sent.AddRange(HitDebuffs(monster, before, taken, mods, cast.SkillId, now, critical, heavyBefore));
         if (taken.Total > 0 && _monsterLife[monster] > 0 && _monsters[monster].LevelStats?.Armour > 0)
             sent.AddRange(BreakMonsterArmour(monster, before - _monsterLife[monster], taken, BreakSource.For(cast), mods, now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
-        AfterSkillHit(cast, monster, before, now, sent);
+        AfterSkillHit(cast, monster, before, now, sent, taken);
         return sent;
     }
 
@@ -477,7 +494,7 @@ public sealed partial class InstanceSessionPoe2
     // cooldown (Hourglass's added cooldown, cooldown recovery: SkillCooldownPoe2.Of since wave 83).
     partial void ApplySupportModifiers(ref SkillCastPoe2 cast);
     partial void BeforeSkillHit(SkillCastPoe2 cast, int monster, ref int damage, bool typed, double now);
-    partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int before, double now, List<byte[]> sent);
+    partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int before, double now, List<byte[]> sent, DamagePoe2 taken);
 
     /// <summary>Damage without a hit (damage over time, a degen): 0x1cf only, and the death at 0.</summary>
     internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now) =>
