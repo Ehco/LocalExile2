@@ -220,14 +220,32 @@ public sealed class Poe2Gems
 
     /// <summary>A support gem socketed in the skill gem of a slot, as the same list keeps it (wave 46): the top bit set,
     /// the BaseItemTypes row in the low 16 bits, the socket in bits 16–19, the gem level in bits 20–23, the skill slot in
-    /// bits 24–30. Skill gem entries never have the top bit (<see cref="Encode"/>).</summary>
-    public static int EncodeSupport(int row, int level, int slot, int socket) =>
-        (row & 0xffff) | (socket & 0xf) << 16 | (level & 0xf) << 20 | (slot & 0x7f) << 24 | int.MinValue;
+    /// bits 24–30. For levels 16–127, slots 48–62 tag the extension; the upper three socket bits hold the
+    /// high level bits. Skill gem entries never have the top bit (<see cref="Encode"/>).</summary>
+    public static int EncodeSupport(int row, int level, int slot, int socket)
+    {
+        // Older readers skip these sockets. Save a level-15 fallback alongside the extension
+        // so a downgrade still finds the same support in the same socket.
+        if (level > 15)
+        {
+            if (level > 127) throw new ArgumentOutOfRangeException(nameof(level));
+            if ((uint)slot >= 15) throw new ArgumentOutOfRangeException(nameof(slot));
+            if ((uint)socket >= 2) throw new ArgumentOutOfRangeException(nameof(socket));
+            slot |= 0x30;
+            socket |= (level >> 4) << 1;
+        }
+        return (row & 0xffff) | (socket & 0xf) << 16 | (level & 0xf) << 20 | (slot & 0x7f) << 24 | int.MinValue;
+    }
 
     public static bool IsSupport(int value) => value < 0;
 
-    public static (int Row, int Level, int Slot, int Socket) DecodeSupport(int value) =>
-        (value & 0xffff, (value >> 20) & 0xf, (value >> 24) & 0x7f, (value >> 16) & 0xf);
+    public static (int Row, int Level, int Slot, int Socket) DecodeSupport(int value)
+    {
+        int slot = (value >> 24) & 0x7f, socket = (value >> 16) & 0xf, level = (value >> 20) & 0xf;
+        if (value < 0 && slot is >= 0x30 and < 0x3f && socket >= 2)
+            return (value & 0xffff, level | ((socket >> 1) << 4), slot & 15, socket & 1);
+        return (value & 0xffff, level, slot, socket);
+    }
 
     /// <summary>The tables of <paramref name="path"/>, or <see cref="Empty"/> without the file. The support data of
     /// supports.json beside it (<see cref="Poe2Supports"/>, wave 46 follow-up) joins each gem when that file is there.</summary>

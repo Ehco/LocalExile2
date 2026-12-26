@@ -332,7 +332,7 @@ public static class InstanceGemsPoe2
     }
 
     /// <summary>The saved supports by skill slot, then socket: support gems of the table only, sockets below <see
-    /// cref="SupportSocketCount"/>, the first of a socket kept.</summary>
+    /// cref="SupportSocketCount"/>, the first of a socket kept except for a matching level extension.</summary>
     public static Dictionary<int, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>> SavedSupports(Poe2Gems table, IEnumerable<int> gems)
     {
         var bySlot = new Dictionary<int, SortedDictionary<int, (Poe2Gems.Gem Gem, int Level)>>();
@@ -340,7 +340,11 @@ public static class InstanceGemsPoe2
         {
             if (table.FindRow(row) is not { Kind: Poe2Gems.SupportKind } gem || socket >= SupportSocketCount) continue;
             var sockets = bySlot.TryGetValue(slot, out var found) ? found : bySlot[slot] = [];
-            sockets.TryAdd(socket, (gem, Math.Max(1, level)));
+            // Account saves sort the integers. A level extension can follow its fallback.
+            // Only replace that same row, never another gem in an occupied socket.
+            if (!sockets.TryAdd(socket, (gem, Math.Max(1, level))) && level > 15
+                && sockets[socket].Level == 15 && sockets[socket].Gem.Row == row)
+                sockets[socket] = (gem, level);
         }
         return bySlot;
     }
