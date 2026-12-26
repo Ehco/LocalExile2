@@ -350,6 +350,16 @@ cell. Switching to direction input keeps the position reached during the click.
 The existing direction controls remain available. The packed slot value uses 0xff2909
 for Move so its wire id 0x20002909 fits the existing 24-bit skill field.
 
+## Saving high support levels
+
+A support at level 1 through 15 retains the old integer encoding. Levels 16 through 127 use a tagged
+entry (slot field 48 through 62, socket field at least 2) alongside a level-15 fallback for the
+same row and socket. The current reader accepts either order after the account store sorts the list.
+
+**Downgrade limit.** An older server sees the gem at level 15. Rewriting the loadout there can
+discard its higher level. This cannot recover values already truncated by an old save. Test on
+disposable characters. See `SupportLevelPoe2Tests` for the masks, duplicate rules and reload checks.
+
 ## A held stack across a reconnect
 
 Checked live on 2026-12-24: the Steam client, build 27491293, against `main` at `d48fa20f`, a disposable character whose

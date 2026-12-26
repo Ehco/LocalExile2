@@ -28,8 +28,14 @@ public sealed partial class InstanceSessionPoe2
     [
         .. _gems.Select(g => Poe2Gems.Encode(g.Value.Gem.Row, g.Value.Level, g.Key)),
         .. _supports.Where(s => _gems.ContainsKey(s.Key))
-            .SelectMany(s => s.Value.Select(x => Poe2Gems.EncodeSupport(x.Value.Gem.Row, x.Value.Level, s.Key, x.Key))),
+            .SelectMany(s => s.Value.SelectMany(x => SavedSocket(x.Value.Gem.Row, x.Value.Level, s.Key, x.Key))),
     ];
+
+    private static IEnumerable<int> SavedSocket(int row, int level, int slot, int socket)
+    {
+        yield return Poe2Gems.EncodeSupport(row, level, slot, socket);
+        if (level > 15) yield return Poe2Gems.EncodeSupport(row, 15, slot, socket);
+    }
 
     // The saved gems take their slots and become items (0xde on entering, after the starting weapon), with their saved
     // supports in their sockets. Outside campaign mode the gateway can seed an empty loadout
