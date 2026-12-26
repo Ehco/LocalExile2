@@ -123,8 +123,8 @@ public sealed partial class InstanceSessionPoe2
         if (!kit.BarelyMoves && toPlayer < keep && now >= k.KiteAt && KiteCell(i, at, player) is { } away)
         {
             k.KiteAt = now + Poe2MonsterSkills.KiteEverySeconds;
-            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(away, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
+            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
+            if (!Pinned(i, now) && s.Walk.Go(away, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
         if (toPlayer > kit.RangeCells || !clear)
@@ -137,8 +137,8 @@ public sealed partial class InstanceSessionPoe2
                 double share = toPlayer <= 0 ? 0 : Math.Max(0, (toPlayer - stopAt) / toPlayer);
                 target = ((int)Math.Round(at.X + (player.X - at.X) * share), (int)Math.Round(at.Y + (player.Y - at.Y) * share));
             }
-            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
+            s.Walk.Speed = Math.Max(1, _monsters[i].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
+            if (!Pinned(i, now) && s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) sent.Add(SendWalk(MonsterId(i), s.Walk, order, now));
             return (true, sent);
         }
         if (s.Walk.Stop(now) is { } hold) sent.Add(SendWalk(MonsterId(i), s.Walk, hold, now));
@@ -166,7 +166,7 @@ public sealed partial class InstanceSessionPoe2
         double bestD = double.PositiveInfinity;
         for (int j = 0; j < _monsters.Count; j++)
         {
-            if (_monsterLife[j] > 0 || _usedCorpses.Contains(j) || _dormant.Length > j && _dormant[j]) continue;
+            if (!UsableMonsterCorpse(j) || _dormant.Length > j && _dormant[j]) continue;
             var c = MonsterCell(j, 0);
             double dt = Distance(c, target);
             if (dt > DetonateNearTargetCells || Distance(c, from) > maxCells || dt >= bestD) continue;

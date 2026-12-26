@@ -99,6 +99,17 @@ public sealed class DirectionWalk
 
     private (int X, int Y) Here => ((int)Math.Floor(_x), (int)Math.Floor(_y));
 
+    // Measure real steps only. A skill may ask before the action queue has applied its walk hold.
+    // Advancing the live walk here would move a player who is still locked in an action.
+    private double _travelled;
+    internal double DistanceAt(double now)
+    {
+        if (!Walking || now <= Math.Max(_since, _pausedUntil)) return _travelled;
+        var preview = (DirectionWalk)MemberwiseClone();
+        preview.Advance(now);
+        return preview._travelled;
+    }
+
     private void Advance(double now)
     {
         double elapsed = now - Math.Max(_since, _pausedUntil);
@@ -116,6 +127,7 @@ public sealed class DirectionWalk
     {
         if (_walkable is null)
         {
+            _travelled += distance;
             (_x, _y) = (_x + _dx * distance, _y + _dy * distance);
             return;
         }
@@ -130,6 +142,7 @@ public sealed class DirectionWalk
                 if (double.IsFinite(_remaining)) _remaining = 0;
                 return;
             }
+            _travelled += step;
         }
     }
 

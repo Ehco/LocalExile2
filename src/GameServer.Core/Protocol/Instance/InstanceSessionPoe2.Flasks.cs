@@ -58,11 +58,48 @@ public sealed partial class InstanceSessionPoe2
     {
         sent = [];
         if (cost <= 0) return true;
-        if (_playerMana < cost) return false;
-        _playerMana -= cost;
-        measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + cost,
-            after = _playerMana, maximum = _maximumMana, cost }, skillId);
-        sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        var mods = _supports.Count > 0 ? GemModifiers(skillId) : null;
+        var (mana, life) = mods?.Payment(cost) ?? (cost, 0);
+        if (mana > 0 && mods?.FreeManaWhenSurrounded == true
+            && Surrounded(Walk.Cell(observationTime), CombatStatsLocked(observationTime), observationTime)) mana = 0;
+        // Derange adds a cost based on the mana still due, after cost transfers and waivers.
+        int shield = (int)Math.Round(mana * (Math.Max(0, mods?.AdditionalShieldCost ?? 0) / 100.0), MidpointRounding.AwayFromZero);
+        if (mana > 0 && GemOf(skillId) is { } g && g.Gem.Is("Spell") && Mystic(observationTime))
+        {
+            shield += mana;
+            mana = 0;
+        }
+        if (_playerMana < mana || _playerEnergyShield < shield || (life > 0 && _playerLife <= life)) return false;
+        if (shield > 0)
+        {
+            _playerEnergyShield -= shield;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "es", cause = "cost", before = _playerEnergyShield + shield,
+                after = _playerEnergyShield, maximum = _maximumEnergyShield, cost = shield }, skillId);
+            sent = [InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool)];
+        }
+        if (mana > 0)
+        {
+            _playerMana -= mana;
+            if (mods is { ArcaneMs: > 0, ArcaneThreshold: > 0 })
+            {
+                _surgePaid += mana;
+                if (100L * _surgePaid >= (long)_maximumMana * mods.ArcaneThreshold)
+                {
+                    _surgePaid = 0;
+                    _surgeUntil = observationTime + mods.ArcaneMs / 1000d;
+                }
+            }
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "mana", cause = "cost", before = _playerMana + mana,
+                after = _playerMana, maximum = _maximumMana, cost = mana }, skillId);
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool)];
+        }
+        if (life > 0)
+        {
+            _playerLife -= life;
+            measure?.Emit("pool", observationTime, PlayerId, PlayerId, new { pool = "life", cause = "cost", before = _playerLife + life,
+                after = _playerLife, maximum = _maximumLife, cost = life }, skillId);
+            sent = [.. sent, InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife)];
+        }
         return true;
     }
 

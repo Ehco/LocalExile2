@@ -36,7 +36,7 @@ public sealed partial class InstanceSessionPoe2
         if (!_daemons.Contains(k) || _dormant[k] || _monsterLife[k] <= 0) yield break;
         var s = _monsterStates[k];
         s.Walk.Speed = Math.Max(1, _monsters[k].Variety?.MovementSpeed ?? 1) * MonsterSpeedScale;
-        if (s.Walk.Go(to, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(k), s.Walk, order, now);
+        if (!Pinned(k, now) && s.Walk.Go(to, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(k), s.Walk, order, now);
     }
 
     // The k-th daemon's move is over: removed (0x2fa) and kept back dormant for the next use.

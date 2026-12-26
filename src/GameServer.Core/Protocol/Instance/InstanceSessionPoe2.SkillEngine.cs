@@ -27,6 +27,9 @@ public sealed partial class InstanceSessionPoe2
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
+        registry.Add("WitherPlayer", new SkillBehaviourPoe2((s, cast) => s.WitherChannel(cast))
+            { WhileMoving = true, Release = (s, cast) => s.EndWither(cast) });
+        registry.Add("BarragePlayer", new SkillBehaviourPoe2((s, cast) => s.ReadyBarrage(cast)) { Held = false });
         return registry;
     }
 
@@ -132,17 +135,20 @@ public sealed partial class InstanceSessionPoe2
     {
         var gem = GemOf(skill.Id);
         var supports = gem is { } g ? SupportsOf(g.Slot) : [];
-        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports) : null;   // K4: compatible supports, speed
+        if (gem is { } sourceGem && supports.Count > 0)
+            supports = SupportsPoe2.Compatible(sourceGem.Gem, supports);
+        int effectiveLevel = gem?.Level ?? 1;
+        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, out effectiveLevel, Surging(now) ? 15 : 0) : null;   // K4: compatible supports, speed
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
         var weapon = AttackPoe2.Of(skill);
-        var cast = new SkillCastPoe2(skill.Id, key, skill, gem?.Gem, gem?.Level ?? 1, gem?.Gem.Effect, combat, supports, weapon,
+        var cast = new SkillCastPoe2(skill.Id, key, skill, gem?.Gem, effectiveLevel, gem?.Gem.Effect, combat, supports, weapon,
             flags, target, monster, from, aim, now, origin is null ? Math.Max(now, _attackFreeAt) : now, 0, repeat);
         cast = cast with { Seconds = behaviour?.Seconds?.Invoke(cast) ?? ActionSeconds(cast.Effect, cast.Combat, cast.Weapon) };
         foreach (var (support, level) in supports)
             if (SupportBehaviourOf(support.Effect.Id)?.Cast is { } change) cast = change(cast, support, level);
-        if (supports.Count > 0) ApplySupportModifiers(ref cast);
+        if (supports.Count > 0 || HasInfusion(now) || Mystic(now)) ApplySupportModifiers(ref cast);
         return cast;
     }
 
@@ -160,6 +166,8 @@ public sealed partial class InstanceSessionPoe2
             _held = null;
             return ReleaseRegistered(now);
         }
+        if (key == "BarragePlayer" && (now < _barrageLocked || GemOf(skillId) is not { } barrage ||
+            !AttacksPoe2.WeaponAllows(barrage.Gem, AttackPoe2.WieldableOf(skill)))) return [];
         var cast = CastOf(skill, key, flags, target, aim, now, repeat, behaviour);
         // A channelled spell (Incinerate, Flameblast) checks its cooldown on the first use only and starts it when the
         // button is let go (SpellChannelEnd): checked on every held repeat, Flameblast's 10 s cooldown stopped its stages
@@ -167,7 +175,7 @@ public sealed partial class InstanceSessionPoe2
         using var source = measure?.Enter(measure.Emit("cast_attempt", now, PlayerId, target,
             new { key, gem_level = cast.Gem is null ? (int?)null : cast.Level, supports = cast.Supports.Select(s => new { id = s.Gem.Effect.Id, s.Level }).ToArray(),
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
-        bool channel = Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
+        bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
@@ -177,7 +185,7 @@ public sealed partial class InstanceSessionPoe2
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
-        if (!channel) StartCooldown(cast);
+        byte[][] recovery = channel ? [] : StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
         if (!repeat || key != "CyclonePlayer") NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
@@ -192,8 +200,15 @@ public sealed partial class InstanceSessionPoe2
                 cast.Monster is not null ? target : null));
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
         }
+        if (!(channel && repeat) && cast.ResolvedSupports is { } resolved)
+            ResolveRage(resolved, cast.Is("Attack"), now);
+        if (!(channel && repeat) && cast.ResolvedSupports is { PaidUseEffect: true } support)
+            sent.AddRange(PaidSupportEffects(support, cast.From, now));
+        if (!(channel && repeat) && cast.ResolvedSupports?.Reprieve == true)
+            sent.AddRange(Reprieve(skillId, now));
         sent.AddRange(behaviour.Use(this, cast));
         sent.AddRange(spent);
+        sent.AddRange(recovery);
         sent.AddRange(charges);
         return sent;
     }
@@ -335,7 +350,7 @@ public sealed partial class InstanceSessionPoe2
     /// after-hit messages; the monster turns on the player. Nothing when it is already dead.
     /// </summary>
     internal List<byte[]> HitMonster(SkillCastPoe2 cast, int monster, int damage, double now, bool withAction = false,
-        ushort? flags = null, bool projectile = false)
+        ushort? flags = null, bool projectile = false, DamagePoe2? typedHit = null)
     {
         var sent = new List<byte[]>();
         if (monster < 0 || monster >= _monsters.Count || _monsterLife[monster] <= 0) return sent;
@@ -346,7 +361,7 @@ public sealed partial class InstanceSessionPoe2
         int supported = damage;
         damage = PassiveDamage(cast, damage);   // wave 101, Game_POE2_PASSIVE_DAMAGE
         int afterPassives = damage;
-        BeforeSkillHit(cast, monster, ref damage);
+        BeforeSkillHit(cast, monster, ref damage, typedHit.HasValue, now);
         measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
@@ -357,10 +372,38 @@ public sealed partial class InstanceSessionPoe2
             ? PlayerProjectileHit(cast.SkillId, MonsterId(monster), flags ?? HitFlags(cast), angle, now)
             : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(monster), flags ?? HitFlags(cast), angle, withAction ? (ushort)0xffff : null),
             monster, now));
-        sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now));
+        var mods = cast.Supports.Count == 0 ? null : ModifiersOf(cast);
+        int before = _monsterLife[monster];
+        var taken = default(DamagePoe2);
+        ImpaleHit impale = default;
+        if (damage > 0 && cast.Is("Attack") && (mods?.ImpaleCount > 0 || _impales.ContainsKey(monster)))
+        {
+            var hit = typedHit ?? DamagePoe2.Of(MainType(cast), damage);
+            if (hit.Total > 0)
+            {
+                double factor = damage / hit.Total;
+                impale = PlanImpale(monster, mods, hit.Physical * factor, now);
+                if (impale.Bonus > 0)
+                {
+                    typedHit = DamagePoe2.From(t => hit[t] * factor + (t == DamageType.Physical ? impale.Bonus : 0));
+                    damage = WholeHit(typedHit.Value.Total);
+                }
+            }
+        }
+        if (typedHit is { Total: > 0 } parts)
+            damage = TypedHitDamage(monster, damage, parts, now, mods, out taken);
+        bool heavyBefore = (mods is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 }) && MonsterHeavyStunned(monster, now);
+        sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now,
+            mitigated: typedHit.HasValue, stunScale: mods?.HitStunMore ?? 1, buildOnly: mods?.BuildOnly > 0));
+        if (before > _monsterLife[monster]) CommitImpale(monster, impale, now);
+        if (mods is { LivingLimit: > 0 } && before > _monsterLife[monster] && taken.Lightning > 0)
+            TriggerLivingBolt(monster, mods.LivingLimit, cast.Level, cast.Is("Attack") ? cast.Weapon : null, now);
+        sent.AddRange(HitDebuffs(monster, before, taken, mods, cast.SkillId, now, false, heavyBefore));
+        if (taken.Total > 0 && _monsterLife[monster] > 0 && _monsters[monster].LevelStats?.Armour > 0)
+            sent.AddRange(BreakMonsterArmour(monster, before - _monsterLife[monster], taken, BreakSource.For(cast), mods, now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
-        AfterSkillHit(cast, monster, damage, now, sent);
+        AfterSkillHit(cast, monster, before, now, sent);
         return sent;
     }
 
@@ -413,8 +456,8 @@ public sealed partial class InstanceSessionPoe2
     // damage before it lands (conditional more, culling), what follows a hit (leech, life on cull), and a use's
     // cooldown (Hourglass's added cooldown, cooldown recovery: SkillCooldownPoe2.Of since wave 83).
     partial void ApplySupportModifiers(ref SkillCastPoe2 cast);
-    partial void BeforeSkillHit(SkillCastPoe2 cast, int monster, ref int damage);
-    partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int damage, double now, List<byte[]> sent);
+    partial void BeforeSkillHit(SkillCastPoe2 cast, int monster, ref int damage, bool typed, double now);
+    partial void AfterSkillHit(SkillCastPoe2 cast, int monster, int before, double now, List<byte[]> sent);
 
     /// <summary>Damage without a hit (damage over time, a degen): 0x1cf only, and the death at 0.</summary>
     internal IEnumerable<byte[]> DamageMonsterQuietly(int monster, int damage, double now) =>

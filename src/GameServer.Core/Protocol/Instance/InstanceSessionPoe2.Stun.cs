@@ -102,11 +102,11 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
-    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
+    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale = 1, bool buildOnly = false)
     {
         if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
-        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true);
+        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale;
         var poise = PoiseOf(i);
         double threshold = MonsterStunThreshold(i);
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's base threshold (the client
@@ -114,7 +114,7 @@ public sealed partial class InstanceSessionPoe2
         if (!poise.HeavyStunned(now)) StampBuildup(i, HitBuildupPoe2.HeavyStun, stunDamage / MonsterBarThreshold(i), now);
         var outcome = poise.Hit(stunDamage, threshold, _monsters[i].Object.Rarity, stunPercent, StunRandom.NextDouble, now,
             canLightStun: !_bosses.ContainsKey(i) && _monsters[i].Object.Rarity != MonsterRarity.Unique,
-            buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1);
+            buildupScale: StunBar ? Poe2AilmentConstants.HeavyStunDamageScale : 1, buildOnly: buildOnly);
         if (outcome == StunPoe2.Outcome.None) yield break;
         // Unlike a regular swing, a scripted charge has its contact queued in the boss scheduler.
         if (outcome == StunPoe2.Outcome.Heavy && _bosses.TryGetValue(i, out var boss) && boss.Current?.Move.ChargeLine == true)

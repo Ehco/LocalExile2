@@ -56,6 +56,7 @@ public sealed partial class InstanceSessionPoe2
         public uint Id;
         public required Poe2Monster Monster;
         public required MonsterWalk Walk;
+        public TotemState? Device;
         public double Expires, FreeAt, NextDecision;
         public double? Hit;
         public int HitTarget = -1, Target = -1, Life;
@@ -151,6 +152,12 @@ public sealed partial class InstanceSessionPoe2
                 foreach (var msg in Unsummon(k--, now)) yield return msg;
                 continue;
             }
+            if (m.Device is { } totem)
+            {
+                if (now >= m.FreeAt)
+                    foreach (var msg in TotemPulse(m, totem, now)) yield return msg;
+                continue;
+            }
             if (m.Monster.Attack is not { } attack) continue;
             var at = MinionCell(m, now);
             if (m.Hit is double hitAt && now >= hitAt)
@@ -193,7 +200,7 @@ public sealed partial class InstanceSessionPoe2
     // target it follows the player.
     private IEnumerable<byte[]> DecideMinion(Minion m, (int X, int Y) player, double now, int prefer = -1)
     {
-        if (m.Monster.Attack is not { } attack) yield break;
+        if (m.Device is not null || m.Monster.Attack is not { } attack) yield break;
         m.NextDecision = now + MinionDecisionSeconds;
         var at = MinionCell(m, now);
         // A Skeletal Cleric tends the minions (InstanceSessionPoe2.MinionSkills.cs) and never engages.
@@ -281,7 +288,7 @@ public sealed partial class InstanceSessionPoe2
             double d = Distance(at, goal), share = d <= stopAt ? 0 : (d - stopAt) / d;
             next = ((int)Math.Round(at.X + (goal.X - at.X) * share), (int)Math.Round(at.Y + (goal.Y - at.Y) * share));
         }
-        m.Walk.Speed = Math.Max(1, m.Monster.Variety?.MovementSpeed ?? 30) * MonsterSpeedScale;
+        m.Walk.Speed = Math.Max(1, m.Monster.Variety?.MovementSpeed ?? 30) * MonsterSpeedScale * (1 + .02 * PuppetStacks(now));
         if (m.Walk.Go(next, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(m.Id, m.Walk, order, now);
     }
 
@@ -357,7 +364,7 @@ public sealed partial class InstanceSessionPoe2
         var (from, aim, type) = (raise.From, raise.Aim, raise.Type);
         double aimLength = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
         var corpses = Enumerable.Range(0, _monsters.Count)
-            .Where(i => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i))
+            .Where(UsableMonsterCorpse)
             .Select(i => (Index: i, Id: MonsterId(i), Cell: MonsterCell(i, now)))
             .Concat(_minionCorpses.Select(c => (Index: -1, c.Id, c.Cell)))
             .Where(c => InCone(from, aim, aimLength, c.Cell))
@@ -430,7 +437,12 @@ public sealed partial class InstanceSessionPoe2
         var m = _minions[k];
         _minions.RemoveAt(k);
         yield return InstanceCombatPoe2.LifeUpdate(m.Id, 0);
-        // A persistent minion comes back after its resummon time (InstanceSessionPoe2.MinionSkills.cs).
+        // A construct is removed outright, never a corpse or a resummon candidate.
+        if (m.Device is not null)
+        {
+            yield return RemoveWorldObject(m.Id);
+            yield break;
+        }
         MinionDied(m, now);
         _minionCorpses.Add((m.Id, MinionCell(m, now)));
         while (_minionCorpses.Count > MinionCorpseLimit)

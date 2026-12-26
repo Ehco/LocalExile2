@@ -41,15 +41,17 @@ public sealed partial class InstanceSessionPoe2
     ];
 
     // The curse or mark a use casts: a pending area curse (after its delay), or a mark on one monster at once.
-    private IEnumerable<byte[]> Curse(string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, (int X, int Y) at, uint? target, double now)
+    private IEnumerable<byte[]> Curse(string effectId, Poe2SkillKinds.Info info, Poe2Gems.Combat c, (int X, int Y) at, uint? target, double now, SkillModifiers? mods)
     {
         var resist = new Dictionary<Poe2SkillKinds.Element, int>();
         foreach (var (stat, element) in ResistStats)
             if (c.Stat(stat) is int v and not 0) resist[element] = resist.GetValueOrDefault(element) + v;
         double seconds = c.Stat("base_skill_effect_duration", 6000) / 1000.0;
+        double speedChange = c.Stat("base_skill_debuff_action_speed_+%_final_to_inflict") / 100.0;
+        if (speedChange < 0) speedChange *= mods?.SlowMultiplier ?? 1;
         var debuff = new Debuff(effectId, info.Kind, info.Buff, now + seconds,
             1 + c.Stat("base_skill_buff_damage_+%_final_to_apply") / 100.0,
-            1 + c.Stat("base_skill_debuff_action_speed_+%_final_to_inflict") / 100.0, resist);
+            1 + speedChange, resist);
         if (info.Kind == Poe2SkillKinds.Kind.Curse)
         {
             double delay = c.Stat("curse_delay_duration_ms", 0) / 1000.0;
@@ -129,14 +131,14 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>The i-th monster's action speed now (Temporal Chains: 0.6): its walk speed and attack times.</summary>
     public double MonsterActionSpeed(int i, double now) => Math.Max(0.1, DebuffsOn(i, now)
-        .Aggregate(1.0, (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))) * AuraSpeedMore(i));
+        .Aggregate(1.0, (a, d) => a * Scaled(d.ActionSpeedMore, MonsterCurseShare(i) * MonsterSlowShare(i))) * AuraSpeedMore(i) * ReprieveSpeed(i, now));
 
     /// <summary>What a hit of these elements on the i-th monster is multiplied by: 1 + the largest resistance its curses
     /// take off one of the hit's elements (Flammability −23 %: a fire hit × 1.23).</summary>
     public double MonsterTakenMore(int i, Poe2SkillKinds.Element elements, double now)
     {
         // Wave 104 (Game_POE2_COMBAT_RULES): the lowering added to each type's resistance, the player's penetration.
-        if (CombatRules) return RulesTakenMore(i, elements, now, byPlayer: _hitBy is null);
+        if (CombatRules || Exposed(i, elements, now)) return RulesTakenMore(i, elements, now, byPlayer: _hitBy is null);
         int lowered = 0;
         foreach (var d in DebuffsOn(i, now))
             foreach (var (element, value) in d.Resist)
@@ -148,7 +150,7 @@ public sealed partial class InstanceSessionPoe2
     // A monster's attack with its curses' damage applied (Enfeeble), for its hit on the player.
     private Poe2Monsters.Attack Weakened(int i, Poe2Monsters.Attack attack, double now)
     {
-        double more = MonsterDamageMore(i, now);
+        double more = MonsterDamageMore(i, now) * (_intimidate.GetValueOrDefault(i) > now ? .9 : 1);
         if (more == 1) return attack;
         int min = Math.Max(1, (int)Math.Round(attack.MinimumDamage * more, MidpointRounding.AwayFromZero));
         return attack with { MinimumDamage = min, MaximumDamage = Math.Max(min, (int)Math.Round(attack.MaximumDamage * more, MidpointRounding.AwayFromZero)) };

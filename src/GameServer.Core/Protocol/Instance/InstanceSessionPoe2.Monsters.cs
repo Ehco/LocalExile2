@@ -337,8 +337,8 @@ public sealed partial class InstanceSessionPoe2
                 target = ((int)Math.Round(at.X + (goal.X - at.X) * share), (int)Math.Round(at.Y + (goal.Y - at.Y) * share));
             }
             // Chill (K1) and Temporal Chains (K3) both slow the walk.
-            s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * (1 - MonsterChillSlow(i, now)) * MonsterActionSpeed(i, now);
-            if (s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
+            s.Walk.Speed = Math.Max(1, variety.MovementSpeed) * MonsterSpeedScale * WalkSlowFactor(i, now) * MonsterActionSpeed(i, now);
+            if (!Pinned(i, now) && s.Walk.Go(target, now, MonsterCorrectionSeconds) is { } order) yield return SendWalk(MonsterId(i), s.Walk, order, now);
         }
         foreach (var m in AggroStepTick()) yield return m;
     }
@@ -694,6 +694,7 @@ public sealed partial class InstanceSessionPoe2
             measure.Emit("defences", now, actor, PlayerId, new { armour = PlayerArmour(now), evasion = PlayerEvasion(now),
                 block = PlayerBlockChance(now), resistances = Enum.GetValues<Poe2DamageType>().ToDictionary(t => t.ToString(), t => PlayerResistanceLocked(t, now)),
                 player_buffs = BuffsOn(PlayerId), stats = new Dictionary<string, int>(CombatStatsLocked(now)) });
+        if (damage > 0) _rage.Damaged(now);
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
@@ -710,6 +711,7 @@ public sealed partial class InstanceSessionPoe2
         }
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
+        if (_playerLife == 0) _rage.Clear();
         measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0)

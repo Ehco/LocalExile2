@@ -64,7 +64,9 @@ public readonly record struct SkillCooldownPoe2(int BaseMs, int Uses, int Recove
         if (baseMs <= 0) return None;
         baseMs = Math.Max(0, baseMs + Stat(AddedMs));
         if (baseMs <= 0) return None;
-        int uses = Math.Max(1, (combat?.Uses ?? 0) + Stat(AddedUses));
+        int extra = supports.SkillTypes.Contains("Instant") ? 0 : supports.AdditionalUsesIfNotInstant;
+        int uses = Math.Max(1, (combat?.Uses ?? 0) + Stat(AddedUses) + extra);
+        if (supports.DoubleCooldownUses) uses *= 2;
         double rate = Math.Max(0, 1 + (supports.CooldownRecoveryIncrease + playerRecoveryPercent) / 100.0) * supports.CooldownRecoveryMore;
         // The client's percentage is an integer (EDX in 0x141e98600 → 0x141e9c070); bounded so 100 + it cannot overflow.
         int percent = (int)Math.Clamp(Math.Round((rate - 1) * 100, MidpointRounding.AwayFromZero), -100, 1_000_000);

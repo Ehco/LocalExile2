@@ -109,13 +109,20 @@ public static class InstanceGemsPoe2
     /// attack duration stays the weapon's. Unchanged without supports.
     /// </summary>
     public static IReadOnlyList<(uint Key, int Value)>? SupportedStats(IReadOnlyList<(uint Key, int Value)>? stats, SkillModifiers m)
+        => SupportedStats(stats, m, out _);
+
+    private static IReadOnlyList<(uint Key, int Value)>? SupportedStats(IReadOnlyList<(uint Key, int Value)>? stats,
+        SkillModifiers m, out RawHand? raw)
     {
+        raw = null;
         if (stats is null || m.IsEmpty) return stats;
         var d = stats.ToDictionary(s => s.Key, s => s.Value);
         if (!d.ContainsKey(Poe2StartingSkills.MainHandMinimumPhysicalDamage)
             || !d.ContainsKey(Poe2StartingSkills.MainHandMaximumPhysicalDamage)) return stats;
-        var low = m.Apply(DamagePoe2.From(t => d.GetValueOrDefault(DamageKeys[t].Min)));
-        var high = m.Apply(DamagePoe2.From(t => d.GetValueOrDefault(DamageKeys[t].Max)));
+        raw = new(DamagePoe2.From(t => d.GetValueOrDefault(DamageKeys[t].Min)),
+            DamagePoe2.From(t => d.GetValueOrDefault(DamageKeys[t].Max)));
+        var low = m.Apply(raw.Minimum);
+        var high = m.Apply(raw.Maximum);
         var set = new Dictionary<uint, int>();
         int totalMin = 0, totalMax = 0;
         foreach (var t in DamagePoe2.Types)
@@ -195,6 +202,21 @@ public static class InstanceGemsPoe2
     /// cref="Poe2StartingSkills.WeaponSetOneSource"/> with a weapon in hand, 0 unarmed).</summary>
     public sealed record Hand(IReadOnlyList<(uint Key, int Value)>? Stats, byte Source);
 
+    internal sealed record RawHand(DamagePoe2 Minimum, DamagePoe2 Maximum)
+    {
+        // Use the same percentile as the single weapon roll for each component.
+        public DamagePoe2 Split(int roll, int min, int max, double damage)
+        {
+            double p = max > min ? Math.Clamp((roll - min) / (double)(max - min), 0, 1) : 0.5;
+            double total = Minimum.Total + p * (Maximum.Total - Minimum.Total);
+            if (total <= 0) return default;
+            double scale = damage / total;
+            double Part(double a, double b) => (a + p * (b - a)) * scale;
+            return new(Part(Minimum.Physical, Maximum.Physical), Part(Minimum.Fire, Maximum.Fire),
+                Part(Minimum.Cold, Maximum.Cold), Part(Minimum.Lightning, Maximum.Lightning), Part(Minimum.Chaos, Maximum.Chaos));
+        }
+    }
+
     /// <summary>
     /// The Actor skill of a gem at a level in a slot, or null for a gem without rows. It carries the main hand's values
     /// and source byte as the weapon's own attack does (wave 26 follow-up): with source 0 the client judged Rolling
@@ -214,34 +236,47 @@ public static class InstanceGemsPoe2
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
         IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
     {
-        if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
         var modifiers = SupportsPoe2.Modifiers(gem, compatible);
+        level = SupportedLevel(gem, level, modifiers);
+        if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var refs = compatible.Select(s => s.Gem.At(s.Level)).Where(r => r is { StatSetRows.Count: > 0 })
             .Select(r => new SkillSupportPoe2(r!.EffectsPerLevelRow, r.StatSetRows)).ToList();
-        int mana = Supported(rows.Combat, modifiers)?.Mana ?? 0;
-        var handStats = SupportedStats(hand?.Stats, modifiers);
+        var supported = Supported(rows.Combat, modifiers);
+        var ownStats = SkillCooldownPoe2.SkillStats(gem, level);
+        var (mana, life) = modifiers.Payment(supported?.Mana ?? 0);
+        var handStats = SupportedStats(hand?.Stats, modifiers, out var rawHand);
         IReadOnlyList<(uint Key, int Value)>? stats = mana > 0
             ? [.. (handStats ?? []).Where(s => s.Key != ManaCostStat && s.Key != BaseManaCostStat), (BaseManaCostStat, rows.Combat?.Mana ?? 0), (ManaCostStat, mana)]
             : handStats;
-        var cooldown = CooldownsOnSkillBar
-            ? SkillCooldownPoe2.Of(rows.Combat, modifiers, playerRecoveryPercent, SkillCooldownPoe2.SkillStats(gem, level))
-            : SkillCooldownPoe2.None;
+        if (life > 0 && Poe2Build.Is100)
+        {
+            // The two Stats rows for life costs in the 1.0 family, using the same build map as mana.
+            uint baseLifeCost = Poe2Build.Stat(0x3247u), lifeCost = Poe2Build.Stat(0x324au);
+            stats = [.. (stats ?? []).Where(s => s.Key != baseLifeCost && s.Key != lifeCost),
+                (baseLifeCost, modifiers.Payment(rows.Combat?.Mana ?? 0).Life), (lifeCost, life)];
+        }
+        var resolvedCooldown = SkillCooldownPoe2.Of(rows.Combat, modifiers, playerRecoveryPercent, ownStats);
+        var cooldown = CooldownsOnSkillBar ? resolvedCooldown : SkillCooldownPoe2.None;
         if (cooldown.HasCooldown)
             stats = [.. (stats ?? []).Where(s => s.Key != SkillCooldownPoe2.BaseCooldownCountStat && s.Key != SkillCooldownPoe2.TotalCooldownCountStat
                 && s.Key != SkillCooldownPoe2.CooldownSpeedStat), .. cooldown.RecordStats()];
-        if (CastTimeStats(gem.Effect, Supported(rows.Combat, modifiers), modifiers) is { Count: > 0 } cast)
+        if (CastTimeStats(gem.Effect, supported, modifiers) is { Count: > 0 } cast)
             stats = [.. (stats ?? []).Where(s => !cast.Any(c => c.Key == s.Key)), .. cast];
-        if (AttackTimeStats(gem.Effect, Supported(rows.Combat, modifiers), stats) is { Count: > 0 } speed)
+        if (AttackTimeStats(gem.Effect, supported, stats) is { Count: > 0 } speed)
             stats = [.. (stats ?? []).Where(s => !speed.Any(c => c.Key == s.Key)), .. speed];
         // A projectile skill's count, release and fan, which the client reads from the record only (Poe2ProjectileCount):
         // without them its volley fired the innate one projectile while the server flew the gem's and supports' count.
-        var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(SkillCooldownPoe2.SkillStats(gem, level),
+        var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(ownStats,
             gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),
-            SkillStats: projectile.Count > 0 ? projectile : null);
+            SkillStats: projectile.Count > 0 ? projectile : null)
+        {
+            UnmodifiedHand = rawHand,
+            HasResolvedCooldown = resolvedCooldown.HasCooldown,
+        };
     }
 
     /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows
@@ -310,9 +345,21 @@ public static class InstanceGemsPoe2
     /// <summary>A gem's level combat values with the supports that can support it (wave 46 follow-up): <see cref="Supported(
     /// Poe2Gems.Combat?, SkillModifiers, bool)"/> of <see cref="SupportsPoe2.Modifiers"/>; spells take the cast speed.</summary>
     public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports)
+
+    {
+        return SupportedCombat(gem, level, supports, out _);
+    }
+
+    internal static int SupportedLevel(Poe2Gems.Gem gem, int level, SkillModifiers modifiers) =>
+        modifiers.SkillLevelAdded == 0 ? level : gem.At(level + modifiers.SkillLevelAdded)?.GemLevel ?? level;
+
+    internal static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level,
+        IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports, out int effectiveLevel, int castSpeed = 0)
     {
         var m = SupportsPoe2.Modifiers(gem, supports);
-        return Supported(gem.At(level)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
+        m.CastSpeedIncrease += castSpeed;
+        effectiveLevel = SupportedLevel(gem, level, m);
+        return Supported(gem.At(effectiveLevel)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
     }
 
     /// <summary>The Actor skills of a character's saved gems (<see cref="Poe2Gems.Encode"/>), with the supports saved in

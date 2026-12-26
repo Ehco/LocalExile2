@@ -94,13 +94,15 @@ public static class Poe2MonsterModEffects
     /// <summary>A monster's resistance to a damage type from its mods (percent): the type's
     /// <c>base_*_damage_resistance_%</c>, plus <c>base_resist_all_elements_%</c> for fire, cold and lightning; capped at
     /// 75 + the type's <c>base_maximum_*_damage_resistance_%</c> (PoE's monster cap). Physical: 0.</summary>
-    public static int Resistance(Func<string, int> stat, Poe2DamageType type)
+    public static int Resistance(Func<string, int> stat, Poe2DamageType type) => Resistance(stat, type, 0);
+
+    internal static int Resistance(Func<string, int> stat, Poe2DamageType type, int exposure)
     {
         string? name = TypeName(type);
         if (name is null) return 0;
         int res = stat($"base_{name}_damage_resistance_%");
         if (type is Poe2DamageType.Fire or Poe2DamageType.Cold or Poe2DamageType.Lightning) res += stat("base_resist_all_elements_%");
-        return Math.Min(res, MaximumResistance + stat($"base_maximum_{name}_damage_resistance_%"));
+        return Math.Min(res - exposure, MaximumResistance + stat($"base_maximum_{name}_damage_resistance_%"));
     }
 
     /// <summary>The monsters' resistance cap before mods (PoE's 75 %).</summary>

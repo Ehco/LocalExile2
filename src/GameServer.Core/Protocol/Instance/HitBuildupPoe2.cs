@@ -97,6 +97,13 @@ public static class Poe2AilmentConstants
     public const double BleedingSeconds = 5, ChillSeconds = 8, ChillSecondsPlayer = 2, ShockSeconds = 8, ShockSecondsPlayer = 4,
         PoisonSeconds = 2, IgniteSeconds = 4;
 
+    // GameConstants in 1.0.1 distinguishes debuffs on a monster from those on the player.
+    // Keep the previous profile's outgoing values and incoming combat policy independent.
+    internal static double MonsterBleedPerMinute => Poe2Build.Is101 ? 1800 : BleedingPercentPerMinute;
+    internal static double MonsterBleedSeconds => Poe2Build.Is101 ? 8 : BleedingSeconds;
+    internal static double MonsterPoisonSeconds => Poe2Build.Is101 ? 4 : PoisonSeconds;
+    internal static double MonsterIgniteSeconds => Poe2Build.Is101 ? 5 : IgniteSeconds;
+
     /// <summary>PlayerAilmentThresholdLifeFactor: the player's ailment threshold is this share of its maximum life.</summary>
     public const double PlayerAilmentThresholdLifeFactor = 0.5;
 }

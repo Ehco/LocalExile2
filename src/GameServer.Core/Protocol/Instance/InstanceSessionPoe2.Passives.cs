@@ -403,7 +403,7 @@ public sealed partial class InstanceSessionPoe2
     // The same for an attack outside the skill engine, taken as it starts, with the weapon and the weapon set it is made
     // with: a gem's by its skill's types, a basic one's by its weapon (the wand's own bolt is a spell).
     private int AttackPassiveIncrease(uint skillId, AttackPoe2 attack) => GemOf(skillId) is { } g
-        ? PassiveIncrease(type => g.Gem.Effect.Is(type) || g.Gem.Is(type))
+        ? (_playerLife <= _maximumLife * LowLifeFraction ? _persistentBonuses.Dire : 0) + PassiveIncrease(type => g.Gem.Effect.Is(type) || g.Gem.Is(type))
         : PassiveIncrease(type => type switch
         {
             "Attack" => !attack.Projectile || attack.Ranged,

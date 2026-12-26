@@ -203,6 +203,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_playerLife <= 0 || damage <= 0) yield break;
         using var dot = measure?.Enter(measure.Emit("player_dot", now, null, PlayerId, new { cause, damage }));
+        if (damage > 0) _rage.Damaged(now);
         int shield = Math.Min(damage, _playerEnergyShield);
         _lastHitAt = now;
         interruption = measure?.Emit("recharge_reset", now, null, PlayerId, new { shield_before = _playerEnergyShield });
@@ -215,6 +216,7 @@ public sealed partial class InstanceSessionPoe2
         if (damage == shield) yield break;
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
+        if (_playerLife == 0) _rage.Clear();
         measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0) yield break;
@@ -232,7 +234,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (!MonsterAlive(i) || !Covers(g.Spec, MonsterPosition(i, now))) continue;
                 foreach (var (type, perSecond) in g.Dot)
-                    sent.AddRange(SpellAddDot(i, $"ground:{g.Spec.Type}:{type}", perSecond, now + GroundTickSeconds, now));
+                    sent.AddRange(SpellAddDot(i, $"ground:{g.Spec.Type}:{type}", type, perSecond, now + GroundTickSeconds, now));
                 var a = SpellAilmentOf(i);
                 uint id = MonsterId(i);
                 switch (g.Ailment)

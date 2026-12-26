@@ -32,6 +32,8 @@ public static class Poe2SkillKinds
         Persistent,
         /// <summary>A warcry round the player (Infernal Cry, Seismic Cry ...).</summary>
         Warcry,
+        Totem,
+        Reload,
     }
 
     /// <summary>Elements, as a hit's or a curse's flags.</summary>
@@ -42,7 +44,9 @@ public static class Poe2SkillKinds
     /// <param name="Buff">The BuffDefinitions Id the client shows for it (on the monster for a curse or mark, on the
     /// player or the minions otherwise), when there is one.</param>
     /// <param name="Elements">A minion's hits' elements (a Skeletal Arsonist's fire bomb).</param>
-    public sealed record Info(Kind Kind, string? Variety = null, string? Buff = null, Element Elements = Element.Physical);
+    /// <param name="TotemTemplate">An allied construct, registered separately from the minion list.</param>
+    public sealed record Info(Kind Kind, string? Variety = null, string? Buff = null, Element Elements = Element.Physical,
+        string? TotemTemplate = null);
 
     const string Skeletons = "Metadata/Monsters/Skeletons/PlayerSummoned/";
 
@@ -51,6 +55,11 @@ public static class Poe2SkillKinds
 
     static readonly Dictionary<string, Info> ById = new(StringComparer.Ordinal)
     {
+        ["ShockwaveTotemPlayer"] = new(Kind.Totem, TotemTemplate: "Metadata/Monsters/Totems/ShockwaveTotem"),
+        ["SiegeBallistaPlayer"] = new(Kind.Totem, TotemTemplate: "Metadata/Monsters/Totems/UpwardBallista"),
+        ["ArtilleryBallistaPlayer"] = new(Kind.Totem, TotemTemplate: "Metadata/Monsters/Totems/UpwardBallista"),
+        ["DarkEffigyPlayer"] = new(Kind.Totem, TotemTemplate: "Metadata/Monsters/Totems/DarkEffigyTotem_", Elements: Element.Chaos),
+        ["EmergencyReloadPlayer"] = new(Kind.Reload),
         ["RaiseZombiePlayer"] = new(Kind.CorpseMinion, "Metadata/Monsters/Zombies/PlayerSummoned/PlayerSummonedZombie_"),
         ["SummonSkeletalWarriorsPlayer"] = new(Kind.PersistentMinion, Skeletons + "SkeletonWarriorPlayerSummoned"),
         ["SummonSkeletalReaversPlayer"] = new(Kind.PersistentMinion, Skeletons + "SkeletonReaverPlayerSummoned"),
@@ -88,6 +97,9 @@ public static class Poe2SkillKinds
         ["GhostDancePlayer"] = new(Kind.Persistent, Buff: "ghost_dance"),
         ["InfernalCryPlayer"] = new(Kind.Warcry, Buff: "infernal_cry", Elements: Element.Fire),
         ["SeismicCryPlayer"] = new(Kind.Warcry),
+        ["WolfArcticHowlPlayer"] = new(Kind.Warcry, Elements: Element.Cold),
+        ["IntimidatePlayer"] = new(Kind.Warcry),
+        ["WhispersOfTheDamnedPlayer"] = new(Kind.Warcry, Elements: Element.Chaos),
         ["FortifyingCryPlayer"] = new(Kind.Warcry),
         ["AncestralCryPlayer"] = new(Kind.Warcry),
     };
@@ -122,13 +134,13 @@ public static class Poe2SkillKinds
     /// <summary>A Skeletal Cleric heals minions instead of attacking (its first effect is add_buff_to_target).</summary>
     public static bool IsHealer(string varietyId) => varietyId == Skeletons + "SkeletonClericPlayerSummoned_";
 
-    /// <summary>The power a monster gives a warcry (PoE2: normal 1, magic 2, rare 5; ours, as the game's rule is not in the
-    /// data).</summary>
+    /// <summary>KeywordPopups Power (1.0.1). Non-unique monsters use the average base power of one
+    /// until the variety data exposes its own base value.</summary>
     public static int Power(Protocol.Instance.MonsterRarity rarity) => rarity switch
     {
         Protocol.Instance.MonsterRarity.Magic => 2,
         Protocol.Instance.MonsterRarity.Rare => 5,
-        Protocol.Instance.MonsterRarity.Unique => 10,
+        Protocol.Instance.MonsterRarity.Unique => Protocol.Poe2Build.Is101 ? 20 : 10,
         _ => 1,
     };
 }

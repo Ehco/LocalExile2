@@ -69,6 +69,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public double X, Y, Ux, Uy, Release, Flown, Length, Radius;
         public int PierceLeft, ChainsLeft, Minimum, Maximum, Stun;
+        public bool Bounced;
         // The use and the stat set it is of; the main shot's impact brings the gem's further sets (AttackFollowUps). Lands:
         // it comes down at the end of its flight.
         public AttackUse? Use;
@@ -203,9 +204,12 @@ public sealed partial class InstanceSessionPoe2
             if (_bolts.GetValueOrDefault(skillId) <= 0)
             {
                 // Empty: the use loads (the load's time at the gem's speed), the next use fires.
-                double start = Math.Max(now, _attackFreeAt), load = Math.Max(1, shot.LoadMs) / 1000.0;
+                var loader = GemModifiers(skillId);
+                double start = Math.Max(now, _attackFreeAt);
+                double load = Math.Max(1, shot.LoadMs) / (1000.0 * Math.Max(0.01, loader.ReloadSpeed));
+                _empoweredClips.Remove(skillId);
                 _reloadedAt[skillId] = start + load;
-                _bolts[skillId] = Math.Max(1, shot.Bolts);
+                _bolts[skillId] = Math.Max(1, shot.Bolts + loader.ExtraBolts);
                 _attackFreeAt = start + load;
                 return true;
             }
@@ -213,7 +217,38 @@ public sealed partial class InstanceSessionPoe2
             combat = InstanceGemsPoe2.Supported(shot.Combat, SupportsPoe2.Modifiers(g.Gem, g.Supports));
             shape = AttackShapePoe2.Projectile;
         }
-        var use = new AttackUse(skillId, g.Gem, combat, weapon, GemModifiers(skillId), ammo) { PassiveIncrease = AttackPassiveIncrease(skillId, weapon) };
+        var raw = _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.UnmodifiedHand;
+        if (raw is not null)
+            weapon = weapon with { MinimumDamage = (int)raw.Minimum.Total, MaximumDamage = (int)raw.Maximum.Total };
+        var modifiers = GemModifiers(skillId);
+        SnapshotInfusions(modifiers, now, false);
+        ResolveRage(modifiers, true, now);
+        combat = RageSpeed(combat, modifiers, now);
+        double cadence = PrepareStrike(skillId, g.Gem, modifiers, now);
+        if (combat != null && cadence != 1)
+            combat = combat with { ActionTimeMultiplier = combat.ActionTimeMultiplier / cadence };
+        PrepareCryAttack(g.Gem, modifiers);
+        SnapshotChargeBonus(modifiers, now);
+        modifiers.GainFromLifeCost(g.Combat?.Mana ?? 0);
+        if (modifiers.PaidUseEffect)
+        {
+            // Apply each debit now. The single-echo path sends its pool and item updates on the next tick.
+            var updates = PaidSupportEffects(modifiers, from, now);
+            if (updates.Count > 0) Schedule(now, _ => updates);
+        }
+        var use = new AttackUse(skillId, g.Gem, combat, weapon, modifiers, ammo)
+        {
+            SourceLevel = (_supports.Count > 0)
+                && GemOf(skillId) is { } source
+                ? InstanceGemsPoe2.SupportedLevel(g.Gem, source.Level, modifiers) : 1,
+            Empowered = ammo && _empoweredClips.TryGetValue(skillId, out var clip) && clip.Until > now && clip.Row == g.Gem.Row
+                ? clip.Damage : 0,
+            PassiveIncrease = AttackPassiveIncrease(skillId, weapon),
+            BaseHand = raw,
+            Lucky = modifiers.LuckyWhenSurrounded && Surrounded(from, CombatStatsLocked(now), now),
+        };
+        modifiers.SecondaryLevel = use.SourceLevel;
+        modifiers.SecondaryWeapon = weapon;
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
         // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
         // (InstanceSessionPoe2.PlayerAttackTime.cs).
@@ -288,19 +323,24 @@ public sealed partial class InstanceSessionPoe2
                 {
                     var (min, max) = AttacksPoe2.Damage(weapon, hit);
                     // An ammo gem's bolts are its shot effect's, not the record's skill: their own count.
-                    var volley = AttacksPoe2.Volley(aim, ammo ? hit.Projectiles : AttackProjectileCount(skillId, hit.Projectiles));
-                    var geometry = gemProjectile && ProjectileGeometry ? AttackVolleyGeometry(g.Gem.Effect, seconds) : null;
+                    var volley = AttacksPoe2.Volley(aim, ammo ? modifiers.AmmoCount(hit.Projectiles) : AttackProjectileCount(skillId, hit.Projectiles));
+                    bool nova = modifiers.NovaShots > 0;
+                    if (nova) volley = RadialShots(aim, volley.Count);
+                    var geometry = !nova && gemProjectile && ProjectileGeometry ? AttackVolleyGeometry(g.Gem.Effect, seconds) : null;
                     var (length, lands) = use.Flight(aim);
+                    var barrage = !ammo ? TakeBarrage(g.Gem, now, seconds) : default;
+                    for (int pass = 0; pass <= barrage.Repeats; pass++)
                     for (int k = 0; k < volley.Count; k++)
                         _skillProjectiles.Add(new SkillProjectile
                         {
-                            Ux = volley[k].X, Uy = volley[k].Y, Release = contact, Length = length, Lands = lands,
+                            Ux = volley[k].X, Uy = volley[k].Y, Release = contact + pass * .1, Length = length, Lands = lands,
                             Use = use, Set = use.SetOfHit(0), Follows = true,
                             Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains + use.SupportChains,
                             PierceChance = use.SupportPierceChance,
                             CanFork = use.Modifiers.Fork && !lands && !use.Has(use.SetOfHit(0), "projectiles_cannot_fork"),
-                            Minimum = min, Maximum = max, Stun = hit.Stun,
-                            Target = monster, VolleyIndex = k, VolleyCount = volley.Count,
+                            Minimum = pass == 0 ? min : WholeHit(min * barrage.Damage),
+                            Maximum = pass == 0 ? max : WholeHit(max * barrage.Damage), Stun = hit.Stun,
+                            Target = nova ? null : monster, VolleyIndex = k, VolleyCount = volley.Count,
                             AimCell = (from.X + aim.X, from.Y + aim.Y), UseFrom = from, Geometry = geometry,
                             CollisionRadius = Poe2Spells.ProjectileRows.GetValueOrDefault(g.Gem.Effect.Id)?.CollisionRadius ?? Poe2Spells.BaseProjectileCollisionRadius,
                             CellsPerSecond = ShotSpeed(use),
@@ -325,6 +365,8 @@ public sealed partial class InstanceSessionPoe2
                 // The jump lands at the contact, where the slam hits.
                 var land = AttacksPoe2.MoveEnd(from, aim, AttacksPoe2.LeapCells, _walkable);
                 AddAreaHits(use, hits, weapon, contact, land, land);
+                if (effectId == "WolfPouncePlayer")
+                    Schedule(contact + .15, t => PounceMark(land, t), cancellable: true);
                 break;
             }
             case AttackShapePoe2.Charge:
@@ -449,9 +491,13 @@ public sealed partial class InstanceSessionPoe2
         Provoke(i);
         var to = MonsterCell(i, now);
         byte angle = InstanceSkillsPoe2.HitAngle(to.X - from.X, to.Y - from.Y);
-        int damage = Increased(_random.Next(minimum, Math.Max(minimum, maximum) + 1), use?.PassiveIncrease ?? 0);
+        int rawDamage = _random.Next(minimum, Math.Max(minimum, maximum) + 1);
+        if (use?.Lucky == true && maximum > minimum)
+            rawDamage = Math.Max(rawDamage, _random.Next(minimum, maximum + 1));
+        int damage = Increased(rawDamage, use?.PassiveIncrease ?? 0);
+        if (use is { Empowered: not 0 }) damage = WholeHit(damage * (1 + use.Empowered / 100.0));
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
-        AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage) : null;
+        AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage, use?.Modifiers) : null;
         if (CombatRules && roll is null) yield break;
         NoteHitSkill(i, skill);   // wave 95: only a hit that lands earns the kill's and stun's charges
         damage = roll?.Damage ?? damage;
@@ -460,27 +506,50 @@ public sealed partial class InstanceSessionPoe2
             : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)
                 ? PlayerProjectileHit(skill, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, now)
                 : InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle, sequence: null), i, now);
-        if (use is { Modifiers.IsEmpty: false }) damage = ConditionalDamage(use.Modifiers, DamageType.Physical, i, damage, shot);
-        var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage) : AttackDamageTypes(use, set, damage);
-        double whole = damage;
+        var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage)
+            : AttackDamageTypes(use, set, damage, rawDamage, minimum, maximum, i, now, shot);
+        if (types.Total <= 0) yield break;
+        var impale = PlanImpale(i, use?.Modifiers, types.Physical, now);
+        if (impale.Bonus > 0) types = types with { Physical = types.Physical + impale.Bonus };
+        double whole = types.Total;
+        damage = WholeHit(whole);
         // Under the rules each part then meets its own defence, and what follows the hit gets the parts that are left.
+        var beforeDefence = types;
+        var taken = types;
+        bool supportedResistance = use?.BaseHand is not null || Pinned(i, now) || WoundFactor(i, now) != 1 || FullyBroken(i, now) || use?.Modifiers is { ElementalPenetration: > 0 } or { IgnoreFireResistance: true };
         if (roll is { } landed)
         {
-            types = MitigateAttack(i, skill, landed, types, now);
+            taken = types = MitigateAttack(i, skill, landed, types, now, use?.Modifiers);
             whole = types.Total;
             damage = WholeHit(whole);
         }
+        else if (supportedResistance) damage = TypedHitDamage(i, damage, types, now, use?.Modifiers, out taken);
         int before = _monsterLife[i];
+        bool heavyBefore = (use?.Modifiers is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 }) && MonsterHeavyStunned(i, now);
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
-        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null)) yield return m; }
+        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null || supportedResistance, stunScale: use?.Modifiers.HitStunMore ?? 1, buildOnly: use?.Modifiers.BuildOnly > 0)) yield return m; }
         finally { _stunHitMelee = false; }
+        if (before > _monsterLife[i]) CommitImpale(i, impale, now);
+        foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, roll is not null && LastAttackCritical, heavyBefore))
+            yield return msg;
         if (use is null) yield break;
+        if (before > _monsterLife[i])
+        {
+            if (use.Modifiers is { ImpalingBlade: > 0 } or { Crystals: > 0 } or { Eruption: > 0 }) AfterWeaponHit(i, use, now);
+            if (melee && use.Modifiers.WavesLeft > 0) IntimidatingWave(i, use, now);
+            if (melee) MeleeRage(use.Modifiers, i, now);
+            if (use.Modifiers.LivingLimit > 0 && taken.Lightning > 0)
+                TriggerLivingBolt(i, use.Modifiers.LivingLimit, use.SourceLevel, use.Weapon, now);
+        }
+        if (_monsterLife[i] > 0 && _monsters[i].LevelStats?.Armour > 0)
+            foreach (var msg in BreakMonsterArmour(i, before - _monsterLife[i], taken, BreakSource.For(use, set), use.Modifiers, now))
+                yield return msg;
         if (!use.Modifiers.IsEmpty)
         {
             double physicalShare = whole > 0 ? Math.Clamp(types.Physical / whole, 0, 1) : 0;
             foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, physicalShare, mitigated: roll is not null)) yield return m;
         }
-        if (_monsterLife[i] > 0) foreach (var m in AttackAilments(use, set, i, types, now)) yield return m;
+        if (_monsterLife[i] > 0) foreach (var m in AttackAilments(use, set, i, types, beforeDefence, now)) yield return m;
     }
 
     // The projectiles' flight since the last tick (as the monsters' shots: FlightStep cells at a time, stopped by walls).
@@ -580,6 +649,21 @@ public sealed partial class InstanceSessionPoe2
                 }
                 done = true;
                 break;
+            }
+            if (wall is double stop && done && !p.Bounced && !p.Lands && p.Use?.Modifiers.TerrainChain > 0)
+            {
+                var origin = ((int)Math.Round(p.X + p.Ux * stop), (int)Math.Round(p.Y + p.Uy * stop));
+                if (ChainTarget(p, origin, now) is int dest && Rolled(p.Use.Modifiers.TerrainChain / 100d))
+                {
+                    var to = MonsterCell(dest, now);
+                    double d = Distance(origin, to);
+                    if (d > 0)
+                    {
+                        (p.X, p.Y, p.Ux, p.Uy) = (origin.Item1, origin.Item2, (to.X - origin.Item1) / d, (to.Y - origin.Item2) / d);
+                        (p.Bounced, p.Chained, p.Flown, p.Length, p.Release) = (true, true, 0, AttacksPoe2.ChainCells, now);
+                        continue;
+                    }
+                }
             }
             if (reach >= 0) p.Flown = reach;
             if (!done) continue;

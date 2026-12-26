@@ -31,15 +31,19 @@ public class AttackSkillsPoe2TestsCrossbow
         public double Now;
         public readonly List<double> Starts = [], Debits = [], Hits = [];
 
-        public Range()
+        public Range(bool emergency = false)
         {
             var gem = new Poe2Gems.Gem("Metadata/Items/Gems/SkillGemRounds", 700, "Rounds", 700, 700, 700, 1, Poe2Gems.SkillKind, 1, 100, 0, 0,
                 new Poe2Gems.Effect(700, "Rounds", 700, "Rounds", "Rounds"),
                 [new Poe2Gems.Level(1, 1, [1], new(0, 0, [new(0, 0, Flags: Poe2Gems.HitFlags.Hidden)], Cost, Shot: new Poe2Gems.Shot(163, "RoundsPlayer", 1, [1],
                     new(0, 0, [new(0, 0, Projectiles: 1, Flags: Poe2Gems.HitFlags.Projectile)]), Bolts: 1, LoadMs: 800)))],
                 SkillTypes: ["CrossbowAmmoSkill", "Attack"], Weapons: [Poe2Items.CrossbowWieldable]);
-            var table = new Poe2Gems([gem], []);
-            int[] gems = [Poe2Gems.Encode(700, 1, 0)];
+            var reload = new Poe2Gems.Gem("Metadata/Items/Gems/TestReload", 701, "Reload", 701, 701, 701, 1,
+                Poe2Gems.SkillKind, 1, 100, 0, 0, new(701, "EmergencyReloadPlayer", 701, "emergency_reload", "Reload",
+                    Sets: [new("Reload", [], new Dictionary<string,int> { ["base_osm_duration"] = 6000, ["emergency_reload_damage_+%_final"] = 12 })]),
+                [new(1, 2, [2], new(0, 0, [], 12, CooldownMs: 45000, Uses: 1))], Weapons: [Poe2Items.CrossbowWieldable]);
+            var table = new Poe2Gems(emergency ? [gem, reload] : [gem], []);
+            int[] gems = emergency ? [Poe2Gems.Encode(700, 1, 0), Poe2Gems.Encode(701, 1, 1)] : [Poe2Gems.Encode(700, 1, 0)];
             var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, Crossbow), Poe2StartingSkills.WeaponSetOneSource);
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 1000, ClassRow: 6,
                     Skills: [.. Poe2StartingSkills.For(Warrior, Crossbow), .. InstanceGemsPoe2.Skills(table, gems, hand)]),
@@ -198,5 +202,27 @@ public class AttackSkillsPoe2TestsCrossbow
         range.Until(3);
         range.AssertShots();
         Assert.Equal(1, range.Session.LoadedBolts(Rounds));
+    }
+
+    [Theory]
+    [InlineData(0.2, 112)]
+    [InlineData(6.2, 100)]
+    public void Emergency_reload_bonus_is_snapshot_at_launch_and_lost_on_normal_reload(double fire, int expected)
+    {
+        var range = new Range(emergency: true);
+        range.Session.CombatRules = false;
+        int mana = range.Session.PlayerMana;
+        range.Send(0, Use(Rounds + 1, 5), Release);
+        Assert.Equal(1, range.Session.LoadedBolts(Rounds));
+        Assert.Equal(12, mana - range.Session.PlayerMana);
+        range.Send(fire, Use(Rounds, 5), Release);
+        range.Until(fire + 1);
+        Assert.Equal(expected, Life - range.Session.MonsterLife(0));
+        range.Send(fire + 1.1, Use(Rounds + 1, 5), Release);
+        Assert.Equal(0, range.Session.LoadedBolts(Rounds)); // cooldown
+        range.Send(fire + 1.3, Use(Rounds, 5), Release);
+        range.Send(fire + 2.4, Use(Rounds, 5), Release);
+        range.Until(fire + 3.5);
+        Assert.Equal(expected + 100, Life - range.Session.MonsterLife(0));
     }
 }

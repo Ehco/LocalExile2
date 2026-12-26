@@ -89,12 +89,10 @@ public sealed partial class InstanceSessionPoe2
 
     private static (double More, double Area) SpellSupports(SkillCastPoe2 cast)
     {
-        double more = cast.DamageMore; int area = 0;
-        foreach (var s in InstanceGemsPoe2.SupportValues(cast.Supports))
-        {
-            more *= (100 + s.MoreDamage) / 100.0;
-            area += s.AreaIncrease;
-        }
+        // Damage is calculated once from the actual rolls below. The legacy block is an
+        // alternative source of support stats when supports.json is absent, never a second multiplier.
+        double more = cast.DamageBeforeProjection ?? cast.DamageMore;
+        int area = InstanceGemsPoe2.SupportValues(cast.Supports).Sum(s => s.AreaIncrease);
         return (more, cast.AreaMore * Math.Sqrt(Math.Max(0, 100 + area) / 100.0));
     }
 
@@ -128,7 +126,9 @@ public sealed partial class InstanceSessionPoe2
                 return sent;
             }
         }
-        Schedule(cast.Start + PlayerContact(cast.Effect?.Id ?? def.EffectId, cast.SkillId, cast.Seconds, SpellRelease), t => SpellReleaseAt(c, t), cancellable: true);
+        double release = cast.Start + PlayerContact(cast.Effect?.Id ?? def.EffectId, cast.SkillId, cast.Seconds, SpellRelease);
+        Schedule(release, t => SpellReleaseAt(c, t), cancellable: true);
+        Unleash(c, release);
         return sent;
     }
 
@@ -148,11 +148,12 @@ public sealed partial class InstanceSessionPoe2
         var channel = _spellChannel;
         int stages = _spellChannelStages;
         (_spellChannel, _spellChannelStages) = (null, 0);
-        if (channel is not null) StartCooldown(channel.Cast);   // a channel's cooldown starts when it ends (UseRegistered)
-        if (channel is null || channel.Def.First.Stat("flameblast_maximum_stages") <= 0) return [];
+        if (channel is null) return [];
+        var recovered = StartCooldown(channel.Cast with { Start = cast.Now });
+        if (channel.Def.First.Stat("flameblast_maximum_stages") <= 0) return recovered;
         double radius = (20 + stages * channel.Def.First.Stat("vaal_flameblast_radius_+_per_stage", 6)) * CellsPerRadiusUnit * channel.Area + SpellSlack;
         double more = channel.More * (1 + stages * channel.Def.First.Stat("charged_blast_spell_damage_+%_final_per_stack") / 100.0);
-        return SpellHitArea(channel with { More = more }, channel.Def.Main!, Walk.Cell(cast.Now), radius, cast.Now);
+        return [.. recovered, .. SpellHitArea(channel with { More = more }, channel.Def.Main!, Walk.Cell(cast.Now), radius, cast.Now)];
     }
 
     // ---- what a spell does when it leaves ----
@@ -178,7 +179,7 @@ public sealed partial class InstanceSessionPoe2
                 return [];
             case SpellKind.Area or SpellKind.Storm when main.Hit.Count == 0 && main.Dot.Count > 0:
                 // Only a damage over time (Profane Ritual, Tornado): a burning circle at the aim for its duration.
-                SpellAddGround(new((at.X, at.Y), (at.X, at.Y), radius, [.. main.Dot.Select(d => (d.Type, d.PerSecond * c.More))],
+                SpellAddGround(new((at.X, at.Y), (at.X, at.Y), radius, [.. main.Dot.Select(d => (d.Type, d.PerSecond * SpellDotSupport(c, d.Type)))],
                     now + Math.Max(1000, main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs) / 1000.0, $"ground:{c.SkillId}"), 1, now);
                 return [];
             case SpellKind.Area:
@@ -285,7 +286,7 @@ public sealed partial class InstanceSessionPoe2
     {
         double length = Math.Sqrt((double)aim.X * aim.X + (double)aim.Y * aim.Y);
         double angle = length == 0 ? Math.PI / 2 : Math.Atan2(aim.Y, aim.X);
-        bool round = part.Has("projectiles_nova");
+        bool round = part.Has("projectiles_nova") || c.Cast.ResolvedSupports?.NovaShots > 0;
         double spread = (c.Def.EffectId == "SparkPlayer" ? SparkSpreadDegrees : SpellSpreadDegrees) * Math.PI / 180;
         double speed = SpellProjectileSpeed(c.Def), range = SpellProjectileRange(c.Def, part, speed);
         n = Math.Max(1, n);
@@ -342,7 +343,12 @@ public sealed partial class InstanceSessionPoe2
         for (double along = 0; along <= range; along += FlightStep)
         {
             double t = now + along / speed, bx = origin.X + dir.X * along, by = origin.Y + dir.Y * along;
-            if (_walkable is { } walkable && along > 2 && !walkable((int)Math.Floor(bx), (int)Math.Floor(by))) { end = along; break; }
+            if (_walkable is { } walkable && along > 2 && !walkable((int)Math.Floor(bx), (int)Math.Floor(by)))
+            {
+                end = along;
+                RicochetSpell(c, part, ((int)Math.Floor(bx - dir.X), (int)Math.Floor(by - dir.Y)), struck, now + end / speed, speed);
+                break;
+            }
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
             {
@@ -502,7 +508,12 @@ public sealed partial class InstanceSessionPoe2
         {
             var cell = cells[k];
             double t = now + (k + 1) * per;
-            if (_walkable is { } walkable && !walkable(cell.X, cell.Y)) { end = k * per; break; }
+            if (_walkable is { } walkable && !walkable(cell.X, cell.Y))
+            {
+                end = k * per;
+                RicochetSpell(c, part, stop, struck, now + end, speed);
+                break;
+            }
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
                 if (MonsterAlive(i) && !struck.Contains(i) && ProjectileTouches(i, cell, radius, t)) hit = i;
@@ -698,14 +709,17 @@ public sealed partial class InstanceSessionPoe2
         return sent;
     }
 
-    private int? SpellNearest((int X, int Y) at, double within, HashSet<int> except, double now)
+    private int? SpellNearest((int X, int Y) at, double within, HashSet<int> except, double now, bool visibleOnly = false, bool wetOnly = false)
     {
         int? best = null; double bestD = double.MaxValue;
         for (int i = 0; i < _monsters.Count; i++)
         {
             if (!MonsterAlive(i) || except.Contains(i)) continue;
-            double d = Distance(MonsterCell(i, now), at);
-            if (d <= within && d < bestD) (best, bestD) = (i, d);
+            if (wetOnly && !Drenched(i, now)) continue;
+            if (visibleOnly && (!MonsterAliveInWorld(i) || BossUntargetable(i, now))) continue;
+            var cell = MonsterCell(i, now);
+            double d = Distance(cell, at);
+            if (d <= within && d < bestD && (!visibleOnly || ShotLineClear(at, cell))) (best, bestD) = (i, d);
         }
         return best;
     }
@@ -722,7 +736,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (int i in MonstersInCone((from.X, from.Y), (aim.X, aim.Y), radius, half, now))
         {
             sent.AddRange(SpellHit(c, part, i, (from.X, from.Y), now));
-            foreach (var (type, perSecond) in part.Dot) sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + 1, now));
+            foreach (var (type, perSecond) in part.Dot) sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", type, perSecond * SpellDotSupport(c, type), now + 1, now));
         }
         return sent;
     }
@@ -754,7 +768,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (main.Hit.Count > 0)
             foreach (int i in MonstersOnSegment(a, b, width, now)) sent.AddRange(SpellHit(c, main, i, centre, now));
-        var dot = (def.DotPart ?? main).Dot.Select(d => (d.Type, d.PerSecond * c.More)).ToList();
+        var dot = (def.DotPart ?? main).Dot.Select(d => (d.Type, d.PerSecond * SpellDotSupport(c, d.Type))).ToList();
         int ms = main.DurationMs > 0 ? main.DurationMs : def.First.DurationMs;
         if (dot.Count > 0 && ms > 0)
             SpellAddGround(new(a, b, width, dot, now + ms / 1000.0, $"ground:{c.SkillId}"), def.First.Stat("number_of_allowed_firewalls", 3), now);
@@ -797,7 +811,15 @@ public sealed partial class InstanceSessionPoe2
                 var inside = Enumerable.Range(0, _monsters.Count).Where(i => MonsterAlive(i) && Distance(MonsterCell(i, at), centre) <= storm).ToList();
                 (int X, int Y) spot = inside.Count > 0 ? MonsterCell(inside[_random.Next(inside.Count)], at)
                     : (centre.X + _random.Next(-(int)storm, (int)storm + 1) / 2, centre.Y + _random.Next(-(int)storm, (int)storm + 1) / 2);
-                return SpellHitArea(c, main, spot, bolt, at);
+                if (!p.Has("base_inflicts_drenched")) return SpellHitArea(c, main, spot, bolt, at);
+                var sent = new List<byte[]>();
+                int limit = SpellStat(c, p, "thunderstorm_wet_debuff_cannot_apply_to_targets_above_level");
+                double linger = p.Stat("base_secondary_skill_effect_duration") / 1000.0 * ModifiersOf(c.Cast).DurationMultiplier;
+                foreach (int i in inside)
+                    if ((limit <= 0 || _monsters[i].Level <= limit) && MonsterAliveInWorld(i) && !BossUntargetable(i, at))
+                        sent.AddRange(Drench(i, linger, c.SkillId, at));
+                sent.AddRange(SpellHitArea(c, main, spot, bolt, at));
+                return sent;
             });
     }
 
@@ -824,7 +846,11 @@ public sealed partial class InstanceSessionPoe2
     {
         public required int Monster;
         public required string Key;
-        public double PerSecond, Until, Due;
+        public double PerSecond, Until, Due, Since, Seconds;
+        public Poe2DamageType Type;
+        public int FieryDeathChance, OpenWound, PlaguePct, PlagueCap;
+        public FireFront? Wildfire;
+        public double AggravatedFrom = double.PositiveInfinity;
         public bool Mitigated;      // the monster's defences are in PerSecond already (AttackAilments)
         public CombatMeasurementPoe2.Link? Trace;
         public SpellCast? Spreads;
@@ -837,14 +863,35 @@ public sealed partial class InstanceSessionPoe2
 
     // A damage over time on a monster: one of a key at a time (PoE: the same skill's debuff does not stack), the stronger
     // kept, the duration refreshed; its buff when it has one (contagion), with the buff's implementation data.
-    private IEnumerable<byte[]> SpellAddDot(int monster, string key, double perSecond, double until, double now, string? buff = null,
-        SpellCast? spreads = null, IReadOnlyList<uint>? data = null)
+    private IEnumerable<byte[]> SpellAddDot(int monster, string key, Poe2DamageType type, double perSecond, double until, double now, string? buff = null,
+        SpellCast? spreads = null, IReadOnlyList<uint>? data = null, int fieryDeathChance = 0,
+        int spreadRadius = 0, HashSet<int>? visited = null, int openWound = 0, SkillModifiers? plague = null)
     {
+        if (perSecond <= 0) return [];
         var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
         var previous = dot?.Trace;
         double oldRate = dot?.PerSecond ?? 0;
-        if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key });
-        if (perSecond > dot.PerSecond) dot.Mitigated = _dotsMitigated;
+        if (dot is null) _spellDots.Add(dot = new SpellDot { Monster = monster, Key = key, Since = now });
+        if (perSecond > dot.PerSecond)
+        {
+            dot.Type = type;
+            dot.Mitigated = _dotsMitigated;
+        }
+        if (perSecond >= dot.PerSecond)
+        {
+            dot.AggravatedFrom = double.PositiveInfinity;
+            dot.Seconds = until - now;
+            dot.FieryDeathChance = fieryDeathChance;
+            dot.OpenWound = openWound;
+            dot.PlaguePct = plague?.PlaguePct ?? 0;
+            dot.PlagueCap = plague?.PlagueCap ?? 0;
+            dot.Wildfire = null;
+            if (spreadRadius > 0 && key == "ignite")
+            {
+                var front = dot.Wildfire = new FireFront(spreadRadius, visited ?? [monster], until - now);
+                Schedule(now, t => SpreadIgnite(dot, front, t));
+            }
+        }
         dot.PerSecond = Math.Max(dot.PerSecond, perSecond);
         dot.Until = Math.Max(dot.Until, until);
         dot.Spreads ??= spreads;
@@ -853,6 +900,15 @@ public sealed partial class InstanceSessionPoe2
         if (previous is null || perSecond > oldRate) dot.Trace = application;
         SpellWakeTick(now);
         return buff is null ? [] : ApplyBuff(MonsterId(monster), buff, dot.Until - now, now, spreads?.SkillId ?? 0, data: data);
+    }
+
+    private const string PoisonDotKey = "poison:";
+
+    private static double SpellDotSupport(SpellCast c, Poe2DamageType type)
+    {
+        if (c.Cast.ResolvedSupports is not { } m) return c.More;
+        var t = DamagePoe2.Types.First(t => SpellType(t) == type);
+        return (m.NoDamage & DamageTypeSets.Flag(t)) != 0 ? 0 : c.More * m.MoreFor(t, overTime: true);
     }
 
     // Contagion: every monster in the area gets its chaos damage over time; a monster that dies with it passes it on to
@@ -876,7 +932,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         var data = ContagionDebuffVisual ? ContagionDebuffData(c) : null;
         foreach (var (type, perSecond) in part.Dot)
-            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + ms / 1000.0, now, "contagion", c, data));
+            sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", type, perSecond * SpellDotSupport(c, type), now + ms / 1000.0, now, "contagion", c, data));
         return sent;
     }
 
@@ -924,10 +980,11 @@ public sealed partial class InstanceSessionPoe2
             if (now >= g.Until) { _spellGrounds.Remove(g); continue; }
             for (int i = 0; i < _monsters.Count; i++)
                 if (MonsterAlive(i) && SpellSegmentDistance(MonsterPosition(i, now), g.A, g.B) <= g.Radius)
-                    foreach (var (type, perSecond) in g.Dot) sent.AddRange(SpellAddDot(i, $"{g.Key}:{type}", perSecond, now + dt, now));
+                    foreach (var (type, perSecond) in g.Dot) sent.AddRange(SpellAddDot(i, $"{g.Key}:{type}", type, perSecond, now + dt, now));
         }
-        var accrued = new Dictionary<(int Monster, bool Mitigated), double>();
-        var contributors = measure is null ? null : new Dictionary<(int Monster, bool Mitigated), List<long>>();
+        var accrued = new Dictionary<int, double>();
+        Dictionary<int, int>? finalIgnites = null;
+        var contributors = measure is null ? null : new Dictionary<int, List<long>>();
         foreach (var d in _spellDots.ToList())
         {
             if (!MonsterAlive(d.Monster))
@@ -937,11 +994,25 @@ public sealed partial class InstanceSessionPoe2
                 if (d.Spreads is { } c) sent.AddRange(SpellSpread(c, d.Monster, now));
                 continue;
             }
-            d.Due += d.PerSecond * Math.Min(dt, Math.Max(0, d.Until - (now - dt)));
+            // A tick uses its own damage type. Hit penetration and physical armour do not apply.
+            double factor = d.Mitigated || d.Type == Poe2DamageType.Physical ? 1 : RulesTaken(d.Monster, d.Type, now, byPlayer: false);
+            double start = now - dt;
+            double end = Math.Min(now, d.Until);
+            double elapsed = Math.Max(0, end - start);
+            if (d.AggravatedFrom < end) elapsed += Math.Max(0, end - Math.Max(start, d.AggravatedFrom));
+            d.Since = start;
+            elapsed += WoundSeconds(d, end);
+            if (d.PlaguePct > 0) StorePlague(d, elapsed);
+            if (d.Type == Poe2DamageType.Physical) elapsed *= WoundFactor(d.Monster, end);
+            d.Due += d.PerSecond * factor * (1 + WitheredStacks(d.Monster, now) * 0.05) * elapsed;
             if (d.Due >= 1)
             {
-                var sum = (d.Monster, d.Mitigated);
-                accrued[sum] = accrued.GetValueOrDefault(sum) + Math.Floor(d.Due);
+                int sum = d.Monster;
+                accrued[d.Monster] = accrued.GetValueOrDefault(d.Monster) + Math.Floor(d.Due);
+                // An expiring ignite is removed before the grouped damage reaches OnMonsterKilled.
+                // Carry it only for the victim to whose final tick it actually contributed.
+                if (now >= d.Until && d.Key == "ignite" && d.FieryDeathChance > 0)
+                    (finalIgnites ??= [])[d.Monster] = d.FieryDeathChance;
                 var component = measure?.Emit("dot_tick", now, null, MonsterId(d.Monster), new { key = d.Key, rate = d.PerSecond,
                     whole = (int)Math.Floor(d.Due), fraction = d.Due - Math.Floor(d.Due) }, parent: d.Trace);
                 if (component is not null && contributors is not null)
@@ -957,13 +1028,14 @@ public sealed partial class InstanceSessionPoe2
                 _spellDots.Remove(d);
             }
         }
-        foreach (var (sum, damage) in accrued)
+        foreach (var (i, damage) in accrued)
         {
-            var (i, mitigated) = sum;
             if (!MonsterAlive(i)) continue;
             using var combined = measure?.Enter(measure.Emit("dot_application", now, null, MonsterId(i),
-                new { contributors = contributors?.GetValueOrDefault(sum)?.ToArray(), amount = (int)damage }));
-            sent.AddRange(DamageMonster(i, (int)damage, now, mitigated: mitigated));
+                new { contributors = contributors?.GetValueOrDefault(i)?.ToArray(), amount = (int)damage }));
+            _finishingIgnite = (i, finalIgnites?.GetValueOrDefault(i) ?? 0);
+            try { sent.AddRange(DamageMonster(i, (int)damage, now, mitigated: true, overTime: true)); }
+            finally { _finishingIgnite = default; }
             if (MonsterAlive(i)) continue;
             foreach (var d in _spellDots.Where(d => d.Monster == i && d.Spreads is not null).ToList())
             {
@@ -977,6 +1049,8 @@ public sealed partial class InstanceSessionPoe2
         if (_spellDots.Count > 0 || _spellGrounds.Count > 0 || _spellBombs.Count > 0) SpellWakeTick(now);
         return sent;
     }
+
+    private (int Victim, int Chance) _finishingIgnite;
 
     private IEnumerable<byte[]> SpellSpread(SpellCast c, int dead, double now)
     {
@@ -1050,15 +1124,29 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!MonsterAlive(i) || part.Hit.Count == 0) return [];
         using var impact = measure?.Enter(measure.Emit("spell_impact", now, PlayerId, MonsterId(i), new { more = c.More }, c.SkillId));
-        var rolled = part.Hit.Select(h =>
+        var basis = new DamagePoe2();
+        foreach (var h in part.Hit)
         {
             int raw = Roll((h.Minimum, h.Maximum));
-            int amount = (int)Math.Round(raw * c.More, MidpointRounding.AwayFromZero);
+            double amount = raw * c.More;
             measure?.Emit("damage_roll", now, PlayerId, MonsterId(i), new { type = h.Type.ToString(), h.Minimum, h.Maximum, raw, amount, more = c.More }, c.SkillId);
-            return (h.Type, Amount: amount);
-        }).ToList();
-        var sent = new List<byte[]>(HitMonster(c.Cast, i, Math.Max(1, rolled.Sum(r => r.Amount)), now,
-            flags: SpellHitFlags(part.Hit.Select(h => h.Type).Distinct()), projectile: projectile));
+            // DamageType and Poe2DamageType do not share their numeric ordering.
+            basis = h.Type switch
+            {
+                Poe2DamageType.Fire => basis with { Fire = basis.Fire + amount },
+                Poe2DamageType.Cold => basis with { Cold = basis.Cold + amount },
+                Poe2DamageType.Lightning => basis with { Lightning = basis.Lightning + amount },
+                Poe2DamageType.Chaos => basis with { Chaos = basis.Chaos + amount },
+                _ => basis with { Physical = basis.Physical + amount },
+            };
+        }
+        var hit = c.Cast.ResolvedSupports is { } mods ? mods.Apply(basis, conditions: HitConditions(mods, i, now)) : basis;
+        if (hit.Total <= 0) return [];
+        var rolled = new List<(Poe2DamageType Type, int Amount)>(5);
+        foreach (var t in DamagePoe2.Types)
+            if (hit[t] > 0) rolled.Add((SpellType(t), (int)Math.Round(hit[t], MidpointRounding.AwayFromZero)));
+        var sent = new List<byte[]>(HitMonster(c.Cast, i, WholeHit(hit.Total), now,
+            flags: SpellHitFlags(rolled.Select(h => h.Type)), projectile: projectile, typedHit: hit));
         if (MonsterAlive(i) && (part.Has("kill_enemy_on_hit_if_under_10%_life") || part.Has("spells_have_culling_strike")
             || c.Def.First.Has("kill_enemy_on_hit_if_under_10%_life") || c.Def.First.Has("spells_have_culling_strike"))
             && _monsterLife[i] * 10 <= SpellMaximumLife(i))
@@ -1066,7 +1154,7 @@ public sealed partial class InstanceSessionPoe2
         if (MonsterAlive(i)) sent.AddRange(SpellApplyAilments(c, part, i, rolled, now));
         if (part == c.Def.Main && c.Def.Kind == SpellKind.Projectile && c.Def.DotPart is { } dotPart && dotPart != part && MonsterAlive(i))
             foreach (var (type, perSecond) in dotPart.Dot)
-                sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", perSecond * c.More, now + Math.Max(1000, dotPart.DurationMs) / 1000.0, now));
+                sent.AddRange(SpellAddDot(i, $"{c.SkillId}:{type}", type, perSecond * SpellDotSupport(c, type), now + Math.Max(1000, dotPart.DurationMs) / 1000.0, now));
         return sent;
     }
 

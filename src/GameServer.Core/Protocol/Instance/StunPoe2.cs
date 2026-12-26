@@ -275,7 +275,7 @@ public static class StunPoe2
         /// (0: the threshold) is the light stun chance's own threshold (the player's grows with its recent stuns).</summary>
         public Outcome Hit(double stunDamage, double threshold, MonsterRarity rarity, int stunPercent, Func<double> roll, double now,
             bool canLightStun = true, double buildupScale = 1, bool canHeavyStun = true, double heavySeconds = HeavyStunSeconds,
-            double lightSeconds = LightStunSeconds, double lightThreshold = 0)
+            double lightSeconds = LightStunSeconds, double lightThreshold = 0, bool buildOnly = false)
         {
             if (threshold <= 0 || stunDamage <= 0) return Outcome.None;
             Decay(threshold, now);
@@ -287,6 +287,11 @@ public static class StunPoe2
                 // The heavy stun bar gains the stun damage × buildupScale (wave 92: GameConstants HeavyStunDamageScale with
                 // the client's bar); the light stun chance takes the stun damage itself.
                 Buildup += stunDamage * buildupScale;
+                if (buildOnly)
+                {
+                    Buildup = Math.Min(threshold, Buildup);
+                    return Outcome.None;
+                }
                 if (Buildup >= threshold || primed && stunPercent >= CrushingStunPercent)
                 {
                     Buildup = 0;

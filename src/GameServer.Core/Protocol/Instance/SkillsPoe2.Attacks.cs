@@ -56,7 +56,7 @@ public static class AttacksPoe2
     {
         // A buff that is not a melee hit (Toxic Domain) or a persistent one (the heralds) is K3's; Staggering Palm (a
         // strike with a buff) is an attack.
-        if (!gem.Is("Attack") || gem.Kind != Poe2Gems.SkillKind || gem.Is("Persistent") || gem.Is("Buff") && !gem.Is("Melee")) return null;
+        if (!gem.Is("Attack") || (gem.Kind != Poe2Gems.SkillKind && gem.Effect.Id != "WolfPouncePlayer") || gem.Is("Persistent") || gem.Is("Buff") && !gem.Is("Melee")) return null;
         if (gem.Is("CrossbowAmmoSkill")) return combat?.Shot is not null ? AttackShapePoe2.Ammo : null;
         var hit = combat?.Hits is { Count: > 0 } hits ? hits[0] : null;
         if (gem.Is("Rain")) return AttackShapePoe2.Rain;

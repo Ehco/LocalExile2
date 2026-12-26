@@ -16,4 +16,5 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 - [Hit timing on build 26744644](poe2-hit-latency.md)
 - Skill gems without a path of their own: `dotnet run --project scripts/dev/skill-routes` lists every skill of the local `data/poe2/gems.json` by the code its use reaches (`SkillDispatchPoe2`). Keep its output out of the repository.
 - [PoE2 implementation history](../../PORTING-POE2.md) and [historical switch reference](../../HANDOFF-POE2.md)
+- [Supported skill costs, hits and child effects](poe2-supported-skills.md)
 - [Dodge roll distance](poe2-dodge-roll-distance.md)

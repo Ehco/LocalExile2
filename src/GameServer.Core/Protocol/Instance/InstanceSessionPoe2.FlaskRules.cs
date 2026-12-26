@@ -74,6 +74,8 @@ public sealed partial class InstanceSessionPoe2
     {
         if (Poe2FlaskRules.KindOf(flask) == Poe2FlaskRules.Kind.Charm) return [];   // charms trigger on their own
         var stats = PlayerStatBag();
+        if (_persistentBonuses.LifeFlasks != 0)
+            stats["flask_life_to_recover_+%"] = stats.GetValueOrDefault("flask_life_to_recover_+%") + _persistentBonuses.LifeFlasks;
         var use = Poe2FlaskRules.UseOf(flask, entry.Item.Quality, LocalFlaskStats(entry.Item, type), stats, PlayerOnLowLife, PlayerOnLowMana);
         if (entry.Item.Charges < use.PerUse) return [];
         bool kept = Roll(stats.GetValueOrDefault("flasks_%_chance_to_not_consume_charges"));
