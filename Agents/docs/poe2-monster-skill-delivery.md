@@ -6,6 +6,13 @@ Steam build 26744644, 2026-12-04. The table is generated: `python scripts/re/poe
 `POE2_BUNDLES`; it mirrors `Poe2MonsterSkills.MoveOf`). The client findings behind it are in PORTING-POE2.md, "Hit timing
 from animation data": *Released effects* and *Monster projectiles and other delivered effects*.
 
+## Choosing an attack in range
+
+For an immediate caster-centred circle, check that the placed shape reaches the target before the
+monster commits. A charge with a simple damaging circle also needs to stop inside its impact radius.
+The range cases in `MonsterSkillsPoe2Tests` include a target-centred control. Delayed effects and
+geometry-based charge impacts keep their existing placement.
+
 ## The delivery kinds
 
 | Delivery | Who draws it | What the server sends | Status |

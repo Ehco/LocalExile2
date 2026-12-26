@@ -88,6 +88,36 @@ public partial class MonsterSkillsPoe2Tests
     }
 
     [Fact]
+    public void A_long_reach_does_not_leave_a_dashing_monster_outside_its_own_impact()
+    {
+        var body = Monster(ZombieId, 230, maxAttack: 21);
+        var move = new MonsterMove("Charge", 0x102, MonsterMoveKind.Dash, 0, 1, 0.6, 10, 40, 8, (20, 20), false)
+            { Basic = true };
+        var kit = new MonsterKit(ZombieId, false, null, false, false, 0, [move], [], [], null, null);
+        var s = InWorld(true, body with { Kit = kit });
+        Run(s, 0.95);
+        Assert.InRange(s.MonsterCell(0, 0.95).X, 201, 208);
+        Assert.True(s.PlayerLife < 5000);
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(12, true)]
+    [InlineData(4, false)]
+    public void Area_origin_decides_whether_a_monster_must_approach_before_casting(int origin, bool mustApproach)
+    {
+        var body = Monster(ZombieId, 230);
+        var geometry = new GeometrySkill("Burst", new(1, 1, origin, 13, 13, 0, 7, 0, 0, false, false, false), 1, 0);
+        var move = new MonsterMove("Burst", 0x102, MonsterMoveKind.Area, 0, 1, 0.6, 0, 30, 7, (20, 20), true)
+            { Basic = true, Geometry = geometry, ActorScale = 1 };
+        var kit = new MonsterKit(ZombieId, false, null, false, false, 0, [move], [], [], null, null);
+        var s = InWorld(true, body with { Kit = kit });
+        Run(s, 6);
+        Assert.Equal(mustApproach, s.MonsterCell(0, 6).X < 230);
+        Assert.True(s.PlayerLife < 5000);
+    }
+
+    [Fact]
     public void The_larva_kit_is_immobile_with_its_mortar_and_the_records_number_every_skill()
     {
         var kit = Monster(LarvaId, 225).Kit!;
