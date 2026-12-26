@@ -7,6 +7,7 @@ public sealed partial class InstanceSessionPoe2
     public const uint ClickMoveSkill = ActorSkillsPoe2.BasicActionFlag | MoveActionId;
     private bool _clickHeld;
     private (int X, int Y) _lastClickEcho;
+    private bool _echoReachesWaypoint;
     private Queue<(int X, int Y)>? _clickPath;
 
     // Ground uses and 0x1a8 give offsets. The other cursor updates name absolute cells.
@@ -26,8 +27,10 @@ public sealed partial class InstanceSessionPoe2
             path = Poe2Pathfinder.Find(ground, from, goal, 0, Poe2ClientReach.Player.Size, monster: false).Waypoints;
         }
         _clickHeld = true;
+        var legs = path.SkipWhile(p => p == from);
+        if (Walk.Walking && _clickPath is not null && _clickPath.SequenceEqual(legs)) return [];
         PrepareMove((int)dx, (int)dy, now);
-        _clickPath = new(path.SkipWhile(p => p == from));
+        _clickPath = new(legs);
         return [NextClickLeg(now)];
     }
 
@@ -46,9 +49,19 @@ public sealed partial class InstanceSessionPoe2
         _lastClickEcho = at;
         int dx = next.X - at.X, dy = next.Y - at.Y;
         double length = Math.Sqrt((double)dx * dx + (double)dy * dy);
-        int Component(int delta) => length <= 16
-            ? (int)Math.Ceiling(delta / (double)MonsterWalk.UnitsToCells)
-            : (int)Math.Round(delta * MonsterWalk.DirectionLength / length);
+        int reach = (int)(MonsterWalk.DirectionLength * MonsterWalk.UnitsToCells);
+        _echoReachesWaypoint = length <= reach;
+        int Component(int delta)
+        {
+            const double scale = MonsterWalk.UnitsToCells;
+            if (_echoReachesWaypoint) return (int)Math.Ceiling(delta / scale);
+            // The client floors, so a tiny negative component can aim one cell
+            // into a wall. Round the projected cell before encoding the vector.
+            double units = delta * MonsterWalk.DirectionLength / length;
+            int cell = (int)Math.Round(delta * reach / length);
+            int raw = (int)Math.Round(units);
+            return Math.Floor(raw * scale) == cell ? raw : (int)Math.Ceiling(cell / scale);
+        }
         return InstanceMovementPoe2.DirectionMoveEcho(PlayerId, Component(dx), Component(dy), at.X, at.Y);
     }
 
@@ -62,7 +75,7 @@ public sealed partial class InstanceSessionPoe2
             // Never repeat a stationary order during a pause or a blocked step.
             var next = _clickPath!.Peek();
             int dx = at.X - _lastClickEcho.X, dy = at.Y - _lastClickEcho.Y;
-            return at != next && dx * dx + dy * dy >= 64 ? ClickEcho(at, next) : null;
+            return !_echoReachesWaypoint && at != next && dx * dx + dy * dy >= 64 ? ClickEcho(at, next) : null;
         }
         // A new obstruction can stop a leg short. Never skip across it to the following leg.
         if (_clickPath!.Dequeue() != at) return StopClickMove(now);

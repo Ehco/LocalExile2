@@ -304,7 +304,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var stop = EndActionsForTeleport(now);
         _talk = null;
-        var (x, y) = Beside(_objects[i], Walk.Cell(now));
+        var (x, y) = GroundLanding(Beside(_objects[i], Walk.Cell(now)));
         Walk.Place(x, y, now);
         _lift = null;   // a ride leads nowhere from here
         return [.. stop, InstanceMovementPoe2.Teleport(PlayerId, x, y)];

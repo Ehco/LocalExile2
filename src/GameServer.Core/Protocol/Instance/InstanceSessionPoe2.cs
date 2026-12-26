@@ -390,10 +390,12 @@ public sealed partial class InstanceSessionPoe2
             // Outside lockstep (or with the patched sender) the client reports its own cell: start from it instead of
             // the estimate.
             if (RollKeepsMove(now)) MoveDuringRoll(move, now);
-            else if (!fromClick && (move.X != 0 || move.Y != 0))
+            else if (!fromClick && (move.X != 0 || move.Y != 0)
+                && (_playerWalkable is null || _playerWalkable(move.X, move.Y)))
             {
                 AnchorSlam((move.X, move.Y), now);
-                Walk.Place(move.X, move.Y, now);
+                // Repeated reports of the same cell must retain sub-cell progress.
+                Walk.SetCell(move.X, move.Y, now);
             }
             var (x, y) = Walk.Turn(move.Dx, move.Dy, now);
             return [InstanceMovementPoe2.DirectionMoveEcho(PlayerId, move.Dx, move.Dy, x, y, move.Flag != 0)];

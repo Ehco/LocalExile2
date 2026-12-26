@@ -380,7 +380,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _playerLife = _maximumLife;
         _playerEnergyShield = _maximumEnergyShield;
-        var (rx, ry) = RespawnCell();
+        var (rx, ry) = GroundLanding(RespawnCell());
         Walk.Place(rx, ry, now);
         var sent = new List<byte[]>
         {

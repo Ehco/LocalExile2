@@ -13,6 +13,19 @@ namespace GameServer.Gateway.Tests;
 [Collection(nameof(LaterActsPoe2Tests))]
 public class LaterActsPoe2Tests : IDisposable
 {
+    [Fact]
+    public void Arrival_recovers_from_off_grid_blocked_and_isolated_markers()
+    {
+        var floor = new Poe2Pathfinder.Area(100, 80, (x, y) =>
+            (x, y) == (1, 1) || (y == 36 && x is >= 40 and <= 45) ? 1 : 0);
+        foreach (var target in new[] { (-3, -1), (1, 1), (4, 5) })
+            Assert.Equal((40, 36), Program.Poe2Spawn("test", 0xc0ffee09, 0x3f70, [], [], null,
+                mapSpawn: target, ground: floor));
+        Assert.Equal((43, 36), floor.Landing((43, 36)));
+        Assert.Equal((42, 36), floor.Landing((40, 36), (x, _) => x > 41));
+        Assert.Null(new Poe2Pathfinder.Area(2, 2, (_, _) => 0).Landing((0, 0)));
+    }
+
     const string Animate = "Metadata/MiscellaneousObjects/AreaTransition_Animate", Waypoint = "Metadata/MiscellaneousObjects/Waypoint";
 
     // WorldAreas rows: id, act, town, level, hash, connections (row indexes); every one with a topology.

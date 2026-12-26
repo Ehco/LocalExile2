@@ -45,6 +45,40 @@ public static class Poe2Pathfinder
         /// <summary>The walk value of a cell inside the map (0x141d1af50).</summary>
         public int Walk(int x, int y) => walk(x, y);
 
+        // Arrival markers and portal coordinates can be outside the floor. A lone nonzero
+        // cell has no legal first step. Search only on exceptional landings, within this grid.
+        public (int X, int Y)? Landing((int X, int Y) target, Func<int, int, bool>? allowed = null)
+        {
+            if (Width <= 0 || Height <= 0) return null;
+            bool Open(int x, int y) => (uint)x < Width && (uint)y < Height && Walk(x, y) > 0
+                && (allowed is null || allowed(x, y));
+            bool Usable(int x, int y) => Open(x, y) && (Open(x - 1, y) || Open(x + 1, y)
+                || Open(x, y - 1) || Open(x, y + 1));
+            int cx = Math.Clamp(target.X, 0, Width - 1), cy = Math.Clamp(target.Y, 0, Height - 1);
+            if (Usable(cx, cy)) return (cx, cy);
+            (int X, int Y)? best = null;
+            long distance = long.MaxValue;
+            void Consider(int x, int y)
+            {
+                long dx = x - cx, dy = y - cy, squared = dx * dx + dy * dy;
+                if (squared < distance && Usable(x, y)) (best, distance) = ((x, y), squared);
+            }
+            for (int r = 1; r < Math.Max(Width, Height) && (long)r * r < distance; r++)
+            {
+                for (int x = Math.Max(0, cx - r); x <= Math.Min(Width - 1, cx + r); x++)
+                {
+                    if (cy >= r) Consider(x, cy - r);
+                    if (cy + r < Height) Consider(x, cy + r);
+                }
+                for (int y = Math.Max(0, cy - r + 1); y <= Math.Min(Height - 1, cy + r - 1); y++)
+                {
+                    if (cx >= r) Consider(cx - r, y);
+                    if (cx + r < Width) Consider(cx + r, y);
+                }
+            }
+            return best;
+        }
+
         /// <summary>An area from a walk grid of the client's nibble values, one byte a cell, row by row (5: no limit).</summary>
         public static Area FromGrid(byte[] cells, int width, int height, int largestBody = 3) =>
             new(width, height, (x, y) => x >= 0 && y >= 0 && x < width && y < height

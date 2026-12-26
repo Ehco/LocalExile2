@@ -32,10 +32,13 @@ public sealed partial class InstanceSessionPoe2
         return orders;
     }
 
+    private (int X, int Y) GroundLanding((int X, int Y) target) =>
+        _walkArea?.Landing(target, _playerWalkable) ?? target;
+
     private (int X, int Y) LandingCell((int X, int Y) target)
     {
         var partner = _exits.FirstOrDefault(e => e.GridX == target.X && e.GridY == target.Y);
-        return partner is null ? target : ExitTrigger(partner);
+        return GroundLanding(partner is null ? target : ExitTrigger(partner));
     }
 
     // Takes an in-area transition to `target` (the partner's cell): the player at the partner's trigger cell (its own

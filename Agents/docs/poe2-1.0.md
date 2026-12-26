@@ -663,3 +663,16 @@ rate require casting_spell. NumProjectiles reads the volley total. In an isolate
 client, check Falling Thunder's melee and projectile tabs and Spark's cast time,
 damage and projectile count after changing supports. The offline checks cover the
 row inputs only. The table's visibility still needs confirmation in game.
+
+### Player ground and movement checks
+
+The Gateway checks normal arrivals against the destination walk grid after selecting
+the portal, entrance, waypoint or map start. A landing needs a cardinal step out.
+Blocked or isolated cells use the nearest usable ground from the clamped position.
+Stairs, lifts, checkpoints and resurrection also check the session's player blockers.
+Explicit test overrides retain their coordinates. Missing or empty grids cannot
+establish a safe landing. The walk grid does not validate client mesh height.
+
+For movement, replay a shallow diagonal along a wall, a held click, a short click
+and predictive turns. Check for duplicate orders and loss of fractional progress.
+Keep refreshing long legs until a direction order reaches the waypoint.
