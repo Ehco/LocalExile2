@@ -180,6 +180,52 @@ public class SkillCooldownsPoe2Tests
     static byte[] UseAt(uint skill, int x, int y) =>
         Convert.FromHexString("01A500" + skill.ToString("X8") + "0400FF00" + x.ToString("X8") + y.ToString("X8"));
 
+    static InstanceSessionPoe2 WithTimeSnap(uint mana)
+    {
+        var snap = new Poe2Gems.Gem("TimeSnap", 601, "Time Snap", 123, 37, 37, 4, Poe2Gems.SkillKind, 1, 0, 0, 0,
+            new(37, "TimeSnapPlayer", 123, "time_snap", "Time Snap", CastMs: 600, Types: ["Spell", "Cooldown", "AttackInPlace"]),
+            [new(1, 101, [201], new(0, 0, [], 20, CooldownMs: 40000, Uses: 1))]);
+        var table = new Poe2Gems([Gem(20000, 2), snap], []);
+        int[] saved = [Poe2Gems.Encode(600, 1, 0), Poe2Gems.Encode(601, 1, 1)];
+        var player = new PlayerObjectPoe2(200, 200, Life: 100, Mana: mana, ClassRow: 1, Skills: InstanceGemsPoe2.Skills(table, saved));
+        var session = new InstanceSessionPoe2(player, gems: saved, gemTable: table);
+        session.Handle(AreaGenerated, 0);
+        session.OverrideSkill("test_cooldown", new SkillBehaviourPoe2((_, _) => []) { Held = false });
+        return session;
+    }
+
+    [Fact]
+    public void Time_snap_restores_other_charges_on_completion_and_keeps_its_own_cooldown()
+    {
+        var s = WithTimeSnap(100);
+        Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0));
+        Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0.7));
+        Assert.Equal(0, s.SkillUsesLeft(GemId, 1.5));
+        Assert.NotEmpty(s.Handle(UseAt(GemId + 1, 10, 0), 1.5));
+        Assert.Equal(70, s.PlayerMana);
+        s.Tick(1.8);
+        Assert.Equal(0, s.SkillUsesLeft(GemId, 1.8));
+        s.Tick(2.2);
+        Assert.Equal(2, s.SkillUsesLeft(GemId, 2.2));
+        Assert.Equal(0, s.SkillUsesLeft(GemId + 1, 2.2));
+        Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 2.3));
+        Assert.Empty(s.Handle(UseAt(GemId + 1, 10, 0), 3.1));
+        Assert.Equal(1, s.SkillUsesLeft(GemId, 3.1));
+        Assert.Equal(1, s.SkillUsesLeft(GemId + 1, 42));
+    }
+
+    [Fact]
+    public void Time_snap_with_insufficient_mana_does_not_restore_a_charge()
+    {
+        var s = WithTimeSnap(24);
+        Assert.NotEmpty(s.Handle(UseAt(GemId, 10, 0), 0));
+        Assert.Empty(s.Handle(UseAt(GemId + 1, 10, 0), 1));
+        Assert.Equal(19, s.PlayerMana);
+        s.Tick(2);
+        Assert.Equal(1, s.SkillUsesLeft(GemId, 2));
+        Assert.Equal(1, s.SkillUsesLeft(GemId + 1, 2));
+    }
+
     [Fact]
     public void The_engine_refuses_a_use_on_cooldown_without_echo_or_cost()
     {

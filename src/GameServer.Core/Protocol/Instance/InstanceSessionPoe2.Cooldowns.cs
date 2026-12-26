@@ -30,6 +30,20 @@ public sealed partial class InstanceSessionPoe2
     // A use spends one, at the start of its action (when the client's own action consumes it, 0x141e98600).
     private void StartCooldown(SkillCastPoe2 cast) => _skillCooldowns.TrySpend(cast.SkillId, CooldownOf(cast), cast.Start);
 
+    // Restore stored uses when the cast finishes. The engine already charged mana and started
+    // Time Snap's own cooldown, which must survive the reset.
+    private IEnumerable<byte[]> TimeSnap(SkillCastPoe2 cast)
+    {
+        Schedule(cast.Start + cast.Seconds, _ =>
+        {
+            foreach (var id in _skillCooldowns.Skills.ToArray())
+                if (id != cast.SkillId && GemOf(id)?.Gem.Effect.Id != "TimeSnapPlayer")
+                    _skillCooldowns.Clear(id);
+            return [];
+        }, cancellable: true);
+        return [];
+    }
+
     /// <summary>When a skill's next use is free again (null: one is free now).</summary>
     public double? CooldownEnds(uint skillId)
     {

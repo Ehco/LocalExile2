@@ -328,6 +328,13 @@ level 12 Witch with Echo and two Rubies in the main hand.
 On the same client a Rusted Cuirass with an empty augment socket showed no ring with code 3 or 4, and a rune could not
 be placed. What that socket needs is not known yet.
 
+## Time Snap
+
+A registered Time Snap cast restores other stored skill uses when the cast completes. The caster
+still pays mana and keeps Time Snap's cooldown. The Time Snap cases in `SkillCooldownsPoe2Tests`
+use a two-charge skill and cover insufficient mana. This does not grant the ascendancy skill to a
+character or change weapon reload timers.
+
 ## Mouse movement
 
 Generate item-types.json and player-clips.json from the same build. Use the

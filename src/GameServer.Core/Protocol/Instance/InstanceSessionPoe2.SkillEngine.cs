@@ -26,6 +26,7 @@ public sealed partial class InstanceSessionPoe2
         RegisterAttackSkills(registry);
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
+        registry.Add("TimeSnapPlayer", new SkillBehaviourPoe2((s, cast) => s.TimeSnap(cast)) { Held = false });
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
         return registry;
     }
