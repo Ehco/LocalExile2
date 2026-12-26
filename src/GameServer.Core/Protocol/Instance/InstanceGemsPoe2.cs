@@ -36,6 +36,24 @@ public static class InstanceGemsPoe2
 
     static uint U32(ReadOnlySpan<byte> m) => BinaryPrimitives.ReadUInt32BigEndian(m);
 
+    // C→S wire 0x6c (code 0x61 on the 1.0 shift): the skill gem panel's drag from a gem item onto a skill slot or a
+    // support socket. 25 bytes (writer "2 1 4 4 4 4 4 1 1", 1.0 builder 0x1424f8c80): u8 route, u32 BE the gem's type
+    // key (the +0x8c field the gem window's 0x5f / 0x60 also send), u32 BE the dragged gem's inventory, u32 BE its
+    // item, two u32 BE naming the target (a skill slot item / slot number and a socket number, the builder fills them
+    // from the panel's target entry) and two u8 (0xff when an optional is absent). The exact meaning of the target
+    // pair is resolved against the session's state (InstanceSessionPoe2.Gems.cs).
+    public const ushort GemPanelDragId = 0x61;
+    public const int GemPanelDragLength = 25;
+
+    /// <summary>The fields of a C→S 0x61 gem panel drag: <paramref name="Key"/> the gem's key, <paramref name="A"/> /
+    /// <paramref name="B"/> the dragged gem's inventory and item, <paramref name="C"/> / <paramref name="D"/> the
+    /// target, <paramref name="E"/> / <paramref name="F"/> the optional bytes.</summary>
+    public sealed record GemPanelDrag(uint Key, uint A, uint B, uint C, uint D, byte E, byte F);
+
+    public static GemPanelDrag? ReadGemPanelDrag(ReadOnlySpan<byte> m) =>
+        m.Length == GemPanelDragLength && m[0] == 0 && m[1] == GemPanelDragId
+            ? new(U32(m[3..]), U32(m[7..]), U32(m[11..]), U32(m[15..]), U32(m[19..]), m[23], m[24]) : null;
+
     /// <summary>A click on a socket of an item (wave 46): the item <paramref name="ItemId"/> in <paramref
     /// name="InventoryId"/> and its zero-based <paramref name="Socket"/>. Place moves the held item into the socket.</summary>
     public sealed record SocketClick(bool Place, uint InventoryId, uint ItemId, uint Socket, byte InherentSkill = byte.MaxValue);
@@ -184,6 +202,11 @@ public static class InstanceGemsPoe2
     /// <summary>Inventories row 62 "SkillSlots1" (InventoryType 41, 15 × 1), where PoE2 keeps the socketed skill gems.</summary>
     public const byte SkillSlotsRow = 62, SkillSlotCount = 15;
 
+    // Stats.dat 1.0, row + 1. Keep the counter on the individual skill record.
+    internal static uint ComboRequiredStat => Poe2Build.Stat(19180);
+    internal static uint ComboCurrentStat => Poe2Build.Stat(20045);
+    internal static uint ComboStackingStat => Poe2Build.Stat(20046);
+
     public static uint SkillSlotsInventoryId => InstanceInventoriesPoe2.InventoryId(SkillSlotsRow);
 
     /// <summary>The first skill id of the socketed gems: slot n's gem has <see cref="FirstGemSkillId"/> + n, after the
@@ -238,6 +261,8 @@ public static class InstanceGemsPoe2
         // without them its volley fired the innate one projectile while the server flew the gem's and supports' count.
         var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(SkillCooldownPoe2.SkillStats(gem, level),
             gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
+        if (Poe2Build.Is100 && modifiers.ComboRequired > 0)
+            projectile = [.. projectile, (ComboRequiredStat, modifiers.ComboRequired), (ComboStackingStat, 1), (ComboCurrentStat, 0)];
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),

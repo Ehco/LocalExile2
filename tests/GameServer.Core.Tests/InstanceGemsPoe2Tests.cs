@@ -24,6 +24,15 @@ public class InstanceGemsPoe2Tests
         Assert.Equal(header + "00000000" + "04000000", Convert.ToHexString(regular.Payload()));
     }
 
+    [Fact]
+    public void Socketable_skill_gems_keep_the_client_default_after_the_flags()
+    {
+        var gem = new Item(1, ["SkillGem", "Sockets"], 0) { GemExperience = 17 };
+        var payload = gem.Payload();
+        Assert.Equal(Poe2Build.Is100 ? 7 : 0, payload[6 + 13]);
+        Assert.Equal(0, (gem with { Components = ["SkillGem", "Quality"] }).Payload()[6 + 13]);
+    }
+
     // Rolling Slam (BaseItemTypes 589) at gem level 1: GEPL 6113, GESSPL 7797 and the two slams' 7837 / 7877; the Uncut
     // Skill Gem (Level 1) is BaseItemTypes 4902.
     static readonly Poe2Gems.Gem RollingSlam = new("Metadata/Items/Gems/SkillGemRollingSlam", 589, "Rolling Slam", 984173153, 440, 204, 1,
@@ -52,6 +61,15 @@ public class InstanceGemsPoe2Tests
         Convert.FromHexString("005F00" + key.ToString("X8") + inventory.ToString("X8") + item.ToString("X8"));
 
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
+
+    static byte[] GridPickUp(uint inventory, uint item) =>
+        Convert.FromHexString("002A00" + inventory.ToString("X8") + item.ToString("X8") + "000000");
+
+    static byte[] GridPlace(uint inventory, uint x, uint y) =>
+        Convert.FromHexString("002C00" + inventory.ToString("X8") + x.ToString("X8") + y.ToString("X8") + "00" + "0000");
+
+    static byte[] Hold(InstanceSessionPoe2 s, uint hash) =>
+        Convert.FromHexString("002A00" + MainInventory.ToString("X8") + s.MainInventory.First(e => e.Item.TypeHash == hash).Id.ToString("X8") + "000000");
 
     [Fact]
     public void The_cut_requests_are_read()
@@ -422,5 +440,92 @@ public class InstanceGemsPoe2Tests
         Assert.Equal(UncutOne, Poe2Drops.UncutFor(tables, Poe2Gems.SkillKind, 2));
         Assert.Null(Poe2Drops.UncutFor(tables with { Gems = Poe2Gems.Empty }, Poe2Gems.SkillKind, 2));
         Assert.Null(Poe2Drops.UncutFor(new Poe2DropTables(new Dictionary<string, Poe2Items.ItemType>(), Table), Poe2Gems.SkillKind, 2));
+    }
+
+    // A skill gem leaves its skill panel slot for the cursor and the inventory: its skill leaves the Actor and the
+    // skill list, the save loses the slot, and the remove takes it as a skill bar slot when it was bound there.
+    [Fact]
+    public void A_skill_gem_leaves_its_skill_slot_for_the_cursor_and_comes_back_from_the_inventory()
+    {
+        var saved = new List<IReadOnlyCollection<int>>();
+        var session = InWorld(saved: saved, gems: [Poe2Gems.Encode(589, 1, 0)], startingUncut: false);
+        uint gem = session.SkillSlots.Single().Id;
+
+        var reply = session.Handle(GridPickUp(SkillSlots, gem), 0);
+
+        Assert.Equal(["00DE", "00DE", "02F9", "0066"], Ids(reply));
+        Assert.Equal(InstanceGemsPoe2.ActorSkills(Player, [], [InstanceGemsPoe2.FirstGemSkillId]), reply[2]);
+        Assert.Equal(GamepadSkillBarPoe2Tests.UnarmedList(WarriorSkills.Select(s => s.Id)), reply[3]);
+        Assert.Empty(session.SkillSlots);
+        Assert.Empty(session.Gems);
+        Assert.Empty(saved[^1]);
+        Assert.Equal(RollingSlam.Hash, session.Held!.Item.TypeHash);
+        Assert.DoesNotContain(session.PlayerSkills, s => s.Id == InstanceGemsPoe2.FirstGemSkillId);
+
+        var placed = session.Handle(GridPlace(MainInventory, 0, 0), 0);
+
+        Assert.Equal(["00DE", "00DE"], Ids(placed));
+        Assert.Null(session.Held);
+        Assert.Equal(RollingSlam.Hash, session.MainInventory.Single().Item.TypeHash);
+
+        session.Handle(GridPickUp(MainInventory, session.MainInventory.Single().Id), 0);
+        var back = session.Handle(GridPlace(SkillSlots, 0, 0), 0);
+
+        Assert.Equal(["00DE", "00DE", "02F9", "0066"], Ids(back));
+        Assert.Equal(FullListWithGem(), back[^1]);
+        Assert.Null(session.Held);
+        Assert.Equal(RollingSlam.Hash, session.SkillSlots.Single().Item.TypeHash);
+        Assert.Equal(0, session.SkillSlots.Single().X);
+        Assert.Equal([Poe2Gems.Encode(589, 1, 0)], session.Gems);
+        Assert.Equal([Poe2Gems.Encode(589, 1, 0)], saved[^1]);
+        Assert.Contains(session.PlayerSkills, s => s.Id == InstanceGemsPoe2.FirstGemSkillId);
+    }
+
+    // A right-click on a gem in the skill slots (C->S 0x70 naming the skill slots) takes it off to the cursor too.
+    [Fact]
+    public void A_right_click_on_a_skill_slot_gem_takes_it_to_the_cursor()
+    {
+        var session = InWorld(gems: [Poe2Gems.Encode(589, 1, 0)], startingUncut: false);
+        uint gem = session.SkillSlots.Single().Id;
+
+        var reply = session.Handle(Convert.FromHexString("007000" + SkillSlots.ToString("X8") + gem.ToString("X8")), 0);
+
+        Assert.Equal(["00DE", "00DE", "02F9", "0066"], Ids(reply));
+        Assert.Equal(RollingSlam.Hash, session.Held!.Item.TypeHash);
+        Assert.Empty(session.SkillSlots);
+        Assert.Empty(session.Gems);
+    }
+
+    // Taking the gem off frees its skill bar slot; a refused move (beam full, wrong item) changes nothing.
+    [Fact]
+    public void Taking_a_bound_skill_gem_off_clears_its_bar_slot_and_refused_moves_change_nothing()
+    {
+        IReadOnlyList<int> bar = [];
+        var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6,
+            Skills: [.. WarriorSkills, .. InstanceGemsPoe2.Skills(Table, [Poe2Gems.Encode(589, 1, 0)])]);
+        var session = new InstanceSessionPoe2(player, itemTypes: Types, gems: [Poe2Gems.Encode(589, 1, 0)], gemTable: Table,
+            onSkillSlots: slots => bar = slots, startingUncutGem: true);
+        session.Handle(AreaGenerated, 0);
+        uint skill = InstanceGemsPoe2.FirstGemSkillId;
+        session.Handle(Convert.FromHexString("005C0002" + skill.ToString("X8")), 1);
+        int binding = 2 << 24 | (int)skill;
+        int[] expected = Poe2Build.Is101
+            ? [0x00ff2909, binding, 3 << 24 | (int)skill, 0x0e000102, 0x11000102, 18 << 24 | (int)skill, 0x13fd0004, 0x15fd0002, 0x16fd0005,
+                0x17fd0003, 0x18fd0006, 0x3f000007]
+            : [binding];
+        Assert.Equal(expected, bar);
+        uint gem = session.SkillSlots.Single().Id;
+
+        session.Handle(Hold(session, UncutType.Hash), 0);   // hold another item: the cursor is full
+        Assert.Empty(session.Handle(GridPickUp(SkillSlots, gem), 0));
+        Assert.Single(session.SkillSlots);
+        Assert.Equal([Poe2Gems.Encode(589, 1, 0)], session.Gems);
+        session.Handle(GridPlace(MainInventory, 0, 0), 0);   // put the uncut gem down
+
+        var reply = session.Handle(GridPickUp(SkillSlots, gem), 0);
+        Assert.Equal(["00DE", "00DE", "02F9", "0066"], Ids(reply));
+        Assert.Equal(expected.Where(slot => (slot & 0xffffff) != skill), bar);
+        Assert.Equal(0, reply[3][3]);   // full list: the client drops the skill
+        Assert.DoesNotContain(session.PlayerSkills, s => s.Id == skill);
     }
 }

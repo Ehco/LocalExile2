@@ -267,7 +267,8 @@ public sealed partial class InstanceSessionPoe2
         string? effectId = a.SkillId == Poe2StartingSkills.DodgeRollId ? DodgeRollEffectId
             : GemOf(a.SkillId)?.Gem.Effect.Id ?? PlayerEffectId(a.SkillId);
         if (effectId is null) return null;
-        var (locks, gap) = PlayerClips.LockWindows(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, a.Seconds);
+        var (locks, gap) = PlayerClips.LockWindows(ClassRow.ObjectType, effectId, MainHand?.Stance, OffHand?.Stance, a.Seconds,
+            _strikeChain is { } chain && chain.Skill == a.SkillId && chain.Start == a.Start ? chain.Part : null, scaleSlow: Poe2Build.Is100);
         if (locks is null) Poe2AnimationClips.NoteGap($"player {ClassRow.ObjectType} {effectId} lock windows", gap!);
         return locks;
     }

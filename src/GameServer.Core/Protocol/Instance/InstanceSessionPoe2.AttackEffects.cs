@@ -27,7 +27,8 @@ public sealed partial class InstanceSessionPoe2
         public string Id(int set) => Sets[set].Id;
 
         // The stat set of the k-th hit (gems.py): the main one, or the further ones in order when the main deals no damage.
-        public int SetOfHit(int k) => Sets is [var main, ..] && main.Flags.Contains("base_deal_no_damage") ? k + 1 : 0;
+        public int StrikeSet { get; init; }
+        public int SetOfHit(int k) => StrikeSet > 0 ? StrikeSet : Sets is [var main, ..] && main.Flags.Contains("base_deal_no_damage") ? k + 1 : 0;
 
         public int? Own(int set, string stat) =>
             !Ammo && Combat?.Sets?.FirstOrDefault(s => s.Set == set)?.Stats is { } level && level.TryGetValue(stat, out int l) ? l
@@ -48,7 +49,7 @@ public sealed partial class InstanceSessionPoe2
         public int SupportChains => OwnFlag(0, "base_projectiles_cannot_chain") ? 0 : Modifiers.Chains;
 
         // The set's share of the weapon's damage: its own BaseMultiplier, else the main set's.
-        private int Multiplier(int set)
+        public int Multiplier(int set)
         {
             int own = Combat?.Sets?.FirstOrDefault(s => s.Set == set)?.Multiplier ?? 0;
             return own != 0 || set == 0 ? own : Combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Multiplier ?? 0;
@@ -83,19 +84,18 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // An attack's damage by type: the weapon's is physical (its own elemental damage is not told apart), the skill's
-    // conversion first, then the supports'; scaled to the damage dealt, which has the supports' multipliers already.
+    // Convert only physical damage. The record already contains the supports' gains and
+    // multipliers, so retain its elemental portions instead of applying them a second time.
     private static DamagePoe2 AttackDamageTypes(AttackUse use, int set, double damage)
     {
         double fire = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_fire"),
             cold = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_cold"),
             lightning = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_lightning"),
             chaos = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_chaos");
-        double total = fire + cold + lightning + chaos, share = damage / Math.Max(100, total);
-        var split = new DamagePoe2(damage - total * share, fire * share, cold * share, lightning * share, chaos * share);
-        if (use.Modifiers.IsEmpty) return split;
-        var supported = use.Modifiers.Apply(split);
-        return supported.Total <= 0 ? split : DamagePoe2.From(t => damage * (supported[t] / supported.Total));
+        var hand = use.Weapon.Split(damage);
+        double total = fire + cold + lightning + chaos, share = hand.Physical / Math.Max(100, total);
+        return new DamagePoe2(hand.Physical - total * share, hand.Fire + fire * share, hand.Cold + cold * share,
+            hand.Lightning + lightning * share, hand.Chaos + chaos * share);
     }
 
     // Whether the damage over time being applied has met the monster's defences: an attack's under the combat rules, whose
@@ -179,6 +179,10 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> AttackFollowUps(AttackUse use, (int X, int Y) point, int? struck, (double X, double Y) way, double now)
     {
         var sent = new List<byte[]>();
+        if (GroundEffectsEnabled && use.Gem.Effect.Id == "OilGrenadePlayer")
+            sent.AddRange(AddGround(new("Oil", use.Value(0, "ground_oil_art_variation"), point, SetRadius(use, 0, false),
+                use.Value(0, "base_secondary_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier,
+                false, Key: $"oil:{use.SkillId}"), now));
         for (int k = 1; k < use.Count; k++)
         {
             int set = k;
@@ -195,6 +199,9 @@ public sealed partial class InstanceSessionPoe2
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Delayed:
                     int ms = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse ? fuse : use.Value(set, "base_skill_effect_duration");
+                    if (use.Id(set) == "EarthquakeAftershockPlayer" && ms > 0)
+                        sent.AddRange(AddGround(new("Jagged", 0, point, SetRadius(use, 0, false), ms / 1000.0, false,
+                            Key: $"quake:{use.SkillId}", Limit: Math.Max(1, use.Value(0, "base_number_of_earthquakes_allowed"))), now));
                     Schedule(now + Math.Max(0, ms) / 1000.0, t => AttackArea(use, set,
                         struck is int m && _monsterLife[m] > 0 ? MonsterCell(m, t) : point, SetRadius(use, set, rule.AddsRadius), t));
                     break;
@@ -263,6 +270,10 @@ public sealed partial class InstanceSessionPoe2
             double at = radius * (1 + Math.Min(most, grows * after));
             Schedule(now + after, t => PoisonArea(use, set, centre, at, null, t));
         }
+        // PoisonArea owns damage. The ground object only supplies the client's visual lifetime.
+        if (GroundEffectsEnabled && use.Id(set) is "GasArrowGasDegenPlayer" or "ToxicGrenadeCloudPlayer")
+            return [.. AddGround(new("PoisonCloud", 0, centre, radius, seconds, false, Dot: [], Key: $"gas:{use.SkillId}"), now),
+                .. PoisonArea(use, set, centre, radius, null, now)];
         return PoisonArea(use, set, centre, radius, null, now);
     }
 

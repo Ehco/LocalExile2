@@ -148,6 +148,25 @@ public class FlaskRulesPoe2Tests
         return session;
     }
 
+    [Fact]
+    public void A_kill_restores_life_and_mana_once_in_addition_to_regeneration()
+    {
+        var baseline = Session();
+        var rewarded = Session();
+        rewarded.BonusPlayerStats["base_life_gained_on_enemy_death"] = 5;
+        rewarded.BonusPlayerStats["base_mana_gained_on_enemy_death"] = 7;
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        foreach (var session in new[] { baseline, rewarded })
+        {
+            typeof(InstanceSessionPoe2).GetField("_playerLife", flags)!.SetValue(session, 20);
+            typeof(InstanceSessionPoe2).GetField("_playerMana", flags)!.SetValue(session, 10);
+            Kill(session);
+            session.Tick(2);
+        }
+        Assert.Equal(baseline.PlayerLife + 5, rewarded.PlayerLife);
+        Assert.Equal(baseline.PlayerMana + 7, rewarded.PlayerMana);
+    }
+
     static List<byte[]> Kill(InstanceSessionPoe2 session)
     {
         session.Handle(PunchZombie, 0);

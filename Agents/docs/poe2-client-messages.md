@@ -163,7 +163,7 @@ code ID because its wire ID already means something else on the older client.
 | `0x5e` | `0x5e` | - | writer: `2 1 2` | `0x142122b80` |  | Not handled (catalogued, not seen live) |
 | `0x5f` | `0x5f` | CutGem | u8 route, u32 gem key, u32 the uncut gem's inventory (`1` main, `0x800`+ a stash tab), u32 item | `0x140a50190` (+1) | 1 | Handled (wave 30; from a stash tab too: live `005F 00 900D0738 00000800 00000005`) |
 | `0x60` | `0x60` | CutGemIntoSlot | u8 route, 4 × u32, u8 | `0x142122d30` | 2 | Handled (wave 30) |
-| `0x61` | `0x61` | - | writer: `2 1 4 4 4 4 4 1 1` | `0x142122dd0` |  | Not handled (catalogued, not seen live) |
+| `0x61` | `0x6c` | GemPanelDrag | u8 route, five BE u32 fields (gem key, source inventory, item, target inventory, target item), u8, u8 (25 bytes) | `0x142122dd0` |  | Handled (gem panel placement, socketing and support engraving) |
 | `0x62` | `0x62` | InputMode | u8 route, u8 mode, then u32, u32 for mode 2, or one u32 for mode 3 | `0x14016fa60` (+1) | 210 | Ignored (wave 87: framed by mode) |
 | `0x63` | `0x63` | DirectionMove | u8 route, compact ints, u8 | `0x142122f4d` | 4941 | Handled (wave 12) |
 | `0x67` | `0x67` | - | writer (slot 1 `0x141f48370`): `2 1 4 1 5 1 1 1 1 1 1 1 1 1 1` | `0x1421225c0` (+3) |  | Not handled (catalogued, not seen live) |

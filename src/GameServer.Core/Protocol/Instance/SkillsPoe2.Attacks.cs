@@ -65,7 +65,7 @@ public static class AttacksPoe2
         if (moves && gem.Is("Channel")) return AttackShapePoe2.Charge;
         if (moves && (gem.Is("Jumping") || gem.Is("Travel"))) return AttackShapePoe2.Leap;
         if (hit is { Flags: var f } && (f & Poe2Gems.HitFlags.Projectile) != 0) return AttackShapePoe2.Projectile;
-        if (gem.Is("MeleeSingleTarget")) return AttackShapePoe2.Strike;
+        if (gem.Is("MeleeSingleTarget") || gem.Is("Strike")) return AttackShapePoe2.Strike;
         return AttackShapePoe2.Slam;
     }
 

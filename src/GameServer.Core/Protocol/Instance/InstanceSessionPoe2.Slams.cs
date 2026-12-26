@@ -131,7 +131,10 @@ public sealed partial class InstanceSessionPoe2
         var combat = GemCombat(skillId);
         IReadOnlyList<Poe2Gems.Hit> hits = combat?.Hits is { Count: > 0 } h ? h : [new Poe2Gems.Hit(0, 0)];
         // The time the client asks the swing's animation for (InstanceSessionPoe2.PlayerAttackTime.cs).
-        double seconds = PlayerAttackClock(skillId, attack, combat).Seconds;
+        var clock = PlayerAttackClock(skillId, attack, combat);
+        double seconds = clock.Seconds;
+        var effect = PlayerEffectId(skillId);
+        var contacts = PlayerContacts(effect, skillId, seconds, clock.ByHand);
         double start = Math.Max(now, _attackFreeAt);
         double weapon = attack.Range / UnitsPerCell;
         double far = (attack.Range + (combat?.AddedReach ?? 0)) / UnitsPerCell + (hits.Count > 1 ? RollCells : 0);
@@ -139,7 +142,7 @@ public sealed partial class InstanceSessionPoe2
         {
             double scale = (10_000 + hits[k].Multiplier) / 10_000.0, reach = k == 0 ? weapon : far;
             bool last = k == hits.Count - 1 && hits.Count > 1;
-            double at = start + seconds * (k + 1) / (hits.Count + 1);
+            double at = HitTime(contacts, k, hits.Count, start, seconds, effect);
             if (last) _slamTravel = new(from, Toward(from, aim, Math.Max(0, far - weapon)), at, start + seconds);
             _areaHits.Add(new(at, Toward(from, aim, swept / 2 ?? reach),
                 (swept / 2 ?? AreaCells(hits[k].Radius)) + AreaSlack,
@@ -148,6 +151,7 @@ public sealed partial class InstanceSessionPoe2
                 skillId, AttackPassiveIncrease(skillId, attack)));
         }
         _attackFreeAt = start + seconds;
+        NoteActionTiming(skillId, start, seconds);
     }
 
     // The cell at most `reach` cells from `from` towards `aim` (relative), `from` itself without an aim.
@@ -173,6 +177,11 @@ public sealed partial class InstanceSessionPoe2
             {
                 if (_monsterLife[i] <= 0 || Distance(MonsterCell(i, now), hit.Centre) > hit.Radius) continue;
                 Provoke(i);
+                var from = Walk.Cell(now);
+                var target = MonsterCell(i, now);
+                yield return TrackHit(InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags,
+                    InstanceSkillsPoe2.HitAngle(target.X - from.X, target.Y - from.Y)), i, now);
+                if (GemOf(hit.SkillId) is null && hit.Maximum > 0) UpdateCombo(hit.SkillId, consume: false);
                 foreach (var m in DamageMonsterWith(hit.SkillId, i,
                     Increased(_random.Next(hit.Minimum, Math.Max(hit.Minimum, hit.Maximum) + 1), hit.Increase), now)) yield return m;
             }

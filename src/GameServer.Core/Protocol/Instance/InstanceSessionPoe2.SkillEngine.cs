@@ -154,7 +154,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill || BehaviourOf(skillId) is not { } found) return null;
         var (key, behaviour) = found;
-        if (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId)))
+        if (WaitingForCombo(skill) || (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId))))
         {
             if (!repeat) return [];
             _held = null;
@@ -174,6 +174,7 @@ public sealed partial class InstanceSessionPoe2
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
         }
+        UpdateCombo(skillId, consume: true);
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
@@ -348,6 +349,7 @@ public sealed partial class InstanceSessionPoe2
         int afterPassives = damage;
         BeforeSkillHit(cast, monster, ref damage);
         measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
+        if (damage > 0 && !projectile && cast.Is("MeleeSingleTarget")) UpdateCombo(cast.SkillId, consume: false);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);

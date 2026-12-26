@@ -81,6 +81,94 @@ public class AttackEffectsPoe2Tests(ITestOutputHelper output)
 
     static int Lost(InstanceSessionPoe2 session, int i, int life) => life - session.MonsterLife(i);
 
+    [Fact]
+    public void A_strike_chain_uses_each_parts_contact_and_finisher_damage_then_starts_over()
+    {
+        var gem = Gem("Combo", ["Attack", "Melee", "Strike", "PerformsFinalStrike"], new(-4000, 0),
+            Set("Combo", [], ("statset_index_for_final_animation_combo_index", 1)), Set("Last", []));
+        var level = gem.Levels[0];
+        var combat = level.Combat!;
+        gem = gem with { Levels = [level with { Combat = combat with
+            { Sets = [combat.Sets![0], combat.Sets[1] with { Multiplier = 3000 }] } }] };
+        var s = InWorld(Club, gem, 5000, (201, 200));
+        s.PlayerClips = Poe2PlayerClips.Parse("""
+            {"animations":{"Combo":[1,false]},"effects":{"Combo":"Combo"},"classes":{"CLASS":"a.act"},
+             "stances":[],"characters":{"a.act":{"Unarmed":{"Combo":0}}},
+             "chains":[[[{"clip":"a"}],[{"clip":"b"}],[{"clip":"c"}]]],
+             "clips":{"a":{"length":1000,"contact":[200]},"b":{"length":600,"contact":[150]},"c":{"length":1000,"contact":[750]}}}
+            """.Replace("CLASS", Warrior.ObjectType));
+        int[] damage = [60,60,130,60];
+        double[] contact = [0.16,0.20,0.60,0.16];
+        for (int n = 0; n < 4; n++)
+        {
+            int before = s.MonsterLife(0);
+            Assert.NotEmpty(s.Handle(UseAt(1,0), n));
+            s.Handle(Release, n);
+            s.Tick(n + contact[n] - 0.01);
+            Assert.Equal(before, s.MonsterLife(0));
+            s.Tick(n + contact[n] + 0.01);
+            Assert.Equal(damage[n], before - s.MonsterLife(0));
+            s.Tick(n + 0.95);
+        }
+    }
+
+    [Fact]
+    public void Gas_cloud_visual_starts_at_impact_and_expires_without_a_second_damage_source()
+    {
+        var gem = Gem("Gas", [.. BowTypes, "GroundTargetedProjectile"], Arrow, Set("Gas", ["base_is_projectile", "projectiles_fire_at_ground"]),
+            Set("GasArrowGasDegenPlayer", [AttackFollowUpsPoe2.PoisonsWithoutHit], ("base_skill_effect_duration", 4000), ("active_skill_base_area_of_effect_radius", 18)));
+        var s = InWorld(Bow, gem, 5000, (235, 206));
+        s.GroundEffectsEnabled = s.GroundObjects = true;
+        s.GroundEffectTable = new([new(43, "PoisonCloud", null, null)], [new(10, 43, 0, 2)]);
+        s.Handle(UseAt(35, 0), 0);
+        s.Handle(Release, 0);
+        Assert.Empty(s.GroundEffectsNow);
+        Run(s, 0, 2);
+        var ground = Assert.Single(s.GroundEffectsNow);
+        Assert.Equal("PoisonCloud", ground.Type);
+        Assert.NotNull(ground.ObjectId);
+        Assert.InRange(ground.Ends, 4.01, 6);
+        Run(s, 2, 7);
+        Assert.Empty(s.GroundEffectsNow);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Combo_finisher_needs_six_other_strikes_and_spends_them_for_one_boosted_use(bool targeted)
+    {
+        if (!GameServer.Core.Protocol.Poe2Build.Is100) return;
+        var gem = Gem("Strike", ["Attack", "Melee", "MeleeSingleTarget"], new(0, 0), Set("Strike", []));
+        var session = InWorld(Club, gem, new Dictionary<string, int>
+        {
+            ["support_combo_finisher_required_number_of_combo_stacks"] = 6,
+            ["support_combo_finisher_damage_+%_final"] = 40,
+            ["non_skill_base_all_damage_%_to_gain_as_lightning"] = 25,
+        }, 5000, (201, 200));
+        var basic = session.PlayerSkills.First(s => s.Id != GemId && AttackPoe2.Of(s) is { Projectile: false });
+        var attack = Convert.FromHexString(targeted
+            ? $"01A500{basic.Id:X8}0400FF08{session.MonsterId(0):X8}000000C9000000C8"
+            : $"01A500{basic.Id:X8}0400FF000000000100000000");
+        int Count() => session.PlayerSkills.Single(s => s.Id == GemId).SkillStats!
+            .Single(s => s.Key == InstanceGemsPoe2.ComboCurrentStat).Value;
+        for (int n = 0; n < 6; n++)
+        {
+            Assert.Equal(n, Count());
+            Assert.Empty(session.Handle(UseAt(1, 0), n));
+            Assert.NotEmpty(session.Handle(attack, n));
+            session.Handle(Release, n);
+            Run(session, n, n + 0.99);
+        }
+        Assert.Equal(6, Count());
+        int before = session.MonsterLife(0);
+        Assert.NotEmpty(session.Handle(UseAt(1, 0), 6));
+        session.Handle(Release, 6);
+        Run(session, 6, 7);
+        Assert.Equal(175, before - session.MonsterLife(0));
+        Assert.Equal(0, Count());
+        Assert.Empty(session.Handle(UseAt(1, 0), 7));
+    }
+
     /// <summary>The client swings by the record, which has the supports' attack speed: the server's hit has to come with it.</summary>
     [Fact]
     public void A_supports_attack_speed_brings_the_hit_sooner()

@@ -129,6 +129,27 @@ panel sends **put** as code `0x39` (wire `0x3e`, 18 bytes) and **take** as code 
 `InstanceGemsPoe2.ReadSocketClick` reverses the legacy socket directions for 1.0. Grid pickup and placement
 remain code `0x2a` and `0x2c` (1.0 wire `0x2f` and `0x31`).
 
+For a skill gem round trip, take the gem from inventory 63, place it in the bag, pick it up again
+and return it to a different slot. Check that the skill reappears and its supports stay attached.
+Inventory item IDs are local to their inventory. A bag ID matching a panel item must not redirect
+the drop. A click on an existing support socket still requires a support gem.
+The server also accepts a `0x61` drag with the held gem's hash, current cursor ID and item ID,
+and a valid (slot, 0) target. This cursor form is covered by synthetic tests and still needs live
+confirmation. Socket-bearing gems use the documented client default 7 at SkillGem +0x38 on 1.0.
+
+For support engraving, 1.0 also sends `0x61` with the chosen support hash, source inventory and
+uncut item ID, then inventory 63, the host skill item's current ID, `ff` and the zero-based socket.
+The host ID changes after each successful edit. Check the crafting tier, compatibility, duplicate
+support and socket availability before spending one uncut gem. A stale host or occupied socket
+must leave the source intact. A target of `0, 0, ff, ff` engraves into the bag instead.
+
+Socketed supports use the same SkillGem +0x38 default as the host. Loose supports retain the
+inventory value 0. Check the icon separately from the Actor support references and damage.
+With Combo Finisher I and Lightning Attunement on Falling Thunder, land six basic melee strikes
+before using the slam. The skill record carries the required and current counts and stacking flag
+(1.0 Stats keys 19180, 20045, 20046). A successful use resets its counter. The threshold and
+damage bonus come from supports.json. Idle combo decay is not modeled.
+
 After the route byte, both socket requests carry the inventory ID, item ID and zero-based socket index.
 The third byte from the end (`m[^3]`) selects the host's own sockets (`0xff`) or an inherent skill's support
 sockets (`0` for Echo's Reflection). A successful change replaces the host with a
@@ -589,3 +610,15 @@ Use the original console controls if you started with the batch file.
 
 Run Waypoint.exe --check to exercise the profile and temporary settings round trip.
 Use scripts/dev/live.ps1 -Action Check for server prerequisites without launching anything.
+
+### Equipment and skill timing checks
+
+For an isolated 1.0 session, use `Game_POE2_COMBAT_RULES=1` to apply combat rolls and mitigation.
+`Game_POE2_GROUND_EFFECTS=1` and `Game_POE2_GROUND_OBJECTS=1` enable ground effects and their objects.
+`Game_POE2_MONSTER_DEATH_ACTIONS=1` enables supported monster death actions with monster skills enabled.
+These switches are opt-in. Check equipment changes with the same weapon before and after removing a ring.
+
+Compare successive strikes using each part's contact times and stat set. A slower weapon stretches
+the clip. The combo reset window uses the action queue interval as an approximation. Missing clips
+still use fallback timing. Ground visuals must not add another damage tick. Offline tests exercise
+server events and damage, and cannot confirm the rendered frame or every client-side effect.

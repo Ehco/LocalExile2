@@ -129,7 +129,23 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The class's sheet at the current level with the allocated passives' stats.</summary>
     public Poe2CharacterStats.Sheet Sheet { get { lock (_lock) return CurrentSheet(); } }
 
-    private Poe2CharacterStats.Sheet CurrentSheet() =>
+    private Poe2CharacterStats.Sheet CurrentSheet()
+    {
+        var raw = BaseSheet();
+        if (!CombatRules || !Poe2Build.Is100) return raw;
+        // The sheet must use the same final values as incoming hits. Do not feed them
+        // back through the global increases when the next hit rolls.
+        var extra = (raw.Extra ?? []).ToDictionary(s => s.Key, s => s.Value);
+        extra[Poe2CharacterStats.Armour] = (int)PlayerArmour(observationTime);
+        extra[Poe2CharacterStats.EvasionRating] = (int)PlayerEvasion(observationTime);
+        extra[Poe2Build.Stat(299)] = PlayerResistance(Poe2DamageType.Cold, observationTime);
+        extra[Poe2Build.Stat(300)] = PlayerResistance(Poe2DamageType.Fire, observationTime);
+        extra[Poe2Build.Stat(301)] = PlayerResistance(Poe2DamageType.Lightning, observationTime);
+        extra[Poe2Build.Stat(302)] = PlayerResistance(Poe2DamageType.Chaos, observationTime);
+        return raw with { Extra = [.. extra.Select(s => (s.Key, s.Value))] };
+    }
+
+    private Poe2CharacterStats.Sheet BaseSheet() =>
         Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
