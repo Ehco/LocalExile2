@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// "Checkpoints", and wave 86). The level places them (5 in Clearfell, 6 in the Grelwood); they are created
 /// with the other server objects, their StateMachine's <c>checkpoint_state</c> and <c>reveal_minimap</c> at 0.
 /// <list type="bullet">
-/// <item>Walking within <see cref="CheckpointActivationReach"/> cells of one activates it, the server's decision as for
+/// <item>Walking within <see cref="CheckpointApproachRange"/> cells of one activates it, the server's decision as for
 /// the waypoint (the client sends nothing for an approach; a click is C→S 0x1a5 with the checkpoint as target and walks
 /// there first). The server sets both states to 1: the .ot's <c>on_state_checkpoint_state_1</c> plays <c>activate</c>
 /// then <c>idle_on</c> and turns the minimap icon to <c>Checkpoint</c>; <c>reveal_minimap_1</c> reveals the minimap
@@ -34,8 +34,13 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>How near (in cells, each axis) the walk estimate must come to a checkpoint to activate it: the .ot's
-    /// interaction_distance_override 10 plus its object_size 2. A guess, to check live.</summary>
+    /// <summary>How near (in cells, each axis) the walk estimate must come to a checkpoint to activate it by walking up to
+    /// it: the waypoint's range. The interaction distance alone (12) was too short live (2026-12-25). Ours: nothing found
+    /// in the client gives the real server's range.</summary>
+    public const int CheckpointApproachRange = WaypointActivationReach;
+
+    /// <summary>How near (in cells, each axis) the player must stand to a checkpoint to use it (travel): the .ot's
+    /// interaction_distance_override 10 plus its object_size 2.</summary>
     public const int CheckpointActivationReach = 12;
 
     /// <summary>How far from a checkpoint's centre (in cells) Resurrect at Checkpoint and a travel place the player: past
@@ -156,7 +161,7 @@ public sealed partial class InstanceSessionPoe2
         for (int k = 0; k < _checkpoints.Length; k++)
         {
             var c = _objects[_checkpoints[k]];
-            if (Math.Abs(c.GridX - x) > CheckpointActivationReach || Math.Abs(c.GridY - y) > CheckpointActivationReach) continue;
+            if (Math.Abs(c.GridX - x) > CheckpointApproachRange || Math.Abs(c.GridY - y) > CheckpointApproachRange) continue;
             foreach (var m in ActivateCheckpoint(k)) yield return m;
         }
         // The area's waypoint activated since (it is destination 0).

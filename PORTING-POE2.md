@@ -2668,8 +2668,9 @@ Code: `InstanceSessionPoe2.Checkpoints.cs`, `ServerObjectPoe2`, `CheckpointsPoe2
 - *Activation.* The client's own scripts do the rest: `on_state_checkpoint_state_1` plays `activate` then
   `idle_on` and sets the minimap icon `Checkpoint`; `create_state_checkpoint_state_1`/`_2` show it lit;
   `reveal_minimap_1` runs `RevealMinimapInRadius(20)`. Nothing shows the client sending anything for an approach,
-  so the server decides, as for the waypoint: within 12 cells (each axis; the interaction distance 10 plus the
-  object_size) it sets both states to 1 and sends **S→C `0x2f9`** to the StateMachine (component 4) with the
+  so the server decides, as for the waypoint: within 25 cells (each axis; the waypoint's range, ours: 12, the
+  interaction distance plus the object_size, was too short in the 1.0.1 client on 2026-12-25) it sets both states to 1
+  and sends **S→C `0x2f9`** to the StateMachine (component 4) with the
   creation blob's StateMachine data: `02 00 01 02 01 02` (PoE1's 0x2ba StateMachine update reads the creation
   layout). A click (`0x1a5` with the checkpoint as target) walks up and does the same. Fallback if the client refuses
   the update: `Game_POE2_CHECKPOINT_RECREATE=1` sends `0x2fa` and `0x2f7` with the lit states instead.
@@ -4197,8 +4198,40 @@ message. Sprinting is a state the server gives:
   `0x1ac` before the sprint starts does not take back the hold (it also follows plain clicks);
 - `0x1ad` is framed (8 bytes); the `0x64` echo already carries the `0x63`'s sprint byte back.
 
-Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here), `must_sprint`, the turn rate,
-sprint ending on a hit or a heavy stun.
+Not done: the buff itself (S→C `0x1eb` with row 2737; the format is not decoded here), the turn rate.
+
+### Hit while sprinting (2026-12-25, build 1.0.1)
+
+Seen in the 1.0.1 client on 2026-12-25: a hit while sprinting makes the player fall. Before, it did
+nothing: the stun code (wave 82) kept the player immune while sprinting, as noted there, and with `Game_POE2_STUN` off no
+hit stuns the player at all. Now it falls, whatever the switch (`InstanceSessionPoe2.SprintFall.cs`, `SprintFallPoe2Tests`).
+
+- *The rule.* The client's KeywordPopups row Sprint: "If you are Hit while Sprinting you will be Heavily Stunned, causing
+  you to fall over." So every hit, whatever its damage: the buff `sprint_heavy_stunnable` grants `all_hits_stun_you`.
+- *When not.* `minimum_sprint_period` grants `must_sprint`, which takes `all_hits_stun_you` back: the "short grace period at the
+  start of a sprint where being hit will not Heavy Stun you" of the 0.3.0c patch notes. Its length is read from the stat's
+  name: `dodge_roll_sprint_minimum_time_ms` = 100 (Character.ot, unchanged on 1.0.1). `sprint_end_stun_linger_duration_ms` =
+  200 the same way: a hit up to 0.2 s after the sprint still knocks the player down. No message showed either length.
+- *How long.* `base_heavy_stun_duration_ms` = 3000 (Character.ot), no action in between.
+- *On the client* (1.0.1): the immunity check reads `all_hits_stun_you` (`0x59e3`) and `must_sprint` (`0x56a4`) at `0x142228ad0`;
+  a full heavy stun byte then heavy-stuns (`0x1422292b0`, the length from `0x41ff` at `0x14222964e`); `0x142231cde` picks
+  HeavyStunForward (row 253) for `is_sprinting` or `all_hits_stun_you`, and Character.act plays `knockdown_running_*_01` of
+  `base_sprint.atl` for it: the fall itself. A `0x1d3` sets its keys one by one (`0x142581250`), so the few sent are enough.
+- *Sent.* `base_heavy_stun_duration_ms` 3000 and `all_hits_stun_you` 1, the monster's `0x1cd` with byte `0xff`, then the sprint's
+  stats off and `is_heavy_stunned` 1; both flags off after 3 s, or at a resurrection. The server drops the player's
+  actions and holds its walk, as for the other stuns. A dodge roll pressed on the ground starts no sprint.
+- *Live 2026-12-26.* In 13 of 14 recorded falls the client walked on, while the server held the player and answered no use
+  for 3 s. Read from the running client at 3 more: `all_hits_stun_you` was 1, no action refused the stun, and the stun never
+  started. The hit was a queued one (`0x1cd` kind bit 0 clear, two frames before the contact): the client keeps it in the
+  attacker's Actor (`+0x298`, `0x1422279d0`) for the clip's contact, or for the clip's end when the contact has passed. A
+  heavy stun is now sent to be played at once (`PlayedNow`), and the client fell at each of the next 4 hits.
+- *Stays up* with `cannot_be_heavy_stunned`, `…_while_sprinting`, `…_while_sprinting_if_hit_recently` or a Stone Charm's
+  effect. With Unwavering Stance a hit fills 35 % of the bar.
+- *Ours:* a hit the energy shield takes whole counts, an evaded or blocked one does not, and a roll out of a sprint is
+  safe up to its own sprint start and grace. Damage over time is no hit.
+
+Not done: Queen's Procession (hits of others do not stun while sprinting), and that a heavily stunned player cannot evade
+or block (KeywordPopups row HeavyStunPlayer).
 
 **To check live** (`Game_POE2_TRACE=1`, WASD on):
 1. Walk, tap Space: the trace shows `0x1a5` with skill `0x103`; note what follows the release (`01AD 00 00000103 00`,
@@ -6474,8 +6507,7 @@ not shifted by a pause. Monsters still get `0x1fc`, which fails for a variety wi
 their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
 needs the hit rebuilt at the attack sites). The windows' event times are not scaled by the action's speed, and a
 ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
-action's end. Mounts are not served. The sprint's buffs (`sprint_heavy_stunnable`, `minimum_sprint_period`) are not
-sent, so a sprinting player stays immune on both sides (the sprint code's to add, with the 100 / 200 ms of Character.ot).
+action's end. Mounts are not served. A hit while sprinting: see wave 43, "Hit while sprinting".
 Blocked hits during the shield actions are not modelled (they hit).
 
 ## Wave 92 — the stun bar's build-up, freeze and electrocute, and the ailments the player suffers (2026-11-30)
@@ -6780,6 +6812,15 @@ client's):
   action; the action in progress plays on and nothing is sent. Before, it was answered as a new use: the swing or cast
   in progress was cut (gateway-equip.log 27.271, 213 ms into a Chaos Bolt) and a channel restarted (Flameblast lost its
   stages). **Switch:** on by default; `Game_POE2_HELD_QUEUE=0` turns it off.
+- *The button of a click on an object* (2026-12-25, seen in the 1.0.1 client). A near item, chest, NPC or stash is used
+  within a frame of the press, while the finger is still down, and the client re-sends the use with what is under the
+  cursor then: the next item, the same object, or the button's skill at the ground. Taken as new uses, one click took two
+  items, opened the stash twice or cast on the ground. Now such a re-send never uses an object, and the button starts no
+  skill until the next press (`HeldClickRepeats`). The `0x1ac` / `0x1ad` in between does not end this: the client also
+  sends it when the object is gone, with the button down. A skill another key holds goes on, a held Move too once the
+  object is reached.
+- *Another action during the walk to an item* replaces the pickup, from the cell the walk has got to; a hold on another key
+  waits for the pickup. Both follow from the client playing one action at a time; tests only.
 - `0x1aa`/`0x1a7` onto a live monster make it the hold's target; `0x1a9`/`0x1a6` are made relative and handled as
   `0x1a8`. Wave 87 also frames `0x1aa` and `0x1a9`; after the merge this handler answers them, and wave 87's handler
   runs after it for the other messages.
@@ -9648,7 +9689,9 @@ in `scripts/re/poe2` still carry the older addresses.
     the area's own name; after InteractionAction a StateMachine with no states and no timers.
   - *InteractionAction's byte must be 1.* Bit 0 lands at the component's `+0x50` (reader `0x1421e18e0`) and the check
     `0x1421e1be0` refuses the interaction when it is 0: the player is teleported, but does not walk in, the lift stays
-    and the label stays up (live). Everything else is still sent 0.
+    and the label stays up (live). An exit to another area needs it too on 1.0.1 (`Poe2Build.CanInteract`): with 0 a click
+    on it did nothing and only walking into it worked (live 2026-12-26). The click walks to the
+    exit and takes it there (`UseOnExit`), also the one the player has just come out of. Walking into it still works.
   - *The ride.* The click is echoed (`0x1c8`), the player walks to `interaction_distance_override` (5 cells), then
     `interaction_duration` (4 s) and `teleport_delay` (1.5 s) pass before `0x1dd` to the telepad. A second `0x1c8` on the
     `…End` object there plays the walk out. The client moves the lift itself.

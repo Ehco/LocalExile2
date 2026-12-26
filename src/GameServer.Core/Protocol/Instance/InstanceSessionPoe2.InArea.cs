@@ -16,19 +16,26 @@ public sealed partial class InstanceSessionPoe2
 
     private readonly List<((int X, int Y), (int X, int Y))> _inAreaTaken = [];
 
-    // Use the server's exit position. An object click is a single walk, never a remote teleport.
-    // ExitTick handles proximity and rearming exactly as for walking onto the same stair.
-    private IReadOnlyList<byte[]>? UseOnStair(UseSkillPoe2 use, double now)
+    // The exit the player clicked and is on its way to: taken on arrival even where a walk in would not be yet (the one it has
+    // just come out of).
+    private int? _clickedExit;
+
+    // A click on an exit, to another area or a stair: a single walk to the server's exit position, never a remote teleport.
+    // ExitTick takes it.
+    private IReadOnlyList<byte[]>? UseOnExit(UseSkillPoe2 use, double now)
     {
         if (use.SkillId is not (InstanceNpcsPoe2.InteractSkillId or ClickMoveSkill)
             || use.TargetId is not uint target) return null;
         long i = (long)target - ExitId(0);
-        if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: null, InAreaTarget: not null } stair)
+        if (i < 0 || i >= _exits.Count || _exits[(int)i] is not { Lift: null } exit)
             return null;
+        // The move button held over a way out of the area is the walk it was: only a press leaves.
+        if (exit.InAreaTarget is null && use.SkillId == ClickMoveSkill && InstanceHeldPoe2.IsContinuation(use)) return null;
         if (LeavingTo is not null) return [];
-        var goal = ExitTrigger(stair);
+        var goal = ExitTrigger(exit);
         var orders = ClickMove(goal.X, goal.Y, now, absoluteCell: true);
         _clickHeld = false;
+        _clickedExit = (int)i;
         return orders;
     }
 

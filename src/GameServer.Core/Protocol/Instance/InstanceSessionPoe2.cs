@@ -72,8 +72,9 @@ public sealed partial class InstanceSessionPoe2
         [InstanceBenchesPoe2.SalvageId] = InstanceBenchesPoe2.SalvageLength, [InstanceBenchesPoe2.CloseUiId] = InstanceBenchesPoe2.CloseUiLength,
     };
 
-    /// <summary>How near (in cells) the walk estimate must come to an exit to take it. The client's click on an exit
-    /// is not mapped yet (the exits are not targetable), so walking into the gate takes it.</summary>
+    /// <summary>How near (in cells) the walk estimate must come to an exit to take it: after a click on it (UseOnExit), or by
+    /// walking into it. Retail's exits are clicked (AreaTransition.ot: Targetable, InteractionAction; the client's hint
+    /// "Ctrl-click an area transition"); no rule of its own for walking in was found.</summary>
     public const int ExitReach = 6;
 
     /// <summary>How far (cells) the player must have been from an exit before it takes the player. An arrival is as near as
@@ -292,6 +293,7 @@ public sealed partial class InstanceSessionPoe2
 
     private IReadOnlyList<byte[]> HandleLocked(ReadOnlySpan<byte> message, double now)
     {
+        if (InWorld && HeldClickRepeats(message, now)) return [];   // the button of a click on an object, still held (.HeldSkills.cs)
         if ((_clickHeld || _clickPath is not null) && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { SkillId: not ClickMoveSkill })
         {
             _clickHeld = false;
@@ -467,7 +469,7 @@ public sealed partial class InstanceSessionPoe2
         if (InWorld && InstanceFlasksPoe2.ReadUseFlaskSlot(message) is uint slot)
             return _flasks.Items.FirstOrDefault(e => e.X == slot) is { } inSlot
                 ? UseFlask(new(_flasks.InventoryId, inSlot.Id), now) : [];
-        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } stairUse && UseOnStair(stairUse, now) is { } stairs) return stairs;
+        if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } exitUse && UseOnExit(exitUse, now) is { } toExit) return toExit;
         // An in-area lift (Ogham Manor's): a click walks up and rides it.
         if (InWorld && InstanceSkillsPoe2.ReadUseSkill(message, out _) is { } liftUse && UseOnLift(liftUse, now) is { } lift) return lift;
         // A chest or a breakable (wave 68): a click opens it, an attack breaks a breakable.
@@ -571,7 +573,8 @@ public sealed partial class InstanceSessionPoe2
     {
         // A stunned or frozen player starts nothing; the hold waits and goes on when it ends (InstanceSessionPoe2.Stun.cs).
         // Nor during a dodge roll: the next action of the hold starts when the roll ends (InstanceSessionPoe2.Dodge.cs).
-        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now)
+        // Nor while it walks to an item clicked: another key's hold goes on once the item is taken.
+        if (_held is not { } held || now < _attackFreeAt || PlayerStunBlocks(now) || RollKeepsMove(now) || _pickup is not null
             || LoadingAmmo(held.SkillId, now)) yield break;
         if (_reloadedAt.TryGetValue(held.SkillId, out double loaded)) _attackFreeAt = Math.Max(_attackFreeAt, loaded);
         now = HeldStartTime(now);   // from the last action's end, to keep the rate (wave 84)
@@ -805,6 +808,7 @@ public sealed partial class InstanceSessionPoe2
     {
         _slamTravel = null;
         if (_startsNow) InterruptPlayerAction(now);   // a use the action queue let through (.ActionQueue.cs)
+        CancelPickup(now);   // the new action replaces the walk to an item on the client: it is not taken as well
         CancelSkillHits(now, dropCasts);
         ReleaseBolts(now);
         // Not left yet: a new use drops the cast (the client does too); a walk does not (a spell cast while moving).
@@ -1051,6 +1055,9 @@ public sealed partial class InstanceSessionPoe2
         _arrivedAt ??= (x, y);
         if (Walk.Walking) _walkedHere = true;
         else if (_walkedHere || (_pausedAt is null && now - _clientReadyAt >= ExitIdleSeconds)) _stoodHere = true;
+        // Another order ended the walk to the exit clicked.
+        if (_clickedExit is int gone && _clickPath is null
+            && Math.Max(Math.Abs(_exitTriggers[gone].X - x), Math.Abs(_exitTriggers[gone].Y - y)) > ExitReach) _clickedExit = null;
         int nearest = -1;
         for (int i = 0; i < _exits.Count; i++)
         {
@@ -1060,10 +1067,12 @@ public sealed partial class InstanceSessionPoe2
             bool stair = _exits[i].InAreaTarget is not null;
             if (distance > (stair ? ExitReach : ExitRearm)) _exitsOpen[i] = true;
             if (distance > ExitReach || _exits[i].Lift is not null) continue;
+            if (_clickedExit == i) { nearest = i; break; }
             if (!_exitsOpen[i] && (stair || !_stoodHere || !WalksOut(_exitTriggers[i]))) continue;
             if (nearest < 0) nearest = i;
         }
         if (nearest < 0) return [];
+        _clickedExit = null;
         var near = _exits[nearest];
         if (near.InAreaTarget is { } inArea)
         {

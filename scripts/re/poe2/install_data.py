@@ -32,7 +32,7 @@ BOSSES = REPO / "src/GameServer.Core/Protocol/Instance/Bosses"
 STEPS = ["experience_levels", "passives", "mods", "buffs", "quests", "chests", "stash_layouts", "item_types", "gems",
          "bosses", "monster_varieties", "monster_hit_types", "monster_mods", "monster_skills", "animation_clips",
          "player_clips", "server_objects", "supports", "ground_effects", "monster_emerge", "quest_objects",
-         "passive_tree", "crafting"]
+         "passive_tree", "crafting", "client_constants"]
 LATER_STEPS = {
     "monster_varieties_later": ("monster_varieties", {"POE2_LATER_ACTS": "1"}),
     "server_objects_later": ("server_objects", {"POE2_EXTRA_OBJECTS": "campaign-npcs"}),
@@ -108,6 +108,18 @@ def selected_profile(build, *, verifying=False):
     if not value and (verifying or build in ("27347227", "27353744", "27491293", "27643583")):
         return "1.0"
     raise SystemExit("Set Game_POE2_BUILD=1.0 or 1.0.1 to match the installation before staging.")
+
+
+def without_client(steps, profile, bundles):
+    """The steps this installation can run: client_constants reads the 1.0.1 program, which a copy of the bundles lacks."""
+    if "client_constants" not in steps:
+        return steps
+    from client_constants import beside
+    if profile == "1.0.1" and beside(bundles):
+        return steps
+    print("client_constants left out: it needs the 1.0.1 client's program beside Bundles2. "
+          "Only the client's F1 network graph depends on it.", flush=True)
+    return [step for step in steps if step != "client_constants"]
 
 
 def verify_stage(stage, build):
@@ -251,6 +263,7 @@ def main():
     inputs = preflight(args, steps, steamdump, levelgen)
     build = steam_build(args.bundles)
     profile = selected_profile(build)
+    steps = without_client(steps, profile, args.bundles)
     print(f"Profile {profile}, Steam build {build}, {args.bundles}, {len(steps)} steps", flush=True)
     if args.check:
         return

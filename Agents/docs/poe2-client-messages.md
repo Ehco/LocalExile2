@@ -70,7 +70,7 @@ sizes paired in order with this page's. "Supported" are the ids the server sends
 
 | Wire id | Code id | Seen | Context | What it is |
 |---|---|---|---|---|
-| `0x1c` | `0x1c` | 173,833 | every 100 ms | Heartbeat: u8 route and a changing u32. Framed and ignored. |
+| `0x1c` | `0x1c` | 173,833 | every 100 ms | The latency tick (wire `0x21` since 1.0): u8 and a changing u32. Answered with S→C `0x1d` (wire `0x22`), see `Poe2LatencyAnswers.cs`. |
 | `0x354` | `0x351` | 286 (262 dropped reads) | on entering, around the tutorial's `0x23d` | The checkpoint list request of CheckPointQuickTravelTutorial's start (`0x140f28e30`), route only; answered with S→C wire `0x355` (wave 86 follow-up). Unframed, it also dropped the `0x23d` sent in the same read. |
 | `0x2e8` | `0x2e8` | 143 (156 dropped) | on entering | The option "sprint_continues_with_move_input" (string `0x1430b9990`), u8. Unframed, it also dropped the two `0x14c` after it. |
 | `0x14c` | `0x14c` | 156 (92 dropped) | on entering | Join a chat channel: global (`00`) or trade (`01`), channel `0xffff`. |
@@ -135,7 +135,7 @@ code ID because its wire ID already means something else on the older client.
 |---|---|---|---|---|---|---|
 | `0x16` | `0x16` | Chat | u8 route, wstr line | - | 369 | Handled (/points, guild commands; other lines ignored) |
 | `0x17` | `0x17` | ChatCommand | u8 route, u8 command (Commands row + 1), wstr argument (at most 300 characters, 1000 for `0x36`); sent by the chat box's matcher `0x14211cc30` for a Commands row with SendsGenericCommandPacket, and by `0x14211e270` | `0x14022baf0` (+1) |  | Handled (wave 108): command 9 DestroyCursorItem (the town popup's Destroy, or `/destroy`) removes the cursor item; the other commands (/played, /age, /remaining, /deaths, /whois, /itemlevel …) are read and get no answer |
-| `0x1c` | `0x1c` | Heartbeat | u8 route, u32 (changes every send) | - | 173833 | Ignored (every 100 ms; not catalogued: built outside the send helper) |
+| `0x1c` | `0x1c` | LatencyTick | u8 frames behind, u32 (the HNC side channel, changes every send) | - | 173833 | Handled: the Gateway answers each with S→C `0x1d`, or the client's F1 network graph climbs (every 100–500 ms; not catalogued: built outside the send helper) |
 | `0x27` | `0x27` | - | writer: `2 1 4 4 4 2 2` | `0x1416fd930` |  | Not handled (catalogued, not seen live) |
 | `0x2a` | `0x2a` | GridPickUp | u8 route, u32 inventory, u32 item | `0x14211e9d0` | 172 | Handled (wave 31) |
 | `0x2b` | `0x2b` | DropHeldItem | u8 route (the click outside the panels `0x140171a00`; the gem warning's Drop `0x14019d020`) | `0x140171a00` (+1) | 9 | Handled (wave 108): the cursor item onto the ground at the player's cell; refused in a town |

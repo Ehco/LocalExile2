@@ -394,6 +394,7 @@ public sealed partial class InstanceSessionPoe2
         // Wave 107: the mana refilled above reaches the client too (it was set on the server only).
         if (_playerMana != manaBefore) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
         ClearPlayerAilments();
+        LiftPlayerStun(now);
         sent.AddRange(LiftPlayerCurse());
         _monsterShots.Clear();
         // A few seconds of peace, as on entering an area: the pack that killed the player is still round the checkpoint.

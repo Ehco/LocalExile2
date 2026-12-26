@@ -128,6 +128,14 @@ public static class InstanceSkillsPoe2
         return w.U16(0).U8(angle).U32(0).ToArray();
     }
 
+    /// <summary>An action hit that the client plays when it arrives, not at its swing's contact (kind bit 0).</summary>
+    public static byte[] PlayedNow(byte[] actionHit)
+    {
+        var hit = (byte[])actionHit.Clone();
+        hit[StunPoe2.ActionHitFlagsAt + 2] |= 1;
+        return hit;
+    }
+
     /// <summary>
     /// The detach index of the first detached clone of an action: what a projectile's hit names (kind bit 0x20). A
     /// projectile skill's action, at its release, clones itself (vtable +0x7a0; the base copy constructor 0x14197a7b0
