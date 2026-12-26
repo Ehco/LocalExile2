@@ -102,7 +102,7 @@ public sealed partial class InstanceSessionPoe2
         return exit >= 0 && exit < _exits.Count && _exits[(int)exit].Lift is not null;
     }
 
-    // Whether the player is on the way to the object clicked (stairs are walked to as a Move without its button).
+    // Whether the player is on the way to the object clicked (exits are walked to as a Move without its button).
     private bool WalksToObject => _pickup is not null || _talk is not null || _chestAction is not null || _portalWalk is not null
         || _clickPath is not null && !_clickHeld;
 

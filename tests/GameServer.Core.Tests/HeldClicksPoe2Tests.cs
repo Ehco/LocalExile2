@@ -274,12 +274,24 @@ public class HeldClicksPoe2Tests
     [Fact]
     public void A_click_on_the_way_to_another_area_held_starts_no_skill()
     {
-        // The server takes such an exit when the player walks into it; the click itself has no answer.
         var session = Session(exits: [new(260, 200, Poe2Areas.ById("G1_town")!.Hash)]);
-        Assert.Empty(session.Handle(Press(Interact, session.ExitId(0), 260, 200), 1));
+        Assert.Single(session.Handle(Press(Interact, session.ExitId(0), 260, 200), 1), Walks);
 
         Assert.Empty(session.Handle(HeldAt(Punch, 2, 0), 1.07));
         Assert.Null(session.HeldSkillId);
+        for (int i = 11; i <= 120 && session.LeavingTo is null; i++) session.Tick(i * 0.1);
+        Assert.Equal(Poe2Areas.ById("G1_town")!.Hash, session.LeavingTo);
+    }
+
+    [Fact]
+    public void Move_held_over_a_way_out_of_the_area_does_not_leave()
+    {
+        var session = Session(exits: [new(260, 200, Poe2Areas.ById("G1_town")!.Hash)]);
+        session.Handle(PressAt(Move, 0, 20), 1);
+        session.Handle(HeldOn(Move, session.ExitId(0), 210, 200), 1.1);
+        session.Handle(HeldAt(Move, 0, 20), 1.2);
+        for (int i = 13; i <= 60; i++) session.Tick(i * 0.1);
+        Assert.Null(session.LeavingTo);
     }
 
     [Fact]

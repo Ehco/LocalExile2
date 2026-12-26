@@ -40,7 +40,7 @@ public sealed record AreaTransitionObjectPoe2(int GridX, int GridY, ushort Desti
         MagicProperties.WriteObjectPoe2(w);                               // ObjectMagicProperties: normal, identified
         // MinimapIcon (0x141d91260): bit1 → shown (+0x39, object +0x8d |= 8), bit2 → +0x38, bit0 → u16 icon, bit3 → variant.
         w.U8(0x02);
-        w.U8(Lift is null ? (byte)0 : InAreaLiftPoe2.Interactable);       // InteractionAction
+        w.U8(Lift is null ? Poe2Build.CanInteract : InAreaLiftPoe2.Interactable);   // InteractionAction: without it 1.0.1 refuses the click
         if (Lift is not null) w.U8(0).U8(0);   // StateMachine (AreaTransition_Animate.ot): no shared states, no timers
         w.U8(0);            // tasks
         return w.ToArray();

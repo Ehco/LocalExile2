@@ -46,7 +46,7 @@ public class InAreaLiftPoe2Tests
         // InteractionAction with bit 0, without which the client's interaction ends at once; StateMachine: 0 states,
         // 0 timers; tasks.
         Assert.Equal(new byte[] { 1, 0, 0, 0 }, named[^4..]);
-        Assert.Equal(new byte[] { 0, 0 }, exit[^2..]);
+        Assert.Equal(new byte[] { GameServer.Core.Protocol.Poe2Build.CanInteract, 0 }, exit[^2..]);
     }
 
     [Fact]
