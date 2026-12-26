@@ -1137,6 +1137,17 @@ there since wave 19.
   - S→C `0x1fe` (world group, class `0x14350c430`, read `0x142184420`) is
     PoE1's pause state `0x1d3` behind the world message header: u8 flags, bit 0
     → `+0x20`, bit 1 → `+0x21`.
+  - While the state is set (1.0.1: world `+0x8c0`) the client's frame step
+    (`0x14252e190`) advances its objects by 0 and its Life component's tick
+    (`0x1421f6f00`) returns: walks, animations, buff times and life drains stand
+    still and go on by themselves. Messages are still applied, so what the
+    server does during a pause shows at once.
+  - So the session runs on a game clock that stands still too
+    (`InstanceSessionPoe2.Pause.cs`): `Handle`, `Tick`, `DueTick` and
+    `PlayerDueAt` turn the caller's time into it, every other time in the
+    session is the game's. Before, only the monsters and a few timers waited:
+    damage over time, grounds and the player's own times ran on. Seen in the
+    1.0.1 client on 2026-12-25: damage over time and minions wait for the resume.
   - The session answers each request with its state. `0x1ff` and C→S `0x23d`
     are now framed. `0x23d` (4 bytes: u8 route, u8 code) is "tutorial done", not
     part of the pause: code = Tutorial.datc64 row + 1 (2 the life flask's, from
@@ -1391,8 +1402,7 @@ revives the player. Code: `InstanceSessionPoe2.Monsters.cs`.
     the player's approach now aims at that cell.
   - The monsters wait 2 s after the player enters (the client is still
     loading), start a pack 0.25 s apart, and stop while the client has the
-    game paused (C→S `0x1ff`: loading, the Esc menu). On resume their timers
-    move on by the pause.
+    game paused (C→S `0x1ff`: loading, the Esc menu), as everything does.
 - **The chase is a MoveTo.** PoE1's chase (`0x1c8` with the Move action
   `0x2909`, the client pathing) left PoE2's monsters standing. S→C `0x1e0`
   (Positioned, read `0x141f6d540`) makes them glide to the point: object
@@ -3840,7 +3850,7 @@ were sometimes slow to engage. Built (unit tests in `MinionsPoe2Tests`; not yet 
   `Poe2Minion(level)` (life and damage at that level, `Poe2Monsters.InArea`). A gem cut since entering raises the
   player's level's minion. Without the values the old ones stay (the player's level, 5, 15 s).
   The damage keeps `Poe2Monsters.DamageScalePercent` (50) as every monster's; Unearth's own spell damage (its cone,
-  `spell_minimum_base_physical_damage`) is not dealt. `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
+  `spell_minimum_base_physical_damage`) was not dealt then (it is now, see below). `minion_aggro_radius_+%` (300 + 5 per level) is not used: our
   aggro range (40) stays.
 - *Engagement.* A monster waking up or starting a swing at the player has every minion without a live target decide
   at once, that monster first (before: at its own next decision, up to 0.1 s later, and only for monsters it ranked
@@ -3849,7 +3859,7 @@ were sometimes slow to engage. Built (unit tests in `MinionsPoe2Tests`; not yet 
   raised minion waits 0.3 s before it acts, alerted or not.
 - *Following.* A minion with no target starts following once more than 10 cells from the player and replans its
   route (`GridPath`, `MonsterWalk`) at every decision until within 5 cells (before: one leg to where the player was,
-  then it stood until the player was 10 cells off again). The minions' timers (life, swing, raise) move on by a pause.
+  then it stood until the player was 10 cells off again). The minions' timers (life, swing, raise) stand still in a pause.
 
 To check live (Witch with Unearth, Clearfell): kill two or three monsters, raise them, let a pack come. Expect in the
 Gateway log `0x1c8` from monsters with the minions' ids as targets and `0x1cf` on the minions; the Bone Crawlers'
@@ -3858,6 +3868,63 @@ nearer. The minions should start for a pack as soon as it wakes (not after it ha
 player at a walk instead of in steps. If the client shows the minion at another level than the server's (its life
 bar's maximum), the type's `@level` registration is what to look at. A minion on a client that refuses `0x1cf` below
 its maximum would keep full life on screen while the server's goes down.
+
+### Unearth's cone, its corpses, and walking through minions (1.0.1, 2026-12-25)
+
+On a 1.0.1 client Unearth played no spikes and hurt nothing, corpses past the minion limit stayed, casts could freeze the
+frames for up to 1.9 s, and the player's own minions blocked the player's way. Addresses are the 1.0.1 exe's.
+
+- *The spikes.* The client draws them (ActionTypes BoneCone, `0x141dbdd40`) from the skill record's stats alone, and a missing
+  stat counts as 0: `active_skill_area_of_effect_radius` (`0x42b7`, the length), `bone_cone_angle` (`0x461f`, of 360),
+  `unearth_base_cone_speed_multiplier` (`0x471b`) and the base radius (`0x42b6`). `Poe2SkillRecordStats.PlayerAreaStats` adds
+  them. Only the 1.0.1 keys were read, so the other builds get none.
+- *The hit.* Unearth now goes through the skill engine (`UnearthUse`, `UnearthRelease`): its mana, cast time and the held key, its
+  spell damage once on every monster whose body the cone touches, then the raise, which can use what the hit just killed.
+- *The corpses.* The cone takes every corpse as far as its hit reaches, and the nearest, up to the limit, become minions.
+- *The freeze.* A monster killed on its walk kept walking in the server's estimate. The raise asks for every corpse's cell, which
+  made up all its re-paths since the death at once, and the cell was far from the body. Its walk now ends at the death.
+- *The way through.* Bit 15 of Positioned's team word is Is Minion. The client lets a walker through a friendly body only when the
+  bit differs between the two (`0x1421cce30`, `0x1421cb210`, `0x142104380`), so a minion is created with `0x8000`
+  (`MinionTeam`). The Reflection copy is a player object with team 0 and still blocks.
+
+Seen on a 1.0.1 client: the spikes, the damage, the corpses used up, no freeze, and walking through the Bone Crawlers. Tests:
+`UnearthPoe2Tests`, `MinionsPoe2Tests`, `MonsterClientPathPoe2Tests`.
+
+### The number of active minions (1.0.1, 2026-12-25)
+
+The client shows how many minions a skill has out, but counts them itself, from the player's list of its own minions in the
+Actor. The server never sent that list. Read from the client:
+
+- *Where.* The Actor's update (`0x2f9`, component 9; reader `0x142546a10`) reads the list with flag `0x08`, the skills with
+  `0x04`. All little-endian: u8 flags, u32, u32, u16 n, n × 20 bytes (`0x1425403c0`):
+
+  | Field | Sent |
+  |---|---|
+  | u32 object | the minion |
+  | u32 skill | the Actor skill id |
+  | u16 action hash | 0; compared for the action `0xebe2` only |
+  | u32 MinionType row | below 122: the client uses a row past the table's end without a check and would crash |
+  | u8 | 0; 1 plays an event on the minion when its entry goes |
+  | u32 entry id | unique, not 0: the minion's object id |
+  | u8 change | 0 adds, 1 removes the entry with that id, 2 changes it |
+
+  The two u32 before the count are the manager's +8 and +0xc, sent as its constructor sets them (`0x7fffffff`). The first is
+  read for the `skill_eternal_march_*` stats only, no reader of the second was found.
+- *What it draws* (`0x140297d20`, `0x14029ba00`). With keyboard and mouse a minion frame beside the buffs: the skill's icon
+  and the number of listed minions that exist with life left (`0x140295110`), one per skill and MinionType. When the last is
+  gone the frame stays 5 s, crossed out. None in a town. The skill's own icon on the skill bar has the number with the
+  gamepad layout only (`0x140e0fda0`).
+- *MinionType rows.* Unearth 72 (SkeletalConstruct), Raise Zombie 7, the skeletons 9, the Infernal Hound 59, from the skills'
+  GrantedEffects. Raging Spirits' names none: 19 (RagingSpiritMinion) is by the row's name.
+
+`InstanceMinionListPoe2` (the message) and `InstanceSessionPoe2.MinionCount.cs`, for client 1.0.1 only. Once a frame the
+server compares its minions with what the client was told and sends the difference, so a raise, the end of a minion's time, a
+kill, the limit and a skill switched off need nothing of their own. The player's creation has no list, so a new area starts
+from an empty one. A persistent minion leaves the list when it dies and is a new entry when it returns; whether the game's own
+server keeps its entry meanwhile is not known.
+
+Seen on a 1.0.1 client with Unearth: the icon and its number. The other minion skills, the limit, a kill and a change of area
+are covered by `MinionCountPoe2Tests` only.
 
 ## Wave 64 — minion skills, curses and marks, offerings, Spirit, heralds and warcries (2026-11-29)
 
@@ -3928,7 +3995,9 @@ Static work on Steam build 26744644; nothing here has been tried live. Code: `Po
   Persistent skills switch on in slot order while they fit (checked every 0.5 s, so a gem cut or socketed later too);
   a persistent minion skill reserves Reservation × (minions − `first_X_minions_have_0_base_spirit_reservation`):
   Skeletal Warriors' two are free. A use of a persistent buff toggles it (the client's toggle is not mapped). Each
-  change sends `0x1d3` with `spirit` and `spirit_reservation` (0x3ef3) — not verified on the HUD. Spirit gems
+  change sends `0x1d3` with `spirit` and, on 1.0.1, `spirit_reserved` (0x6f77; free Spirit `0x14265c2f0`). Not
+  `spirit_reservation`: that is a skill's own cost, read from the skill record, which has the player's value for a stat it
+  lacks. Until 2026-12-26 the player had it, and the dodge roll did not roll with a gem in that reserves Spirit. Spirit gems
   (GemType 2) can now be cut from an uncut spirit gem.
 - **Heralds and buffs.** Herald of Ash: a kill with an overkill of at least 20 % of the monster's life burns the
   monsters within 12 units for half the overkill over 3 s (1000 %/min). The other heralds, Archmage, Blink and Ghost
@@ -4422,7 +4491,7 @@ Static work and unit tests, not tried live. Code: `SkillEnginePoe2.cs` (`SkillCa
 - **Helpers.** A scheduler (each entry runs with its own time, so a strike after a release is worked out where the
   monsters were then), hits (`0x1cd` and `0x1cf` with the supports' hooks), area, cone and line queries, projectiles
   (flight against the monsters' predicted positions, pierce, chain, an end callback), damage over time, buffs, objects.
-  A pause moves the schedule, the cooldowns and the buffs on.
+  The schedule, the cooldowns and the buffs stand still in a pause.
 - **Buffs (`0x1eb` / `0x1ec`).** The world factory is `0x142197070` on this build (`world_sigs.py` still has
   `0x142186c20`). `0x1eb`'s reader `0x141f7a960` is PoE1's add buff (0x1c1) with u16 flags and a u32 skill id in the
   skill association: header, u16 instance, u16 BuffDefinitions row, u32 source, u16 source skill, u16 flags (bit 0
@@ -5691,6 +5760,48 @@ is the client's.
 4. A Currency tab with 120 Scrolls of Wisdom in their slot (three Ctrl + clicks): a plain click sends `0099 … 00000028`
    (40), the cursor gets 40 and 80 stay; Ctrl + click out: 40; Ctrl + right click: the rest as stacks of 40.
 
+## Raise Shield (2026-12-25)
+
+Played in the graphical client 1.0.1 on 2026-12-25 with `Game_POE2_COMBAT_RULES=1`: the row in the gem tab, turning and moving
+with the shield up. Code: `InstanceSessionPoe2.RaiseShield.cs`; tests in `RaiseShieldPoe2Tests.cs`.
+
+A shield names its skill in the display implicit `ShieldImplicitDisplayRaiseShield1` (100 tower and crest shields), which
+has no stat, and there is no ItemInherentSkills row, so the server granted nothing. It now grants the gem Raise Shield
+(GrantedEffects `ShieldBlockPlayer`, level 1) as skill `FirstSkillId + 4`, with the hand source byte `0x40` even beside a
+wand or a bare hand (ActiveSkills WeaponRequirements 31 is checked against that record). It is one held animation as
+Cyclone's: `0x1c8` when it goes up, `0x1cc` when the button is let go, 250 ms at the least. While it is up a monster's hit
+from the front is blocked without a roll (ours: the front is the half plane of the aim; needs `Game_POE2_COMBAT_RULES`).
+
+**Walking** (first live test 2026-12-25: the player stood still with the shield up)**.** All addresses here and below are the 1.0.1 exe's.
+The ShieldBlock action (action id `0xffec`, vtable `0x143896938`) holds a direction walk back unless the skill's record has
+`can_perform_skill_while_moving` (`0x4616`; vtable +0x50). The record is the only place the client takes it from, and ours
+did not have it. The walk's penalty comes from the record too: `movement_speed_+%_final_while_performing_action` (`0x460f`,
+-50; factor `0x141c31670`), given back at `movement_speed_acceleration_+%_per_second_while_performing_action` (`0x4651`,
+160 a second) after the action. The record now has them and the turn's duration (`0x45a9`, 100 ms), and the walk estimate
+follows (`DirectionWalk.SetSlowdown`). Left out: `movement_speed_while_performing_action_locked_duration_%` (`0x4d0d`, 50 in
+the data). With it the client starts to give the speed back once half of the animation has played (`0x142222aff`), about 2 s
+into a hold. Whether retail's record carries it is not known.
+
+**Turning.** The client sends the held skill's re-aims (`0x1a8`, `0x1aa`) and, in lockstep, does not turn by itself. `0x1cb`
+cannot answer them: it is refused for an action that is performed while walking (`0x14223b860`). S→C `0x1df` (wire `0x1f4`;
+reader `0x1424816c0`, Positioned's case `0x142101007`) can: object header, float orientation (atan2(dy, dx) + π/2), u8 lock.
+A locked object ignores every orientation, its own walk's too, which would otherwise turn the player where he goes. So the
+shield locks it; a turn is the message without the lock and then with it; and every end of the shield (let go, a stun, a
+roll, another skill, the shield taken off, death) sends it without the lock, before the messages of what ended it. The
+blocked side is the same aim. How the client blends the legs of a player who walks sideways is not known.
+
+**The gem tab.** The mouse and keyboard skill panel (`SkillGemPanel::UpdateSkillGemInventories`, `0x140bfae10`) does not list
+the Actor's skills. It goes over the inventories and, for worn items, makes a row per skill gem nested in the item's Mods
+component (the two lists at +0x210 and +0x228), as Echo of Kalandra's Reflection has one. A shield that grants Raise Shield
+now goes out with that gem nested (`Poe2Shields.RaiseShieldGem`): written with the item, not saved in it, level 1, no support
+sockets, since the server has no supports for it. No table names the nested gem of a shield (ItemInherentSkills has none);
+that retail nests it is concluded from the panel's code and from players' reports of a Raise Shield row. The gamepad's panel
+(`0x1407d3ea0`) lists Actor skills but skips our ids. A wand's Chaos Bolt lacks its row for the same reason; not done.
+
+Not done: the bash after a block, stun build-up from blocked hits, the shield dropped by a click to move, levels above 1 and
+supports, a buckler's Parry (`BucklerImplicitDisplayParry1`) and a spear's Spear Throw
+(`SpearImplicitDisplaySpearThrow1`), which are named the same way.
+
 ## Wave 58 — mystery boxes: bought, kept unopened, opened with the reveal (2026-11-29)
 
 Static, on build 26744644 (nothing seen live yet). Code: `InstanceMysteryBoxesPoe2` (the messages),
@@ -6039,14 +6150,18 @@ walks slower).
   it, three walls at most; storms: a bolt every `lightning_storm_hit_frequency_ms` / `fire_storm_fireball_delay_ms` /
   `rain_hit_delay_ms` at a random monster in the larger radius, hitting in the smaller; orbs: Orb of Storms' chaining
   bolt every `orb_of_storms_base_bolt_frequency_ms` (at most `orb_of_storms_maximum_number_of_hits`), Solar Orb's pulse
-  every `solar_orb_base_pulse_frequency_ms`; Contagion: its chaos damage over time on every monster in its area, passed
+  every `solar_orb_base_pulse_frequency_ms`; Contagion: its chaos damage over time on one enemy (the one clicked, else the nearest to the cursor), passed
   on to the monsters round one that dies with it (and its `contagion` buff); Living Bomb: in the monster aimed at, bursts
   round it at the end of its duration or its death; Essence Drain and Soulrend: their damage over time on the monster
   hit; Profane Ritual and Tornado: a burning circle; Incinerate: one action for the hold (the engine's echo off), a hit
   in a cone (`incinerate_cone_angle` each side) every cast while held, steered by the re-aims; Flameblast: a stage per
   repeat, the burst on release (20 + 6 units a stage, +75 % damage a stage); Lightning Warp: the burst at the monster
   aimed at (no teleport). Damage over time: one per skill and element on a monster (the stronger kept, refreshed), a
-  `0x1cf` every 0.25 s (ignite, contagion as their buffs).
+  tick every 0.25 s (ignite, contagion as their buffs). The client drains the bar itself at
+  `life_lost_per_minute_nonlethal`, sent (`0x1d3`) when a monster's rate changes, and gets a `0x1cf` only at the drain's end,
+  a hit or the death (`InstanceSessionPoe2.LifeDrain.cs`; Agents/docs/poe2-client-messages.md, "Damage over time on the
+  life bar", also on the steps of low-life monsters). The death does not wait for the next tick: the client's bar stops at
+  its last point, so the kill is dealt when the life has run out (`DotDeathTick`, seen live 2026-12-26).
 - **The hit.** Each element rolled, times the supports' more damage (the engine applies it to attack hits only), one
   `HitMonster` with `0x1cd` flags `0x4080 | 1 << element` (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos
   0x10: Chaos Bolt's live `0x4090` and the melee hits' physical bit fit it; the others are not seen live), the cull
@@ -6286,7 +6401,7 @@ ignite, chill and shock (ours).
 
 **What the server does** (with the grounds on).
 - A ground is a circle with a kind, a side, a damage over time a second, a key with a limit (the oldest goes) and an
-  end, on the skill engine's scheduler (a pause moves them on).
+  end, on the skill engine's scheduler (a pause stops their time).
 - Every 0.25 s a monster's ground hurts the player (energy shield, then life, `0x1cf`; the strongest ground of each
   kind and type, no stacking), with the kind's buff (`0x1eb`) while the player stands in it and `0x1ec` on leaving. The
   player's ground hurts monsters through `SpellAddDot`; chilled ground chills (30 % slow) and shocked ground shocks (20 %
@@ -6469,8 +6584,7 @@ Static work on Steam build 26744644; not tried live. Code: `StunPoe2.cs`, `Insta
    server's 0.5 s hold is wrong for that action; the action's `+0x260` / `+0x270` / `+0x2f0` would then need modelling.
 5. Frida on `0x142156c70` and `0x141e601a0` against a real server's stun, to find what sets `+0x4e8`.
 
-**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback; stun timers are
-not shifted by a pause. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
+**Not done.** The stun bar's fill; freeze and electrocute bars (both wave 92); daze, pin, knockback. Monsters still get `0x1fc`, which fails for a variety without the row (two FungusZombies);
 their stuns could ride on the player's `0x1cd` the same way (the heavy byte in place, as `TrackHit`; the light stun
 needs the hit rebuilt at the attack sites). The windows' event times are not scaled by the action's speed, and a
 ShieldBlock / RuneWard contact (the shield bash) is not seen, so the server's window can run past the client's to the
@@ -6660,7 +6774,7 @@ Tests: `SkillCooldownsPoe2Tests` (16).
   supports' and the player's recovery.
 - *The server's records* (`SkillCooldownsPoe2`): a spent use is an entry with its own rate; only the oldest recovers
   (uses come back one at a time); a use is ready while the entries are fewer than the uses or the next is back within
-  50 ms (ours); a pause shifts the clock; a use with none left is refused with nothing sent and nothing paid. It
+  50 ms (ours); nothing recovers during a pause; a use with none left is refused with nothing sent and nothing paid. It
   replaces the skill engine's old cooldown list.
 - *Charges* (`SkillChargesPoe2`): endurance, frenzy and power, up to 3 each, all ending 15 s after the last gain (both
   numbers ours, from the wiki), shown as the BuffDefinitions `endurance_charge` (31), `frenzy_charge` (30) and
@@ -7920,7 +8034,8 @@ CurseDebuff, Chill and FreezeBuff read none.
 - Contagion: by default its debuff is withheld (the damage over time and the spread on death are the server's, as
   before). With **`Game_POE2_CONTAGION_DEBUFF=1`** it is sent with [radius, 0, 0, 0, 0, ContagionSpread, 0, 0]: the
   skill's area radius in its stat's units times the supports' area factor, the default art's spread effect, and the
-  values that keep the Actor trigger off. The radius' unit (the query is in grid cells) and [2] are not settled.
+  values that keep the Actor trigger off. On 1.0.1 [5] is InvisibleMiscAnimated and [7] the effect pack ContagionDeath
+  (800), PoE2's own art for the death. The radius' unit (the query is in grid cells) and [2] are not settled.
 - A buff's record knows whether its `0x1eb` went out: a refresh or removal sends `0x1ec` only then. An object the
   server takes out of the world (a corpse raised or exploded, a minion's corpse, a timed removal) loses its buff records
   without a message (`RemoveWorldObject`).
@@ -7934,6 +8049,32 @@ CurseDebuff, Chill and FreezeBuff read none.
    Then whether the client draws its own spread to monsters within [0] cells (compare a few radii) and whether a
    neighbour shows a second debuff when the server's spread `0x1eb` arrives.
 3. If it crashes: the `crash` line's `at` and `backtrace` say where; send them with `lastTaken`.
+
+### Contagion's wisps (1.0.1, 2026-12-25)
+
+The purple particles that fly from the dead monster to each one Contagion spreads to are MiscEffectPacks 784
+(ContagionSpread, `contagion_Spread.epk`), played on the **new victim**. Their start, `contagionSpreadSourcePosition`, is
+the `root` bone of the object in the victim's variable `0xc79154f7` (`0x1419402a0`). Neither the debuff nor the death
+starts the pack (the debuff's list names ContagionDeath, 800, only), so the server sends both, per victim:
+
+1. `0x322`: the variable `0xc79154f7` is the dead monster.
+2. `0x323`: the task AddEffectPack (`0x2d87`) with row 784 + 1; it ends by itself after the row's 2 s.
+
+`InstanceContagionPoe2`, sent by `ContagionSpread` for client 1.0.1 only: a
+wrong length makes the client's reader throw. An object the client lacks is skipped; a removed corpse clears the variable.
+Seen in the graphical client 1.0.1 on 2026-12-25: the wisps fly from the corpse to the monsters infected.
+
+### Contagion's burst on the wrong enemy (1.0.1, 2026-12-25)
+
+A cast also shows a burst (MiscEffectPacks 783, ContagionApply) that the client's action draws by itself, on an enemy it picks
+by itself: at the contact event `0x141e444d0` takes the enemies within 20 cells of the action's cell (`+0x178`, the `0x1c8`'s;
+the target object `+0x170` is not read) and sorts them (`0x141e46870`): those without the caster's team's `contagion` first,
+then the most `siphon_damage` (Essence Drain) debuffs, the lowest life in percent, a random number. It draws on the first
+1 + `contagion_number_of_additional_targets` (`0x4bb7`). The server's `0x1eb` comes about 0.37 s after the `0x1c8`, the
+contact at about 0.395 s, so the afflicted enemy already had its Contagion and came last: with a neighbour near, the burst was
+on the neighbour. So on 1.0.1 every cast sends the player that stat at -1 (`0x1d3`; the client then
+draws on none) and the release plays 783 on the enemy it afflicts, as the wisps' `0x323` does. The action's burst on the ground
+when no enemy is near (`0x14173c730`) stays the client's. Seen in the same client: the burst plays on the enemy afflicted.
 
 **The skill audit.** Every player skill kind of the skill engine against the client's readers and handlers. "Verified":
 the layout and the preconditions are the reader's and the handler's (statically), or seen live; "fixed": changed

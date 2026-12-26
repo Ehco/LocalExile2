@@ -39,6 +39,9 @@ public static class Poe2StartingSkills
     /// <summary>The skill the weapon grants by itself (a wand's Chaos Bolt), of weapon set I.</summary>
     public const uint WeaponGrantedSkillId = ActorSkillsPoe2.FirstSkillId + 3;
 
+    /// <summary>The skill the off hand grants by itself (a shield's Raise Shield; InstanceSessionPoe2.RaiseShield.cs).</summary>
+    public const uint OffHandGrantedSkillId = ActorSkillsPoe2.FirstSkillId + 4;
+
     /// <summary>How far a weapon's spell projectile reaches, in cells (ours: the data's range is per projectile type).</summary>
     public const int SpellProjectileRange = 60;
 

@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// <summary>
 /// The player's minions (PORTING-POE2.md, wave 51): Unearth (GrantedEffects UnearthPlayer, MinionType SkeletalConstruct)
 /// raises a Bone Crawler (Metadata/Monsters/SkeletalConstruct/BoneConstructPlayerSummoned) from each corpse in a cone in
-/// front of the player. A minion is a monster object on the player's team (Positioned team 0; the area's monsters are 1)
+/// front of the player. A minion is a monster object on the player's team (Positioned team 0 with the minion bit; the area's monsters are 1)
 /// that the server runs: it goes for the monsters after the player first, else the nearest in its aggro range, else
 /// follows the player, and dies after the skill's duration or when the monsters' hits take its life. Its level, and so
 /// its life and damage, come from the gem's level (MinionGemLevelScaling), as do the limit (the MinionType's LimitStat)
@@ -16,7 +16,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Unearth's raise: this long after the cast starts (its 950 ms cast; ours), over corpses up to
+    /// <summary>Unearth's raise: this long after the cast starts (a skill outside the engine; ours), over corpses up to
     /// <see cref="UnearthRange"/> cells away within <see cref="UnearthHalfAngle"/> degrees of the aim.</summary>
     public const double UnearthDelay = 0.5, UnearthRange = 50, UnearthHalfAngle = 45, UnearthAimRadius = 12, UnearthFeetRadius = 8;
 
@@ -51,6 +51,12 @@ public sealed partial class InstanceSessionPoe2
     /// target unless another is this many cells nearer (ours).</summary>
     public const double GrudgeSeconds = 4, RetargetCells = 3;
 
+    /// <summary>Positioned's team word of a minion: the player's team 0 with bit 15, Is Minion. The client walks a
+    /// friendly body only when the bit differs between it and the walker (1.0.1: the path search's filter 0x1421cce30, the
+    /// walk's 0x1421cb210 and 0x142104380; team = the low 15 bits, 0x142105370): with a plain 0 the player's own minions
+    /// blocked the player. The monsters (team 1) are stopped by them as before.</summary>
+    public const ushort MinionTeam = 0x8000;
+
     private sealed class Minion
     {
         public uint Id;
@@ -69,6 +75,8 @@ public sealed partial class InstanceSessionPoe2
         // Its skill's supports ("Minions from Supported Skills deal / take X% more Damage"), as they were when it was
         // summoned; their life is in Monster, which is then this minion's own copy.
         public double DamageMore = 1, DamageTakenMore = 1;
+        // Raised from a corpse with Contagion: its hits apply it ("Reanimating ... a corpse affected by Contagion").
+        public SpellCast? Contagion;
         // Commanded at a monster until FocusUntil (a use of its persistent skill).
         public int Focus = -1;
         public double FocusUntil;
@@ -77,7 +85,11 @@ public sealed partial class InstanceSessionPoe2
 
     // A raise once the cast is far enough: the minion type, limit and duration of the gem's level, and its supports.
     private sealed record PendingRaise(double At, (int X, int Y) From, (int X, int Y) Aim, Poe2Monster Type, int Limit, double Seconds,
-        uint SkillId, SkillModifiers Supports);
+        uint SkillId, SkillModifiers Supports, double Range = UnearthRange);
+
+    /// <summary>What a minion raised from a corpse with Contagion wears (BuffDefinitions 2318 on 1.0.1, ContagionDebuffAllied;
+    /// BuffVisuals contagion_inactive, contagionAfflicted.epk): only its look, the server applies the Contagion.</summary>
+    public const string ContagionCarrierBuff = "contagion_allied";
 
     private Poe2Monster? _minionType;
     private readonly Func<byte, Poe2Monster?>? _minionAt;
@@ -115,16 +127,82 @@ public sealed partial class InstanceSessionPoe2
         return types;
     }
 
-    // Only a skill without a minion level uses the player's Bone Crawler.
+    /// <summary>Unearth's cone (its gem's bone_cone_angle, 40 at every level): the client draws bone_cone_angle / 360 of a
+    /// circle (0x141dbdf2c), so it is the whole angle.</summary>
+    public const int UnearthConeAngle = 40;
+
+    static partial void RegisterMinionSkills(SkillRegistryPoe2 registry) =>
+        registry.Add("UnearthPlayer", new SkillBehaviourPoe2((s, cast) => s.UnearthUse(cast)) { Echo = false });
+
+    // Unearth's gem through the skill engine (mana, cast time, the held button). At its contact the cone's spell damage hits
+    // the monsters in it, then the corpses in reach are raised, those it has just killed among them. The action starts
+    // where the player stands (InPlaceFlag): the cone goes towards the cursor however far that is, and without the flag
+    // the 1.0.1 client first asks whether the aimed cell is in range (0x141c20120).
+    private IEnumerable<byte[]> UnearthUse(SkillCastPoe2 cast)
+    {
+        var at = cast.AimCell;
+        var raise = RaiseOf(cast.SkillId, cast.From, cast.Aim, 0);
+        var def = cast.Effect is { } effect ? Poe2Spells.Resolve(effect, cast.Combat) : null;
+        double release = cast.Start + PlayerContact(cast.Effect?.Id, cast.SkillId, cast.Seconds, SpellRelease);
+        Schedule(release, t => UnearthRelease(cast, def, raise, t), cancellable: true);
+        NoteClientAction(cast.SkillId, cast.Start + cast.Seconds);
+        return [InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, cast.SkillId,
+            (ushort)(cast.Flags | InstanceSkillsPoe2.InPlaceFlag))];
+    }
+
+    private IEnumerable<byte[]> UnearthRelease(SkillCastPoe2 cast, SpellDef? def, PendingRaise? raise, double now)
+    {
+        var from = Walk.Cell(now);
+        var aim = cast.Monster is null ? cast.Aim : ReleaseAim(cast, from, now);
+        var sent = new List<byte[]>();
+        double coneRange = UnearthRange;
+        if (def?.Main is { Hit.Count: > 0 } main)
+        {
+            var (more, area) = SpellSupports(cast);
+            var c = new SpellCast(cast with { From = from, Aim = aim }, def, more, area);
+            double range = SpellRadius(main.Radius > 0 ? main.Radius : def.First.Radius, c);
+            double half = main.Stat("bone_cone_angle", UnearthConeAngle) / 2.0;
+            coneRange = Math.Max(coneRange, range);   // the corpses it reaches are used up as far as its hit goes
+            foreach (int i in MonstersTouchedByCone(from, aim, range, half, now)) sent.AddRange(SpellHit(c, main, i, (from.X, from.Y), now));
+        }
+        if (raise is not null) sent.AddRange(Raise(raise with { From = from, Aim = aim, Range = coneRange }, now));
+        return sent;
+    }
+
+    // The live monsters whose body reaches into a cone, nearest first (MonstersInCone goes by their cells alone).
+    private List<int> MonstersTouchedByCone((int X, int Y) from, (int X, int Y) aim, double range, double halfAngle, double now)
+    {
+        double towards = Math.Atan2(aim.Y, aim.X);
+        var found = new List<(int I, double D)>();
+        for (int i = 0; i < _monsters.Count; i++)
+        {
+            if (!MonsterAlive(i)) continue;
+            var p = MonsterPosition(i, now);
+            double dx = p.X - from.X, dy = p.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy), body = BodyRadius(_monsters[i].Variety) + SpellSlack;
+            if (d > range + body - SpellSlack) continue;      // the range has the slack
+            double off = Math.Abs(Math.IEEERemainder(Math.Atan2(dy, dx) - towards, Math.Tau)) * 180 / Math.PI;
+            if (d > body && aim != (0, 0) && off > halfAngle + Math.Asin(body / d) * 180 / Math.PI) continue;
+            found.Add((i, d));
+        }
+        return [.. found.OrderBy(x => x.D).Select(x => x.I)];
+    }
+
+    // The raise of a use: the minion type, limit and duration of the gem's level, and its supports as they are now. Only a
+    // skill without a minion level uses the player's Bone Crawler. Null without a type.
+    private PendingRaise? RaiseOf(uint skillId, (int X, int Y) from, (int X, int Y) aim, double at)
+    {
+        var combat = GemCombat(skillId);
+        var type = combat is { MinionLevel: > 0 } c ? SkillMinionType(Poe2Monsters.UnearthMinion, c) : _minionType;
+        return type is null ? null : new(at, from, aim, type, combat is { MinionLimit: > 0 } ? combat.MinionLimit : MinionLimit,
+            combat is { DurationMs: > 0 } ? combat.DurationMs / 1000.0 : MinionSeconds, skillId, GemModifiers(skillId));
+    }
+
+    // A minion skill without a behaviour of its own.
     private byte[] UseMinionSkill(uint skillId, ushort flags, (int X, int Y) aim, double now)
     {
         CancelAttack(now);
         var (x, y) = Walk.Cell(now);
-        var combat = GemCombat(skillId);
-        var type = combat is { MinionLevel: > 0 } c ? SkillMinionType(Poe2Monsters.UnearthMinion, c) : _minionType;
-        if (type is not null)
-            _raises.Add(new(now + UnearthDelay, (x, y), aim, type, combat is { MinionLimit: > 0 } ? combat.MinionLimit : MinionLimit,
-                combat is { DurationMs: > 0 } ? combat.DurationMs / 1000.0 : MinionSeconds, skillId, GemModifiers(skillId)));
+        if (RaiseOf(skillId, (x, y), aim, now + UnearthDelay) is { } raise) _raises.Add(raise);
         return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
     }
 
@@ -164,6 +242,9 @@ public sealed partial class InstanceSessionPoe2
                     Provoke(t, m.Id);
                     yield return TrackHit(InstanceSkillsPoe2.ActionHit(m.Id, MonsterId(t), InstanceSkillsPoe2.MeleeHitFlags,
                         InstanceSkillsPoe2.HitAngle(target.X - at.X, target.Y - at.Y)), t, now);
+                    // Contagion first: a hit that kills spreads it as any death with it does.
+                    if (m.Contagion is { } contagion)
+                        foreach (var msg in SpellInfect(contagion, t, now)) yield return msg;
                     foreach (var msg in MinionDamagesMonster(m, t, _random.Next(attack.MinimumDamage, attack.MaximumDamage + 1), now)) yield return msg;
                 }
             }
@@ -171,6 +252,7 @@ public sealed partial class InstanceSessionPoe2
             if (now < m.NextDecision || now < m.FreeAt) continue;
             foreach (var msg in DecideMinion(m, player, now)) yield return msg;
         }
+        if (MinionListChanges() is { } list) yield return list;
     }
 
     // A monster woke up or swings at the player: the minions without a live target decide now, that monster first (they
@@ -332,26 +414,8 @@ public sealed partial class InstanceSessionPoe2
         foreach (var msg in Unsummon(k, now)) yield return msg;
     }
 
-    // The client was paused: the minions' timers move on by the pause too.
-    private void ShiftMinions(double seconds)
-    {
-        foreach (var m in _minions)
-        {
-            m.Walk.Shift(seconds);
-            (m.Expires, m.FreeAt, m.NextDecision) = (m.Expires + seconds, m.FreeAt + seconds, m.NextDecision + seconds);
-            if (m.Hit is double hit) m.Hit = hit + seconds;
-        }
-        for (int r = 0; r < _raises.Count; r++) _raises[r] = _raises[r] with { At = _raises[r].At + seconds };
-        if (_reflection is { } copy)
-        {
-            copy.Walk.Shift(seconds);
-            copy.DecideAt += seconds;
-        }
-        ShiftSkillKinds(seconds);
-    }
-
-    // Unearth's raise: a minion from each unused corpse in the cone (at most the limit), the corpse taken away; past the
-    // limit the oldest minion dies.
+    // Unearth's raise: every unused corpse in the cone is taken away, and the nearest, up to the limit, become minions; past
+    // the limit the oldest minion dies.
     private IEnumerable<byte[]> Raise(PendingRaise raise, double now)
     {
         var (from, aim, type) = (raise.From, raise.Aim, raise.Type);
@@ -360,16 +424,20 @@ public sealed partial class InstanceSessionPoe2
             .Where(i => _monsterLife[i] <= 0 && !_usedCorpses.Contains(i))
             .Select(i => (Index: i, Id: MonsterId(i), Cell: MonsterCell(i, now)))
             .Concat(_minionCorpses.Select(c => (Index: -1, c.Id, c.Cell)))
-            .Where(c => InCone(from, aim, aimLength, c.Cell))
+            .Where(c => InCone(from, aim, aimLength, c.Cell, raise.Range))
             .OrderBy(c => Distance(from, c.Cell))
-            .Take(raise.Limit)
             .ToList();
+        int raised = 0;
         foreach (var (index, corpseId, cell) in corpses)
         {
             if (index >= 0) { _usedCorpses.Add(index); _removedCorpses.Add(index); }
             else _minionCorpses.RemoveAll(c => c.Id == corpseId);
             yield return RemoveWorldObject(corpseId);
-            foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now, supports: raise.Supports)) yield return msg;
+            if (raised++ >= raise.Limit) continue;
+            var contagion = index >= 0 ? _contagionCorpses.GetValueOrDefault(index) : null;
+            uint minion = 0;
+            foreach (var msg in SpawnMinion(type, cell, raise.Seconds, raise.SkillId, raise.Limit, now, m => (m.Contagion, minion) = (contagion, m.Id), raise.Supports)) yield return msg;
+            if (contagion is not null) foreach (var msg in ApplyBuff(minion, ContagionCarrierBuff, double.PositiveInfinity, now)) yield return msg;
         }
     }
 
@@ -398,7 +466,7 @@ public sealed partial class InstanceSessionPoe2
         _minions.Add(minion);
         measure?.Emit("minion_spawn", now, PlayerId, minion.Id, new { type = type.VarietyId, maximum = minion.MaximumLife,
             expires = double.IsFinite(minion.Expires) ? (double?)minion.Expires : null }, skillId);
-        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = 0 };
+        var obj = type.Object with { GridX = cell.X, GridY = cell.Y, Team = MinionTeam };
         sent.Add(InstanceProtocolPoe2.CreateObject(minion.Id, InstanceEntities.ObjectTypeHash(type.TypePath), obj.Blob()));
         if (obj.Skills is { Count: > 0 }) sent.Add(InstanceSkillsPoe2.WeaponRecords(minion.Id, InstanceSkillsPoe2.UnarmedType));
         return sent;
@@ -410,10 +478,10 @@ public sealed partial class InstanceSessionPoe2
     public const int RangedMinionDistance = 30, MinionRangedReach = 40;
     public const double MinionShotCellsPerSecond = 80;
 
-    private static bool InCone((int X, int Y) from, (int X, int Y) aim, double aimLength, (int X, int Y) cell)
+    private static bool InCone((int X, int Y) from, (int X, int Y) aim, double aimLength, (int X, int Y) cell, double range)
     {
         double dx = cell.X - from.X, dy = cell.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy);
-        if (d > UnearthRange) return false;
+        if (d > range) return false;
         // At the player's feet: 8 cells, as the server's cell of the player can be a few off the client's (a corpse right
         // under the player was not raised with 3, live 2026-11-29).
         if (d <= UnearthFeetRadius || aimLength == 0) return true;
@@ -429,6 +497,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var m = _minions[k];
         _minions.RemoveAt(k);
+        if (m.Contagion is not null) foreach (var msg in RemoveBuff(m.Id, ContagionCarrierBuff)) yield return msg;
         yield return InstanceCombatPoe2.LifeUpdate(m.Id, 0);
         // A persistent minion comes back after its resummon time (InstanceSessionPoe2.MinionSkills.cs).
         MinionDied(m, now);

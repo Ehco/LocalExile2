@@ -45,8 +45,9 @@ public class MinionsPoe2Tests
         Assert.Equal(InstanceProtocolPoe2.RemoveObject(session.MonsterId(0)), raised[0]);   // the corpse taken
         var create = raised.Single(m => Id(m) == InstanceProtocolPoe2.CreateObjectId);
         Assert.Single(session.MinionIds);
-        // The minion's Positioned (after the create header) carries team 0.
-        var blob = new MonsterObjectPoe2(210, 200, 40, MonsterObjectPoe2.BaseComponents, Team: 0,
+        // The minion's Positioned (after the create header) carries the player's team 0 with the Is Minion bit, without
+        // which the client makes the player walk round its own minions.
+        var blob = new MonsterObjectPoe2(210, 200, 40, MonsterObjectPoe2.BaseComponents, Team: 0x8000,
             Skills: [new(ActorSkillsPoe2.FirstSkillId, 21391, 26777)]).Blob();
         Assert.EndsWith(Convert.ToHexString(blob), Convert.ToHexString(create));
     }
@@ -132,6 +133,7 @@ public class MinionsPoe2Tests
         Assert.Contains(InstanceProtocolPoe2.MonsterTypes([(1736, 2), (1706, 4)]), entered);
 
         session.Handle(Convert.FromHexString("01A500" + InstanceGemsPoe2.FirstGemSkillId.ToString("X8") + "0400FF00" + "0000000A" + "00000000"), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);     // a click: held, it is cast again
         session.Tick(0.6);
 
         Assert.Equal(2, session.MinionIds.Count);                                          // three corpses, a limit of 2

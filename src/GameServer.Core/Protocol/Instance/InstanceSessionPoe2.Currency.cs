@@ -109,6 +109,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (into == MainHandInventory) WeaponModsChanged();
             if (sheet is not null && !sheet.SequenceEqual(CurrentSheet().Stats)) replies.AddRange(EquipmentStatsMessages());
+            if (worn) replies.AddRange(GearSkillsChanged());
         }
         return replies;
     }
@@ -261,10 +262,8 @@ public sealed partial class InstanceSessionPoe2
     // type's (Poe2StartingSkills.Granted), so a change of mods never compounds.
     private void WeaponModsChanged()
     {
-        if (MainHandInventory.Items.FirstOrDefault() is not { } weapon || _itemTypesByHash.GetValueOrDefault(weapon.Item.TypeHash) is not { } type
-            || Poe2StartingSkills.Granted(type)?.Spell is not { } spell
-            || _player.Skills?.FirstOrDefault(s => s.Id == Poe2StartingSkills.WeaponGrantedSkillId) is not { } granted) return;
-        var scaled = granted with { Spell = Poe2Currency.WithWeaponMods(spell, weapon.Item, _modTable) };
+        if (_player.Skills?.FirstOrDefault(s => s.Id == Poe2StartingSkills.WeaponGrantedSkillId) is not { } granted) return;
+        var scaled = WithGear(granted);
         _player = _player with { Skills = [.. _player.Skills.Select(s => s.Id == granted.Id ? scaled : s)] };
     }
 }

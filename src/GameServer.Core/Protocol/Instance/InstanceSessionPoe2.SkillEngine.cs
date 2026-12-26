@@ -23,14 +23,17 @@ public sealed partial class InstanceSessionPoe2
     {
         var registry = new SkillRegistryPoe2();
         RegisterSpellSkills(registry);
+        RegisterMinionSkills(registry);
         RegisterAttackSkills(registry);
         RegisterSpiritSkills(registry);
         RegisterSupportSkills(registry);
         registry.Add("reflection", new SkillBehaviourPoe2((s, cast) => s.CastReflection(cast)) { Held = false });
+        registry.Add(RaiseShieldEffect, RaiseShield);
         return registry;
     }
 
     static partial void RegisterSpellSkills(SkillRegistryPoe2 registry);    // K1
+    static partial void RegisterMinionSkills(SkillRegistryPoe2 registry);   // Unearth
     static partial void RegisterAttackSkills(SkillRegistryPoe2 registry);   // K2
     static partial void RegisterSpiritSkills(SkillRegistryPoe2 registry);   // K3
     static partial void RegisterSupportSkills(SkillRegistryPoe2 registry);  // K4
@@ -69,6 +72,8 @@ public sealed partial class InstanceSessionPoe2
         // A grant has the gem's effect and level but no skill-slot supports.
         if (skillId == Poe2StartingSkills.WeaponGrantedSkillId && ReflectionGem is { } gem)
             return (gem, ReflectionLevel, byte.MaxValue);
+        if (skillId == Poe2StartingSkills.OffHandGrantedSkillId)
+            return OffHandGem is { } shield ? (shield, RaiseShieldLevel, RaiseShieldSlot) : null;
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         return skillId >= InstanceGemsPoe2.FirstGemSkillId && slot < InstanceGemsPoe2.SkillSlotCount && _gems.TryGetValue((byte)slot, out var g)
             ? (g.Gem, EquippedLevel(g.Gem, g.Level), (byte)slot) : null;
@@ -132,7 +137,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var gem = GemOf(skill.Id);
         var supports = gem is { } g ? SupportsOf(g.Slot) : [];
-        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports) : null;   // K4: compatible supports, speed
+        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, GearCastSpeed) : null;   // K4: compatible supports, speed
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
@@ -179,7 +184,7 @@ public sealed partial class InstanceSessionPoe2
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
         if (!channel) StartCooldown(cast);
         _attackFreeAt = cast.Start + cast.Seconds;
-        if (!repeat || key != "CyclonePlayer") NoteActionTiming(skillId, cast.Start, cast.Seconds);
+        if (!repeat || key is not ("CyclonePlayer" or RaiseShieldEffect)) NoteActionTiming(skillId, cast.Start, cast.Seconds);
         _held = behaviour.Held ? new HeldUse(skillId, flags, cast.Monster is not null ? target : null, cast.Aim) : null;
         _heldCast = cast;
         var sent = new List<byte[]>();
@@ -274,15 +279,6 @@ public sealed partial class InstanceSessionPoe2
 
     // The cancellable entries not run yet go (CancelAttack with dropCasts).
     private void CancelScheduled(double now) => _scheduled.RemoveAll(s => s.Cancellable && s.At > now);
-
-    // The client was paused (PauseMonsters): what is scheduled, the cooldowns and the buffs move on by the pause.
-    private void ShiftSkillEngine(double seconds)
-    {
-        for (int i = 0; i < _scheduled.Count; i++) _scheduled[i] = _scheduled[i] with { At = _scheduled[i].At + seconds };
-        _skillCooldowns.Shift(seconds);
-        _charges.Shift(seconds);
-        foreach (var b in _buffs.Values) b.Ends += seconds;
-    }
 
     // The entries due by now, in time then schedule order. Each runs with its own time (the event's, not the tick's: a
     // strike 10 ms after a release is worked out where things were then), so what it schedules that is due by now runs
@@ -637,7 +633,7 @@ public sealed partial class InstanceSessionPoe2
         }
         measure?.Emit("buff", now, sourceId == 0 ? null : sourceId, objectId, new { buffId, instance = state.Instance, old_instance = old?.Instance,
             stacks, ends = double.IsFinite(state.Ends) ? (double?)state.Ends : null, values = values?.ToArray() }, skillId == 0 ? null : skillId);
-        // The end: at the buff's own time (a pause moves it on, ShiftSkillEngine), unless refreshed or removed since.
+        // The end: at the buff's own time, unless refreshed or removed since.
         IEnumerable<byte[]> Expire(double t)
         {
             if (!_buffs.TryGetValue((objectId, row), out var s) || !ReferenceEquals(s, state)) return [];

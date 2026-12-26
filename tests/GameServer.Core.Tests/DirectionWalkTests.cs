@@ -26,6 +26,21 @@ public class DirectionWalkTests
     }
 
     [Fact]
+    public void A_slowdown_scales_the_speed_from_then_on_and_leaves_it_as_it_is()
+    {
+        var walk = new DirectionWalk(0, 0, speed: 10);
+        walk.Turn(1, 0, 0);
+        walk.SetSlowdown(0.5, 2);
+        Assert.Equal((25, 0), walk.Cell(3));
+        walk.SetSpeed(20, 3);                       // a sprint or a slow meanwhile
+        Assert.Equal((35, 0), walk.Cell(4));
+        walk.SetSlowdown(0, 4);
+        Assert.Equal((55, 0), walk.Cell(5));
+        Assert.Equal(20, walk.Speed);
+        Assert.Throws<ArgumentOutOfRangeException>(() => walk.SetSlowdown(1, 5));
+    }
+
+    [Fact]
     public void Only_the_direction_counts_not_its_length()
     {
         var shortVector = new DirectionWalk(0, 0, speed: 10);

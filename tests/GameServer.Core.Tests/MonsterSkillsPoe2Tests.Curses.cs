@@ -251,9 +251,9 @@ public partial class MonsterSkillsPoe2Tests
 
         double end = cast + Lands + Lasts + 20;
         Run(session, end - 0.1, from: paused + 20);
-        Assert.Equal(Weakened, Resistances(session, end - 0.1));
+        Assert.Equal(Weakened, Resistances(session, session.GameTime(end - 0.1)));
         Run(session, end + 0.1, from: end - Step);
-        Assert.Equal(Baseline, Resistances(session, end + 0.1));
+        Assert.Equal(Baseline, Resistances(session, session.GameTime(end + 0.1)));
     }
 
     [Theory]

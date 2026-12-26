@@ -11,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// player is in the world and whenever a gem is socketed; a use of a persistent buff toggles it (the client's own switch
 /// is not mapped). When gear takes Spirit away or a gem's level costs more, the skills are fitted again in slot order:
 /// one that no longer fits goes off with its minions and comes on again once it does (the order is ours). The reserved
-/// total goes to the client as spirit_reservation (0x3ef3) with the pool as spirit (0x3ee1): not verified live.</item>
+/// total goes to a 1.0.1 client as spirit_reserved with the pool as spirit (<see cref="SpiritStats"/>).</item>
 /// <item>A persistent minion skill reserves Reservation × (its minions − first_X_minions_have_0_base_spirit_reservation):
 /// Skeletal Warrior's two are free.</item>
 /// <item>Herald of Ash: a kill whose overkill reaches herald_of_ash_overkill_threshold_% (20) of the monster's life
@@ -29,11 +29,16 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): base_spirit, spirit (virtual) and spirit_reservation
-    /// (virtual).</summary>
+    /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): base_spirit and spirit (virtual).</summary>
     public static uint BaseSpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3de9u) : 0x3edfu;
     public static uint SpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3debu) : 0x3ee1u;
-    public static uint SpiritReservationKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3dfdu) : 0x3ef3u;
+
+    /// <summary>The player's Spirit as the client reads it: spirit and, of it, spirit_reserved (free Spirit is the one less the
+    /// other, 0x14265c2f0 on 1.0.1). Never spirit_reservation (0x3dfe there): that is a skill's own cost, and a skill record
+    /// without a stat has the player's, so with it on the player every skill cost Spirit and the dodge roll did not roll
+    /// (live 2026-12-25: with Withering Presence or Convalescence in). The key is known for 1.0.1 only.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> SpiritStats(int maximum, int reserved) =>
+        Poe2Build.Is101 ? [(SpiritKey, maximum), (0x6f77, reserved)] : [(SpiritKey, maximum)];
 
     /// <summary>Spirit added to the player's pool (a test aid: Game_POE2_SPIRIT).</summary>
     public int BonusSpirit { get; set; }
@@ -152,8 +157,7 @@ public sealed partial class InstanceSessionPoe2
         if (changed) yield return SpiritMessage();
     }
 
-    private byte[] SpiritMessage() =>
-        InstanceCombatPoe2.StatsUpdate(PlayerId, [(SpiritKey, SpiritMaximum), (SpiritReservationKey, SpiritReserved)]);
+    private byte[] SpiritMessage() => InstanceCombatPoe2.StatsUpdate(PlayerId, SpiritStats(SpiritMaximum, SpiritReserved));
 
     // Switches a slot's persistent skill on if available and its Spirit fits.
     private List<byte[]>? Activate(byte slot, double now)
@@ -241,6 +245,7 @@ public sealed partial class InstanceSessionPoe2
     // and a player's empowered attack.
     private int AdjustHit(int i, int damage, double now, bool mitigated)
     {
+        if (_dotDamage) return damage;      // damage over time has met the resistances already and is no hit
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
         if (!_hitSourceSet && _empoweredUse) more *= _empowerMore;
@@ -278,6 +283,7 @@ public sealed partial class InstanceSessionPoe2
     // A monster died of a hit that went `overkill` past its life: Herald of Ash's burning round it.
     private void OnMonsterKilled(int i, int overkill, double now)
     {
+        ContagionDeath(i, now);         // InstanceSessionPoe2.Spells.cs
         MonsterModsOnDeath(i, now);     // its grounds on death, its auras end (wave 98)
         if (overkill <= 0 || !PersistentOn("HeraldOfAshPlayer")) return;
         var slot = _activePersistent.First(a => SkillKind(a.Value.SkillId)?.Gem.Effect.Id == "HeraldOfAshPlayer");
@@ -325,19 +331,6 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // The client was paused: the wave 64 timers move on by the pause too.
-    private void ShiftSkillKinds(double d)
-    {
-        for (int r = 0; r < _resummons.Count; r++) _resummons[r] = (_resummons[r].SkillId, _resummons[r].At + d);
-        for (int r = 0; r < _skillRaises.Count; r++) _skillRaises[r] = _skillRaises[r] with { At = _skillRaises[r].At + d };
-        for (int r = 0; r < _detonations.Count; r++) _detonations[r] = _detonations[r] with { At = _detonations[r].At + d };
-        for (int r = 0; r < _pendingCurses.Count; r++)
-            _pendingCurses[r] = _pendingCurses[r] with { At = _pendingCurses[r].At + d, Debuff = _pendingCurses[r].Debuff with { Until = _pendingCurses[r].Debuff.Until + d } };
-        foreach (var list in _debuffs.Values) for (int k = 0; k < list.Count; k++) list[k] = list[k] with { Until = list[k].Until + d };
-        for (int o = 0; o < _offerings.Count; o++) _offerings[o] = _offerings[o] with { Until = _offerings[o].Until + d };
-        foreach (var b in _burns) (b.Until, b.Next) = (b.Until + d, b.Next + d);
-        foreach (var m in _minions) m.FocusUntil += d;
-    }
     // The wave 64 work of a frame: persistent skills and Spirit, resummons, raises and explosions, curses, the hound's
     // and Herald of Ash's burning, and the offerings run out.
     private IEnumerable<byte[]> SkillKindsTick(double now)

@@ -17,6 +17,7 @@ public sealed class DirectionWalk
     private const double MaxStep = 0.25;
 
     private double _speed;
+    private double _slowdown;   // 0: none
     private double _remaining = double.PositiveInfinity;
     private readonly Func<int, int, bool>? _walkable;
     private double _x, _y, _since, _dx, _dy, _pausedUntil = double.NegativeInfinity;
@@ -44,6 +45,16 @@ public sealed class DirectionWalk
         if (!(speed > 0) || double.IsInfinity(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
         Advance(now);
         _speed = speed;
+    }
+
+    /// <summary>Walks <paramref name="slowdown"/> (0 to below 1) slower than <see cref="Speed"/> from <paramref name="now"/>:
+    /// the penalty of an action performed while walking, apart from the speed itself.</summary>
+    public void SetSlowdown(double slowdown, double now)
+    {
+        if (!(slowdown >= 0 && slowdown < 1)) throw new ArgumentOutOfRangeException(nameof(slowdown));
+        if (slowdown == _slowdown) return;
+        Advance(now);
+        _slowdown = slowdown;
     }
 
     /// <summary>The cell reached at <paramref name="now"/> (seconds, any monotonic clock).</summary>
@@ -104,7 +115,7 @@ public sealed class DirectionWalk
         double elapsed = now - Math.Max(_since, _pausedUntil);
         _since = Math.Max(_since, now);
         if (elapsed <= 0 || !Walking) return;
-        double distance = _speed * elapsed;
+        double distance = _speed * (1 - _slowdown) * elapsed;
         if (!double.IsFinite(distance)) return;
         distance = Math.Min(distance, _remaining);
         _remaining -= distance;

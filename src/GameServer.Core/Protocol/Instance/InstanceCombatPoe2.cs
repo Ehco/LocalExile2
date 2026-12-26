@@ -53,12 +53,17 @@ public static class InstanceCombatPoe2
     /// sent (0 as in the blob). For the life pool, life going from ≥ 1 to ≤ 0 calls the owner's death slot (vtable
     /// +0x130), and back above 0 its revive slot (+0x158), as in PoE1.
     /// </summary>
-    public static byte[] LifeUpdate(uint objectId, int current, byte pool = LifePool, byte reason = 0)
+    public static byte[] LifeUpdate(uint objectId, int current, byte pool = LifePool, byte reason = 0) =>
+        LifeUpdate(objectId, current, pool, reason, 0);
+
+    /// <summary>The same with <paramref name="fraction"/> (+0x24, a float), which the client adds to the current value: its own
+    /// drain and recovery keep the part of a point there (InstanceSessionPoe2.LifeDrain.cs).</summary>
+    public static byte[] LifeUpdate(uint objectId, int current, byte pool, byte reason, float fraction)
     {
         var w = new LoginWriter().U16(LifeUpdateId).U32(objectId).U32(0).U8(0).U16(0)
             .U8((byte)(HasCurrent | HasU24 | HasU28 | HasU2e | (pool & 7))).U8(reason);
         InstanceProtocol.CompactInt(w, current);
-        return w.U32(0).U32(0).U16(0).ToArray();
+        return w.U32(BitConverter.SingleToUInt32Bits(fraction)).U32(0).U16(0).ToArray();
     }
 
     public const ushort StatsUpdateId = 0x1d3;

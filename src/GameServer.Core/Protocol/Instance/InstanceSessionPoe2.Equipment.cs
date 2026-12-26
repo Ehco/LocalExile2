@@ -132,7 +132,7 @@ public sealed partial class InstanceSessionPoe2
         bool asBuilt = Equipment.All(e => e.Key == Poe2Equipment.Weapon1Row || e.Value.Items.Count == 0)
             && !_handsWorn.Reflection && _handsWorn.SwordLevels == 0
             && _handsWorn.Main == _startingWeapon?.Hash && _handsWorn.Weapon == _startingWeapon?.Weapon
-            && !EquipmentModifiers().Any(m => m.Key == 0) && _weaponSet == 0;   // no mod the sheet counts
+            && !EquipmentModifiers().Any(m => m.Key == 0) && !WornGemLevels().Any() && _weaponSet == 0;   // no mod the sheet counts
         if (asBuilt) return;
         _skillsRemade = true;
         var sheet = CurrentSheet();
@@ -235,13 +235,15 @@ public sealed partial class InstanceSessionPoe2
         var starting = Poe2StartingSkills.For(ClassRow, MainHand, OffHandWeapon, _gemTable);
         var hand = InstanceGemsPoe2.HandOf(starting);
         var reflection = ReflectionGrant(hand);
+        var offHand = OffHandGrant(hand);
         var startingIds = new HashSet<uint> { Poe2StartingSkills.PunchId, Poe2StartingSkills.DodgeRollId, Poe2StartingSkills.WeaponAttackId,
-            Poe2StartingSkills.WeaponGrantedSkillId };
+            Poe2StartingSkills.WeaponGrantedSkillId, Poe2StartingSkills.OffHandGrantedSkillId };
         return
         [
             // The roll does not depend on the hands: its record stays as it was last sent (InstanceSessionPoe2.DodgeDistance.cs).
-            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : s),
+            .. starting.Select(s => s.Id == Poe2StartingSkills.DodgeRollId ? _player.Skills?.FirstOrDefault(old => old.Id == s.Id) ?? s : WithGear(s)),
             .. reflection is not null ? new[] { reflection } : [],
+            .. offHand is not null ? new[] { offHand } : [],
             .. (_player.Skills ?? []).Where(s => !startingIds.Contains(s.Id))
                 .Select(s => s.Id >= InstanceGemsPoe2.FirstGemSkillId ? GemSkill(s.Id, hand) ?? s with { Stats = hand.Stats, Source = hand.Source } : s),
         ];
@@ -267,9 +269,11 @@ public sealed partial class InstanceSessionPoe2
             if (HandRecords() is { } records) statsOnly.Add(records);
             if (SendEquipmentLook) statsOnly.Add(InstanceEquipmentPoe2.Worn(PlayerId, WornLooks(empty: true), []));
             statsOnly.AddRange(EquipmentStatsMessages());
+            statsOnly.AddRange(GearSkillsChanged());
             return statsOnly;
         }
         _handsWorn = hands;
+        _gearSkills = ReadGearSkills();   // the records made below carry them
         var messages = new List<byte[]> { HandRecords(always: true)! };
         var before = (_player.Skills ?? []).ToDictionary(s => s.Id);
         var after = HandSkills();

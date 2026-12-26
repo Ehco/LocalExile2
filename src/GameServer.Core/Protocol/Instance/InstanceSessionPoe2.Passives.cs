@@ -130,7 +130,7 @@ public sealed partial class InstanceSessionPoe2
     public Poe2CharacterStats.Sheet Sheet { get { lock (_lock) return CurrentSheet(); } }
 
     private Poe2CharacterStats.Sheet CurrentSheet() =>
-        Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
+        Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers(), .. GemLevelModifiers()]);
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
     // The sheet, the combat stats (CombatRules.cs) and the charge and flask stats (ChargeSources.cs) all read them here.
@@ -169,6 +169,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, WithSlow(stats))) yield return m;
         if (_playerEnergyShield != shield)
             yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool);
+        foreach (var update in GearSkillsChanged()) yield return update;
     }
 
     // The sheet's keys before a change, the first time (the entering stats went out with the player object).
@@ -398,7 +399,29 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // Wave 101 (Game_POE2_PASSIVE_DAMAGE): the passives' increased damage on a player hit, by the skill's types.
-    private int PassiveDamage(SkillCastPoe2 cast, int damage) => Increased(damage, PassiveIncrease(cast.Is));
+    // A gem's spell counts the worn items' too with the combat rules (a wand's spell_damage_+%): its damage is the gem's,
+    // which no weapon mod has raised yet.
+    private int PassiveDamage(SkillCastPoe2 cast, int damage) => MoreSpellDamage(cast, Increased(damage,
+        _passiveDamage && CombatRules && cast.Gem is not null && cast.Is("Spell")
+            ? PassiveDamageIncrease(CombatStatsLocked(observationTime), cast.Is("Attack"), true, cast.Is("Melee"), cast.Is("Projectile"), cast.Is("Area"))
+            : PassiveIncrease(cast.Is)));
+
+    // The wand's, focus's or staff's "more Spell Damage" on a gem's spell (the weapon's own has it in its values: WithGear).
+    private int MoreSpellDamage(SkillCastPoe2 cast, int damage) => damage <= 0 || cast.Gem is null || !cast.Is("Spell") ? damage
+        : (int)Math.Round(damage * GearSpellMore, MidpointRounding.AwayFromZero);
+
+    // The increased damage (percent) of a damage over time: damage_+%, damage_over_time_+%, its type's <type>_damage_+% and
+    // <type>_damage_over_time_+%, and spell_damage_+% when the skill says so. From the passives and, with the combat rules,
+    // the worn items.
+    private int DotIncrease(Poe2DamageType type, bool spell)
+    {
+        if (!_passiveDamage) return 0;
+        var stats = CombatRules ? CombatStatsLocked(observationTime)
+            : PassiveModifiers().GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.Sum(s => s.Value));
+        string name = type.ToString().ToLowerInvariant();
+        return S(stats, "damage_+%") + S(stats, "damage_over_time_+%") + S(stats, $"{name}_damage_+%")
+            + S(stats, $"{name}_damage_over_time_+%") + (spell ? S(stats, "spell_damage_+%") : 0);
+    }
 
     // The same for an attack outside the skill engine, taken as it starts, with the weapon and the weapon set it is made
     // with: a gem's by its skill's types, a basic one's by its weapon (the wand's own bolt is a spell).

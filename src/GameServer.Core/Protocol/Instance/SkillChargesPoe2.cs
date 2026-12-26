@@ -100,12 +100,6 @@ public sealed class SkillChargesPoe2
         Array.Clear(_ends);
     }
 
-    /// <summary>A pause: the timers do not run during it.</summary>
-    public void Shift(double seconds)
-    {
-        for (int i = 0; i < 3; i++) if (_count[i] > 0) _ends[i] += seconds;
-    }
-
     /// <summary>
     /// The charges a skill consumes on use, from its stat names (the skill's own and its supports'), our reading of
     /// PoE2's wording since the data has no "consumes" column: a stat that names consuming a type

@@ -115,7 +115,7 @@ public class SkillCooldownsPoe2Tests
     }
 
     [Fact]
-    public void A_use_back_within_the_grace_is_taken_and_a_pause_holds_the_cooldown()
+    public void A_use_back_within_the_grace_is_taken()
     {
         var t = new SkillCooldownsPoe2();
         var c = new SkillCooldownPoe2(1000, 1, 0);
@@ -124,9 +124,8 @@ public class SkillCooldownsPoe2Tests
         Assert.True(t.Ready(5, c, 1 - SkillCooldownsPoe2.Grace / 2));
         Assert.True(t.TrySpend(5, c, 0.98));
         Assert.Equal(1.98, t.NextReady(5, 0.98));
-        t.Shift(0.5);                                                         // paused half a second
-        Assert.False(t.Ready(5, c, 2.0));
-        Assert.True(t.Ready(5, c, 2.48));
+        Assert.False(t.Ready(5, c, 1.9));
+        Assert.True(t.Ready(5, c, 1.98));
     }
 
     [Fact]
@@ -230,8 +229,7 @@ public class SkillCooldownsPoe2Tests
         Assert.Equal(2, c.Consume(ChargeTypePoe2.Power, int.MaxValue, 1));
         Assert.Equal(0, c.Count(ChargeTypePoe2.Power, 1));
         c.Gain(ChargeTypePoe2.Endurance, 1, 0);
-        c.Shift(5);
-        Assert.Equal(1, c.Count(ChargeTypePoe2.Endurance, 19));
+        Assert.Equal(1, c.Count(ChargeTypePoe2.Endurance, 14.9));
     }
 
     [Theory]

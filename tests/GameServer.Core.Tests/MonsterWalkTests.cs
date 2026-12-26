@@ -68,17 +68,6 @@ public class MonsterWalkTests
     }
 
     [Fact]
-    public void A_pause_moves_the_walk_on_by_its_length()
-    {
-        var walk = new MonsterWalk(0, 0, 10);
-        walk.Go((10, 0), 0);
-        walk.Shift(5);
-
-        Assert.Equal((0, 0), walk.Cell(5));
-        Assert.Equal(new MonsterWalk.Order(0, 0, 10, 0), walk.Tick(6));
-    }
-
-    [Fact]
     public void A_route_keeps_a_body_clear_of_a_corner_it_would_graze()
     {
         // An open field with a wall block whose corner the straight line from (0, 0) to (20, 4) passes one cell from.

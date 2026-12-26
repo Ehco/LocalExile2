@@ -154,13 +154,6 @@ public sealed class MonsterWalk
         return CellOf(_plans[0].X, _plans[0].Y);
     }
 
-    /// <summary>Moves the timers on by <paramref name="seconds"/> (the client was paused).</summary>
-    public void Shift(double seconds)
-    {
-        (Start, Arrive, _lastSent) = (Start + seconds, Arrive + seconds, _lastSent + seconds);
-        for (int k = 0; k < _plans.Count; k++) _plans[k] = _plans[k] with { T = _plans[k].T + seconds };
-    }
-
     // Where Drift was last brought up to date.
     private (double X, double Y)? _driftAt;
 

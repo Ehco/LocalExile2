@@ -103,7 +103,6 @@ public sealed partial class InstanceSessionPoe2
 
     private MonsterState[] _monsterStates = [];
     private int _playerLife, _playerEnergyShield;
-    private double? _pausedAt;
 
     /// <summary>The player's current energy shield (the server's).</summary>
     public int PlayerEnergyShield { get { lock (_lock) return _playerEnergyShield; } }
@@ -156,26 +155,6 @@ public sealed partial class InstanceSessionPoe2
         for (int i = 0; i < _monsterStates.Length; i++) _monsterStates[i].NextDecision = now + ArrivalSeconds + Stagger(i);
         ArriveBosses();
         ArriveEmerge();     // after the bosses: they keep their own intro (InstanceSessionPoe2.Emerge.cs)
-    }
-
-    // While the client has the game paused (loading, the Esc menu) the monsters wait; on resume their timers move on by
-    // the pause.
-    private void PauseMonsters(bool paused, double now)
-    {
-        if (paused) { _pausedAt ??= now; return; }
-        if (_pausedAt is not double at) return;
-        _pausedAt = null;
-        double d = now - at;
-        foreach (var s in _monsterStates)
-        {
-            s.Walk.Shift(d);
-            (s.NextDecision, s.FreeAt) = (s.NextDecision + d, s.FreeAt + d);
-            if (s.Hit is double hit) s.Hit = hit + d;
-            s.Clock?.Shift(d);
-        }
-        foreach (var shot in _monsterShots) shot.Release += d;
-        ShiftMinions(d);
-        ShiftSkillEngine(d);
     }
 
     /// <summary>Where the server estimates the i-th monster is at <paramref name="now"/>.</summary>

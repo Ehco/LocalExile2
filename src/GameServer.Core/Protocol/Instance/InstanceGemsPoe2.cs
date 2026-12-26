@@ -212,11 +212,17 @@ public static class InstanceGemsPoe2
     /// cref="SkillCooldownPoe2.RecordStats"/>), so the client keeps the cooldown and the skill bar greys and sweeps;
     /// off with <see cref="CooldownsOnSkillBar"/>.</remarks>
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
-        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0) =>
+        Skill(gem, level, slot, hand, supports, playerRecoveryPercent, 0);
+
+    /// <summary>The same with the player's own increased cast speed (percent), added to the supports'.</summary>
+    public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand,
+        IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports, int playerRecoveryPercent, int castSpeed)
     {
         if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
         var modifiers = SupportsPoe2.Modifiers(gem, compatible);
+        modifiers.CastSpeedIncrease += castSpeed;
         var refs = compatible.Select(s => s.Gem.At(s.Level)).Where(r => r is { StatSetRows.Count: > 0 })
             .Select(r => new SkillSupportPoe2(r!.EffectsPerLevelRow, r.StatSetRows)).ToList();
         int mana = Supported(rows.Combat, modifiers)?.Mana ?? 0;
@@ -238,10 +244,11 @@ public static class InstanceGemsPoe2
         // without them its volley fired the innate one projectile while the server flew the gem's and supports' count.
         var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(SkillCooldownPoe2.SkillStats(gem, level),
             gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
+        var area = World.Poe2SkillRecordStats.PlayerAreaStats(gem.Effect.Id, SkillCooldownPoe2.SkillStats(gem, level), modifiers.RadiusMultiplier);
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),
-            SkillStats: projectile.Count > 0 ? projectile : null);
+            SkillStats: projectile.Count + area.Count > 0 ? [.. projectile, .. area] : null);
     }
 
     /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows
@@ -309,9 +316,14 @@ public static class InstanceGemsPoe2
 
     /// <summary>A gem's level combat values with the supports that can support it (wave 46 follow-up): <see cref="Supported(
     /// Poe2Gems.Combat?, SkillModifiers, bool)"/> of <see cref="SupportsPoe2.Modifiers"/>; spells take the cast speed.</summary>
-    public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports)
+    public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports) =>
+        SupportedCombat(gem, level, supports, 0);
+
+    /// <summary>The same with the player's own increased cast speed (percent), added to the supports'.</summary>
+    public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports, int castSpeed)
     {
         var m = SupportsPoe2.Modifiers(gem, supports);
+        m.CastSpeedIncrease += castSpeed;
         return Supported(gem.At(level)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
     }
 

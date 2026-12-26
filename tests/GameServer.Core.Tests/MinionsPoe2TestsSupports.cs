@@ -145,21 +145,19 @@ public class MinionsPoe2TestsSupports
     [InlineData(RaiseZombie, new[] { Loyalty }, 700, 60, 40)]                 // for companions only: refused
     [InlineData(RaiseCompanion, new[] { Loyalty }, 490, 60, 40)]
     [InlineData(RaiseCompanion, new[] { Loyalty, FeedingFrenzy }, 490, 78, 48)]
-    [InlineData(Unearth, new[] { FeedingFrenzy }, 700, 78, 48)]
     public void A_skills_supports_are_on_its_own_minions_at_every_summoning(int gem, int[] supports, int life, int dealt, int taken)
     {
         // The same species from two skills, only the first of them with supports. Each minion lives 6 s: the first fights
         // alone for 3, then both, then the second alone. Then both are summoned again.
-        int other = gem == Unearth ? Unearth : RaiseZombie;
-        var session = Session([(gem, supports), (other, [])]);
+        var session = Session([(gem, supports), (RaiseZombie, [])]);
         for (int round = 0; round < 3; round++)
         {
             double at = round * 10;
             var (supported, created) = Summon(0, 1 + round, at);
             Assert.Equal(life, session.MinionLife(supported));
-            // The client gets the same maximum with the object (from the first corpse; Unearth then takes the minions').
+            // The client gets the same maximum with the object (from the first corpse).
             if (round == 0)
-                Assert.EndsWith(Convert.ToHexString(new MonsterObjectPoe2(210, 197, (uint)life, MonsterObjectPoe2.BaseComponents, Team: 0,
+                Assert.EndsWith(Convert.ToHexString(new MonsterObjectPoe2(210, 197, (uint)life, MonsterObjectPoe2.BaseComponents, Team: InstanceSessionPoe2.MinionTeam,
                     Skills: [new(ActorSkillsPoe2.FirstSkillId, 21391, 26777)]).Blob()), Convert.ToHexString(created));
             var first = Run(session, at + 0.6, at + 3.3);
             var (plain, _) = Summon(1, 5 + round, at + 3.3);   // not in step with the first
@@ -176,8 +174,29 @@ public class MinionsPoe2TestsSupports
         (uint Minion, byte[] Created) Summon(int slot, int corpse, double at)
         {
             session.Handle(UseAt(Slot(slot), session.MonsterId(corpse)), at);
+            session.Handle(InstanceCombatPoe2Tests.Release, at);
             var created = Assert.Single(session.Tick(at + 0.6), m => Id(m) == InstanceProtocolPoe2.CreateObjectId);
             return (Assert.Single(session.MinionsOf(Slot(slot))), created);
+        }
+    }
+
+    [Fact]
+    public void Unearths_supports_are_on_its_constructs_at_every_use()
+    {
+        // The first use takes all eight corpses and raises one construct (the limit); the later ones raise its body again.
+        var session = Session([(Unearth, [FeedingFrenzy])]);
+        for (int round = 0; round < 3; round++)
+        {
+            double at = round * 10;
+            session.Handle(UseAt(Slot(0), session.MonsterId(1)), at);
+            session.Handle(InstanceCombatPoe2Tests.Release, at);
+            var sent = session.Tick(at + 0.6);
+            Assert.Single(sent, m => Id(m) == InstanceProtocolPoe2.CreateObjectId);
+            Assert.Equal(round == 0 ? 8 : 1, sent.Count(m => Id(m) == InstanceProtocolPoe2.RemoveObjectId));
+            uint construct = Assert.Single(session.MinionsOf(Slot(0)));
+            Assert.Equal(700, session.MinionLife(construct));
+            AssertHits(Run(session, at + 0.6, at + 9.99), construct, 78, 48);
+            Assert.Empty(session.MinionIds);
         }
     }
 
@@ -213,6 +232,7 @@ public class MinionsPoe2TestsSupports
     {
         var session = Session([(raising ? Unearth : RaiseZombie, [FeedingFrenzy])]);
         session.Handle(UseAt(Slot(0), session.MonsterId(1)), 0);
+        session.Handle(InstanceCombatPoe2Tests.Release, 0);
         double removed = raising ? 0.2 : 0.61;
         if (!raising) session.Tick(0.6);
         uint gem = Assert.Single(session.SkillSlots).Id, inventory = InstanceGemsPoe2.SkillSlotsInventoryId;
@@ -222,6 +242,7 @@ public class MinionsPoe2TestsSupports
 
         var before = Run(session, removed, 6.8);
         session.Handle(UseAt(Slot(0), session.MonsterId(2)), 7);
+        session.Handle(InstanceCombatPoe2Tests.Release, 7);
         var after = Run(session, 7, 13);
 
         AssertHits(before, Assert.Single(before.Dealt).Key, 78, 48);

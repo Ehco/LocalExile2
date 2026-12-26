@@ -189,6 +189,9 @@ public sealed class Poe2Gems
     /// <summary>The same table with these tags (tests).</summary>
     public Poe2Gems WithTags(IReadOnlyDictionary<int, IReadOnlyList<int>> tags) => new(_byRow.Values.ToList(), _uncut, _starting) { _tags = tags };
 
+    /// <summary>The same table with these client tables (tests).</summary>
+    public Poe2Gems WithClientTables(Poe2ClientTables tables) => new(_byRow.Values.ToList(), _uncut, _starting) { _tags = _tags, ClientTables = tables };
+
     /// <summary>The gem a new character of a class (its object type, Characters Id) starts with, or null.</summary>
     public Gem? StartingGem(string characterId) => _starting.TryGetValue(characterId, out int row) ? FindRow(row) : null;
 

@@ -383,6 +383,11 @@ Existing saved gems have no provenance and are preserved.
 Upgrading a socketed skill requires a row for the exact base level of the uncut gem.
 If that row is missing, both gems and the linked supports stay in place. Equipment
 bonuses affect the active skill while the saved gem keeps its base level.
+The client adds "+N to Level of all … Skills" to the level it shows itself, from the player's Stats component
+and by the gem's GemTags (1.0.1: tooltip 0x142adb0bb, total 0x142921a50, global modifiers 0x142922820). A raised gem
+shows the total and "+1 Level from Global Modifiers". Worn items' and passives' level stats therefore go out with the
+sheet (`Poe2GemLevelStats`, keys from the GemTags client table), and the skill record counts them by the same tags.
+The stats of corrupted gems (`corrupted_skill_gem_level_+`, `corrupted_spell_skill_gem_level_+`) are neither sent nor counted.
 The campaign exit and town portal require MillerDefeated with bosses enabled. Rejoining
 before the kill returns to the Riverbank. Characters with camp progress retain camp entry.
 Riverbank entry grants SamuelDyingWords for TheMiller stage 6 until the opening cinematic

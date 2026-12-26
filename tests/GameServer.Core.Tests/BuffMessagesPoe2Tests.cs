@@ -53,6 +53,10 @@ public class BuffMessagesPoe2Tests
         return on;
     }
 
+    // What the debuff plays at the death: PoE2's own effect pack on 1.0.1, before it the MiscAnimated both games share.
+    static (uint Hash, uint Pack) DeathArt => Poe2Build.Is101
+        ? (InstanceSessionPoe2.InvisibleMiscAnimatedHash, InstanceSessionPoe2.ContagionDeathPack) : (InstanceSessionPoe2.ContagionSpreadHash, 0);
+
     [Fact]
     public void The_add_buff_layout_ends_with_the_counted_implementation_list()
     {
@@ -65,7 +69,7 @@ public class BuffMessagesPoe2Tests
         var data = InstanceSessionPoe2.ContagionDebuffData(17, 1);
         var full = InstanceBuffsPoe2.AddBuff(0x1040, 7, 499, Player, 0, seconds: 5, skillId: 0x114, data: data);
         Assert.Equal(Convert.ToHexString(empty)[..^8] + "00000008" + "00000011" + "00000000" + "00000000" + "00000000" + "00000000"
-            + InstanceSessionPoe2.ContagionSpreadHash.ToString("X8") + "00000000" + "00000000", Convert.ToHexString(full));
+            + DeathArt.Hash.ToString("X8") + "00000000" + DeathArt.Pack.ToString("X8"), Convert.ToHexString(full));
         Assert.Equal(empty.Length + 32, full.Length);
     }
 
@@ -91,7 +95,7 @@ public class BuffMessagesPoe2Tests
             var tail = add.AsSpan(add.Length - 36);
             Assert.Equal(8u, BinaryPrimitives.ReadUInt32BigEndian(tail));
             Assert.Equal(17u, BinaryPrimitives.ReadUInt32BigEndian(tail[4..]));                       // [0] the radius
-            Assert.Equal(InstanceSessionPoe2.ContagionSpreadHash, BinaryPrimitives.ReadUInt32BigEndian(tail[24..]));   // [5]
+            Assert.Equal(DeathArt, (BinaryPrimitives.ReadUInt32BigEndian(tail[24..]), BinaryPrimitives.ReadUInt32BigEndian(tail[32..])));   // [5], [7]
         }
         Assert.Equal(0, s.BuffsWithheld);
         Assert.Empty(CheckBookkeeping(sent));                            // every add removed once, after it
