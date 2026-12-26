@@ -125,7 +125,7 @@ public sealed partial class InstanceSessionPoe2
         if (type is not null)
             _raises.Add(new(now + UnearthDelay, (x, y), aim, type, combat is { MinionLimit: > 0 } ? combat.MinionLimit : MinionLimit,
                 combat is { DurationMs: > 0 } ? combat.DurationMs / 1000.0 : MinionSeconds, skillId, GemModifiers(skillId)));
-        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
+        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, InstanceGemsPoe2.ClientSkillId(skillId), flags);
     }
 
     private static (int X, int Y) MinionCell(Minion m, double now) => m.Walk.Cell(now);

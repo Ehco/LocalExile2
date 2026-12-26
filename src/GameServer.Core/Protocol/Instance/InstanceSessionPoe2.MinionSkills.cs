@@ -125,7 +125,7 @@ public sealed partial class InstanceSessionPoe2
         }
         var (x, y) = Walk.Cell(now);
         (int X, int Y) aim = use.TargetId is uint target && TargetCell(target, now) is { } cell ? (cell.X - x, cell.Y - y) : (use.X, use.Y);
-        var echo = InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, use.SkillId, use.Flags, use.TargetId);
+        var echo = InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, InstanceGemsPoe2.ClientSkillId(use.SkillId), use.Flags, use.TargetId);
         var at = (x + aim.X, y + aim.Y);
         switch (kind.Info.Kind)
         {

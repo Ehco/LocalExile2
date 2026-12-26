@@ -52,6 +52,46 @@ public class InstanceGemsPoe2Tests
         Assert.Equal(6000, panel[0x2b3]);
     }
 
+    [Fact]
+    public void Skill_panel_uses_grid_slot_ids_for_actor_bar_cast_and_removal()
+    {
+        if (!Poe2Build.Is100) return;
+        const uint local = InstanceGemsPoe2.FirstGemSkillId + 3;
+        var slam = RollingSlam with
+        {
+            SkillTypes = ["Attack", "Hit", "Melee", "Slam", "Area"],
+            Levels = [RollingSlam.Levels[0] with { Combat = new(0, 20, [new(0, 14, Flags: Poe2Gems.HitFlags.Area)]) }]
+        };
+        var table = new Poe2Gems([slam], [], new Dictionary<string, int>());
+        var skill = InstanceGemsPoe2.Skill(slam, 1, 3, InstanceGemsPoe2.HandOf(WarriorSkills))!;
+        Assert.Equal(local, skill.Id);
+        var expected = new BlobWriter();
+        ActorSkillsPoe2.WriteRecord(expected, skill with { Id = 0x86030000 });
+        var spawn = new PlayerObjectPoe2(200, 200, 58, Skills: [skill]).Blob();
+        Assert.True(spawn.AsSpan().IndexOf(expected.ToArray()) >= 0);
+        Assert.True(InstanceGemsPoe2.ActorSkills(Player, [skill]).AsSpan().IndexOf(expected.ToArray()) >= 0);
+        Assert.Equal(local, InstanceSkillsPoe2.ReadUseSkill(Convert.FromHexString("01A500860300000400FF000000000100000002"), out _)!.SkillId);
+        Assert.Equal(local, InstanceHeldPoe2.ReadAimObject(Convert.FromHexString("01AA000000100C86030000"))!.Value.SkillId);
+        Assert.Equal(0x860e0000u, InstanceGemsPoe2.ClientSkillId(InstanceGemsPoe2.FirstGemSkillId + 14));
+        foreach (uint other in new uint[] { 0x860f0000, 0x86030001, 0x80080200, 0x20002909, 0x102 })
+            Assert.Equal(other, InstanceGemsPoe2.ServerSkillId(other));
+
+        IReadOnlyList<int> saved = [];
+        var player = new PlayerObjectPoe2(200, 200, 58, ClassRow: 6, Skills: [.. WarriorSkills, skill]);
+        var session = new InstanceSessionPoe2(player, itemTypes: Types, gems: [Poe2Gems.Encode(589, 1, 3)],
+            gemTable: table, onSkillSlots: slots => saved = slots);
+        var start = session.Handle(AreaGenerated, 0);
+        Assert.Contains(start, m => Convert.ToHexString(m).StartsWith("0066") && Convert.ToHexString(m).Contains("86030000"));
+        var reply = Assert.Single(session.Handle(Convert.FromHexString("005C000486030000"), 1));
+        Assert.StartsWith("006600010186030000", Convert.ToHexString(reply));
+        Assert.Contains(4 << 24 | (int)local, saved);
+        var cast = session.Handle(Convert.FromHexString("01A500860300000400FF000000000A00000000"), 1.1);
+        Assert.Contains(cast, m => Convert.ToHexString(m).StartsWith("01C8") && Convert.ToHexString(m).EndsWith("86030000FFFF00"));
+        var take = session.Handle(GridPickUp(SkillSlots, session.SkillSlots.Single().Id), 2);
+        Assert.Contains(InstanceGemsPoe2.ActorSkills(Player, [], [0x86030000]), take);
+        Assert.DoesNotContain(4 << 24 | (int)local, saved);
+    }
+
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
     const uint Player = InstanceSessionPoe2.DefaultPlayerId;
@@ -193,7 +233,7 @@ public class InstanceGemsPoe2Tests
         // Use a literal per build so routing a skill delta into the minion reader cannot pass.
         var change = new BlobWriter().U8(GameServer.Core.Protocol.Poe2Build.Is100 ? (byte)4 : (byte)8).U8(1).U8(1);
         ActorSkillsPoe2.WriteRecord(change, skill);
-        change.U32(0x113).U8(0).U8(0).U8(0);   // three trailing bytes on build 26744644 (0x14219bbd0)
+        change.U32(Poe2Build.Is100 ? 0x86010000u : 0x113u).U8(0).U8(0).U8(0);   // three trailing bytes on build 26744644 (0x14219bbd0)
         Assert.Equal(InstanceProgressionPoe2.ComponentUpdate(Player, InstanceGemsPoe2.ActorComponent, change.ToArray()), m);
         Assert.Equal("02F9", Convert.ToHexString(m, 0, 2));
     }
@@ -211,7 +251,7 @@ public class InstanceGemsPoe2Tests
         Assert.Equal([Poe2Gems.Encode(589, 1, 0)], Assert.Single(saved));
         Assert.Empty(session.MainInventory);
         var picker = entering.Single(m => Convert.ToHexString(m, 0, 2) == "0066");
-        Assert.Contains(InstanceGemsPoe2.FirstGemSkillId.ToString("X8"), Convert.ToHexString(picker));
+        Assert.Contains(Poe2Build.Is100 ? "86000000" : "00000112", Convert.ToHexString(picker));
         Assert.Null(Table.StartingGem(InstanceSessionPoe2.DefaultObjectType));
         Assert.Empty(InWorld(startingUncut: false, startingGem: true).SkillSlots);   // a class without a starting gem
     }

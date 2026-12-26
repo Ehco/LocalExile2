@@ -165,7 +165,7 @@ public sealed partial class InstanceSessionPoe2
                 if (!(spins ? SpendStroke(cast, ref copy.SpinOwed, out var spent) : SpendMana(skill.Id, out spent))) yield break;
                 (copy.Spinning, copy.SpinSkill, copy.SpinUntil) = (spins, skill.Id, now + MinimumChannelSeconds(cast));
                 copy.DecideAt = now + Math.Max(0.1, cast.Seconds);
-                yield return InstanceSkillsPoe2.ActionStarted(copy.Id, at.X, at.Y, goal.X, goal.Y, skill.Id, 0x400, MonsterId(best));
+                yield return InstanceSkillsPoe2.ActionStarted(copy.Id, at.X, at.Y, goal.X, goal.Y, InstanceGemsPoe2.ClientSkillId(skill.Id), 0x400, MonsterId(best));
                 foreach (var msg in spent) yield return msg;
                 ScheduleReflectionHits(copy, best, cast, now);
                 yield break;

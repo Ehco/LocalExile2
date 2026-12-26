@@ -89,7 +89,7 @@ public sealed record PlayerObjectPoe2(int GridX, int GridY, uint Life, uint Ener
         // WeaponRequirements are checked against (0x141e859c0 → 0x141e85dc0). The first is the one used without weapon
         // sets. Sending the club's 13 here (or in all three) did not make Mace Strike usable (live 2026-11-04).
         w.U8(MainHandType).U8(0).WStr32("").Zeros(12).U8(0);
-        ActorSkillsPoe2.WriteList(w, Skills ?? []);
+        ActorSkillsPoe2.WriteList(w, [.. (Skills ?? []).Select(InstanceGemsPoe2.ClientSkill)]);
         w.Zeros(14);
         w.U8(0);            // tasks (0x141e7dd60)
         return w.ToArray();

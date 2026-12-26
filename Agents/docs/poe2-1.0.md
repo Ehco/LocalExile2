@@ -635,3 +635,15 @@ rate and average hit values per part. Check both the initial Actor and the skill
 support change. These are pre-mitigation estimates without target conditions, critical rolls or
 multi-hit aggregation. They do not cover every skill, including damage-over-time-only effects.
 Verify the rendered panel separately in an authorized isolated setup.
+
+The skill panel looks up a socketed gem by its inventory position before reading DPS
+or per-use damage. SkillSlots1 uses the zero-based X coordinate in bits 16 through 23,
+with 0x86 in the high byte and zero in the low 16 bits for the primary skill. For example,
+a gem in the fourth column uses 0x86030000 regardless of its inventory item ID.
+Keep the same ID on spawn, Actor changes, the bar, equipment rechecks and player actions.
+Translate incoming casts, aim updates and binds to the existing compact ID. Saved bindings
+keep their 24-bit skill field. Monster skills do not use this mapping.
+
+For a live check in an isolated session, compare a damaging gem's number and expanded
+details before and after moving it to another column. Rebind, cast, re-enter and remove
+the gem. Offline tests check serialization and routing only.

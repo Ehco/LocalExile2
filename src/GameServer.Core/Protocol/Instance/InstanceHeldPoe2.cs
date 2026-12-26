@@ -41,7 +41,7 @@ public static class InstanceHeldPoe2
     /// <summary>A re-aim onto an object (0x1aa, or 0x1a7): the object id and the skill id; null for any other message.</summary>
     public static (uint SkillId, uint ObjectId)? ReadAimObject(ReadOnlySpan<byte> m) =>
         m.Length == AimObjectLength && BinaryPrimitives.ReadUInt16BigEndian(m) is AimObjectId or HeldTargetId
-            ? (BinaryPrimitives.ReadUInt32BigEndian(m[7..]), BinaryPrimitives.ReadUInt32BigEndian(m[3..]))
+            ? (InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m[7..])), BinaryPrimitives.ReadUInt32BigEndian(m[3..]))
             : null;
 
     public const ushort ActionTargetId = 0x1cb;
@@ -67,6 +67,6 @@ public static class InstanceHeldPoe2
     /// <summary>A re-aim at an absolute cell (0x1a9, or 0x1a6): the skill id and the cell; null for any other message.</summary>
     public static (uint SkillId, int X, int Y)? ReadAimAbsolute(ReadOnlySpan<byte> m) =>
         m.Length == AimAbsoluteLength && BinaryPrimitives.ReadUInt16BigEndian(m) is AimAbsoluteId or HeldAimId
-            ? (BinaryPrimitives.ReadUInt32BigEndian(m[11..]), BinaryPrimitives.ReadInt32BigEndian(m[3..]), BinaryPrimitives.ReadInt32BigEndian(m[7..]))
+            ? (InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m[11..])), BinaryPrimitives.ReadInt32BigEndian(m[3..]), BinaryPrimitives.ReadInt32BigEndian(m[7..]))
             : null;
 }

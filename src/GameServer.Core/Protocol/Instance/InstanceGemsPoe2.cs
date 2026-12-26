@@ -193,8 +193,8 @@ public static class InstanceGemsPoe2
     public static byte[] ActorSkills(uint playerId, IReadOnlyList<GrantedSkillPoe2> added, IReadOnlyList<uint>? removed = null)
     {
         var w = new BlobWriter().U8(ActorHasSkills).U8(checked((byte)added.Count)).U8(checked((byte)(removed?.Count ?? 0)));
-        foreach (var s in added) ActorSkillsPoe2.WriteRecord(w, s);
-        foreach (uint id in removed ?? []) w.U32(id);
+        foreach (var s in added) ActorSkillsPoe2.WriteRecord(w, ClientSkill(s));
+        foreach (uint id in removed ?? []) w.U32(ClientSkillId(id));
         w.U8(0).U8(0).U8(0);
         return InstanceProgressionPoe2.ComponentUpdate(playerId, ActorComponent, w.ToArray());
     }
@@ -212,6 +212,28 @@ public static class InstanceGemsPoe2
     /// <summary>The first skill id of the socketed gems: slot n's gem has <see cref="FirstGemSkillId"/> + n, after the
     /// starting skills (<see cref="Poe2StartingSkills"/>).</summary>
     public const uint FirstGemSkillId = ActorSkillsPoe2.FirstSkillId + 0x10;
+
+    // The panel resolves SkillSlots1 (inventory row 62) by grid X, not item id.
+    // Keep the compact server ids in combat and the existing 24-bit saved bar.
+    private const uint PanelBase = 0x86000000;
+    internal static uint ClientSkillId(uint id)
+    {
+        uint slot = unchecked(id - FirstGemSkillId);
+        return Poe2Build.Is100 && slot < SkillSlotCount ? PanelBase | (slot << 16) : id;
+    }
+
+    internal static uint ServerSkillId(uint id)
+    {
+        uint slot = (id >> 16) & 0xff;
+        return Poe2Build.Is100 && (id & 0xff00ffff) == PanelBase && slot < SkillSlotCount
+            ? FirstGemSkillId + slot : id;
+    }
+
+    internal static GrantedSkillPoe2 ClientSkill(GrantedSkillPoe2 skill)
+    {
+        uint id = ClientSkillId(skill.Id);
+        return id == skill.Id ? skill : skill with { Id = id };
+    }
 
     /// <summary>The weapon a gem's skill is used with: the main hand's final stats (<see
     /// cref="Poe2StartingSkills.MainHandStats"/>) and the skill record's source byte (<see

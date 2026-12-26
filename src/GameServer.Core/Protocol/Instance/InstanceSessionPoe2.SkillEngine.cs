@@ -188,7 +188,7 @@ public sealed partial class InstanceSessionPoe2
         if (behaviour.Echo)
         {
             var at = cast.AimCell;
-            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, skillId,
+            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, InstanceGemsPoe2.ClientSkillId(skillId),
                 cast.Monster is not null ? flags : GroundFlags(flags),
                 cast.Monster is not null ? target : null));
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
@@ -634,7 +634,7 @@ public sealed partial class InstanceSessionPoe2
             int[] carried = [.. Enumerable.Range(0, def.Values).Select(k => values is not null && k < values.Count ? values[k] : 0)];
             sent.Add(InstanceBuffsPoe2.AddBuff(objectId, state.Instance, (ushort)def.Row, sourceId == 0 ? PlayerId : sourceId, 0,
                 seconds: double.IsFinite(seconds) ? (float)seconds : null, stacks: stacks != 1 ? (ushort)stacks : null,
-                skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
+                skillId: skillId != 0 ? (sourceId == 0 || sourceId == PlayerId ? InstanceGemsPoe2.ClientSkillId(skillId) : skillId) : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
             state.Sent = true;
         }
         measure?.Emit("buff", now, sourceId == 0 ? null : sourceId, objectId, new { buffId, instance = state.Instance, old_instance = old?.Instance,

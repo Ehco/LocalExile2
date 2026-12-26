@@ -104,7 +104,7 @@ public sealed partial class InstanceSessionPoe2
             _attackFreeAt = swing + seconds;
         }
         _chestAction = new(i, from, stop, now, arrive, at);
-        return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, chest.GridX, chest.GridY, use.SkillId, use.Flags, target)];
+        return [InstanceSkillsPoe2.ActionStarted(PlayerId, from.X, from.Y, chest.GridX, chest.GridY, InstanceGemsPoe2.ClientSkillId(use.SkillId), use.Flags, target)];
     }
 
     // A move drops the open in progress before it lands, the walk estimate where the approach has brought the player.

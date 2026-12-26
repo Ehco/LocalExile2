@@ -506,7 +506,7 @@ public class HeldSkillsPoe2Tests
         Assert.Equal(2, uses());
         Assert.InRange(session.PlayerMana, mana - 5, mana - 2);           // 5 paid, a little regenerated
         // Compact cells: the player (200, 200) twice, then the aim (200, 210).
-        Assert.EndsWith("80C880C880C880D2" + spark.ToString("X8") + "FFFF00",
+        Assert.EndsWith("80C880C880C880D2" + (GameServer.Core.Protocol.Poe2Build.Is100 ? "86000000" : spark.ToString("X8")) + "FFFF00",
             Convert.ToHexString(next));
         session.Handle(Release, 0.8);
         Assert.Empty(Starts(session.Tick(2)));

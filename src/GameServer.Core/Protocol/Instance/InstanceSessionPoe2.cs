@@ -585,7 +585,7 @@ public sealed partial class InstanceSessionPoe2
         // A gem's attack lands as its data says (InstanceSessionPoe2.Attacks.cs); any other attack hits the monster once.
         if (MonsterIndex(target) is int monster && AttackPoe2.Of(skill) is { } attack && !BeginSkillAttack(skill.Id, attack, monster, (0, 0), now))
             BeginAttack(monster, attack, now, skill.Id);
-        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, cell.X, cell.Y, skill.Id, flags, target);
+        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, cell.X, cell.Y, InstanceGemsPoe2.ClientSkillId(skill.Id), flags, target);
     }
 
     // The next swing of a held use, once the last one has ended.
@@ -671,7 +671,7 @@ public sealed partial class InstanceSessionPoe2
             _attackFreeAt = swing + seconds;
             NoteActionTiming(skillId, swing, seconds);
         }
-        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, skillId, flags);
+        return InstanceSkillsPoe2.ActionStarted(PlayerId, x, y, x + aim.X, y + aim.Y, InstanceGemsPoe2.ClientSkillId(skillId), flags);
     }
 
     // The client walking the player into reach of a cell it attacks at the ground: from From (at Start) to Stop (at

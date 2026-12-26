@@ -174,7 +174,7 @@ public class SkillEnginePoe2Tests
 
         var sent = session.Handle(UseAt(SparkId, 10, 0), 0);
         var add = Assert.Single(sent, m => Convert.ToHexString(m, 0, 2) == "01EB");
-        Assert.Equal(InstanceBuffsPoe2.AddBuff(zombie, 1, 1, Player, 0, seconds: 2, skillId: SparkId, values: [-30], extra: 0), add);
+        Assert.Equal(InstanceBuffsPoe2.AddBuff(zombie, 1, 1, Player, 0, seconds: 2, skillId: GameServer.Core.Protocol.Poe2Build.Is100 ? 0x86000000u : SparkId, values: [-30], extra: 0), add);
         Assert.Equal(["chilled"], session.BuffsOn(zombie));
 
         Assert.DoesNotContain("01EC", Ids(session.Tick(1.9)));

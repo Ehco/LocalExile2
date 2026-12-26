@@ -118,7 +118,7 @@ public sealed partial class InstanceSessionPoe2
             {
                 (_spellChannel, _spellChannelStages) = (c, 0);
                 var at = cast.AimCell;
-                sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, cast.SkillId,
+                sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, InstanceGemsPoe2.ClientSkillId(cast.SkillId),
                     cast.Monster is not null ? cast.Flags : GroundFlags(cast.Flags),
                     cast.Monster is not null ? cast.Target : null));
             }

@@ -41,7 +41,7 @@ public static class InstanceEquipmentPoe2
             else CharacterPreviewPoe2.Record(w, item);
         }
         w.U8(checked((byte)recheckSkills.Count));
-        foreach (uint id in recheckSkills) w.U32(id);
+        foreach (uint id in recheckSkills) w.U32(InstanceGemsPoe2.ClientSkillId(id));
         return InstanceProgressionPoe2.ComponentUpdate(playerId, InventoriesComponent, w.ToArray());
     }
 

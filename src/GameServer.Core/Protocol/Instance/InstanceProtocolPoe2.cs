@@ -51,9 +51,10 @@ public static class InstanceProtocolPoe2
     public static byte[] SkillList(IReadOnlyList<(uint Id, ulong Slots)> skills, bool merge = false)
     {
         var w = new LoginWriter().U16(SkillListId).U8(0).U8(merge ? (byte)1 : (byte)0).U8(checked((byte)skills.Count));
-        foreach (var (id, slots) in skills)
+        // A panel id sorts after movement and pad actions even though its saved id sorts before them.
+        foreach (var (id, slots) in skills.OrderBy(s => InstanceGemsPoe2.ClientSkillId(s.Id)))
         {
-            w.U32(id).U8(0);
+            w.U32(InstanceGemsPoe2.ClientSkillId(id)).U8(0);
             for (int i = 0; i < SkillBarSlotBytes; i++) w.U8((byte)(slots >> (8 * i)));
             w.U8(0).U8(0).U8(0).Bytes(new byte[3]).Bytes(new byte[24]).Bytes(new byte[24]);
         }
@@ -69,7 +70,7 @@ public static class InstanceProtocolPoe2
     /// id. u8 route, u8 slot, u32 skill id (big-endian; 0 clears the slot). Slot 0 is the left mouse button.</summary>
     public static (byte Slot, uint SkillId)? ReadSetSkillSlot(ReadOnlySpan<byte> m) =>
         m.Length >= 8 && BinaryPrimitives.ReadUInt16BigEndian(m) == SetSkillSlotId
-            ? (m[3], BinaryPrimitives.ReadUInt32BigEndian(m[4..])) : null;
+            ? (m[3], InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m[4..]))) : null;
 
     /// <summary>S→C 0x21 (read 0x14215aac0, write 0x14215a9e0): PoE1's 0x20 with the route byte. u16 count and u16
     /// preload (big-endian), then count × raw u16 MonsterVarieties row and count × u8 level; the client registers
