@@ -234,13 +234,6 @@ def gem_sets(stat_sets, stat_ids, set_ids):
     return out
 
 
-def required_levels(progression, actor_levels):
-    """The character level a gem needs at each level its item may have, [[gem level, character level], ...]: the
-    ItemExperiencePerLevel Level of its ItemExperienceType, or where that is 0 the granted effect's ActorLevel at that
-    level, cut to a whole number (the client's 0x14290a450 on build 27491293)."""
-    return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
-
-
 # These effects fire from a parent skill, so they have no socketable gem of their own.
 # Resolve by effect name each time the existing private gems.json is built.
 TOTEM_SKILLS = {
@@ -278,6 +271,13 @@ def trigger_damage(effects, rows, stat_ids):
             entry = {"min": lo, "max": hi}
         result.setdefault(effect, {})[row["GemLevel"]] = entry
     return result
+
+
+def required_levels(progression, actor_levels):
+    """The character level a gem needs at each level its item may have, [[gem level, character level], ...]: the
+    ItemExperiencePerLevel Level of its ItemExperienceType, or where that is 0 the granted effect's ActorLevel at that
+    level, cut to a whole number (the client's 0x14290a450 on build 27491293)."""
+    return [[level, wanted if wanted > 0 else int(actor_levels.get(level, 0))] for level, wanted in sorted(progression.items())]
 
 
 def main():
