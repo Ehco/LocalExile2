@@ -265,6 +265,9 @@ public sealed partial class InstanceSessionPoe2
         // (InstanceSessionPoe2.PlayerAttackTime.cs).
         var clock = PlayerAttackClock(skillId, weapon, combat);
         double seconds = clock.Seconds;
+        double reach = weapon.Projectile ? 0 : (weapon.Range + Math.Max(0, combat?.AddedReach ?? 0)) / UnitsPerCell;
+        // On a monster, the reach is where the client's range test holds (PlayerMeleeReach): it walks until then.
+        double hitReach = reach + ReachSlack;
         if (g.Gem.Is("Slam") && (modifiers.AftershockChance > 0 || modifiers.AftershockPerQuarter > 0))
         {
             // Reverberate only increases an existing chance. It cannot create an aftershock by itself.
@@ -273,9 +276,6 @@ public sealed partial class InstanceSessionPoe2
             if (basis > 0)
                 use = use with { AftershockChance = basis + modifiers.AftershockPerQuarter * (int)Math.Floor(seconds * 4) };
         }
-        double reach = weapon.Projectile ? 0 : (weapon.Range + Math.Max(0, combat?.AddedReach ?? 0)) / UnitsPerCell;
-        // On a monster, the reach is where the client's range test holds (PlayerMeleeReach): it walks until then.
-        double hitReach = reach + ReachSlack;
         double swing = Math.Max(now, _attackFreeAt);
         // A strike out of reach of its monster or aimed cell, or a slam at a monster: the client walks into reach first,
         // the swing starts on arrival, from there.
