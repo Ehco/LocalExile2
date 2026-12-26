@@ -4220,6 +4220,11 @@ hit stuns the player at all. Now it falls, whatever the switch (`InstanceSession
 - *Sent.* `base_heavy_stun_duration_ms` 3000 and `all_hits_stun_you` 1, the monster's `0x1cd` with byte `0xff`, then the sprint's
   stats off and `is_heavy_stunned` 1; both flags off after 3 s, or at a resurrection. The server drops the player's
   actions and holds its walk, as for the other stuns. A dodge roll pressed on the ground starts no sprint.
+- *Live 2026-12-26.* In 13 of 14 recorded falls the client walked on, while the server held the player and answered no use
+  for 3 s. Read from the running client at 3 more: `all_hits_stun_you` was 1, no action refused the stun, and the stun never
+  started. The hit was a queued one (`0x1cd` kind bit 0 clear, two frames before the contact): the client keeps it in the
+  attacker's Actor (`+0x298`, `0x1422279d0`) for the clip's contact, or for the clip's end when the contact has passed. A
+  heavy stun is now sent to be played at once (`PlayedNow`), and the client fell at each of the next 4 hits.
 - *Stays up* with `cannot_be_heavy_stunned`, `…_while_sprinting`, `…_while_sprinting_if_hit_recently` or a Stone Charm's
   effect. With Unwavering Stance a hit fills 35 % of the bar.
 - *Ours:* a hit the energy shield takes whole counts, an evaded or blocked one does not, and a roll out of a sprint is

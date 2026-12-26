@@ -21,6 +21,14 @@ public class SprintFallPoe2Tests
     static readonly Poe2Items.ItemType Shield = new("Metadata/Items/Armours/Shields/FourShieldStr1", 2492, "Test Shield", 3183614851, 2, 4, 1,
         42481, ["Base", "Mods", "Armour", "Sockets"], ItemClass: 26, Stance: 9, Wieldable: 12, ClassName: "Shield", Block: 30);
 
+    // The zombie's swing timed by its clip's contact event, for which the server sends the hit ahead (MonsterHitSyncPoe2Tests).
+    static readonly Poe2AnimationClips Contact = Poe2AnimationClips.Parse("""
+        {"build":"26744644","animations":{"Melee":[1,false]},
+         "rigs":{"z.ao":{"amd":"x","clips":{"attack_01":{"length":2000,"events":{"contact":[1000]},"trail":[950,1050]}}}},
+         "varieties":{"Metadata/Monsters/Zombies/CourtGuardZombieUnarmed":{"aos":["z.ao"],"skills":{},"slowToIdle":false,"usesAnimationLength":true,
+            "acts":{"Melee":{"pool":[{"clip":"attack_01"}]}}}}}
+        """);
+
     // Every roll the lowest: a shield blocks, and an evasion that can stop the hit does.
     sealed class Zeros : Random { public override int Next(int maximum) => 0; }
 
@@ -32,11 +40,11 @@ public class SprintFallPoe2Tests
         public double Now;
 
         public Fight(int damage = 1, uint life = 1000, uint shield = 0, int accuracy = 0, bool rules = false, bool offHand = false,
-            Poe2HitTypes? types = null, params (string Id, int Value)[] passive)
+            Poe2HitTypes? types = null, bool contact = false, params (string Id, int Value)[] passive)
         {
             var warrior = Poe2Classes.Of(CharacterClass.Warrior);
             var variety = new Poe2Monsters.Variety(Zombie, 1736, [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000,
-                MaximumAttackDistance: 2000, MovementSpeed: 7, MaxAgroRange: 2000);
+                MaximumAttackDistance: 2000, MovementSpeed: 7, MaxAgroRange: 2000, AttackEffect: contact ? 1195 : -1);
             var zombie = new Poe2Monster(Zombie, 1736, 2, new MonsterObjectPoe2(205, 200, 20, MonsterObjectPoe2.BaseComponents), variety,
                 new Poe2Monsters.LevelStats(2, 20, 10, 10, Accuracy: accuracy, Evasion: 0, Armour: 0), new(damage, damage, 2000, 2000, 21391, 26777));
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(200, 200, life, EnergyShield: shield, ClassRow: warrior.Index,
@@ -48,6 +56,7 @@ public class SprintFallPoe2Tests
                 passives: passive.Length == 0 ? null : [Poe2Passives.Encode(Node, 0)])
             { CombatRules = rules, CombatRandom = new Zeros(), PlayerAilments = types is not null, StunMessages = false };
             if (types is not null) Session.HitTypes = types;
+            if (contact) Session.AnimationClips = Contact;
             Session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
             Session.Handle(East, 0);
         }
@@ -146,6 +155,24 @@ public class SprintFallPoe2Tests
         Assert.NotNull(fight.Session.RollEnd);
         fight.Until(fight.Now + 0.6);
         Assert.True(fight.Session.Sprinting);
+    }
+
+    [Fact]
+    public void The_fall_does_not_wait_for_the_swings_contact()
+    {
+        static bool Now(byte[] hit) => (hit[StunPoe2.ActionHitFlagsAt + 2] & 1) != 0;
+        if (!Poe2AnimationClips.Enabled || !InstanceSessionPoe2.ActionSequences || !InstanceSessionPoe2.MonsterHitSync) return;
+        var walks = new Fight(contact: true);
+        walks.Until(After);
+        Assert.False(Now(walks.LastHit));       // a hit on who walks waits for it
+        var fall = new Fight(contact: true).Sprint(HitAt - 0.8);
+        fall.Until(After);
+        Assert.True(fall.Fell);
+        Assert.True(Now(fall.LastHit));
+        byte[] queued = InstanceSkillsPoe2.ActionHit(0x1001, Player, InstanceSkillsPoe2.MeleeHitFlags, 7, sequence: 0x8001, applyNow: false);
+        Assert.False(Now(queued));
+        Assert.Equal(InstanceSkillsPoe2.ActionHit(0x1001, Player, InstanceSkillsPoe2.MeleeHitFlags, 7, sequence: 0x8001),
+            InstanceSkillsPoe2.PlayedNow(queued));
     }
 
     [Fact]

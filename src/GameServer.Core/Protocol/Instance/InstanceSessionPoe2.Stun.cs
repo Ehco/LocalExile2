@@ -255,7 +255,9 @@ public sealed partial class InstanceSessionPoe2
                 // Hit while sprinting: what lifts the client's immunity.
                 if (_allHitsStunShown)
                     foreach (var m in InstanceCombatPoe2.PlayerStatsUpdate(PlayerId, [(StunPoe2.AllHitsStunYouKey, 1)])) yield return m;
-                yield return StunPoe2.WithHeavyStun(hit);
+                // Now, not at the swing's contact: one the client's clip has passed already is kept until the clip's end
+                // (0x1422279d0), when the player may not be stunnable any more, and it never falls.
+                yield return InstanceSkillsPoe2.PlayedNow(StunPoe2.WithHeavyStun(hit));
                 break;
             default:
                 yield return hit;

@@ -15,6 +15,9 @@ namespace GameServer.Core.Protocol.Instance;
 /// full heavy stun byte. The client drops it on a player unless all_hits_stun_you is 1 (0x142228ad0), then plays
 /// HeavyStunForward, whose clip is the fall itself (Character.act: knockdown_running_*_01 of base_sprint.atl), for the
 /// player's base_heavy_stun_duration_ms, 3 s. No action starts until then, the dodge roll neither.</item>
+/// <item><b>At once.</b> A melee hit goes out before its swing's contact and waits for it on the client. One that comes after
+/// the contact waits for the clip's end, when the player may be immune again, and the client walked on through 13 of the 14
+/// falls recorded live on 2026-12-26. So this one is played when it arrives (<see cref="InstanceSkillsPoe2.PlayedNow"/>).</item>
 /// </list>
 /// It needs no switch: Game_POE2_STUN turns on the stuns by a hit's size only.
 /// </summary>
