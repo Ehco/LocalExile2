@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using Xunit;
@@ -184,7 +185,18 @@ public class SkillKindsPoe2Tests
         Assert.Equal(90, session.SpiritReserved);
         Assert.Single(session.MinionsOf(Slot0));
         Assert.Contains(InstanceCombatPoe2.StatsUpdate(session.PlayerId,
-            [(InstanceSessionPoe2.SpiritKey, 100), (InstanceSessionPoe2.SpiritReservationKey, 90)]), sent);
+            InstanceSessionPoe2.SpiritStats(100, 90)), sent);
+    }
+
+    // The client reads spirit_reservation as a skill's own cost, and a skill without it has the player's: with it on the
+    // player the dodge roll cost Spirit and did not roll. The player's total is spirit_reserved.
+    [Fact]
+    public void The_players_reserved_spirit_is_not_a_cost_of_its_skills()
+    {
+        var stats = InstanceSessionPoe2.SpiritStats(200, 60);
+        Assert.Equal((InstanceSessionPoe2.SpiritKey, 200), stats[0]);
+        Assert.DoesNotContain(stats, s => s.Key == Poe2Build.Stat(0x3dfd));
+        Assert.Equal(Poe2Build.Is101 ? [(0x6f77u, 60)] : [], stats.Skip(1));
     }
 
     [Fact]
@@ -353,7 +365,7 @@ public class SkillKindsPoe2Tests
     }
 
     static byte[] Spirit(InstanceSessionPoe2 session, int maximum, int reserved) => InstanceCombatPoe2.StatsUpdate(session.PlayerId,
-        [(InstanceSessionPoe2.SpiritKey, maximum), (InstanceSessionPoe2.SpiritReservationKey, reserved)]);
+        InstanceSessionPoe2.SpiritStats(maximum, reserved));
 
     // SKILL-12: the skills keep their Spirit in slot order, each while its cost fits in what the lower slots leave.
     [Theory]

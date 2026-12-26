@@ -3995,7 +3995,9 @@ Static work on Steam build 26744644; nothing here has been tried live. Code: `Po
   Persistent skills switch on in slot order while they fit (checked every 0.5 s, so a gem cut or socketed later too);
   a persistent minion skill reserves Reservation × (minions − `first_X_minions_have_0_base_spirit_reservation`):
   Skeletal Warriors' two are free. A use of a persistent buff toggles it (the client's toggle is not mapped). Each
-  change sends `0x1d3` with `spirit` and `spirit_reservation` (0x3ef3) — not verified on the HUD. Spirit gems
+  change sends `0x1d3` with `spirit` and, on 1.0.1, `spirit_reserved` (0x6f77; free Spirit `0x14265c2f0`). Not
+  `spirit_reservation`: that is a skill's own cost, read from the skill record, which has the player's value for a stat it
+  lacks. Until 2026-12-26 the player had it, and the dodge roll did not roll with a gem in that reserves Spirit. Spirit gems
   (GemType 2) can now be cut from an uncut spirit gem.
 - **Heralds and buffs.** Herald of Ash: a kill with an overkill of at least 20 % of the monster's life burns the
   monsters within 12 units for half the overkill over 3 s (1000 %/min). The other heralds, Archmage, Blink and Ghost

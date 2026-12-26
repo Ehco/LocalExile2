@@ -11,7 +11,7 @@ namespace GameServer.Core.Protocol.Instance;
 /// player is in the world and whenever a gem is socketed; a use of a persistent buff toggles it (the client's own switch
 /// is not mapped). When gear takes Spirit away or a gem's level costs more, the skills are fitted again in slot order:
 /// one that no longer fits goes off with its minions and comes on again once it does (the order is ours). The reserved
-/// total goes to the client as spirit_reservation (0x3ef3) with the pool as spirit (0x3ee1): not verified live.</item>
+/// total goes to a 1.0.1 client as spirit_reserved with the pool as spirit (<see cref="SpiritStats"/>).</item>
 /// <item>A persistent minion skill reserves Reservation × (its minions − first_X_minions_have_0_base_spirit_reservation):
 /// Skeletal Warrior's two are free.</item>
 /// <item>Herald of Ash: a kill whose overkill reaches herald_of_ash_overkill_threshold_% (20) of the monster's life
@@ -29,11 +29,16 @@ namespace GameServer.Core.Protocol.Instance;
 /// </summary>
 public sealed partial class InstanceSessionPoe2
 {
-    /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): base_spirit, spirit (virtual) and spirit_reservation
-    /// (virtual).</summary>
+    /// <summary>Client stat keys (Stats.datc64 row + 1, build 26744644): base_spirit and spirit (virtual).</summary>
     public static uint BaseSpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3de9u) : 0x3edfu;
     public static uint SpiritKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3debu) : 0x3ee1u;
-    public static uint SpiritReservationKey => Poe2Build.Is100 ? Poe2Build.Stat(0x3dfdu) : 0x3ef3u;
+
+    /// <summary>The player's Spirit as the client reads it: spirit and, of it, spirit_reserved (free Spirit is the one less the
+    /// other, 0x14265c2f0 on 1.0.1). Never spirit_reservation (0x3dfe there): that is a skill's own cost, and a skill record
+    /// without a stat has the player's, so with it on the player every skill cost Spirit and the dodge roll did not roll
+    /// (live 2026-12-25: with Withering Presence or Convalescence in). The key is known for 1.0.1 only.</summary>
+    public static IReadOnlyList<(uint Key, int Value)> SpiritStats(int maximum, int reserved) =>
+        Poe2Build.Is101 ? [(SpiritKey, maximum), (0x6f77, reserved)] : [(SpiritKey, maximum)];
 
     /// <summary>Spirit added to the player's pool (a test aid: Game_POE2_SPIRIT).</summary>
     public int BonusSpirit { get; set; }
@@ -152,8 +157,7 @@ public sealed partial class InstanceSessionPoe2
         if (changed) yield return SpiritMessage();
     }
 
-    private byte[] SpiritMessage() =>
-        InstanceCombatPoe2.StatsUpdate(PlayerId, [(SpiritKey, SpiritMaximum), (SpiritReservationKey, SpiritReserved)]);
+    private byte[] SpiritMessage() => InstanceCombatPoe2.StatsUpdate(PlayerId, SpiritStats(SpiritMaximum, SpiritReserved));
 
     // Switches a slot's persistent skill on if available and its Spirit fits.
     private List<byte[]>? Activate(byte slot, double now)
