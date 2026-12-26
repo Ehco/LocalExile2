@@ -10,6 +10,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gems  # noqa: E402
 
 
+class TriggerTest(unittest.TestCase):
+    def test_children_read_exact_levels_and_named_damage_in_either_order(self):
+        effects = [{"Id": "LivingLightningZapSpell", "StatSet": 7},
+                   {"Id": "TriggeredArmourExplosionPlayer", "StatSet": 3}]
+        rows = [{"StatSet": 7, "GemLevel": 3, "FloatStats": [1, 0], "BaseResolvedValues": [17, 4]},
+                {"StatSet": 3, "GemLevel": 2, "BaseMultiplier": -2500},
+                {"StatSet": 7, "GemLevel": 2, "FloatStats": [1], "BaseResolvedValues": [12]},
+                {"StatSet": 9, "GemLevel": 1}]
+        stats = ["spell_minimum_base_lightning_damage", "spell_maximum_base_lightning_damage"]
+        self.assertEqual({"LivingLightningZapSpell": {3: {"min": 4, "max": 17}},
+                          "TriggeredArmourExplosionPlayer": {2: {"scale": 7500}}},
+                         gems.trigger_damage(effects, rows, stats))
+
+
 class SupportTest(unittest.TestCase):
     def test_fork_penalty_is_not_an_unconditional_damage_multiplier(self):
         names = ["support_fork_forked_projectile_damage_+%_final", "support_test_damage_+%_final"]
