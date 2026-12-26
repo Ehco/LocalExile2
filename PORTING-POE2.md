@@ -6158,7 +6158,8 @@ walks slower).
   tick every 0.25 s (ignite, contagion as their buffs). The client drains the bar itself at
   `life_lost_per_minute_nonlethal`, sent (`0x1d3`) when a monster's rate changes, and gets a `0x1cf` only at the drain's end,
   a hit or the death (`InstanceSessionPoe2.LifeDrain.cs`; Agents/docs/poe2-client-messages.md, "Damage over time on the
-  life bar", also on the steps of low-life monsters).
+  life bar", also on the steps of low-life monsters). The death does not wait for the next tick: the client's bar stops at
+  its last point, so the kill is dealt when the life has run out (`DotDeathTick`, seen live 2026-12-26).
 - **The hit.** Each element rolled, times the supports' more damage (the engine applies it to attack hits only), one
   `HitMonster` with `0x1cd` flags `0x4080 | 1 << element` (physical 0x01, fire 0x02, cold 0x04, lightning 0x08, chaos
   0x10: Chaos Bolt's live `0x4090` and the melee hits' physical bit fit it; the others are not seen live), the cull

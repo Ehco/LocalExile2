@@ -108,6 +108,46 @@ public class LifeDrainPoe2Tests
         Assert.Equal(0, client.Rate[id]);
     }
 
+    // Live 2026-12-26: "there is small delay between death and bar reaching 0hp": up to a tick of the damage, a quarter second.
+    [Theory]
+    [InlineData(40, 100)]
+    [InlineData(40, 103)]
+    [InlineData(37, 91)]
+    [InlineData(400, 333)]
+    [InlineData(7, 20)]
+    public void The_death_comes_when_the_clients_bar_is_empty(int perSecond, int full)
+    {
+        var s = Infectable(perSecond, full, (240, 200));
+        uint id = s.MonsterId(0);
+        var client = new Client(s, 1);
+        client.Frame(Cast(s, 0), 0);
+        double stood = 0, before = 0;
+        for (double t = Frame; t < 6 && client.Life[id] > 0; t += Frame)
+        {
+            before = client.Life[id];
+            client.Frame(s.Tick(t), Frame);
+            if (client.Life[id] == 1) stood += Frame;
+        }
+        Assert.Equal((0, 0.0), (s.MonsterLife(0), client.Life[id]));
+        Assert.InRange(stood, 0, 1.0 / perSecond + 2 * Frame);      // its last point, which only the server takes, and the frames
+        Assert.InRange(before, 1, 1 + 2 * perSecond * Frame);       // and not before it is empty
+    }
+
+    [Fact]
+    public void A_hit_during_the_damage_over_time_brings_the_death_nearer()
+    {
+        var s = Infectable(40, 100, (240, 200));
+        double began = 0, died = 0;
+        Cast(s, 0);
+        for (double t = Frame; t < 6 && died == 0; t += Frame)
+        {
+            s.Tick(t);
+            if (began == 0 && s.MonsterSpellDot(0) > 0) s.DamageMonsterQuietly(0, 67, began = t).ToList();
+            if (s.MonsterLife(0) == 0) died = t;
+        }
+        Assert.InRange(died - began, 33 / 40.0 - Frame, 33 / 40.0 + 2 * Frame);     // the damage's next tick is at 1 s
+    }
+
     [Fact]
     public void A_Contagion_that_spreads_sends_each_new_one_its_rate_once()
     {

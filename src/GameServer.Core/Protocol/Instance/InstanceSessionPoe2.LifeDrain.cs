@@ -67,6 +67,47 @@ public sealed partial class InstanceSessionPoe2
         double end = _spellDots.Where(d => d.Until < now + DotTickSeconds + DrainFrame && !DrainOver(d, at) && !IsGroundDot(d))
             .Select(d => d.Until).DefaultIfEmpty(double.NaN).Min();
         if (!double.IsNaN(end)) WakeLifeDrain(end - DrainFrame);
+        WakeDotDeath(at);
+        return sent;
+    }
+
+    // The client's bar stands at its last point until it is told of the death, up to a tick of the damage after the life has
+    // run out: the death is dealt when it has (live 2026-12-26: "small delay between death and bar reaching 0").
+    private double? _dotDeathAt;
+
+    private void WakeDotDeath(double at)
+    {
+        double next = double.PositiveInfinity;
+        foreach (int i in _spellDots.Select(d => d.Monster).Distinct())
+        {
+            int rate = LifeDrain(i, at);
+            if (rate <= 0) continue;
+            next = Math.Min(next, at + Math.Max(0, _monsterLife[i] - DotDue(i, at)) * 60 / rate + 0.001);     // the rate is rounded
+        }
+        // A later one is met by the tick of the damage, which comes back here.
+        if (next >= at + DotTickSeconds || _dotDeathAt <= next) return;
+        _dotDeathAt = next;
+        Schedule(next, DotDeathTick);
+    }
+
+    // Kills what the damage over time dealt by now has no life left for; everything else waits for SpellDotTick.
+    private IEnumerable<byte[]> DotDeathTick(double now)
+    {
+        _dotDeathAt = null;
+        double at = Math.Max(observationTime, now);
+        var sent = new List<byte[]>();
+        foreach (int i in _spellDots.Select(d => d.Monster).Distinct().ToList())
+        {
+            if (!MonsterAlive(i) || DotHeldOff(i, at) || DotDue(i, at) < _monsterLife[i] - 1e-6) continue;
+            _dotRests?.Remove(i);
+            foreach (var d in _spellDots.Where(d => d.Monster == i)) (d.Due, d.Since) = (0, Math.Max(d.Since, Math.Min(at, d.Until)));
+            using var dealt = measure?.Enter(measure.Emit("dot_application", at, null, MonsterId(i), new { amount = _monsterLife[i] }));
+            _dotDamage = true;
+            try { sent.AddRange(DamageMonster(i, _monsterLife[i], at, mitigated: true)); }
+            finally { _dotDamage = false; }
+        }
+        if (sent.Count > 0) WakeLifeDrain(at);
+        WakeDotDeath(at);
         return sent;
     }
 
@@ -122,11 +163,16 @@ public sealed partial class InstanceSessionPoe2
     private double LifeAt(int i, double at)
     {
         int life = _monsterLife[i];
-        if (DotHeldOff(i, at)) return life;
+        return DotHeldOff(i, at) ? life : Math.Max(1, life - DotDue(i, at));
+    }
+
+    // What the monster's damage over time has done by `at` and not dealt yet, in points of its life.
+    private double DotDue(int i, double at)
+    {
         double due = _dotRests?.GetValueOrDefault(i) ?? 0, factor = DotFactor(i, at);
         foreach (var d in _spellDots)
             if (d.Monster == i) due += d.Due + DotRate(d, at) * factor * Math.Max(0, (DrainOver(d, at) ? d.Until : Math.Min(at, d.Until)) - d.Since);
-        return Math.Max(1, life - due);
+        return due;
     }
 
     // Half a point behind the server's, or a whole one ahead: a bar that goes back up is seen sooner than one a little low.
@@ -152,7 +198,11 @@ public sealed partial class InstanceSessionPoe2
     private byte[] MonsterLifeUpdate(int i, double now)
     {
         double at = Math.Max(observationTime, now);
-        if (_monsterLife[i] > 0) return LifeTold(i, LifeAt(i, at), at, _dotDamage ? DegenerationReason : (byte)0);
+        if (_monsterLife[i] > 0)
+        {
+            if (!_dotDamage && _lifeDrains?.ContainsKey(i) == true) WakeDotDeath(at);     // a hit brings the death nearer
+            return LifeTold(i, LifeAt(i, at), at, _dotDamage ? DegenerationReason : (byte)0);
+        }
         _lifeShown?.Remove(i);
         return InstanceCombatPoe2.LifeUpdate(MonsterId(i), 0);
     }
