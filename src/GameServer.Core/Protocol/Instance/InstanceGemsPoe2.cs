@@ -214,9 +214,10 @@ public static class InstanceGemsPoe2
     public static GrantedSkillPoe2? Skill(Poe2Gems.Gem gem, int level, int slot, Hand? hand = null,
         IReadOnlyList<(Poe2Gems.Gem Gem, int Level)>? supports = null, int playerRecoveryPercent = 0)
     {
-        if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var compatible = SupportsPoe2.Compatible(gem, supports ?? []);
         var modifiers = SupportsPoe2.Modifiers(gem, compatible);
+        level = SupportedLevel(gem, level, modifiers);
+        if (gem.At(level) is not { } rows || rows.StatSetRows.Count == 0) return null;
         var refs = compatible.Select(s => s.Gem.At(s.Level)).Where(r => r is { StatSetRows.Count: > 0 })
             .Select(r => new SkillSupportPoe2(r!.EffectsPerLevelRow, r.StatSetRows)).ToList();
         int mana = Supported(rows.Combat, modifiers)?.Mana ?? 0;
@@ -311,8 +312,19 @@ public static class InstanceGemsPoe2
     /// Poe2Gems.Combat?, SkillModifiers, bool)"/> of <see cref="SupportsPoe2.Modifiers"/>; spells take the cast speed.</summary>
     public static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level, IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports)
     {
+        return SupportedCombat(gem, level, supports, out _);
+    }
+
+    // The item retains its saved level. Use the last available row when a mastery exceeds the table.
+    private static int SupportedLevel(Poe2Gems.Gem gem, int level, SkillModifiers modifiers) =>
+        modifiers.MinionLevelAdded == 0 ? level : gem.At(level + modifiers.MinionLevelAdded)?.GemLevel ?? level;
+
+    internal static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level,
+        IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports, out int effectiveLevel)
+    {
         var m = SupportsPoe2.Modifiers(gem, supports);
-        return Supported(gem.At(level)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
+        effectiveLevel = SupportedLevel(gem, level, m);
+        return Supported(gem.At(effectiveLevel)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
     }
 
     /// <summary>The Actor skills of a character's saved gems (<see cref="Poe2Gems.Encode"/>), with the supports saved in

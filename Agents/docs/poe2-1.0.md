@@ -83,6 +83,13 @@ Each sword rejected a Scrap, spent one Whetstone and retained its quality after 
 Neither run establishes the official gains. The client states the 20% maximum but no gain per use, so the
 constants stay provisional.
 
+## Minion Mastery on area entry
+
+A compatible mastery can raise a minion skill's effective gem row. Its item keeps the socketed level.
+Area entry registers both the original and raised monster levels. The saved-warrior cases in
+`MinionsPoe2TestsSupports` verify the levels of spawned units with and without mastery. They do
+not cover replacing a support on an already active summon.
+
 ## Summons after a gem change
 
 The server registers the monster rows and levels that socketed gems and uncut gem tiers can reach on area entry.

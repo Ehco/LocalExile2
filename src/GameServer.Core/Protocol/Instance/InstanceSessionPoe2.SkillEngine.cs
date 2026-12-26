@@ -132,12 +132,13 @@ public sealed partial class InstanceSessionPoe2
     {
         var gem = GemOf(skill.Id);
         var supports = gem is { } g ? SupportsOf(g.Slot) : [];
-        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports) : null;   // K4: compatible supports, speed
+        int effectiveLevel = gem?.Level ?? 1;
+        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, out effectiveLevel) : null;   // K4: compatible supports, speed
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
         var weapon = AttackPoe2.Of(skill);
-        var cast = new SkillCastPoe2(skill.Id, key, skill, gem?.Gem, gem?.Level ?? 1, gem?.Gem.Effect, combat, supports, weapon,
+        var cast = new SkillCastPoe2(skill.Id, key, skill, gem?.Gem, effectiveLevel, gem?.Gem.Effect, combat, supports, weapon,
             flags, target, monster, from, aim, now, origin is null ? Math.Max(now, _attackFreeAt) : now, 0, repeat);
         cast = cast with { Seconds = behaviour?.Seconds?.Invoke(cast) ?? ActionSeconds(cast.Effect, cast.Combat, cast.Weapon) };
         foreach (var (support, level) in supports)
