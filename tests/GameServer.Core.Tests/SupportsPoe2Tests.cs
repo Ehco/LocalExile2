@@ -73,6 +73,47 @@ public class SupportsPoe2Tests
     static SkillModifiers Mods(int skill, params int[] supports) => SupportsPoe2.Modifiers(G(skill), [.. supports.Select(r => (G(r), 1))]);
 
     [Fact]
+    public void Coverage_counts_each_pair_once_and_only_lists_unmapped_stats_on_accepted_pairs()
+    {
+        var attack = Support(4800, "Attack", 100, ["Attack"], [], new() { ["unknown_z"] = 1, ["unknown_a"] = 2 });
+        var both = Support(4801, "Both", 100, [], [], new() { ["unknown_a"] = 1 });
+        var neither = Support(4802, "Neither", 100, ["Bow"], [], new() { ["refused_only"] = 1 });
+        var report = SupportCoveragePoe2.Inventory([G(498), GemOf(neither) with { SupportData = neither },
+            GemOf(both) with { SupportData = both }, G(589), G(4127), GemOf(attack) with { SupportData = attack }]);
+
+        Assert.Equal(2, report.Skills);
+        Assert.Equal(8, report.Pairs);
+        Assert.Equal(4, report.Accepted);
+        Assert.Equal(4, report.Refused);
+        Assert.Equal(3, report.PairsWithUnmappedStats);
+        Assert.Equal(2, report.DistinctUnmappedStats);
+        Assert.Equal([4127, 4800, 4801, 4802], report.Supports.Select(s => s.Row));
+        Assert.Empty(report.Supports[0].UnmappedStats);
+        Assert.Equal(["unknown_a", "unknown_z"], report.Supports[1].UnmappedStats);
+        Assert.Equal(2, report.Supports[2].PairsWithUnmappedStats);
+        Assert.Empty(report.Supports[3].UnmappedStats);
+    }
+
+    [Fact]
+    public void Coverage_reports_the_effective_support_level_and_skips_incomplete_extracts()
+    {
+        var data = Support(4800, "Two levels", 100, [], [], new() { ["attack_speed_+%"] = 15 });
+        data = data with { Levels = [.. data.Levels, new(3, 100, new Dictionary<string, int> { ["unknown"] = 1 })] };
+        var gem = GemOf(data) with { SupportData = data };
+        var lower = SupportCoveragePoe2.Inventory([G(589), gem], 2);
+        Assert.Equal(1, Assert.Single(lower.Supports).Level);
+        Assert.Equal(0, lower.PairsWithUnmappedStats);
+
+        var report = SupportCoveragePoe2.Inventory([Spark, G(589), gem, G(4127) with { SupportData = null },
+            G(4022) with { SupportData = G(4022).SupportData! with { Levels = [] } }], 20);
+        Assert.Equal(1, report.SkippedSkills);
+        Assert.Equal([4022, 4127], report.SkippedSupports);
+        Assert.Equal(1, report.Pairs);
+        Assert.Equal(3, Assert.Single(report.Supports).Level);
+        Assert.Equal(1, report.PairsWithUnmappedStats);
+    }
+
+    [Fact]
     public void The_type_expressions_decide_what_a_support_supports()
     {
         // Brutality (Damage, Attack, DamageOverTime or crossbow ammo: any of them) takes Rolling Slam (an attack); Controlled

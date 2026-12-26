@@ -3,20 +3,43 @@ using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 // Which path of the session answers each skill gem (SkillDispatchPoe2), from the local extract; nothing is played.
-//   dotnet run --project scripts/dev/skill-routes [-- GEMS_JSON] [--level N] [--json]
+//   dotnet run --project scripts/dev/skill-routes -- [GEMS_JSON] [--level N] [--supports] [--json]
 // The output lists ids and names of the local extract: keep it out of the repository.
 string path = Poe2Gems.DefaultPath;
 int level = 1;
-bool json = false;
+bool json = false, supports = false;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--json") json = true;
+    else if (args[i] == "--supports") supports = true;
     else if (args[i] == "--level" && i + 1 < args.Length && int.TryParse(args[i + 1], out level) && level > 0) i++;
-    else if (args[i].StartsWith('-')) { Console.Error.WriteLine("skill-routes [GEMS_JSON] [--level N] [--json]"); return 2; }
+    else if (args[i].StartsWith('-')) { Console.Error.WriteLine("skill-routes [GEMS_JSON] [--level N] [--supports] [--json]"); return 2; }
     else path = args[i];
 }
 var table = Poe2Gems.Load(path);
 if (table.Count == 0) { Console.Error.WriteLine($"No gems in {path}: run scripts/re/poe2/gems.py first."); return 1; }
+if (supports)
+{
+    var report = SupportCoveragePoe2.Inventory(table.Gems, level);
+    if (report.Pairs == 0)
+    {
+        Console.Error.WriteLine("No pairs to check. Generate supports.json next to gems.json with scripts/re/poe2/supports.py.");
+        return 1;
+    }
+    if (json)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+    Console.WriteLine($"{report.Skills} non-support gems x {report.Supports.Count} supports at requested level {level}");
+    Console.WriteLine($"Skipped for incomplete data: {report.SkippedSkills} skills, {report.SkippedSupports.Count} supports");
+    Console.WriteLine($"{report.Pairs} pairs, {report.Accepted} accepted, {report.Refused} refused");
+    Console.WriteLine($"{report.PairsWithUnmappedStats} accepted pairs with unmapped stats, {report.DistinctUnmappedStats} distinct stats");
+    foreach (var support in report.Supports.Where(s => s.PairsWithUnmappedStats > 0))
+        Console.WriteLine($"{support.Row} {support.Name} (level {support.Level}, {support.PairsWithUnmappedStats}/{support.Accepted}): "
+            + string.Join(", ", support.UnmappedStats));
+    return 0;
+}
 var all = SkillDispatchPoe2.Inventory(table.Gems, level);
 if (json)
 {
