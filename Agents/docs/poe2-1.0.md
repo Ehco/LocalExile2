@@ -94,6 +94,13 @@ also requires the requested level when the gem specifies one.
 a fresh entry and checks the missing definition, the other slot's pending summons and Spirit priority.
 These are server tests. The client's handling of the expanded area-entry list still needs a live check.
 
+## Support multipliers on hits and ailments
+
+Faster burning raises ignite damage per second and shortens the burn in the same proportion before
+tick rounding. Swift Affliction scales damaging ailments. Overpower scales stun damage on supported
+weapon hits without increasing the hit's life damage. See `AilmentSupportScalingTests` for the
+stat checks. These checks do not measure rendered effects or final tick rounding.
+
 ## Reproduce the offline tests
 
 Use the [offline checks](../GettingStarted.md#offline-checks) from a clean checkout. The contributor queue and proof for individual checks are in the [feature tracker](https://ehco.github.io/LocalExile2/).

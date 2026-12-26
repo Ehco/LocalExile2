@@ -78,6 +78,10 @@ public sealed class SkillModifiers
     public DamageTypeSet NoDamage { get; set; }
 
     // Speed: attack and cast speed increases, skill speed and attack / cast speed "more".
+    public double HitStunMore { get; set; } = 1;
+    public int IgniteFasterPercent { get; set; }
+    public double IgniteSpeed => Math.Max(0.01, 1 + IgniteFasterPercent / 100.0);
+
     public int AttackSpeedIncrease { get; set; }
     public int CastSpeedIncrease { get; set; }
     public double AttackSpeedMore { get; set; } = 1;
@@ -175,10 +179,12 @@ public sealed class SkillModifiers
         NeverInflicts.Contains(a) ? 0 : (basePercent + AilmentChance.GetValueOrDefault(a)) * AilmentChanceMore.GetValueOrDefault(a, 1);
 
     public double AilmentEffectOf(AilmentPoe2 a) =>
-        Math.Max(0, 1 + AilmentEffectIncrease.GetValueOrDefault(a) / 100.0) * AilmentEffectMore.GetValueOrDefault(a, 1);
+        Math.Max(0, 1 + AilmentEffectIncrease.GetValueOrDefault(a) / 100.0) * AilmentEffectMore.GetValueOrDefault(a, 1)
+            * (a == AilmentPoe2.Ignite ? IgniteSpeed : 1);
 
     public double AilmentDurationOf(AilmentPoe2 a) =>
-        Math.Max(0, 1 + AilmentDurationIncrease.GetValueOrDefault(a) / 100.0) * AilmentDurationMore.GetValueOrDefault(a, 1);
+        Math.Max(0, 1 + AilmentDurationIncrease.GetValueOrDefault(a) / 100.0) * AilmentDurationMore.GetValueOrDefault(a, 1)
+            / (a == AilmentPoe2.Ignite ? IgniteSpeed : 1);
 
     /// <summary>Whether Culling Strike kills a monster of a rarity (0 normal, 1 magic, 2 rare, 3 unique) at this share of
     /// its life: PoE2's thresholds are 30 % normal, 20 % magic, 10 % rare, 5 % unique.</summary>
@@ -457,6 +463,14 @@ public static class SupportsPoe2
             case "base_limit_+": m.LimitAdded += value; return;
             case "support_hourglass_display_cooldown_time_ms": m.AddedCooldownMs = Math.Max(m.AddedCooldownMs, value); return;
             // Ailments.
+            case "support_overpower_hit_damage_stun_multiplier_+%_final":
+                m.HitStunMore *= Math.Max(0, more); return;
+            // Faster burning compresses the same total damage into a shorter duration.
+            case "faster_burn_%": m.IgniteFasterPercent += value; return;
+            case "support_swift_affliction_damaging_ailment_effect_+%_final":
+                foreach (var a in new[] { AilmentPoe2.Ignite, AilmentPoe2.Bleed, AilmentPoe2.Poison })
+                    MulAilment(m.AilmentEffectMore, a, more);
+                return;
             case "base_chance_to_inflict_bleeding_%": Add(m.AilmentChance, AilmentPoe2.Bleed, value); return;
             case "base_chance_to_poison_on_hit_%": Add(m.AilmentChance, AilmentPoe2.Poison, value); return;
             case "base_chance_to_ignite_%" or "base_chance_to_freeze_%" or "base_chance_to_shock_%":
