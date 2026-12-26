@@ -15,5 +15,6 @@ Use the [1.0 setup and verification guide](poe2-1.0.md) for the active profile a
 - [Late bosses: from record to place](poe2-late-bosses.md)
 - [Hit timing on build 26744644](poe2-hit-latency.md)
 - Skill gems without a path of their own: `dotnet run --project scripts/dev/skill-routes` lists every skill of the local `data/poe2/gems.json` by the code its use reaches (`SkillDispatchPoe2`). Keep its output out of the repository.
+- To check support stat mappings, run `dotnet run --project scripts/dev/skill-routes -- --supports` with matching local `gems.json` and `supports.json`. Supply the gems path after `--` for another extract. Each non-support row (including spirit and placeholder rows) is paired with one support at a time. Rows missing skill data or a support level are skipped. `--level N` requests the support level (default 1). `--json` includes each effective level and the sorted union of `SkillModifiers.Unapplied` per support. Each accepted pair counts at most once toward the gap total. An empty list does not verify combat behaviour. Keep all reports local.
 - [PoE2 implementation history](../../PORTING-POE2.md) and [historical switch reference](../../HANDOFF-POE2.md)
 - [Dodge roll distance](poe2-dodge-roll-distance.md)
