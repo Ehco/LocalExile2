@@ -187,7 +187,7 @@ public sealed partial class InstanceSessionPoe2
             if (mods.ReflectShock && shocks > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Shock, now))
             {
                 _playerShock = Math.Max(now < _playerShockUntil ? _playerShock : 0, magnitude);
-                _playerShockUntil = Math.Max(_playerShockUntil, now + shocks);
+                _playerShockUntil = Math.Max(_playerShockUntil, now + shocks * SelfDuration(_persistentBonuses.ShockSelf));
                 sent.AddRange(ApplyBuff(PlayerId, "shocked", _playerShockUntil - now, now, values: [(int)Math.Round(_playerShock * 100)]));
                 sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Shock, now));
             }

@@ -129,15 +129,16 @@ public sealed partial class InstanceSessionPoe2
                 * (1 + hit.Stat("shock_chance_+%") / 100.0) * (1 + hit.Stat("active_skill_shock_chance_+%_final") / 100.0)))
         {
             _playerShock = Math.Max(now < _playerShockUntil ? _playerShock : 0, Poe2AilmentConstants.BaseShockMagnitude / 100.0);
-            _playerShockUntil = now + Poe2AilmentConstants.ShockSecondsPlayer;
-            sent.AddRange(ApplyBuff(PlayerId, "shocked", Poe2AilmentConstants.ShockSecondsPlayer, now, values: [(int)Math.Round(_playerShock * 100)]));
+            _playerShockUntil = now + Poe2AilmentConstants.ShockSecondsPlayer * SelfDuration(_persistentBonuses.ShockSelf);
+            sent.AddRange(ApplyBuff(PlayerId, "shocked", _playerShockUntil - now, now, values: [(int)Math.Round(_playerShock * 100)]));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Shock, now));
         }
         if (fire > 0 && !hit.Has("never_ignite") && !PlayerAilmentImmune(PlayerAilmentPoe2.Ignite, now)
             && Rolled(fire / threshold * Poe2AilmentConstants.IgniteChanceMultiplier / 100.0
                 * (1 + hit.Stat("ignite_chance_+%") / 100.0) * (1 + hit.Stat("active_skill_ignite_chance_+%_final") / 100.0)))
         {
-            sent.AddRange(AddPlayerDot("ignite", DotBase(Poe2DamageType.Fire, fire, now) * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0, Poe2AilmentConstants.IgniteSeconds,
+            sent.AddRange(AddPlayerDot("ignite", DotBase(Poe2DamageType.Fire, fire, now) * Poe2AilmentConstants.IgnitePercentPerMinute / 6000.0,
+                Poe2AilmentConstants.IgniteSeconds * SelfDuration(_persistentBonuses.IgniteSelf),
                 stacks: false, "ignited", now));
             sent.AddRange(PlayerAilmentNow(PlayerAilmentPoe2.Ignite, now));
         }
@@ -182,10 +183,10 @@ public sealed partial class InstanceSessionPoe2
     // A held skill's hold stays and goes on after the thaw, as after a heavy stun (InstanceSessionPoe2.Stun.cs).
     private IEnumerable<byte[]> FreezePlayer(double now)
     {
-        _playerFrozenUntil = now + Poe2AilmentConstants.FreezeSecondsPlayer;
+        _playerFrozenUntil = now + Poe2AilmentConstants.FreezeSecondsPlayer * SelfDuration(_persistentBonuses.FreezeSelf);
         InterruptAttack(now);
         HoldWalk(_playerFrozenUntil, now);
-        foreach (var m in ApplyBuff(PlayerId, "frozen", Poe2AilmentConstants.FreezeSecondsPlayer, now)) yield return m;
+        foreach (var m in ApplyBuff(PlayerId, "frozen", _playerFrozenUntil - now, now)) yield return m;
         foreach (var m in PlayerAilmentNow(PlayerAilmentPoe2.Freeze, now)) yield return m;
     }
 

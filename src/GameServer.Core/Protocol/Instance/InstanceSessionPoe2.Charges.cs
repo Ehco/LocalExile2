@@ -71,7 +71,9 @@ public sealed partial class InstanceSessionPoe2
                 for (int n = 0; n < count; n++)
                     if (Roll(keep)) remove--;
             if (remove > 0) sent.AddRange(ConsumeCharges(type, remove, now, out _));
-            _consumedCharges[(int)type] = Roll(twice) ? count * 2 : count;
+            int effective = _consumedCharges[(int)type] = Roll(twice) ? count * 2 : count;
+            if (type == ChargeTypePoe2.Endurance && m?.Rally > 0)
+                sent.AddRange(RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * (m.Rally / 100d) * effective));
         }
     }
 
@@ -89,7 +91,7 @@ public sealed partial class InstanceSessionPoe2
 
     private double SpendAttackCharges(SkillModifiers m, double now, bool channel)
     {
-        if (m.PowerCrit == 0 && m.FrenzySpeed == 0 && m.FrenzyBreak == 0) return 1;
+        if (m.PowerCrit == 0 && m.FrenzySpeed == 0 && m.FrenzyBreak == 0 && m.Rally == 0) return 1;
         if (channel && _channelCharges.HasValue) return ChargedSupportSpeed(m, true);
         Array.Clear(_consumedCharges);
         var sent = new List<byte[]>();

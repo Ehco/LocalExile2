@@ -18,6 +18,9 @@ public partial class SkillSupportRegressionTests
         [("TriggeredDeadlyCurrentAttackPlayer", 1)] = new(4000, 0, 0),
         [("TriggeredImpalingBladePlayer", 1)] = new(11000, 0, 0),
         [("TriggeredVolcanicEruptionPlayer", 1)] = new(2000, 0, 0),
+        [("TriggeredSupportDismemberPlayer", 1)] = new(5400, 0, 0),
+        [("TriggeredBoneSpirePlayer", 1)] = new(0, 14, 14),
+        [("ConcussiveRunesPlayer", 1)] = new(13000, 0, 0),
         [("TriggeredSupportGougePlayer", 1)] = new(2000, 0, 0),
         [("TriggeredIntimidateShockwavePlayer", 1)] = new(4000, 0, 0),
     };

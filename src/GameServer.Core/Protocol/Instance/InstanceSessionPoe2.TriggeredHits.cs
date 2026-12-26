@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     // A secondary hit owns its damage and cannot re-enter the originating support hooks.
-    private IEnumerable<byte[]> Secondary(int i, int amount, DamageType type, double now)
+    private IEnumerable<byte[]> Secondary(int i, int amount, DamageType type, double now, double stunScale = 1)
     {
         if (amount <= 0 || !MonsterAliveInWorld(i) || BossUntargetable(i, now)) return [];
         if (type == DamageType.Physical && CombatRules)
@@ -13,14 +13,14 @@ public sealed partial class InstanceSessionPoe2
                 amount, Poe2CombatRules.MonsterMaxPhysicalReduction)));
         int dealt = TypedHitDamage(i, amount, DamagePoe2.Of(type, amount), now, null, out _);
         var element = (Poe2SkillKinds.Element)(1 << (int)SpellType(type));
-        return dealt > 0 ? HitWith(element, null, () => DamageMonster(i, dealt, now, mitigated: true)) : [];
+        return dealt > 0 ? HitWith(element, null, () => DamageMonster(i, dealt, now, mitigated: true, stunScale: stunScale)) : [];
     }
 
-    private IEnumerable<byte[]> SecondaryArea((int X, int Y) at, int radius, int damage, DamageType type, double now)
+    private IEnumerable<byte[]> SecondaryArea((int X, int Y) at, int radius, int damage, DamageType type, double now, double stunScale = 1)
     {
         foreach (int i in MonstersInRadius(at, AreaCells(radius), now))
             if (ShotLineClear(at, MonsterCell(i, now)))
-                foreach (var msg in Secondary(i, damage, type, now)) yield return msg;
+                foreach (var msg in Secondary(i, damage, type, now, stunScale)) yield return msg;
     }
 
     // The ignite carries its original support even if another skill lands the killing blow.

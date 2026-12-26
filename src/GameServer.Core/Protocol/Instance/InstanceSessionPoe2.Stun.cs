@@ -106,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
-        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale;
+        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale * (Dazed(i, now) ? 1.5 : 1);
         var poise = PoiseOf(i);
         double threshold = MonsterStunThreshold(i);
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's base threshold (the client
@@ -211,7 +211,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (!StunMessages || _playerLife <= 0) yield break;
         if (PlayerAilmentImmune(PlayerAilmentPoe2.Stun, now)) yield break;   // a Stone Charm's effect (wave 95)
-        double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false);
+        double stunDamage = StunPoe2.StunDamage(damage, 0, physical: true, melee: attack.Projectile is null, byPlayer: false) * (now < _selfDazeUntil ? 1.5 : 1);
         double threshold = Math.Max(1, _maximumLife);
         _playerStunTimes.RemoveAll(t => t <= now - StunPoe2.PlayerRecentStunSeconds);
         _playerPoise.NoDecayUntil = DecayHeldUntil();
@@ -228,6 +228,8 @@ public sealed partial class InstanceSessionPoe2
             _barrierUntil = Math.Max(_barrierUntil, now + active.BarrierMs / 1000d);
             _rechargeFrom = now;
         }
+        if (active?.WindWave == true)
+            foreach (var msg in WindWave(now)) yield return msg;
         _playerStunTimes.Add(now);
         _playerHitStun = outcome;
         // Both stuns go through the client's InterruptActionsForDuration (0x141e601a0): the queued actions are dropped and

@@ -85,9 +85,16 @@ public sealed partial class InstanceSessionPoe2
     private void RefreshPersistentBonuses()
     {
         int life = 0, mana = 0, accuracy = 0, flasks = 0, onKill = 0, mystic = 0, linger = 0, dire = 0, puppet = 0;
+        int thorns = 0, mysticEffect = 0, minion = 0, freeze = 0, ignite = 0, shock = 0;
         foreach (var active in _activePersistent.Values)
         {
             var b = active.Bonuses;
+            thorns += b.Thorns;
+            mysticEffect += b.MysticEffect;
+            minion += b.MinionWhileMissing;
+            freeze += b.FreezeSelf;
+            ignite += b.IgniteSelf;
+            shock += b.ShockSelf;
             life += b.LifePerMinute;
             mana += b.ManaRate;
             accuracy += b.Accuracy;
@@ -98,7 +105,8 @@ public sealed partial class InstanceSessionPoe2
             dire += b.Dire;
             puppet += b.Puppeteer;
         }
-        _persistentBonuses = new(life, mana, accuracy, flasks, onKill, mystic, linger, dire, puppet);
+        _persistentBonuses = new(life, mana, accuracy, flasks, onKill, mystic, linger, dire, puppet,
+            thorns, mysticEffect, minion, freeze, ignite, shock);
         if (mystic == 0) _mysticUntil = 0;
     }
 
@@ -248,7 +256,11 @@ public sealed partial class InstanceSessionPoe2
             : skill is not null && AttackPoe2.Of(skill) is { Projectile: true } ? Poe2SkillKinds.Element.Chaos : Poe2SkillKinds.Element.Physical;
         bool attack = gem is null ? skill is not null && AttackPoe2.Of(skill) is not null : _gemTable.Tags(gem).Contains(Poe2SkillKinds.AttackTag);
         _empoweredUse = attack && _empowered > 0;
-        if (_empoweredUse) _empowered--;
+        if (_empoweredUse)
+        {
+            _empowered--;
+            GainVolatility(GemModifiers(skillId).EmpoweredVolatility, now);
+        }
         if (gem is not null && _gemTable.Tags(gem).Contains(Poe2SkillKinds.FireTag) && _gemTable.Tags(gem).Contains(Poe2SkillKinds.SpellTag)
             && !_gemTable.Tags(gem).Contains(Poe2SkillKinds.MinionTag))
             foreach (var m in SummonRagingSpirits(now)) yield return m;
@@ -298,6 +310,11 @@ public sealed partial class InstanceSessionPoe2
         }
         int per = Math.Max(1, c.Stat("warcry_empowers_per_X_monster_power", 10)), cap = c.Stat("warcry_empowers_per_X_monster_power_mp_cap", 50);
         int empowered = power == 0 ? 0 : Math.Max(1, Math.Min(power, cap > 0 ? cap : power) / per);
+        if (mods is { DazeCry: true, NoDaze: false })
+        {
+            var updates = inRange.SelectMany(i => Daze(i, now, mods.DazeCryMs / 1000d, skillId)).ToList();
+            if (updates.Count > 0) Schedule(now, _ => updates);
+        }
         if (effectId is "WolfArcticHowlPlayer" or "IntimidatePlayer" or "WhispersOfTheDamnedPlayer")
             return NewCry(skillId, effectId, c, inRange, empowered, now);
         if (c.Stat("infernal_cry_exerted_attack_all_damage_%_to_gain_as_fire_%") is int fire and > 0)

@@ -294,6 +294,8 @@ public sealed partial class InstanceSessionPoe2
     private void MinionDied(Minion m, double now)
     {
         if (!m.Persistent || !_activePersistent.Values.Any(a => a.SkillId == m.SkillId)) return;
+        if (m.Life <= 0 && _playerLife > 0 && GemModifiers(m.SkillId).DeathRecoup is > 0 and var recover)
+            StartRecoup(0, _maximumMana * (recover / 100d), now);
         double delay = SkillKind(m.SkillId)?.Combat.Stat("minion_base_resummon_time_ms", (int)(DefaultResummonSeconds * 1000)) / 1000.0
             ?? DefaultResummonSeconds;
         _resummons.Add((m.SkillId, now + delay));
@@ -493,6 +495,7 @@ public sealed partial class InstanceSessionPoe2
 
     // Its skill's supports and the offerings on it, each once.
     private double MinionDamageMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(m.DamageMore, (a, o) => a * o.DamageMore)
+        * (_playerMana < _maximumMana ? 1 + _persistentBonuses.MinionWhileMissing / 100d : 1)
         * (m.Focus >= 0 && now < m.FocusUntil ? 1 + .1 * PuppetStacks(now) : 1);
     private double MinionSpeedMore(Minion m, double now) => OfferingsOn(m, now).Aggregate(1.0, (a, o) => a * o.SpeedMore)
         * (1 + .03 * PuppetStacks(now));

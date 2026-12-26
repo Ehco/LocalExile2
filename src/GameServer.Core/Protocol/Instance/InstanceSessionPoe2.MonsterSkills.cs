@@ -182,7 +182,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         if (s.Walk.Stop(now) is { } stop) sent.Add(SendWalk(MonsterId(i), s.Walk, stop, now));
         sent.AddRange(ResyncIfDrifted(i, now));
-        double slow = MonsterActionSpeed(i, now);
+        double slow = MonsterActionSpeed(i, now) * BleedHaste(i, now, false);
         double seconds = move.ActionSeconds / slow, delay = move.DelaySeconds / slow;
         // The animation clock: the move's clip lands at its contact (its sweep for a melee) and lasts its length; the
         // action's own sequence seeds the clip the client picks.

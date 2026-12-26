@@ -876,7 +876,7 @@ public sealed partial class InstanceSessionPoe2
     // A hit of `damage` on the i-th monster: its new life (0x1cf) and, at 0, its death's experience, drop and flask charges;
     // alive, the stun it builds up at the hit's stun multiplier (InstanceSessionPoe2.Attacks.cs). `mitigated`: the monster's
     // resistances are in `damage` already (MitigateAttack). `kill`: `damage` is all the life it has left (Culling Strike).
-    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false, bool overTime = false, double stunScale = 1, bool buildOnly = false)
+    private IEnumerable<byte[]> DamageMonster(int i, int damage, double now, int stun = 0, bool mitigated = false, bool kill = false, bool overTime = false, double stunScale = 1, bool buildOnly = false, SkillModifiers? hitMods = null)
     {
         // A shocked monster takes more (InstanceSessionPoe2.SpellAilments.cs).
         int before = _monsterLife[i], input = damage;
@@ -887,7 +887,13 @@ public sealed partial class InstanceSessionPoe2
         if (!kill) damage = MeetToughness(i, damage);   // InstanceSessionPoe2.Effectiveness.cs
         // A boss untargetable, or held at its next phase's threshold (InstanceSessionPoe2.Bosses.cs, wave 75).
         int afterModifiers = damage;
-        damage = BossAdjustDamage(i, damage, now);
+        // Apply the phase floor once. Only life actually lost beyond the hit
+        // spends stored blood. It cannot increase stun or overkill damage.
+        int extra = hitMods?.KeepBlood == true || kill || damage <= 0 || damage >= before ? 0
+            : Math.Min(_blood.GetValueOrDefault(i), Math.Min(damage, before - damage));
+        damage = BossAdjustDamage(i, damage + extra, now);
+        int loss = Math.Max(0, damage - afterModifiers);
+        if (loss > 0) SpendBlood(i, loss);
         int overkill = damage - _monsterLife[i];
         _monsterLife[i] = Math.Max(0, _monsterLife[i] - damage);
         measure?.Emit("pool", now, _hitBy?.Id, MonsterId(i), new { pool = "life", cause = "damage", before, after = _monsterLife[i],
@@ -900,6 +906,15 @@ public sealed partial class InstanceSessionPoe2
             _brokenArmour.Remove(i);
             _breakVulnerability.Remove(i);
             _witheredUntil.Remove(i);
+            if (hitMods?.FrozenVortex == true && IsMonsterFrozen(i, now))
+                MakeFrozenVortex(i, overkill, now);
+            _dazed.Remove(i);
+            _parried.Remove(i);
+            _easyTargets.Remove(i);
+            _incisions.Remove(i);
+            _blood.Remove(i);
+            _wind.Remove(i);
+            _bleedHaste.Remove(i);
             OnMonsterKilled(i, overkill, now);
         }
         // At 0 the client stops refreshing the mini life bar (as PoE1): hide it.
@@ -908,7 +923,7 @@ public sealed partial class InstanceSessionPoe2
         yield return InstanceCombatPoe2.LifeUpdate(MonsterId(i), _monsterLife[i]);
         // Alive: the stun it builds up (InstanceSessionPoe2.Stun.cs), after its life.
         if (!overTime && stunScale > 0)
-            foreach (var m in StunMonster(i, damage, stun, now, stunScale, buildOnly)) yield return m;
+            foreach (var m in StunMonster(i, damage - loss, stun, now, stunScale, buildOnly)) yield return m;
         if (_monsterLife[i] == 0)
             foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
@@ -988,6 +1003,7 @@ public sealed partial class InstanceSessionPoe2
             sent.AddRange(PetTick(now));   // wave 94: the worn pets follow the player
             sent.AddRange(SkillKindsTick(now));
             sent.AddRange(EnergyShieldTick(now));
+            if (_recoup.Count > 0) sent.AddRange(RecoupTick(now));
             sent.AddRange(AsPlayer(() => AttackTick(now)));
             sent.AddRange(ScheduledTick(now));
             sent.AddRange(AsPlayer(() => AreaHitTick(now)));

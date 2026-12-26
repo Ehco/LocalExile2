@@ -215,10 +215,18 @@ public sealed partial class InstanceSessionPoe2
             combat = InstanceGemsPoe2.Supported(shot.Combat, modifiers);
             shape = AttackShapePoe2.Projectile;
         }
-        var raw = _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.UnmodifiedHand;
+        var granted = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
+        var raw = granted?.UnmodifiedHand;
+        // Bladed is an equipment condition, independent of socket compatibility.
+        if (granted == null || AttackPoe2.WieldableOf(granted) is not (1 or 3 or 4 or 8 or 9))
+            modifiers.WindStacks = modifiers.BladeGain = modifiers.SliceFrenzy = 0;
+        modifiers.SpendParry = Math.Max(modifiers.SpendParry,
+            combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Stats.GetValueOrDefault("consume_parry_debuff_on_hit_to_gain_X_frenzy_charges") ?? 0);
         if (raw is not null)
             weapon = weapon with { MinimumDamage = (int)raw.Minimum.Total, MaximumDamage = (int)raw.Maximum.Total };
         ApplyStrikeBonus(skillId, modifiers, ref combat, now);
+        if (now < _volatileUntil) GainElement(modifiers, DamageType.Chaos, _volatilePower);
+        if (now < _bladesUntil) GainElement(modifiers, DamageType.Physical, _bladeGain);
         if (now < _blazingUntil) GainElement(modifiers, DamageType.Fire, _blazingFire);
         SnapshotInfusions(modifiers, now, false);
         if (g.Gem.Is("Channel") && modifiers.ChannelDamage > 0)
@@ -530,6 +538,10 @@ public sealed partial class InstanceSessionPoe2
         var types = use is null ? DamagePoe2.Of(DamageType.Physical, damage)
             : AttackDamageTypes(use, set, damage, rawDamage, minimum, maximum, i, now, shot);
         if (types.Total <= 0) yield break;
+        int weakness = !melee ? _easyTargets.GetValueOrDefault(i) : 0;
+        bool parried = Parried(i, now);
+        double targetFactor = (parried ? 1.5 : 1) * (1 + weakness / 100d);
+        if (targetFactor != 1) types = DamagePoe2.From(t => types[t] * targetFactor);
         var impale = PlanImpale(i, use?.Modifiers, types.Physical, now);
         if (impale.Bonus > 0) types = types with { Physical = types.Physical + impale.Bonus };
         double whole = types.Total;
@@ -548,13 +560,14 @@ public sealed partial class InstanceSessionPoe2
         }
         else if (supportedResistance) damage = TypedHitDamage(i, damage, types, now, use?.Modifiers, out taken);
         int before = _monsterLife[i];
-        bool heavyBefore = (use?.Modifiers is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 } or { Devastate: true }) && MonsterHeavyStunned(i, now);
+        bool heavyBefore = (use?.Modifiers is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 } or { Devastate: true } or { Pummel: true }) && MonsterHeavyStunned(i, now);
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
-        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null || supportedResistance, stunScale: use?.Modifiers.HitStunMore ?? 1, buildOnly: use?.Modifiers.BuildOnly > 0)) yield return m; }
+        try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null || supportedResistance, stunScale: use?.Modifiers.HitStunMore ?? 1, buildOnly: use?.Modifiers.BuildOnly > 0, hitMods: use?.Modifiers)) yield return m; }
         finally { _stunHitMelee = false; }
         if (before > _monsterLife[i])
         {
             CommitImpale(i, impale, now);
+            if (weakness > 0) _easyTargets.Remove(i);
             if (critical) OnCriticalHit(use?.Modifiers, skill, now);
         }
         foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, critical, heavyBefore))
@@ -573,6 +586,23 @@ public sealed partial class InstanceSessionPoe2
         if (_monsterLife[i] > 0 && _monsters[i].LevelStats?.Armour > 0)
             foreach (var msg in BreakMonsterArmour(i, before - _monsterLife[i], taken, BreakSource.For(use, set), use.Modifiers, now))
                 yield return msg;
+        if (before > _monsterLife[i])
+        {
+            if (use.Modifiers.Push || use.Modifiers.PushMore != 1 || use.Modifiers.EasyTarget > 0)
+                foreach (var msg in PushOnHit(i, use.Modifiers, use.Has(set, "global_knockback"),
+                    use.Value(set, "base_knockback_distance"), use.Value(set, "generic_knockback_distance_limit"),
+                    use.Value(set, "generic_knockback_+%_final_at_min_distance"), use.Value(set, "generic_knockback_+%_final_at_max_distance"), now))
+                    yield return msg;
+            if (use.Modifiers.Barbs > 0 || use.Modifiers.DoubleBarbs > 0)
+                foreach (var msg in Thorns(i, now, use.Modifiers)) yield return msg;
+            if (use.Modifiers.WindStacks > 0) WindHit(i, beforeDefence.Physical, use.Modifiers, now);
+            if (_monsterLife[i] == 0 && use.Has(set, "killing_blows_will_slice_enemies"))
+                foreach (var m in Dismember(i, use.Modifiers, now)) yield return m;
+            if (parried && use.Modifiers.SpendParry > 0)
+                foreach (var m in SpendParry(i, use.Modifiers, now)) yield return m;
+            if (_monsterLife[i] > 0 && !use.Modifiers.NoDaze && Roll(use.Value(set, "base_chance_to_daze_%")))
+                foreach (var m in Daze(i, now, 8, skill)) yield return m;
+        }
         if (!use.Modifiers.IsEmpty)
         {
             foreach (var m in AfterSupportedHit(use.Modifiers, i, before, now, taken, mitigated: roll is not null)) yield return m;

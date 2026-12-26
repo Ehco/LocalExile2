@@ -171,6 +171,17 @@ public sealed class SkillModifiers
     internal bool BreakElements, Devastate, BreakCold, CannotMaim, Inevitable;
     internal bool ReflectShock, ElementalManaLeech, NoFear, BurnFreeze;
     internal double LightThreshold = 1, HeavyThreshold = 1, CriticalBonusMore = 1, BlindBonusMore = 1, BlindCritMore = 1;
+    internal int Incision, PushRange, DazeBreakMs, StillMs, StillDamage;
+    internal int StillMax, IncisionBonus, BleedMove, BleedSpeed, ParryBreak;
+    internal int SpendParry, SelfDazeMs, DazeCryMs, EasyTarget, FreezeBlood;
+    internal int ChunkChance, WindChunkChance, WindStacks, BladeGain, BladeMs;
+    internal int BladeCap, SliceFrenzy, ActionEvasion, ActionArmour, Rally;
+    internal int LifeRecoup, ManaRecoup, Barbs, DoubleBarbs, DeathRecoup;
+    internal int EmpoweredVolatility, CriticalVolatility;
+    internal bool WindWave, Push, DazeBreak, SpendDaze, NoDaze;
+    internal bool NoParry, DazeSpellCrit, DazeFull, DazeCry, BoneSpire;
+    internal bool KeepBlood, FrozenVortex, Pummel;
+    internal double PushMore = 1;
     internal int BlazingFire, BlazingMs;
     internal int Stormfire, JoltsPerSecond, LightningTakenPerJolt;
     internal int GroundDuration, GroundGrowth, GroundGrowthLimit;
@@ -271,7 +282,8 @@ public sealed class SkillModifiers
     public int MinionLevelAdded { get; set; }
 
     // Only the active persistent slot grants these values. Keep them out of the gem's own hit bonuses.
-    internal readonly record struct Persistent(int LifePerMinute, int ManaRate, int Accuracy, int LifeFlasks, int LifeOnKill, int Mystic = 0, int Linger = 0, int Dire = 0, int Puppeteer = 0);
+    internal readonly record struct Persistent(int LifePerMinute, int ManaRate, int Accuracy, int LifeFlasks, int LifeOnKill, int Mystic = 0, int Linger = 0, int Dire = 0, int Puppeteer = 0,
+        int Thorns = 0, int MysticEffect = 0, int MinionWhileMissing = 0, int FreezeSelf = 0, int IgniteSelf = 0, int ShockSelf = 0);
     internal Persistent WhileActive { get; set; }
     internal int ReservedSpirit { get; set; }
     public int SkillLevelAdded { get; set; }
@@ -662,6 +674,60 @@ public static class SupportsPoe2
             case "support_channelling_damage_cap": m.ChannelCap += value; return;
             case "support_steadfast_stun_threshold_+%_final_while_channelling": m.ChannelStun *= more; return;
             case "support_steadfast_ailment_threshold_+%_final_while_channelling": m.ChannelAilment *= more; return;
+            case "support_knockback_wave_on_stunned": m.WindWave |= value != 0; return;
+            case "apply_X_incision_on_hit": m.Incision += value; return;
+            case "global_knockback": m.Push |= value != 0; return;
+            case "generic_knockback_distance_limit": m.PushRange += value; return;
+            case "support_arms_length_knockback_distance_+%_final": m.PushMore *= more; return;
+            case "support_apply_daze_on_armour_break": m.DazeBreak |= value != 0; return;
+            case "support_daze_break_duration_ms": m.DazeBreakMs += value; return;
+            case "consume_enemy_daze_to_always_hit": m.SpendDaze |= value != 0; return;
+            case "cannot_daze": m.NoDaze |= value != 0; return;
+            case "skill_cannot_be_used_unless_stationary_for_X_ms": m.StillMs += value; return;
+            case "support_unmoving_damage_+%_final_per_250_ms_stationary": m.StillDamage += value; return;
+            case "support_unmoving_damage_multiplier_cap": m.StillMax += value; return;
+            case "support_incision_bleeding_effect_+%_final_per_incision_consumed_recently_up_to_30%": m.IncisionBonus += value; return;
+            case "bleeding_monsters_movement_velocity_+%": m.BleedMove += value; return;
+            case "bleeding_monsters_attack_speed_+%": m.BleedSpeed += value; return;
+            case "armour_break_physical_damage_%_dealt_as_armour_break_vs_parried_enemies": m.ParryBreak += value; return;
+            case "base_cannot_apply_parried": m.NoParry |= value != 0; return;
+            case "consume_parry_debuff_on_hit_to_gain_X_frenzy_charges": m.SpendParry += value; return;
+            case "support_overextend_critical_strike_multiplier_+%_final": m.CriticalBonusMore *= more; return;
+            case "daze_self_on_critical_hit_for_X_ms": m.SelfDazeMs += value; return;
+            case "spell_daze_on_critical_hit_dealing_physical_damage": m.DazeSpellCrit |= value != 0; return;
+            case "daze_on_hit_vs_enemies_at_full_life": m.DazeFull |= value != 0; return;
+            case "support_apply_daze_on_warcry": m.DazeCry |= value != 0; return;
+            case "support_dazed_cry_duration_ms": m.DazeCryMs += value; return;
+            case "apply_attack_projectile_weakness_%_on_knockback": m.EasyTarget += value; return;
+            case "support_bone_spire_trigger_on_hit": m.BoneSpire |= value != 0; return;
+            case "hits_cannot_consume_corrupted_blood": m.KeepBlood |= value != 0; return;
+            case "consume_freeze_on_hit_to_inflict_corrupted_blood_%_damage_dealt": m.FreezeBlood += value; return;
+            case "trigger_frozen_vortex_on_shattering_enemy": m.FrozenVortex |= value != 0; return;
+            case "support_trigger_pummel_on_heavy_stun": m.Pummel |= value != 0; return;
+            case "support_%_chance_trigger_flesh_chunks_on_slice": m.ChunkChance += value; return;
+            case "support_%_chance_trigger_flesh_chunks_on_windblade_stack_hit": m.WindChunkChance += value; return;
+            case "apply_x_wind_blade_stacks_on_hit": m.WindStacks += value; return;
+            case "sharpened_blades_gain_%_of_damage_as_physical_on_slicing": m.BladeGain += value; return;
+            case "sharpened_blades_duration_ms": m.BladeMs += value; return;
+            case "sharpened_blades_max_stacks": m.BladeCap += value; return;
+            case "support_gain_X_frenzy_charges_on_dismembering_killing_blow": m.SliceFrenzy += value; return;
+            case "evasion_+%_while_performing_action_per_250_ms_attack_time": m.ActionEvasion += value; return;
+            case "armour_+%_while_performing_action_per_250_ms_attack_time": m.ActionArmour += value; return;
+            case "skill_cannot_generate_endurance_charges": return; // ChargeSources reads this restriction from Stats.
+            case "consume_endurance_charges_on_use_to_recover_%_maximum_life_per_charge": m.Rally += value; return;
+            case "damage_taken_%_recouped_as_life_while_performing_attack_per_250_ms_attack_time": m.LifeRecoup += value; return;
+            case "damage_taken_%_recouped_as_mana_while_performing_spell_per_250_ms_cast_time": m.ManaRecoup += value; return;
+            case "support_thorns_spirit_cost_thorns_damage_+%": m.WhileActive = m.WhileActive with { Thorns = m.WhileActive.Thorns + value }; return;
+            case "skill_mysticism_effect_+%": m.WhileActive = m.WhileActive with { MysticEffect = m.WhileActive.MysticEffect + value }; return;
+            case "support_minion_damage_spirit_cost_minion_damage_+%_while_missing_mana": m.WhileActive = m.WhileActive with { MinionWhileMissing = m.WhileActive.MinionWhileMissing + value }; return;
+            case "support_freeze_protection_spirit_cost_freeze_duration_on_self_+%_final": m.WhileActive = m.WhileActive with { FreezeSelf = m.WhileActive.FreezeSelf + value }; return;
+            case "support_ignite_protection_spirit_cost_ignite_duration_on_self_+%_final": m.WhileActive = m.WhileActive with { IgniteSelf = m.WhileActive.IgniteSelf + value }; return;
+            case "support_shock_protection_spirit_cost_shock_duration_on_self_+%_final": m.WhileActive = m.WhileActive with { ShockSelf = m.WhileActive.ShockSelf + value }; return;
+            case "deal_thorns_damage_on_hit_for_X_hits_after_thorns_trigger": m.Barbs += value; return;
+            case "deal_thorns_damage_twice_on_hit_for_X_hits_after_thorns_trigger": m.DoubleBarbs += value; return;
+            case "recoup_mana_%_on_minion_death": m.DeathRecoup += value; return;
+            case "gain_X_volatility_on_empowered_skill_use": m.EmpoweredVolatility += value; return;
+            case "instability_on_critical_%_chance": m.CriticalVolatility += value; return;
             case "skill_maximum_number_of_combo_stacks": m.ComboCap = Math.Max(m.ComboCap, value); return;
             case "support_culmination_damage_+%_final_per_combo_stack": m.ComboDamagePerStack += value; return;
             case "area_of_effect_+%_per_combo_stack": m.ComboAreaPerStack += value; return;

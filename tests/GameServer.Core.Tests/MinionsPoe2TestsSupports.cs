@@ -16,6 +16,8 @@ public class MinionsPoe2TestsSupports
     // supports.json's rows on build 27491293 (level 1), and the skills' types.
     static readonly Poe2Supports Data = new(
     [
+        Support(3946, "Essence Harvest", "SupportEssenceHarvestPlayer", "Persistent",
+            new() { ["recoup_mana_%_on_minion_death"] = 8 }),
         Support(FeedingFrenzy, "Feeding Frenzy I", "SupportFeedingFrenzyPlayer", "CreatesMinion",
             new() { ["feeding_frenzy_minion_damage_taken_+%_final"] = 20, ["feeding_frenzy_minion_damage_+%_final"] = 30 }),
         Support(MeatShield, "Meat Shield I", "SupportMeatShieldPlayer", "CreatesMinion",
@@ -41,11 +43,12 @@ public class MinionsPoe2TestsSupports
     static readonly Poe2Gems.Combat Raise = new(0, 0, [], MinionLevel: 3, MinionLimit: 1, DurationMs: 6000);
     const int RaiseZombie = 494, RaiseCompanion = 495, Warriors = 4370, SummonHound = 4451, Unearth = 4016, PainOffering = 542, BoneOffering = 541;
 
-    static readonly Poe2Gems Table = Poe2Gems.WithSupports(new(
+    static readonly Poe2Gems Table = MakeTable();
+    static Poe2Gems MakeTable(bool harvest = false) => Poe2Gems.WithSupports(new(
     [
-        Skill(RaiseZombie, "RaiseZombiePlayer", Raise), Skill(RaiseCompanion, "RaiseZombiePlayer", Raise), Skill(Unearth, "UnearthPlayer", Raise),
+        Skill(RaiseZombie, "RaiseZombiePlayer", Raise with { Mana = harvest ? 100 : 0 }), Skill(RaiseCompanion, "RaiseZombiePlayer", Raise), Skill(Unearth, "UnearthPlayer", Raise),
         Skill(Warriors, "SummonSkeletalWarriorsPlayer", new Poe2Gems.Combat(0, 0, [], MinionLevel: 2)
-            { Stats = new Dictionary<string, int> { ["minion_base_resummon_time_ms"] = 1000, ["skill_desired_initial_amount"] = 3 } }),
+            { Spirit = harvest ? 10 : 0, Stats = new Dictionary<string, int> { ["minion_base_resummon_time_ms"] = 1000, ["skill_desired_initial_amount"] = 3 } }),
         Skill(SummonHound, "SummonInfernalHoundPlayer", new Poe2Gems.Combat(0, 0, [], MinionLevel: 2)
             { Stats = new Dictionary<string, int> { ["infernal_familiar_minion_burns_for_%_max_life"] = 20, ["infernal_familiar_minion_burn_radius"] = 25 } }),
         Skill(PainOffering, "PainOfferingPlayer", new Poe2Gems.Combat(0, 0, [])
@@ -77,15 +80,16 @@ public class MinionsPoe2TestsSupports
     }
 
     // The player with a gem in each slot and its supports; the zombie to fight 14 cells east, and corpses round it.
-    InstanceSessionPoe2 Session((int Gem, int[] Supports)[] slots, int zombieDamage = 40, uint zombieLife = 1_000_000)
+    InstanceSessionPoe2 Session((int Gem, int[] Supports)[] slots, int zombieDamage = 40, uint zombieLife = 1_000_000, bool harvest = false)
     {
+        var table = harvest ? MakeTable(true) : Table;
         int[] gems = [.. slots.Select((s, slot) => Poe2Gems.Encode(s.Gem, 1, slot)),
             .. slots.SelectMany((s, slot) => s.Supports.Select((row, socket) => Poe2Gems.EncodeSupport(row, 1, slot, socket)))];
         var session = new InstanceSessionPoe2(
-            new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100_000, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(Table, gems)]),
+            new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 100_000, Mana: 200, Skills: [.. InstanceGemsPoe2.Skills(table, gems)]),
             monsters: [Monster("Metadata/Monsters/Zombies/Live", 1735, 214, 200, zombieLife, zombieDamage),
                 .. Enumerable.Range(0, 8).Select(k => Monster("Metadata/Monsters/Zombies/Corpse", 1736, 210 + k % 4, k < 4 ? 197 : 203, 0, 5))],
-            gems: gems, gemTable: Table, minionAt: level => Definition(Poe2Monsters.UnearthMinion, 1706, level), random: new Random(1))
+            gems: gems, gemTable: table, minionAt: level => Definition(Poe2Monsters.UnearthMinion, 1706, level), random: new Random(1))
         {
             MinionOf = (variety, level) => variety switch
             {
@@ -250,5 +254,29 @@ public class MinionsPoe2TestsSupports
 
         Assert.Equal([burn], fight.Burnt);
         Assert.Contains(hit, fight.Dealt[session.MinionsOf(Slot(0)).Single()]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Essence_harvest_recoups_mana_on_death_but_not_on_dismissal(bool dismiss)
+    {
+        int Mana(bool supported)
+        {
+            var s = Session([(Warriors, supported ? [3946] : []), (RaiseZombie, [])], zombieDamage: 800, harvest: true);
+            s.BonusSpirit = 30;
+            s.Tick(0);
+            Assert.NotEmpty(s.MinionsOf(Slot(0)));
+            if (dismiss) s.BonusSpirit = 0; // Lose the reservation before the first enemy hit.
+            s.Handle(UseAt(Slot(1), s.MonsterId(1)), .1);
+            s.Handle(InstanceCombatPoe2Tests.Release, .11);
+            Assert.Equal(100, s.PlayerMana);
+            for (int frame = 1; frame <= 150; frame++) s.Tick(.11 + frame / 30d);
+            if (dismiss) Assert.Empty(s.MinionsOf(Slot(0)));
+            return s.PlayerMana;
+        }
+        int plain = Mana(false), harvest = Mana(true);
+        if (dismiss) Assert.Equal(plain, harvest);
+        else Assert.True(harvest > plain);
     }
 }

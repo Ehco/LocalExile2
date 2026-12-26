@@ -245,15 +245,16 @@ TOTEM_SKILLS = {
     "DarkEffigyPlayer": "DarkEffigyProjectilePlayer",
 }
 TRIGGER_ATTACKS = {
+    "TriggeredSupportDismemberPlayer", "ConcussiveRunesPlayer",
     "TriggeredDeadlyCurrentAttackPlayer", "TriggeredArmourExplosionPlayer", "TriggeredArmourImplosionPlayer",
     "TriggeredIntimidateShockwavePlayer", "TriggeredImpalingBladePlayer", "TriggeredSupportGougePlayer",
     "TriggeredVolcanicEruptionPlayer", "LivingLightningZapAttack", "LivingLightningZapAttackTwo",
 }
-TRIGGER_SPELLS = {"TriggeredDeadlyCurrentPlayer", "LivingLightningZapSpell", "LivingLightningZapSpellTwo"}
+TRIGGER_SPELLS = {"TriggeredBoneSpirePlayer", "TriggeredDeadlyCurrentPlayer", "LivingLightningZapSpell", "LivingLightningZapSpellTwo"}
 
 
 def trigger_damage(effects, rows, stat_ids):
-    """Exact child levels only. An attack uses basis points, a spell uses a lightning range."""
+    """Exact child levels only. An attack uses basis points, a spell uses its resolved damage range."""
     wanted = {e["StatSet"]: e["Id"] for e in effects if e["Id"] in TRIGGER_ATTACKS | TRIGGER_SPELLS}
     result = {}
     for row in rows:
@@ -266,8 +267,9 @@ def trigger_damage(effects, rows, stat_ids):
                 continue
         else:
             stats = {stat_ids[i]: v for i, v in zip(row["FloatStats"] or [], row["BaseResolvedValues"] or [])}
-            lo = stats.get("spell_minimum_base_lightning_damage")
-            hi = stats.get("spell_maximum_base_lightning_damage")
+            element = "physical" if effect == "TriggeredBoneSpirePlayer" else "lightning"
+            lo = stats.get(f"spell_minimum_base_{element}_damage")
+            hi = stats.get(f"spell_maximum_base_{element}_damage")
             if lo is None or hi is None or not 0 <= lo <= hi:
                 continue
             entry = {"min": lo, "max": hi}

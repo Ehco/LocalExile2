@@ -19,6 +19,14 @@ class SpellCritTest(unittest.TestCase):
 
 
 class TriggerTest(unittest.TestCase):
+    def test_physical_spire_and_slicing_use_distinct_child_scaling(self):
+        effects = [{"Id": "TriggeredBoneSpirePlayer", "StatSet": 8}, {"Id": "TriggeredSupportDismemberPlayer", "StatSet": 9}]
+        rows = [{"StatSet": 8, "GemLevel": 3, "FloatStats": [1, 0], "BaseResolvedValues": [27, 17]},
+                {"StatSet": 9, "GemLevel": 4, "BaseMultiplier": -4600}]
+        names = ["spell_minimum_base_physical_damage", "spell_maximum_base_physical_damage"]
+        self.assertEqual({"TriggeredBoneSpirePlayer": {3: {"min": 17, "max": 27}},
+                          "TriggeredSupportDismemberPlayer": {4: {"scale": 5400}}}, gems.trigger_damage(effects, rows, names))
+
     def test_children_read_exact_levels_and_named_damage_in_either_order(self):
         effects = [{"Id": "LivingLightningZapSpell", "StatSet": 7},
                    {"Id": "TriggeredArmourExplosionPlayer", "StatSet": 3}]

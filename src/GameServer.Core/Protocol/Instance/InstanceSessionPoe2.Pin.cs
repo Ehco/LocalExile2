@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     // The pinning skill owns the debuff. Other hits benefit without borrowing its sockets.
-    private sealed record Pin(double Until, int Break, int Taken, int Critical);
+    private sealed record Pin(double Until, int Break, int Taken, int Critical, int Uses);
     private readonly Dictionary<int, Bar> _pinBars = [];
     private readonly Dictionary<int, Pin> _pins = [];
     private readonly Dictionary<int, (double Until, int Stacks)> _weakness = [];
@@ -24,6 +24,7 @@ public sealed partial class InstanceSessionPoe2
             foreach (var msg in BreakMonsterArmour(i, before - _monsterLife[i], hit, new(pin.Break, 0, 0, 0), mods, now, flatOnly: true))
                 yield return msg;
         if (mods is null) yield break;
+        foreach (var m in ControlOnHit(i, before, hit, mods, skill, now, crit)) yield return m;
         if (mods.ConsumesFreeze && IsMonsterFrozen(i, now))
             foreach (var msg in ConsumeFreeze(i, mods.ChillOnConsume, skill, now)) yield return msg;
         if ((mods.ForgeNormal > 0 || mods.ImpactRadius > 0) && MonsterHeavyStunned(i, now))
@@ -41,6 +42,9 @@ public sealed partial class InstanceSessionPoe2
                 }
             }
         }
+        if (pin is not null && mods.BoneSpire)
+            foreach (var msg in SpendPin(i, pin, mods, now)) yield return msg;
+        if (mods.Pummel && !heavyBefore && MonsterHeavyStunned(i, now)) ConcussiveRunes(i, mods, now);
         if (mods.Devastate && !heavyBefore && MonsterHeavyStunned(i, now))
             foreach (var msg in BreakArmourPercent(i, 100, mods, now)) yield return msg;
         if (mods.ConsumeMaim > 0 && Maimed(i, now))
@@ -81,7 +85,8 @@ public sealed partial class InstanceSessionPoe2
         var bar = _pinBars.TryGetValue(i, out var found) ? found : _pinBars[i] = new Bar();
         if (!bar.Add(amount * Poe2AilmentConstants.PinDamageScale, threshold, now)) yield break;
         double duration = Poe2AilmentConstants.PinSeconds * mods.PinDuration;
-        _pins[i] = new(now + duration, mods.PinBreak, mods.PinPhysicalTaken, mods.PinCritical);
+        _pins[i] = new(now + duration, mods.PinBreak, mods.PinPhysicalTaken, mods.PinCritical,
+            (_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity) switch { MonsterRarity.Unique => 3, MonsterRarity.Rare => 2, _ => 1 });
         if (mods.PinAggravate > 0 && Rolled(mods.PinAggravate / 100.0)) Aggravate(i, now);
 
         // Pinned prevents movement, not attacks for the whole duration. Interrupt just once.

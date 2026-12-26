@@ -51,7 +51,7 @@ public sealed partial class InstanceSessionPoe2
 
     internal bool Maimed(int i, double now) => _spellAilments.TryGetValue(i, out var a) && a.MaimUntil > now;
     internal double WalkSlowFactor(int i, double now) =>
-        (1 - MonsterChillSlow(i, now)) * (Maimed(i, now) ? 1 - .30 * MonsterSlowShare(i) : 1);
+        BleedHaste(i, now, true) * (1 - MonsterChillSlow(i, now)) * (Maimed(i, now) ? 1 - .30 * MonsterSlowShare(i) : 1);
 
     private double ReprieveSpeed(int i, double now) =>
         _spellAilments.TryGetValue(i, out var a) && a.ReprieveUntil > now

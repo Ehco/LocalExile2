@@ -57,6 +57,7 @@ public sealed partial class InstanceSessionPoe2
 
     private bool ReadyForAttack(uint id, SkillModifiers m, double now)
     {
+        if (m.StillMs > 0 && Walk.StationarySeconds(now) * 1000 < m.StillMs) return false;
         if ((m.CadenceCap <= 0 && m.MoveBeforeReuse <= 0) || GemOf(id) is not { } g) return true;
         var state = ClockFor(id, g.Gem.Row);
         if (m.CadenceCap > 0 && now < state.LockedUntil) return false;
@@ -172,7 +173,9 @@ public sealed partial class InstanceSessionPoe2
     private double _voltSpentAt;
     private void StartMovementBonus(SkillModifiers m, double now)
     {
-        if (m.MomentumUnits <= 0 && m.VoltRate <= 0) return;
+        if (m.MomentumUnits <= 0 && m.VoltRate <= 0 && m.StillDamage <= 0) return;
+        if (m.StillDamage > 0 && m.StillMax > 0)
+            m.More.Add(new((int)Math.Min(m.StillMax, Math.Floor(Walk.StationarySeconds(now) * 4) * m.StillDamage)));
         m.DistanceAtUse = Walk.DistanceAt(now) * UnitsPerCell;
         if (m.MomentumUnits > 0) m.More.Add(new(m.MomentumMore, Condition: "momentum"));
         if (m.VoltRate <= 0) return;

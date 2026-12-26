@@ -52,6 +52,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (dealt <= 0 || damage.Total <= 0) return [];
         int extra = flatOnly ? 0 : (mods?.ChargedBreak ?? 0) + (IsMonsterFrozen(i, now) ? SpellAilmentOf(i).FreezeBreak : 0);
+        if (!flatOnly && mods?.ParryBreak > 0 && Parried(i, now)) extra += mods.ParryBreak;
         if (source == default && extra == 0) return [];
         double weighted = (source.Physical + extra) * damage.Physical + source.Fire * damage.Fire + source.Chaos * damage.Chaos;
         int multiplier = (_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity) switch { MonsterRarity.Normal => 3, MonsterRarity.Magic => 2, _ => 1 };
@@ -77,6 +78,8 @@ public sealed partial class InstanceSessionPoe2
         if (mods?.BreakVulnerability > 0)
             _breakVulnerability[i] = Math.Min(20, _breakVulnerability.GetValueOrDefault(i) + mods.BreakVulnerability);
         if (mods?.ArmourExplosion == true) ArmourBurst(i, mods, false, now);
+        if (mods is { DazeBreak: true, NoDaze: false })
+            return [.. Daze(i, now, mods.DazeBreakMs / 1000d, 0), .. OnMonsterArmourBroken(i, now)];
         return OnMonsterArmourBroken(i, now);
     }
 }

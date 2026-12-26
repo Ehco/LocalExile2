@@ -18,7 +18,7 @@ public partial class SkillSupportRegressionTests
         { Levels = [new(1, (uint)(15000 + row), [(uint)(20000 + row)], new(0, 0, []) { Spirit = spirit })] };
 
     static InstanceSessionPoe2 Aura(Poe2Gems.Gem[] supports, int spirit = 100, bool lifetap = true,
-        bool kill = false, bool rules = false)
+        bool kill = false, bool rules = false, Poe2Monster? attacker = null, int thorns = 0)
     {
         string[] types = ["Persistent", "Buff", "Herald", "Fire"];
         var herald = new Poe2Gems.Gem("Metadata/Items/Gem/HeraldOfAshPlayer", 542, "Herald", 542, 542, 542, 3,
@@ -37,7 +37,8 @@ public partial class SkillSupportRegressionTests
         var life = new Poe2Items.ItemType(Poe2Items.LesserLifeFlask, 2623, "Lesser Life Flask", 2593649162, 1, 2, 1, 36521,
             ["Base", "Flask"], Flask: new(1, 50, 0, 30, 60, 10));
         var s = new InstanceSessionPoe2(player, random: new Random(1), gems: saved, gemTable: table,
-            monsters: kill ? [Target(life: 10)] : [], startingFlasks: true,
+            monsters: attacker is not null ? [attacker] : kill ? [Target(life: 10)] : [], startingFlasks: true,
+            passiveNodes: ThornPassive(thorns), passives: thorns > 0 ? [Poe2Passives.Encode(99, 0)] : null,
             itemTypes: new Dictionary<string, Poe2Items.ItemType> { [life.Id] = life })
             { BonusSpirit = spirit, CombatRules = rules };
         s.Handle(Ready, 0);

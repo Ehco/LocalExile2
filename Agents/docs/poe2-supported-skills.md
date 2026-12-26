@@ -22,13 +22,22 @@ Hit modifiers use the damage components of the attack or spell. Penetration appl
 - Ruthless counts uses. Rigwald reads the weapon set at use. Stoicism resets on a roll or travel skill. Reverberate only scales an existing aftershock chance. For a slam with Aftershock, the simulator rolls once on landing and repeats the first area after an estimated 300 ms. It does not repeat travel or schedule another aftershock. Multiple impact patterns and visuals still need live comparison.
 - Action stun thresholds and Energy Barrier use the stun path when enabled. Shock reflection checks player immunity. Shock Siphon checks direct supported kills and culls. Elemental mana leech uses the elemental fraction of the hit and leaves physical life leech unchanged. Indirect kills, minion-specific paths and secondary effects still require separate checks.
 
+## Hit conditions and delayed rewards
+
+- Dauntless checks time since displacement before payment. Its damage uses whole quarters of a second. Rally uses the effective endurance charge count after retention. Action armour, evasion and recoup require a hit inside the action window. Recoup integrates each payment over eight seconds. Essence Harvest requires a persistent minion that died while its slot remained active.
+- Daze from a full-life hit, physical spell critical, armour break or warcry changes subsequent stun buildup. A riposte requires an existing Parried debuff. The model checks an incoming melee hit during the first 300 ms of a flagged parry action. Automatic equipment grants, animation timing and the exact guard window still need live validation.
+- Incisions stack on the target until bleeding spends them. A supported freeze can instead store additional life loss. The next eligible damage can spend this pool without increasing the stun damage or crossing a protected boss threshold. A frozen kill can create a chilled area using overkill.
+- Native melee wind stacks use pre-defence physical damage and release after two seconds. Slicing attacks and delayed wind kills can award dismemberment effects once. The bladed-weapon condition checks the attacking hand separately from socket eligibility. Chunks use a delayed area hit near an eligible target or a radial fallback. Bounces and visual effects are unverified.
+- Knockback advances over walkable cells and checks obstacles. It stops against pin and skips bosses. The default five-unit distance, interpolation and instantaneous relocation are server approximations. Barbs needs an actual thorns retaliation. Volatility uses a refreshed fuse and a timed bonus after the self-hit.
+- Active Spirit reservations govern thorns, Mysticism, minion damage while missing mana and shorter incoming ailments. A deactivated slot contributes nothing to later hits. Triggered, minion and bespoke skill paths may lack individual events even where socket stats are mapped.
+
 ## Local data
 
 - Regenerate the local gem table to populate the optional per-level, per-set `spellCrit` field from `SpellCritChance` in hundredths of a percent. Older tables load with zero for missing bases. The simulator never substitutes an attack chance for a missing spell chance.
 
 Run the existing private [data generation steps](poe2-1.0.md#generate-a-private-trial-dataset) for the selected build. Refresh the gems file with `python -B scripts/re/poe2/gems.py` in the private staging checkout. Keep generated files outside Git.
 
-- The optional `triggerDamage` section maps a child effect ID and gem level to attack basis points or a resolved lightning damage range. Missing levels produce no child hit. The primary skill still uses its original data.
+- The optional `triggerDamage` section maps a child effect ID and gem level to attack basis points or a resolved spell damage range. Regenerate it for Dismember, Concussive Runes and the physical Bone Spire spell. Missing levels produce no child hit. The primary skill still uses its original data.
 - Shockwave Totem, Siege Ballista, Artillery Ballista and Dark Effigy read the child combat record under `totem` at the corresponding level. Placement also needs a matching monster variety and level. Older files without these entries cannot supply those attacks.
 - Saves and the installed game require no migration for this change.
 

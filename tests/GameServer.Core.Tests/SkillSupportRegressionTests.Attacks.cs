@@ -11,7 +11,8 @@ public partial class SkillSupportRegressionTests
         int evasion = 0, int nativeFire = 0, int life = 10000, int phys = 100, int rarity = 0,
         int neighbours = 0, int manaCost = 0, int? maxPhys = null, Random? dice = null, int chaos = 0, int corpses = 0, int armour = 0, int breakAmount = 0, int cooldown = 0, int uses = 1,
         Dictionary<string, int>? resistance = null, (string Key, int Value)? ownCooldown = null, bool channel = false,
-        Dictionary<string, int>? second = null, bool includeTriggers = true, bool slam = false)
+        Dictionary<string, int>? second = null, bool includeTriggers = true, bool slam = false,
+        int wieldable = 5, string[]? nativeFlags = null, bool parry = false, int incoming = 0, int thorns = 0, Func<int, int, bool>? terrain = null)
     {
         string[] types = ["Attack", "Melee", "Strike", "Hit"];
         if (slam) types = ["Attack", "Melee", "Slam", "Area", "Hit"];
@@ -21,7 +22,7 @@ public partial class SkillSupportRegressionTests
                 ["active_skill_base_physical_damage_%_to_convert_to_chaos"] = chaos,
                 ["apply_X_armour_break_on_hit"] = breakAmount };
         if (ownCooldown is { } cd) statsOfSet[cd.Key] = cd.Value;
-        var set = new Poe2Gems.StatSet("Strike", [], statsOfSet);
+        var set = new Poe2Gems.StatSet("Strike", nativeFlags ?? [], statsOfSet);
         var gem = new Poe2Gems.Gem("Metadata/Items/Gems/Strike", 700, "Strike", 700, 700, 700, 1,
             Poe2Gems.SkillKind, 1, 100, 0, 0, new(700, "Strike", 700, "Strike", "Strike", Types: types, Sets: [set]),
             [new(1, 1, [1], new(0, 0, [new(0, 0)], Mana: manaCost, CooldownMs: cooldown, Uses: uses))], SkillTypes: types);
@@ -33,7 +34,8 @@ public partial class SkillSupportRegressionTests
             var other = gem with
             {
                 Row = 701, Hash = 701, Id = gem.Id + "Other",
-                Effect = gem.Effect with { Id = "OtherStrike", Row = 701, Hash = 701 },
+                Effect = gem.Effect with { Id = "OtherStrike", Row = 701, Hash = 701,
+                    Sets = [set with { Flags = parry ? ["base_skill_applies_parry"] : [] }] },
                 Levels = [gem.Levels[0] with { EffectsPerLevelRow = 2, StatSetRows = [2] }]
             };
             gems.Add(other);
@@ -47,7 +49,7 @@ public partial class SkillSupportRegressionTests
         var table = new Poe2Gems(gems, []) { Triggers = includeTriggers ? SyntheticTriggers() : new Dictionary<(string, int), Poe2Gems.TriggerDamage>() };
         var warrior = Poe2Classes.Of(CharacterClass.Warrior);
         var club = new Poe2Items.ItemType("Metadata/Items/Weapons/Test5", 1, "Test", 1, 2, 3, 1, 1, [],
-            Weapon: new(phys, maxPhys ?? phys, 800, 13, 500), Wieldable: 5);
+            Weapon: new(phys, maxPhys ?? phys, 800, 13, 500), Wieldable: wieldable);
         var handStats = Poe2StartingSkills.MainHandStats(warrior, club).ToDictionary(k => k.Key, k => k.Value);
         if (nativeFire > 0)
         {
@@ -62,12 +64,28 @@ public partial class SkillSupportRegressionTests
         var target = Target(201, life, resistance);
         target = target with { Object = target.Object with { Rarity = (MonsterRarity)rarity },
             LevelStats = new(2, 20, 10, 10, 0, Evasion: evasion, Armour: armour) };
+        if (incoming > 0) target = AttackingZombie(incoming, life);
         var extra = Enumerable.Range(0, neighbours).Select(n => Target(206 + n));
-        var session = new InstanceSessionPoe2(player, monsters: [target, .. extra, .. Enumerable.Range(0, corpses).Select(n => Target(210 + n, 0))], random: dice ?? new Random(1), gems: saved, gemTable: table)
+        var session = new InstanceSessionPoe2(player, monsters: [target, .. extra, .. Enumerable.Range(0, corpses).Select(n => Target(210 + n, 0))], random: dice ?? new Random(1), gems: saved, gemTable: table,
+            passiveNodes: ThornPassive(thorns), passives: thorns > 0 ? [Poe2Passives.Encode(99, 0)] : null, walkable: terrain)
             { CombatRules = rules, AilmentRandom = new Random(1), CombatRandom = new Random(1) };
         session.Handle(Ready, 0);
         return session;
     }
+
+    static Poe2Monster AttackingZombie(int incoming, int life)
+    {
+        var variety = new Poe2Monsters.Variety("Metadata/Monsters/Zombies/CourtGuardZombieUnarmed", 1736,
+            [.. MonsterObjectPoe2.BaseComponents], AttackSpeed: 2000, MaximumAttackDistance: 7, MovementSpeed: 7, MaxAgroRange: 40);
+        return new Poe2Monster(variety.Id, 1736, 2, new MonsterObjectPoe2(201, 200, (uint)life, MonsterObjectPoe2.BaseComponents),
+            variety, null, new Poe2Monsters.Attack(incoming, incoming, 2000, 7, 21391, 26777));
+    }
+
+    static Poe2Passives? ThornPassive(int thorns) =>
+        thorns == 0 ? null : new Poe2Passives(new Dictionary<ushort, Poe2Passives.Node>
+        {
+            [99] = new(99, "thorns", "Thorns", [("thorns_minimum_physical_damage", 0, thorns), ("thorns_maximum_physical_damage", 0, thorns)])
+        }, respecPrices: [1]);
 
     static int Swing(InstanceSessionPoe2 s, double now = 0, int frames = 60, bool firstHitOnly = false, uint slot = 0)
     {

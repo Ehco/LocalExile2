@@ -226,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
         if (damage == shield) yield break;
         int before = _playerLife;
         _playerLife = Math.Max(0, _playerLife - (damage - shield));
-        if (_playerLife == 0) { _rage.Clear(); _spentRage = 0; }
+        if (_playerLife == 0) { _rage.Clear(); _spentRage = _volatility = _volatilePower = 0; }
         measure?.Emit("pool", now, null, PlayerId, new { pool = "life", cause = "damage", before, after = _playerLife, maximum = _maximumLife });
         yield return InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife);
         if (_playerLife > 0) yield break;

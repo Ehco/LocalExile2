@@ -149,7 +149,7 @@ public sealed partial class InstanceSessionPoe2
         cast = cast with { Seconds = behaviour?.Seconds?.Invoke(cast) ?? ActionSeconds(cast.Effect, cast.Combat, cast.Weapon) };
         foreach (var (support, level) in supports)
             if (SupportBehaviourOf(support.Effect.Id)?.Cast is { } change) cast = change(cast, support, level);
-        if (supports.Count > 0 || HasInfusion(now) || Mystic(now)) ApplySupportModifiers(ref cast);
+        if (supports.Count > 0 || HasInfusion(now) || Mystic(now) || now < _volatileUntil || now < _bladesUntil) ApplySupportModifiers(ref cast);
         return cast;
     }
 
@@ -178,7 +178,7 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
-        if (cast.ResolvedSupports is { MoveBeforeReuse: > 0 } move && !ReadyForAttack(skillId, move, now)) return [];
+        if (cast.ResolvedSupports is { } move && !ReadyForAttack(skillId, move, now)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
@@ -407,6 +407,12 @@ public sealed partial class InstanceSessionPoe2
         var mods = cast.Supports.Count == 0 ? null : ModifiersOf(cast);
         int before = _monsterLife[monster];
         var taken = default(DamagePoe2);
+        bool parried = cast.Is("Attack") && Parried(monster, now);
+        if (parried)
+        {
+            damage = WholeHit(damage * 1.5);
+            if (typedHit is { } raw) typedHit = DamagePoe2.From(t => raw[t] * 1.5);
+        }
         ImpaleHit impale = default;
         if (damage > 0 && cast.Is("Attack") && (mods?.ImpaleCount > 0 || _impales.ContainsKey(monster)))
         {
@@ -424,9 +430,9 @@ public sealed partial class InstanceSessionPoe2
         }
         if (typedHit is { Total: > 0 } parts)
             damage = TypedHitDamage(monster, damage, parts, now, mods, out taken);
-        bool heavyBefore = (mods is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 } or { Devastate: true }) && MonsterHeavyStunned(monster, now);
+        bool heavyBefore = (mods is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 } or { Devastate: true } or { Pummel: true }) && MonsterHeavyStunned(monster, now);
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now,
-            mitigated: typedHit.HasValue, stunScale: mods?.HitStunMore ?? 1, buildOnly: mods?.BuildOnly > 0));
+            mitigated: typedHit.HasValue, stunScale: mods?.HitStunMore ?? 1, buildOnly: mods?.BuildOnly > 0, hitMods: mods));
         if (before > _monsterLife[monster])
         {
             CommitImpale(monster, impale, now);
@@ -436,8 +442,14 @@ public sealed partial class InstanceSessionPoe2
         if (mods is { LivingLimit: > 0 } && before > _monsterLife[monster] && taken.Lightning > 0)
             TriggerLivingBolt(monster, mods.LivingLimit, cast.Level, cast.Is("Attack") ? cast.Weapon : null, now);
         sent.AddRange(HitDebuffs(monster, before, taken, mods, cast.SkillId, now, critical, heavyBefore));
+        if (before > _monsterLife[monster] && (mods is { Push: true } or { PushMore: not 1 } or { EasyTarget: > 0 }))
+            sent.AddRange(PushOnHit(monster, mods, cast.Flag("global_knockback"), cast.Stat("base_knockback_distance"),
+                cast.Stat("generic_knockback_distance_limit"), cast.Stat("generic_knockback_+%_final_at_min_distance"),
+                cast.Stat("generic_knockback_+%_final_at_max_distance"), now));
         if (taken.Total > 0 && _monsterLife[monster] > 0 && _monsters[monster].LevelStats?.Armour > 0)
             sent.AddRange(BreakMonsterArmour(monster, before - _monsterLife[monster], taken, BreakSource.For(cast), mods, now));
+        if (parried && before > _monsterLife[monster] && mods?.SpendParry > 0)
+            sent.AddRange(SpendParry(monster, mods, now));
         foreach (var id in cast.SupportIds)
             if (SupportBehaviourOf(id)?.Hit is { } after) sent.AddRange(after(this, cast, monster, damage, now));
         AfterSkillHit(cast, monster, before, now, sent, taken);

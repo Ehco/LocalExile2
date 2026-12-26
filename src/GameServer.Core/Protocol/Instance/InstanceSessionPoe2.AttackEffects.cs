@@ -164,7 +164,8 @@ public sealed partial class InstanceSessionPoe2
         double physical, double chaos, bool attack, double now, bool fullLife)
     {
         var sent = new List<byte[]>();
-        if (physical + chaos <= 0) return sent;
+        if (physical + chaos <= 0) return mods.Incision > 0 ? AddIncision(i, mods.Incision, now) : sent;
+        bool bled = false;
         var player = CombatStatsLocked(now);
         // Conditions are sampled before either application. A hit causing both cannot boost itself.
         bool poisoned = mods.BleedAgainstPoison != 1 && _spellDots.Any(d => d.Monster == i && d.Until > now
@@ -174,7 +175,7 @@ public sealed partial class InstanceSessionPoe2
         double bleedBase = stat("base_chance_to_inflict_bleeding_%") + S(player, "base_chance_to_inflict_bleeding_%")
             + mods.AilmentChance.GetValueOrDefault(AilmentPoe2.Bleed);
         double poisonChance = (mods.PoisonChanceToBleed ? 0 : poisonBase) + (mods.BleedChanceToPoison ? bleedBase : 0);
-        double bleedChance = (mods.BleedChanceToPoison ? 0 : bleedBase) + (mods.PoisonChanceToBleed ? poisonBase : 0);
+        double bleedChance = 10 * _incisions.GetValueOrDefault(i) + (mods.BleedChanceToPoison ? 0 : bleedBase) + (mods.PoisonChanceToBleed ? poisonBase : 0);
         if (!flag("cannot_poison") && !mods.NeverInflicts.Contains(AilmentPoe2.Poison))
         {
             double chance = flag("global_poison_on_hit") ? 100
@@ -186,14 +187,17 @@ public sealed partial class InstanceSessionPoe2
             double chance = flag("global_bleed_on_hit") || attack && flag("attacks_inflict_bleeding_on_hit") ? 100
                 : bleedChance * (fullLife ? 1 + mods.FullLifeBleed / 100d : 1) * mods.AilmentChanceMore.GetValueOrDefault(AilmentPoe2.Bleed, 1);
             if (Rolled(chance / 100))
-                {
+            {
+                bled = true;
+                double incision = SpendIncisions(i, mods, now, sent);
                 Gouge(i, mods, now);
                 sent.AddRange(SpellAddDot(i, "bleeding", Poe2DamageType.Physical, physical * Poe2AilmentConstants.MonsterBleedPerMinute / 100 / 60
                         * (1 + stat("active_skill_bleeding_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Bleed)
-                        * (poisoned ? mods.BleedAgainstPoison : 1),
-                    now + Poe2AilmentConstants.MonsterBleedSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding", openWound: mods.OpenWound));
+                        * incision * (poisoned ? mods.BleedAgainstPoison : 1),
+                    now + Poe2AilmentConstants.MonsterBleedSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding", openWound: mods.OpenWound, bleeding: mods));
             }
         }
+        if (!bled && mods.Incision > 0) sent.AddRange(AddIncision(i, mods.Incision, now));
         return sent;
     }
 

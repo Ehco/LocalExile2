@@ -868,7 +868,7 @@ public sealed partial class InstanceSessionPoe2
     // kept, the duration refreshed; its buff when it has one (contagion), with the buff's implementation data.
     private IEnumerable<byte[]> SpellAddDot(int monster, string key, Poe2DamageType type, double perSecond, double until, double now, string? buff = null,
         SpellCast? spreads = null, IReadOnlyList<uint>? data = null, int fieryDeathChance = 0,
-        int spreadRadius = 0, HashSet<int>? visited = null, int openWound = 0, SkillModifiers? plague = null)
+        int spreadRadius = 0, HashSet<int>? visited = null, int openWound = 0, SkillModifiers? plague = null, SkillModifiers? bleeding = null)
     {
         if (perSecond <= 0) return [];
         var dot = _spellDots.FirstOrDefault(d => d.Monster == monster && d.Key == key);
@@ -886,6 +886,12 @@ public sealed partial class InstanceSessionPoe2
             dot.Seconds = until - now;
             dot.FieryDeathChance = fieryDeathChance;
             dot.OpenWound = openWound;
+            if (bleeding != null)
+            {
+                if (bleeding.BleedSpeed > 0 || bleeding.BleedMove > 0)
+                    _bleedHaste[monster] = (until, bleeding.BleedMove, bleeding.BleedSpeed);
+                else _bleedHaste.Remove(monster);
+            }
             dot.PlaguePct = plague?.PlaguePct ?? 0;
             dot.PlagueCap = plague?.PlagueCap ?? 0;
             dot.Wildfire = null;

@@ -106,7 +106,7 @@ public sealed partial class InstanceSessionPoe2
             var s = CombatStatsLocked(now);
             double flat = SheetStat(Poe2CharacterStats.Armour) + S(s, "base_physical_damage_reduction_rating")
                 + S(s, "base_physical_damage_reduction_rating_no_display");
-            return Math.Max(0, flat * (1 + (S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * (1 + (ActionDefenceIncrease(true, now) + S(s, "physical_damage_reduction_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -119,7 +119,7 @@ public sealed partial class InstanceSessionPoe2
         {
             var s = CombatStatsLocked(now);
             double flat = Poe2CombatRules.PlayerBaseEvasion + SheetStat(Poe2CharacterStats.EvasionRating) + S(s, "base_evasion_rating");
-            return Math.Max(0, flat * (1 + (S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
+            return Math.Max(0, flat * (1 + (ActionDefenceIncrease(false, now) + S(s, "evasion_rating_+%") + S(s, "evasion_and_physical_damage_reduction_rating_+%")
                 + S(s, "global_armour_evasion_energy_shield_+%")) / 100.0));
         }
     }
@@ -288,6 +288,12 @@ public sealed partial class InstanceSessionPoe2
     {
         if (m is null) return;
         if (m.Inevitable && GemOf(skill) is { } g) ClockFor(skill, g.Gem.Row).LastCritical = now;
+        if (Roll(m.CriticalVolatility)) GainVolatility(1, now);
+        if (m.SelfDazeMs > 0)
+        {
+            _selfDazeUntil = now + m.SelfDazeMs / 1000d;
+            Schedule(now, t => ApplyBuff(PlayerId, "dazed", m.SelfDazeMs / 1000d, t, skill, values: [-3333]));
+        }
         if (m.RageLoss > 0) _rage.Adjust(-RagePool.Maximum * m.RageLoss / 100, now);
         if (m is { BlazingMs: > 0, BlazingFire: > 0 })
             (_blazingFire, _blazingUntil) = (m.BlazingFire, now + m.BlazingMs / 1000d);
@@ -313,7 +319,8 @@ public sealed partial class InstanceSessionPoe2
         (LastAttackMissed, LastAttackCritical) = (false, false);
         var mods = snapshot ?? (skillId != 0 && _supports.Count > 0 ? GemModifiers(skillId) : null);
         double evasion = (_monsters[i].LevelStats?.Evasion ?? 0) * MonsterSight(i, now) * (Maimed(i, now) ? 0.85 : 1);
-        if (evasion > 0 && !Pinned(i, now) && !(mods?.CannotMissFullLife == true && _monsterLife[i] >= _monsters[i].Object.Life))
+        if (evasion > 0 && !Pinned(i, now) && !Parried(i, now) && !(mods?.SpendDaze == true && Dazed(i, now))
+            && !(mods?.CannotMissFullLife == true && _monsterLife[i] >= _monsters[i].Object.Life))
         {
             double units = Distance(from, MonsterCell(i, now)) * UnitsPerCell;
             double accuracy = Poe2CombatRules.AccuracyAtDistance(
