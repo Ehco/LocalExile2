@@ -370,14 +370,24 @@ public static class Poe2Drops
         _ => null,
     };
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<string, Poe2Items.ItemType>, List<Poe2Items.ItemType>> GearCache = new();
+    // Loaded item tables are immutable. A new table gets its own pools and does not keep the old one alive.
+    private sealed class GearPools(IReadOnlyDictionary<string, Poe2Items.ItemType> types)
+    {
+        private readonly Poe2Items.ItemType[] _all = [.. types.Values.Where(Poe2Items.IsGearBase).OrderBy(b => b.Row)];
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<int, IReadOnlyList<Poe2Items.ItemType>> _levels = new();
+
+        private IReadOnlyList<Poe2Items.ItemType> Pool(int level) =>
+            Array.AsReadOnly(_all.Where(b => b.DropLevel <= level).ToArray());
+
+        public IReadOnlyList<Poe2Items.ItemType> At(int level) =>
+            level > 100 ? Pool(level) : _levels.GetOrAdd(level, static (key, pools) => pools.Pool(key), this);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyDictionary<string, Poe2Items.ItemType>, GearPools> GearCache = new();
 
     /// <summary>The gear bases an item level reaches (DropLevel), in BaseItemTypes order.</summary>
-    public static IReadOnlyList<Poe2Items.ItemType> GearBases(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel)
-    {
-        var all = GearCache.GetValue(types, t => [.. t.Values.Where(Poe2Items.IsGearBase).OrderBy(b => b.Row)]);
-        return all.Where(b => b.DropLevel <= Math.Max(1, itemLevel)).ToList();
-    }
+    public static IReadOnlyList<Poe2Items.ItemType> GearBases(IReadOnlyDictionary<string, Poe2Items.ItemType> types, int itemLevel) =>
+        GearCache.GetValue(types, static t => new GearPools(t)).At(Math.Max(1, itemLevel));
 
     /// <summary>A piece of gear: a base among <see cref="GearBases"/>, each as likely (ours: PoE2's base weights are
     /// server-side; PoE1's servers weigh bases alike), item level <paramref name="itemLevel"/>, its implicits rolled and,
