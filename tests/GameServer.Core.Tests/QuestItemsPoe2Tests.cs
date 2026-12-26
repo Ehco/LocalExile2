@@ -157,8 +157,9 @@ public class QuestItemsPoe2Tests
         Assert.Single(session.MainInventory, e => e.Item.TypeHash == Book.Hash);
         Assert.Contains("OminousAltarsQuestRewardTaken", session.QuestFlags);
         Assert.Contains(sent, m => m[1] == 0xde);
-        // The talk still plays.
-        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001, 17), sent);
+        // The row has no text to play: the options follow.
+        Assert.Contains(InstanceNpcsPoe2.Talk(0x1001), sent);
+        Assert.DoesNotContain(InstanceNpcsPoe2.Talk(0x1001, 17), sent);
     }
 
     [Fact]

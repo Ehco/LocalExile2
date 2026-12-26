@@ -301,7 +301,7 @@ By NPCTalkCategory and the row's Script (`ChooseTalk`):
 |---|---|
 | Gossip | sets the start flags, plays the talk (`0xa3` with the index); Continue (`0xa4`) sets the finish flag (and the row's other `_5` flags, below) and lists the options |
 | Quests | as Gossip, but the start flags are set when the talk is accepted (`0xa4` at its end); a Script with `FinishNPCChat()` ends the chat with both flags and runs `EnableWaypoint`, `AreaTransitionTo` (`Game_POE2_QUEST_TRAVEL=1`) and `ForceInteractWithNPC`: after its talk (on Continue) when the row has NPCTextAudio (as for a Gossip row), else at once |
-| QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); the quest waves |
+| QuestReward | the offer's quest item, or the reward window (`Game_POE2_REWARD_WINDOW=1`); offered without a pick after the finishing speech (`poe2-quests.md`, "The quest reward window") |
 | BuyItems | the buy window (`0xaf`) on the NPCShop's stock (waves 41, 71) |
 | SellItems | "Disenchant Items": the NPC sale (`0xd9`), paid in shards (wave 71) |
 | IdentifyItems | `triggerer.IdentifyItems()`: every unidentified magic, rare or unique item of the main inventory is identified (replaced, `0xde`), free, then the options again (`0xa3` `0xff`, as PoE1's server answers the same row). The script's `SendSoundEffect(IdentifyAll)` is not sent (its PoE2 message is not known) |

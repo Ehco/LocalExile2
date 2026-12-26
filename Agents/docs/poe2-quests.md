@@ -37,6 +37,14 @@ the items, in RewardOrder.
   several quest items (CleanseTheSnakePit's three Venom Draughts, Act4RescueMedicineWoman's two totems) is a choice of
   one, so it opens the window too (not seen live). The client's window code reads the row's `+0x2c` (take button),
   `+0x3c`, `+0x3e` (title) and `+0x52` but not `+0x3d`: the choice is the server's.
+- **Offered by the NPC itself** (2026-12-26; `InstanceSessionPoe2.UnseenReward`). Continue at the end of a talk opens the
+  first reward the player may take whose QuestFlags1 flag ("…RewardSeen") is unset, and a click does the same when the
+  speech has been heard already; so each is offered once, and one closed without a pick stays in the option list.
+  Evidence: the client's search for an NPC's next talk (`0x142207490`, build 1.0.1) leaves out only AtlasTalk, not
+  QuestReward; PoE1's official server sends the reward window right after the speech, with no option request between
+  (LocalExile `Agents/docs/protocol/17-npcs.md`, capture 20261105-222849). No official PoE2 capture shows it yet.
+  On `0xa8` the client's window hides the dialogue (`0x14115da10`) and reads the NPC of the last `0xa3`, so a reward
+  offered at the click is sent after the option list.
 - **S→C.** The choices go into the reward inventory `0x600` (manager 1: `0xdf` then `0xde`), then `0xa8`: u8 route,
   u32 BE inventory, u16 BE QuestRewardOffers row (bit 15 a flag, sent 0). Reader `0x1421662e0`; the local player's
   dispatcher `0x1421160a0` (case `0x142116d6a`) sets the dialogue state `+0x81d0` = 2 and calls the listeners at
