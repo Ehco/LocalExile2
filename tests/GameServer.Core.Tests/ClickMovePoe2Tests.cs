@@ -5,6 +5,38 @@ namespace GameServer.Core.Tests;
 
 public class ClickMovePoe2Tests
 {
+    [Fact]
+    public void A_short_leg_and_repeated_aim_do_not_restart_the_same_walk()
+    {
+        var s = Start();
+        Assert.Single(s.Handle(Click(15, 0), 0));
+        Assert.Empty(s.Handle(Click(14, 0), .1));
+        Assert.Empty(s.Tick(.85));
+        Assert.Equal((215, 200), s.Walk.Cell(1.5));
+        Assert.Single(s.Tick(1.51));
+    }
+
+    [Fact]
+    public void Predictive_turns_keep_fractional_progress_and_ignore_a_blocked_anchor()
+    {
+        var s = Start((x, _) => x != 203);
+        var east = Convert.FromHexString("00630080B40080C880C800");
+        s.Handle(east, 0);
+        s.Handle(east, .03);
+        Assert.Equal((201, 200), s.Walk.Cell(.06));
+        s.Handle(Convert.FromHexString("00630080B40080CB80C800"), .2);
+        Assert.Equal((202, 200), s.Walk.Cell(.4));
+    }
+
+    [Fact]
+    public void A_shallow_left_turn_does_not_aim_a_whole_cell_into_the_wall()
+    {
+        // The client floors both components, including tiny negative values.
+        var open = Start();
+        Assert.Equal(InstanceMovementPoe2.DirectionMoveEcho(open.PlayerId, 0, 180, 200, 200),
+            Assert.Single(open.Handle(Click(-1, 60), 0)));
+    }
+
     static InstanceSessionPoe2 Start(Func<int, int, bool>? open = null)
     {
         var s = new InstanceSessionPoe2(new(200, 200, 100), walkSpeed: 10, walkable: open);

@@ -91,7 +91,7 @@ public sealed partial class InstanceSessionPoe2
 
     private static int S(Dictionary<string, int> s, string id) => s.GetValueOrDefault(id);
 
-    private int SheetStat(uint key) => CurrentSheet().Stats.Where(s => s.Key == key).Sum(s => s.Value);
+    private int SheetStat(uint key) => BaseSheet().Stats.Where(s => s.Key == key).Sum(s => s.Value);
 
     private int AreaLevel => _area?.Level ?? (_monsters.Count > 0 ? _monsters[0].Level : 1);
 
@@ -143,6 +143,8 @@ public sealed partial class InstanceSessionPoe2
         bool elemental = type != Poe2DamageType.Chaos;
         int value = S(s, $"base_{name}_damage_resistance_%") + CharmResistance(type, now) + CurseResistance(type, now)
             + (elemental ? S(s, "base_resist_all_elements_%") + Poe2CombatRules.ResistancePenalty(AreaLevel) : 0);
+        value += elemental ? S(s, $"{name}_and_chaos_damage_resistance_%")
+            : S(s, "fire_and_chaos_damage_resistance_%") + S(s, "cold_and_chaos_damage_resistance_%") + S(s, "lightning_and_chaos_damage_resistance_%");
         int maximum = Poe2CombatRules.BaseMaxResistance + S(s, $"base_maximum_{name}_damage_resistance_%")
             + S(s, "additional_maximum_all_resistances_%") + (elemental ? S(s, "additional_maximum_all_elemental_resistances_%") : 0);
         return Poe2CombatRules.CappedResistance(value, maximum);

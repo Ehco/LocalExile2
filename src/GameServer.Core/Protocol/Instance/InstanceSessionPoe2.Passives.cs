@@ -129,7 +129,45 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The class's sheet at the current level with the allocated passives' stats.</summary>
     public Poe2CharacterStats.Sheet Sheet { get { lock (_lock) return CurrentSheet(); } }
 
-    private Poe2CharacterStats.Sheet CurrentSheet() =>
+    private static readonly Lazy<IReadOnlyList<Poe2Monsters.LevelStats>> SheetMonsters = new(() => Poe2Monsters.LoadLevels());
+
+    // Stats.datc64 (1.0, one-based). The armour shown against physical hits and the
+    // estimated reduction are separate from the overall armour rating.
+    internal static void ArmourDisplay(Dictionary<uint, int> stats, int armour, double referenceHit)
+    {
+        stats[Poe2Build.Stat(0x5c12)] = armour;
+        stats[Poe2Build.Stat(0x2a80)] = 100;
+        stats[0x6e] = Poe2CombatRules.PlayerMaxPhysicalReduction;
+        // Estimate against an ordinary same-level hit. Actual hits still use their own damage.
+        int percent = referenceHit > 0
+            ? (int)Math.Round(100 * Poe2CombatRules.ArmourReduction(armour, referenceHit), MidpointRounding.AwayFromZero) : 0;
+        for (uint key = 0x2dd; key <= 0x2e1; key++) stats[key] = percent;
+    }
+
+    private Poe2CharacterStats.Sheet CurrentSheet()
+    {
+        var raw = BaseSheet();
+        if (!Poe2Build.Is100) return raw;
+        // The sheet must use the same final values as incoming hits. Do not feed them
+        // back through the global increases when the next hit rolls.
+        var extra = (raw.Extra ?? []).ToDictionary(s => s.Key, s => s.Value);
+        int armour = CombatRules ? (int)PlayerArmour(observationTime) : extra.GetValueOrDefault(Poe2CharacterStats.Armour);
+        if (armour > 0)
+        {
+            var level = SheetMonsters.Value.FirstOrDefault(row => row.Level == _level);
+            ArmourDisplay(extra, armour, level?.Damage ?? 0);
+        }
+        if (!CombatRules) return armour > 0 ? raw with { Extra = [.. extra.Select(s => (s.Key, s.Value))] } : raw;
+        extra[Poe2CharacterStats.Armour] = armour;
+        extra[Poe2CharacterStats.EvasionRating] = (int)PlayerEvasion(observationTime);
+        extra[Poe2Build.Stat(299)] = PlayerResistance(Poe2DamageType.Cold, observationTime);
+        extra[Poe2Build.Stat(300)] = PlayerResistance(Poe2DamageType.Fire, observationTime);
+        extra[Poe2Build.Stat(301)] = PlayerResistance(Poe2DamageType.Lightning, observationTime);
+        extra[Poe2Build.Stat(302)] = PlayerResistance(Poe2DamageType.Chaos, observationTime);
+        return raw with { Extra = [.. extra.Select(s => (s.Key, s.Value))] };
+    }
+
+    private Poe2CharacterStats.Sheet BaseSheet() =>
         Poe2CharacterStats.For(ClassRow, _level, [.. PassiveModifiers(), .. _quests.RewardStats(_questFlags), .. EquipmentModifiers()]);
 
     // The allocated nodes' stats: a weapon set node's only while its set is the one in use (set byte = weapon set + 1).
@@ -154,8 +192,8 @@ public sealed partial class InstanceSessionPoe2
     // there goes out as 0.
     private IEnumerable<byte[]> PassiveStatsMessages()
     {
-        var sheet = CurrentSheet();
         ForgetCombatStats();   // wave 104
+        var sheet = CurrentSheet();
         (_maximumLife, _maximumMana) = (sheet.MaximumLife, sheet.MaximumMana);
         if (_playerLife > _maximumLife) _playerLife = _maximumLife;
         int shield = _playerEnergyShield;

@@ -27,7 +27,8 @@ public sealed partial class InstanceSessionPoe2
         public string Id(int set) => Sets[set].Id;
 
         // The stat set of the k-th hit (gems.py): the main one, or the further ones in order when the main deals no damage.
-        public int SetOfHit(int k) => Sets is [var main, ..] && main.Flags.Contains("base_deal_no_damage") ? k + 1 : 0;
+        public int StrikeSet { get; init; }
+        public int SetOfHit(int k) => StrikeSet > 0 ? StrikeSet : Sets is [var main, ..] && main.Flags.Contains("base_deal_no_damage") ? k + 1 : 0;
 
         public int? Own(int set, string stat) =>
             !Ammo && Combat?.Sets?.FirstOrDefault(s => s.Set == set)?.Stats is { } level && level.TryGetValue(stat, out int l) ? l
@@ -48,7 +49,7 @@ public sealed partial class InstanceSessionPoe2
         public int SupportChains => OwnFlag(0, "base_projectiles_cannot_chain") ? 0 : Modifiers.Chains;
 
         // The set's share of the weapon's damage: its own BaseMultiplier, else the main set's.
-        private int Multiplier(int set)
+        public int Multiplier(int set)
         {
             int own = Combat?.Sets?.FirstOrDefault(s => s.Set == set)?.Multiplier ?? 0;
             return own != 0 || set == 0 ? own : Combat?.Sets?.FirstOrDefault(s => s.Set == 0)?.Multiplier ?? 0;
@@ -83,19 +84,106 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
-    // An attack's damage by type: the weapon's is physical (its own elemental damage is not told apart), the skill's
-    // conversion first, then the supports'; scaled to the damage dealt, which has the supports' multipliers already.
+    // Final values for the skill panel, one list for each stat set in the Actor record.
+    // Do not replace the weapon stats read by AttackPoe2.Of or the multiplier is applied twice.
+    internal static GrantedSkillPoe2 WithDisplayParts(GrantedSkillPoe2 skill, Poe2Gems.Gem gem,
+        Poe2Gems.Combat combat, SkillModifiers modifiers)
+    {
+        bool attack = gem.Effect.Is("Attack");
+        var weapon = attack ? AttackPoe2.Of(skill) : null;
+        if (attack ? weapon is null : !gem.Effect.Is("Spell")) return skill;
+        var use = weapon is null ? null : new AttackUse(skill.Id, gem, combat, weapon, modifiers, false);
+        double seconds = ActionSeconds(gem.Effect, combat, weapon);
+        if (seconds <= 0) return skill;
+        var parts = new List<IReadOnlyDictionary<uint, int>>();
+        for (int part = 0; part <= (skill.AdditionalStatSetRows?.Count ?? 0); part++)
+        {
+            var set = combat.Sets?.FirstOrDefault(s => s.Set == part);
+            var values = new Dictionary<uint, int>();
+            parts.Add(values);
+            int min, max;
+            DamagePoe2 low, high;
+            if (use is not null)
+            {
+                if (use.OwnFlag(part, "base_deal_no_damage")) continue;
+                (min, max) = use.Damage(part);
+                low = AttackDamageTypes(use, part, min);
+                high = AttackDamageTypes(use, part, max);
+                values[Poe2Build.Stat(0xb07)] = 1; // skill_is_attack
+                values[Poe2StartingSkills.MainHandMinimumTotalDamage] = min;
+                values[Poe2StartingSkills.MainHandMaximumTotalDamage] = max;
+                values[Poe2StartingSkills.HundredTimesAttacksPerSecond] = Display(100 / seconds);
+            }
+            else
+            {
+                if (set is null || set.Damage.Count == 0) continue;
+                var damage = set.Damage;
+                low = modifiers.Apply(DamagePoe2.From(t => damage.GetValueOrDefault(t.ToString().ToLowerInvariant()).Min));
+                high = modifiers.Apply(DamagePoe2.From(t => damage.GetValueOrDefault(t.ToString().ToLowerInvariant()).Max));
+                values[0x1aa] = 1; // casting_spell gates spell damage, cast time and rate
+                values[0x294] = min = Display(low.Total); // spell_minimum_total_damage
+                values[0x295] = max = Display(high.Total);
+                values[0x2b6] = Display(100 / seconds); // hundred_times_casts_per_second
+                values[Poe2StartingSkills.SkillUsesMainHand] = 0;
+                values[Poe2StartingSkills.HundredTimesAttacksPerSecond] = 0;
+                values[Poe2StartingSkills.MainHandMinimumTotalDamage] = 0;
+                values[Poe2StartingSkills.MainHandMaximumTotalDamage] = 0;
+            }
+            foreach (var type in DamagePoe2.Types)
+            {
+                var (a, b) = InstanceGemsPoe2.DamageKeys[type];
+                if (!attack)
+                {
+                    values[a] = values[b] = 0;
+                    (a, b) = type switch
+                    {
+                        DamageType.Cold => (0xf6u, 0xf7u), DamageType.Fire => (0xf8u, 0xf9u),
+                        DamageType.Lightning => (0xfau, 0xfcu), DamageType.Chaos => (0xfbu, 0xfdu),
+                        _ => (0xfeu, 0xffu),
+                    };
+                }
+                values[a] = Display(low[type]);
+                values[b] = Display(high[type]);
+            }
+            // The detail panel reads the average hit and final duration separately
+            // from the skill list's average per use and damage per second.
+            double average100 = (min + (double)max) * 50;
+            values[Poe2Build.Stat(0x7ac)] = Display(average100);
+            values[Poe2Build.Stat(attack ? 0x1bbfu : 0x1bbdu)] = Display(average100);
+            int durationMs = Display(seconds * 1000);
+            values[Poe2Build.Stat(attack ? 0x44eu : 0x450u)] = durationMs;
+            // CharacterPanelStats AttackTime and CastTime use the final action duration.
+            values[Poe2Build.Stat(attack ? 0x4ffdu : 0x4ffeu)] = durationMs;
+            if (part > 0 && gem.Effect.Sets is { } definitions && part < definitions.Count)
+            {
+                var definition = definitions[part];
+                var inputs = new Dictionary<string, int>(definition.Stats);
+                if (set is not null)
+                    foreach (var (name, value) in set.Stats) inputs[name] = value;
+                foreach (var (key, value) in Poe2SkillRecordStats.PlayerProjectileStats(inputs,
+                    definition.Flags, gem.Effect.Types, modifiers.AdditionalProjectiles))
+                    values[key] = value;
+            }
+            values[Poe2Build.Stat(0x7ad)] = values[Poe2StartingSkills.DisplayHundredTimesDamagePerSkillUse] = Display(average100);
+            values[Poe2StartingSkills.HundredTimesDamagePerSecond] = Display(average100 / seconds);
+        }
+        return skill with { DisplayParts = parts };
+
+        static int Display(double n) => (int)Math.Clamp(Math.Round(n, MidpointRounding.AwayFromZero), 0, int.MaxValue);
+    }
+
+    // Convert only physical damage. The record already contains the supports' gains and
+    // multipliers, so retain its elemental portions instead of applying them a second time.
     private static DamagePoe2 AttackDamageTypes(AttackUse use, int set, double damage)
     {
         double fire = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_fire"),
             cold = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_cold"),
             lightning = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_lightning"),
             chaos = use.Sum(set, "active_skill_base_physical_damage_%_to_convert_to_chaos");
-        double total = fire + cold + lightning + chaos, share = damage / Math.Max(100, total);
-        var split = new DamagePoe2(damage - total * share, fire * share, cold * share, lightning * share, chaos * share);
-        if (use.Modifiers.IsEmpty) return split;
-        var supported = use.Modifiers.Apply(split);
-        return supported.Total <= 0 ? split : DamagePoe2.From(t => damage * (supported[t] / supported.Total));
+        var hand = use.Weapon.Split(damage);
+        double total = fire + cold + lightning + chaos, share = hand.Physical / Math.Max(100, total);
+        return new DamagePoe2(hand.Physical - total * share, hand.Fire + fire * share, hand.Cold + cold * share,
+            hand.Lightning + lightning * share, hand.Chaos + chaos * share);
     }
 
     // Whether the damage over time being applied has met the monster's defences: an attack's under the combat rules, whose
@@ -179,6 +267,10 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> AttackFollowUps(AttackUse use, (int X, int Y) point, int? struck, (double X, double Y) way, double now)
     {
         var sent = new List<byte[]>();
+        if (GroundEffectsEnabled && use.Gem.Effect.Id == "OilGrenadePlayer")
+            sent.AddRange(AddGround(new("Oil", use.Value(0, "ground_oil_art_variation"), point, SetRadius(use, 0, false),
+                use.Value(0, "base_secondary_skill_effect_duration") / 1000.0 * use.Modifiers.DurationMultiplier,
+                false, Key: $"oil:{use.SkillId}"), now));
         for (int k = 1; k < use.Count; k++)
         {
             int set = k;
@@ -195,6 +287,9 @@ public sealed partial class InstanceSessionPoe2
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Delayed:
                     int ms = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse ? fuse : use.Value(set, "base_skill_effect_duration");
+                    if (use.Id(set) == "EarthquakeAftershockPlayer" && ms > 0)
+                        sent.AddRange(AddGround(new("Jagged", 0, point, SetRadius(use, 0, false), ms / 1000.0, false,
+                            Key: $"quake:{use.SkillId}", Limit: Math.Max(1, use.Value(0, "base_number_of_earthquakes_allowed"))), now));
                     Schedule(now + Math.Max(0, ms) / 1000.0, t => AttackArea(use, set,
                         struck is int m && _monsterLife[m] > 0 ? MonsterCell(m, t) : point, SetRadius(use, set, rule.AddsRadius), t));
                     break;
@@ -263,6 +358,10 @@ public sealed partial class InstanceSessionPoe2
             double at = radius * (1 + Math.Min(most, grows * after));
             Schedule(now + after, t => PoisonArea(use, set, centre, at, null, t));
         }
+        // PoisonArea owns damage. The ground object only supplies the client's visual lifetime.
+        if (GroundEffectsEnabled && use.Id(set) is "GasArrowGasDegenPlayer" or "ToxicGrenadeCloudPlayer")
+            return [.. AddGround(new("PoisonCloud", 0, centre, radius, seconds, false, Dot: [], Key: $"gas:{use.SkillId}"), now),
+                .. PoisonArea(use, set, centre, radius, null, now)];
         return PoisonArea(use, set, centre, radius, null, now);
     }
 

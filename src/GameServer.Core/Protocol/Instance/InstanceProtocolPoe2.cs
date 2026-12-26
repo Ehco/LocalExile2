@@ -43,7 +43,7 @@ public static class InstanceProtocolPoe2
     /// (<see cref="ActorSkillsPoe2"/>), so a granted skill is not selectable without it. u8 route, u8 merge (0 = replace
     /// the list, 0x1421386c0; else update entries, 0x142138af0), u8 count, then per entry: u32 skill id (big-endian),
     /// u8 (+4), 5 bytes (+5: the skill bar slots holding the skill, bit n = slot n, as the client's own bind 0x142138c90
-    /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 (+0xa), 3 bytes (+0xb; the client toggles them
+    /// sets them), u8 a [u8 if a] (+0x3e), u8 b [u8 if b] (+0x40), u8 weapon set mask (+0xa), 3 bytes (+0xb; the client toggles them
     /// through C→S 0x67), 24 bytes (+0x26), 24 bytes (+0xe). The rest is written as 0.
     /// On build 26744644 (case 0x142116218) the full list goes to 0x142148000 and a merge to 0x142148430, which only
     /// overwrites entries it finds by id: a merge cannot add a skill to the list (InstanceSessionPoe2.SkillListUpdate).
@@ -51,11 +51,17 @@ public static class InstanceProtocolPoe2
     public static byte[] SkillList(IReadOnlyList<(uint Id, ulong Slots)> skills, bool merge = false)
     {
         var w = new LoginWriter().U16(SkillListId).U8(0).U8(merge ? (byte)1 : (byte)0).U8(checked((byte)skills.Count));
-        foreach (var (id, slots) in skills)
+        // A panel id sorts after movement and pad actions even though its saved id sorts before them.
+        foreach (var (id, slots) in skills.OrderBy(s => InstanceGemsPoe2.ClientSkillId(s.Id)))
         {
-            w.U32(id).U8(0);
+            uint clientId = InstanceGemsPoe2.ClientSkillId(id);
+            w.U32(clientId).U8(0);
             for (int i = 0; i < SkillBarSlotBytes; i++) w.U8((byte)(slots >> (8 * i)));
-            w.U8(0).U8(0).U8(0).Bytes(new byte[3]).Bytes(new byte[24]).Bytes(new byte[24]);
+            // The two optional fields are absent. The next byte selects allowed sets
+            // before the client checks each hand against the skill's weapon requirements.
+            // A zero mask makes even a compatible quarterstaff unusable in both sets.
+            bool gem = InstanceGemsPoe2.ServerSkillId(clientId) != clientId;
+            w.U8(0).U8(0).U8(gem ? (byte)0b11 : (byte)0).Bytes(new byte[3]).Bytes(new byte[24]).Bytes(new byte[24]);
         }
         return w.ToArray();
     }
@@ -69,7 +75,7 @@ public static class InstanceProtocolPoe2
     /// id. u8 route, u8 slot, u32 skill id (big-endian; 0 clears the slot). Slot 0 is the left mouse button.</summary>
     public static (byte Slot, uint SkillId)? ReadSetSkillSlot(ReadOnlySpan<byte> m) =>
         m.Length >= 8 && BinaryPrimitives.ReadUInt16BigEndian(m) == SetSkillSlotId
-            ? (m[3], BinaryPrimitives.ReadUInt32BigEndian(m[4..])) : null;
+            ? (m[3], InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m[4..]))) : null;
 
     /// <summary>S→C 0x21 (read 0x14215aac0, write 0x14215a9e0): PoE1's 0x20 with the route byte. u16 count and u16
     /// preload (big-endian), then count × raw u16 MonsterVarieties row and count × u8 level; the client registers

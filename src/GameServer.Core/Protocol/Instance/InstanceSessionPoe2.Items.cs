@@ -80,7 +80,8 @@ public sealed partial class InstanceSessionPoe2
     }
 
     /// <summary>The inventories a click may name: the main inventory, the cursor, the equipment and the open sell window's
-    /// "Your Offer", the flask bar (wave 92, its cells checked by FlaskBarAccepts; the skill slots are not moved yet).</summary>
+    /// "Your Offer", the flask bar (wave 92, its cells checked by FlaskBarAccepts). The skill slots are not a plain
+    /// grid move: their gems are moved by PickUpSkillGem / PlaceSkillGem (the skill, the supports and the save follow).</summary>
     private Poe2Inventory? InventoryOf(uint id) =>
         id == _mainInventory.InventoryId ? _mainInventory : id == _cursor.InventoryId ? _cursor
         : _saleMine is { } offer && id == offer.InventoryId ? offer : EquipmentOf(id) ?? StashTabOf(id) ?? GuildTabOf(id) ?? FlaskBarOf(id);
@@ -90,6 +91,7 @@ public sealed partial class InstanceSessionPoe2
     // item leaves its inventory, so a pick up can never destroy an item the cursor cannot carry (wave 37 follow-up).
     private IReadOnlyList<byte[]> PickUpItem(InstanceItemsPoe2.PickUp pick)
     {
+        if (pick.InventoryId == _skillSlots.InventoryId) return PickUpSkillGem(pick);
         if (InventoryOf(pick.InventoryId) is not { } from || from == _cursor || _cursor.Items.Count > 0) return [];
         if (from.Find(pick.ItemId) is not { } entry || _cursor.FreeCell(entry.Width, entry.Height) is null) return [];
         // Part of a stack (C→S 0x99's count, which the client caps at the item's own stack: 0x140456dd0): the cursor takes
@@ -169,6 +171,8 @@ public sealed partial class InstanceSessionPoe2
     // of the held stack (wave 37 follow-up).
     private IReadOnlyList<byte[]> PlaceItem(InstanceItemsPoe2.Place place)
     {
+        if (place.InventoryId == _skillSlots.InventoryId || (HeldSkillGemItem() is not null && InventoryOf(place.InventoryId) is null))
+            return PlaceSkillGem(place);
         if (_cursor.Items.FirstOrDefault() is not { } held || InventoryOf(place.InventoryId) is not { } into || into == _cursor) return [];
         // An equipment row holds one item, at its first cell whatever cell the click names, and only what may be worn
         // there (wave 40).

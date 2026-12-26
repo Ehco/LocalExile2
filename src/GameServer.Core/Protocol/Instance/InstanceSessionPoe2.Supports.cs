@@ -27,6 +27,32 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // Each finisher tracks strikes from other skills. Replacing its skill record resets the counter.
+    private readonly HashSet<uint> _comboChanges = [];
+
+    private static int ComboStat(GrantedSkillPoe2 skill, uint key) =>
+        skill.SkillStats?.FirstOrDefault(s => s.Key == key).Value ?? 0;
+
+    private static bool WaitingForCombo(GrantedSkillPoe2 skill) =>
+        ComboStat(skill, InstanceGemsPoe2.ComboCurrentStat) < ComboStat(skill, InstanceGemsPoe2.ComboRequiredStat);
+
+    private void UpdateCombo(uint source, bool consume)
+    {
+        foreach (var skill in _player.Skills ?? [])
+        {
+            if ((skill.Id == source) != consume) continue;
+            int required = ComboStat(skill, InstanceGemsPoe2.ComboRequiredStat);
+            if (required <= 0) continue;
+            int current = ComboStat(skill, InstanceGemsPoe2.ComboCurrentStat);
+            int next = consume ? 0 : Math.Min(required, current + 1);
+            if (next == current) continue;
+            var updated = skill with { SkillStats = [.. skill.SkillStats!.Select(s =>
+                s.Key == InstanceGemsPoe2.ComboCurrentStat ? (s.Key, next) : s)] };
+            _player = _player with { Skills = [.. _player.Skills!.Select(s => s.Id == skill.Id ? updated : s)] };
+            _comboChanges.Add(skill.Id);
+        }
+    }
+
     // A hit of `damage` from the skill `skillId` on the i-th monster, with its supports' on-hit effects; a skill without
     // supports (or not a gem's) is a plain DamageMonster.
     private IEnumerable<byte[]> DamageMonsterWith(uint skillId, int i, int damage, double now)
@@ -52,6 +78,8 @@ public sealed partial class InstanceSessionPoe2
         if (m.More.All(x => x.Condition is null)) return damage;
         int full = Math.Max(1, (int)_monsters[i].Object.Life);
         var conditions = new HashSet<string>();
+        // The use already passed the threshold before paying mana. All hits of that use qualify.
+        if (m.ComboRequired > 0 && Poe2Build.Is100) conditions.Add("support_combo_finisher_damage_+%_final");
         if (_monsterLife[i] <= full * LowLifeFraction) conditions.Add(SupportsPoe2.Conditions.TargetLowLife);
         if (_monsterLife[i] >= full) conditions.Add(SupportsPoe2.Conditions.TargetFullLife);
         if (_playerLife <= _maximumLife * LowLifeFraction) conditions.Add(SupportsPoe2.Conditions.UserLowLife);

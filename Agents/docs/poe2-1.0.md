@@ -129,6 +129,27 @@ panel sends **put** as code `0x39` (wire `0x3e`, 18 bytes) and **take** as code 
 `InstanceGemsPoe2.ReadSocketClick` reverses the legacy socket directions for 1.0. Grid pickup and placement
 remain code `0x2a` and `0x2c` (1.0 wire `0x2f` and `0x31`).
 
+For a skill gem round trip, take the gem from inventory 63, place it in the bag, pick it up again
+and return it to a different slot. Check that the skill reappears and its supports stay attached.
+Inventory item IDs are local to their inventory. A bag ID matching a panel item must not redirect
+the drop. A click on an existing support socket still requires a support gem.
+The server also accepts a `0x61` drag with the held gem's hash, current cursor ID and item ID,
+and a valid (slot, 0) target. This cursor form is covered by synthetic tests and still needs live
+confirmation. Socket-bearing gems use the documented client default 7 at SkillGem +0x38 on 1.0.
+
+For support engraving, 1.0 also sends `0x61` with the chosen support hash, source inventory and
+uncut item ID, then inventory 63, the host skill item's current ID, `ff` and the zero-based socket.
+The host ID changes after each successful edit. Check the crafting tier, compatibility, duplicate
+support and socket availability before spending one uncut gem. A stale host or occupied socket
+must leave the source intact. A target of `0, 0, ff, ff` engraves into the bag instead.
+
+Socketed supports use the same SkillGem +0x38 default as the host. Loose supports retain the
+inventory value 0. Check the icon separately from the Actor support references and damage.
+With Combo Finisher I and Lightning Attunement on Falling Thunder, land six basic melee strikes
+before using the slam. The skill record carries the required and current counts and stacking flag
+(1.0 Stats keys 19180, 20045, 20046). A successful use resets its counter. The threshold and
+damage bonus come from supports.json. Idle combo decay is not modeled.
+
 After the route byte, both socket requests carry the inventory ID, item ID and zero-based socket index.
 The third byte from the end (`m[^3]`) selects the host's own sockets (`0xff`) or an inherent skill's support
 sockets (`0` for Echo's Reflection). A successful change replaces the host with a
@@ -589,3 +610,69 @@ Use the original console controls if you started with the batch file.
 
 Run Waypoint.exe --check to exercise the profile and temporary settings round trip.
 Use scripts/dev/live.ps1 -Action Check for server prerequisites without launching anything.
+
+### Equipment and skill timing checks
+
+For an isolated 1.0 session, use `Game_POE2_COMBAT_RULES=1` to apply combat rolls and mitigation.
+`Game_POE2_GROUND_EFFECTS=1` and `Game_POE2_GROUND_OBJECTS=1` enable ground effects and their objects.
+`Game_POE2_MONSTER_DEATH_ACTIONS=1` enables supported monster death actions with monster skills enabled.
+These switches are opt-in. Check equipment changes with the same weapon before and after removing a ring.
+
+Compare successive strikes using each part's contact times and stat set. A slower weapon stretches
+the clip. The combo reset window uses the action queue interval as an approximation. Missing clips
+still use fallback timing. Ground visuals must not add another damage tick. Offline tests exercise
+server events and damage, and cannot confirm the rendered frame or every client-side effect.
+
+### Armour and skill detail panels
+
+The character sheet sends the physical armour rating separately from total armour.
+The estimated reduction uses the same armour curve as combat, evaluated against the
+same-level DefaultMonsterStats damage. Without a reference hit the estimate is zero.
+Unequipping the last armour source must clear both values. Actual mitigation uses the incoming hit.
+
+For attack and direct spell gems with level sets, the Actor serializer overlays damage,
+rate and average hit values per part. Check both the initial Actor and the skill update after a
+support change. These are pre-mitigation estimates without target conditions, critical rolls or
+multi-hit aggregation. They do not cover every skill, including damage-over-time-only effects.
+Verify the rendered panel separately in an authorized isolated setup.
+
+The skill panel looks up a socketed gem by its inventory position before reading DPS
+or per-use damage. SkillSlots1 uses the zero-based X coordinate in bits 16 through 23,
+with 0x86 in the high byte and zero in the low 16 bits for the primary skill. For example,
+a gem in the fourth column uses 0x86030000 regardless of its inventory item ID.
+Keep the same ID on spawn, Actor changes, the bar, equipment rechecks and player actions.
+Translate incoming casts, aim updates and binds to the existing compact ID. Saved bindings
+keep their 24-bit skill field. Monster skills do not use this mapping.
+
+For a live check in an isolated session, compare a damaging gem's number and expanded
+details before and after moving it to another column. Rebind, cast, re-enter and remove
+the gem. Offline tests check serialization and routing only.
+
+For 1.0 gem entries in the skill list, the byte after the two optional fields selects
+weapon sets. The default enables I and II (mask 3). A zero mask disables a gem even
+with a matching weapon. This is independent of the bar bindings, the hand records
+and the skill's actual weapon requirement. Per-skill set choices are not persisted.
+Check both a full list and a bind merge. The detail view uses final duration and
+average damage per hit in addition to the per-use average. Check projectile tabs
+against their own stat sets. Conditional and target-specific estimates remain partial.
+
+For expanded skill rows, keep each merged display stat list sorted by key for binary
+lookup. Check CharacterPanelStats separately from the skill list. AttackTime and
+CastTime read attack_duration_ms and spell_cast_duration_ms. Spell damage and cast
+rate require casting_spell. NumProjectiles reads the volley total. In an isolated
+client, check Falling Thunder's melee and projectile tabs and Spark's cast time,
+damage and projectile count after changing supports. The offline checks cover the
+row inputs only. The table's visibility still needs confirmation in game.
+
+### Player ground and movement checks
+
+The Gateway checks normal arrivals against the destination walk grid after selecting
+the portal, entrance, waypoint or map start. A landing needs a cardinal step out.
+Blocked or isolated cells use the nearest usable ground from the clamped position.
+Stairs, lifts, checkpoints and resurrection also check the session's player blockers.
+Explicit test overrides retain their coordinates. Missing or empty grids cannot
+establish a safe landing. The walk grid does not validate client mesh height.
+
+For movement, replay a shallow diagonal along a wall, a held click, a short click
+and predictive turns. Check for duplicate orders and loss of fractional progress.
+Keep refreshing long legs until a direction order reaches the waypoint.

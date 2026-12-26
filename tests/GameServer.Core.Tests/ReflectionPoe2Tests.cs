@@ -237,7 +237,7 @@ public class ReflectionPoe2Tests : IDisposable
         uint actor = Summon(session);
         var swing = session.Tick(1.85);
         Assert.Contains(swing, m => m.SequenceEqual(InstanceSkillsPoe2.ActionStarted(actor, 209, 200, 214, 200,
-            InstanceGemsPoe2.FirstGemSkillId, 0x400, session.MonsterId(0))));
+            GameServer.Core.Protocol.Poe2Build.Is100 ? 0x86000000u : AttackId, 0x400, session.MonsterId(0))));
         Assert.Equal(mana - 27, session.PlayerMana);
         Assert.Equal(1000, session.MonsterLife(0));
         Assert.Contains(session.Tick(2.35), m => IsPacket(m, InstanceSkillsPoe2.ActionHitId, actor));
@@ -478,7 +478,7 @@ public class ReflectionPoe2Tests : IDisposable
         var sent = session.Tick(SwingAt + 0.728);
         AssertSingleFinish(sent, actor);
         var next = Assert.Single(sent, m => IsPacket(m, InstanceSkillsPoe2.ActionStartedId, actor));
-        Assert.Equal(InstanceSkillsPoe2.ActionStarted(actor, 209, 200, 214, 200, AttackId + 1, 0x400, session.MonsterId(0)), next);
+        Assert.Equal(InstanceSkillsPoe2.ActionStarted(actor, 209, 200, 214, 200, GameServer.Core.Protocol.Poe2Build.Is100 ? 0x86010000u : AttackId + 1, 0x400, session.MonsterId(0)), next);
         Assert.True(sent.ToList().FindIndex(m => IsPacket(m, InstanceSkillsPoe2.FinishChannelId, actor)) < sent.ToList().IndexOf(next));
     }
 

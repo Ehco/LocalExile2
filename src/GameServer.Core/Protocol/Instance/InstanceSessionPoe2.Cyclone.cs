@@ -21,7 +21,7 @@ public sealed partial class InstanceSessionPoe2
             _spin = cast;
             var aim = cast.AimCell;
             yield return InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y,
-                aim.X, aim.Y, cast.SkillId, cast.Flags, cast.Monster is null ? null : cast.Target);
+                aim.X, aim.Y, InstanceGemsPoe2.ClientSkillId(cast.SkillId), cast.Flags, cast.Monster is null ? null : cast.Target);
         }
         double radius = AreaCells(cast.Combat?.Stats?.GetValueOrDefault("active_skill_base_area_of_effect_radius") is > 0 and var r ? r : 25) * cast.AreaMore;
         Schedule(cast.Start + cast.Seconds * 0.5, t =>

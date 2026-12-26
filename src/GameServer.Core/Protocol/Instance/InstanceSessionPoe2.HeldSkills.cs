@@ -200,7 +200,7 @@ public sealed partial class InstanceSessionPoe2
             bool ok = true;
             for (int i = 0; i < 4 && ok; i++) ok = InstanceMovementPoe2.TryReadCompactInt(m, ref at, out v[i]);
             if (!ok || at + 4 > m.Length) continue;
-            uint skillId = BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at));
+            uint skillId = InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(at)));
             NoteHeavyStunWindow(skillId, now);   // the action's heavy stun window (InstanceSessionPoe2.Stun.cs)
             // The client's current action now (PlayerProjectileHit; the engine's echoes note it as they go out).
             NoteClientAction(skillId, Math.Max(now, _attackFreeAt));

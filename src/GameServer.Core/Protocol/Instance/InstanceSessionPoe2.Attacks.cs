@@ -49,8 +49,9 @@ public sealed partial class InstanceSessionPoe2
     /// no echo and costs nothing.</summary>
     private bool AttackRefused(uint skillId)
     {
-        if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
         var skill = _player.Skills?.FirstOrDefault(s => s.Id == skillId);
+        if (skill is not null && WaitingForCombo(skill)) return true;
+        if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is null) return false;
         return !AttacksPoe2.WeaponAllows(g.Gem, skill is null ? 0 : AttackPoe2.WieldableOf(skill));
     }
 
@@ -111,7 +112,27 @@ public sealed partial class InstanceSessionPoe2
     public static double AttackProjectileSpeed(string effectId) =>
         Poe2Spells.ProjectileSpeeds.TryGetValue(effectId, out int speed) ? speed / UnitsPerCell : ProjectileCellsPerSecond;
 
-    // The speed of a use's projectiles: the gem's, times its supports' (at least a hundredth, so that a shot always ends).
+    private (uint Skill, string Effect, int Part, double Start, double End)? _strikeChain;
+
+    // Only advance a chain on an accepted use. The ACT parts are ordered, the entries
+    // within a part are alternative clips selected by the requested duration.
+    private (int? Part, int Set) StrikePart(AttackUse use, double now)
+    {
+        if (!Poe2AnimationClips.Enabled || !use.Gem.Is("PerformsFinalStrike")) return (null, 0);
+        string effect = use.Gem.Effect.Id;
+        int count = PlayerClips.ChainLength(ClassRow.ObjectType, effect, MainHand?.Stance, OffHand?.Stance);
+        if (count < 2) return (null, 0);
+        int part = _strikeChain is { } last && last.Skill == use.SkillId && last.Effect == effect
+            && _playerAction?.SkillId == use.SkillId && now <= last.End + DefaultActionQueueSeconds
+            ? (last.Part + 1) % count : 0;
+        string? key = part == count - 1 ? "final" : part switch
+        {
+            1 => "second", 2 => "third", 3 => "fourth", 4 => "fifth", 5 => "sixth", _ => null,
+        };
+        int set = key is null ? 0 : use.Value(0, $"statset_index_for_{key}_animation_combo_index");
+        return (part, set > 0 && set < use.Count ? set : 0);
+    }
+
     private double ShotSpeed(AttackUse use) =>
         (ProjectileGeometry ? AttackProjectileSpeed(use.Gem.Effect.Id) : ProjectileCellsPerSecond) * Math.Max(0.01, use.Modifiers.ProjectileSpeedMultiplier);
 
@@ -175,8 +196,10 @@ public sealed partial class InstanceSessionPoe2
     /// </summary>
     private bool BeginSkillAttack(uint skillId, AttackPoe2 weapon, int? monster, (int X, int Y) aim, double now, bool inPlace = false)
     {
-        if (GemAttackOf(skillId) is not { } g || AttacksPoe2.ShapeOf(g.Gem, g.Combat) is not { } shape) return false;
+        if (GemAttackOf(skillId) is not { } g) return false;
         if (AttackRefused(skillId)) return true;
+        UpdateCombo(skillId, consume: true);
+        if (AttacksPoe2.ShapeOf(g.Gem, g.Combat) is not { } shape) return false;
         _attackSkillInFlight = skillId;   // wave 95: its hits' kills and stuns give that skill's charges
         var combat = g.Combat;
         var from = Walk.Cell(now);
@@ -218,7 +241,15 @@ public sealed partial class InstanceSessionPoe2
         // The time the client asks the swing's animation for: the hand it picks, at the speed the record carries
         // (InstanceSessionPoe2.PlayerAttackTime.cs).
         var clock = PlayerAttackClock(skillId, weapon, combat);
-        double seconds = clock.Seconds;
+        var (part, strikeSet) = shape == AttackShapePoe2.Strike ? StrikePart(use, now) : (null, 0);
+        double speed = 1;
+        if (strikeSet > 0)
+        {
+            use = use with { StrikeSet = strikeSet };
+            speed = Math.Max(0.01, 1 + use.Value(strikeSet, "supplementary_stat_container_attack_speed_+%_final") / 100.0);
+            hits = [hits[0] with { Multiplier = use.Multiplier(strikeSet) }];
+        }
+        double seconds = clock.Seconds / speed;
         double reach = weapon.Projectile ? 0 : (weapon.Range + Math.Max(0, combat?.AddedReach ?? 0)) / UnitsPerCell;
         // On a monster, the reach is where the client's range test holds (PlayerMeleeReach): it walks until then.
         double hitReach = reach + ReachSlack;
@@ -242,7 +273,10 @@ public sealed partial class InstanceSessionPoe2
         }
         // The contacts of the clip the client plays (InstanceSessionPoe2.PlayerClock.cs), else the earlier shares.
         string effectId = g.Gem.Effect.Id;
-        var contacts = PlayerContacts(effectId, skillId, seconds, clock.ByHand);
+        _strikeChain = part is int stage ? (skillId, effectId, stage, swing, swing + seconds) : null;
+        var contacts = PlayerContacts(effectId, skillId, seconds, hand => clock.ByHand(hand) / speed, part);
+        if (strikeSet > 0 && hits.Count == 1 && contacts is { Length: > 1 })
+            hits = [.. Enumerable.Repeat(hits[0], contacts.Length)];
         double contact = swing + (contacts is [var first, ..] ? first : seconds * ContactPoint);
         switch (shape)
         {
@@ -316,7 +350,7 @@ public sealed partial class InstanceSessionPoe2
                     var hit = hits[k];
                     var (min, max) = AttacksPoe2.Damage(weapon, hit);
                     _skillHits.Add(new(contact + RainFallSeconds, centre, null, Math.Max(StrikeRadius, AreaCells(hit.Radius)) + AreaSlack,
-                        false, min, max, hit.Stun, null, 0, Use: use, Set: use.SetOfHit(k)));
+                        false, min, max, hit.Stun, null, 0, Released: contact, Use: use, Set: use.SetOfHit(k)));
                 }
                 break;
             }
@@ -331,8 +365,9 @@ public sealed partial class InstanceSessionPoe2
             {
                 var end = AttacksPoe2.MoveEnd(from, aim, AttacksPoe2.ChargeCells, _walkable);
                 double arrive = swing + Distance(from, end) / AttacksPoe2.ChargeCellsPerSecond;
-                AddAreaHits(use, hits, weapon, arrive, end, end);
+                AddAreaHits(use, hits, weapon, Math.Max(arrive, contact), end, end);
                 _attackFreeAt = Math.Max(arrive, contact);
+                NoteActionTiming(skillId, swing, seconds);
                 return true;
             }
             case AttackShapePoe2.Escape:
@@ -455,6 +490,8 @@ public sealed partial class InstanceSessionPoe2
         if (CombatRules && roll is null) yield break;
         NoteHitSkill(i, skill);   // wave 95: only a hit that lands earns the kill's and stun's charges
         damage = roll?.Damage ?? damage;
+        if (damage > 0 && melee && use is not null && AttacksPoe2.ShapeOf(use.Gem, use.Combat) == AttackShapePoe2.Strike)
+            UpdateCombo(skill, consume: false);
         yield return TrackHit(melee
             ? InstanceSkillsPoe2.ActionHit(PlayerId, MonsterId(i), InstanceSkillsPoe2.MeleeHitFlags, angle)
             : ProjectileHitAction   // a projectile's: the cast while current, else its detached clone (PlayerProjectileHit)

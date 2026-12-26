@@ -126,6 +126,8 @@ public class ProjectileCountPoe2Tests
         Assert.Contains((K("virtual_base_number_of_projectiles"), 3), record);
         Assert.Contains((K("unscaled_number_of_additional_projectiles"), 2), record);
         Assert.Contains((K("fixed_projectile_spread"), 30), record);
+        if (GameServer.Core.Protocol.Poe2Build.Is100)
+            Assert.Contains((GameServer.Core.Protocol.Poe2Build.Stat(0x2ed), 5), record);
         Assert.Empty(Poe2SkillRecordStats.PlayerProjectileStats(stats, [], ["Spell"], 2));     // not a projectile skill
     }
 

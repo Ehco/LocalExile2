@@ -179,7 +179,7 @@ public static class InstanceSkillsPoe2
     /// </summary>
     public static (uint SkillId, int X, int Y)? ReadAim(ReadOnlySpan<byte> m) =>
         m.Length == AimLength && BinaryPrimitives.ReadUInt16BigEndian(m) == AimId
-            ? (BinaryPrimitives.ReadUInt32BigEndian(m[11..]), BinaryPrimitives.ReadInt32BigEndian(m[3..]), BinaryPrimitives.ReadInt32BigEndian(m[7..]))
+            ? (InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m[11..])), BinaryPrimitives.ReadInt32BigEndian(m[3..]), BinaryPrimitives.ReadInt32BigEndian(m[7..]))
             : null;
 
     /// <summary>The S→C 0x1c8 flag of an action that starts where the player stands. On 1.0.1 the client copies the
@@ -212,7 +212,7 @@ public static class InstanceSkillsPoe2
         }
         int x = BinaryPrimitives.ReadInt32BigEndian(m[at..]), y = BinaryPrimitives.ReadInt32BigEndian(m[(at + 4)..]);
         length = at + 8;
-        return new(BinaryPrimitives.ReadUInt32BigEndian(m[3..]), BinaryPrimitives.ReadUInt16BigEndian(m[7..]), m[9], options,
+        return new(InstanceGemsPoe2.ServerSkillId(BinaryPrimitives.ReadUInt32BigEndian(m[3..])), BinaryPrimitives.ReadUInt16BigEndian(m[7..]), m[9], options,
             target, x, y);
     }
 

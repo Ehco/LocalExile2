@@ -154,7 +154,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_player.Skills?.FirstOrDefault(s => s.Id == skillId) is not { } skill || BehaviourOf(skillId) is not { } found) return null;
         var (key, behaviour) = found;
-        if (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId)))
+        if (WaitingForCombo(skill) || (key == "CyclonePlayer" && (AttackPoe2.Of(skill) is null || AttackRefused(skillId))))
         {
             if (!repeat) return [];
             _held = null;
@@ -174,6 +174,7 @@ public sealed partial class InstanceSessionPoe2
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
         }
+        UpdateCombo(skillId, consume: true);
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
@@ -187,7 +188,7 @@ public sealed partial class InstanceSessionPoe2
         if (behaviour.Echo)
         {
             var at = cast.AimCell;
-            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, skillId,
+            sent.Add(InstanceSkillsPoe2.ActionStarted(PlayerId, cast.From.X, cast.From.Y, at.X, at.Y, InstanceGemsPoe2.ClientSkillId(skillId),
                 cast.Monster is not null ? flags : GroundFlags(flags),
                 cast.Monster is not null ? target : null));
             NoteClientAction(skillId, _attackFreeAt);   // before the hits this tick may still send (ScheduledTick)
@@ -348,6 +349,7 @@ public sealed partial class InstanceSessionPoe2
         int afterPassives = damage;
         BeforeSkillHit(cast, monster, ref damage);
         measure?.Emit("modifiers", now, PlayerId, MonsterId(monster), new { afterSupportBehaviours = supported, afterPassives, afterConditional = damage }, cast.SkillId);
+        if (damage > 0 && !projectile && cast.Is("MeleeSingleTarget")) UpdateCombo(cast.SkillId, consume: false);
         NoteHitSkill(monster, cast.SkillId);   // wave 95: its kill's and stun's charges
         Provoke(monster);
         var from = Walk.Cell(now);
@@ -632,7 +634,7 @@ public sealed partial class InstanceSessionPoe2
             int[] carried = [.. Enumerable.Range(0, def.Values).Select(k => values is not null && k < values.Count ? values[k] : 0)];
             sent.Add(InstanceBuffsPoe2.AddBuff(objectId, state.Instance, (ushort)def.Row, sourceId == 0 ? PlayerId : sourceId, 0,
                 seconds: double.IsFinite(seconds) ? (float)seconds : null, stacks: stacks != 1 ? (ushort)stacks : null,
-                skillId: skillId != 0 ? skillId : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
+                skillId: skillId != 0 ? (sourceId == 0 || sourceId == PlayerId ? InstanceGemsPoe2.ClientSkillId(skillId) : skillId) : null, values: carried, extra: def.Extra ? (ushort)0 : null, data: data));
             state.Sent = true;
         }
         measure?.Emit("buff", now, sourceId == 0 ? null : sourceId, objectId, new { buffId, instance = state.Instance, old_instance = old?.Instance,

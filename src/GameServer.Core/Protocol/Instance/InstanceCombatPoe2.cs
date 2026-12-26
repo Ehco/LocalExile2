@@ -29,7 +29,18 @@ public sealed record AttackPoe2(int MinimumDamage, int MaximumDamage, int Attack
             !stats.TryGetValue(Poe2StartingSkills.MainHandBaseWeaponAttackDurationMs, out int ms)) return null;
         int range = stats.GetValueOrDefault(Poe2StartingSkills.MainHandMaximumAttackDistance, Poe2StartingSkills.UnarmedAttackDistance);
         bool ranged = stats.GetValueOrDefault(Poe2StartingSkills.MainHandWeaponType) is World.Poe2Items.BowWieldable or World.Poe2Items.CrossbowWieldable;
-        return new(min, Math.Max(min, max), ms, ranged ? RangedAttackRange : range, ranged, ranged);
+        var hit = new AttackPoe2(min, Math.Max(min, max), ms, ranged ? RangedAttackRange : range, ranged, ranged);
+        var mix = DamagePoe2.From(t => (stats.GetValueOrDefault(InstanceGemsPoe2.DamageKeys[t].Min)
+            + stats.GetValueOrDefault(InstanceGemsPoe2.DamageKeys[t].Max)) / 2.0);
+        return mix.Total > mix.Physical ? hit with { DamageMix = mix } : hit;
+    }
+
+    // Snapshot the hand at use time so weapon swaps cannot change an in-flight hit.
+    internal DamagePoe2? DamageMix { get; init; }
+    internal DamagePoe2 Split(double damage)
+    {
+        if (DamageMix is not { Total: > 0 } mix) return DamagePoe2.Of(World.DamageType.Physical, damage);
+        return DamagePoe2.From(t => damage * mix[t] / mix.Total);
     }
 }
 

@@ -127,6 +127,11 @@ public sealed partial class InstanceSessionPoe2
         var skillStats = SkillStatBag(skill);
         var rarity = _monsters[i].Object.Rarity;
         var sent = new List<byte[]>();
+        int Gain(string stat) => stats.GetValueOrDefault(stat) + skillStats.GetValueOrDefault(stat);
+        int life = Gain("base_life_gained_on_enemy_death") + _maximumLife * Gain("recover_%_maximum_life_on_kill") / 100;
+        int mana = Gain("base_mana_gained_on_enemy_death") + _maximumMana * Gain("maximum_mana_%_gained_on_kill") / 100;
+        if (life > 0) sent.AddRange(RecoverPlayer(InstanceCombatPoe2.LifePool, life));
+        if (mana > 0) sent.AddRange(RecoverPlayer(InstanceCombatPoe2.ManaPool, mana));
         sent.AddRange(FlaskChargesOnKill(rarity, stats, skillStats));
         sent.AddRange(ChargesOnKill(rarity, stats, skillStats, now));
         if (rarity is MonsterRarity.Rare or MonsterRarity.Unique)

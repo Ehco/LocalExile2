@@ -113,7 +113,8 @@ public sealed partial class RealWorldPoe2Tests
             return new("empty-terrain", false, 0, 0, null);
         var (exits, objects) = Program.Poe2Layout("audit", area.Hash, seed, layout);
         exits = Program.Poe2CaravanExits("audit", ticket, player, area.Hash, objects, exits);
-        var spawn = Program.Poe2Spawn("audit", ticket, area.Hash, exits, objects, walk, layout.Points);
+        var spawn = Program.Poe2Spawn("audit", ticket, area.Hash, exits, objects, walk, layout.Points,
+            ground: Poe2Pathfinder.Area.FromGrid(layout.Cells, layout.Width, layout.Height));
         var gates = exits.Where(e => e.InAreaTarget is null && e.DestinationHash16 != area.Hash).ToArray();
         if (!walk(spawn.X, spawn.Y) || !(walk(spawn.X + 1, spawn.Y) || walk(spawn.X - 1, spawn.Y)
             || walk(spawn.X, spawn.Y + 1) || walk(spawn.X, spawn.Y - 1)))

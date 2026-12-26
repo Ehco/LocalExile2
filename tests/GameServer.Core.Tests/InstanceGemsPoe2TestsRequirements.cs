@@ -110,7 +110,7 @@ public class InstanceGemsPoe2TestsRequirements
     static void PutOnRing(InstanceSessionPoe2 s, double now) => Assert.NotEmpty(s.Handle(Place(Ring1), now));
 
     static bool Started(IEnumerable<byte[]> sent, uint skill = Slam) => sent.Any(m => m.Length > 2 && (m[0] << 8 | m[1]) == InstanceSkillsPoe2.ActionStartedId
-        && Convert.ToHexString(m).Contains(skill.ToString("X8")));
+        && Convert.ToHexString(m).Contains(skill == Slam && GameServer.Core.Protocol.Poe2Build.Is100 ? "86000000" : skill.ToString("X8")));
 
     // Uses the slam at the ground and says whether it started and what it cost.
     static (bool Started, int Mana) Try(InstanceSessionPoe2 s, double now)
