@@ -84,6 +84,9 @@ public sealed class SkillModifiers
     public double CastSpeedMore { get; set; } = 1;
 
     // Projectiles.
+    // Combo Finisher is conditional on paying for a ready attack. Its bonus does not belong in the hand stats.
+    internal int ComboRequired { get; set; }
+    internal int ComboDamage { get; set; }
     public int AdditionalProjectiles { get; set; }
     public int PierceChance { get; set; }
     public int Chains { get; set; }
@@ -340,9 +343,15 @@ public static class SupportsPoe2
             if (gem.SupportData?.At(level) is { } data)
             {
                 m.CostMultiplier *= data.CostMultiplier / 100.0;
+                // Other supports can require combo without granting Combo Finisher's damage bonus.
+                const string requirement = "support_combo_finisher_required_number_of_combo_stacks";
+                const string damage = "support_combo_finisher_damage_+%_final";
+                bool finisher = data.Stats.ContainsKey(requirement) && data.Stats.ContainsKey(damage);
+                if (finisher) (m.ComboRequired, m.ComboDamage) = (data.Stats[requirement], data.Stats[damage]);
                 foreach (var (stat, value) in data.Stats)
                 {
                     m.Stats[stat] = m.Stats.GetValueOrDefault(stat) + value;
+                    if (finisher && stat is requirement or damage) continue;
                     ApplyStat(m, stat, value);
                 }
             }

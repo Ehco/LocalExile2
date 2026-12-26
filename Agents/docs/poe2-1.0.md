@@ -303,6 +303,20 @@ includes NPC component layouts without live verification. Leave proximity kill c
 off. With the local default seed, G4_8b uses 2 and G6_6_2 uses 3 to avoid overlap
 failures. G5_15 still fails terrain fill on the tested client data.
 
+## Combo Finisher on gem attacks
+
+A melee gem with the Combo Finisher requirement and damage stats keeps its own counter in the area.
+A damaging melee hit from another Strike adds one while the finisher can use the active weapon.
+An accepted finisher spends its counter once, before the swing. A rejected attempt costs no mana,
+and failed payment preserves the counter. A held repeat checks again. A real weapon-set change or
+six seconds without a new Strike resets progress. Changing supports resets that slot.
+
+The requirement and multiplier come from the equipped support. The timeout and weapon-set reset
+follow the Combo keyword. This covers the native gem attack path, including ground and targeted uses.
+It does not implement intrinsic combo skills, other supports that use combo, channel behaviours or a
+client counter display. Run the server regression with
+`dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~ComboFinisherPoe2Tests`.
+
 ## Support gem sockets
 
 The code of a socket (the Sockets component's byte is code × 2, plus 1 when it holds an item) says what the client puts
