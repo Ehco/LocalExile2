@@ -84,6 +84,75 @@ public sealed partial class InstanceSessionPoe2
         }
     }
 
+    // Final values for the skill panel, one list for each stat set in the Actor record.
+    // Do not replace the weapon stats read by AttackPoe2.Of or the multiplier is applied twice.
+    internal static GrantedSkillPoe2 WithDisplayParts(GrantedSkillPoe2 skill, Poe2Gems.Gem gem,
+        Poe2Gems.Combat combat, SkillModifiers modifiers)
+    {
+        bool attack = gem.Effect.Is("Attack");
+        var weapon = attack ? AttackPoe2.Of(skill) : null;
+        if (attack ? weapon is null : !gem.Effect.Is("Spell")) return skill;
+        var use = weapon is null ? null : new AttackUse(skill.Id, gem, combat, weapon, modifiers, false);
+        double seconds = ActionSeconds(gem.Effect, combat, weapon);
+        if (seconds <= 0) return skill;
+        var parts = new List<IReadOnlyDictionary<uint, int>>();
+        for (int part = 0; part <= (skill.AdditionalStatSetRows?.Count ?? 0); part++)
+        {
+            var set = combat.Sets?.FirstOrDefault(s => s.Set == part);
+            var values = new Dictionary<uint, int>();
+            parts.Add(values);
+            int min, max;
+            DamagePoe2 low, high;
+            if (use is not null)
+            {
+                if (use.OwnFlag(part, "base_deal_no_damage")) continue;
+                (min, max) = use.Damage(part);
+                low = AttackDamageTypes(use, part, min);
+                high = AttackDamageTypes(use, part, max);
+                values[Poe2Build.Stat(0xb07)] = 1; // skill_is_attack
+                values[Poe2StartingSkills.MainHandMinimumTotalDamage] = min;
+                values[Poe2StartingSkills.MainHandMaximumTotalDamage] = max;
+                values[Poe2StartingSkills.HundredTimesAttacksPerSecond] = Display(100 / seconds);
+            }
+            else
+            {
+                if (set is null || set.Damage.Count == 0) continue;
+                var damage = set.Damage;
+                low = modifiers.Apply(DamagePoe2.From(t => damage.GetValueOrDefault(t.ToString().ToLowerInvariant()).Min));
+                high = modifiers.Apply(DamagePoe2.From(t => damage.GetValueOrDefault(t.ToString().ToLowerInvariant()).Max));
+                values[0x294] = min = Display(low.Total); // spell_minimum_total_damage
+                values[0x295] = max = Display(high.Total);
+                values[0x2b6] = Display(100 / seconds); // hundred_times_casts_per_second
+                values[Poe2StartingSkills.SkillUsesMainHand] = 0;
+                values[Poe2StartingSkills.HundredTimesAttacksPerSecond] = 0;
+                values[Poe2StartingSkills.MainHandMinimumTotalDamage] = 0;
+                values[Poe2StartingSkills.MainHandMaximumTotalDamage] = 0;
+            }
+            foreach (var type in DamagePoe2.Types)
+            {
+                var (a, b) = InstanceGemsPoe2.DamageKeys[type];
+                if (!attack)
+                {
+                    values[a] = values[b] = 0;
+                    (a, b) = type switch
+                    {
+                        DamageType.Cold => (0xf6u, 0xf7u), DamageType.Fire => (0xf8u, 0xf9u),
+                        DamageType.Lightning => (0xfau, 0xfcu), DamageType.Chaos => (0xfbu, 0xfdu),
+                        _ => (0xfeu, 0xffu),
+                    };
+                }
+                values[a] = Display(low[type]);
+                values[b] = Display(high[type]);
+            }
+            double average100 = (min + (double)max) * 50;
+            values[Poe2Build.Stat(0x7ad)] = values[Poe2StartingSkills.DisplayHundredTimesDamagePerSkillUse] = Display(average100);
+            values[Poe2StartingSkills.HundredTimesDamagePerSecond] = Display(average100 / seconds);
+        }
+        return skill with { DisplayParts = parts };
+
+        static int Display(double n) => (int)Math.Clamp(Math.Round(n, MidpointRounding.AwayFromZero), 0, int.MaxValue);
+    }
+
     // Convert only physical damage. The record already contains the supports' gains and
     // multipliers, so retain its elemental portions instead of applying them a second time.
     private static DamagePoe2 AttackDamageTypes(AttackUse use, int set, double damage)

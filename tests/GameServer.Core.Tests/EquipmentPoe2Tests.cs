@@ -90,6 +90,19 @@ public class EquipmentPoe2Tests
     static IEnumerable<string> Ids(IEnumerable<byte[]> messages) => messages.Select(m => Convert.ToHexString(m, 0, 2));
 
     [Fact]
+    public void Physical_armour_and_reduction_use_the_reference_hit_and_clear_at_zero()
+    {
+        var stats = new Dictionary<uint, int>();
+        InstanceSessionPoe2.ArmourDisplay(stats, 267, 16.32);
+        Assert.Equal(267, stats[GameServer.Core.Protocol.Poe2Build.Stat(0x5c12)]);
+        Assert.Equal(62, stats[0x2dd]);
+        Assert.Equal(62, stats[0x2e1]);
+        InstanceSessionPoe2.ArmourDisplay(stats, 0, 16.32);
+        Assert.Equal(0, stats[GameServer.Core.Protocol.Poe2Build.Stat(0x5c12)]);
+        Assert.Equal(0, stats[0x2dd]);
+    }
+
+    [Fact]
     public void Worn_attack_speed_flat_lightning_armour_and_resists_leave_with_the_ring()
     {
         var ring = Ring with { Implicits = [new("Test", 42, [new("attack_minimum_added_lightning_damage", 2, 2),
@@ -105,6 +118,8 @@ public class EquipmentPoe2Tests
         Assert.Equal(3, Attack().Split(11).Lightning, 6);
         Assert.Equal(25, s.PlayerArmour(0));
         Assert.Equal(25, s.Sheet.Stats.Single(x => x.Key == Poe2CharacterStats.Armour).Value);
+        if (GameServer.Core.Protocol.Poe2Build.Is100)
+            Assert.Equal(25, s.Sheet.Stats.Single(x => x.Key == GameServer.Core.Protocol.Poe2Build.Stat(0x5c12)).Value);
         Assert.Equal(12, s.PlayerResistance(Poe2DamageType.Fire, 0));
         Assert.Equal(12, s.PlayerResistance(Poe2DamageType.Chaos, 0));
         Assert.NotEmpty(s.Handle(PickUp(7, s.Worn[Poe2Equipment.Ring1Row].Single().Id), 0));

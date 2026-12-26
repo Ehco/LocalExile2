@@ -263,10 +263,13 @@ public static class InstanceGemsPoe2
             gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
         if (Poe2Build.Is100 && modifiers.ComboRequired > 0)
             projectile = [.. projectile, (ComboRequiredStat, modifiers.ComboRequired), (ComboStackingStat, 1), (ComboCurrentStat, 0)];
-        return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
+        var skill = new GrantedSkillPoe2(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),
             SkillStats: projectile.Count > 0 ? projectile : null);
+        return Poe2Build.Is100 && rows.Combat is { Sets.Count: > 0 } combat
+            ? InstanceSessionPoe2.WithDisplayParts(skill, gem, Supported(combat, modifiers, gem.Effect.Is("Attack"))!, modifiers)
+            : skill;
     }
 
     /// <summary>virtual_base_spell_cast_time_ms, combined_cast_speed_+% and combined_cast_speed_+%_final (Stats rows

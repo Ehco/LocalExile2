@@ -9,6 +9,49 @@ namespace GameServer.Core.Tests;
 /// skill slots (PORTING-POE2.md, wave 30; written without a live test).</summary>
 public class InstanceGemsPoe2Tests
 {
+    [Fact]
+    public void Attack_panel_serializes_both_parts_without_scaling_the_weapon_twice()
+    {
+        var empty = new Dictionary<string, int>();
+        Poe2Gems.LevelSet Part(int index, int more) => new(index, empty,
+            new Dictionary<string, (int, int)>(), empty, more);
+        var effect = RollingSlam.Effect with { Types = ["Attack", "Slam"],
+            Sets = [new("main", [], new Dictionary<string, int> { ["active_skill_base_physical_damage_%_to_convert_to_lightning"] = 60 }),
+                new("second", [], empty)] };
+        var gem = RollingSlam with { Effect = effect, Levels = [new(2, 1, [2, 3],
+            new(0, 0, [new(5400, 40)], Mana: 13, AttackSpeed: -40, Sets: [Part(0, 5400), Part(1, 10000)]))] };
+        var skill = InstanceGemsPoe2.Skill(gem, 2, 0, new(Poe2StartingSkills.WeaponStats(10, 20, 600, 10), 0))!;
+        Assert.Equal(10, AttackPoe2.Of(skill)!.MinimumDamage);
+        if (!Poe2Build.Is100) { Assert.Null(skill.PartStats(1)); return; }
+        var main = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
+        var second = skill.PartStats(1)!.ToDictionary(s => s.Key, s => s.Value);
+        Assert.Equal(15, main[0x290]);
+        Assert.Equal(31, main[0x291]);
+        Assert.Equal(9, main[0x108]);
+        Assert.Equal(2300, main[0x2b3]);
+        Assert.Equal(3000, second[Poe2Build.Stat(0x7ad)]);
+        Assert.Equal(13, second[InstanceGemsPoe2.ManaCostStat]);
+        Assert.True(InstanceGemsPoe2.ActorSkills(Player, [skill]).Length >
+            InstanceGemsPoe2.ActorSkills(Player, [skill with { DisplayParts = null }]).Length);
+    }
+
+    [Fact]
+    public void Spell_panel_uses_level_damage_and_cast_time_instead_of_weapon_damage()
+    {
+        if (!Poe2Build.Is100) return;
+        var empty = new Dictionary<string, int>();
+        var set = new Poe2Gems.LevelSet(0, empty, new Dictionary<string, (int, int)> { ["fire"] = (20, 40) }, empty);
+        var effect = RollingSlam.Effect with { Types = ["Spell"], CastMs = 500 };
+        var gem = RollingSlam with { Effect = effect, Levels = [new(1, 1, [2], new(0, 0, [], Sets: [set]))] };
+        var skill = InstanceGemsPoe2.Skill(gem, 1, 0, new(Poe2StartingSkills.WeaponStats(10, 20, 600, 10), 0))!;
+        var panel = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
+        Assert.Equal(0, panel[0x290]);
+        Assert.Equal(20, panel[0xf8]);
+        Assert.Equal(40, panel[0x295]);
+        Assert.Equal(200, panel[0x2b6]);
+        Assert.Equal(6000, panel[0x2b3]);
+    }
+
     static readonly byte[] AreaGenerated = Convert.FromHexString("009A003533F5D53A64F181");
     static readonly IReadOnlyList<GrantedSkillPoe2> WarriorSkills = Poe2StartingSkills.For(Poe2Classes.Of(CharacterClass.Warrior));
     const uint Player = InstanceSessionPoe2.DefaultPlayerId;

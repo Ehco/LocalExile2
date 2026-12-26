@@ -622,3 +622,16 @@ Compare successive strikes using each part's contact times and stat set. A slowe
 the clip. The combo reset window uses the action queue interval as an approximation. Missing clips
 still use fallback timing. Ground visuals must not add another damage tick. Offline tests exercise
 server events and damage, and cannot confirm the rendered frame or every client-side effect.
+
+### Armour and skill detail panels
+
+The character sheet sends the physical armour rating separately from total armour.
+The estimated reduction uses the same armour curve as combat, evaluated against the
+same-level DefaultMonsterStats damage. Without a reference hit the estimate is zero.
+Unequipping the last armour source must clear both values. Actual mitigation uses the incoming hit.
+
+For attack and direct spell gems with level sets, the Actor serializer overlays damage,
+rate and average hit values per part. Check both the initial Actor and the skill update after a
+support change. These are pre-mitigation estimates without target conditions, critical rolls or
+multi-hit aggregation. They do not cover every skill, including damage-over-time-only effects.
+Verify the rendered panel separately in an authorized isolated setup.

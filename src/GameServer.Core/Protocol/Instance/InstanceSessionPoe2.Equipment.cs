@@ -396,6 +396,8 @@ public sealed partial class InstanceSessionPoe2
         var sheet = CurrentSheet();
         var stats = new Dictionary<uint, int>();
         foreach (uint key in HandKeys.Concat(DefenceKeys)) stats[key] = 0;
+        if (Poe2Build.Is100 && _player.Stats?.Any(s => s.Key == Poe2Build.Stat(0x5c12)) == true)
+            ArmourDisplay(stats, 0, 0);
         foreach (var (key, value) in sheet.Stats.Concat(Poe2StartingSkills.MainHandStats(ClassRow, MainHand, OffHandWeapon))) stats[key] = value;
         _player = _player with { Stats = [.. (_player.Stats ?? []).Where(s => !stats.ContainsKey(s.Key)), .. stats.Where(s => s.Value != 0).Select(s => (s.Key, s.Value))] };
         // The worn mods' life and mana move the maximums as a passive does (not refilled; wave 42).
