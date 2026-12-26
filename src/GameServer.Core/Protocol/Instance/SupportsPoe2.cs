@@ -158,6 +158,15 @@ public sealed class SkillModifiers
     public double CastSpeedMore { get; set; } = 1;
 
     // Projectiles.
+    internal int ComboCap, ComboDamagePerStack, ComboAreaPerStack;
+    internal int ConserveAmmo, MoveBeforeReuse, CastSpeedPerRecentSpell;
+    internal int BlazingFire, BlazingMs;
+    internal int Stormfire, JoltsPerSecond, LightningTakenPerJolt;
+    internal int GroundDuration, GroundGrowth, GroundGrowthLimit;
+    internal double GroundSeconds(double seconds) => seconds * Math.Max(0, 1 + GroundDuration / 100d);
+    internal double GroundRadius(double after) => 1 + Math.Clamp(GroundGrowth * after, 0, Math.Max(0, GroundGrowthLimit)) / 100d;
+    internal double DetonationTime { get; set; } = 1;
+    internal double FuseSeconds(int ms) => Math.Max(0, ms) * DetonationTime / 1000d;
     public int AdditionalProjectiles { get; set; }
     public int PierceChance { get; set; }
     public int Chains { get; set; }
@@ -589,6 +598,20 @@ public static class SupportsPoe2
         {
             case "base_skill_gain_es_cost_%_of_mana_cost": m.AdditionalShieldCost += value; return;
             case "all_damage_gained_as_cold_instead": m.GainAsCold |= value != 0; return;
+            case "skill_maximum_number_of_combo_stacks": m.ComboCap = Math.Max(m.ComboCap, value); return;
+            case "support_culmination_damage_+%_final_per_combo_stack": m.ComboDamagePerStack += value; return;
+            case "area_of_effect_+%_per_combo_stack": m.ComboAreaPerStack += value; return;
+            case "support_blazing_crits_base_duration_ms": m.BlazingMs = Math.Max(m.BlazingMs, value); return;
+            case "support_blazing_crits_gain_%_fire_damage_with_attacks_on_critical_hit": m.BlazingFire += value; return;
+            case "support_cast_speed_+%_per_num_unique_spells_cast_in_last_8_seconds": m.CastSpeedPerRecentSpell += value; return;
+            case "skill_unusable_until_moved_X_distance": m.MoveBeforeReuse = Math.Max(m.MoveBeforeReuse, value); return;
+            case "ground_effect_duration_+%": m.GroundDuration += value; return;
+            case "support_ground_effect_radius_+%_final_per_second": m.GroundGrowth += value; return;
+            case "support_ground_effect_radius_+%_final_per_second_max": m.GroundGrowthLimit += value; return;
+            case "support_short_fuse_damage_+%_final": m.More.Add(new(value)); return;
+            case "support_fast_forward_detonation_time_+%_final": m.DetonationTime *= Math.Max(0, more); return;
+            case "crossbow_attack_%_chance_to_not_consume_ammo": m.ConserveAmmo += value; return;
+            case "support_ammo_conservation_crossbow_reload_speed_+%_final": m.ReloadSpeed *= Math.Max(0, more); return;
             case "support_double_barrel_number_of_crossbow_bolts_+": m.ExtraBolts += value; return;
             case "support_double_barrel_crossbow_reload_speed_-%_final": m.ReloadSpeed *= 1 - value / 100.0; return;
             case "support_auto_shotgun_reload_speed_+%_final": m.ReloadSpeed *= more; return;
@@ -759,6 +782,12 @@ public static class SupportsPoe2
             case "base_chaos_damage_can_ignite": m.ChaosCanIgnite |= value != 0; return;
             case "chaos_damage_can_freeze": m.ChaosCanFreeze |= value != 0; return;
             case "chaos_damage_can_shock": m.ChaosCanShock |= value != 0; return;
+            case "support_stormfire_targets_shocked_by_this_take_%_of_damage_from_ignite_as_lightning_damage":
+                m.Stormfire += value; return;
+            case "active_skill_electrocute_duration_+%_final":
+                MulAilment(m.AilmentDurationMore, AilmentPoe2.Electrocute, Math.Max(0, more)); return;
+            case "targets_electrocuted_by_you_gain_1_jolt_per_second": m.JoltsPerSecond += value; return;
+            case "jolt_lightning_damage_taken_+%_per_stack": m.LightningTakenPerJolt += value; return;
             case "base_lightning_damage_can_electrocute": m.LightningCanElectrocute |= value != 0; return;
             case "support_hypothermia_hit_damage_freeze_multiplier_+%_final":
                 m.FreezeBuildupMore *= Math.Max(0, more); return;
@@ -829,6 +858,10 @@ public static class SupportsPoe2
             case "chaos_damage_%_dealt_as_armour_break": m.ChaosBreak += value; return;
             // These values go via Stats to SkillChargesPoe2.ConsumedBy, OnMonsterHeavyStunned and
             // Poe2FlaskRules.ChargeGainFactor respectively. Do not multiply the rewards here too.
+            case "charge_skip_consume_chance_%":
+            case "chance_%_to_double_effect_of_removing_charges":
+            case "chance_to_gain_1_more_charge_%":
+            case "chance_to_gain_1_more_random_charge_%":
             case "cannot_consume_power_frenzy_endurance_charges":
             case "surpassing_chance_x%_to_gain_endurance_charge_per_monster_power_on_heavy_stun":
             case "surpassing_chance_%_to_gain_endurance_charge_per_monster_power_on_full_armour_break":

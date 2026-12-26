@@ -144,7 +144,8 @@ public sealed partial class InstanceSessionPoe2
             foreach (var (element, value) in d.Resist)
                 if ((element & elements) != 0) lowered = Math.Min(lowered, value);
         // Wave 98: the rarity's lesser curse effect, and the monster's own and its auras' resistances.
-        return (1 - lowered * MonsterCurseShare(i) / 100.0) * MonsterResistFactor(i, elements);
+        return (1 - lowered * MonsterCurseShare(i) / 100.0) * MonsterResistFactor(i, elements)
+            * (elements == Poe2SkillKinds.Element.Lightning ? JoltFactor(i, now) : 1);
     }
 
     // A monster's attack with its curses' damage applied (Enfeeble), for its hit on the player.

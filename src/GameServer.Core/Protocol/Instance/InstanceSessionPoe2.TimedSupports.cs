@@ -9,7 +9,7 @@ public sealed partial class InstanceSessionPoe2
     {
         public readonly Queue<double> Cadence = new();
         public double LockedUntil, VampiricReady;
-        public double? LastSeal;
+        public double? LastSeal, WalkedAtUse;
     }
 
     private readonly Dictionary<(uint Slot, int Row), SupportClock> _supportClocks = [];
@@ -20,13 +20,31 @@ public sealed partial class InstanceSessionPoe2
         return state;
     }
 
+    private int _blazingFire;
+    private double _blazingUntil;
+    private readonly Dictionary<string, double> _recentSpells = new(StringComparer.Ordinal);
+
+    // Only paid casts enter the window. Two copies of a spell share their effect id.
+    private int RecentSpellCount(double now)
+    {
+        int count = 0;
+        foreach (double last in _recentSpells.Values)
+            if (last > now - 8) count++;
+        return count;
+    }
+
     private bool ReadyForAttack(uint id, SkillModifiers m, double now)
     {
-        return m.CadenceCap <= 0 || GemOf(id) is not { } g || now >= ClockFor(id, g.Gem.Row).LockedUntil;
+        if ((m.CadenceCap <= 0 && m.MoveBeforeReuse <= 0) || GemOf(id) is not { } g) return true;
+        var state = ClockFor(id, g.Gem.Row);
+        if (m.CadenceCap > 0 && now < state.LockedUntil) return false;
+        return m.MoveBeforeReuse <= 0 || state.WalkedAtUse is not double start
+            || (Walk.DistanceAt(now) - start) * UnitsPerCell >= m.MoveBeforeReuse;
     }
 
     private double PrepareStrike(uint id, Poe2Gems.Gem gem, SkillModifiers m, double now)
     {
+        if (m.MoveBeforeReuse > 0) ClockFor(id, gem.Row).WalkedAtUse = Walk.DistanceAt(now);
         StartMovementBonus(m, now);
         if (_forged > 0 && gem.Is("Slam"))
         {

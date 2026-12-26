@@ -1,4 +1,4 @@
-﻿using GameServer.Core.World;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -378,7 +378,7 @@ public sealed partial class InstanceSessionPoe2
         else if (byPlayer) resistance = Poe2CombatRules.Penetrated(resistance, penetration);
         measure?.Emit("resistance", now, _hitBy?.Id, MonsterId(i), new { type = t.ToString(), curse_lowering = lowered,
             curse_share = share, exposure, afterCurse, penetration, effective = resistance, multiplier = Poe2CombatRules.ResistFactor(resistance) });
-        return Poe2CombatRules.ResistFactor(resistance);
+        return Poe2CombatRules.ResistFactor(resistance) * (t == Poe2DamageType.Lightning ? JoltFactor(i, now) : 1);
     }
 
     // ---- Recovery --------------------------------------------------------------------------------------------------

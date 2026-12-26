@@ -43,8 +43,15 @@ public class AttackSkillsPoe2Tests
     // The Warrior at (200, 200) with `weapon` in hand and `gem` in slot 0, among still monsters of `life` life.
     static InstanceSessionPoe2 InWorld(Poe2Items.ItemType? weapon, Poe2Gems.Gem gem, int life, params (int X, int Y)[] monsters)
     {
+        return InWorldWithSupport(weapon, gem, life, null, monsters);
+    }
+
+    static InstanceSessionPoe2 InWorldWithSupport(Poe2Items.ItemType? weapon, Poe2Gems.Gem gem, int life,
+        Poe2Gems.Gem? support, params (int X, int Y)[] monsters)
+    {
         int[] gems = [Poe2Gems.Encode(gem.Row, 1, 0)];
-        var table = new Poe2Gems([gem], []);
+        if (support != null) gems = [.. gems, Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)];
+        var table = new Poe2Gems(support == null ? [gem] : [gem, support], []);
         var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, weapon), weapon is null ? (byte)0 : Poe2StartingSkills.WeaponSetOneSource);
         var player = new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 48, ClassRow: 6,
             Skills: [.. Poe2StartingSkills.For(Warrior), .. InstanceGemsPoe2.Skills(table, gems, hand)]);
@@ -228,6 +235,17 @@ public class AttackSkillsPoe2Tests
             Effect = new Poe2Gems.Effect(5000, "ExplosiveGrenadePlayer", 5000, "explosive_grenade", "Explosive Grenade",
                 Sets: [new Poe2Gems.StatSet("ExplosiveGrenadePlayer", ["base_is_projectile"], new Dictionary<string, int> { ["base_skill_detonation_time"] = 3000 })]),
         };
+        var support = SkillSupportRegressionTests.Support(4826, new()
+            { ["support_fast_forward_detonation_time_+%_final"] = -40 }, ["DetonatesAfterTime"]);
+        var fast = InWorldWithSupport(Bow, grenade, 100, support, (210, 200), (240, 200));
+        fast.Handle(UseAt(GemId, 40, 0), 0);
+        fast.Handle(Release, 0);
+        for (int i = 1; i <= 36; i++) fast.Tick(i / 20d);
+        Assert.Equal(100, fast.MonsterLife(1));
+        for (int i = 37; i <= 60; i++) fast.Tick(i / 20d);
+        Assert.Equal(100, fast.MonsterLife(0));
+        Assert.True(fast.MonsterLife(1) < 100);
+
         // One monster on the way (beyond the 2 m burst, 18.4 cells), one at the aim.
         var session = InWorld(Bow, grenade, 100, (210, 200), (240, 200));
         Assert.Equal(["01C8"], Ids(session.Handle(UseAt(GemId, 40, 0), 0)));

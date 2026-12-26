@@ -354,10 +354,10 @@ public static class InstanceGemsPoe2
         modifiers.SkillLevelAdded == 0 ? level : gem.At(level + modifiers.SkillLevelAdded)?.GemLevel ?? level;
 
     internal static Poe2Gems.Combat? SupportedCombat(Poe2Gems.Gem gem, int level,
-        IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports, out int effectiveLevel, int castSpeed = 0)
+        IEnumerable<(Poe2Gems.Gem Gem, int Level)>? supports, out int effectiveLevel, int castSpeed = 0, int recentSpells = 0)
     {
         var m = SupportsPoe2.Modifiers(gem, supports);
-        m.CastSpeedIncrease += castSpeed;
+        m.CastSpeedIncrease += castSpeed + recentSpells * m.CastSpeedPerRecentSpell;
         effectiveLevel = SupportedLevel(gem, level, m);
         return Supported(gem.At(effectiveLevel)?.Combat, m, attack: !m.SkillTypes.Contains("Spell") || m.SkillTypes.Contains("Attack"));
     }

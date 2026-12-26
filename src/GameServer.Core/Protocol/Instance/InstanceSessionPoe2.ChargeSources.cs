@@ -115,6 +115,22 @@ public sealed partial class InstanceSessionPoe2
         return count > 0 ? ApplyBuff(PlayerId, SkillChargesPoe2.BuffId(type), _charges.Ends(type) - now, now, stacks: count) : [];
     }
 
+    // Profusion modifies only a gain caused by the supported skill. Do not re-enter
+    // this method for the random bonus or for equipment, charm and passive rolls.
+    private IEnumerable<byte[]> SkillChargeGain(ChargeTypePoe2 type, int amount, double now,
+        Dictionary<string, int> skill, Dictionary<string, int>? stats = null)
+    {
+        if (amount <= 0 || CannotGenerate(skill, type) || _playerLife <= 0) yield break;
+        stats ??= PlayerStatBag();
+        if (stats.GetValueOrDefault("cannot_gain_charges") != 0) yield break;
+        if (Roll(skill.GetValueOrDefault("chance_to_gain_1_more_charge_%"))) amount++;
+        foreach (var m in GainChargesWithStats(type, amount, now, stats)) yield return m;
+        if (!Roll(skill.GetValueOrDefault("chance_to_gain_1_more_random_charge_%"))) yield break;
+        var extra = (ChargeTypePoe2)ChargeRandom.Next(3);
+        if (!CannotGenerate(skill, extra))
+            foreach (var m in GainChargesWithStats(extra, 1, now, stats)) yield return m;
+    }
+
     // A monster died (DamageMonster): the flasks' and charms' charges, the charges the kill gives, and the charms that
     // trigger on killing a rare or unique enemy.
     private List<byte[]> KillRewards(int i, double now)
@@ -154,7 +170,7 @@ public sealed partial class InstanceSessionPoe2
         {
             if (CannotGenerate(skill, type)) continue;
             int n = skill.GetValueOrDefault($"skill_grant_X_{Short(type)}_charges_against_{against}");
-            if (n > 0) sent.AddRange(GainChargesWithStats(type, n, now, stats));
+            if (n > 0) sent.AddRange(SkillChargeGain(type, n, now, skill, stats));
         }
         void Chance(string stat, ChargeTypePoe2 type)
         {
@@ -185,9 +201,10 @@ public sealed partial class InstanceSessionPoe2
         int gain = chance / 100 + (Roll(chance % 100) ? 1 : 0);
         if (rarity == MonsterRarity.Unique) gain += skill.GetValueOrDefault("gain_x_endurance_charges_on_heavy_stunning_unique_enemy");
         else if (Roll(skill.GetValueOrDefault("chance_to_gain_endurance_charge_on_heavy_stunning_non_unique_enemy_%"))) gain++;
-        if (rarity is MonsterRarity.Rare or MonsterRarity.Unique && stats.GetValueOrDefault("gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy") != 0)
-            gain++;
-        if (gain > 0) sent.AddRange(GainChargesWithStats(ChargeTypePoe2.Endurance, gain, now, stats));
+        bool passive = rarity is MonsterRarity.Rare or MonsterRarity.Unique
+            && stats.GetValueOrDefault("gain_endurance_charge_on_heavy_stunning_rare_or_unique_enemy") != 0;
+        if (gain > 0) sent.AddRange(SkillChargeGain(ChargeTypePoe2.Endurance, gain + (passive ? 1 : 0), now, skill, stats));
+        else if (passive) sent.AddRange(GainChargesWithStats(ChargeTypePoe2.Endurance, 1, now, stats));
         return sent;
     }
 
@@ -196,7 +213,7 @@ public sealed partial class InstanceSessionPoe2
     {
         var skill = SkillStatBag(_lastHitSkill.GetValueOrDefault(i));
         return !CannotGenerate(skill, ChargeTypePoe2.Power) && Roll(skill.GetValueOrDefault("wing_blast_chance_to_gain_power_charge_on_stun_%"))
-            ? [.. GainChargesWithStats(ChargeTypePoe2.Power, 1, now, null)] : [];
+            ? [.. SkillChargeGain(ChargeTypePoe2.Power, 1, now, skill)] : [];
     }
 
     /// <summary>The i-th monster's armour was fully broken by the player's last hit on it: the endurance charge of Break
@@ -209,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
         int perPower = skill.GetValueOrDefault("surpassing_chance_%_to_gain_endurance_charge_per_monster_power_on_full_armour_break");
         int chance = Math.Max(0, perPower) * Poe2SkillKinds.Power(_monsters[i].Object.Rarity);
         gain += chance / 100 + (Roll(chance % 100) ? 1 : 0);
-        return gain > 0 ? GainChargesWithStats(ChargeTypePoe2.Endurance, gain, now, null) : [];
+        return gain > 0 ? SkillChargeGain(ChargeTypePoe2.Endurance, gain, now, skill) : [];
     }
 
     // Each tick (from FlaskTick): the player's death (every charge lost), a new stun on the player (Stone Charm), and new

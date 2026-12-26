@@ -22,7 +22,7 @@ public partial class SkillSupportRegressionTests
             SkillTypes: types);
     }
 
-    static Poe2Gems.Gem Support(int row, Dictionary<string, int> stats, string[]? allowed = null,
+    internal static Poe2Gems.Gem Support(int row, Dictionary<string, int> stats, string[]? allowed = null,
         string[]? excluded = null, int cost = 100) =>
         new Poe2Gems.Gem("Metadata/Items/Gems/Test" + row, row, "Support", (uint)(500000 + row), 120, 150, 1,
             Poe2Gems.SupportKind, 1, 0, 0, 100, new(50, "Support" + row, (uint)row, null, null),

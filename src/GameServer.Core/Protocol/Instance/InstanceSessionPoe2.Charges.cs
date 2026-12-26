@@ -17,8 +17,8 @@ public sealed partial class InstanceSessionPoe2
     /// <summary>The player's charges of a type at <paramref name="now"/>.</summary>
     public int Charges(ChargeTypePoe2 type, double now) { lock (_lock) return _charges.Count(type, now); }
 
-    /// <summary>How many charges of a type the use being played consumed (0 when it took none): for the behaviours
-    /// whose effect scales with them.</summary>
+    /// <summary>Effective charge count for this use, including saved charges and doubled benefits.
+    /// The actual balance is always read from Charges.</summary>
     internal int ConsumedCharges(ChargeTypePoe2 type) => _consumedCharges[(int)type];
 
     /// <summary>Gives the player <paramref name="amount"/> charges of a type (up to the maximum; the timer is refreshed)
@@ -50,11 +50,22 @@ public sealed partial class InstanceSessionPoe2
         var own = new HashSet<string>(StringComparer.Ordinal);
         foreach (var set in cast.Effect?.Sets ?? []) { own.UnionWith(set.Stats.Keys); own.UnionWith(set.Flags); }
         foreach (var set in cast.Combat?.Sets ?? []) own.UnionWith(set.Stats.Keys);
-        IEnumerable<string> supports = cast.Supports.Count > 0 ? ModifiersOf(cast).Stats.Keys : [];
-        foreach (var (type, most) in SkillChargesPoe2.ConsumedBy(own, supports))
+        // Barrage may lack its per-charge stat on older extracts. Use the same plan so
+        // Inhibitor cannot be bypassed by a second debit in the behaviour.
+        if (cast.Key == "BarragePlayer") own.Add("empower_barrage_number_of_barrage_repeats_per_frenzy_charge");
+        var stats = cast.ResolvedSupports?.Stats;
+        int keep = stats?.GetValueOrDefault("charge_skip_consume_chance_%") ?? 0;
+        int twice = stats?.GetValueOrDefault("chance_%_to_double_effect_of_removing_charges") ?? 0;
+        foreach (var (type, most) in SkillChargesPoe2.ConsumedBy(own, stats?.Keys))
         {
-            sent.AddRange(ConsumeCharges(type, most, now, out int taken));
-            _consumedCharges[(int)type] = taken;
+            int count = Math.Min(most, _charges.Count(type, now));
+            if (count <= 0) continue;
+            int remove = count;
+            if (keep > 0)
+                for (int n = 0; n < count; n++)
+                    if (Roll(keep)) remove--;
+            if (remove > 0) sent.AddRange(ConsumeCharges(type, remove, now, out _));
+            _consumedCharges[(int)type] = Roll(twice) ? count * 2 : count;
         }
         return sent;
     }

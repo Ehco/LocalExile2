@@ -1,4 +1,4 @@
-﻿using GameServer.Core.World;
+using GameServer.Core.World;
 
 namespace GameServer.Core.Protocol.Instance;
 
@@ -66,6 +66,8 @@ public sealed partial class InstanceSessionPoe2
         public required IReadOnlyList<(Poe2DamageType Type, double PerSecond)> Dot;
         public required GroundAilment Ailment;
         public required double Ends;
+        public double Started, Radius;
+        public SkillModifiers? Growth;
         public uint? ObjectId;
     }
 
@@ -82,7 +84,7 @@ public sealed partial class InstanceSessionPoe2
         get
         {
             lock (_lock)
-                return [.. _grounds.Select(g => new GroundEffectInfoPoe2(g.Spec.Type, g.Spec.Centre, g.Spec.RadiusCells, g.Spec.Hostile, g.ObjectId, g.Ends))];
+                return [.. _grounds.Select(g => new GroundEffectInfoPoe2(g.Spec.Type, g.Spec.Centre, g.Radius, g.Spec.Hostile, g.ObjectId, g.Ends))];
         }
     }
 
@@ -98,8 +100,9 @@ public sealed partial class InstanceSessionPoe2
 
     /// <summary>Lays a ground now: the oldest of its key goes past its limit; the object goes out when
     /// <see cref="GroundObjects"/> is on and the table has the art.</summary>
-    internal IEnumerable<byte[]> AddGround(GroundSpecPoe2 spec, double now)
+    internal IEnumerable<byte[]> AddGround(GroundSpecPoe2 spec, double now, SkillModifiers? support = null)
     {
+        if (support is { GroundDuration: not 0 }) spec = spec with { Seconds = support.GroundSeconds(spec.Seconds) };
         if (!GroundEffectsEnabled || spec.RadiusCells <= 0 || spec.Seconds <= 0) return [];
         var sent = new List<byte[]>();
         var same = _grounds.Where(g => g.Spec.Key == spec.Key).ToList();
@@ -112,7 +115,9 @@ public sealed partial class InstanceSessionPoe2
         var (types, ailment) = Poe2GroundEffects.Behaviour(spec.Type, buff?.Stats);
         IReadOnlyList<(Poe2DamageType Type, double PerSecond)> dot = spec.Dot
             ?? [.. types.Where(_ => spec.PerSecond > 0).Select(t => (t, spec.PerSecond / types.Count))];
-        var g = new Ground { Serial = ++_groundSerial, Spec = spec, Dot = dot, Ailment = ailment, Ends = now + spec.Seconds };
+        var g = new Ground { Serial = ++_groundSerial, Spec = spec, Dot = dot, Ailment = ailment,
+            Started = now, Radius = spec.RadiusCells, Ends = now + spec.Seconds,
+            Growth = support is { GroundGrowth: > 0, GroundGrowthLimit: > 0 } ? support : null };
         _grounds.Add(g);
         measure?.Emit("ground_apply", now, spec.Hostile ? null : PlayerId, null, new { g.Serial, spec.Type, spec.Key, spec.Hostile,
             spec.RadiusCells, spec.Seconds, spec.Limit, dot = dot.Select(d => new { type = d.Type.ToString(), d.PerSecond }).ToArray() });
@@ -148,8 +153,11 @@ public sealed partial class InstanceSessionPoe2
         Schedule(now + GroundTickSeconds, GroundTick);
     }
 
-    private static bool Covers(GroundSpecPoe2 g, (double X, double Y) p) =>
-        (p.X - g.Centre.X) * (p.X - g.Centre.X) + (p.Y - g.Centre.Y) * (p.Y - g.Centre.Y) <= g.RadiusCells * g.RadiusCells;
+    private static bool Covers(Ground g, (double X, double Y) p)
+    {
+        var (x, y) = g.Spec.Centre;
+        return (p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y) <= g.Radius * g.Radius;
+    }
 
     private IEnumerable<byte[]> GroundTick(double now)
     {
@@ -157,6 +165,8 @@ public sealed partial class InstanceSessionPoe2
         using var globalTick = measure?.Enter(null);
         double dt = Math.Clamp(now - _groundLastTick, 0, 1);
         _groundLastTick = now;
+        foreach (var g in _grounds)
+            if (g.Growth is { } mods) g.Radius = g.Spec.RadiusCells * mods.GroundRadius(now - g.Started);
         sent.AddRange(GroundOnPlayer(dt, now));
         sent.AddRange(GroundOnMonsters(now));
         _groundTicking = false;
@@ -171,7 +181,7 @@ public sealed partial class InstanceSessionPoe2
         var sent = new List<byte[]>();
         var cell = Walk.Cell(now);
         (double X, double Y) p = (cell.X, cell.Y);
-        var inside = _playerLife > 0 ? _grounds.Where(g => g.Spec.Hostile && Covers(g.Spec, p)).ToList() : [];
+        var inside = _playerLife > 0 ? _grounds.Where(g => g.Spec.Hostile && Covers(g, p)).ToList() : [];
         var buffs = inside.Select(g => GroundBuff(g.Spec.Type)?.Id ?? $"ground:{g.Spec.Type}").ToHashSet();
         foreach (var gone in _groundPlayerBuffs.Where(b => !buffs.Contains(b)).ToList())
         {
@@ -232,7 +242,7 @@ public sealed partial class InstanceSessionPoe2
         foreach (var g in _grounds.Where(g => !g.Spec.Hostile).ToList())
             for (int i = 0; i < _monsters.Count; i++)
             {
-                if (!MonsterAlive(i) || !Covers(g.Spec, MonsterPosition(i, now))) continue;
+                if (!MonsterAlive(i) || !Covers(g, MonsterPosition(i, now))) continue;
                 foreach (var (type, perSecond) in g.Dot)
                     sent.AddRange(SpellAddDot(i, $"ground:{g.Spec.Type}:{type}", type, perSecond, now + GroundTickSeconds, now));
                 var a = SpellAilmentOf(i);
@@ -306,9 +316,9 @@ public sealed partial class InstanceSessionPoe2
         var dot = hook.Damages ? (c.Def.DotPart ?? c.Def.Main)?.Dot.Select(x => (x.Type, x.PerSecond * c.More)).ToList() : [];
         // A held channel (Incinerate) releases every cast: a new ground only where none of its own lies yet.
         string key = $"spell:{c.SkillId}";
-        if (_grounds.Any(g => g.Spec.Key == key && Dist(g.Spec.Centre, centre) < g.Spec.RadiusCells / 2)) return;
+        if (_grounds.Any(g => g.Spec.Key == key && Dist(g.Spec.Centre, centre) < g.Radius / 2)) return;
         var spec = new GroundSpecPoe2(hook.Type, 0, centre, radius, ms / 1000.0, Hostile: false, Dot: dot ?? [], Key: key, Limit: hook.Limit);
-        Schedule(now, t => AddGround(spec, t));
+        Schedule(now, t => AddGround(spec, t, c.Cast.ResolvedSupports));
     }
 
     // ---- The bosses' ground skills ------------------------------------------------------------------------------------

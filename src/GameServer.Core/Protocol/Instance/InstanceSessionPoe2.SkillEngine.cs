@@ -138,7 +138,8 @@ public sealed partial class InstanceSessionPoe2
         if (gem is { } sourceGem && supports.Count > 0)
             supports = SupportsPoe2.Compatible(sourceGem.Gem, supports);
         int effectiveLevel = gem?.Level ?? 1;
-        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, out effectiveLevel, Surging(now) ? 15 : 0) : null;   // K4: compatible supports, speed
+        var combat = gem is { } h ? InstanceGemsPoe2.SupportedCombat(h.Gem, h.Level, supports, out effectiveLevel,
+            Surging(now) ? 15 : 0, supports.Count > 0 && h.Gem.Is("Spell") ? RecentSpellCount(now) : 0) : null;
         var from = origin ?? Walk.Cell(now);
         int? monster = target is uint t ? MonsterIndex(t) : null;
         if (monster is int m) { var c = MonsterCell(m, now); aim = (c.X - from.X, c.Y - from.Y); }
@@ -177,11 +178,26 @@ public sealed partial class InstanceSessionPoe2
                 cast.DamageMore, cast.Seconds, repeat }, skillId, action: true));
         bool channel = key == "WitherPlayer" || Poe2SpellKeys.Channels.Contains(key) || ReferenceEquals(found.Behaviour, GeneralChannel);
         if (!(channel && repeat) && !CooldownReady(cast, now)) return [];
+        if (cast.ResolvedSupports is { MoveBeforeReuse: > 0 } move && !ReadyForAttack(skillId, move, now)) return [];
         if (!(key == "CyclonePlayer" ? SpendSpin(cast, out var spent) : SpendMana(skillId, out spent)))
         {
             if (repeat) _held = null;
             return repeat && key == "CyclonePlayer" ? ReleaseRegistered(now) : [];
         }
+        if (cast.ResolvedSupports is { ComboCap: > 0 } bonus && SpendStrikeBonus(skillId, now) is > 0 and var count)
+        {
+            double radius = bonus.RadiusMultiplier;
+            bonus.AreaIncrease += count * bonus.ComboAreaPerStack;
+            cast = cast with
+            {
+                DamageMore = cast.DamageMore * (1 + count * bonus.ComboDamagePerStack / 100d),
+                AreaMore = radius > 0 ? cast.AreaMore * bonus.RadiusMultiplier / radius : cast.AreaMore,
+            };
+        }
+        if (cast.ResolvedSupports is { MoveBeforeReuse: > 0 } && cast.Gem is { } moving)
+            ClockFor(skillId, moving.Row).WalkedAtUse = Walk.DistanceAt(now);
+        if (!(channel && repeat) && cast.Is("Spell") && cast.Effect is { } spell)
+            _recentSpells[spell.Id] = now;
         CancelAttack(now);
         _approach = null;
         cast = cast with { Start = Math.Max(now, _attackFreeAt) };
@@ -395,7 +411,11 @@ public sealed partial class InstanceSessionPoe2
         bool heavyBefore = (mods is { Fury: > 0 } or { StunningMagic: > 0 } or { ImpactRadius: > 0 } or { ForgeNormal: > 0 }) && MonsterHeavyStunned(monster, now);
         sent.AddRange(DamageMonster(monster, Math.Max(0, damage), now,
             mitigated: typedHit.HasValue, stunScale: mods?.HitStunMore ?? 1, buildOnly: mods?.BuildOnly > 0));
-        if (before > _monsterLife[monster]) CommitImpale(monster, impale, now);
+        if (before > _monsterLife[monster])
+        {
+            CommitImpale(monster, impale, now);
+            if (!projectile && (cast.Is("Strike") || cast.Is("MeleeSingleTarget"))) BuildStrikeBonus(cast.SkillId, now);
+        }
         if (mods is { LivingLimit: > 0 } && before > _monsterLife[monster] && taken.Lightning > 0)
             TriggerLivingBolt(monster, mods.LivingLimit, cast.Level, cast.Is("Attack") ? cast.Weapon : null, now);
         sent.AddRange(HitDebuffs(monster, before, taken, mods, cast.SkillId, now, false, heavyBefore));

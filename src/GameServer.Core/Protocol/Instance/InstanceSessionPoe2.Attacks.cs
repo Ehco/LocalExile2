@@ -124,7 +124,6 @@ public sealed partial class InstanceSessionPoe2
     private bool GroundShot(AttackUse use, Poe2Gems.Gem gem, IReadOnlyList<Poe2Gems.Hit> hits, AttackPoe2 weapon, (int X, int Y) from,
         (int X, int Y) aim, double contact)
     {
-        var effect = gem.Effect;
         bool ground = gem.Is("ProjectileNoCollision") && gem.Is("GroundTargetedProjectile") && !gem.Is("Jumping");
         bool grenade = gem.Is("Grenade") && gem.Is("DetonatesAfterTime");
         if (!ground && !grenade) return false;
@@ -132,8 +131,7 @@ public sealed partial class InstanceSessionPoe2
         double at;
         if (grenade)
         {
-            int fuse = effect.Sets is { Count: > 0 } sets ? sets[0].Stats.GetValueOrDefault("base_skill_detonation_time") : 0;
-            at = contact + fuse / 1000.0;
+            at = contact + use.Modifiers.FuseSeconds(use.Value(0, "base_skill_detonation_time"));
         }
         else at = contact + Distance(from, centre) / ShotSpeed(use);
         AddAreaHits(use, hits, weapon, at, centre, null, contact);
@@ -188,6 +186,7 @@ public sealed partial class InstanceSessionPoe2
             Provoke(m);
         }
         bool ammo = shape == AttackShapePoe2.Ammo;
+        var modifiers = GemModifiers(skillId);
         // A projectile attack aimed at the player's own cell goes where the projectile action's start sends it (StartAim,
         // InstanceSessionPoe2.Spells.cs); a crossbow's ammo shot keeps the earlier rule (its shot effect's flags are not
         // in the gem's sets).
@@ -204,23 +203,23 @@ public sealed partial class InstanceSessionPoe2
             if (_bolts.GetValueOrDefault(skillId) <= 0)
             {
                 // Empty: the use loads (the load's time at the gem's speed), the next use fires.
-                var loader = GemModifiers(skillId);
                 double start = Math.Max(now, _attackFreeAt);
-                double load = Math.Max(1, shot.LoadMs) / (1000.0 * Math.Max(0.01, loader.ReloadSpeed));
+                double load = Math.Max(1, shot.LoadMs) / (1000.0 * Math.Max(0.01, modifiers.ReloadSpeed));
                 _empoweredClips.Remove(skillId);
                 _reloadedAt[skillId] = start + load;
-                _bolts[skillId] = Math.Max(1, shot.Bolts + loader.ExtraBolts);
+                _bolts[skillId] = Math.Max(1, shot.Bolts + modifiers.ExtraBolts);
                 _attackFreeAt = start + load;
                 return true;
             }
-            _bolts[skillId]--;
-            combat = InstanceGemsPoe2.Supported(shot.Combat, SupportsPoe2.Modifiers(g.Gem, g.Supports));
+            if (!Roll(modifiers.ConserveAmmo)) _bolts[skillId]--;
+            combat = InstanceGemsPoe2.Supported(shot.Combat, modifiers);
             shape = AttackShapePoe2.Projectile;
         }
         var raw = _player.Skills?.FirstOrDefault(s => s.Id == skillId)?.UnmodifiedHand;
         if (raw is not null)
             weapon = weapon with { MinimumDamage = (int)raw.Minimum.Total, MaximumDamage = (int)raw.Maximum.Total };
-        var modifiers = GemModifiers(skillId);
+        ApplyStrikeBonus(skillId, modifiers, ref combat, now);
+        if (now < _blazingUntil) GainElement(modifiers, DamageType.Fire, _blazingFire);
         SnapshotInfusions(modifiers, now, false);
         ResolveRage(modifiers, true, now);
         combat = RageSpeed(combat, modifiers, now);
@@ -238,6 +237,7 @@ public sealed partial class InstanceSessionPoe2
         }
         var use = new AttackUse(skillId, g.Gem, combat, weapon, modifiers, ammo)
         {
+            WeaponSet = _weaponSet,
             SourceLevel = (_supports.Count > 0)
                 && GemOf(skillId) is { } source
                 ? InstanceGemsPoe2.SupportedLevel(g.Gem, source.Level, modifiers) : 1,
@@ -499,6 +499,7 @@ public sealed partial class InstanceSessionPoe2
         // Wave 104 (Game_POE2_COMBAT_RULES): accuracy against its evasion (a miss lands nothing) and a crit.
         AttackRoll? roll = CombatRules ? PlayerAttackRoll(i, skill, from, now, damage, use?.Modifiers) : null;
         if (CombatRules && roll is null) yield break;
+        bool critical = roll is not null && LastAttackCritical;
         NoteHitSkill(i, skill);   // wave 95: only a hit that lands earns the kill's and stun's charges
         damage = roll?.Damage ?? damage;
         yield return TrackHit(melee
@@ -529,12 +530,19 @@ public sealed partial class InstanceSessionPoe2
         _stunHitMelee = melee;      // melee hits build up more stun (InstanceSessionPoe2.Stun.cs)
         try { foreach (var m in DamageMonster(i, damage, now, stun, mitigated: roll is not null || supportedResistance, stunScale: use?.Modifiers.HitStunMore ?? 1, buildOnly: use?.Modifiers.BuildOnly > 0)) yield return m; }
         finally { _stunHitMelee = false; }
-        if (before > _monsterLife[i]) CommitImpale(i, impale, now);
-        foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, roll is not null && LastAttackCritical, heavyBefore))
+        if (before > _monsterLife[i])
+        {
+            CommitImpale(i, impale, now);
+            if (critical && use?.Modifiers is { BlazingMs: > 0, BlazingFire: > 0 } blaze)
+                (_blazingFire, _blazingUntil) = (blaze.BlazingFire, now + blaze.BlazingMs / 1000d);
+        }
+        foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, critical, heavyBefore))
             yield return msg;
         if (use is null) yield break;
         if (before > _monsterLife[i])
         {
+            if (melee && use.WeaponSet == _weaponSet && (use.Gem.Is("Strike") || use.Gem.Is("MeleeSingleTarget")))
+                BuildStrikeBonus(use.SkillId, now);
             if (use.Modifiers is { ImpalingBlade: > 0 } or { Crystals: > 0 } or { Eruption: > 0 }) AfterWeaponHit(i, use, now);
             if (melee && use.Modifiers.WavesLeft > 0) IntimidatingWave(i, use, now);
             if (melee) MeleeRage(use.Modifiers, i, now);

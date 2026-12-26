@@ -19,6 +19,7 @@ public sealed partial class InstanceSessionPoe2
     {
         // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
         public int SourceLevel { get; init; }
+        public byte WeaponSet { get; init; }
         public int Empowered { get; init; }
         public int PassiveIncrease { get; init; }
         public InstanceGemsPoe2.RawHand? BaseHand { get; init; }
@@ -249,8 +250,9 @@ public sealed partial class InstanceSessionPoe2
                     sent.AddRange(AttackArea(use, set, point, SetRadius(use, set, rule.AddsRadius), now));
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Delayed:
-                    int ms = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse ? fuse : use.Value(set, "base_skill_effect_duration");
-                    Schedule(now + Math.Max(0, ms) / 1000.0, t => AttackArea(use, set,
+                    double delay = use.Value(set, "base_skill_detonation_time") is > 0 and var fuse
+                        ? use.Modifiers.FuseSeconds(fuse) : Math.Max(0, use.Value(set, "base_skill_effect_duration")) / 1000d;
+                    Schedule(now + delay, t => AttackArea(use, set,
                         struck is int m && _monsterLife[m] > 0 ? MonsterCell(m, t) : point, SetRadius(use, set, rule.AddsRadius), t));
                     break;
                 case AttackFollowUpsPoe2.FollowUp.Shards:
@@ -313,9 +315,10 @@ public sealed partial class InstanceSessionPoe2
         if (use.Has(set, "poison_duration_is_skill_duration")) return PoisonArea(use, set, centre, radius, seconds, now);
         double grows = use.Value(set, "active_skill_ground_effect_radius_+%_final_per_second") / 100.0,
             most = use.Value(set, "active_skill_ground_effect_radius_+%_final_per_second_max") / 100.0;
-        for (double after = PoisonCloudTickSeconds; after <= seconds + 1e-6; after += PoisonCloudTickSeconds)
+        double duration = use.Modifiers.GroundSeconds(seconds);
+        for (double after = PoisonCloudTickSeconds; after <= duration + 1e-6; after += PoisonCloudTickSeconds)
         {
-            double at = radius * (1 + Math.Min(most, grows * after));
+            double at = radius * (1 + Math.Min(most, grows * after)) * use.Modifiers.GroundRadius(after);
             Schedule(now + after, t => PoisonArea(use, set, centre, at, null, t));
         }
         return PoisonArea(use, set, centre, radius, null, now);

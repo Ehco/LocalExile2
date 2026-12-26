@@ -31,7 +31,7 @@ public class AttackSkillsPoe2TestsCrossbow
         public double Now;
         public readonly List<double> Starts = [], Debits = [], Hits = [];
 
-        public Range(bool emergency = false)
+        public Range(bool emergency = false, int conserve = 0)
         {
             var gem = new Poe2Gems.Gem("Metadata/Items/Gems/SkillGemRounds", 700, "Rounds", 700, 700, 700, 1, Poe2Gems.SkillKind, 1, 100, 0, 0,
                 new Poe2Gems.Effect(700, "Rounds", 700, "Rounds", "Rounds"),
@@ -42,8 +42,11 @@ public class AttackSkillsPoe2TestsCrossbow
                 Poe2Gems.SkillKind, 1, 100, 0, 0, new(701, "EmergencyReloadPlayer", 701, "emergency_reload", "Reload",
                     Sets: [new("Reload", [], new Dictionary<string,int> { ["base_osm_duration"] = 6000, ["emergency_reload_damage_+%_final"] = 12 })]),
                 [new(1, 2, [2], new(0, 0, [], 12, CooldownMs: 45000, Uses: 1))], Weapons: [Poe2Items.CrossbowWieldable]);
-            var table = new Poe2Gems(emergency ? [gem, reload] : [gem], []);
+            var support = SkillSupportRegressionTests.Support(4594, new()
+                { ["crossbow_attack_%_chance_to_not_consume_ammo"] = conserve }, ["CrossbowAmmoSkill"]);
+            var table = new Poe2Gems(emergency ? [gem, reload] : [gem, support], []);
             int[] gems = emergency ? [Poe2Gems.Encode(700, 1, 0), Poe2Gems.Encode(701, 1, 1)] : [Poe2Gems.Encode(700, 1, 0)];
+            if (conserve > 0) gems = [.. gems, Poe2Gems.EncodeSupport(support.Row, 1, 0, 0)];
             var hand = new InstanceGemsPoe2.Hand(Poe2StartingSkills.MainHandStats(Warrior, Crossbow), Poe2StartingSkills.WeaponSetOneSource);
             Session = new InstanceSessionPoe2(new PlayerObjectPoe2(GridX: 200, GridY: 200, Life: 58, Mana: 1000, ClassRow: 6,
                     Skills: [.. Poe2StartingSkills.For(Warrior, Crossbow), .. InstanceGemsPoe2.Skills(table, gems, hand)]),
@@ -102,6 +105,18 @@ public class AttackSkillsPoe2TestsCrossbow
             Assert.Equal(at.Length, Hits.Count);
             Assert.All(at.Zip(Hits), s => Assert.InRange(s.Second - s.First, 0.05, 0.7));
         }
+    }
+
+    [Fact]
+    public void Conservation_keeps_the_bolt_but_each_real_shot_pays_and_hits()
+    {
+        var range = new Range(conserve: 100);
+        range.Load();
+        range.Send(1, Use(Rounds, 5), Release);
+        range.Send(2, Use(Rounds, 5), Release);
+        range.Until(3);
+        range.AssertShots(1, 2);
+        Assert.Equal(1, range.Session.LoadedBolts(Rounds));
     }
 
     // While the load is the player's action the client's queue holds the next use (400 ms at most).

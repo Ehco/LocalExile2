@@ -10,15 +10,13 @@ public sealed partial class InstanceSessionPoe2
     private IEnumerable<byte[]> ReadyBarrage(SkillCastPoe2 cast)
     {
         int charges = ConsumedCharges(ChargeTypePoe2.Frenzy);
-        IEnumerable<byte[]> sent = [];
-        if (charges == 0) sent = ConsumeCharges(ChargeTypePoe2.Frenzy, int.MaxValue, cast.Now, out charges);
         _repeats = cast.Stat("empower_barrage_base_number_of_barrage_repeats")
             + charges * cast.Stat("empower_barrage_number_of_barrage_repeats_per_frenzy_charge");
         _repeatPenalty = cast.Stat("empower_barrage_damage_-%_final_with_repeated_projectiles");
         _barrageFactor = cast.Stat("empower_barrage_cooldown_%_of_attack_time");
         _barrageMaxMs = cast.Stat("empowered_barrage_maximum_cooldown_ms");
         _barrageUntil = cast.Now + cast.Stat("base_osm_duration") / 1000d;
-        return sent;
+        return [];
     }
 
     private (int Repeats, double Damage) TakeBarrage(Poe2Gems.Gem gem, double now, double seconds)

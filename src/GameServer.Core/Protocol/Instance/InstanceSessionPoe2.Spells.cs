@@ -184,9 +184,11 @@ public sealed partial class InstanceSessionPoe2
                 return [];
             case SpellKind.Area:
             {
-                int delayMs = def.First.Stat("base_skill_detonation_time") + def.First.Stat("comet_fall_time_ms");
-                if (delayMs <= 0) return SpellHitArea(c, main, at, radius, now);
-                Schedule(now + delayMs / 1000.0, t => SpellHitArea(c, main, at, radius, t));
+                int fuse = def.First.Stat("base_skill_detonation_time");
+                double delay = (c.Cast.ResolvedSupports?.FuseSeconds(fuse) ?? fuse / 1000d)
+                    + def.First.Stat("comet_fall_time_ms") / 1000d;
+                if (delay <= 0) return SpellHitArea(c, main, at, radius, now);
+                Schedule(now + delay, t => SpellHitArea(c, main, at, radius, t));
                 return [];
             }
             case SpellKind.Nova:
@@ -996,6 +998,10 @@ public sealed partial class InstanceSessionPoe2
             }
             // A tick uses its own damage type. Hit penetration and physical armour do not apply.
             double factor = d.Mitigated || d.Type == Poe2DamageType.Physical ? 1 : RulesTaken(d.Monster, d.Type, now, byPlayer: false);
+            // Only the supported shock adds lightning to ignite, with its own resistance.
+            if (d.Key == "ignite" && d.Type == Poe2DamageType.Fire && _spellAilments.TryGetValue(d.Monster, out var a)
+                && a.Stormfire > 0 && now < a.StormfireUntil && now < a.ShockUntil)
+                factor += a.Stormfire / 100d * RulesTaken(d.Monster, Poe2DamageType.Lightning, now, byPlayer: false);
             double start = now - dt;
             double end = Math.Min(now, d.Until);
             double elapsed = Math.Max(0, end - start);
