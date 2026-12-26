@@ -70,6 +70,23 @@ public sealed class RealWorldPoe2TestsPacks(ITestOutputHelper output, LocalBundl
         if (Poe2Build.Is100) Assert.Equal(12, Of(1).ComponentIndex(Preload));
     }
 
+    /// <summary>The client's own "Tile hash" lines at seed 1 (client 1.0.1, 2026-12-26). Ogham Village has the one
+    /// pre-unique room of Act 1: its Count's Decree hung in the air while the server placed the room by another rule.</summary>
+    [LocalWorldTheory]
+    [InlineData("G1_town", 892597717u)]
+    [InlineData("G1_2", 13315637u)]
+    [InlineData("G1_3", 366492431u)]
+    [InlineData("G1_4", 326038131u)]
+    [InlineData("G1_13_2", 285288087u)]
+    public void The_generated_level_is_the_clients(string id, uint tileHash)
+    {
+        var level = bundles.Generate(id, 1);
+        Assert.Equal(tileHash, level.TileHash);
+        if (id != "G1_13_2") return;
+        var glyph = Assert.Single(level.Objects, o => o.Type.EndsWith("/VillageGlyph1", StringComparison.Ordinal));
+        Assert.Equal((1117, 1597), (glyph.X, glyph.Y));
+    }
+
     /// <summary>One area's packs, the same members for both runs. The output is the table of Agents/docs/poe2-1.0.md.</summary>
     [LocalWorldTheory]
     [InlineData("G1_2")]

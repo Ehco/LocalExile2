@@ -8228,7 +8228,7 @@ Grimtangle's master sets it. PoE2 only in the port.
 | G1_10 | `RootHollow_3.dgr`, 6 (one node) | turn: its level changed (3124417920 → 4118416472) | no |
 | G1_11 | `HuntingGroundsS_W.dgr`, 5 (mirrored) | turn | no (3478871457) |
 | G1_12 | `CanopyW_S.dgr`, 3, + `_CanopyW_S.dgr`, `Trees_Subscene.dgr` | turn, turned subgraphs | no (1182573276) |
-| G1_13_2 | `village_EW.dgr`, 5 (mirrored) | turn | no (1479620283) |
+| G1_13_2 | `village_EW.dgr`, 5 (mirrored) | turn | the client's tile hash, 285288087 (1.0.1, 2026-12-26, after the pre-unique room's rule was corrected) |
 
 G1_1, G1_5, G1_13_1, G1_14 and G1_15 are unchanged (orientation 0); the captured G1_town, G1_2 and G1_4 still match.
 
