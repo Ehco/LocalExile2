@@ -25,6 +25,17 @@ public class InstanceGemsPoe2Tests
         if (!Poe2Build.Is100) { Assert.Null(skill.PartStats(1)); return; }
         var main = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
         var second = skill.PartStats(1)!.ToDictionary(s => s.Key, s => s.Value);
+        foreach (int part in new[] { 0, 1 })
+        {
+            var stats = skill.PartStats(part)!;
+            var keys = stats.Select(s => s.Key).ToArray();
+            Assert.Equal(keys.Distinct().Order(), keys);
+            int Read(uint key) => stats[Array.BinarySearch(keys, key)].Value;
+            Assert.Equal(1, Read(Poe2StartingSkills.SkillUsesMainHand));
+            Assert.Equal(1, Read(Poe2Build.Stat(0xb07)));
+            Assert.Equal(1000, Read(Poe2Build.Stat(0x4ffd)));
+            Assert.Equal(part == 0 ? 2300 : 3000, Read(Poe2StartingSkills.HundredTimesDamagePerSecond));
+        }
         Assert.Equal(15, main[0x290]);
         Assert.Equal(31, main[0x291]);
         Assert.Equal(9, main[0x108]);
@@ -48,6 +59,8 @@ public class InstanceGemsPoe2Tests
         var gem = RollingSlam with { Effect = effect, Levels = [new(1, 1, [2], new(0, 0, [], Sets: [set]))] };
         var skill = InstanceGemsPoe2.Skill(gem, 1, 0, new(Poe2StartingSkills.WeaponStats(10, 20, 600, 10), 0))!;
         var panel = skill.PartStats(0)!.ToDictionary(s => s.Key, s => s.Value);
+        Assert.Equal(1, panel[0x1aa]);
+        Assert.Equal(500, panel[Poe2Build.Stat(0x4ffe)]);
         Assert.Equal(0, panel[0x290]);
         Assert.Equal(20, panel[0xf8]);
         Assert.Equal(40, panel[0x295]);

@@ -655,3 +655,11 @@ and the skill's actual weapon requirement. Per-skill set choices are not persist
 Check both a full list and a bind merge. The detail view uses final duration and
 average damage per hit in addition to the per-use average. Check projectile tabs
 against their own stat sets. Conditional and target-specific estimates remain partial.
+
+For expanded skill rows, keep each merged display stat list sorted by key for binary
+lookup. Check CharacterPanelStats separately from the skill list. AttackTime and
+CastTime read attack_duration_ms and spell_cast_duration_ms. Spell damage and cast
+rate require casting_spell. NumProjectiles reads the volley total. In an isolated
+client, check Falling Thunder's melee and projectile tabs and Spark's cast time,
+damage and projectile count after changing supports. The offline checks cover the
+row inputs only. The table's visibility still needs confirmation in game.

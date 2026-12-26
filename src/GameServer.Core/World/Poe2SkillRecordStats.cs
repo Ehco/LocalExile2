@@ -212,6 +212,9 @@ public static class Poe2SkillRecordStats
         var view = Poe2ProjectileCount.RecordView(Poe2ProjectileCount.Stats(stats, flags, types, extra), innateMinimum: false);
         var keys = Poe2SkillStatKeys.ByName;
         var list = new List<(uint Key, int Value)>();
+        // CharacterPanelStats NumProjectiles looks up the total separately from the firing inputs.
+        if (Protocol.Poe2Build.Is100 && Poe2ProjectileCount.Volley(view, Poe2ProjectileCount.KindOf(types)) is > 0 and var count)
+            list.Add((Protocol.Poe2Build.Stat(0x2ed), count));
         foreach (string name in PlayerRecordStatNames)
             if (view(name) is not 0 and var v && keys.TryGetValue(name, out uint key)) list.Add((key, v));
         return list;

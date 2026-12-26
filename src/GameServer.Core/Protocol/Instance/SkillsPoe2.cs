@@ -32,7 +32,10 @@ public sealed record GrantedSkillPoe2(uint Id, uint EffectsPerLevelRow, uint Sta
         if (DisplayParts is null || part >= DisplayParts.Count || DisplayParts[part].Count == 0)
             return part == 0 ? RecordStats : null;
         var values = DisplayParts[part];
-        return [.. (RecordStats ?? []).Where(s => !values.ContainsKey(s.Key)), .. values.Select(s => (s.Key, s.Value))];
+        // The expanded panel looks up each stat by binary search. Sort after merging
+        // overrides so that a late DPS or damage key is reachable on every tab.
+        return (RecordStats ?? []).Where(s => !values.ContainsKey(s.Key))
+            .Concat(values.Select(s => (s.Key, s.Value))).OrderBy(s => s.Key).ToArray();
     }
 
     /// <summary>The record's stats list: <see cref="Stats"/>, then each <see cref="SkillStats"/> entry whose key is not in
