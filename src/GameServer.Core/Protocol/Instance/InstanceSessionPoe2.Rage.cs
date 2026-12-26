@@ -53,7 +53,7 @@ public sealed partial class InstanceSessionPoe2
 
     private void MeleeRage(SkillModifiers mods, int i, double now)
     {
-        int gain = mods.RageOnMelee;
+        int gain = mods.RageOnMelee + RagePool.Maximum * mods.RageGainPercent / 100;
         if (mods.RageOnBleeding > 0 && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now))
             gain += mods.RageOnBleeding;
         _rage.Hit(gain, now);
@@ -76,8 +76,10 @@ public sealed partial class InstanceSessionPoe2
 
     private Poe2Gems.Combat? RageSpeed(Poe2Gems.Combat? combat, SkillModifiers mods, double now)
     {
-        if (combat is null || mods.RageSpeed <= 0 || _rage.At(now) == RagePool.Maximum) return combat;
+        int rage = _rage.At(now);
+        int bonus = (rage == RagePool.Maximum ? 0 : mods.RageSpeed) + rage / 5 * mods.RageSpeedPerFive;
+        if (combat is null || bonus <= 0) return combat;
         double speed = Math.Max(1, 100 + mods.AttackSpeedIncrease);
-        return combat with { ActionTimeMultiplier = combat.ActionTimeMultiplier * speed / (speed + mods.RageSpeed) };
+        return combat with { ActionTimeMultiplier = combat.ActionTimeMultiplier * speed / (speed + bonus) };
     }
 }

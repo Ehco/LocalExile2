@@ -684,6 +684,7 @@ public sealed partial class InstanceSessionPoe2
             maximum = attack.MaximumDamage, attack.EffectsPerLevelRow }, attack.SkillId));
         LastDefence = CombatRules ? AvoidHit(monster, now) : DefenceOutcome.Hit;
         measure?.Emit("defence_outcome", now, actor, PlayerId, new { outcome = LastDefence.ToString() });
+        if (LastDefence == DefenceOutcome.Blocked) NoteBlock(now);
         if (LastDefence != DefenceOutcome.Hit) yield break;
         if (monster >= 0 && attack.Projectile is null && Guarding(now, out uint guard))
         {

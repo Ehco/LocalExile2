@@ -901,6 +901,9 @@ public sealed partial class InstanceSessionPoe2
             elements_used_by_adjust_hit = (mitigated ? Poe2SkillKinds.Element.None : _hitSourceSet ? _hitElements : _playerHitElements).ToString() });
         if (!_sharing && _linkedUntil > now && _linked.Contains(i) && before > _monsterLife[i])
             QueueSharedDamage(i, before - _monsterLife[i], now);
+        bool repeatKill = before > 0 && _monsterLife[i] == 0 && !overTime && hitMods is { RepeatKill: > 0 }
+            && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now)
+            && Roll(hitMods.RepeatKill);
         if (_monsterLife[i] == 0 && overkill < damage)
         {
             _brokenArmour.Remove(i);
@@ -908,6 +911,7 @@ public sealed partial class InstanceSessionPoe2
             _witheredUntil.Remove(i);
             if (hitMods?.FrozenVortex == true && IsMonsterFrozen(i, now))
                 MakeFrozenVortex(i, overkill, now);
+            CorpseBurst(i, now);
             _dazed.Remove(i);
             _parried.Remove(i);
             _easyTargets.Remove(i);
@@ -925,7 +929,7 @@ public sealed partial class InstanceSessionPoe2
         if (!overTime && stunScale > 0)
             foreach (var m in StunMonster(i, damage - loss, stun, now, stunScale, buildOnly)) yield return m;
         if (_monsterLife[i] == 0)
-            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
+            foreach (var m in GainExperience(i).Concat(DropLoot(i, now)).Concat(KillRewards(i, now, repeatKill)).Concat(MapObjectiveKill(i))) yield return m;   // wave 95, 105
         foreach (var m in BossAfterDamage(i, now)) yield return m;
         foreach (var m in KitAfterDamage(i, now)) yield return m;   // wave 96: on-death skills
     }

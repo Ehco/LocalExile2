@@ -85,8 +85,10 @@ public sealed partial class InstanceSessionPoe2
         var raw = _playerHitKind.Split(damage);
         // Wave 104 (Game_POE2_COMBAT_RULES): armour on the physical part, the resistances (a charm's among them) on the
         // others; without the rules only an active resistance charm and a monster's curse.
+        bool seraph = CombatRules && _persistentBonuses.Seraph > 0 && raw.Any(p => p.Type != Poe2DamageType.Physical)
+            && Rolled(_persistentBonuses.Seraph / 100d);
         var parts = raw
-            .Select(p => (p.Type, Amount: CombatRules ? MitigatePart(p.Type, p.Amount, now)
+            .Select(p => (p.Type, Amount: CombatRules ? MitigatePart(p.Type, p.Amount, now, seraph)
                 : (int)Math.Round(p.Amount * (1 - (CharmResistance(p.Type, now) + CurseResistance(p.Type, now)) / 100.0), MidpointRounding.AwayFromZero)))
             .Where(p => p.Amount > 0).ToList();
         (_playerHitParts, _playerHitRaw) = (parts, raw);
@@ -116,7 +118,10 @@ public sealed partial class InstanceSessionPoe2
                 * (1 + hit.Stat("active_skill_chill_effect_+%_final") / 100.0) * (1 + hit.Stat("stormweaver_chill_effect_+%_final") / 100.0);
             effect = Math.Min(Poe2AilmentConstants.ChillMaxEffect, effect);
             if (effect >= MinimumChillPercent)
+            {
+                _playerChillUntil = now + Poe2AilmentConstants.ChillSecondsPlayer;
                 sent.AddRange(ApplyBuff(PlayerId, "chilled", Poe2AilmentConstants.ChillSecondsPlayer, now, values: [-(int)Math.Round(effect)]));
+            }
         }
         if (cold > 0 && !PlayerFrozen(now) && !hit.Has("never_freeze") && !hit.Has("never_freeze_or_chill")
             && !PlayerAilmentImmune(PlayerAilmentPoe2.Freeze, now))
@@ -221,7 +226,7 @@ public sealed partial class InstanceSessionPoe2
                 _playerFreezeBar.Value = 0;
                 sent.AddRange(RemoveBuff(PlayerId, "frozen"));
                 break;
-            case PlayerAilmentPoe2.Chill: sent.AddRange(RemoveBuff(PlayerId, "chilled")); break;
+            case PlayerAilmentPoe2.Chill: _playerChillUntil = now; sent.AddRange(RemoveBuff(PlayerId, "chilled")); break;
             case PlayerAilmentPoe2.Shock:
                 _playerShockUntil = Math.Min(_playerShockUntil, now);
                 sent.AddRange(RemoveBuff(PlayerId, "shocked"));
@@ -269,6 +274,27 @@ public sealed partial class InstanceSessionPoe2
     {
         _playerDots.Clear();
         _playerFreezeBar.Value = 0;
-        _playerFrozenUntil = _playerShockUntil = double.NegativeInfinity;
+        _playerChillUntil = _playerFrozenUntil = _playerShockUntil = double.NegativeInfinity;
+    }
+
+    private double _playerChillUntil;
+
+    private bool MatchingAilment(PlayerAilmentPoe2 ailment, double now) => ailment switch
+    {
+        PlayerAilmentPoe2.Shock => now < _playerShockUntil,
+        PlayerAilmentPoe2.Freeze => now < _playerFrozenUntil,
+        PlayerAilmentPoe2.Chill => now < _playerChillUntil,
+        PlayerAilmentPoe2.Bleed => _playerDots.Any(d => d.Kind == "bleeding" && now < d.Until),
+        PlayerAilmentPoe2.Poison => _playerDots.Any(d => d.Kind == "poison" && now < d.Until),
+        PlayerAilmentPoe2.Ignite => _playerDots.Any(d => d.Kind == "ignite" && now < d.Until),
+        _ => false,
+    };
+
+    private double MatchingEffect(SkillModifiers m, PlayerAilmentPoe2 ailment, double now) =>
+        m.CommiserateMore != 0 && MatchingAilment(ailment, now) ? 1 + m.CommiserateMore / 100d : 1;
+
+    private void Transfer(SkillModifiers m, PlayerAilmentPoe2 ailment, double now, List<byte[]> sent)
+    {
+        if (m.TransferAilment && MatchingAilment(ailment, now)) CleansePlayerAilment(ailment, now, sent);
     }
 }

@@ -88,25 +88,25 @@ public sealed partial class InstanceSessionPoe2
         int after = _monsterLife[i], dealt = Math.Max(0, before - after);
         if (m.ArmourImplosion && dealt > 0 && FullyBroken(i, now)) ArmourBurst(i, m, true, now);
         if (m.BlindFullLife && before >= full && dealt > 0) Blind(i, m, now);
-        bool culled = after > 0 && m.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), after / (double)full);
+        bool culled = after > 0 && m.Culls((int)(_monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity), after / (double)full, now < _cullUntil ? _cullBonus : 0);
         if (culled)
         {
             bool charged = MonsterShockFactor(i, now) > 1 || MonsterElectrocuted(i, now);
-            foreach (var msg in DamageMonster(i, after, now, mitigated: mitigated, kill: true)) yield return msg;
+            foreach (var msg in DamageMonster(i, after, now, mitigated: mitigated, kill: true, hitMods: m)) yield return msg;
             culled = _monsterLife[i] == 0;
+            if (culled && m.CullBonus > 0) (_cullUntil, _cullBonus) = (now + 20, m.CullBonus);
             if (culled && charged)
                 foreach (var msg in GrantInfusion("support_thrill_of_the_kill_buff", m.Thrill, m.ThrillMs, now, m.ThrillShock))
                     yield return msg;
         }
-        // Effect 1347 identifies the trigger and radius, but 1.0.1 lacks a damage
-        // value. Keep the missing stat visible and capture eligible kills for review.
-        if (measure != null && before > 0 && _monsterLife[i] == 0 && Pinned(i, now)
-            && m.Stats.GetValueOrDefault("trigger_bone_shrapnel_explosion_on_killing_pinned_enemy") > 0)
+        if (m.BoneShrapnel && before > 0 && _monsterLife[i] == 0 && Pinned(i, now))
         {
             var point = MonsterCell(i, now);
-            int eligible = NearbyAilmentTargets(i, 20, now).Count(k => ShotLineClear(point, MonsterCell(k, now)));
-            measure.Emit("bone_shrapnel_unresolved", now, PlayerId, MonsterId(i),
-                new { effect = 1347, life = full, radius = 20, eligible, reason = "missing_base_damage" });
+            int damage = WholeHit(full * .25);
+            Schedule(now, t => SecondaryArea(point, 20, damage, DamageType.Physical, t));
+            measure?.Emit("bone_shrapnel", now, PlayerId, MonsterId(i),
+                new { effect = 1347, life = full, damage, radius = 20,
+                    eligible = NearbyAilmentTargets(i, 20, now).Count(k => ShotLineClear(point, MonsterCell(k, now))) });
         }
         if (m.FrozenSpite && before > 0 && _monsterLife[i] == 0 && IsMonsterFrozen(i, now))
             FrozenFragments(i, now);

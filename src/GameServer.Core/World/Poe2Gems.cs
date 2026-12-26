@@ -113,6 +113,7 @@ public sealed class Poe2Gems
     {
         /// <summary>Whether the gem's skill has the ActiveSkillTypes Id (gems.json "skillTypes"; false without them).</summary>
         public bool Is(string skillType) => SkillTypes?.Contains(skillType) == true;
+        internal IReadOnlyDictionary<string, int>? RecordKeys { get; init; }
 
         /// <summary>A support gem's supports.json entry (its type expressions and level stats, wave 46 follow-up); null without it.</summary>
         public Poe2Supports.Support? SupportData { get; init; }
@@ -280,6 +281,7 @@ public sealed class Poe2Gems
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var gems = new List<Gem>();
         var tagsOf = new Dictionary<int, IReadOnlyList<int>>();
+        var recordKeys = IntMap(doc.RootElement, "supportRecordKeys");
         foreach (var e in doc.RootElement.GetProperty("skills").EnumerateArray())
         {
             var fx = e.GetProperty("effect");
@@ -309,6 +311,7 @@ public sealed class Poe2Gems
                 e.TryGetProperty("weapons", out var weapons) && weapons.ValueKind == JsonValueKind.Array
                     ? weapons.EnumerateArray().Select(w => w.GetInt32()).ToList() : null)
             {
+                RecordKeys = recordKeys.Count > 0 ? recordKeys : null,
                 RequiredLevels = e.TryGetProperty("requiredLevels", out var required) && required.ValueKind == JsonValueKind.Array
                     ? [.. required.EnumerateArray().Select(r => (r[0].GetInt32(), r[1].GetInt32())).OrderBy(r => r.Item1)] : [],
             });

@@ -355,7 +355,7 @@ public sealed partial class InstanceSessionPoe2
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
             {
-                if (!MonsterAlive(i) || struck.Contains(i)) continue;
+                if (!MonsterAlive(i) || struck.Contains(i) || AvoidProjectile(i, c.Cast.From, c.Cast.ResolvedSupports, t)) continue;
                 var m = MonsterPosition(i, t);
                 if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) hit = i;
             }
@@ -519,7 +519,7 @@ public sealed partial class InstanceSessionPoe2
             }
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
-                if (MonsterAlive(i) && !struck.Contains(i) && ProjectileTouches(i, cell, radius, t)) hit = i;
+                if (MonsterAlive(i) && !struck.Contains(i) && !AvoidProjectile(i, c.Cast.From, c.Cast.ResolvedSupports, t) && ProjectileTouches(i, cell, radius, t)) hit = i;
             if (hit is int monster)
             {
                 struck.Add(monster);
@@ -612,7 +612,7 @@ public sealed partial class InstanceSessionPoe2
             int? hit = null;
             for (int i = 0; i < _monsters.Count && hit is null; i++)
             {
-                if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window)) continue;
+                if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window) || AvoidProjectile(i, c.Cast.From, c.Cast.ResolvedSupports, at)) continue;
                 var m = MonsterPosition(i, at);
                 if ((m.X - bx) * (m.X - bx) + (m.Y - by) * (m.Y - by) <= ProjectileWidth * ProjectileWidth) hit = i;
             }
@@ -654,7 +654,7 @@ public sealed partial class InstanceSessionPoe2
                 int? hit = null;
                 for (int i = 0; i < _monsters.Count && hit is null; i++)
                 {
-                    if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window)) continue;
+                    if (!MonsterAlive(i) || (struck.TryGetValue(i, out long w) && w == window) || AvoidProjectile(i, c.Cast.From, c.Cast.ResolvedSupports, at)) continue;
                     if (ProjectileTouches(i, cell, radius, at)) hit = i;
                 }
                 if (hit is int monster)
@@ -697,13 +697,16 @@ public sealed partial class InstanceSessionPoe2
             ?? SpellNearest(from, Poe2Spells.DefaultRange, [], now);
         if (first is not int current) return [];
         var sent = new List<byte[]>();
+        chains = ChainCount(chains, c.Cast.ResolvedSupports);
         var struck = new HashSet<int> { current };
         double reach = c.Def.First.Stat("arc_chain_distance") is int d and > 0 ? d * CellsPerRadiusUnit : DefaultChainCells;
         (double X, double Y) origin = (from.X, from.Y);
         for (int k = 0; ; k++)
         {
+            bool storm = k == 0 && ShockChain(current, c.Cast.ResolvedSupports, now);
+            if (part.Hit.Any(h => h.Type == Poe2DamageType.Lightning)) LightningBurst(current, now);
             sent.AddRange(SpellHit(c, part, current, origin, now));
-            if (k >= chains) break;
+            if (!storm && k >= chains) break;
             var at = MonsterCell(current, now);
             if (SpellNearest(at, reach, struck, now) is not int next) break;
             origin = (at.X, at.Y);

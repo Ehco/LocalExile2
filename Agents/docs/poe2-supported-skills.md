@@ -31,13 +31,26 @@ Hit modifiers use the damage components of the attack or spell. Penetration appl
 - Knockback advances over walkable cells and checks obstacles. It stops against pin and skips bosses. The default five-unit distance, interpolation and instantaneous relocation are server approximations. Barbs needs an actual thorns retaliation. Volatility uses a refreshed fuse and a timed bonus after the self-hit.
 - Active Spirit reservations govern thorns, Mysticism, minion damage while missing mana and shorter incoming ailments. A deactivated slot contributes nothing to later hits. Triggered, minion and bespoke skill paths may lack individual events even where socket stats are mapped.
 
+## Paid effects, attached pulses and persistent supports
+
+- Garukhan's Resolve checks the combo minimum before charging for an attack. Strike hits build the receiving skill's counter, including an extra stack on a successful Practiced Combo roll. The counter expires after six seconds and is consumed on use. When integrating a general finisher implementation, keep one counter per skill.
+
+- Mana Burst tests full mana before payment and requires an actual mana debit. Mana Flare uses the critical hit position. Both spend one quarter of current mana for the fire pulse. Blood Nova uses current life on an attack hit. Its blood ground is still missing.
+- Bone Shrapnel checks the pin at death, including culls, and models a physical burst based on 25% of maximum life. Eonyr's Thunder belongs to the electrocution that applied it. Secondary damage goes through mitigation and cannot recursively proc the same support.
+- Static Shocks has its own attack and spell ranges and replaces the old pulse schedule on refresh. A Shocking Rift requires enough nearby shocked or electrocuted targets outside existing rifts. Only shock is consumed. The five pulses ramp in damage. The pull uses an estimated distance on the walk grid. Flame Pillar consumes remaining ignite damage and schedules a delayed area hit at the last position.
+- Ancestral strikes reuse paid hit data twice at estimated intervals. The block condition uses a four-second window. Tear repeats existing persistent life recovery, flask, charge and charm handlers. Its standalone test checks charges without requiring the separate on-kill mana changes. Experience, drops and quest events still run once. Commiserate checks matching player ailments before removing them. Shatter Fang currently benefits the player only.
+- Persistent supports use funded bonuses. Entering presence starts a timed intimidation. Staying inside never refreshes it. Atmospheric Mana only waives a spell cost when mana is insufficient in the low-mana window. Seraph's Heart rolls once per incoming hit under combat rules.
+- Presentation is tracked separately. Pin art, terrain attachments, overload range and movement penalties go into the granted skill record using one-based keys from the selected build. Movement penalties are combined multiplicatively. Client rendering, movement prediction and walking latency are unverified. The generic spell chain and native attack projectile paths do not cover every bespoke skill behaviour.
+- Other approximations include the shared flare cooldown, projectile speed as a separate damage multiplier, trigger targeting, the 20-second culling window, and a single-player simulation. Consult the [Bone Shrapnel description](https://poe2dat.com/en/gems/bone-shrapnel), [Eonyr's Thunder change history](https://poecaddy.com/patch-notes/changes/skill/eonyrs-thunder), [Sevira's Devotion](https://poe2db.tw/us/Seviras_Devotion) and [Primed for Electrocution](https://poe2db.tw/us/Primed_for_Electrocution) alongside the build's own descriptions.
+
 ## Local data
 
 - Regenerate the local gem table to populate the optional per-level, per-set `spellCrit` field from `SpellCritChance` in hundredths of a percent. Older tables load with zero for missing bases. The simulator never substitutes an attack chance for a missing spell chance.
 
 Run the existing private [data generation steps](poe2-1.0.md#generate-a-private-trial-dataset) for the selected build. Refresh the gems file with `python -B scripts/re/poe2/gems.py` in the private staging checkout. Keep generated files outside Git.
 
-- The optional `triggerDamage` section maps a child effect ID and gem level to attack basis points or a resolved spell damage range. Regenerate it for Dismember, Concussive Runes and the physical Bone Spire spell. Missing levels produce no child hit. The primary skill still uses its original data.
+- The optional `triggerDamage` section maps a child effect ID and gem level to attack basis points or a resolved spell damage range. Regenerate it for Dismember, Concussive Runes, Bone Spire, Static Shocks, Shocking Rift and Lightning Burst. Missing levels produce no child hit. The primary skill still uses its original data.
+- The optional `supportRecordKeys` map comes from the same build as the skills. Old tables remain readable. Missing keys leave diagnostics visible and emit no extra field.
 - Shockwave Totem, Siege Ballista, Artillery Ballista and Dark Effigy read the child combat record under `totem` at the corresponding level. Placement also needs a matching monster variety and level. Older files without these entries cannot supply those attacks.
 - Saves and the installed game require no migration for this change.
 
@@ -45,4 +58,4 @@ Run the existing private [data generation steps](poe2-1.0.md#generate-a-private-
 
 Run `dotnet test tests/GameServer.Core.Tests -c Release --filter FullyQualifiedName~SkillSupportRegressionTests` for synthetic encounters. Repeat under both profiles and run the [full offline checks](../GettingStarted.md#offline-checks). The data tests in `scripts/re/poe2/test_gems.py` cover missing and reordered child stats.
 
-The simulator uses a shared visited set for ignites and samples contact periodically. Chain targets resolve in one scheduled action. Projectile travel, visual effects, controller input, monster behaviour and client timing still require live comparison. Bone Shrapnel records a pin and kill condition without assigning an unverified base damage value. A parsed field alone does not establish gameplay parity.
+The simulator uses a shared visited set for ignites and samples contact periodically. Chain targets resolve in one scheduled action. Projectile travel, visual effects, controller input, monster behaviour and client timing still require live comparison. A parsed field alone does not establish gameplay parity.

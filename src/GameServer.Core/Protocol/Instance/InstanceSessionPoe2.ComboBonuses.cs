@@ -5,7 +5,7 @@ namespace GameServer.Core.Protocol.Instance;
 public sealed partial class InstanceSessionPoe2
 {
     // Culmination and Vruun's Inevitability can be used at zero stacks.
-    // Track the receiving skill, independently of finishers that require a minimum.
+    // Garukhan's Resolve needs a minimum on the receiving skill before payment.
     private sealed class StrikeBonus(int cap)
     {
         public readonly int Cap = cap;
@@ -20,17 +20,19 @@ public sealed partial class InstanceSessionPoe2
         uint id = InstanceGemsPoe2.FirstGemSkillId + slot;
         _strikeBonuses.Remove(id);
         var mods = GemModifiers(id);
-        if (mods.ComboCap > 0 && (mods.ComboDamagePerStack != 0 || mods.ComboAreaPerStack != 0))
+        if (mods.ComboCap > 0 && (mods.BifurcateRequired > 0 || mods.ComboDamagePerStack != 0 || mods.ComboAreaPerStack != 0))
             _strikeBonuses[id] = new(mods.ComboCap);
     }
 
-    private void BuildStrikeBonus(uint source, double now)
+    private void BuildStrikeBonus(uint source, double now, int additional)
     {
+        if (_strikeBonuses.Count == 0) return;
+        int gained = additional > 0 && Roll(additional) ? 2 : 1;
         foreach (var (id, bonus) in _strikeBonuses)
         {
             if (source == id || AttackRefused(id)) continue;
             if (now >= bonus.Expires) bonus.Count = 0;
-            bonus.Count = Math.Min(bonus.Count + 1, bonus.Cap);
+            bonus.Count = Math.Min(bonus.Count + gained, bonus.Cap);
             bonus.Expires = now + 6;
         }
     }

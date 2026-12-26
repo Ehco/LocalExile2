@@ -151,7 +151,7 @@ public sealed partial class InstanceSessionPoe2
     // A monster's attack with its curses' damage applied (Enfeeble), for its hit on the player.
     private Poe2Monsters.Attack Weakened(int i, Poe2Monsters.Attack attack, double now)
     {
-        double more = MonsterDamageMore(i, now) * (_intimidate.GetValueOrDefault(i) > now ? .9 : 1);
+        double more = MonsterDamageMore(i, now) * (Intimidated(i, now) ? .9 : 1);
         if (more == 1) return attack;
         int min = Math.Max(1, (int)Math.Round(attack.MinimumDamage * more, MidpointRounding.AwayFromZero));
         return attack with { MinimumDamage = min, MaximumDamage = Math.Max(min, (int)Math.Round(attack.MaximumDamage * more, MidpointRounding.AwayFromZero)) };

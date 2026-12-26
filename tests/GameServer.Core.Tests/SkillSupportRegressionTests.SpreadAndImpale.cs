@@ -179,7 +179,7 @@ public partial class SkillSupportRegressionTests
     [InlineData(true, 1.1, true)]
     [InlineData(true, 5.1, false)]
     [InlineData(false, 1.1, false)]
-    public void Bone_shrapnel_trace_requires_a_pinned_kill_and_never_invents_base_damage(bool pin, double delay, bool expected)
+    public void Bone_shrapnel_trace_requires_a_pinned_kill_and_reports_quarter_life(bool pin, double delay, bool expected)
     {
         const string key = "trigger_bone_shrapnel_explosion_on_killing_pinned_enemy";
         var s = Strike(0, new() { ["support_pin_physical_damage_can_pin"] = pin ? 1 : 0 },
@@ -194,17 +194,18 @@ public partial class SkillSupportRegressionTests
                 Assert.Equal(pin, s.Pinned(0, 1));
                 Swing(s, delay, slot: 1);
                 Assert.Equal(0, s.MonsterLife(0));
-                Assert.Equal(10000, s.MonsterLife(1));
-                Assert.Contains(key, s.GemModifiers(Id + 1).Unapplied);
+                Assert.Equal(expected ? 9960 : 10000, s.MonsterLife(1));
+                Assert.DoesNotContain(key, s.GemModifiers(Id + 1).Unapplied);
             }
             var events = File.ReadLines(Assert.Single(dir.GetFiles()).FullName)
                 .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
-                .Where(r => r.GetProperty("kind").GetString() == "bone_shrapnel_unresolved").ToList();
+                .Where(r => r.GetProperty("kind").GetString() == "bone_shrapnel").ToList();
             Assert.Equal(expected ? 1 : 0, events.Count);
             if (expected)
             {
                 var data = events[0].GetProperty("data");
                 Assert.Equal(160, data.GetProperty("life").GetInt32());
+                Assert.Equal(40, data.GetProperty("damage").GetInt32());
                 Assert.Equal(1, data.GetProperty("eligible").GetInt32());
             }
         }

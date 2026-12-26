@@ -86,9 +86,13 @@ public sealed partial class InstanceSessionPoe2
     {
         int life = 0, mana = 0, accuracy = 0, flasks = 0, onKill = 0, mystic = 0, linger = 0, dire = 0, puppet = 0;
         int thorns = 0, mysticEffect = 0, minion = 0, freeze = 0, ignite = 0, shock = 0;
+        int seraph = 0, declaration = 0, atmosphere = 0;
         foreach (var active in _activePersistent.Values)
         {
             var b = active.Bonuses;
+            seraph += b.Seraph;
+            declaration = Math.Max(declaration, b.DeclarationMs);
+            atmosphere = Math.Max(atmosphere, b.AtmosphereMs);
             thorns += b.Thorns;
             mysticEffect += b.MysticEffect;
             minion += b.MinionWhileMissing;
@@ -106,7 +110,9 @@ public sealed partial class InstanceSessionPoe2
             puppet += b.Puppeteer;
         }
         _persistentBonuses = new(life, mana, accuracy, flasks, onKill, mystic, linger, dire, puppet,
-            thorns, mysticEffect, minion, freeze, ignite, shock);
+            thorns, mysticEffect, minion, freeze, ignite, shock, seraph, declaration, atmosphere);
+        if (declaration == 0) _presence.Clear();
+        if (atmosphere == 0) _atmosphereUntil = 0;
         if (mystic == 0) _mysticUntil = 0;
     }
 
@@ -289,7 +295,7 @@ public sealed partial class InstanceSessionPoe2
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
         double more = mitigated ? 1 : MonsterTakenMore(i, elements, now);
         if (!_hitSourceSet && _empoweredUse) more *= _empowerMore;
-        if (_intimidate.GetValueOrDefault(i) > now) more *= 1.1;
+        if (Intimidated(i, now)) more *= 1.1;
         if (_wolfMark.Target == i && _wolfMark.Until > now)
             more *= 1 + .03 * Math.Min(15, MonstersInRadius(MonsterCell(i, now), AreaCells(40), now).Count(other => other != i));
         return more == 1 ? damage : Math.Max(1, (int)Math.Round(damage * more, MidpointRounding.AwayFromZero));
@@ -410,6 +416,7 @@ public sealed partial class InstanceSessionPoe2
     {
         if (_pausedAt is not null) yield break;
         foreach (var m in PersistentTick(now)) yield return m;
+        if (_persistentBonuses.DeclarationMs > 0) PresenceTick(now);
         foreach (var m in ResummonTick(now)) yield return m;
         foreach (var m in CorpseSkillsTick(now)) yield return m;
         foreach (var m in CurseTick(now)) yield return m;

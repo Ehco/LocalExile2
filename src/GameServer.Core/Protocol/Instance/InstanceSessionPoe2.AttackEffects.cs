@@ -192,9 +192,10 @@ public sealed partial class InstanceSessionPoe2
                 double incision = SpendIncisions(i, mods, now, sent);
                 Gouge(i, mods, now);
                 sent.AddRange(SpellAddDot(i, "bleeding", Poe2DamageType.Physical, physical * Poe2AilmentConstants.MonsterBleedPerMinute / 100 / 60
-                        * (1 + stat("active_skill_bleeding_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Bleed)
+                        * (1 + stat("active_skill_bleeding_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Bleed) * MatchingEffect(mods, PlayerAilmentPoe2.Bleed, now)
                         * incision * (poisoned ? mods.BleedAgainstPoison : 1),
                     now + Poe2AilmentConstants.MonsterBleedSeconds * mods.AilmentDurationOf(AilmentPoe2.Bleed), now, "bleeding", openWound: mods.OpenWound, bleeding: mods));
+                Transfer(mods, PlayerAilmentPoe2.Bleed, now, sent);
             }
         }
         if (!bled && mods.Incision > 0) sent.AddRange(AddIncision(i, mods.Incision, now));
@@ -208,7 +209,7 @@ public sealed partial class InstanceSessionPoe2
         if (mods.PoisonAgainstBleeding != 1 && _spellDots.Any(d => d.Monster == i && d.Key == "bleeding" && d.Until > now && d.PerSecond > 0))
             damage *= mods.PoisonAgainstBleeding;
         double perSecond = damage * Poe2AilmentConstants.PoisonPercentPerMinute / 100 / 60
-            * (1 + stat("active_skill_poison_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Poison);
+            * (1 + stat("active_skill_poison_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Poison) * MatchingEffect(mods, PlayerAilmentPoe2.Poison, now);
         double until = now + (seconds ?? Poe2AilmentConstants.MonsterPoisonSeconds) * mods.AilmentDurationOf(AilmentPoe2.Poison);
         if (mods.PoisonSpeedPerRage > 0)
         {
@@ -228,6 +229,12 @@ public sealed partial class InstanceSessionPoe2
         }
         if (perSecond <= 0 || perSecond < weakest || until <= now) return [];
         var poison = SpellAddDot(i, key, Poe2DamageType.Chaos, perSecond, until, now, "poison", plague: mods);
+        if (mods.TransferAilment)
+        {
+            var sent = poison.ToList();
+            Transfer(mods, PlayerAilmentPoe2.Poison, now, sent);
+            poison = sent;
+        }
         if (mods.Corrosion <= 0) return poison;
         int total = WholeHit(perSecond * (until - now));
         return [.. poison, .. BreakMonsterArmour(i, total, DamagePoe2.Of(DamageType.Chaos, total),

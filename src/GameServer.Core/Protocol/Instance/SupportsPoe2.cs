@@ -88,7 +88,7 @@ public sealed class SkillModifiers
     internal int TotemSpeedCap { get; set; }
     internal int LifeFlaskPercent, ManaFlaskPercent, BleedPerCharge, LightningPerCharge;
     internal int PactPercent, PactDamage;
-    internal bool PaidUseEffect => CorpseLimit > 0 || PactPercent > 0 || LifeFlaskPercent > 0 || ManaFlaskPercent > 0;
+    internal bool PaidUseEffect => SacrificeLife > 0 || PoolLoss > 0 || RageLossPerFive > 0 || CorpseLimit > 0 || PactPercent > 0 || LifeFlaskPercent > 0 || ManaFlaskPercent > 0;
     internal bool PhysicalPins, CannotPin;
     internal double HitStunMore = 1;
     internal double PinBuildup = 1, PinDuration = 1;
@@ -171,6 +171,19 @@ public sealed class SkillModifiers
     internal bool BreakElements, Devastate, BreakCold, CannotMaim, Inevitable;
     internal bool ReflectShock, ElementalManaLeech, NoFear, BurnFreeze;
     internal double LightThreshold = 1, HeavyThreshold = 1, CriticalBonusMore = 1, BlindBonusMore = 1, BlindCritMore = 1;
+    internal bool ManaFlare, ManaBurst, BoneShrapnel, BloodNova, Thunder, AncestralDouble;
+    internal int AncestralMs, AncestralUses, ManaEfficiency, StunFromPoise, EmpoweredAccuracy, EmpoweredDiscount;
+    internal int CullBonus, PoiseDamage;
+    internal bool Ballistics, Overload;
+    internal List<(uint Key, int Value)>? SupportRecord;
+    internal int StaticChance, RiftRadius, RiftThreshold, ChainMore, AvoidNearby;
+    internal int PillarCount, PillarLimit, ExtraPillars, PillarsUsed;
+    internal bool GroundingRod, Stormchain;
+    internal int QuillHits, RageGainPercent, RageLossPerFive, RageSpeedPerFive, PoolLoss;
+    internal int CritCap, ShatterMs, CommiserateMore, BifurcateRequired;
+    internal bool Bifurcate, TransferAilment;
+    internal bool CallSpirit, AlwaysSpirit;
+    internal int SpiritMs, RequiredBlocks, ExtraCombo, SacrificeLife, RepeatKill;
     internal int Incision, PushRange, DazeBreakMs, StillMs, StillDamage;
     internal int StillMax, IncisionBonus, BleedMove, BleedSpeed, ParryBreak;
     internal int SpendParry, SelfDazeMs, DazeCryMs, EasyTarget, FreezeBlood;
@@ -283,7 +296,8 @@ public sealed class SkillModifiers
 
     // Only the active persistent slot grants these values. Keep them out of the gem's own hit bonuses.
     internal readonly record struct Persistent(int LifePerMinute, int ManaRate, int Accuracy, int LifeFlasks, int LifeOnKill, int Mystic = 0, int Linger = 0, int Dire = 0, int Puppeteer = 0,
-        int Thorns = 0, int MysticEffect = 0, int MinionWhileMissing = 0, int FreezeSelf = 0, int IgniteSelf = 0, int ShockSelf = 0);
+        int Thorns = 0, int MysticEffect = 0, int MinionWhileMissing = 0, int FreezeSelf = 0, int IgniteSelf = 0, int ShockSelf = 0,
+        int Seraph = 0, int DeclarationMs = 0, int AtmosphereMs = 0);
     internal Persistent WhileActive { get; set; }
     internal int ReservedSpirit { get; set; }
     public int SkillLevelAdded { get; set; }
@@ -311,7 +325,9 @@ public sealed class SkillModifiers
     public (int Mana, int Life) Payment(int cost)
     {
         int transferred = (int)Math.Round(cost * (Math.Clamp(LifeCostPercent, 0, 100) / 100.0), MidpointRounding.AwayFromZero);
-        return (cost - transferred, (int)Math.Round(transferred * LifeCostMore, MidpointRounding.AwayFromZero));
+        int mana = cost - transferred;
+        if (ManaEfficiency != 0) mana = (int)Math.Round(mana * 100d / Math.Max(1, 100 + ManaEfficiency), MidpointRounding.AwayFromZero);
+        return (mana, (int)Math.Round(transferred * LifeCostMore, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>The supports' stats the server does not apply (yet), by name, for the notes and the logs.</summary>
@@ -357,11 +373,11 @@ public sealed class SkillModifiers
 
     /// <summary>Whether Culling Strike kills a monster of a rarity (0 normal, 1 magic, 2 rare, 3 unique) at this share of
     /// its life: PoE2's thresholds are 30 % normal, 20 % magic, 10 % rare, 5 % unique.</summary>
-    public bool Culls(int rarity, double lifeFraction)
+    public bool Culls(int rarity, double lifeFraction, int increase = 0)
     {
         if (!CullsAll && !(CullsRareOrUnique && rarity >= 2)) return false;
         double threshold = rarity switch { 0 => 0.30, 1 => 0.20, 2 => 0.10, _ => 0.05 };
-        return lifeFraction > 0 && lifeFraction <= threshold;
+        return lifeFraction > 0 && lifeFraction <= threshold * (1 + increase / 100d);
     }
 
     /// <summary>The scope of the supported skill, from its types (unknown: <see cref="HitScopePoe2.Any"/>, so only the
@@ -540,6 +556,15 @@ public static class SupportsPoe2
                 foreach (var (stat, value) in data.Stats)
                 {
                     m.Stats[stat] = m.Stats.GetValueOrDefault(stat) + value;
+                    if (stat is PinArt or TerrainArt or OverloadRange or MobilityPenalty or DeliberationPenalty) continue;
+                    // The bifurcation support has a minimum but grants no Combo Finisher damage.
+                    if (stat == "support_combo_finisher_required_number_of_combo_stacks"
+                        && data.Stats.GetValueOrDefault("attacks_roll_crits_twice") > 0)
+                    {
+                        m.BifurcateRequired = Math.Max(m.BifurcateRequired, value);
+                        m.ComboCap = Math.Max(m.ComboCap, value);
+                        continue;
+                    }
                     ApplyStat(m, stat, value);
                 }
             }
@@ -548,8 +573,42 @@ public static class SupportsPoe2
             m.ReservedSpirit += Math.Max(0, gem.At(level)?.Combat?.Reservation ?? 0);
             m.Applied.Add(gem.Row);
         }
+        if (m.Ballistics && m.ProjectileSpeedIncrease != 0)
+            m.More.Add(new(m.ProjectileSpeedIncrease, Scope: HitScopePoe2.Projectile));
+        if (m.Applied.Count > 0) ResolveRecordStats(m, skill.RecordKeys);
         if (m.LivingLimit > 0 && m.Applied.Contains(4917)) m.LivingLimit = 8;
         return m;
+    }
+
+    private const string PinArt = "support_pin_spell_pinned_art_variation";
+    private const string TerrainArt = "terrain_arrow_attachment_chance_reduction_+%";
+    private const string OverloadRange = "active_skill_show_overload_range";
+    private const string MobilityPenalty = "support_mobility_movement_speed_penalty_+%_final_while_performing_action";
+    private const string DeliberationPenalty = "support_deliberation_movement_speed_penalty_+%_final_while_performing_action";
+
+    // Resolve presentation after all modifiers. Missing build keys stay in diagnostics.
+    private static void ResolveRecordStats(SkillModifiers m, IReadOnlyDictionary<string, int>? keys)
+    {
+        bool Emit(string output, int value)
+        {
+            int key = keys?.GetValueOrDefault(output) ?? 0;
+            if (key is <= 0 or > ushort.MaxValue) return false;
+            if (value != 0) (m.SupportRecord ??= []).Add(((uint)key, value));
+            return true;
+        }
+
+        if (m.Stats.TryGetValue(PinArt, out int pin) && (!m.PhysicalPins || !Emit("virtual_pinned_art_variation", pin)))
+            m.Unapplied.Add(PinArt);
+        if (m.Stats.TryGetValue(TerrainArt, out int terrain) && !Emit(TerrainArt, terrain))
+            m.Unapplied.Add(TerrainArt);
+        if (m.Stats.TryGetValue(OverloadRange, out int marked) && (!m.Overload || !Emit(OverloadRange, marked)))
+            m.Unapplied.Add(OverloadRange);
+        if (!m.Stats.ContainsKey(MobilityPenalty) && !m.Stats.ContainsKey(DeliberationPenalty)) return;
+        int combined = (int)Math.Round((100 + m.Stat(MobilityPenalty)) * (100 + m.Stat(DeliberationPenalty)) / 100d - 100,
+            MidpointRounding.AwayFromZero);
+        if (Emit("virtual_movement_speed_penalty_+%_final_while_performing_action", combined)) return;
+        if (m.Stats.ContainsKey(MobilityPenalty)) m.Unapplied.Add(MobilityPenalty);
+        if (m.Stats.ContainsKey(DeliberationPenalty)) m.Unapplied.Add(DeliberationPenalty);
     }
 
     /// <summary>The modifiers of gems.json's support values alone (no supports.json, no compatibility).</summary>
@@ -674,6 +733,52 @@ public static class SupportsPoe2
             case "support_channelling_damage_cap": m.ChannelCap += value; return;
             case "support_steadfast_stun_threshold_+%_final_while_channelling": m.ChannelStun *= more; return;
             case "support_steadfast_ailment_threshold_+%_final_while_channelling": m.ChannelAilment *= more; return;
+            case "trigger_bone_shrapnel_explosion_on_killing_pinned_enemy": m.BoneShrapnel |= value != 0; return;
+            case "support_electrocute_lineage_triggers_explosion": m.Thunder |= value != 0; return;
+            case "support_trigger_mana_flare_on_crit": m.ManaFlare |= value != 0; return;
+            case "support_trigger_mana_flare_on_cast_if_on_full_mana_and_mana_cost": m.ManaBurst |= value != 0; return;
+            case "support_trigger_blood_nova_on_attack_hit": m.BloodNova |= value != 0; return;
+            case "support_hit_damage_stun_multiplier_+%_final_from_current_poise": m.StunFromPoise += value; return;
+            case "support_ancestral_slam_big_hit_max_count": m.AncestralUses += value; return;
+            case "ancestral_slam_interval_duration": m.AncestralMs = Math.Max(m.AncestralMs, value); return;
+            case "double_ancestral_boost_effect": m.AncestralDouble |= value != 0; return;
+            case "base_mana_cost_efficiency_+%": m.ManaEfficiency += value; return;
+            case "support_discount_skill_cost_+%_final_if_empowered": m.EmpoweredDiscount += value; return;
+            case "support_discount_accuracy_rating_+%_final_if_empowered": m.EmpoweredAccuracy += value; return;
+            case "support_culling_strike_threshold_+%_on_cull_for_seconds_from_code": m.CullBonus += value; return;
+            case "support_max_attack_damage_+%_final_if_current_poise_is_nonzero": m.PoiseDamage += value; return;
+            case "projectile_speed_additive_modifiers_also_apply_to_projectile_damage": m.Ballistics |= value != 0; return;
+            case "active_skill_can_overload": m.Overload |= value != 0; return;
+            case "grounding_shocks_chance_%_to_create_orb_on_shocking_enemy": m.StaticChance += value; return;
+            case "grounding_rod_create_rod_on_electrocuting_enemy": m.GroundingRod |= value != 0; return;
+            case "try_consuming_shock_or_electrocute_to_trigger_shocking_rift_in_radius_on_hit": m.RiftRadius = value; return;
+            case "consume_shock_or_electrocute_of_X_enemies_to_trigger_shocking_rift": m.RiftThreshold = value; return;
+            case "support_dominus_grasp_chain_count_+%_final": m.ChainMore += value; return;
+            case "always_chain_from_shocked_enemies": m.Stormchain |= value != 0; return;
+            case "enemies_within_x_units_avoid_your_projectiles": m.AvoidNearby = value; return;
+            case "flame_pillar_support_maximum_pillars_per_skill_use": m.PillarLimit = value; return;
+            case "pillar_of_flame_consume_ignite_to_create_X_pillars": m.PillarCount = value; return;
+            case "pillar_of_flame_X_additional_pillars_on_consuming_aggravated_ignite": m.ExtraPillars = value; return;
+            case "trigger_spiked_gauntlets_for_X_hits_after_thorns_trigger": m.QuillHits = value; return;
+            case "support_medveds_felling_gain_x%_of_maximum_rage_on_melee_hit": m.RageGainPercent += value; return;
+            case "support_medveds_felling_lose_x%_of_life_per_5_rage_on_skill_use": m.RageLossPerFive += value; return;
+            case "support_medveds_felling_attack_speed_+%_per_5_rage": m.RageSpeedPerFive += value; return;
+            case "lose_%_of_life_es_and_mana_when_skill_is_used": m.PoolLoss += value; return;
+            case "attacks_roll_crits_twice": m.Bifurcate |= value != 0; return;
+            case "maximum_critical_strike_chance_is_%_from_support_garukhans_resolve": m.CritCap = value; return;
+            case "supported_skill_grants_shatter_fang_to_you_and_allies_in_presence_for_base_X_ms_on_freeze": m.ShatterMs = value; return;
+            case "remove_ailment_when_applying_relevant_ailment": m.TransferAilment |= value != 0; return;
+            case "support_ailment_effect_+%_final_while_afflicted_by_relevant_ailment": m.CommiserateMore = value; return;
+            case "support_seraphs_heart_enemy_hits_%_chance_to_treat_all_resistances_as_90%": m.WhileActive = m.WhileActive with { Seraph = m.WhileActive.Seraph + value }; return;
+            case "support_mothers_declaration_intimidate_enemies_when_they_enter_your_presence_base_duration_ms": m.WhileActive = m.WhileActive with { DeclarationMs = value }; return;
+            case "support_atmospheric_mana_spells_usable_without_mana_cost_for_X_ms_on_reaching_low_mana": m.WhileActive = m.WhileActive with { AtmosphereMs = value }; return;
+            case "strikes_are_ancestrally_boosted": m.AlwaysSpirit |= value != 0; return;
+            case "ancestral_aid_required_count_of_recent_blocks": m.RequiredBlocks = value; return;
+            case "support_ancestral_call_strike_is_ancestral_boosted": m.CallSpirit |= value != 0; return;
+            case "ancestral_call_spirit_strike_interval_ms": m.SpiritMs = value; return;
+            case "additional_combo_gain_chance_%": m.ExtraCombo += value; return;
+            case "sacrifice_%_life_on_skill_use": m.SacrificeLife += value; return;
+            case "on_kill_effect_occur_twice_chance_%_vs_bleeding_enemies": m.RepeatKill += value; return;
             case "support_knockback_wave_on_stunned": m.WindWave |= value != 0; return;
             case "apply_X_incision_on_hit": m.Incision += value; return;
             case "global_knockback": m.Push |= value != 0; return;

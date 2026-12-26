@@ -183,12 +183,12 @@ public sealed partial class InstanceSessionPoe2
     }
 
     // A part of a hit on the player after its mitigation: armour on the physical part, resistance on the others.
-    private int MitigatePart(Poe2DamageType type, int amount, double now)
+    private int MitigatePart(Poe2DamageType type, int amount, double now, bool seraph)
     {
         if (amount <= 0) return 0;
         double left = type == Poe2DamageType.Physical
             ? amount * (1 - Poe2CombatRules.ArmourReduction(PlayerArmour(now), amount))
-            : amount * Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now));
+            : amount * (seraph ? .10 : Poe2CombatRules.ResistFactor(PlayerResistanceLocked(type, now)));
         return Math.Max(0, (int)Math.Round(left, MidpointRounding.AwayFromZero));
     }
 
@@ -265,9 +265,9 @@ public sealed partial class InstanceSessionPoe2
             }
         }
         double chance = Poe2CombatRules.CriticalChance(basis, 0, increased, more);
-        return target is int k
-            ? Math.Clamp(chance * (1 + (ActivePin(k, now)?.Critical ?? 0) / 100.0) + CriticalWeakness(k, now), 0, 100)
-            : chance;
+        if (target is int k)
+            chance = Math.Clamp(chance * (1 + (ActivePin(k, now)?.Critical ?? 0) / 100.0) + CriticalWeakness(k, now), 0, 100);
+        return !spell && m is { CritCap: > 0 } ? Math.Min(m.CritCap, chance) : chance;
     }
 
     private int SecondsSinceCritical(uint skill, double now) => GemOf(skill) is { } g
@@ -336,10 +336,13 @@ public sealed partial class InstanceSessionPoe2
         double chance = HitCriticalChance(mods, now, MainHand?.Weapon?.Critical ?? Poe2CombatRules.UnarmedCriticalChance,
             false, i, skillId);
         double? critRoll = chance > 0 ? CombatRandom.NextDouble() * 100 : null;
-        if (critRoll < chance)
+        bool second = mods?.Bifurcate == true && chance > 0 && CombatRandom.NextDouble() * 100 < chance;
+        if (critRoll < chance || second)
         {
             LastAttackCritical = true;
-            damage = (int)Math.Round(damage * HitCriticalMultiplier(mods, skillId, i, now, false), MidpointRounding.AwayFromZero);
+            double multiplier = HitCriticalMultiplier(mods, skillId, i, now, false);
+            if (second && critRoll < chance) multiplier += multiplier - 1;
+            damage = (int)Math.Round(damage * multiplier, MidpointRounding.AwayFromZero);
         }
         return new(damage, chance, critRoll);
     }

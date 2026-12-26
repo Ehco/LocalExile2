@@ -269,6 +269,8 @@ public static class InstanceGemsPoe2
         // without them its volley fired the innate one projectile while the server flew the gem's and supports' count.
         var projectile = World.Poe2SkillRecordStats.PlayerProjectileStats(ownStats,
             gem.Effect.Sets is [var set, ..] ? set.Flags : null, gem.Effect.Types, modifiers.AdditionalProjectiles);
+        if (modifiers.SupportRecord is { Count: > 0 } added)
+            projectile = [.. projectile.Where(p => !added.Any(a => a.Key == p.Key)), .. added];
         return new(FirstGemSkillId + (uint)slot, rows.EffectsPerLevelRow, rows.StatSetRows[0], stats, hand?.Source ?? 0,
             AdditionalStatSetRows: rows.StatSetRows.Count > 1 ? [.. rows.StatSetRows.Skip(1)] : null, Minion: gem.Effect.Minion,
             Supports: refs.Count > 0 ? refs : null, CooldownMs: (uint)Math.Max(0, cooldown.BaseMs),

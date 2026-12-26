@@ -155,6 +155,12 @@ public sealed partial class InstanceSessionPoe2
         else _jolts.Remove(i);
         bool shown = _electrocutedUntil.ContainsKey(i);
         _electrocutedUntil[i] = until;
+        if (mods.GroundingRod && mods.SecondaryWeapon is { } weapon
+            && _gemTable.Triggers.TryGetValue(("TriggeredLightningBurstPlayer", mods.SecondaryLevel), out var burst))
+            _rods[i] = (weapon, burst.Scale);
+        else _rods.Remove(i);
+        if (mods.Thunder) _thunder.Add(i);
+        else _thunder.Remove(i);
         if (i < _monsterStates.Length)
         {
             var s = _monsterStates[i];
@@ -177,6 +183,8 @@ public sealed partial class InstanceSessionPoe2
             if (now < until) continue;
             _electrocutedUntil.Remove(i);
             _jolts.Remove(i);
+            _thunder.Remove(i);
+            _rods.Remove(i);
             if (i < _monsters.Count) yield return InstanceCombatPoe2.StatsUpdate(MonsterId(i), [(IsElectrocutedKey, 0)]);
         }
     }

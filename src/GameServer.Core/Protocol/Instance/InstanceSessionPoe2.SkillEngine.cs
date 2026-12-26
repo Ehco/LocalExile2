@@ -205,6 +205,11 @@ public sealed partial class InstanceSessionPoe2
         if (channelling && !repeat) BeginSupportChannel(now);
         var charges = pulse ? [] : ConsumeSkillCharges(cast, now);
         if (!pulse && cast.Is("Travel")) _lastTravel = now;
+        if (!pulse && cast.ResolvedSupports is { } current)
+        {
+            if (current.ManaBurst) UseManaBurst(skillId, cast.AimCell, now);
+            if (cast.Is("Attack")) AttackConditions(current);
+        }
         if (cast.ResolvedSupports is { } paid)
         {
             double speed = ChargedSupportSpeed(paid, channelling);
@@ -235,7 +240,7 @@ public sealed partial class InstanceSessionPoe2
         if (!(channel && repeat) && cast.ResolvedSupports is { } resolved)
             ResolveRage(resolved, cast.Is("Attack"), now);
         if (!(channel && repeat) && cast.ResolvedSupports is { PaidUseEffect: true } support)
-            sent.AddRange(PaidSupportEffects(support, cast.From, now));
+            spent = [.. spent, .. PaidSupportEffects(support, cast.From, now)];
         if (!(channel && repeat) && cast.ResolvedSupports?.Reprieve == true)
             sent.AddRange(Reprieve(skillId, now));
         sent.AddRange(behaviour.Use(this, cast));
@@ -436,8 +441,9 @@ public sealed partial class InstanceSessionPoe2
         if (before > _monsterLife[monster])
         {
             CommitImpale(monster, impale, now);
-            if (!projectile && (cast.Is("Strike") || cast.Is("MeleeSingleTarget"))) BuildStrikeBonus(cast.SkillId, now);
+            if (!projectile && (cast.Is("Strike") || cast.Is("MeleeSingleTarget"))) BuildStrikeBonus(cast.SkillId, now, mods?.ExtraCombo ?? 0);
             if (critical) OnCriticalHit(mods, cast.SkillId, now);
+            BurstsOnHit(monster, mods, critical, now);
         }
         if (mods is { LivingLimit: > 0 } && before > _monsterLife[monster] && taken.Lightning > 0)
             TriggerLivingBolt(monster, mods.LivingLimit, cast.Level, cast.Is("Attack") ? cast.Weapon : null, now);

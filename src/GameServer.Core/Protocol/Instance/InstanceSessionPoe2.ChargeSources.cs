@@ -133,7 +133,7 @@ public sealed partial class InstanceSessionPoe2
 
     // A monster died (DamageMonster): the flasks' and charms' charges, the charges the kill gives, and the charms that
     // trigger on killing a rare or unique enemy.
-    private List<byte[]> KillRewards(int i, double now)
+    private List<byte[]> KillRewards(int i, double now, bool repeat)
     {
         var stats = PlayerStatBag();
         uint skill = _hitSourceSet ? 0 : _lastHitSkill.GetValueOrDefault(i);
@@ -142,6 +142,14 @@ public sealed partial class InstanceSessionPoe2
         _heavyStunSeen.Remove(i);
         var skillStats = SkillStatBag(skill);
         var rarity = _monsters[i].Object.Rarity;
+        var sent = KillEffects(rarity, stats, skillStats, now);
+        if (repeat) sent.AddRange(KillEffects(rarity, stats, skillStats, now));
+        return sent;
+    }
+
+    // Tear repeats recovery, charges and charms. Death, loot, experience and objectives are unique.
+    private List<byte[]> KillEffects(MonsterRarity rarity, Dictionary<string, int> stats, Dictionary<string, int> skillStats, double now)
+    {
         var sent = new List<byte[]>();
         if (!_hitSourceSet && _persistentBonuses.LifeOnKill > 0)
             sent.AddRange(RecoverPlayer(InstanceCombatPoe2.LifePool, _maximumLife * _persistentBonuses.LifeOnKill / 100.0));

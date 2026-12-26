@@ -114,14 +114,27 @@ public sealed partial class InstanceSessionPoe2
         int physical = damaging is { } raw ? (int)Math.Round(raw.Physical) : rolled.Where(r => r.Type == Poe2DamageType.Physical).Sum(r => r.Amount);
         int igniting = (damaging is { } source ? (int)Math.Round(source.Fire) : fire) + (mods.ChaosCanIgnite ? poisonChaos : 0);
         bool frozenBefore = now < a.FrozenUntil, electrocutedBefore = MonsterElectrocuted(i, now);
+        if (!electrocutedBefore && mods.Overload && !mods.NeverInflicts.Contains(AilmentPoe2.Electrocute)
+            && _electrocuteBars.TryGetValue(i, out var primed))
+        {
+            double limit = MonsterBarThreshold(i);
+            primed.Decay(limit, now);
+            var rarity = _monsters[i].Rolled?.Rarity ?? _monsters[i].Object.Rarity;
+            if (primed.Value >= limit * (40 + 10 * (int)rarity) / 100d)
+            {
+                primed.Value = 0;
+                sent.AddRange(Electrocute(i, now, mods));
+            }
+        }
         // "Never freeze, shock or ignite" is one flag of some skills.
         bool none = flag("active_skill_never_freeze_shock_ignite"), canFreeze = !none && !mods.NeverInflicts.Contains(AilmentPoe2.Freeze);
         if (cold > 0 && !flag("cold_damage_cannot_chill") && !flag("never_freeze_or_chill") && !mods.NeverInflicts.Contains(AilmentPoe2.Chill))
         {
-            double effect = (1 + stat("active_skill_chill_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Chill) * mods.SlowMultiplier;
+            double effect = (1 + stat("active_skill_chill_effect_+%_final") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Chill) * MatchingEffect(mods, PlayerAilmentPoe2.Chill, now) * mods.SlowMultiplier;
             // Wave 104 (Game_POE2_COMBAT_RULES): GameConstants ChillEffectMultiplier × the share, at most ChillMaxEffect.
             double slow = CombatRules ? Poe2CombatRules.ChillEffect(cold, threshold, effect) / 100
                 : Math.Min(ChillMaxSlow, (0.1 + cold / threshold) * effect);
+            if (slow > 0) Transfer(mods, PlayerAilmentPoe2.Chill, now, sent);
             if (now >= a.ChillUntil || slow >= a.Slow) a.Slow = slow;
             a.ChillUntil = Math.Max(a.ChillUntil, now + ChillSeconds * mods.AilmentDurationOf(AilmentPoe2.Chill));
             sent.AddRange(ApplyBuff(id, "chilled", a.ChillUntil - now, now, skillId, values: [-(int)Math.Round(a.Slow * 100)]));
@@ -149,6 +162,8 @@ public sealed partial class InstanceSessionPoe2
         }
         if (!frozenBefore && now < a.FrozenUntil)
         {
+            Transfer(mods, PlayerAilmentPoe2.Freeze, now, sent);
+            if (mods.ShatterMs > 0) sent.AddRange(GrantInfusion("shatter_fang", RageAt(now) / 2, mods.ShatterMs, now));
             a.FreezeBreak = mods.FreezeBreak;
             if (mods.FrostGroundRadius > 0 && mods.FrostGroundMs > 0)
                 sent.AddRange(AddGround(new("ChilledGround", 0, MonsterCell(i, now), AreaCells(mods.FrostGroundRadius) * mods.RadiusMultiplier,
@@ -179,11 +194,12 @@ public sealed partial class InstanceSessionPoe2
                 * mods.AilmentChanceOf(AilmentPoe2.Shock, 100 * ShareChance(shocking, threshold, Poe2CombatRules.ShockChanceMultiplier)
                 * (1 + stat("active_skill_shock_chance_+%_final") / 100.0)) / 100))
         {
-            double magnitude = ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock);
+            double magnitude = ShockMore * (1 + stat("shock_effect_+%") / 100.0) * mods.AilmentEffectOf(AilmentPoe2.Shock) * MatchingEffect(mods, PlayerAilmentPoe2.Shock, now);
             a.Shock = Math.Max(now < a.ShockUntil ? a.Shock : 0, magnitude);
             double shocks = ShockSeconds * mods.AilmentDurationOf(AilmentPoe2.Shock);
             a.ShockUntil = now + shocks;
             (a.Stormfire, a.StormfireUntil) = (mods.Stormfire, a.ShockUntil);
+            if (shocks > 0) Transfer(mods, PlayerAilmentPoe2.Shock, now, sent);
             if (mods.ReflectShock && shocks > 0 && !PlayerAilmentImmune(PlayerAilmentPoe2.Shock, now))
             {
                 _playerShock = Math.Max(now < _playerShockUntil ? _playerShock : 0, magnitude);
@@ -211,6 +227,7 @@ public sealed partial class InstanceSessionPoe2
         }
         if (innervate)
         {
+            if (mods.StaticChance > 0) StaticShocks(i, mods, attack, now);
             sent.AddRange(GrantInfusion("innervate_support", mods.Innervate, mods.InnervateMs, now));
             if (mods.CurrentChance > 0 && Rolled(mods.CurrentChance / 100d))
                 TriggerCurrent(i, mods, attack, now);
@@ -222,7 +239,7 @@ public sealed partial class InstanceSessionPoe2
             && RollIgnite(a, mods, igniting, threshold, stat("active_skill_ignite_chance_+%_final"), flag("always_ignite"), now))
         {
             double rate = igniting * IgnitePerSecond * (1 + stat("active_skill_ignite_effect_+%_final") / 100.0)
-                * mods.AilmentEffectOf(AilmentPoe2.Ignite);
+                * mods.AilmentEffectOf(AilmentPoe2.Ignite) * MatchingEffect(mods, PlayerAilmentPoe2.Ignite, now);
             double seconds = IgniteSeconds * (1 + stat("active_skill_ignite_duration_+%_final") / 100.0) * mods.AilmentDurationOf(AilmentPoe2.Ignite);
             if (rate > 0 && seconds > 0)
             {
@@ -238,6 +255,7 @@ public sealed partial class InstanceSessionPoe2
                     }
                 }
                 sent.AddRange(SpellAddDot(i, "ignite", Poe2DamageType.Fire, rate, now + seconds, now, "ignited", fieryDeathChance: mods.FieryDeathChance, spreadRadius: mods.IgniteSpreadRadius));
+                Transfer(mods, PlayerAilmentPoe2.Ignite, now, sent);
                 Expose(i, Poe2DamageType.Fire, mods, mods.ExposeOnIgniteMs, now);
             }
         }

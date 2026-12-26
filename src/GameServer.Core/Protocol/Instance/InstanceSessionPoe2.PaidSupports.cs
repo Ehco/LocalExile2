@@ -8,6 +8,20 @@ public sealed partial class InstanceSessionPoe2
     private List<byte[]> PaidSupportEffects(SkillModifiers m, (int X, int Y) from, double now)
     {
         var sent = new List<byte[]>();
+        if (m.SacrificeLife > 0 || m.PoolLoss > 0 || m.RageLossPerFive > 0)
+        {
+            int Loss(int pool, int percent) => (int)(pool * Math.Clamp(percent, 0, 100) / 100d);
+            int life = Loss(_playerLife, m.PoolLoss + m.SacrificeLife + RageAt(now) / 5 * m.RageLossPerFive);
+            int mana = Loss(_playerMana, m.PoolLoss);
+            int shield = Loss(_playerEnergyShield, m.PoolLoss);
+            if (_playerLife > 0) _playerLife = Math.Max(1, _playerLife - life);
+            _playerMana -= mana;
+            _playerEnergyShield -= shield;
+            CheckLowMana(_playerMana + mana, now);
+            if (life > 0) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerLife));
+            if (mana > 0) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerMana, InstanceCombatPoe2.ManaPool));
+            if (shield > 0) sent.Add(InstanceCombatPoe2.LifeUpdate(PlayerId, _playerEnergyShield, InstanceCombatPoe2.EnergyShieldPool));
+        }
         if (m.CorpseLimit > 0) sent.AddRange(ConsumeSupportCorpses(m, from, now));
         if (m.PactPercent > 0 && m.PactDamage > 0)
         {

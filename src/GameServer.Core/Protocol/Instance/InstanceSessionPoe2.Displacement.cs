@@ -14,10 +14,11 @@ public sealed partial class InstanceSessionPoe2
 
     // Resolve the displacement on the walk grid. No client impulse or extra
     // monster action is synthesized. Pinned targets and stationary bosses stay put.
-    private IEnumerable<byte[]> PushTarget(int i, double now, int distance, int limit, int near, int far, double more, int weakness)
+    private IEnumerable<byte[]> PushTarget(int i, double now, int distance, int limit, int near, int far, double more, int weakness,
+        (int X, int Y)? centre = null)
     {
         if (!MonsterAlive(i) || Pinned(i, now) || _bosses.ContainsKey(i) || BossUntargetable(i, now)) yield break;
-        var source = Walk.Cell(now);
+        var source = centre ?? Walk.Cell(now);
         var at = MonsterCell(i, now);
         double length = Distance(source, at);
         if (length <= 0 || more <= 0) yield break;

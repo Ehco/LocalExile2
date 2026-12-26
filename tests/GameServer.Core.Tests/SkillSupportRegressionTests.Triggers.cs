@@ -14,6 +14,8 @@ public partial class SkillSupportRegressionTests
         [("LivingLightningZapSpellTwo", 1)] = new(0, 1, 2),
         [("TriggeredArmourExplosionPlayer", 1)] = new(4000, 0, 0),
         [("TriggeredArmourImplosionPlayer", 1)] = new(14000, 0, 0),
+        [("TriggeredStaticShocksPlayer", 1)] = new(0, 10, 10),
+        [("TriggeredShockingRiftPlayer", 1)] = new(0, 10, 10),
         [("TriggeredDeadlyCurrentPlayer", 1)] = new(0, 1, 11),
         [("TriggeredDeadlyCurrentAttackPlayer", 1)] = new(4000, 0, 0),
         [("TriggeredImpalingBladePlayer", 1)] = new(11000, 0, 0),

@@ -8,7 +8,8 @@ public sealed partial class InstanceSessionPoe2
     private sealed class SupportClock
     {
         public readonly Queue<double> Cadence = new();
-        public double LockedUntil, VampiricReady, LastCritical;
+        public double LockedUntil, VampiricReady, LastCritical, AncestralReady, SpiritReady;
+        public int AncestralLeft;
         public int RuthlessUses;
         public double? LastSeal, WalkedAtUse;
     }
@@ -57,6 +58,9 @@ public sealed partial class InstanceSessionPoe2
 
     private bool ReadyForAttack(uint id, SkillModifiers m, double now)
     {
+        if (m.BifurcateRequired > 0 && (!_strikeBonuses.TryGetValue(id, out var bonus)
+            || now >= bonus.Expires || bonus.Count < m.BifurcateRequired)) return false;
+        if (m.RequiredBlocks > 0 && _blockedHits.Count(t => t > now - 4) < m.RequiredBlocks) return false;
         if (m.StillMs > 0 && Walk.StationarySeconds(now) * 1000 < m.StillMs) return false;
         if ((m.CadenceCap <= 0 && m.MoveBeforeReuse <= 0) || GemOf(id) is not { } g) return true;
         var state = ClockFor(id, g.Gem.Row);
@@ -245,5 +249,25 @@ public sealed partial class InstanceSessionPoe2
             }
             return [];
         });
+    }
+
+    private readonly Queue<double> _blockedHits = new();
+
+    private void NoteBlock(double now)
+    {
+        while (_blockedHits.Count > 0 && _blockedHits.Peek() <= now - 4) _blockedHits.Dequeue();
+        _blockedHits.Enqueue(now);
+    }
+
+    // One pair of echoes for the paid Strike. Their impacts reuse the hit data, never its payment.
+    private bool AncestralStrike(uint skill, Poe2Gems.Gem gem, SkillModifiers m, double now)
+    {
+        if (m.RequiredBlocks > 0) _blockedHits.Clear();
+        if (m.AlwaysSpirit) return true;
+        if (!m.CallSpirit || m.SpiritMs <= 0) return false;
+        var state = ClockFor(skill, gem.Row);
+        if (now < state.SpiritReady) return false;
+        state.SpiritReady = now + m.SpiritMs / 1000d;
+        return true;
     }
 }

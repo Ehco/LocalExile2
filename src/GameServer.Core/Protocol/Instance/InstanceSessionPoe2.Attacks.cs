@@ -225,6 +225,11 @@ public sealed partial class InstanceSessionPoe2
         if (raw is not null)
             weapon = weapon with { MinimumDamage = (int)raw.Minimum.Total, MaximumDamage = (int)raw.Maximum.Total };
         ApplyStrikeBonus(skillId, modifiers, ref combat, now);
+        if (modifiers.ManaBurst) UseManaBurst(skillId, (from.X + aim.X, from.Y + aim.Y), now);
+        AttackConditions(modifiers);
+        double boost = AncestralSlam(skillId, g.Gem, modifiers, now);
+        if (boost != 1 && combat != null)
+            combat = combat with { Hits = [.. combat.Hits.Select(h => h with { Radius = WholeHit(h.Radius * boost) })] };
         if (now < _volatileUntil) GainElement(modifiers, DamageType.Chaos, _volatilePower);
         if (now < _bladesUntil) GainElement(modifiers, DamageType.Physical, _bladeGain);
         if (now < _blazingUntil) GainElement(modifiers, DamageType.Fire, _blazingFire);
@@ -301,12 +306,17 @@ public sealed partial class InstanceSessionPoe2
         switch (shape)
         {
             case AttackShapePoe2.Strike:
+                bool echo = AncestralStrike(skillId, g.Gem, modifiers, now);
                 for (int k = 0; k < hits.Count; k++)
                 {
                     var (min, max) = AttacksPoe2.Damage(weapon, hits[k]);
                     double radius = hits[k].Radius > 0 ? AreaCells(hits[k].Radius) : StrikeRadius;
-                    _skillHits.Add(new(HitTime(contacts, k, hits.Count, swing, seconds, effectId), Toward(from, aim, reach), monster, radius + AreaSlack,
-                        hits[k].Radius == 0, min, max, hits[k].Stun, null, hitReach + AreaSlack, Use: use, Set: use.SetOfHit(k)));
+                    var strike = new SkillHit(HitTime(contacts, k, hits.Count, swing, seconds, effectId), Toward(from, aim, reach), monster, radius + AreaSlack,
+                        hits[k].Radius == 0, min, max, hits[k].Stun, null, hitReach + AreaSlack, Use: use, Set: use.SetOfHit(k));
+                    _skillHits.Add(strike);
+                    if (!echo) continue;
+                    for (int n = 1; n <= 2; n++)
+                        _skillHits.Add(strike with { At = strike.At + .1 * n, Released = strike.At, Aftershock = true });
                 }
                 break;
             case AttackShapePoe2.Slam:
@@ -354,7 +364,7 @@ public sealed partial class InstanceSessionPoe2
                         {
                             Ux = volley[k].X, Uy = volley[k].Y, Release = contact + pass * .1, Length = length, Lands = lands,
                             Use = use, Set = use.SetOfHit(0), Follows = true,
-                            Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = hit.Chains + use.SupportChains,
+                            Radius = use.RadiusIsFollowUps ? 0 : AreaCells(hit.Radius), PierceLeft = hit.Pierce, ChainsLeft = ChainCount(hit.Chains + use.SupportChains, use.Modifiers),
                             PierceChance = use.SupportPierceChance,
                             CanFork = use.Modifiers.Fork && !lands && !use.Has(use.SetOfHit(0), "projectiles_cannot_fork"),
                             Minimum = pass == 0 ? min : WholeHit(min * barrage.Damage),
@@ -569,6 +579,7 @@ public sealed partial class InstanceSessionPoe2
             CommitImpale(i, impale, now);
             if (weakness > 0) _easyTargets.Remove(i);
             if (critical) OnCriticalHit(use?.Modifiers, skill, now);
+            BurstsOnHit(i, use?.Modifiers, critical, now);
         }
         foreach (var msg in HitDebuffs(i, before, taken, use?.Modifiers, skill, now, critical, heavyBefore))
             yield return msg;
@@ -576,10 +587,12 @@ public sealed partial class InstanceSessionPoe2
         if (before > _monsterLife[i])
         {
             if (melee && use.WeaponSet == _weaponSet && (use.Gem.Is("Strike") || use.Gem.Is("MeleeSingleTarget")))
-                BuildStrikeBonus(use.SkillId, now);
+                BuildStrikeBonus(use.SkillId, now, use.Modifiers.ExtraCombo);
             if (use.Modifiers is { ImpalingBlade: > 0 } or { Crystals: > 0 } or { Eruption: > 0 }) AfterWeaponHit(i, use, now);
             if (melee && use.Modifiers.WavesLeft > 0) IntimidatingWave(i, use, now);
             if (melee) MeleeRage(use.Modifiers, i, now);
+            if (melee && use.Modifiers.QuillHits > 0)
+                foreach (var msg in QuillBurst(i, use.Modifiers.QuillHits, now)) yield return msg;
             if (use.Modifiers.LivingLimit > 0 && taken.Lightning > 0)
                 TriggerLivingBolt(i, use.Modifiers.LivingLimit, use.SourceLevel, use.Weapon, now);
         }
@@ -651,7 +664,7 @@ public sealed partial class InstanceSessionPoe2
                 int? struck = null;
                 for (int i = 0; i < _monsters.Count && struck is null; i++)
                 {
-                    if (_monsterLife[i] <= 0 || p.Struck.Contains(i)) continue;
+                    if (_monsterLife[i] <= 0 || p.Struck.Contains(i) || AvoidProjectile(i, p.UseFrom, p.Use?.Modifiers, now)) continue;
                     // The client's touch (Poe2Projectiles.Touches: the monster's ObjectSize and the projectile's
                     // CollisionRadius, 1 for the arrow and wand rows, DefaultArrow / WandProjectile) at the cell the
                     // point is in; Game_POE2_PROJECTILE_GEOMETRY=0 keeps the earlier width.
@@ -661,6 +674,7 @@ public sealed partial class InstanceSessionPoe2
                 if (struck is not int hit) continue;
                 // The impact (its area, the next chain) is at the monster struck.
                 var point = MonsterCell(hit, now);
+                bool storm = !p.Chained && ShockChain(hit, p.Use?.Modifiers, now) && !p.Use!.OwnFlag(0, "base_projectiles_cannot_chain");
                 p.Struck.Add(hit);
                 var source = ((int)Math.Round(p.X), (int)Math.Round(p.Y));
                 foreach (var msg in HitMonster(hit, p.Minimum, p.Maximum, p.Stun, source, melee: false, now, p.Use, p.Set, p)) yield return msg;
@@ -693,13 +707,13 @@ public sealed partial class InstanceSessionPoe2
                     done = true;
                     break;
                 }
-                if (p.ChainsLeft > 0 && ChainTarget(p, point, now) is int next)
+                if ((storm || p.ChainsLeft > 0) && ChainTarget(p, point, now) is int next)
                 {
                     var to = MonsterCell(next, now);
                     double dx = to.X - point.Item1, dy = to.Y - point.Item2, d = Math.Max(1e-9, Math.Sqrt(dx * dx + dy * dy));
                     double length = p.Forked ? p.Length - along : AttacksPoe2.ChainCells;
                     (p.X, p.Y, p.Ux, p.Uy, p.Release, p.Flown, p.Length) = (point.Item1, point.Item2, dx / d, dy / d, now, 0, length);
-                    p.ChainsLeft--;
+                    if (p.ChainsLeft > 0) p.ChainsLeft--;
                     p.Chained = true;
                     done = length <= 0;
                     reach = -1;
