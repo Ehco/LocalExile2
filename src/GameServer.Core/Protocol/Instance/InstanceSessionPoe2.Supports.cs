@@ -40,7 +40,7 @@ public sealed partial class InstanceSessionPoe2
         }
         damage = ConditionalDamage(m, DamageType.Physical, i, damage);   // the weapon skills the server knows hit physical
         int before = _monsterLife[i];
-        foreach (var msg in DamageMonster(i, damage, now)) yield return msg;
+        foreach (var msg in DamageMonster(i, damage, now, stunScale: m.HitStunMore)) yield return msg;
         foreach (var msg in AfterSupportedHit(m, i, before, now)) yield return msg;
     }
 

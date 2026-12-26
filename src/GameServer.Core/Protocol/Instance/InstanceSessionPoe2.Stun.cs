@@ -102,11 +102,11 @@ public sealed partial class InstanceSessionPoe2
 
     // A hit's stun on the i-th monster: a light stun interrupts it, a heavy one holds it; both stop its walk and drop the
     // swing in progress until the stun ends.
-    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now)
+    private IEnumerable<byte[]> StunMonster(int i, int damage, int stunPercent, double now, double stunScale)
     {
         if (i >= _monsters.Count || _monsterLife[i] <= 0) yield break;
         var elements = _hitSourceSet ? _hitElements : _playerHitElements;
-        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true);
+        double stunDamage = StunPoe2.StunDamage(damage, stunPercent, elements.HasFlag(Poe2SkillKinds.Element.Physical), _stunHitMelee, byPlayer: true) * stunScale;
         var poise = PoiseOf(i);
         double threshold = MonsterStunThreshold(i);
         // The hit's heavy stun byte (wave 92): its stun damage as a share of the client's base threshold (the client
