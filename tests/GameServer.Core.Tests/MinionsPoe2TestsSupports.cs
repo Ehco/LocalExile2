@@ -228,6 +228,33 @@ public class MinionsPoe2TestsSupports
         AssertHits(after, Assert.Single(after.Dealt).Key, 60, 40);
     }
 
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 4)]
+    public void A_saved_mastery_registers_and_summons_the_raised_warrior_level(bool equipped, int expected)
+    {
+        var gem = Table.FindRow(Warriors)!;
+        var first = gem.Levels[0];
+        gem = gem with { Levels = [first, first with { GemLevel = 2, Combat = first.Combat! with { MinionLevel = 4 } }] };
+        var mastery = Table.FindRow(FeedingFrenzy)! with
+        {
+            SupportData = Support(FeedingFrenzy, "Mastery", "Mastery", "Minion", new() { ["supported_minion_skill_gem_level_+"] = 1 })
+        };
+        var table = new Poe2Gems([gem, mastery], []);
+        int[] saved = equipped ? [Poe2Gems.Encode(Warriors, 1, 0), Poe2Gems.EncodeSupport(FeedingFrenzy, 1, 0, 0)]
+            : [Poe2Gems.Encode(Warriors, 1, 0)];
+        var player = new PlayerObjectPoe2(200, 200, Life: 5000, Mana: 200, Skills: InstanceGemsPoe2.Skills(table, saved));
+        var session = new InstanceSessionPoe2(player, gems: saved, gemTable: table)
+        {
+            MinionOf = (variety, level) => variety == Warrior ? Definition(Warrior, 1653, level) : null,
+        };
+        session.Handle(AreaGenerated, -InstanceSessionPoe2.ArrivalSeconds);
+        for (int step = 0; step <= 100; step++) session.Tick(step / 100.0);
+        Assert.Equal(3, session.MinionIds.Count);
+        Assert.All(session.MinionIds, id => Assert.Equal(expected, session.MinionLevel(id)));
+        Assert.Equal(saved.Order(), session.Gems.Order());
+    }
+
     [Fact]
     public void A_persistent_minion_that_comes_back_has_its_supports_once_again()
     {

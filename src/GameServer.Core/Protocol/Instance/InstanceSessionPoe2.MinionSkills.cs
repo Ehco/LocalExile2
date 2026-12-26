@@ -40,7 +40,8 @@ public sealed partial class InstanceSessionPoe2
         uint slot = skillId - InstanceGemsPoe2.FirstGemSkillId;
         if (skillId < InstanceGemsPoe2.FirstGemSkillId || slot >= InstanceGemsPoe2.SkillSlotCount
             || !_gems.TryGetValue((byte)slot, out var g) || Poe2SkillKinds.Of(g.Gem.Effect.Id) is not { } info) return null;
-        return (g.Gem, g.Level, GemCombat(skillId) ?? new Poe2Gems.Combat(0, 0, []), info);
+        var combat = InstanceGemsPoe2.SupportedCombat(g.Gem, EquippedLevel(g.Gem, g.Level), SupportsOf((byte)slot), out int level);
+        return (g.Gem, level, combat ?? new Poe2Gems.Combat(0, 0, []), info);
     }
 
     // The minion level of a gem's level (gems.json "minionLevel"), the player's without one.
@@ -56,9 +57,14 @@ public sealed partial class InstanceSessionPoe2
     // Register levels a cut or upgrade can reach too: late registration is not known to work (wave 51).
     private IEnumerable<(string Variety, int Level)> SkillMinionLevels()
     {
-        foreach (var (gem, level) in _gems.Values)
+        foreach (var (slot, (gem, level)) in _gems)
             if (SummonedVariety(gem) is { } variety)
-                yield return (variety, MinionLevelOf(gem.At(level)?.Combat ?? new Poe2Gems.Combat(0, 0, [])));
+            {
+                var original = gem.At(level)?.Combat;
+                yield return (variety, MinionLevelOf(original ?? new Poe2Gems.Combat(0, 0, [])));
+                if (_supports.ContainsKey(slot) && GemCombat(InstanceGemsPoe2.FirstGemSkillId + slot) is { } raised)
+                    yield return (variety, MinionLevelOf(raised));
+            }
 
         if (_gemTable.UncutGems.Count == 0) yield break;
         foreach (var gem in _gemTable.Gems)
