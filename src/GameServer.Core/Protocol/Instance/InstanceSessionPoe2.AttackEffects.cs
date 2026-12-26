@@ -19,6 +19,7 @@ public sealed partial class InstanceSessionPoe2
     {
         // The passives' increased damage at its start (AttackPassiveIncrease): on every hit of the use, once.
         public int PassiveIncrease { get; init; }
+        public byte WeaponSet { get; init; }
 
         // An ammo gem's sets are the loading action's, not its bolt's.
         private IReadOnlyList<Poe2Gems.StatSet> Sets => Ammo ? [] : Gem.Effect.Sets ?? [];
